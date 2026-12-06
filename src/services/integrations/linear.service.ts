@@ -30,8 +30,9 @@ import { filterWords } from "../../shared/linearfilter.js";
 import { readCapped } from "../../utils/capped.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { extractCriteria, momentWords, uploadSaver, type ReadTicket, type SaveImage, type TicketCard, type TicketDetail, type TicketPull, type TicketRef, type TicketTracker, type WriteBack, type WriteDetail, type WriteEvent } from "./tracker.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const LINEAR_PATH = "camp/linear.json";
+export const LINEAR_PATH = campFile("linear.json");
 const API = "https://api.linear.app/graphql";
 
 export class LinearError extends Error {

@@ -11,6 +11,7 @@ import { fill } from "./wordfill.service.js";
 import { oneLine as line, oneWord } from "../../utils/text.js";
 
 import { BUILT_IN } from "../../config/builtin.js";
+import { campFile } from "../../config/paths.js";
 export { BUILT_IN };
 export type CrewId = string; // a built-in id, or the handle of a crew member you added
 
@@ -201,7 +202,7 @@ export function setPack(id: string): Pack {
 // added, and joined on after the six packs the camp comes with. Each is checked as it's read and
 // as it's saved (packs.ts, packFrom): one that doesn't pass is left out, with the reason logged
 // and shown in Settings, and stays in the file as you wrote it.
-export const PACKS_PATH = "camp/packs.json";
+export const PACKS_PATH = campFile("packs.json");
 const RESERVED = ["shared", "all", "everyone", "you", "me", "links", "camp"];
 let leftOut: { id: string; why: string; raw: unknown }[] = [];
 export const packsLeftOut = () => leftOut.map(({ id, why }) => ({ id, why }));
@@ -281,7 +282,7 @@ export function removePack(id: string): boolean {
 export const currentName = (name: string): string => findCrew(name)?.name ?? name;
 
 // ---------- Crew members you add ----------
-export const CREW_PATH = "camp/crew.json";
+export const CREW_PATH = campFile("crew.json");
 export type NewMember = { id?: unknown; name?: unknown; emoji?: unknown; role?: unknown; personality?: unknown; handles?: unknown; notFor?: unknown;
   persona?: unknown; abilities?: unknown; color?: unknown; aliases?: unknown; matchTheme?: unknown; themed?: unknown };
 

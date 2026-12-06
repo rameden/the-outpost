@@ -16,8 +16,9 @@ import { EFFORTS, TURNS_MAX, TURNS_MIN, type Effort } from "../outposts/settings
 import { cronMinGap, cronNext, looksLikeCron, parseCron, validTimeZone, type CronSpec } from "../../utils/cron.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { dateTime } from "../../shared/dates.js";
+import { campFile } from "../../config/paths.js";
 
-export const JOBS_PATH = "camp/jobs.json";
+export const JOBS_PATH = campFile("jobs.json");
 export const QUIET_TOKEN = "NOTHING_NEW";
 
 export type Job = {
@@ -175,7 +176,7 @@ export function giveBackSlot(slot: JobSlot): boolean {
 // tools or sandboxed commands can touch (it's among the private camp files in tools.tool.ts).
 // camp/jobs.json itself is open to them and to hand edits, so a script that appears or changes
 // there without your say-so simply doesn't run, and the job tells you why.
-export const JOB_SCRIPTS_PATH = "camp/job-scripts.json";
+export const JOB_SCRIPTS_PATH = campFile("job-scripts.json");
 const scriptHash = (script: string) => createHash("sha256").update(script.trim()).digest("hex");
 const approvedScripts = (): Record<string, string> => {
   const held = readJsonFile(JOB_SCRIPTS_PATH, {});

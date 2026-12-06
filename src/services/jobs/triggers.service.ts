@@ -35,8 +35,9 @@ import { w } from "../crew/words.service.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { failed } from "../../stores/errlog.store.js";
 import { sha256 } from "../../utils/hash.js";
+import { campFile } from "../../config/paths.js";
 
-export const TRIGGERS_PATH = "camp/triggers.json";
+export const TRIGGERS_PATH = campFile("triggers.json");
 export const POLL_MS = 5 * 60_000;
 const MAX_SEEN = 500;
 const MAX_HAD = 2000;   // linear: the issues one trigger remembers having started or passed over

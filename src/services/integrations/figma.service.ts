@@ -28,8 +28,9 @@ import { uploadSaver } from "./tracker.service.js";
 import { nodeId, parseFigmaLink } from "../../utils/figmalinks.js";
 import { readCapped } from "../../utils/capped.js";
 import { existsSync, readFileSync } from "node:fs";
+import { campFile } from "../../config/paths.js";
 
-export const FIGMA_PATH = "camp/figma.json";
+export const FIGMA_PATH = campFile("figma.json");
 const API = "https://api.figma.com";
 
 export class FigmaError extends Error {

@@ -24,8 +24,9 @@ import { campMode } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
 import { emit } from "../run/events.service.js";
 import { childEnv } from "../run/sandbox.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const MCP_PATH = "camp/mcp.json";
+export const MCP_PATH = campFile("mcp.json");
 const READ_NAME = /^(get|list|search|read|find|describe|lookup|view|show|count)[_-]?/i;
 
 type ServerConfig = {
@@ -55,7 +56,7 @@ function loadConfig(): Record<string, ServerConfig> {
   try {
     return (JSON.parse(readFileSync(MCP_PATH, "utf8")).servers ?? {}) as Record<string, ServerConfig>;
   } catch (e: any) {
-    console.error(`camp/mcp.json: ${e.message}`);
+    console.error(`${MCP_PATH}: ${e.message}`);
     return {};
   }
 }

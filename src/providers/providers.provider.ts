@@ -21,8 +21,9 @@ import { emit } from "../services/run/events.service.js";
 import { providerApproved, setProviderApproved } from "../services/outposts/settings.service.js";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { fileStamp } from "../utils/helpers.js";
+import { campFile } from "../config/paths.js";
 
-export const PROVIDERS_PATH = "camp/providers.json";
+export const PROVIDERS_PATH = campFile("providers.json");
 export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter";
 // check: a path that only answers a valid key. OpenRouter's model list is public, so listing it proves nothing about a key.
 // thinks: its models reason before they answer, and want that reasoning sent back with every later

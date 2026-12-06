@@ -28,8 +28,9 @@ import { writeJsonAtomic } from "../../utils/atomic.js";
 import { escapeMarkup as esc } from "../../utils/text.js";
 import { emit } from "../run/events.service.js";
 import { Gateway, fileStore, type Host, type Inbound, type Place, type Rules, type ThreadStore } from "./gateway.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const SLACK_PATH = "camp/slack.json";
+export const SLACK_PATH = campFile("slack.json");
 export const SLACK_LIMIT = 3900; // Slack shows up to about 4,000 characters of a message well
 const API = "https://slack.com/api/";
 
