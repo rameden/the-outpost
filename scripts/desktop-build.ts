@@ -1,6 +1,6 @@
 // Build the desktop app's main process: desktop/main.ts → desktop/dist/main.cjs, the file Electron
 // runs (npm run app builds it, then starts Electron on it), and the preload every window runs:
-// desktop/preload.ts → desktop/dist/preload.cjs.
+// desktop/preload.ts → desktop/dist/preload.cjs; and the find bar's (desktop/findbar.ts → findbar.cjs).
 //
 // CommonJS, and named .cjs, because this package is "type": "module" and Electron's main is
 // simplest as a plain script; electron itself is left out of the bundle, as Electron provides it.
@@ -18,7 +18,7 @@ import { build } from "esbuild";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 await build({
-  entryPoints: { main: join(ROOT, "desktop", "main.ts"), preload: join(ROOT, "desktop", "preload.ts") },
+  entryPoints: { main: join(ROOT, "desktop", "main.ts"), preload: join(ROOT, "desktop", "preload.ts"), findbar: join(ROOT, "desktop", "findbar.ts") },
   outdir: join(ROOT, "desktop", "dist"),
   outExtension: { ".js": ".cjs" },
   bundle: true,
