@@ -35,7 +35,10 @@ export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter
 // reasons: this model thinks before it answers, and that thinking counts against the allowance.
 // tools: how this model calls tools through chat completions: "plain" only with its thinking
 // turned off, "no" not at all (it needs OpenAI's Responses API, which the camp doesn't speak).
-type Preset = { id: ProviderId; name: string; baseUrl: string; env: string; keysAt: string; privacy: string; check?: string; thinks?: true; paid?: true;
+// signs: its thinking models sign the tool calls they make (a thought signature), and want each
+// signature back on its call in every later request of a run: Gemini 3 and later answer 400
+// without it.
+type Preset = { id: ProviderId; name: string; baseUrl: string; env: string; keysAt: string; privacy: string; check?: string; thinks?: true; signs?: true; paid?: true;
   completionTokens?: true; chat?: (id: string) => boolean; blind?: (id: string) => boolean; maxOut?: (id: string) => number | undefined; reasons?: (id: string) => boolean;
   tools?: (id: string) => "plain" | "no" | undefined; title?: (id: string) => string };
 // OpenAI lists everything it sells under /models: images, speech, embeddings, moderation, and
@@ -51,7 +54,7 @@ export const openaiTools = (id: string): "plain" | "no" | undefined => (/^gpt-6(
 export const PROVIDERS: Preset[] = [
   { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", env: "DEEPSEEK_API_KEY", keysAt: "https://platform.deepseek.com/api_keys", thinks: true, paid: true,
     privacy: "A Chinese company: its privacy policy says what it collects is kept in China. You pay up front, by the token. Check its terms cover your work before sending anything confidential." },
-  { id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", keysAt: "https://aistudio.google.com/apikey",
+  { id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", keysAt: "https://aistudio.google.com/apikey", signs: true,
     privacy: "On the free tier, Google may use what you send to improve its products. Don't send it confidential work." },
   { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY", keysAt: "https://console.groq.com/keys",
     privacy: "Runs open models fast, with a free tier that's rate-limited. Check its data terms before sending anything confidential." },
@@ -287,15 +290,25 @@ export type ProviderReply = { content: Block[]; stop_reason: "end_turn" | "tool_
 
 const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? b.text : b?.type === "image" ? "[an image]" : "")).join("\n") : String(c ?? ""));
 
+// Gemini's stand-in signature, for a tool call it didn't make (another model made it on a switch):
+// Google's thought-signatures guide says this one skips the check.
+export const UNSIGNED = "skip_thought_signature_validator";
+
 // reasoning: send each reply's thinking back as reasoning_content (see "thinks" above).
 // images: false for a model that can't be shown them, so a picture is named in words instead.
-export function toChatMessages(system: string, messages: Msg[], o: { reasoning?: boolean; images?: boolean } = {}): any[] {
+// signs: send each tool call's thought signature back on it (see "signs" above). Gemini checks only
+// the first call of each reply (that's the one it signs), so a first call without one gets the
+// stand-in.
+export function toChatMessages(system: string, messages: Msg[], o: { reasoning?: boolean; images?: boolean; signs?: boolean } = {}): any[] {
   const out: any[] = system ? [{ role: "system", content: system }] : [];
   for (const m of messages) {
     if (typeof m.content === "string") { out.push({ role: m.role, content: m.content }); continue; }
     if (m.role === "assistant") {
       const text = m.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
-      const calls = m.content.filter((b) => b.type === "tool_use").map((b) => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
+      const calls = m.content.filter((b) => b.type === "tool_use").map((b, i) => {
+        const signature = o.signs ? (typeof b.thought_signature === "string" && b.thought_signature ? b.thought_signature : i === 0 ? UNSIGNED : "") : "";
+        return { id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) }, ...(signature ? { extra_content: { google: { thought_signature: signature } } } : {}) };
+      });
       const thought = o.reasoning ? { reasoning_content: m.content.filter((b) => b.type === "thinking").map((b) => String(b.thinking ?? "")).join("\n") } : {};
       out.push({ role: "assistant", content: text || null, ...thought, ...(calls.length ? { tool_calls: calls } : {}) });
       continue;
@@ -337,12 +350,12 @@ export async function providerChat(o: { provider: string; model: string; system:
   const allowance = Math.min(Math.max(o.maxTokens ?? 8192, reasons && o.quick ? 2048 : 0), p.maxOut?.(o.model) ?? Infinity);
   const res = await call(p, k.key, "/chat/completions", {
     method: "POST", signal: o.signal,
-    body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind }), ...(tools.length ? { tools } : {}),
+    body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind, signs: !!p.signs }), ...(tools.length ? { tools } : {}),
       [p.completionTokens ? "max_completion_tokens" : "max_tokens"]: allowance,
       ...(p.thinks && o.quick ? { thinking: { type: "disabled" } } : {}), ...(toolWay === "plain" ? { reasoning_effort: "none" } : reasons && o.quick ? { reasoning_effort: "low" } : {}), stream: true, stream_options: { include_usage: true } }),
   }, RATE_RETRIES);
   let text = "", thought = "", finish = "", buffer = "";
-  const calls: { id: string; name: string; args: string }[] = [];
+  const calls: { id: string; name: string; args: string; signature?: string }[] = [];
   const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
   const take = (line: string) => {
     if (!line.startsWith("data:")) return;
@@ -370,6 +383,9 @@ export async function providerChat(o: { provider: string; model: string; system:
       if (tc.id) slot.id = tc.id;
       if (tc.function?.name) slot.name = tc.function.name;
       if (typeof tc.function?.arguments === "string") slot.args += tc.function.arguments;
+      // Gemini signs a reply's first tool call; the signature goes back with it next time.
+      const signature = tc.extra_content?.google?.thought_signature;
+      if (p.signs && typeof signature === "string" && signature) slot.signature = signature;
     }
     if (choice.finish_reason) finish = choice.finish_reason;
   };
@@ -398,7 +414,7 @@ export async function providerChat(o: { provider: string; model: string; system:
   for (const [i, c] of calls.filter(Boolean).entries()) {
     let input: unknown = {};
     try { input = c.args.trim() ? JSON.parse(c.args) : {}; } catch { cut = true; } // arguments that don't parse were cut off: don't run them
-    content.push({ type: "tool_use", id: c.id || `call_${Date.now()}_${i}`, name: c.name, input });
+    content.push({ type: "tool_use", id: c.id || `call_${Date.now()}_${i}`, name: c.name, input, ...(c.signature ? { thought_signature: c.signature } : {}) });
   }
   const hasCalls = content.some((b) => b.type === "tool_use");
   const stop_reason = cut || finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal" : hasCalls ? "tool_use" : "end_turn";
