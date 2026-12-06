@@ -525,7 +525,7 @@ function shellFor(self: string, was: string): Tool {
     run: async ({ command, cwd, unsandboxed }) => {
       const dir = shellDir(cwd, self);
       const where = dir === CAMP_ROOT ? "" : `\n(in ${displayPath(dir)})`;
-      const outputs = resolve(CAMP_ROOT, "camp", "agents", self, "outputs");
+      const outputs = resolve(CAMP_ROOT, outputsDir(self));
       const env = { OUTPUTS: outputs, OUTPOST: CAMP_ROOT };
       const startDir = shellStartDir(String(command), dir, self);
       if (strayWorkspacePath(String(command), startDir)) {
@@ -538,7 +538,7 @@ function shellFor(self: string, was: string): Tool {
       await snapshotBeforeShell(dir, linkedDisplayPath);
       // And this crew member's outputs folder, wherever the command runs: a spike or a script
       // made there is work the run did too (a gitignored folder no repository's snapshot covers).
-      await snapshotFolderBeforeShell(outputs, `camp/agents/${self}/outputs`);
+      await snapshotFolderBeforeShell(outputs, outputsDir(self));
       // Your rules first: a denied command never runs; an "ask" one always waits for you.
       const rule = shellRule(String(command));
       if (rule?.verdict === "deny") return `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`;
