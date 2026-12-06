@@ -2,7 +2,7 @@
 // a drift that builds up while the crew work, the season's visitors build something big in it when
 // the camp's quiet, then get up to one thing after another (its activities), and they're the only
 // ones who clear it, but for the top bar's second button (GroundControls.tsx). A Pack says what all
-// of that is for one decoration (winter/pack.ts is Winter's: snow, a castle, the elves); packs.ts
+// of that is for one decoration (winter/pack.ts is Winter's: snow, an igloo camp, the elves); packs.ts
 // says which decorations have one.
 //
 // An activity sees the drift as a Stage, and changes it only through what it's handed (Doing). None
@@ -63,7 +63,7 @@ export interface Activity {
   share?: number;                // how often it's picked, against the others' (1 unless said)
   every?: Every;                 // it comes round on a clock: once in this long, at random between the two (from the page
                                  // opening, then from when it last ended); not sooner, and before the others once it's due
-  can(stage: Stage): boolean;    // whether it can happen now (a mound to sled down, the castle standing...)
+  can(stage: Stage): boolean;    // whether it can happen now (a mound to sled down, the build standing...)
   ending?: boolean;              // it takes the build down: it comes once the build's stood a while, before anything else
   onBuild?: boolean;             // it happens on the finished build, in the while it stands before its ending (one, at most)
   View: ComponentType<ViewProps>;

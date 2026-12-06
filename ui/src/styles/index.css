@@ -3,7 +3,7 @@
    page's Content-Security-Policy allows no inline styles). Tests and scripts/extension-build.ts read the
    files in this order too.
    A decoration's scene brings its own when it's loaded (scenes/Ground.tsx: scenes.css; Winter's pack:
-   snow-castle, snow-mounds, snow-contest, snow-siege; New Year's: newyear, newyear-stage,
+   snow-igloo, snow-mounds, snow-contest, snow-cocoa; New Year's: newyear, newyear-stage,
    newyear-party, newyear-contest), after all of these; nothing here overrides them. */
 @import "./fonts.css";
 @import "./tokens.css";

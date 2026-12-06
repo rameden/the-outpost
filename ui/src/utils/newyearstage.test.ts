@@ -1,21 +1,20 @@
 // The party stage's shape: whole and the right size, with its year in bulbs, openings the dwarves can
 // look out of, a rocket on top, and where it goes.
 import { expect, test } from "vitest";
-import { CASTLE_COLUMNS } from "./snowcastle.ts";
 import {
   BUILD, FLAG_COLUMN, ROCKET_ROWS, STAGE_COLUMNS, STAGE_ROWS, TOWER_TOP, WINDOWS, WINDOW_TALL, alongPath, chaseOrder, rowSpan, stageOf, stageRoof, wantsStage, workRun,
 } from "./newyearstage.ts";
 
 const { shape, bulbs } = stageOf("2027");
 
-test("it's as big as the snow castle, so the castle's helpers place it", () => {
-  expect(STAGE_COLUMNS).toBe(CASTLE_COLUMNS);
+test("it's whole, and a minute's work", () => {
+  expect(STAGE_COLUMNS).toBe(71);
   expect(shape).toHaveLength(STAGE_ROWS);
   expect(shape.every((row) => row.length === STAGE_COLUMNS)).toBe(true);
   expect(BUILD.rowMs * STAGE_ROWS).toBe(60_000);
 });
 
-test("it starts building sooner than Winter's castle does", () => {
+test("it starts building sooner than Winter's igloo camp does", () => {
   expect(BUILD.quietMs).toBeLessThan(20_000);
   expect(wantsStage(0, 4, 0, 8_000)).toBe(true);
   expect(wantsStage(0, 4, 0, 7_000)).toBe(false);
