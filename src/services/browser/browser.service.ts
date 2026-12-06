@@ -388,11 +388,11 @@ export function stopBrowser(): void {
 }
 
 // Ten minutes with nobody using it and Chrome is stopped: no stream open (the panel), no crew
-// member's run that has used it still going, and nothing being recorded. A run holds it from its
-// first call here (drive) until it ends (crewDone), however long it goes without another: its tab
-// and what it's signed in to are in this Chrome's memory only. A replay is a crew member's calls
-// like any other, so its run holds it. A recording holds it until it's stopped or saved, since
-// what's been recorded is lost with the tab. The ten minutes run from when the last of them ended.
+// member's run that has used it still going, and nothing being recorded. A run holds it from the
+// start of its first call here (atWorkFrom) until it ends (crewDone), however long it goes without
+// another: its tab and what it's signed in to are in this Chrome's memory only. A replay is a crew
+// member's calls like any other, so its run holds it. A recording holds it until it's stopped or
+// saved, since what's been recorded is lost with the tab. The ten minutes run from when the last of them ended.
 function idleCheck() {
   pollInfo();
   if (idle) { clearTimeout(idle); idle = null; }
@@ -1555,6 +1555,14 @@ function atWork(): boolean {
   return working.size > 0;
 }
 
+// A crew member's call here has begun: their run holds the browser from now. Not only once the call
+// reaches their tab (drive): before that it may wait on Chrome starting and their tab being made and
+// attached to, and an idle stop meanwhile would close Chrome under it. (A call that fails after this
+// holds it no longer than one that doesn't: until their run ends.)
+function atWorkFrom(who: BrowserCrew) {
+  working.set(who.id, Date.now());
+}
+
 // Thrown to a crew member's browser tool while you have their page.
 export class BrowserHeld extends Error {
   constructor(name: string) { super(`The user has taken over the browser from ${name}.`); }
@@ -1635,6 +1643,7 @@ async function crewSession(who: BrowserCrew) {
   const t = crewTabOf(who.id);
   if (!t) throw refuse(404, "You have no page open: open one with browser_open first.");
   if (t.crashed) throw refuse(409, "The page in your tab crashed. Open it again, or another, with browser_open.");
+  atWorkFrom(who);
   const s = await sessionOf(t.id);
   drive(who, t.id);
   // Turned back since their last call (a page sent the tab on by itself), or somewhere it shouldn't be now.
@@ -1688,6 +1697,7 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
   if (held?.id === who.id) throw new BrowserHeld(who.name);
   const address = toAddress(String(typed ?? ""));
   if (!address) throw refuse(400, "Not an address: give a web address such as http://localhost:5173 or https://example.com.");
+  atWorkFrom(who);
   const no = await crewRefusalAt(address);
   if (no) throw refuse(403, no);
   let t = crewTabOf(who.id);
