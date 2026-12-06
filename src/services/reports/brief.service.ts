@@ -55,8 +55,9 @@ import { calendarConnected, weekEvents, type WeekEvent } from "../integrations/g
 import { dateTime } from "../../shared/dates.js";
 import { plural } from "../../utils/text.js";
 import type { MemoryBrief } from "../memory/keeping.service.js";
+import { campDir } from "../../config/paths.js";
 
-export const BRIEFS_DIR = posix.join("camp", "briefs");
+export const BRIEFS_DIR = campDir("briefs");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UNFINISHED_DAYS = 7;
 const MAX_NEXT = 8;

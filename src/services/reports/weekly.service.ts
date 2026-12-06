@@ -35,8 +35,9 @@ import { ERRORS_PATH } from "../../stores/errlog.store.js";
 import { CAPTURED_DIR } from "./promote.service.js"; // one folder per captured case, each with a case.json
 import { SIGNALS_PATH } from "../../stores/signals.store.js";
 import { DAY_MS } from "../../utils/time.js";
+import { campDir, campFile } from "../../config/paths.js";
 
-export const REVIEWS_DIR = "camp/reviews";
+export const REVIEWS_DIR = campDir("reviews");
 
 const TOP = 5;            // how many runs each list shows
 
@@ -492,7 +493,7 @@ export function renderWeeklyReview(r: WeeklyReview): string {
   if (e.total) {
     const lines = [`${count(e.total, "error")}: ${e.sources.slice(0, TOP).map((x) => `${x.count} from ${x.source}`).join(", ")}${e.sources.length > TOP ? ", and others" : ""}.`, ""];
     for (const [i, kind] of e.top.entries()) lines.push(`${i + 1}. ${count(kind.count, "time")}, ${kind.source}: ${flat(kind.message, 140)}`);
-    if (e.kinds > e.top.length) lines.push("", `And ${count(e.kinds - e.top.length, "other kind")}. They are all in camp/errors.jsonl.`);
+    if (e.kinds > e.top.length) lines.push("", `And ${count(e.kinds - e.top.length, "other kind")}. They are all in ${campFile("errors.jsonl")}.`);
     section("Errors", lines);
   } else if (t.runs) {
     section("Errors", ["No errors on file."]);
