@@ -8,6 +8,7 @@
 //   npm run eval -- --dry                         check every case is well formed and rehearse the loop cases' rules, calling no model (CI runs this)
 //   npm run eval -- --no-judge                    skip the Claude-judged checks
 //   npm run eval -- --trials 3                    run each case this many times (pass rate, and the middle cost)
+//   npm run eval -- --codemap off                 run with code intelligence off (CAMP_CODEMAP=off), to set beside a run with it on
 //   npm run eval -- --compare                     then compare with evals/baseline.json, and exit 1 only on a clear regression
 //   npm run eval -- --compare other.json          compare with another baseline file
 //   npm run eval -- --write-baseline              then save this run as evals/baseline.json (commit it)
@@ -20,6 +21,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { CASES, LOOP, caseProblems, loopGaps, rehearsalProblems } from "./cases.ts";
+import { CODE_CASES } from "./code.ts";
 import { appCommit } from "../src/services/outposts/version.service.ts";
 import { RECHECK, baselineFrom, baselineProblems, compare, emptyBaseline, formatComparison, markdownComparison, needsRecheck, summarise, summaryOf, type Baseline, type Comparison } from "./compare.ts";
 
@@ -40,7 +42,7 @@ const value = (i: number) => { taken.add(i + 1); return args[i + 1] ?? ""; };
 // --compare and --write-baseline take a file only when the next argument is one (a .json name).
 const fileAfter = (i: number, fallback: string) => resolve(args[i + 1]?.endsWith(".json") ? value(i) : fallback);
 const BASELINE = join(REPO, "evals/baseline.json");
-let trials = 1, compareWith = "", writeTo = "", compareOnly = "";
+let trials = 1, compareWith = "", writeTo = "", compareOnly = "", codemap: "on" | "off" = "on";
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--set") {
     const [agent, spec = ""] = value(i).split(/=(.*)/s);
@@ -53,6 +55,11 @@ for (let i = 0; i < args.length; i++) {
     trials = Number(value(i));
     if (!Number.isInteger(trials) || trials < 1 || trials > 20) throw new Error("Use --trials with a whole number from 1 to 20, e.g. --trials 3");
   }
+  if (args[i] === "--codemap") {
+    const v = value(i);
+    if (v !== "on" && v !== "off") throw new Error("Use --codemap on or --codemap off");
+    codemap = v;
+  }
   if (args[i] === "--compare") compareWith = fileAfter(i, BASELINE);
   if (args[i] === "--write-baseline") writeTo = fileAfter(i, BASELINE);
   if (args[i] === "--compare-only") {
@@ -61,6 +68,8 @@ for (let i = 0; i < args.length; i++) {
     compareWith ||= BASELINE;
   }
 }
+// The baseline is the camp as it ships: a run with code intelligence off is set beside one with it on, not recorded.
+if (codemap === "off" && writeTo) throw new Error("--write-baseline records the camp as it ships: leave out --codemap off.");
 const wanted = args.filter((a, i) => !a.startsWith("--") && !taken.has(i));
 const unknown = wanted.filter((id) => !CASES.some((c) => c.id === id));
 const cases = wanted.length ? CASES.filter((c) => wanted.includes(c.id)) : CASES;
@@ -135,7 +144,7 @@ function runCase(id: string): Promise<any> {
     // tsx's own entry file, not node_modules/.bin/tsx: on Windows that one is a shell script node can't run.
     const child = spawn(process.execPath, [join(REPO, "node_modules/tsx/dist/cli.mjs"), join(REPO, "evals/case.ts"), id], {
       cwd: REPO,
-      env: { ...process.env, EVAL_SET: JSON.stringify(set), ...(args.includes("--no-judge") ? { EVAL_NO_JUDGE: "1" } : {}) },
+      env: { ...process.env, EVAL_SET: JSON.stringify(set), ...(args.includes("--no-judge") ? { EVAL_NO_JUDGE: "1" } : {}), ...(codemap === "off" ? { CAMP_CODEMAP: "off" } : {}) },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let out = "", err = "";
@@ -148,16 +157,24 @@ function runCase(id: string): Promise<any> {
   });
 }
 
+// The measures (evals/measures.ts) of one trial, in a few words.
+const looked = (r: any) => {
+  const m = r.measures;
+  if (!m) return "";
+  const parts = [`${r.turns ?? 0} turns`, m.toolsBeforeEdit === null ? `${m.toolCalls} tool calls, no edit` : `${m.toolsBeforeEdit} tool calls (${m.readsBeforeEdit} reads) before the first edit`];
+  if (m.sentBack) parts.push(`sent back ${m.sentBack}×`);
+  return `  · ${parts.join(" · ")}`;
+};
 const money = (n: number) => (n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 const wide = Math.max(24, ...cases.map((c) => c.id.length));
-console.log(`Running ${cases.length} eval case${cases.length === 1 ? "" : "s"}${trials > 1 ? `, ${trials} times each,` : ""}${Object.keys(set).length ? ` with ${JSON.stringify(set)}` : ""}…\n`);
+console.log(`Running ${cases.length} eval case${cases.length === 1 ? "" : "s"}${trials > 1 ? `, ${trials} times each,` : ""}${Object.keys(set).length ? ` with ${JSON.stringify(set)}` : ""}${codemap === "off" ? " with code intelligence off" : ""}…\n`);
 const results: any[] = [];
 async function trial(id: string, n: number, label = n === 1 ? id : `  (${n})`) {
   process.stdout.write(`  ${label.padEnd(wide)} `);
   const r = { ...(await runCase(id)), trial: n };
   results.push(r);
   const passed = r.checks.filter((x: any) => x.pass).length;
-  console.log(`${r.pass ? "PASS" : "FAIL"}  ${String(passed).padStart(1)}/${r.checks.length} checks  ${money(r.cost).padStart(6)}  ${r.seconds}s`);
+  console.log(`${r.pass ? "PASS" : "FAIL"}  ${String(passed).padStart(1)}/${r.checks.length} checks  ${money(r.cost).padStart(6)}  ${r.seconds}s${looked(r)}`);
   for (const x of r.checks) if (!x.pass) console.log(`      ${x.required ? "✗" : "·"} ${x.name}${x.detail ? `: ${x.detail}` : ""}`);
   // What the stand-in for the user said no to: often why a run that should have passed stopped short.
   if (!r.pass) for (const d of r.declined ?? []) console.log(`      said no to (${d.kind}): ${(d.kind === "shell" ? d.body : d.title).split("\n")[0].slice(0, 160)}`);
@@ -175,13 +192,22 @@ const summary = summarise(results);
 const total = results.reduce((s, r) => s + r.cost, 0);
 const passed = Object.values(summary).filter((s) => s.passRate === 1).length;
 const models = [...new Set(results.flatMap((r) => r.models ?? []))].sort();
+// The code-intelligence cases' measures, one line each: what the repo map is meant to move.
+const coded = cases.filter((c) => CODE_CASES.includes(c) && summary[c.id]);
+if (coded.length) {
+  console.log(`\nCode intelligence ${codemap}: pass rate · median tokens in · turns · tool calls before the first edit · sent back`);
+  for (const c of coded) {
+    const s = summary[c.id], m = s.measures ?? {};
+    console.log(`  ${c.id.padEnd(wide)} ${Math.round(s.passRate * 100)}% · ${s.tokens.in} · ${m.turns ?? "–"} · ${m.toolsBeforeEdit ?? "–"} · ${m.sentBack ?? 0}`);
+  }
+}
 console.log(`\n${passed}/${cases.length} passed${results.length > cases.length ? " every time" : ""} · ${money(total)} · models: ${models.join(", ") || "n/a"}`);
 const dir = process.env.EVAL_RESULTS_DIR ? resolve(process.env.EVAL_RESULTS_DIR) : join(REPO, "evals/results");
 mkdirSync(dir, { recursive: true });
 const file = join(dir, `${at.replace(/[:.]/g, "-")}.json`);
 // (commit: the build of the app these results are for, with a mark when it had uncommitted edits,
 // so two saved runs can be put beside the change in the code between them.)
-writeFileSync(file, JSON.stringify({ at, commit: appCommit() ?? null, set, trials, passed, total: cases.length, cost: total, cases: summary, results }, null, 2));
+writeFileSync(file, JSON.stringify({ at, commit: appCommit() ?? null, set, codemap, trials, passed, total: cases.length, cost: total, cases: summary, results }, null, 2));
 console.log(`Saved ${shown(file)}`);
 
 // A failed case shows as a failed run (in CI too), unless there is a baseline to compare with:
