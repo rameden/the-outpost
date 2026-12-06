@@ -343,7 +343,7 @@ test("the date set a year ahead deletes nothing: not what this run has listed or
   assert.deepEqual(folders(), []);
 });
 
-test("a report.json that can't be read is counted for the size limit, kept its days and then swept, though it's in no list", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "permissions don't keep this user out" : false }, () => {
+test("a report.json that can't be read is counted for the size limit, kept its days and then swept, though it's in no list", { skip: process.getuid?.() === 0 ? "permissions don't keep this user out" : false }, () => {
   const day = { count: 200, bytes: 1e12, days: 1 };
   saveReport(report("br-iiiiiii1", "2026-12-01T10:00:00.000Z"), new Map([["1.jpg", Buffer.alloc(5000)]]));
   const dir = join(REPORTS_DIR, "br-iiiiiii1");

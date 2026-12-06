@@ -554,8 +554,7 @@ export async function mapBlockInTime(make: () => Promise<string>, ms = READY_MS)
 /** Starts building the graphs for these folders, without waiting on it. */
 export function warmMaps(places: MapPlace[], store?: (p: MapPlace) => CodeTags): void {
   if (mapsOff()) return;
-  // Only inside a git repo: a folder that isn't one has no map, and git started in it for nothing
-  // would hold it open (on Windows, so that it can't be removed).
+  // Only inside a git repo: a folder that isn't one has no map, and git started in it is for nothing.
   const meaning = codeMeaningOn();
   for (const p of places) {
     if (!inGitRepo(p.root)) continue;

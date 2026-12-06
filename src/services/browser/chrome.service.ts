@@ -35,11 +35,7 @@ export function chromeCandidates(platform: NodeJS.Platform = process.platform, e
     const apps = ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Brave Browser.app/Contents/MacOS/Brave Browser"];
     return apps.flatMap((a) => [join("/Applications", a), join(homedir(), "Applications", a)]);
   }
-  if (platform === "win32") {
-    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((r): r is string => !!r);
-    return roots.flatMap((r) => [join(r, "Google", "Chrome", "Application", "chrome.exe"), join(r, "Chromium", "Application", "chrome.exe"), join(r, "Microsoft", "Edge", "Application", "msedge.exe")]);
-  }
-  // Linux and the rest: the usual places, then wherever PATH has one (a distribution's own place for
+  // Linux: the usual places, then wherever PATH has one (a distribution's own place for
   // it, Nix, a user's ~/.local/bin), in PATH's order.
   const names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"];
   const usual = names.flatMap((n) => [join("/usr/bin", n), join("/usr/local/bin", n)]).concat(["/snap/bin/chromium", "/opt/google/chrome/chrome"]);
@@ -104,7 +100,7 @@ function alive(pid: number): boolean {
 
 // When a process started, in the system's own words: the same every time it's asked of the same
 // process, and not of another that has its number later. Linux counts it in ticks since the
-// machine started (/proc/<pid>/stat); macOS gives a date (ps). null: gone, or nowhere to ask (Windows).
+// machine started (/proc/<pid>/stat); macOS gives a date (ps). null: gone, or nowhere to ask.
 export function bornOf(pid: number): string | null {
   try {
     if (process.platform === "linux") {
@@ -112,7 +108,6 @@ export function bornOf(pid: number): string | null {
       // (The name, in brackets, can hold anything: what follows the last bracket is the numbers, the 20th of them the start.)
       return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] || null;
     }
-    if (process.platform === "win32") return null;
     return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
   } catch { return null; }
 }
@@ -131,10 +126,8 @@ export function profileOwner(profile: string, me = process.pid): Owner | null {
 }
 
 // Is that process a Chrome on this profile? A pid can have been handed to something else since.
-// (Windows has no ps to ask: there, that it's running is taken as enough.)
 function chromeOn(pid: number, profile: string): boolean {
   if (!alive(pid)) return false;
-  if (process.platform === "win32") return true;
   try { return execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }).includes(`--user-data-dir=${profile}`); }
   catch { return false; }
 }
@@ -275,7 +268,7 @@ export function stopChrome(c: Chrome): void {
 // A Chrome left running on this profile by a process that was killed outright still holds the
 // profile's lock, and a new one would hand itself over to it and quit. The profile is ours (claim
 // found no live owner), so whatever holds its lock is a dead owner's Chrome: it's ended first. (Chrome's SingletonLock is a
-// symlink to "<host>-<pid>"; Windows keeps no such link, and there a leftover is left be.)
+// symlink to "<host>-<pid>".)
 function endLeftover(profile: string) {
   let target = "";
   try { target = readlinkSync(join(profile, "SingletonLock")); } catch { return; }

@@ -16,7 +16,7 @@
 // - They run project code (tsconfig plugins, a Python environment's packages), so they run in the
 //   sandbox, read-only but for their own cache folders and temp, without the network, with the
 //   environment every command the camp starts gets (childEnv: no keys or tokens) and GOPROXY=off.
-//   Where there's no sandbox (Windows, Linux without bubblewrap) they don't run at all unless the
+//   Where there's no sandbox (Linux without bubblewrap) they don't run at all unless the
 //   folder's setting says they may run without it.
 // - A pool, one per folder (the expedition's worktree of it, if it has one) and language: started
 //   when a tool call first works in the folder, so it's warm by the first edit; stopped once it has
@@ -124,15 +124,12 @@ export type Found = { bin: string; args: string[] };
 // A server for `lang` in the folder: its own install first, then PATH.
 export function findServer(lang: Lang, root: string, also: string[] = []): Found | null {
   if (seams.detect) return seams.detect(lang, root);
-  const local = [root, ...also].flatMap((r) => [join(r, "node_modules", ".bin"), ...(lang === "python" ? [join(r, ".venv", "bin"), join(r, "venv", "bin"), join(r, ".venv", "Scripts")] : [])]);
+  const local = [root, ...also].flatMap((r) => [join(r, "node_modules", ".bin"), ...(lang === "python" ? [join(r, ".venv", "bin"), join(r, "venv", "bin")] : [])]);
   const path = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
-  const names = (b: string) => (process.platform === "win32" ? [`${b}.cmd`, `${b}.exe`, b] : [b]);
   for (const [bin, ...args] of SPECS[lang].bins) {
     for (const dir of [...local, ...path, ...(SPECS[lang].also?.() ?? [])]) {
-      for (const n of names(bin)) {
-        const p = join(dir, n);
-        try { if (statSync(p).isFile()) return { bin: p, args }; } catch { /* not here */ }
-      }
+      const p = join(dir, bin);
+      try { if (statSync(p).isFile()) return { bin: p, args }; } catch { /* not here */ }
     }
   }
   return null;
@@ -287,8 +284,7 @@ class Server {
 
   constructor(readonly key: string, readonly root: string, readonly lang: Lang, found: Found, kind: SandboxKind | null) {
     const env = childEnv({ GOPROXY: "off" });
-    const win = process.platform === "win32";
-    const opts = { cwd: root, env, stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"], detached: !win, windowsHide: true };
+    const opts = { cwd: root, env, stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"], detached: true };
     if (kind) {
       const caches = SPECS[lang].caches();
       for (const c of caches) { try { mkdirSync(c, { recursive: true }); } catch { /* left out */ } }
@@ -298,7 +294,7 @@ class Server {
       const { file, args } = sandboxed(`exec ${[found.bin, ...found.args].map(shq).join(" ")}`, plan, kind);
       this.proc = spawn(file, args, opts);
     } else {
-      this.proc = spawn(found.bin, found.args, { ...opts, shell: win && /\.cmd$/i.test(found.bin) });
+      this.proc = spawn(found.bin, found.args, opts);
     }
     this.proc.on("error", () => this.ended());
     this.proc.on("exit", () => this.ended());
@@ -445,9 +441,7 @@ class Server {
   kill(signal: NodeJS.Signals = "SIGKILL") {
     const pid = this.proc.pid;
     try {
-      if (process.platform !== "win32" && pid) process.kill(-pid, signal);
-      // Windows has no process groups, and a .cmd server runs under cmd.exe: its tree goes too.
-      else if (process.platform === "win32" && pid) execFileSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 3_000 });
+      if (pid) process.kill(-pid, signal);
       else this.proc.kill(signal);
     } catch { try { this.proc.kill(signal); } catch { /* gone */ } }
   }

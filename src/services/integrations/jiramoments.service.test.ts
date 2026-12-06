@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
-import { NEEDS_POSIX, enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("moments");
 const m = await import("./jiramoments.service.ts");
@@ -68,7 +68,7 @@ test("a run of moments that weren't written pushes no kept note out", async () =
   assert.deepEqual(noted(), [...Object.keys(full).slice(1), "said-1|merged"]);
 });
 
-test("a note that can't be taken back doesn't hide what went wrong, and the moment is still said later", { skip: NEEDS_POSIX }, async () => {
+test("a note that can't be taken back doesn't hide what went wrong, and the moment is still said later", async () => {
   // The tracker fails, and by then the camp's folder can't be written to.
   const broken = async () => { chmodSync("camp", 0o555); throw new Error("the tracker fell over"); };
   try { await assert.rejects(m.pullMerged("stuck-1", { jira: "APP-7" }, PR, broken), /the tracker fell over/, "the first error, not the file's"); }

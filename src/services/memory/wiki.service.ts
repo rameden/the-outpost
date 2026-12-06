@@ -18,8 +18,7 @@ import { say, w } from "../crew/words.service.js";
 import { noteWritten } from "./searchindex.service.js";
 import { fixable } from "../../utils/errors.js";
 import { campDir } from "../../config/paths.js";
-// Paths inside the camp are written with forward slashes on every system (Windows takes them too),
-// so what the crew and the page are shown reads the same everywhere.
+// Paths inside the camp are written with forward slashes.
 const join = posix.join;
 import { stripInvisible } from "../../utils/injection.js";
 
@@ -33,7 +32,7 @@ export type WikiPage = { section: WikiSection; path: string; summary: string; up
 type CachedPage = WikiPage & { body: string };
 
 // Stamp covers both section dirs and each page file so edits invalidate the cache.
-// A file's modified time only moves in ticks (coarse on some systems, Windows among them), so a
+// A file's modified time only moves in ticks (coarse on some systems), so a
 // rewrite of the same size within one tick leaves the stamp as it was. As git does with "racy"
 // files, a stamp with a file changed in the last moment isn't settled: nothing is cached against it.
 const SETTLE_MS = 2000;

@@ -305,7 +305,7 @@ test("the index is a cache: deleted or damaged, it's made again", async () => {
   const ix = codeIndex("cache", root);
   const scope = { abs: root, isFile: false };
   await refresh(ix, scope, everything);
-  ix.store.close(); // Windows won't delete a database that's open; deleted, it's made again all the same
+  ix.store.close(); // deleted, it's made again all the same
   rmSync(ix.store.file);
   assert.equal(definitions(ix, scope, { name: "one", limit: 5 }).total, 0);
   await refresh(ix, scope, everything);

@@ -7,7 +7,6 @@ import { joined, loginPath, pathIn, shellArgs, shellFor } from "./shellpath.ts";
 
 const MARK = "__OUTPOST_PATH__";
 const BARE = "/usr/bin:/bin:/usr/sbin:/sbin";
-const posix = process.platform !== "win32";
 
 test("shellFor: the system's word, then the account's, then zsh", () => {
   assert.equal(shellFor({ SHELL: "/opt/homebrew/bin/fish" }, () => "/bin/bash"), "/opt/homebrew/bin/fish");
@@ -48,7 +47,7 @@ function fakeShell(body: string): { shell: string; done: () => void } {
   return { shell, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-test("loginPath: the PATH the shell answers with, with the app's own folders after it", { skip: !posix }, async () => {
+test("loginPath: the PATH the shell answers with, with the app's own folders after it", async () => {
   const { shell, done } = fakeShell(`echo "Last login: today"; echo ${MARK}; echo /home/me/.nvm/bin:/home/me/.local/bin:/usr/bin; echo ${MARK}`);
   try {
     const got = await loginPath({ PATH: BARE }, { shell });
@@ -58,13 +57,13 @@ test("loginPath: the PATH the shell answers with, with the app's own folders aft
   } finally { done(); }
 });
 
-test("loginPath: a real shell is asked the way the app asks it", { skip: !posix }, async () => {
+test("loginPath: a real shell is asked the way the app asks it", async () => {
   const got = await loginPath({ PATH: BARE, HOME: tmpdir() }, { shell: "/bin/sh" });
   assert.equal(got.fromShell, true);
   for (const dir of BARE.split(":")) assert.ok(got.path.split(":").includes(dir), `${dir} is still on it`);
 });
 
-test("loginPath: keeps the PATH it has when the shell takes too long, and says so", { skip: !posix }, async () => {
+test("loginPath: keeps the PATH it has when the shell takes too long, and says so", async () => {
   const { shell, done } = fakeShell("sleep 30");
   try {
     const began = Date.now();
@@ -75,7 +74,7 @@ test("loginPath: keeps the PATH it has when the shell takes too long, and says s
   } finally { done(); }
 });
 
-test("loginPath: keeps the PATH it has when the shell says nothing or isn't there", { skip: !posix }, async () => {
+test("loginPath: keeps the PATH it has when the shell says nothing or isn't there", async () => {
   const { shell, done } = fakeShell("exit 3");
   try {
     const quiet = await loginPath({ PATH: BARE }, { shell });
@@ -85,9 +84,4 @@ test("loginPath: keeps the PATH it has when the shell says nothing or isn't ther
   const missing = await loginPath({ PATH: BARE }, { shell: "/no/such/shell" });
   assert.deepEqual({ path: missing.path, fromShell: missing.fromShell }, { path: BARE, fromShell: false });
   assert.match(missing.note, /couldn't run/);
-});
-
-test("loginPath: nothing to ask on Windows", async () => {
-  const got = await loginPath({ PATH: "C:\\Windows" }, { platform: "win32" });
-  assert.deepEqual({ path: got.path, fromShell: got.fromShell }, { path: "C:\\Windows", fromShell: false });
 });

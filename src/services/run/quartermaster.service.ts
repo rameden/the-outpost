@@ -472,7 +472,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       if (trees.length) await stopLeftBehind({ quest: questId, under: trees.map((t) => t.path) }).catch(() => 0);
       for (const tree of trees.splice(0)) {
         // Its language servers first, and waited for: they'd hold files open in a worktree about to
-        // be removed (on Windows the removal fails), and take a place in the pool till they idled out.
+        // be removed, and take a place in the pool till they idled out.
         const close = async (t: QuestTree, why: string | undefined, stay: boolean): Promise<TreeEnd> => {
           await stopLspServersFor(t.path).catch(() => 0);
           return closeQuestTree(t, spec.name, { keep: why, stay, signal, beforeLanding: async () => { await snapshotBeforeShell(t.root, linkedDisplayPath); }, ...(ours(t.link) ? { commit: briefLine(brief) } : {}) })

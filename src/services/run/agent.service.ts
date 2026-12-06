@@ -226,7 +226,7 @@ let runCount = 0;
 // What a tool call looks like in the conversation. A shell command is shown as the command itself
 // (and where it ran), not as JSON; every path loses the outpost's own folder and your home folder.
 export function preview(input: unknown, tool = ""): string {
-  // A folder is looked for as it's written and as JSON writes it: on Windows its backslashes are doubled there.
+  // A folder is looked for as it's written and as JSON writes it.
   const forms = (dir: string) => [...new Set([JSON.stringify(dir).slice(1, -1), dir])];
   const short = (s: string) => {
     for (const root of forms(CAMP_ROOT)) { for (const sep of ["/", "\\\\", "\\"]) s = s.split(root + sep).join(""); s = s.split(root).join("."); }

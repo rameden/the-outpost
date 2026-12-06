@@ -22,7 +22,7 @@ export type AppVersion = {
 
 const git = (root: string, args: string[]): string | null => {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 4_000, maxBuffer: 64_000_000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    return execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 4_000, maxBuffer: 64_000_000, stdio: ["ignore", "pipe", "ignore"] });
   } catch { return null; }
 };
 

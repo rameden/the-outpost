@@ -6,7 +6,7 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { enterSandbox, WINDOWS } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { listenLocally } from "../../../tests/helpers/stand-in.ts";
 
 enterSandbox("jira");
@@ -103,10 +103,8 @@ test("the token is kept in the secret store, not in camp/jira.json, and no agent
   assert.deepEqual(Object.keys(kept).sort(), ["accountId", "connected", "displayName", "email", "siteUrl"], "who's linked, and no token");
   assert.ok(!readFileSync(j.JIRA_PATH, "utf8").includes(TOKEN));
   assert.deepEqual(secrets.readSecret("jira-token"), { state: "found", value: TOKEN });
-  if (!WINDOWS) { // (Windows has no owner-only mode)
-    assert.equal(statSync(j.JIRA_PATH).mode & 0o777, 0o600);
-    assert.equal(statSync(secrets.SECRETS_FILE).mode & 0o777, 0o600);
-  }
+  assert.equal(statSync(j.JIRA_PATH).mode & 0o777, 0o600);
+  assert.equal(statSync(secrets.SECRETS_FILE).mode & 0o777, 0o600);
   assert.throws(() => campPath("camp/jira.json", "read", "artificer"), /private camp configuration and is off limits/);
   assert.throws(() => campPath("camp/jira.json", "read"), /off limits/);
   // The file the store falls back to here is named like a .env, which nothing of the crew's can open.

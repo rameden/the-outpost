@@ -27,8 +27,7 @@ import { w } from "../crew/words.service.js";
 import { fixable as bad } from "../../utils/errors.js";
 import { sha256 } from "../../utils/hash.js";
 import { skillsDir } from "../../config/paths.js";
-// Paths inside the camp are written with forward slashes on every system (Windows takes them too),
-// so what the crew and the page are shown reads the same everywhere.
+// Paths inside the camp are written with forward slashes.
 const join = posix.join;
 
 const MAX_ARCHIVE = 8 * 1024 * 1024;

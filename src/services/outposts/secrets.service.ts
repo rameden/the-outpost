@@ -5,8 +5,6 @@
 //   - macOS: your login keychain, through /usr/bin/security (a "generic password").
 //   - Linux: the system keyring (GNOME Keyring, KWallet…), through secret-tool, when it's
 //     installed and there's a session bus for it to talk over.
-//   - Windows: a file under camp/ whose contents are encrypted for your Windows account (DPAPI,
-//     through PowerShell). Only that account, on that machine, can turn it back into the secret.
 //   - None of those: a file under camp/ that only you can read. That is no better than where the
 //     token was before, so secretBackend() says "file" and the page says so too.
 // OUTPOST_SECRETS=file (or CAMP_SECRETS=file) makes any machine use the file: for a server with
@@ -27,7 +25,7 @@
 // { state: "unreachable", why }, which is not the same as { state: "missing" }.
 //
 // The secret's value never goes on a command line, where `ps` would show it: it's handed to the
-// tool on its standard input (to PowerShell, in an environment variable of that one run). Every
+// tool on its standard input. Every
 // value read or written is told to redact.ts, so it's replaced in the camp's records wherever it
 // turns up.
 //
@@ -41,7 +39,7 @@ import { writeJsonAtomic } from "../../utils/atomic.js";
 import { registerSecret } from "../../utils/redact.js";
 import { campFile } from "../../config/paths.js";
 
-export type SecretStore = "keychain" | "libsecret" | "dpapi" | "file";
+export type SecretStore = "keychain" | "libsecret" | "file";
 export type SecretRead =
   | { state: "found"; value: string }
   | { state: "missing"; value?: undefined }                 // the store answered: there's no such secret
@@ -68,7 +66,7 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/; // nothing a command line or a JSON 
 function folderOf(dir: string): string {
   let real: string;
   try { real = realpathSync.native(dir); } catch { real = resolve(dir); }
-  return process.platform === "win32" ? real.toLowerCase() : real; // Windows: C:\Camp and c:\camp are one folder
+  return real;
 }
 const services = new Map<string, string>();
 // The item name every secret of the outpost in `dir` is kept under: readable (the folder's name)
@@ -105,7 +103,7 @@ export type Run = (file: string, args: string[], opts?: { input?: string; timeou
 const READ_MS = 5000;
 const spawn: Run = (file, args, opts = {}) => {
   try {
-    const r = spawnSync(file, args, { input: opts.input ?? "", encoding: "utf8", timeout: opts.timeout ?? READ_MS, windowsHide: true, maxBuffer: 1 << 20, ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}) });
+    const r = spawnSync(file, args, { input: opts.input ?? "", encoding: "utf8", timeout: opts.timeout ?? READ_MS, maxBuffer: 1 << 20, ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}) });
     const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
     return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", ...(r.error ? { failed: code === "ETIMEDOUT" ? "timeout" : code === "ENOENT" ? "missing" : String(code ?? r.error.message) } : {}) };
   } catch (e) {
@@ -189,12 +187,12 @@ function onPath(tool: string): boolean {
 // container) it can do nothing, so the file is used and said to be.
 const sessionBus = () => !!process.env.DBUS_SESSION_BUS_ADDRESS || (!!process.env.XDG_RUNTIME_DIR && existsSync(join(process.env.XDG_RUNTIME_DIR, "bus")));
 
-// ---------- The file: plain where there's no store, encrypted on Windows ----------
+// ---------- The file: where there's no store ----------
 // Named like a .env file on purpose: the crew's file tools, the Files page and the sandbox
 // already refuse every .env* file wherever it is, so this one is off limits from the start.
 export const SECRETS_FILE = campFile(".env.secrets.json");
-const ABOUT = "Secrets kept by Outpost (src/services/outposts/secrets.service.ts). 'plain' is the secret itself; 'dpapi' is encrypted for one Windows account. Don't share this file.";
-type Kept = { plain?: string; dpapi?: string };
+const ABOUT = "Secrets kept by Outpost (src/services/outposts/secrets.service.ts). 'plain' is the secret itself. Don't share this file.";
+type Kept = { plain?: string };
 function keptItems(): { items: Record<string, Kept>; damaged?: true } {
   if (!existsSync(SECRETS_FILE)) return { items: {} };
   try {
@@ -228,50 +226,9 @@ export function fileStore(): SecretBackend {
       if (damaged) return { state: "unreachable", why: DAMAGED };
       const kept = items[name];
       if (typeof kept?.plain === "string" && kept.plain) return { state: "found", value: kept.plain };
-      if (kept?.dpapi) return { state: "unreachable", why: `it's in ${SECRETS_FILE} encrypted for a Windows account, which can't be undone here` };
       return { state: "missing" };
     },
     set({ name }, value) { keepItems({ ...itemsToChange(), [name]: { plain: value } }); },
-    remove: removeKept,
-  };
-}
-
-// Windows: DPAPI, through the PowerShell that every Windows has. The script is the same each
-// time and holds no secret. The value goes in as base64 in an environment variable of that one
-// PowerShell (not its command line, which Windows can log, and not its standard input, which
-// PowerShell reads in ways that differ between versions) and comes back as base64 on its output.
-const PS_DATA = "OUTPOST_SECRET_B64";
-const PS_READ = `$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String($env:${PS_DATA});`;
-const psScript = (verb: "Protect" | "Unprotect") =>
-  `${PS_READ}[Console]::Out.Write([Convert]::ToBase64String([System.Security.Cryptography.ProtectedData]::${verb}($b,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser)))`;
-const powershell = () => join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-export function dpapiStore(run: Run = spawn, exe = powershell()): SecretBackend {
-  // base64 in, base64 out. (-EncodedCommand: the script as base64 of UTF-16, so no quoting can go wrong.)
-  const dpapi = (verb: "Protect" | "Unprotect", data: string): string => {
-    const r = run(exe, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(psScript(verb), "utf16le").toString("base64")], { env: { [PS_DATA]: data }, timeout: 30_000 });
-    const out = r.stdout.replace(/^\uFEFF/, "").trim();
-    if (r.status === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(out)) return out;
-    if (r.status === 0) throw new Error("Windows data protection gave back something that isn't what was asked for");
-    if (!r.failed && verb === "Unprotect") throw new Error("Windows couldn't decrypt it (it was kept by another Windows account, or on another machine)");
-    throw new Error(said(r, "Windows data protection"));
-  };
-  return {
-    store: "dpapi", cached: true,
-    get({ name }) {
-      const { items, damaged } = keptItems();
-      if (damaged) return { state: "unreachable", why: DAMAGED };
-      const kept = items[name];
-      if (kept?.dpapi) {
-        try { return { state: "found", value: Buffer.from(dpapi("Unprotect", kept.dpapi), "base64").toString("utf8") }; }
-        catch (e) { return { state: "unreachable", why: (e as Error).message }; }
-      }
-      // (One kept plain, from a time PowerShell couldn't be run, still reads; the next save encrypts it.)
-      return typeof kept?.plain === "string" && kept.plain ? { state: "found", value: kept.plain } : { state: "missing" };
-    },
-    set({ name }, value) {
-      const sealed = dpapi("Protect", Buffer.from(value, "utf8").toString("base64"));
-      keepItems({ ...itemsToChange(), [name]: { dpapi: sealed } });
-    },
     remove: removeKept,
   };
 }
@@ -297,7 +254,6 @@ function backend(): SecretBackend {
     try {
       if (process.platform === "darwin" && existsSync(SECURITY)) chosen = keychainStore();
       else if (process.platform === "linux" && onPath("secret-tool") && sessionBus()) chosen = libsecretStore();
-      else if (process.platform === "win32" && existsSync(powershell())) chosen = dpapiStore();
     } catch { /* can't tell: the file */ }
   }
   found = { at, backend: chosen ?? fileStore() };
@@ -309,7 +265,6 @@ export const secretBackend = (): SecretStore => backend().store;
 export function secretPlace(store: SecretStore = secretBackend()): string {
   return store === "keychain" ? "the macOS keychain"
     : store === "libsecret" ? "the system keyring"
-    : store === "dpapi" ? `${SECRETS_FILE}, encrypted for your Windows account`
     : `${SECRETS_FILE}, a file only you can read`;
 }
 

@@ -80,7 +80,7 @@ if (lsp === "on" && writeTo) throw new Error("--write-baseline records the camp 
 const wanted = args.filter((a, i) => !a.startsWith("--") && !taken.has(i));
 const unknown = wanted.filter((id) => !CASES.some((c) => c.id === id));
 const cases = wanted.length ? CASES.filter((c) => wanted.includes(c.id)) : CASES;
-// A file's name as shown: from the repo's top with forward slashes (on Windows too), or in full when it's elsewhere.
+// A file's name as shown: from the repo's top with forward slashes, or in full when it's elsewhere.
 const shown = (file: string) => {
   const within = relative(REPO, file);
   return within.startsWith("..") || isAbsolute(within) ? file : within.replaceAll("\\", "/");

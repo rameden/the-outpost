@@ -6,7 +6,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { request } from "node:http";
-import { enterSandbox, NEEDS_POSIX } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 
 enterSandbox("bg-sandbox");
 const { bashFor, mustLeaveSandbox, rl } = await import("../../src/tools/tools.tool.ts");
@@ -47,7 +47,7 @@ test("only a background process that will serve leaves the sandbox, and only Lin
   assert.equal(mustLeaveSandbox({ background: false }, "bwrap"), false, "a command that returns isn't a server anyone reaches");
   assert.equal(mustLeaveSandbox({}, "bwrap"), false);
   assert.equal(mustLeaveSandbox({ background: true }, "seatbelt"), false, "macOS lets it listen on localhost");
-  assert.equal(mustLeaveSandbox({ background: true }, null), false, "no sandbox (Windows): as before");
+  assert.equal(mustLeaveSandbox({ background: true }, null), false, "no sandbox: as before");
 });
 
 test("a background process's id rides along to the proxy as its user name", () => {
@@ -119,7 +119,7 @@ test("Linux: a background process that won't serve stays in the sandbox, without
   await stopProcs("all", "done", 500);
 });
 
-test("Linux: with nobody to ask (a scheduled job), a background server isn't run, and it says why", { skip: linux || NEEDS_POSIX }, async () => {
+test("Linux: with nobody to ask (a scheduled job), a background server isn't run, and it says why", { skip: linux }, async () => {
   setApprovalLevel("god");
   try {
     const before = asked.length;

@@ -173,10 +173,8 @@ async function prompt(id, text) {
     if (step.wait) await wait(step.wait);
     if (step.answerThenExit) {
       // Its answer is still on its way out when it goes: something it started, which holds the
-      // same output, writes it a moment after this process has exited. (Windows closes that output
-      // with the process that owned it, so there the answer is written first and it exits behind it.)
+      // same output, writes it a moment after this process has exited.
       const answer = JSON.stringify({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
-      if (process.platform === "win32") return void process.stdout.write(answer + "\n", () => process.exit(step.answerThenExit));
       spawn(process.execPath, ["-e", "setTimeout(()=>process.stdout.write(process.env.FAKE_ANSWER+'\\n'),50)"], { env: { ...process.env, FAKE_ANSWER: answer }, stdio: ["ignore", "inherit", "ignore"] });
       process.exit(step.answerThenExit);
     }

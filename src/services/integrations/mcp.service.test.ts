@@ -57,7 +57,7 @@ test("status shows connected servers and errors", async () => {
   assert.equal(status.find((s) => s.name === "notes")?.state, "connected");
   const broken = status.find((s) => s.name === "broken");
   assert.equal(broken?.state, "error");
-  assert.match(broken?.error ?? "", /ENOENT|Connection closed/); // (how a missing program is reported differs on Windows)
+  assert.match(broken?.error ?? "", /ENOENT|Connection closed/);
 });
 
 // The notes server's process id, as it wrote it when it last started.

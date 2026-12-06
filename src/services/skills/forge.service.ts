@@ -14,8 +14,7 @@ import { emit } from "../run/events.service.js";
 import { noteSkillCreated } from "./curator.service.js";
 import { a, w } from "../crew/words.service.js";
 import { campFile, skillsDir } from "../../config/paths.js";
-// Paths inside the camp are written with forward slashes on every system (Windows takes them too),
-// so what the crew and the page are shown reads the same everywhere.
+// Paths inside the camp are written with forward slashes.
 const join = posix.join;
 
 const SKILLS_DIR = skillsDir();

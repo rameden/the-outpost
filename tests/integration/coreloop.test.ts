@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_SH } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from "../helpers/fake-api.ts";
 
 enterSandbox("coreloop");
@@ -545,7 +545,7 @@ test("a folder with no checks says so: nothing ran, here is what could, and nobo
   setLinkVerify(link.name, []);
 });
 
-test("found checks run only when that is turned on, and then say where they came from", { skip: NEEDS_SH }, async () => {
+test("found checks run only when that is turned on, and then say where they came from", async () => {
   assert.equal(runFoundChecksOn(), false, "off unless you turn it on");
   setRunFoundChecks(true);
   try {

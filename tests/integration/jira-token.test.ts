@@ -11,7 +11,7 @@ import http from "node:http";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, WINDOWS } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { listenLocally } from "../helpers/stand-in.ts";
 import type { SecretBackend, SecretItem } from "../../src/services/outposts/secrets.service.ts";
 
@@ -79,7 +79,7 @@ const LEGACY = { siteUrl: SITE, email: EMAIL, apiToken: OLD, accountId: "abc", d
 function legacyFile(): string {
   const text = JSON.stringify(LEGACY, null, 2);
   writeFileSync(j.JIRA_PATH, text);
-  if (!WINDOWS) chmodSync(j.JIRA_PATH, 0o644); // (worse than it was ever written, to see the rewrite put it right)
+  chmodSync(j.JIRA_PATH, 0o644); // (worse than it was ever written, to see the rewrite put it right)
   return text;
 }
 const savedFile = () => readFileSync(j.JIRA_PATH, "utf8");
@@ -107,7 +107,7 @@ test("a token left in camp/jira.json moves to the secret store the first time it
   const { apiToken: _gone, ...who } = LEGACY;
   assert.deepEqual(JSON.parse(savedFile()), who, "who's linked is kept as it was; the token has left the file");
   assert.ok(!savedFile().includes(OLD));
-  if (!WINDOWS) assert.equal(statSync(j.JIRA_PATH).mode & 0o777, 0o600);
+  assert.equal(statSync(j.JIRA_PATH).mode & 0o777, 0o600);
   assert.deepEqual(secrets.readSecret("jira-token"), { state: "found", value: OLD });
   assert.equal(secrets.getSecret("jira-token"), OLD);
 
@@ -198,7 +198,7 @@ for (const failure of FAILURES) {
   });
 }
 
-test("a file that can't be rewritten keeps its token too", { skip: WINDOWS || process.getuid?.() === 0 ? "needs a folder that can be made read-only" : false }, () => {
+test("a file that can't be rewritten keeps its token too", { skip: process.getuid?.() === 0 ? "needs a folder that can be made read-only" : false }, () => {
   const k = keychain();
   secrets.useSecretBackend(k);
   const before = legacyFile();

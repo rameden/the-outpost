@@ -77,7 +77,7 @@ type Live = Proc & {
   timer: NodeJS.Timeout;
   stopping?: Promise<void>;
   stopped?: boolean;                // that stop has seen the group gone (or done all it can)
-  killed?: boolean;                 // killProcsNow has sent it SIGKILL (or taskkill) already
+  killed?: boolean;                 // killProcsNow has sent it SIGKILL already
   refused?: Set<string>;            // hosts the sandbox's proxy turned away for it (each said once)
 };
 // What camp/procs.json keeps of each: enough to find it again after a crash, and to say what it was.
@@ -108,11 +108,9 @@ function nextId(): string {
 
 // When a process started, as ps says it (a pid used again by something else won't match).
 export function startTimeOf(pid: number): string | undefined {
-  if (process.platform === "win32") return undefined;
   try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined; } catch { return undefined; }
 }
 const startTimeLater = (pid: number) => new Promise<string | undefined>((ok) => {
-  if (process.platform === "win32") return ok(undefined);
   execFile("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" }, (err, out) => ok(err ? undefined : out.trim() || undefined));
 });
 const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
@@ -340,8 +338,7 @@ function serving(p: Live, port: number): void {
 // A plain shell, for tests and for anything without a sandbox to go through.
 export function localSpawner(command: string, cwd: string, env: NodeJS.ProcessEnv = process.env): Spawner {
   return (port) => {
-    const shell = process.platform === "win32" ? { file: process.env.ComSpec ?? "cmd.exe", args: ["/d", "/s", "/c", command] } : { file: "/bin/sh", args: ["-c", command] };
-    return spawn(shell.file, shell.args, { cwd, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"], env: { ...env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, windowsHide: true });
+    return spawn("/bin/sh", ["-c", command], { cwd, detached: true, stdio: ["pipe", "pipe", "pipe"], env: { ...env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) } });
   };
 }
 
@@ -472,7 +469,7 @@ export async function stopProc(id: string, why = "stopped", graceMs?: number): P
     ended(p, "stopped", why);
     p.stopping ??= (async () => {
       try { p.child.stdin?.end(); } catch { /* closed */ }
-      await stopGroup(p.pid, process.platform, graceMs);
+      await stopGroup(p.pid, graceMs);
       p.stopped = true;
       // (the pipes close once nothing holds them; a moment for its last words)
       await Promise.race([p.closed, new Promise((ok) => setTimeout(ok, 500))]);
@@ -491,8 +488,7 @@ export async function stopProcs(of: { quest: string } | { expedition: string } |
   return theirs.length;
 }
 
-// The exit hook: nothing can be waited for, so straight to SIGKILL (on Windows, taskkill of the
-// tree). That includes one whose stop is still under way: the process ending now would leave the
+// The exit hook: nothing can be waited for, so straight to SIGKILL. That includes one whose stop is still under way: the process ending now would leave the
 // rest of that stop undone. procs.json is left as it was, so the next start can say these ended
 // when the outpost restarted. kill: for tests.
 export function killProcsNow(kill: (pid: number) => void = (pid) => killGroupNow(pid)): void {
@@ -528,14 +524,14 @@ export async function sweepOrphans(graceMs?: number): Promise<number> {
   const left: Promise<void>[] = [];
   for (const k of file.procs) {
     endedAtRestart.set(k.id, k);
-    if (process.platform === "win32" || procs.has(k.id)) continue;
+    if (procs.has(k.id)) continue;
     const leader = pidAlive(k.pid);
     // A pid can't be handed out again while a process group of that number exists: a group with
     // its leader gone is still the one it started. A live leader has to have started when it did.
     const ours = leader ? !!k.startTime && startTimeOf(k.pid) === k.startTime : groupAlive(k.pid);
     if (!ours) continue;
     stopped++;
-    left.push(stopGroup(k.pid, process.platform, graceMs));
+    left.push(stopGroup(k.pid, graceMs));
   }
   await Promise.all(left);
   try { writeAtomic(PROCS_FILE, JSON.stringify({ next, procs: [...procs.values()].filter((p) => p.state === "running").map(kept) }, null, 1)); } catch { /* fine */ }

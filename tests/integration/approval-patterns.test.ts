@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { enterSandbox, NEEDS_POSIX } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 
 enterSandbox("approval-patterns");
 
@@ -21,7 +21,7 @@ const REAL = `cd ${REPO_DIR} && export PATH=/opt/homebrew/bin:$PATH && TZ=UTC pn
 const lists = (l: { allow?: string[]; deny?: string[]; ask?: string[]; exact?: string[] }) => setShellLists({ allow: [], deny: [], ask: [], exact: [], ...l });
 const words = (cmd: string) => splitWrapped(cmd)?.map((p) => p.words.join(" ")) ?? null;
 
-test("the reader splits a wrapped command into its parts, quotes off and harmless redirects dropped", { skip: NEEDS_POSIX }, () => {
+test("the reader splits a wrapped command into its parts, quotes off and harmless redirects dropped", () => {
   assert.deepEqual(words(REAL), [`cd ${REPO_DIR}`, "export PATH=/opt/homebrew/bin:$PATH", "TZ=UTC pnpm exec jest src/a.test.ts", "tail -30", "echo EXIT: $?"]);
   assert.deepEqual(words("a && b || c ; d | e"), ["a", "b", "c", "d", "e"]);
   assert.deepEqual(words("git commit -m 'one; two && three'"), ["git commit -m one; two && three"]); // quoted separators are text
@@ -29,7 +29,7 @@ test("the reader splits a wrapped command into its parts, quotes off and harmles
   assert.deepEqual(words("jest a.test.ts;"), ["jest a.test.ts"]);
 });
 
-test("the reader gives up (so the command asks) on anything it can't be sure of", { skip: NEEDS_POSIX }, () => {
+test("the reader gives up (so the command asks) on anything it can't be sure of", () => {
   const refused = [
     "jest $(cat x)", "jest `cat x`", "jest \"$(rm -rf .)\"", "jest \"`id`\"",   // a command inside the command
     "jest > out.txt", "jest >> out.txt", "jest < in.txt", "jest 2> err.txt", "jest 2>&1file", "jest >/dev/nullx", "jest &> all.txt",
@@ -43,7 +43,7 @@ test("the reader gives up (so the command asks) on anything it can't be sure of"
   for (const cmd of refused) assert.equal(splitWrapped(cmd), null, JSON.stringify(cmd));
 });
 
-test("a wrapped command runs without asking when its one real part matches a pattern you kept", { skip: NEEDS_POSIX }, () => {
+test("a wrapped command runs without asking when its one real part matches a pattern you kept", () => {
   lists({ allow: ["pnpm exec jest *"] });
   assert.equal(auto(REAL), "yours");
   assert.equal(auto(REAL.replace("src/a.test.ts", "src/other/b.test.ts")), "yours"); // the next test file doesn't ask again
@@ -57,7 +57,7 @@ test("a wrapped command runs without asking when its one real part matches a pat
   assert.equal(auto(REAL), null);
 });
 
-test("a second command can't be smuggled in after an allowed one", { skip: NEEDS_POSIX }, () => {
+test("a second command can't be smuggled in after an allowed one", () => {
   lists({ allow: ["pnpm exec jest *", "npm run test:*"] });
   const ok = "pnpm exec jest a.test.ts";
   const smuggled = [
@@ -82,7 +82,7 @@ test("a second command can't be smuggled in after an allowed one", { skip: NEEDS
   for (const cmd of smuggled) assert.equal(auto(cmd), null, JSON.stringify(cmd));
 });
 
-test("\"Never run\" and \"Always ask\" win over any pattern, however the command is wrapped or spelt", { skip: NEEDS_POSIX }, () => {
+test("\"Never run\" and \"Always ask\" win over any pattern, however the command is wrapped or spelt", () => {
   const spellings = (cmd: string) => [
     cmd, `TZ=UTC ${cmd}`, `cd ${REPO_DIR} && ${cmd}`, `${cmd} 2>&1 | tail -30`, `${cmd}; echo "EXIT: $?"`, `set -e; ${cmd}`,
     `export PATH=/opt/homebrew/bin:$PATH && ${cmd}`, cmd.replace(" ", "  "), cmd.replace(/^(\w+) (\w+)/, `$1 "$2"`), cmd.replace(/^(\w+) (\w+)/, `'$1' $2`),
@@ -110,7 +110,7 @@ test("\"Never run\" and \"Always ask\" win over any pattern, however the command
   assert.equal(auto(REAL), "yours");
 });
 
-test("built-in read-only commands can be wrapped too, but aren't mixed with ones you allowed", { skip: NEEDS_POSIX }, () => {
+test("built-in read-only commands can be wrapped too, but aren't mixed with ones you allowed", () => {
   lists({ allow: ["pnpm exec jest *"] });
   assert.equal(auto("git status"), "builtin");
   assert.equal(auto(`cd ${REPO_DIR} && git status 2>&1 | head -20`), "builtin");
@@ -126,7 +126,7 @@ test("built-in read-only commands can be wrapped too, but aren't mixed with ones
   assert.equal(auto("cd /etc && npm run build"), null);
 });
 
-test("a card offers a pattern that names the program and what it does", { skip: NEEDS_POSIX }, () => {
+test("a card offers a pattern that names the program and what it does", () => {
   assert.equal(proposePattern(REAL), "pnpm exec jest *");
   assert.equal(proposePattern("pnpm exec jest"), "pnpm exec jest");
   assert.equal(proposePattern("npm run test:unit -- --watch=false"), "npm run test:unit *");
@@ -145,7 +145,7 @@ test("a card offers a pattern that names the program and what it does", { skip: 
   }
 });
 
-test("no pattern is offered for sudo, deleting, pushing, installs or anything that reaches the network", { skip: NEEDS_POSIX }, () => {
+test("no pattern is offered for sudo, deleting, pushing, installs or anything that reaches the network", () => {
   const none = [
     "sudo make install", "sudo ls", "rm -rf build", "rmdir build", "git clean -fdx", "git reset --hard HEAD~1", "git rm a.txt",
     "git push", "git push origin main --force", "git pull", "git fetch origin", "git clone https://github.com/a/b", "npm publish", "gh pr create --fill", "vercel deploy",
@@ -161,7 +161,7 @@ test("no pattern is offered for sudo, deleting, pushing, installs or anything th
   for (const cmd of none) assert.equal(proposePattern(cmd), null, JSON.stringify(cmd));
 });
 
-test("a pattern you edited on the card is checked again before it's kept", { skip: NEEDS_POSIX }, () => {
+test("a pattern you edited on the card is checked again before it's kept", () => {
   const refused = [
     "", "*", "* jest", "pnpm *", "pnpm exec *", "npm run *", "git *", "git push*", "git push *", "git commit*", "sudo *", "sudo pnpm exec jest *", "rm *", "rm -rf *",
     "npm install *", "npm i *", "curl *", "gh *", "npx *", "bash *", "sh -c *", "node *", "node -e *", "python3 *", "python3 -m *", "python3 -m pip *", "env *",

@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { enterSandbox } from "../helpers/sandbox.ts";
-import { FIXTURE, describeRoutes, formatRoutes, loadTable, readRoutes, sortRoutes, type Route } from "../../scripts/route-inventory.ts";
+import { FIXTURE, formatRoutes, readRoutes, sortRoutes, type Route } from "../../scripts/route-inventory.ts";
 
 enterSandbox("route-inventory"); // the table loads the server's modules: in a folder of its own
 const fixture = JSON.parse(readFileSync(FIXTURE, "utf8")) as Route[];
@@ -17,11 +17,6 @@ after(() => rl.close());
 
 test("the routes the server answers are the ones on the list", () => {
   assert.deepEqual(sortRoutes(actual), fixture, "regenerate with `npx tsx scripts/route-inventory.ts --write` only if the change is meant");
-});
-
-test("a checkout with Windows line ends reads the same routes", async () => {
-  const handlerCrlf = (handler: unknown) => String(handler).replace(/\r?\n/g, "\r\n");
-  assert.deepEqual(sortRoutes(describeRoutes(await loadTable(), handlerCrlf)), fixture);
 });
 
 test("the list is in order, one route to a line, with nothing twice", () => {

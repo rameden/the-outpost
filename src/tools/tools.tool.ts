@@ -20,7 +20,7 @@ import { say, w } from "../services/crew/words.service.js";
 import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
-import { agentShell, canon as realOf, groupAlive, shellNote, stopTree } from "../utils/platform.js";
+import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
 import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
 import { procsFull, startProc, type ProcScope } from "../services/run/procs.service.js";
@@ -306,11 +306,9 @@ async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPl
   if (o.sandbox && sandboxKind() === "seatbelt" && allowedHosts().length) {
     try { env = { ...env, ...proxyEnv(await ensureProxy(), o.proxyTag) }; } catch { /* no proxy: no network, as before */ }
   }
-  const io = { cwd: o.cwd, detached: process.platform !== "win32", stdio: [o.stdin, "pipe", "pipe"] as ["pipe", "pipe", "pipe"], env, windowsHide: true };
+  const io = { cwd: o.cwd, detached: true, stdio: [o.stdin, "pipe", "pipe"] as ["pipe", "pipe", "pipe"], env };
   const box = o.sandbox ? sandboxed(command, o.sandbox) : null;
-  // On Windows the command goes to Git Bash (or PowerShell, without it): see platform.ts.
-  const shell = agentShell();
-  return box ? spawn(box.file, box.args, io) : shell ? spawn(shell.file, shell.args(command), io) : spawn(command, { ...io, shell: true });
+  return box ? spawn(box.file, box.args, io) : spawn(command, { ...io, shell: true });
 }
 
 // After the command's shell has exited, how long its output pipes may stay open before it's taken
@@ -370,7 +368,7 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     // Its shell has exited, but its pipes may be held by something it started with & (which is
     // still in its process group: with nothing left there, the output is just still draining).
     child.on("exit", (code) => {
-      if (ended || process.platform === "win32" || !child.pid) return;
+      if (ended || !child.pid) return;
       const pid = child.pid;
       pipesTimer = setTimeout(() => { if (groupAlive(pid)) settle(code, true); }, PIPES_GRACE_MS);
     });
@@ -502,7 +500,7 @@ function listsWorktree(common: string, top: string): boolean {
 // listens where neither the browser nor another command can reach it. So a background process that
 // will serve (the default; listens: false says it won't) runs outside it, if the user agrees. Not
 // --share-net: that would hand every sandboxed command the whole network. macOS's sandbox lets a
-// command listen on localhost; Windows has none.
+// command listen on localhost.
 export const mustLeaveSandbox = (o: { background?: unknown; listens?: unknown }, kind = sandboxKind()) =>
   o.background === true && o.listens !== false && kind === "bwrap";
 const LISTEN_WHY = "It would run outside the sandbox: it needs to listen on a port, which the Linux sandbox doesn't allow.";
@@ -598,7 +596,7 @@ function shellFor(self: string, was: string): Tool {
         "both are absolute, so they mean the same folder wherever the command runs, while camp/… would mean a folder inside the project. " +
         "Don't sleep to wait for something running in the background; check on it with a quick command, and say what you're waiting for. " +
         "To start a dev server or a watcher, use background: true rather than & or nohup: it returns at once with an id, and process_output, " +
-        "process_wait, process_input and process_stop work with it from there." + shellNote(),
+        "process_wait, process_input and process_stop work with it from there.",
       input_schema: {
         type: "object",
         properties: {

@@ -27,7 +27,7 @@ let found: Rg | null | undefined;
 function bundledClaude(): string | null {
   try {
     const pkg = createRequire(import.meta.url).resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`);
-    return join(dirname(pkg), process.platform === "win32" ? "claude.exe" : "claude");
+    return join(dirname(pkg), "claude");
   } catch { return null; }
 }
 
@@ -70,8 +70,7 @@ function rg(args: string[], cwd: string, onLine: (line: string) => boolean, time
 const inCamp = (dir: string) => { const r = relative(CAMP_ROOT, dir); return r === "" || (!r.startsWith(".." + sep) && r !== ".."); };
 function baseArgs(dir: string): string[] {
   const skip = (inCamp(dir) ? SKIP_DIRS : [".git", "node_modules"]).flatMap((d) => ["-g", `!${d}`]);
-  // --path-separator: on Windows ripgrep would answer with backslashes (.\\src\\a.ts); everything here speaks /.
-  return ["--hidden", "--path-separator", "/", ...(inCamp(dir) ? ["--no-ignore"] : []), ...skip, "-g", "!.env*", "-g", "!.DS_Store"];
+  return ["--hidden", ...(inCamp(dir) ? ["--no-ignore"] : []), ...skip, "-g", "!.env*", "-g", "!.DS_Store"];
 }
 
 // ---------- Listing files ----------

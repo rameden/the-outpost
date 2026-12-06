@@ -9,7 +9,7 @@
 //   (another branch, an edit), they're off until you look again and trust them again.
 // - Read from the folder that was linked, never from an expedition's worktree of it, and the
 //   crew's file tools can't write .claude/settings*.json (links.service.ts, tools.tool.ts).
-// - They always run in the sandbox; where there's none (Windows), they don't run at all.
+// - They always run in the sandbox; where there's none, they don't run at all.
 //
 // How they translate:
 // - PreToolUse, Stop and PreCompact are the camp's events of the same name.

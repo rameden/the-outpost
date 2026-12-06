@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_POSIX } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from "../../../tests/helpers/fake-api.ts";
 
 const CAMP = enterSandbox("newproject");
@@ -124,7 +124,7 @@ test("adopting refuses the outpost's own folders, folders outside it, and folder
   assert.equal((await startProject({ from: out })).state, "adopted");
 });
 
-test("adopting refuses a symlink inside the folder", { skip: NEEDS_POSIX }, async () => {
+test("adopting refuses a symlink inside the folder", async () => {
   const made = join(CAMP, "linky");
   mkdirSync(made);
   symlinkSync(join(CAMP, "camp"), join(made, "to-camp"));

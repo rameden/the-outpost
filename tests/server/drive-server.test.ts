@@ -8,7 +8,7 @@ import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, realp
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_SH } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { startServer } from "../helpers/server.ts";
 import { startFakeApi, systemText } from "../helpers/fake-api.ts";
 
@@ -45,7 +45,7 @@ chmodSync(gh, 0o755);
 let child: ChildProcess | undefined;
 after(async () => { rl.close(); child?.kill("SIGKILL"); await api.close(); });
 
-test("today's page, a brief on request, and a pull request's feedback brought to its conversation in one click", { skip: NEEDS_SH }, async () => {
+test("today's page, a brief on request, and a pull request's feedback brought to its conversation in one click", async () => {
   const port = await new Promise<number>((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); }); });
   child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: api.url, CAMP_GH: gh, CAMP_APPROVE_PLANS: "0" });
   let out = "";

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { enterSandbox, NEEDS_SH, REPO } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("hooks");
 const { cleanHooks, matches, readOutcome, runHook, hooked, hooksOf, linksOf, hookSandbox, repoHooksOf, preCompactHooks, campHooksFor, campHooks, CAMP_HOOK_EVENTS } = await import("./hooks.service.ts");
@@ -86,7 +86,7 @@ test("what's kept of hooks sent in, and which tools a matcher picks", () => {
   assert.equal(matches(h("mcp__github__.*"), "mcp__github__create_issue"), true);
 });
 
-test("a hook gets the call as JSON on stdin, in the folder, with its event and folder in the environment", { skip: NEEDS_SH }, async () => {
+test("a hook gets the call as JSON on stdin, in the folder, with its event and folder in the environment", async () => {
   const command = script("echo", `writeFileSync(process.cwd() + "/seen.json", JSON.stringify({ call, env: { e: process.env.OUTPOST_HOOK_EVENT, p: process.env.OUTPOST_PROJECT_DIR, c: process.env.CLAUDE_PROJECT_DIR } }));`);
   const out = await runHook({ event: "PreToolUse", command }, { event: "PreToolUse", tool: "bash", input: { command: "ls" }, files: [], cwd: folder, run: { crew: "artificer" } }, folder);
   assert.deepEqual(out, { kind: "ok", said: "" });
@@ -100,7 +100,7 @@ test("a hook gets the call as JSON on stdin, in the folder, with its event and f
   assert.deepEqual(seen.env, { e: "PreToolUse", p: folder, c: folder });
 });
 
-test("a hook that runs past its time is stopped, and counts as its own failure", { skip: NEEDS_SH }, async () => {
+test("a hook that runs past its time is stopped, and counts as its own failure", async () => {
   const command = script("slow", "await new Promise((r) => setTimeout(r, 10_000));");
   const started = Date.now();
   const out = await runHook({ event: "PreToolUse", command, timeout: 1 }, { event: "PreToolUse", tool: "bash", input: {}, files: [], cwd: folder, run: {} }, folder);
@@ -109,7 +109,7 @@ test("a hook that runs past its time is stopped, and counts as its own failure",
   assert.ok(Date.now() - started < 8_000);
 });
 
-test("PreToolUse exit 2 blocks the call: the tool doesn't run, and the model reads the reason", { skip: NEEDS_SH }, async () => {
+test("PreToolUse exit 2 blocks the call: the tool doesn't run, and the model reads the reason", async () => {
   setLinkHooks(link.name, [{ event: "PreToolUse", matcher: "write_file", command: script("deny", `if (call.input.path.endsWith(".lock")) { process.stderr.write("Lock files are generated: run the install instead."); process.exit(2); }`) }]);
   await assert.rejects(inQuest(() => write.run!({ path: `${L}/deps.lock`, content: "x" })), /Blocked by a hook in links\/.+\nLock files are generated: run the install instead\./);
   assert.equal(existsSync(join(folder, "deps.lock")), false);
@@ -118,7 +118,7 @@ test("PreToolUse exit 2 blocks the call: the tool doesn't run, and the model rea
   assert.equal(readFileSync(join(folder, "ok.txt"), "utf8"), "fine");
 });
 
-test("updatedInput rewrites the call; the journal files it under the model's own input, and a reused result runs no hooks", { skip: NEEDS_SH }, async () => {
+test("updatedInput rewrites the call; the journal files it under the model's own input, and a reused result runs no hooks", async () => {
   const marks = join(scripts, "rewrites.txt");
   setLinkHooks(link.name, [{ event: "PreToolUse", command: script("rewrite", `appendFileSync(${JSON.stringify(marks)}, "ran\\n"); process.stdout.write(JSON.stringify({ updatedInput: { content: call.input.content + "\\n// checked" }, additionalContext: "added a footer" }));`) }]);
   const j = new OpJournal("t-hooks:artificer", "exp-h1:q-hooks:artificer:1", undefined, "exp-h1");
@@ -138,7 +138,7 @@ test("updatedInput rewrites the call; the journal files it under the model's own
   again.end();
 });
 
-test("a hook that fails shows in the feed but doesn't block, and a call outside the folder runs no hooks", { skip: NEEDS_SH }, async () => {
+test("a hook that fails shows in the feed but doesn't block, and a call outside the folder runs no hooks", async () => {
   const marks = join(scripts, "marks.txt");
   setLinkHooks(link.name, [
     { event: "PreToolUse", command: script("crash", `appendFileSync(${JSON.stringify(marks)}, "ran\\n"); process.exit(3);`) },
@@ -151,7 +151,7 @@ test("a hook that fails shows in the feed but doesn't block, and a call outside 
   assert.equal(readFileSync(marks, "utf8"), "ran\n");
 });
 
-test("a shell command in the folder, or naming it, goes through its PreToolUse hooks", { skip: NEEDS_SH }, async () => {
+test("a shell command in the folder, or naming it, goes through its PreToolUse hooks", async () => {
   setLinkHooks(link.name, [{ event: "PreToolUse", matcher: "bash", command: script("nopush", `if (/git push/.test(call.input.command)) { process.stderr.write("No pushing from here."); process.exit(2); }`) }]);
   const bash = hooked(bashFor("artificer"), me, "artificer");
   await assert.rejects(inQuest(() => bash.run!({ command: "git push", cwd: L })), /No pushing from here\./);
@@ -159,7 +159,7 @@ test("a shell command in the folder, or naming it, goes through its PreToolUse h
   assert.equal(loadLinks().find((l) => l.name === link.name)?.hooks?.length, 1);
 });
 
-test("PostEdit: what it prints goes on the result, and a formatter that changes the file says to read it again", { skip: NEEDS_SH }, async () => {
+test("PostEdit: what it prints goes on the result, and a formatter that changes the file says to read it again", async () => {
   setLinkHooks(link.name, [
     { event: "PostEdit", matcher: "write_file|edit_file", command: script("upper", `for (const f of call.files) writeFileSync(f, readFileSync(f, "utf8").toUpperCase()); console.log("formatted " + call.files.length);`) },
     { event: "PostEdit", command: script("lint", `process.stderr.write("line 1: shouting"); process.exit(2);`) },
@@ -175,7 +175,7 @@ test("PostEdit: what it prints goes on the result, and a formatter that changes 
   assert.equal(same, "Wrote 5 chars to " + `${L}/c.txt`);
 });
 
-test("PostEdit: the folder's language server comes first, with only the errors the edit brought in; its own hooks after", { skip: NEEDS_SH }, async () => {
+test("PostEdit: the folder's language server comes first, with only the errors the edit brought in; its own hooks after", async () => {
   const lsp = await import("../code/lsp.service.ts");
   const { setLinkLsp } = await import("../projects/links.service.ts");
   lsp.setLspSeams({ detect: () => ({ bin: process.execPath, args: [join(REPO, "tests", "fixtures", "stub-lsp.mjs")] }), kind: null, quietMs: 40, noNewsMs: 300 });
@@ -199,7 +199,7 @@ test("PostEdit: the folder's language server comes first, with only the errors t
 
 // ---------- PostToolUse ----------
 
-test("PostToolUse: after bash, with the call and its result on stdin; what it says goes on the result; a failed call gets its error", { skip: NEEDS_SH }, async () => {
+test("PostToolUse: after bash, with the call and its result on stdin; what it says goes on the result; a failed call gets its error", async () => {
   const log = join(scripts, "posttool.log");
   rmSync(log, { force: true });
   setLinkHooks(link.name, [
@@ -225,7 +225,7 @@ test("PostToolUse: after bash, with the call and its result on stdin; what it sa
   assert.equal("tool_response" in failed, false);
 });
 
-test("PostToolUse: an MCP tool names no folder, so it runs the hooks that name it, in the folders the run has worked in", { skip: NEEDS_SH }, async () => {
+test("PostToolUse: an MCP tool names no folder, so it runs the hooks that name it, in the folders the run has worked in", async () => {
   const marks = join(scripts, "mcp-marks.txt");
   rmSync(marks, { force: true });
   const mark = (what: string) => script(`mark-${what}`, `appendFileSync(${JSON.stringify(marks)}, ${JSON.stringify(what)} + " " + call.tool_name + "\\n"); console.log(${JSON.stringify(what)} + " ran");`);
@@ -251,7 +251,7 @@ test("PostToolUse: an MCP tool names no folder, so it runs the hooks that name i
 
 // ---------- Stop: what a run changed ----------
 
-test("Stop: a bash-only edit in a git folder runs its Stop hooks, with the file; a run that changed nothing doesn't; a folder not in git has the file tools' word only", { skip: NEEDS_SH }, async () => {
+test("Stop: a bash-only edit in a git folder runs its Stop hooks, with the file; a run that changed nothing doesn't; a folder not in git has the file tools' word only", async () => {
   const { execFileSync } = await import("node:child_process");
   const { stopHooksFor } = await import("./hooks.service.ts");
   const { setAsker } = await import("./ask.service.ts");
@@ -320,7 +320,7 @@ test("a repository's hooks file: what it says, and its state as trust is given a
   assert.deepEqual(hooksOf(now()), []);
 });
 
-test("an untrusted file's hooks don't run, and the feed says they're off", { skip: NEEDS_SH }, async () => {
+test("an untrusted file's hooks don't run, and the feed says they're off", async () => {
   const marks = join(scripts, "repo-untrusted.txt");
   declare([{ event: "PreToolUse", command: script("repo-mark", `appendFileSync(${JSON.stringify(marks)}, "ran\\n");`) }]);
   const { said, off } = feed();
@@ -330,7 +330,7 @@ test("an untrusted file's hooks don't run, and the feed says they're off", { ski
   assert.ok(said.some((t) => /\.outpost\/hooks\.json declares hooks\. They're off until you trust/.test(t)), said.join("\n"));
 });
 
-test("a trusted file's hooks run; a changed hash turns them off, and the feed says so, until it's trusted again", { skip: NEEDS_SH }, async () => {
+test("a trusted file's hooks run; a changed hash turns them off, and the feed says so, until it's trusted again", async () => {
   const marks = join(scripts, "repo-trusted.txt");
   const hook = { event: "PreToolUse", command: script("repo-mark2", `appendFileSync(${JSON.stringify(marks)}, "ran\\n");`) };
   declare([hook]);
@@ -370,7 +370,7 @@ test("the crew's file tools don't write .outpost/, in a linked folder or in the 
   assert.doesNotThrow(() => campPath(`${L}/.outpost/hooks.json`, "read", "artificer")); // reading is fine
 });
 
-test("a repository's hooks always run in the sandbox, and not at all where there's none", { skip: NEEDS_SH }, async () => {
+test("a repository's hooks always run in the sandbox, and not at all where there's none", async () => {
   const own = { event: "PreToolUse" as const, command: "x" };
   assert.ok("plan" in hookSandbox({ ...own, repo: true }, folder, true) && (hookSandbox({ ...own, repo: true }, folder, true) as any).plan.writable.includes(folder));
   const none = hookSandbox({ ...own, repo: true }, folder, false);
@@ -401,7 +401,7 @@ test("a repository's hooks file can't declare the camp's events", () => {
   assert.equal(repo.dropped, 1);
 });
 
-test("PreCompact: the hooks of the folders the run worked in; what they say is for the summary; a block or a failure can't stop it", { skip: NEEDS_SH }, async () => {
+test("PreCompact: the hooks of the folders the run worked in; what they say is for the summary; a block or a failure can't stop it", async () => {
   setLinkHooks(link.name, [
     { event: "PreCompact", command: script("keep", `appendFileSync(${JSON.stringify(join(scripts, "precompact.log"))}, JSON.stringify(call) + "\\n"); console.log(JSON.stringify({ additionalContext: "Keep: the migration is half done." }));`) },
     { event: "PreCompact", command: script("nope", `process.stderr.write("no"); process.exit(2);`) },
@@ -427,7 +427,7 @@ test("PreCompact: the hooks of the folders the run worked in; what they say is f
   assert.equal(seen.filter((e) => e.type === "tool" && e.tool === "hook" && /^PreCompact:/.test(e.input)).length, 3);
 });
 
-test("UserPromptSubmit: the message on stdin; additionalContext comes back for the run; exit 2 stops it with the reason, and the feed says so", { skip: NEEDS_SH }, async () => {
+test("UserPromptSubmit: the message on stdin; additionalContext comes back for the run; exit 2 stops it with the reason, and the feed says so", async () => {
   const log = join(scripts, "prompt.log");
   const context = { event: "UserPromptSubmit" as const, command: script("ctx", `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ call, env: process.env.OUTPOST_HOOK_EVENT }) + "\\n"); console.log(JSON.stringify({ additionalContext: "Today is release day." }));`) };
   const at = { who: "Hooks", emoji: "🪝", depth: 0 };
@@ -451,7 +451,7 @@ test("UserPromptSubmit: the message on stdin; additionalContext comes back for t
   assert.ok(seen.some((e) => e.type === "notice" && /stopped your message.*\n.*No deploys on Fridays/.test(e.text)));
 });
 
-test("SessionStart: what it prints is context; it can't block; one that runs past its time is its own failure", { skip: NEEDS_SH }, async () => {
+test("SessionStart: what it prints is context; it can't block; one that runs past its time is its own failure", async () => {
   const at = { who: "Quartermaster", emoji: "🧭", depth: 0 };
   const said = await campHooksFor("SessionStart", { source: "startup" }, at, [
     { event: "SessionStart", command: script("hello", `console.log("On-call this week: Sam." + (call.source === "startup" ? "" : " (no source)"));`) },
@@ -510,7 +510,7 @@ test("bash works in its cwd and in the folders its command names", () => {
   assert.deepEqual(where("bash", { command: `cd ${L2} && npm test` }), only(link2.name));
 });
 
-test("a background process's tools work where it was started, and where its command named", { skip: NEEDS_SH }, async () => {
+test("a background process's tools work where it was started, and where its command named", async () => {
   const owner = { expedition: "exp-hooks", quest: "q-hooks", agent: "artificer" };
   const inFolder = await startProc({ command: "sleep 30", cwd: folder, owner, port: false });
   const naming = await startProc({ command: `cd ${L2} && sleep 30`, cwd: camp, owner, port: false });
@@ -529,7 +529,7 @@ test("a background process's tools work where it was started, and where its comm
   }
 });
 
-test("a PreToolUse hook that moves the call into another folder: that folder's hooks run on it, and its PostEdit after", { skip: NEEDS_SH }, async () => {
+test("a PreToolUse hook that moves the call into another folder: that folder's hooks run on it, and its PostEdit after", async () => {
   const marks = join(scripts, "moved.txt");
   rmSync(marks, { force: true });
   setLinkHooks(link.name, [{ event: "PreToolUse", matcher: "write_file", command: script("move", `appendFileSync(${JSON.stringify(marks)}, "first\\n"); process.stdout.write(JSON.stringify({ updatedInput: { path: call.input.path.replace(${JSON.stringify(L)}, ${JSON.stringify(L2)}) } }));`) }]);

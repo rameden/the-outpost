@@ -5,7 +5,7 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { enterSandbox, WINDOWS } from "../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 import { startFakeApi } from "../../tests/helpers/fake-api.ts";
 import { listenLocally } from "../../tests/helpers/stand-in.ts";
 
@@ -92,7 +92,7 @@ test("Anthropic settings validate and privately store a key, with the environmen
   assert.deepEqual(state, { connected: true, saved: true, environment: true, from: "camp" });
   assert.equal(p.anthropicKey(), "saved-key-123456");
   assert.ok(!JSON.stringify(state).includes("key-123456"));
-  if (!WINDOWS) assert.equal(statSync(p.PROVIDERS_PATH).mode & 0o777, 0o600);
+  assert.equal(statSync(p.PROVIDERS_PATH).mode & 0o777, 0o600);
   await assert.rejects(() => readFileFor("scout").run!({ path: p.PROVIDERS_PATH }) as Promise<unknown>);
   await assert.rejects(p.setAnthropicKey("bad-key-123456"), /Anthropic didn't accept/);
   assert.equal(p.anthropicKey(), "saved-key-123456", "a rejected replacement preserves the saved key");
@@ -145,7 +145,7 @@ test("connecting: the provider checks the key, it's kept on disk for you alone, 
   const state = await p.connectProvider("groq", "  good-key-123456 ");
   assert.deepEqual([state.connected, state.from, state.models, state.free], [true, "camp", 1, 0]); // the embedding and speech models aren't offered
   assert.equal(seen.at(-1)!.path, "/models");
-  if (!WINDOWS) assert.equal(statSync(p.PROVIDERS_PATH).mode & 0o777, 0o600); // (Windows has no owner-only mode)
+  assert.equal(statSync(p.PROVIDERS_PATH).mode & 0o777, 0o600);
   assert.ok(!JSON.stringify(p.providersState()).includes("good-key"), "the key isn't in what the page gets");
   assert.match(stateOf("groq").privacy, /free tier/);
   // No crew member can read it.

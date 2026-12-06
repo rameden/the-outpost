@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runAcp, probeRunner, preflight, runnerModel, runnerStart, selfTest, lastSelfTest, heldBackFor, reportsInFull, useRunnerForTests, setRunnerTimingForTests, RUNNERS, CAMP_SERVER, CANARY, setCampProgressForTests, setRunnerSettings, dir, LOG, FAKE, fake, sleep, gone, logged, ran, tool, TOOLS, start, tracking } from "../../tests/helpers/acp-runner.ts";
+import { runAcp, probeRunner, preflight, runnerModel, selfTest, lastSelfTest, heldBackFor, reportsInFull, useRunnerForTests, setRunnerTimingForTests, RUNNERS, CAMP_SERVER, CANARY, setCampProgressForTests, setRunnerSettings, dir, LOG, FAKE, fake, sleep, gone, logged, ran, tool, TOOLS, start, tracking } from "../../tests/helpers/acp-runner.ts";
 
 test("a runner's model is told from a provider's by its prefix", () => {
   assert.deepEqual(runnerModel("copilot:gpt-x"), { runner: "copilot", rest: "gpt-x" });
@@ -342,18 +342,6 @@ test("one look at the CLI is shared by everyone asking at once, and an old answe
   await until(async () => (await probeRunner("copilot", "signin")).models[0].id === "model-b");
   assert.equal((await probeRunner("copilot", "signin")).models[0].id, "model-b", "the new look replaced it");
   assert.equal(starts(), 2, "one new look, however many asked");
-});
-
-test("Windows: the script npm leaves is started through a shell, a real program directly, and nothing unsafe is handed to a shell", () => {
-  const WIN = { PATH: "C:\\Users\\you\\AppData\\Roaming\\npm", PATHEXT: ".COM;.EXE;.BAT;.CMD" };
-  const files = (...list: string[]) => (f: string) => list.some((x) => x.toLowerCase() === f.toLowerCase());
-  const cmd = "C:\\Users\\you\\AppData\\Roaming\\npm\\copilot.cmd", exe = "C:\\Users\\you\\AppData\\Roaming\\npm\\copilot.exe";
-  const args = ["--acp", `--available-tools=${CAMP_SERVER}-read_file,${CAMP_SERVER}-bash`, "--deny-tool=shell"];
-  assert.deepEqual(runnerStart({ file: "copilot", args }, "win32", WIN, files(cmd)), { file: `"${cmd}"`, args, shell: true });
-  assert.deepEqual(runnerStart({ file: "copilot", args }, "win32", WIN, files(exe)), { file: exe, args });
-  assert.deepEqual(runnerStart({ file: "copilot", args }, "win32", WIN, () => false), { file: "copilot", args }, "not there: asked for by name, and 'isn't installed' follows");
-  assert.throws(() => runnerStart({ file: "copilot", args: ["--available-tools=a&calc"] }, "win32", WIN, files(cmd)), /can't be handed safely/);
-  assert.deepEqual(runnerStart({ file: "copilot", args }, "darwin", WIN, files(cmd)), { file: "copilot", args });
 });
 
 // ---------- The check that tries it ----------

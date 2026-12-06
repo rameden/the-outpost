@@ -46,6 +46,6 @@ npm run app:install -- --to ~/Applications   # or in another folder
 - **Closing a window leaves its outpost running.** Quitting stops the outposts the chart started, and warns first when one of them has a run going.
 - **Links that lead outside** open in your own browser.
 
-On Windows and Linux there's no app to install yet: `npm run app` opens the same windows from a terminal.
+On Linux there's no app to install yet: `npm run app` opens the same windows from a terminal.
 
 To reach an outpost from another machine or from your phone, see [Remote access](remote-access.md).

@@ -3,7 +3,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { enterSandbox, NEEDS_SH } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, type Reply } from "../../../tests/helpers/fake-api.ts";
 
 const camp = enterSandbox("agent");
@@ -200,7 +200,7 @@ test("a plain chat sends its persona, then the camp's rules, and nothing of a cr
   assert.doesNotMatch(system.map((b: any) => b.text).join("\n"), /commit-message steps|## Your skills/);
 });
 
-test("on the API runtime, a folder's Stop hooks run when the model stops calling tools: a ✗ goes back to it, twice at most", { skip: NEEDS_SH }, async () => {
+test("on the API runtime, a folder's Stop hooks run when the model stops calling tools: a ✗ goes back to it, twice at most", async () => {
   const { mkdtempSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");

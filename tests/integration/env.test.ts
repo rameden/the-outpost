@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// A file:// URL: --import won't take a bare Windows path (D:\…).
+// A file:// URL, for --import.
 const ENV = pathToFileURL(join(import.meta.dirname, "..", "..", "scripts", "env.mjs")).href;
 const read = (env: Record<string, string>, names: string[], cwd?: string) => {
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("CAMP_") && !k.startsWith("OUTPOST_")));

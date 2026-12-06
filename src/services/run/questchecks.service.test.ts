@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_SH } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("questchecks");
 const { checksFailed, fixBrief, questWithChecks } = await import("./questchecks.service.ts");
@@ -52,7 +52,7 @@ test("what tells a failed check from a passed one, and what the fix brief asks f
   assert.match(fixBrief("✗ npm test"), /Fix what your changes broke, and nothing else\.[\s\S]*✗ npm test$/);
 });
 
-test("a Stop hook that blocks sends the crew member back with its reason, and the checks pass once it's fixed", { skip: NEEDS_SH }, async () => {
+test("a Stop hook that blocks sends the crew member back with its reason, and the checks pass once it's fixed", async () => {
   setLinkHooks(link.name, [{ event: "Stop", command: hook(`if (readFileSync(call.files[0], "utf8") !== "v2") { process.stderr.write("the file should say v2"); process.exit(2); }`) }]);
   const out = await quest();
   assert.equal(out.sent, 2);
@@ -62,7 +62,7 @@ test("a Stop hook that blocks sends the crew member back with its reason, and th
   assert.deepEqual(runs(), ["Stop false", "Stop true"], "the second run knows it was sent back (stop_hook_active)");
 });
 
-test("a Stop hook that always fails stops at the fixAttempts cap", { skip: NEEDS_SH }, async () => {
+test("a Stop hook that always fails stops at the fixAttempts cap", async () => {
   setFixAttempts(2);
   setLinkHooks(link.name, [{ event: "Stop", command: hook(`process.stderr.write("never"); process.exit(2);`) }]);
   const out = await quest();

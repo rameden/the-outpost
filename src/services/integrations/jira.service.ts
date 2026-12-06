@@ -11,7 +11,7 @@
 //
 // Safety:
 //  - The token is kept in your system's own credential store (the macOS keychain, the Linux
-//    keyring, a file encrypted for your Windows account; src/services/outposts/secrets.service.ts says which, and falls back
+//    keyring; src/services/outposts/secrets.service.ts says which, and falls back
 //    to a file only you can read where there's none). camp/jira.json holds who's linked (address,
 //    email, name) and never the token. A link made before this kept the token in camp/jira.json:
 //    it's moved to the store the first time it's read, and taken out of the file once it has read

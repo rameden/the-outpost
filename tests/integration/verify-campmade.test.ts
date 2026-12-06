@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_SH } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 
 enterSandbox("verify-campmade");
 process.env.OUTPOST_PROJECTS_DIR = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-verify-projects-")));
@@ -51,7 +51,7 @@ test("asking for commands (the default): found checks don't run, and the note sa
   assert.deepEqual(out.unchecked, [{ link: link.name, found: ["make test"], campMade: true }]);
 });
 
-test("on the allow list: they run, and the header says where they were found", { skip: NEEDS_SH }, async () => {
+test("on the allow list: they run, and the header says where they were found", async () => {
   setShellLists({ allow: ["make test"] });
   const out = await change();
   assert.match(out.text, FOUND);
@@ -59,7 +59,7 @@ test("on the allow list: they run, and the header says where they were found", {
   assert.deepEqual(out.unchecked, []);
 });
 
-test("god mode with someone here: they run; in a scheduled job, god mode doesn't count", { skip: NEEDS_SH }, async () => {
+test("god mode with someone here: they run; in a scheduled job, god mode doesn't count", async () => {
   setApprovalLevel("god");
   assert.match((await change()).text, FOUND);
   assert.equal(ran(), true);
@@ -70,7 +70,7 @@ test("god mode with someone here: they run; in a scheduled job, god mode doesn't
   }
 });
 
-test("sandbox mode: they run inside the sandbox", { skip: (!sandboxAvailable() && "no sandbox here") || NEEDS_SH }, async () => {
+test("sandbox mode: they run inside the sandbox", { skip: (!sandboxAvailable() && "no sandbox here") }, async () => {
   setApprovalLevel("sandbox");
   assert.match((await change()).text, FOUND);
   assert.equal(ran(), true);

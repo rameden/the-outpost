@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_SH } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("verify");
 const { checkChanges } = await import("./verify.service.ts");
@@ -36,7 +36,7 @@ const inQuest = <T>(fn: (q: string) => Promise<T>) => { const q = `q-${++n}`; re
 const write = (name: string, content = "x\n") => writeFileFor("artificer").run!({ path: `${L}/${name}`, content });
 beforeEach(() => { writeFileSync(marks, ""); setLinkHooks(link.name, []); setLinkCommands(link.name, "verify", []); });
 
-test("a folder with Stop hooks and no commands is checked by its hooks alone, and isn't 'unchecked'", { skip: NEEDS_SH }, async () => {
+test("a folder with Stop hooks and no commands is checked by its hooks alone, and isn't 'unchecked'", async () => {
   setLinkHooks(link.name, [{ event: "Stop", command: hook(`process.stdout.write(JSON.stringify({ additionalContext: "lint is clean" }));`) }]);
   const out = await inQuest(async (q) => { await write("a.ts"); return checkChanges(q, who); });
   assert.match(out.text, new RegExp(`^Automatic checks in ${L} \\(run by the camp after the changes\\):\\n✓ hook: node .*\\n  lint is clean$`));
@@ -44,7 +44,7 @@ test("a folder with Stop hooks and no commands is checked by its hooks alone, an
   assert.equal(ran(), 1);
 });
 
-test("after the folder's commands: a Stop hook that blocks is a ✗; one that fails itself is a ⚠, not held against the work", { skip: NEEDS_SH }, async () => {
+test("after the folder's commands: a Stop hook that blocks is a ✗; one that fails itself is a ⚠, not held against the work", async () => {
   setLinkCommands(link.name, "verify", ["node -e 1"]);
   setLinkHooks(link.name, [
     { event: "Stop", command: hook(`process.exit(1);`) },
@@ -62,7 +62,7 @@ test("after the folder's commands: a Stop hook that blocks is a ✗; one that fa
   assert.equal(checksFailed(alone.text), false, "a hook's own failure sends nobody back");
 });
 
-test("hooks that passed when the crew member stopped aren't run again on the same files; a change runs them again", { skip: NEEDS_SH }, async () => {
+test("hooks that passed when the crew member stopped aren't run again on the same files; a change runs them again", async () => {
   setLinkHooks(link.name, [{ event: "Stop", command: hook("") }, { event: "PostEdit", command: "true" }]);
   await inQuest(async (q) => {
     await write("d.ts");

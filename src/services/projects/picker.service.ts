@@ -1,7 +1,7 @@
 // The system's own "choose a folder" dialog, for linking folders from mission control.
 // A browser's file picker never reveals a folder's real path (only its name and files), but
 // mission control's server runs on your machine, so it can open the native dialog and hand the
-// path back. macOS uses AppleScript; Linux uses zenity or kdialog; Windows uses PowerShell.
+// path back. macOS uses AppleScript; Linux uses zenity or kdialog.
 
 import { execFile } from "node:child_process";
 import { w } from "../crew/words.service.js";
@@ -19,11 +19,6 @@ function commandFor(platform: NodeJS.Platform): Command[] {
       args: ["-e", "activate", "-e", `POSIX path of (choose folder with prompt "${prompt()}")`],
       canceled: (_c, err) => /-128|User canceled/i.test(err),
     }];
-  }
-  if (platform === "win32") {
-    const ps = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; " +
-      `$d.Description = '${prompt()}'; if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath } else { exit 1 }`;
-    return [{ cmd: "powershell", args: ["-NoProfile", "-STA", "-Command", ps], canceled: (c) => c === 1 }];
   }
   return [
     { cmd: "zenity", args: ["--file-selection", "--directory", `--title=${prompt()}`], canceled: (c) => c === 1 },

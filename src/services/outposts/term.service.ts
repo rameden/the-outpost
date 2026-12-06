@@ -46,7 +46,7 @@ export const terminalShells = (): { pid: number; title: string; cwd: string }[] 
 listTerminalsWith(terminalShells);
 export const listTerminals = (): TerminalInfo[] => [...sessions.values()].sort((a, b) => a.opened - b.opened).map(info);
 
-// node-pty ships ready-built for macOS and Windows, but its macOS helper can arrive without its
+// node-pty ships ready-built for macOS, but its macOS helper can arrive without its
 // "executable" flag, and then no shell will start. Set it before the first session.
 let ptyModule: { spawn: (file: string, args: string[], opts: object) => Pty } | null = null;
 function loadPty() {
@@ -134,7 +134,7 @@ export type ShellAccount = { set?: NodeJS.ProcessEnv; unset?: string[]; notice?:
 export function openTerminal(o: { project?: string; cols?: unknown; rows?: unknown; folder?: string; sub?: string; title?: string; action?: string; type?: string; locked?: boolean }, account: ShellAccount = {}): TerminalInfo {
   if ([...sessions.values()].filter((s) => s.exited === null).length >= MAX_SESSIONS) throw new Error(`That's ${MAX_SESSIONS} terminals already. Close one first.`);
   const cwd = startFolder(o.project, o.folder, o.sub);
-  const shell = terminalShell(); // your login shell; on Windows, PowerShell (platform.ts)
+  const shell = terminalShell(); // your login shell (platform.ts)
   const cols = clamp(o.cols, 20, 400, 100), rows = clamp(o.rows, 5, 200, 24);
   const env: NodeJS.ProcessEnv = { ...process.env, ...account.set, TERM: "xterm-256color", COLORTERM: "truecolor", MAE_TERMINAL: "1" };
   for (const name of account.unset ?? []) delete env[name];

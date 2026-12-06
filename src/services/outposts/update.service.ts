@@ -50,7 +50,7 @@ export type Run = (cmd: string, args: string[], timeoutMs?: number) => Promise<R
 // A command in the checkout, never waiting on a password (a remote that needs one fails instead).
 export const runIn = (root: string): Run => (cmd, args, timeoutMs = 60_000) => new Promise((done) => {
   execFile(cmd, args, {
-    cwd: root, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true,
+    cwd: root, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" },
   }, (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${stderr}`.trim() || (err ? err.message : "") }));
 });

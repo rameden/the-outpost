@@ -255,7 +255,7 @@ export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: s
 }
 
 function openInBrowser(url: string) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
   try { spawn(cmd, args as string[], { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch { /* the address is printed too */ }
 }
 

@@ -8,14 +8,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NEEDS_POSIX } from "../helpers/sandbox.ts";
+
 import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from "../helpers/fake-api.ts";
 
 // The task's folder, which is also the home folder here. Made before the camp's code loads, since
 // that reads the home folder as it loads.
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-bench-home-")));
 process.env.HOME = home;
-process.env.USERPROFILE = home; // what os.homedir() reads on Windows
 writeFileSync(join(home, "README.md"), "a task\n");
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.invalid", ...args], { cwd: home, stdio: "ignore" });
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "The task as it starts");
@@ -75,7 +74,7 @@ test("bench: only a bench run links the home folder", () => {
   assert.throws(() => addLink(home, "write"), /can't be linked/);
 });
 
-test("bench, solo: the Artificer's commands run without asking, in the linked folder, each stopped at --cmd-timeout; the trajectory is written", { skip: NEEDS_POSIX }, async () => {
+test("bench, solo: the Artificer's commands run without asking, in the linked folder, each stopped at --cmd-timeout; the trajectory is written", async () => {
   const trajectory = join(home, "..", `${home.split("/").pop()}-trajectory.json`);
   script = (b) => {
     if (b.messages.length === 1) return { tools: [{ name: "bash", input: { command: `cd ${home} && echo built > made.txt` } }] };
@@ -107,7 +106,7 @@ test("bench, solo: the Artificer's commands run without asking, in the linked fo
   assert.ok(t.steps.some((s: any) => s.source === "user" && /Build it\./.test(s.message)));
 });
 
-test("bench, full crew: the plan is approved, the crew member sent runs its command, and it's in the trajectory as a subagent's", { skip: NEEDS_POSIX }, async () => {
+test("bench, full crew: the plan is approved, the crew member sent runs its command, and it's in the trajectory as a subagent's", async () => {
   const trajectory = join(home, "..", `${home.split("/").pop()}-crew.json`);
   script = (b) => {
     const who = whoAsks(b), res = lastToolResults(b);

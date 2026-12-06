@@ -10,7 +10,6 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "../../tools/tools.tool.js";
 import { CREW } from "../crew/crew.service.js";
 import { loadLinks } from "../projects/links.service.js";
-import { slash } from "../../utils/platform.js";
 import { readArchive, type ArchiveLimits } from "../../utils/zip.js";
 import { fixable } from "../../utils/errors.js";
 import { figmaLines } from "../../utils/figmalinks.js";
@@ -56,7 +55,7 @@ export function saveUpload(u: { name: string; data: string; batch?: string; relP
   mkdirSync(dirname(path), { recursive: true });
   const bytes = Buffer.from(u.data, "base64");
   writeFileSync(path, bytes);
-  return { path: slash(path), name: segments[segments.length - 1], size: bytes.length, batch, image: !!imageType(path) };
+  return { path, name: segments[segments.length - 1], size: bytes.length, batch, image: !!imageType(path) };
 }
 
 // A folder sent as a .zip: unpacked into the message's upload folder, as if picked with Folder….
@@ -93,7 +92,7 @@ export function saveZipFolder(u: { name: string; data: string; batch?: string })
     try { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, e.data); count++; }
     catch { /* a name that's both a file and a folder in the zip: the first one wins */ }
   }
-  return { path: slash(dir), name: root, count, batch };
+  return { path: dir, name: root, count, batch };
 }
 
 // ---------- Finding project files (for @ autocomplete) ----------

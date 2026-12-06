@@ -234,7 +234,7 @@ test("letter case doesn't get round it: .GIT and CAMP are git's data and the cam
   // A folder written .GIT is refused by its name on every disk.
   assert.throws(() => ex.listFolder(root, ".GIT"), /Git's own data/);
 
-  // Only where the disk ignores case (macOS, Windows) do the other spellings reach the real thing.
+  // Only where the disk ignores case (macOS) do the other spellings reach the real thing.
   if (!existsSync(join(root, ".GIT", "config"))) return;
   symlinkSync(join(root, ".GIT", "config"), join(root, "upper_git_link"));
   symlinkSync(join(root, ".GIT"), join(root, "upper_git_dir"));

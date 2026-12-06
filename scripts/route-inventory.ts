@@ -37,7 +37,7 @@ export interface TableRoute { method: Method; path: string; match?: Match; publi
 
 // The route table, described as the list's Routes. A route is for this machine only when it says
 // so (localOnly) or when its handler asks fromHere(req) itself; `source` is how a handler's text
-// is read (the Windows test passes one that gives it CRLF line ends). A guard, which has no
+// is read. A guard, which has no
 // handler, is listed by the prefix it covers.
 export function describeRoutes(table: TableRoute[], source: (handler: unknown) => string = String): Route[] {
   const routes: Route[] = [];

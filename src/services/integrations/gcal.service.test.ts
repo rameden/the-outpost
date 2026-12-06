@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { enterSandbox, WINDOWS } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { listenLocally } from "../../../tests/helpers/stand-in.ts";
 
 enterSandbox("gcal");
@@ -110,7 +110,7 @@ test("only a sign-in the camp started, finished once, is kept; and the secret st
   assert.deepEqual(st, { connected: true, email: "me@example.com", timeZone: "Europe/London", write: false, broken: null });
   assert.ok(!JSON.stringify(st).includes(SECRET) && !JSON.stringify(st).includes(REFRESH));
   await assert.rejects(g.finishCalendarLink(new URLSearchParams({ state: q.get("state")!, code: "good-code" })), /isn't one the camp started/, "a state works once");
-  if (!WINDOWS) assert.equal(statSync(g.GCAL_PATH).mode & 0o777, 0o600);
+  assert.equal(statSync(g.GCAL_PATH).mode & 0o777, 0o600);
   assert.ok(readFileSync(g.GCAL_PATH, "utf8").includes(REFRESH));
   assert.throws(() => campPath("camp/gcal.json", "read", "scout"), /off limits/);
   assert.throws(() => campPath("camp/gcal.json", "read"), /off limits/);

@@ -9,7 +9,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const WINDOWS = process.platform === "win32";
 process.env.OUTPOST_SECRETS = "file";
 const camp = (name: string) => {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), `mae-secrets-${name}-`)));
@@ -64,7 +63,7 @@ test("a secret goes in, comes back and is forgotten; the file is the last resort
   assert.deepEqual(s.setSecret("jira-token", TOKEN), { ok: true });
   assert.deepEqual(s.readSecret("jira-token"), { state: "found", value: TOKEN });
   assert.equal(s.getSecret("jira-token"), TOKEN);
-  if (!WINDOWS) assert.equal(statSync(s.SECRETS_FILE).mode & 0o777, 0o600); // (Windows has no owner-only mode)
+  assert.equal(statSync(s.SECRETS_FILE).mode & 0o777, 0o600);
   assert.deepEqual(s.setSecret("other.one", "second-secret-value"), { ok: true });
   assert.deepEqual(s.setSecret("jira-token", `${TOKEN}-new`), { ok: true });
   assert.equal(s.getSecret("jira-token"), `${TOKEN}-new`, "kept again, it's replaced");
@@ -240,13 +239,11 @@ test("a locked or unreachable keychain reads as 'couldn't be read', with why, an
 
 test("a store whose tool isn't installed says so; a store that throws is an answer, not a crash", () => {
   // The real runner, pointed at programs that don't exist.
-  for (const store of [s.libsecretStore(undefined, "/nonexistent/secret-tool"), s.dpapiStore(undefined, "/nonexistent/powershell.exe")]) {
-    s.useSecretBackend(store);
-    const kept = s.setSecret("jira-token", TOKEN);
-    assert.ok(!kept.ok && /isn't there to ask/.test(kept.why), JSON.stringify(kept));
-  }
+  s.useSecretBackend(s.libsecretStore(undefined, "/nonexistent/secret-tool"));
+  const kept = s.setSecret("jira-token", TOKEN);
+  assert.ok(!kept.ok && /isn't there to ask/.test(kept.why), JSON.stringify(kept));
   assert.match((s.libsecretStore(undefined, "/nonexistent/secret-tool").get({ service: "outpost.x.0", name: "jira-token" }) as { why: string }).why, /the keyring isn't there to ask/);
-  assert.equal(existsSync(s.SECRETS_FILE), false, "a secret that couldn't be encrypted isn't written plain instead");
+  assert.equal(existsSync(s.SECRETS_FILE), false, "a secret the keyring couldn't take isn't written plain instead");
 
   const boom = () => { throw new Error("the store fell over"); };
   s.useSecretBackend({ store: "keychain", cached: true, get: boom, set: boom, remove: boom });
@@ -339,54 +336,4 @@ test("the keyring (secret-tool): the value on standard input; nothing found isn'
   down = false;
   assert.deepEqual(s.deleteSecret("jira-token"), { ok: true });
   assert.deepEqual(s.readSecret("jira-token", { fresh: true }), { state: "missing" });
-});
-
-// A stand-in for PowerShell's DPAPI calls: "encrypts" by wrapping, and only for one account.
-function fakeDpapi(account = "me") {
-  const calls: Call[] = [];
-  const run: Run = (file, args, opts = {}) => {
-    calls.push({ file, args, input: opts.input, env: opts.env });
-    const script = Buffer.from(args[args.indexOf("-EncodedCommand") + 1]!, "base64").toString("utf16le");
-    const data = Buffer.from(opts.env?.OUTPOST_SECRET_B64 ?? "", "base64").toString("latin1");
-    if (script.includes("::Protect(")) return { status: 0, stdout: Buffer.from(`sealed for ${account}:${data}`, "latin1").toString("base64"), stderr: "" };
-    if (script.includes("::Unprotect(") && data.startsWith(`sealed for ${account}:`)) return { status: 0, stdout: Buffer.from(data.slice(`sealed for ${account}:`.length), "latin1").toString("base64"), stderr: "" };
-    return { status: 1, stdout: "", stderr: 'Exception calling "Unprotect" with "3" argument(s): "Key not valid for use in specified state."\n' };
-  };
-  return { run, calls };
-}
-
-test("Windows: the file holds only what's encrypted for your account, and the value is never an argument", () => {
-  const win = fakeDpapi();
-  s.useSecretBackend(s.dpapiStore(win.run, "powershell.exe"));
-  assert.equal(s.secretBackend(), "dpapi");
-  assert.match(s.secretPlace(), /camp\/\.env\.secrets\.json, encrypted for your Windows account/);
-  const value = "pässwörd-or-token-✓-0001";
-  assert.deepEqual(s.setSecret("jira-token", value), { ok: true });
-  const file = readFileSync(s.SECRETS_FILE, "utf8");
-  assert.ok(!file.includes(value) && !file.includes(Buffer.from(value).toString("base64")), "not the value, nor its base64");
-  assert.deepEqual(Object.keys(JSON.parse(file).items["jira-token"]), ["dpapi"]);
-  assert.deepEqual(s.readSecret("jira-token", { fresh: true }), { state: "found", value });
-  const argv = everywhere(win.calls);
-  assert.ok(!argv.includes(Buffer.from(value).toString("base64")) && !argv.includes(value), "nothing a process list could show");
-  assert.ok(win.calls.every((c) => c.args.includes("-NonInteractive") && c.args.includes("-NoProfile")));
-
-  // Another account (or the folder copied to another machine) can't undo it, and that's said.
-  s.useSecretBackend(s.dpapiStore(fakeDpapi("someone else").run, "powershell.exe"));
-  assert.deepEqual(s.readSecret("jira-token"), { state: "unreachable", why: "Windows couldn't decrypt it (it was kept by another Windows account, or on another machine)" });
-  // Nor can the plain-file store pass it off as not set.
-  s.useSecretBackend(null);
-  assert.equal(s.readSecret("jira-token").state, "unreachable");
-  s.useSecretBackend(s.dpapiStore(win.run, "powershell.exe"));
-  assert.deepEqual(s.deleteSecret("jira-token"), { ok: true });
-  assert.equal(existsSync(s.SECRETS_FILE), false);
-});
-
-test("Windows: a real round trip through DPAPI", { skip: WINDOWS ? false : "only Windows has DPAPI" }, () => {
-  s.useSecretBackend(s.dpapiStore());
-  const value = "real-dpapi-round-trip-✓-0001";
-  assert.deepEqual(s.setSecret("selftest", value), { ok: true });
-  assert.ok(!readFileSync(s.SECRETS_FILE, "utf8").includes("real-dpapi-round-trip"));
-  assert.deepEqual(s.readSecret("selftest", { fresh: true }), { state: "found", value });
-  assert.deepEqual(s.deleteSecret("selftest"), { ok: true });
-  assert.deepEqual(s.readSecret("selftest", { fresh: true }), { state: "missing" });
 });

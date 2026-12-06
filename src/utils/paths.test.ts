@@ -16,7 +16,7 @@ test("inside is true for the folder itself and anything under it, false for anyt
   assert.equal(inside(join(root, "..", "elsewhere"), root), false);
 });
 
-test("realUnder gives where a file really is when that's under the folder, following symlinks on both sides", { skip: process.platform === "win32" && "plain symlinks need special rights on Windows" }, () => {
+test("realUnder gives where a file really is when that's under the folder, following symlinks on both sides", () => {
   const top = realpathSync(mkdtempSync(join(tmpdir(), "paths-")));
   const root = join(top, "served"), out = join(top, "outside.txt");
   mkdirSync(join(root, "sub"), { recursive: true });
