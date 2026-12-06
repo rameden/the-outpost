@@ -2,14 +2,17 @@
 // repository. Every 48 hours (while mission control is open) the camp reads the pull requests
 // merged since the last write-up, asks the small model to sum them up in two halves, front end
 // and back end, with the big features first, and keeps the result in camp/releases.json. The
-// star chart's Release notes drawer shows them, newest first. A window with nothing merged writes nothing.
+// star chart's Release notes drawer shows them, newest first. Only the outpost that runs in the code's
+// own folder (Mae) keeps them: the star chart reads that copy alone (scripts/launch.ts), so another
+// outpost's would never be read. A window with nothing merged writes nothing.
 //
 // If the model can't be reached, each pull request becomes one line on its own, placed by the
 // files it touched (ui/, docs/, extension/ are the front end; the rest is the back end), so a
 // write-up is never lost for want of a model. Nothing here writes to GitHub.
 
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
-import { CODE_ROOT, campFile } from "../../config/paths.js";
+import { CODE_ROOT, campFile, outpostDir } from "../../config/paths.js";
+import { realpathSync } from "node:fs";
 import { emit } from "../run/events.service.js";
 import { gh } from "../integrations/github.service.js";
 import { clip } from "../../utils/helpers.js";
@@ -142,6 +145,11 @@ function save(next: Releases): Releases {
 // Due: never written, or the last look was 48 hours ago (a failed look tries again next hour).
 export function releaseNotesDue(r: Releases = releases(), now = Date.now()): boolean {
   return !r.checked || now - new Date(r.checked).getTime() >= EVERY_MS;
+}
+
+// Whether this outpost keeps the release notes: it runs in the code's own folder, the camp/ the star chart reads.
+export function keepsReleaseNotes(dir = outpostDir()): boolean {
+  try { return realpathSync(dir) === realpathSync(CODE_ROOT); } catch { return false; }
 }
 
 // While mission control is open: a look shortly after it starts, then once an hour, writing only when due.

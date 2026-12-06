@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { openDoor } from "../src/services/outposts/doors.service.ts";
 import { HUB_PORT, hubHostOk, hubPage, outpostFacts, runsGoing, signInLinkIn } from "../src/services/outposts/hub.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
+import { campFile } from "../src/config/paths.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
 import { readJsonFile } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
@@ -46,7 +47,7 @@ import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/serv
 import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
 
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
-const RELEASES_FILE = join(ROOT, "camp", "releases.json");
+const RELEASES_FILE = join(ROOT, campFile("releases.json"));
 const readReleases = (): Releases => {
   const r = readJsonFile(RELEASES_FILE, null) as Releases | null;
   return r && Array.isArray(r.releases) ? r : { checked: "", repo: "", releases: [] };
