@@ -26,13 +26,14 @@
 // In ambient (Settings → Appearance) a decoration is its falling, its lights and what piles up
 // along the bottom (the scene's drift, Autumn's leaves, the arcade's stack), with nobody in it: no visitors (so
 // nothing is built, played in or cleared but by the top bar's buttons), no hidden find, no
-// pumpkins and no midnight show.
+// pumpkins and no midnight show. With the piles off (Settings → Appearance, too) nothing builds up
+// along the bottom: no drift and so no scene in it, and no arcade stack; the rest stays as it is.
 
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
-import { decorAmbient, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { BULB_GAP, HollyLights, STATUS, Strip, isStrip, twinkleTiming, workingLine } from "./Garlands.tsx";
 export { twinkleTiming, workingLine } from "./Garlands.tsx";
 import { motionOK } from "../utils/motion.ts";
@@ -81,6 +82,7 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
   const ambient = decorAmbient.use(); // the falling, the lights and the piles, nobody about (Settings → Appearance)
+  const piles = decorPiles.use(); // what builds up along the bottom, and the scene in it (Settings → Appearance)
   const hung = garland.use(s ? s.id : null); // what hangs under the top bar (utils/garlands.ts; Settings → Appearance)
   const scene = usePack(s ? s.id : null); // a scene along the bottom (scenes/packs.ts), once it's loaded
   if (!s) return null;
@@ -92,8 +94,8 @@ export function Decor({ season, working = [], finished }: { season: string | nul
       {(hung === "lights" || hung === "marquee") && <Lights working={working} marquee={hung === "marquee"} />}
       {hung === "garland" && <HollyLights working={working} />}
       {isStrip(hung) && <Strip kind={hung} working={working} />}
-      {scene && <Ground pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
-      {s.id === "arcade" && !less && <Suspense fallback={null}><Stack busy={working.length} /></Suspense>}
+      {scene && piles && <Ground pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
+      {s.id === "arcade" && !less && piles && <Suspense fallback={null}><Stack busy={working.length} /></Suspense>}
       {s.id === "halloween" && !ambient && <Pumpkins finished={finished} />}
       {visitors && !less && pace > 0 && <Visitors cast={CASTS[visitors]} pace={pace} many={many} />}
       {visitors === "dwarves" && pace > 0 && <Midnight still={less} />}

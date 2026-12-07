@@ -47,6 +47,11 @@ export const visitorsAtOnce = level("camp-visitors-at-once", 1, 4, 1);
 // visitors, no hidden finds, no pumpkins and no midnight show. Off until you choose it.
 export const decorAmbient = flag("camp-decor-ambient", false);
 
+// What piles up along the bottom of the window (the scene's drift: Winter's snow, Autumn's leaves,
+// Spring's petals, New Year's confetti; the arcade's stack), and so the scene in it. On until you
+// turn it off; the falling, the lights and the visitors stay as they are.
+export const decorPiles = flag("camp-decor-piles", true);
+
 // What each decoration hangs under the top bar (utils/garlands.ts has the choices): what you chose
 // for it, or its own until you choose. Kept per decoration.
 const garlandKey = (season: string) => `camp-garland-${season}`;
