@@ -74,20 +74,21 @@ const WAIT = [-10, -L + 10, -L - 20, -L - 50];
 // How far behind the first bunny each starts and ends (so all four walk as far, and arrive together).
 const TRAIL = [0, L - 20, L + 10, L + 40];
 
-export interface Place { x0: number; dir: 1 | -1; uEdge: number; lead: number; exit: number; mid: number; level: number }
+export interface Place { x0: number; dir: 1 | -1; uEdge: number; lead: number; exit: number; mid: number; level: number; fill: number }
 
 // Where the maypole goes: its foot (x0 px), which way's the window's middle, where they come from and go
 // back to, and how long that takes; and the stretch it takes (its middle, px), and how deep the petals
-// are left there once it's levelled. null when there's no room.
+// are left there once it's levelled, and how many rows they spread back over it as they go (as much
+// as they cut off the highest of it). null when there's no room.
 export function place(stage: Stage, rand: () => number = stage.rand): Place | null {
   const c = findSpot(stage, { span: SPAN, minDepth: 2, maxRange: 8 }, rand);
   if (c == null) return null;
   const cols = stage.drift.slice(Math.max(0, Math.floor((c - SPAN / 2) / PX)), Math.ceil((c + SPAN / 2) / PX) + 1);
-  const level = cols.length ? Math.min(...cols) : 0;
+  const level = cols.length ? Math.min(...cols) : 0, fill = cols.length ? Math.max(...cols) - level : 0;
   const dir = c < stage.width / 2 ? 1 : -1, x0 = c - dir * (SPAN / 2 - BACK);
   const uEdge = dir * ((dir > 0 ? -40 : stage.width + 40) - x0);
   const ms = Math.round((Math.abs(uEdge - WAIT[0]) / SPEED) * 1000);
-  return { x0, dir, uEdge, lead: Math.min(5000, Math.max(2500, ms)), exit: Math.min(4500, Math.max(2000, ms)), mid: c, level };
+  return { x0, dir, uEdge, lead: Math.min(5000, Math.max(2500, ms)), exit: Math.min(4500, Math.max(2000, ms)), mid: c, level, fill };
 }
 
 // ---------- The scene, in ms ----------
@@ -251,8 +252,14 @@ export function MaypoleScene({ stage, doing, at: go, rand }: { stage: Stage; doi
   const t = useSceneClock();
   const { x0, dir, lead, exit } = go;
   const endAt = lead + OFF + exit + 300;
-  // The stretch is levelled as they get there, so the pole stands straight; then it's theirs till the end.
-  useCues(t, [[lead, () => doing.dig(go.mid, SPAN / 2, go.level)], [endAt, () => doing.done()]]);
+  // The stretch is levelled as they get there, so the pole stands straight; then it's theirs till the
+  // end, and as they go they spread the petals back over it (up to each column's cap: the mounds again),
+  // so it isn't left a trough the slow petals take minutes to fill.
+  useCues(t, [
+    [lead, () => doing.dig(go.mid, SPAN / 2, go.level)],
+    [lead + OFF, () => { if (go.fill > 0) doing.pile(go.mid, SPAN / 2, go.fill); }],
+    [endAt, () => doing.done()],
+  ]);
   const [plan] = useState(() => ({
     keys: DANCERS.map((e) => keys(e, go)),
     says: { here: pick(rand, SAYS.here), dance: pick(rand, SAYS.dance), bee: pick(rand, SAYS.bee), done: pick(rand, SAYS.done), bye: pick(rand, SAYS.bye) },
