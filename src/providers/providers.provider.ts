@@ -49,9 +49,10 @@ const openaiChat = (id: string) => /^(gpt-\d|chatgpt-|o[1-9])/.test(id) && !/^gp
   && !/image|dall-e|moderation|realtime|audio|transcribe|tts|search|computer-use|instruct|codex|deep-research|embedding|cyber|rosalind|-pro(-|$)/.test(id)
   && !/-\d{4}(-\d{2}-\d{2})?$/.test(id);
 // From OpenAI's model pages (developers.openai.com/api/docs/models, November 2026): GPT-6.1 Terra
-// calls tools only through the Responses API; GPT-6 Luna, through chat completions, only with its
-// reasoning effort set to none.
-export const openaiTools = (id: string): "plain" | "no" | undefined => (/^gpt-6(\.\d+)?-terra/.test(id) ? "no" : /^gpt-6(\.\d+)?-luna/.test(id) ? "plain" : undefined);
+// calls tools only through the Responses API; GPT-6 Luna and GPT-6.2 Sol, through chat completions,
+// only with their reasoning effort set to none (Sol answers 400 otherwise, December 2026). A model
+// not named here that answers the same 400 is asked again with its reasoning off (providerChat).
+export const openaiTools = (id: string): "plain" | "no" | undefined => (/^gpt-6(\.\d+)?-terra/.test(id) ? "no" : /^gpt-6(\.\d+)?-(luna|sol)/.test(id) ? "plain" : undefined);
 export const PROVIDERS: Preset[] = [
   { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", env: "DEEPSEEK_API_KEY", keysAt: "https://platform.deepseek.com/api_keys", thinks: true, paid: true,
     privacy: "A Chinese company: its privacy policy says what it collects is kept in China. You pay up front, by the token. Check its terms cover your work before sending anything confidential." },
@@ -357,12 +358,18 @@ export async function providerChat(o: { provider: string; model: string; system:
   // tokens would go before a word was written: it's asked to think briefly and given room to.
   const reasons = !!p.reasons?.(o.model);
   const allowance = Math.min(Math.max(o.maxTokens ?? 8192, reasons && o.quick ? 2048 : 0), p.maxOut?.(o.model) ?? Infinity);
-  const res = await call(p, k.key, "/chat/completions", {
+  const send = (plain: boolean) => call(p, k.key, "/chat/completions", {
     method: "POST", signal: o.signal,
     body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind, signs: !!p.signs }), ...(tools.length ? { tools } : {}),
       [p.completionTokens ? "max_completion_tokens" : "max_tokens"]: allowance,
-      ...(p.thinks && o.quick ? { thinking: { type: "disabled" } } : {}), ...(toolWay === "plain" ? { reasoning_effort: "none" } : reasons && o.quick ? { reasoning_effort: "low" } : {}), stream: true, stream_options: { include_usage: true } }),
+      ...(p.thinks && o.quick ? { thinking: { type: "disabled" } } : {}), ...(plain ? { reasoning_effort: "none" } : reasons && o.quick ? { reasoning_effort: "low" } : {}), stream: true, stream_options: { include_usage: true } }),
   }, RATE_RETRIES);
+  // A model the list above doesn't know yet may refuse tools while it reasons (OpenAI answers 400
+  // and says to set reasoning_effort to 'none'): it's asked once more with its reasoning off.
+  const res = await send(toolWay === "plain").catch((e) => {
+    if (!(e instanceof ProviderError) || e.status !== 400 || toolWay === "plain" || !tools.length || !/reasoning_effort/.test(e.message) || !/'none'|"none"|\bnone\b/.test(e.message)) throw e;
+    return send(true);
+  });
   let text = "", thought = "", finish = "", buffer = "";
   const calls: { id: string; name: string; args: string; signature?: string }[] = [];
   const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
