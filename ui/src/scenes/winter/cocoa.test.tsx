@@ -1,10 +1,10 @@
-// The cocoa break on the castle: only on a finished castle, elves with mugs along the battlements,
+// The cocoa break on the igloo: only on a finished igloo, elves with mugs along its roof,
 // a few lines said, and it ends itself.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doing } from "../scene.ts";
 import { COCOA } from "./cocoa.tsx";
-import { castleAt, stageWith } from "./snow.fixtures.ts";
+import { iglooAt, stageWith } from "./snow.fixtures.ts";
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("innerWidth", 1280); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -12,15 +12,15 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const beats = (n: number) => { for (let i = 0; i < n; i++) act(() => { vi.advanceTimersByTime(500); }); };
 const doingOf = () => ({ dig: vi.fn(), pile: vi.fn(), build: vi.fn<Doing["build"]>(), done: vi.fn() }) satisfies Doing;
 
-test("it can happen only while the castle's finished", () => {
+test("it can happen only while the igloo's finished", () => {
   expect(COCOA.can(stageWith(null))).toBe(false);
-  expect(COCOA.can(stageWith(castleAt({ done: false })))).toBe(false);
-  expect(COCOA.can(stageWith(castleAt()))).toBe(true);
+  expect(COCOA.can(stageWith(iglooAt({ done: false })))).toBe(false);
+  expect(COCOA.can(stageWith(iglooAt()))).toBe(true);
 });
 
-test("four elves with mugs on the castle say their lines, and it's done in about fifteen seconds", () => {
+test("four elves with mugs on the igloo say their lines, and it's done in about fifteen seconds", () => {
   const doing = doingOf();
-  const { container } = render(<COCOA.View stage={stageWith(castleAt())} doing={doing} rand={() => 0.5} />);
+  const { container } = render(<COCOA.View stage={stageWith(iglooAt())} doing={doing} rand={() => 0.5} />);
   expect(container.querySelectorAll(".scene-visitor").length).toBe(4);
   expect(container.querySelectorAll(".cocoa-mug").length).toBe(4);
   beats(2);
@@ -36,9 +36,9 @@ test("four elves with mugs on the castle say their lines, and it's done in about
   expect(COCOA.ms).toBeGreaterThanOrEqual(14_500);
 });
 
-test("if the castle goes it ends at once, and unmounted it stops", () => {
+test("if the igloo goes it ends at once, and unmounted it stops", () => {
   const doing = doingOf();
-  const stage = stageWith(castleAt());
+  const stage = stageWith(iglooAt());
   const { unmount, container } = render(<COCOA.View stage={stage} doing={doing} rand={() => 0.5} />);
   unmount();
   beats(60);

@@ -8,9 +8,9 @@
 //
 // The drift builds up while you watch, a pixel at a time, into mounds: slowly while the camp is idle,
 // faster while the crew are at work. Once it's deep the pack's forts stand in it; and when the camp's
-// been quiet a while its visitors put up their build (Winter's elves, a snow castle), then get up to
+// been quiet a while its visitors put up their build (Winter's elves, an igloo camp), then get up to
 // one thing after another in it (the pack's activities: for Winter snowball fights, sledding... and in
-// time a siege that brings the castle down, so they can build it again). Only the visitors clear it:
+// time a housewarming that brings the igloo down, so they can build it again). Only the visitors clear it:
 // they come out when it's nearly full and the camp's still quiet, and when the top bar's first button
 // calls them (GroundControls.tsx); the second there makes it go of itself (Winter's melts). How deep
 // it may get grows over the season, and it's kept between reloads.
@@ -68,7 +68,7 @@ function PackGround({ pack, busy = 0, visitors = false, still = false }: GroundP
     left: at.left, right: at.left + B.columns * PX, foot, top: foot + up * PX, built: up, rows: ROWS, done: up >= ROWS, age, side: outward,
     windows: B.windows.filter((o) => o.row + B.windowTall <= up).map((o) => ({ x: at.left + o.column * PX, y: foot + o.row * PX, w: o.wide * PX, h: B.windowTall * PX })),
     roof: (x) => { const c = Math.floor((x - at.left) / PX); return c >= 0 && c < B.columns ? foot + B.roofRow(up, c) * PX : surface(x); },
-    flag: up >= ROWS ? { x: at.left + B.flagColumn * PX, y: foot + ROWS * PX } : null,
+    flag: up >= ROWS ? { x: at.left + B.flagColumn * PX, y: foot + B.roofRow(ROWS, B.flagColumn) * PX } : null,
   } : null;
   const fortTall = (F?.shape.length ?? 0) * DRIFT_PX;
   const fortsAt: FortAt[] = F ? standing.map((f) => {
