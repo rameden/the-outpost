@@ -41,7 +41,7 @@ export function openPulls(read: Pulls, team: TeamPulls = { fetched: "", login: "
   };
 }
 export type OpenPulls = ReturnType<typeof openPulls>;
-const PULLS_FRESH_MS = 5 * 60_000; // older than this, opening the list asks GitHub again, behind the answer
+const PULLS_FRESH_MS = 60_000; // older than this, opening the list asks GitHub again, behind the answer
 // Read both again without anyone waiting, and say so when done (even when nothing changed, so the
 // page's "Checked" time moves on).
 function refreshPullsBehind() {
@@ -120,7 +120,7 @@ export const reposRoutes: Route[] = [
   }),
 
   // Your open pull requests and your teammates' (the Activity page's list), as last read: the answer
-  // never waits on GitHub unless nothing has been read yet. When what's known is a few minutes old,
+  // never waits on GitHub unless nothing has been read yet. When what's known is a minute old,
   // GitHub is asked again behind it, and the page hears `changed:prs` when that's done.
   get("/api/pulls", async ({ res }) => {
     const mine = pulls(), team = teamPulls();

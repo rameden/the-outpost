@@ -63,7 +63,7 @@ export function Limits({ S, refresh, onOpenModels }: { S: CampState; refresh: ()
           </Row>
         );
       })()}
-      <Row label="Watch open pull requests" help={`Every few minutes while ${w("hq")} is open, the ${w("camp")} looks (with the GitHub CLI, as you) at the pull requests of worktrees the ${w("crew")} worked in lately: failing checks, review comments, conflicts with the base. A conversation whose pull request needs you says so at its top, where one click sends the feedback to the ${w("crew")} in that conversation. Nothing is answered, pushed or merged until you click.`}>
+      <Row label="Watch open pull requests" help={`Every minute while ${w("hq")} is open, the ${w("camp")} looks (with the GitHub CLI, as you) at the pull requests of worktrees the ${w("crew")} worked in lately: failing checks, review comments, conflicts with the base. A conversation whose pull request needs you says so at its top, where one click sends the feedback to the ${w("crew")} in that conversation. Nothing is answered, pushed or merged until you click.`}>
         <label className="switch"><input type="checkbox" checked={S.settings.prWatch}
           onChange={(ev) => tryIt(() => api("/api/pr-watch", { on: ev.target.checked }), refresh)} /> {S.settings.prWatch ? "On" : "Off"}</label>
       </Row>
