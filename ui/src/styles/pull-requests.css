@@ -38,8 +38,9 @@
 .waiting-what small { color: var(--muted); }
 
 /* A conversation's review findings not yet dealt with, kept over the message box (feed/FindingsDock.tsx).
-   Folds to its header line, like the status stack under it. */
-.findings-dock { margin: 0 clamp(16px, 3vw, 32px) 4px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); font-size: 13px; box-shadow: var(--shadow-lg); }
+   Folds to its header line, like the status stack under it. As wide as the message box, with its gutters
+   (composer.css) and its cap (attachments.css). */
+.findings-dock { box-sizing: border-box; width: min(1100px, calc(100% - 2 * clamp(16px, 3vw, 32px))); margin: 0 auto 4px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); font-size: 13px; box-shadow: var(--shadow-lg); }
 .dock-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 10px; background: none; font: 500 13px/1.4 var(--sans); color: var(--muted); text-align: left; cursor: pointer; }
 .dock-head > b { flex: none; color: var(--text); font-weight: 600; }
 .dock-head > .icon { width: 14px; height: 14px; flex: none; }

@@ -1,8 +1,11 @@
 // The findings dock: every review finding in this conversation you haven't dealt with yet, kept
 // over the message box so it doesn't scroll away while the crew keeps talking. Grouped by the
 // review it came from, must-fix first; tick the ones to fix and send them, or untick the ones you
-// disagree with and dismiss them. A finding you've sent stays, marked sent, while the work goes on,
-// and leaves once nothing in the conversation is running. It folds to its one header line (kept per
+// disagree with and dismiss them. A finding that's being seen to stays, marked, while the work goes
+// on, and leaves once nothing in the conversation is running: one you sent (from here or the review),
+// one a later request named, or one whose review the crew handed on by itself (the lead sending the
+// Engineer to fix what the Warden found). So a conversation opened again later doesn't bring back
+// findings that were dealt with before the dock was there. It folds to its one header line (kept per
 // conversation), and isn't there at all when there's nothing left.
 
 import { useMemo, useState } from "react";
@@ -22,7 +25,8 @@ const LABEL = { blocker: "Must fix", should: "Should fix", nit: "Small" } as con
 const ORDER = { blocker: 0, should: 1, nit: 2 } as const;
 const foldKey = (id: string) => `camp-findings-dock:${id}`;
 
-type Row = { key: string; f: Finding; sent: boolean };
+// taken: who has it in hand ("sent" for you), or null while it waits on you.
+type Row = { key: string; f: Finding; taken: string | null };
 type Group = { id: string; who: string; emoji: string; rows: Row[] };
 
 export function FindingsDock({ store, view, past }: { store: FeedStore; view: View; past: FeedNode[] }) {
@@ -43,8 +47,10 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
         if (listed.has(key)) return [];
         listed.add(key);
         const how = handled[key];
-        if (how === "dismissed" || (how === "sent" && !running.size)) return [];
-        return [{ key, f, sent: how === "sent" }];
+        if (how === "dismissed") return [];
+        const taken = how === "sent" || r.quoted.has(key) ? "sent" : r.handedTo ? `with ${r.handedTo}` : null;
+        if (taken && !running.size) return [];
+        return [{ key, f, taken }];
       }).sort((a, b) => ORDER[a.f.severity] - ORDER[b.f.severity]);
       return rows.length ? [{ id: r.id, who: r.who, emoji: r.emoji, rows }] : [];
     });
@@ -63,12 +69,12 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
 
   if (!convo || !groups.length) return null;
   const rows = groups.flatMap((g) => g.rows);
-  const open = rows.filter((r) => !r.sent);
+  const open = rows.filter((r) => !r.taken);
   const chosen = open.filter(ticked);
   const unticked = open.filter((r) => !ticked(r));
   const blockers = open.filter((r) => r.f.severity === "blocker").length;
   const shoulds = open.filter((r) => r.f.severity === "should").length;
-  const sent = rows.length - open.length;
+  const inHand = rows.length - open.length;
   // Who a fix request goes to: whoever is out on this conversation's work, if it's one of them.
   const workers = [...new Set(out.filter((q) => running.has(q.expId)).map((q) => q.who))];
   const to = workers.length === 1 ? workers[0] : `the ${w("crew")}`;
@@ -94,7 +100,7 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
     setHint("It's in the message box: read it over, then send.");
   }
 
-  const title = open.length ? `${open.length} open ${plural(open.length, "finding")}` : `${sent} sent to be fixed`;
+  const title = open.length ? `${open.length} open ${plural(open.length, "finding")}` : `${inHand} being fixed`;
   return (
     <section className="findings-dock" aria-label="Open review findings">
       <button type="button" className="dock-head" aria-expanded={!folded} onClick={() => fold(!folded)} title={folded ? "Show the findings" : "Fold them to this line"}>
@@ -102,7 +108,7 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
         <b>{title}</b>
         {blockers > 0 && <span className="pill bad">{blockers} must fix</span>}
         {shoulds > 0 && <span className="pill live">{shoulds} should fix</span>}
-        {sent > 0 && open.length > 0 && <span className="pill">{sent} sent</span>}
+        {inHand > 0 && open.length > 0 && <span className="pill">{inHand} being fixed</span>}
         <span className="dock-from">{groups.length === 1 ? groups[0].who : `${groups.length} reviews`}</span>
         <Icon name={folded ? "chevronUp" : "chevron"} />
       </button>
@@ -114,12 +120,12 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
               <ul>
                 {g.rows.map((r) => (
                   <li key={r.key}>
-                    <label className={cx("dock-row", r.sent && "sent")} title={r.f.detail || r.f.title}>
-                      <input type="checkbox" checked={!r.sent && ticked(r)} disabled={r.sent} aria-label={`Include: ${r.f.title}`}
+                    <label className={cx("dock-row", r.taken && "sent")} title={r.f.detail || r.f.title}>
+                      <input type="checkbox" checked={!r.taken && ticked(r)} disabled={!!r.taken} aria-label={`Include: ${r.f.title}`}
                         onChange={(ev) => { setHint(""); setTicks((t) => ({ ...t, [r.key]: ev.target.checked })); }} />
                       <span className={cx("pill", r.f.severity === "blocker" ? "bad" : r.f.severity === "should" && "live")}>{LABEL[r.f.severity]}</span>
                       <span className="dock-title">{r.f.title}</span>
-                      {r.sent && <span className="pill">sent</span>}
+                      {r.taken && <span className="pill">{r.taken}</span>}
                     </label>
                   </li>
                 ))}
