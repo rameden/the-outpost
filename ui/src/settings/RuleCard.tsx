@@ -8,6 +8,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import type { RuleChangeKind, RuleProposal } from "../types/camp.ts";
 import { HoldNote } from "./AutoChanges.tsx";
+import { DraftDiff } from "./DraftDiff.tsx";
 
 export const RULE_MAX = 200; // characters in one rule (rules.store.ts)
 
@@ -69,22 +70,32 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
         <b>{TITLE[p.change]}</b>
         <span>{p.name}{p.to && <> to {p.toName === "everyone" ? "everyone's rules" : `${p.toName}'s rules`}</>}{p.by && <> · proposed by {BY[p.by] ?? p.by}</>}</span>
       </div>
-      {p.before.length > 0 && (
+      {writes && p.before.length > 0 ? (
+        // A rewrite of rules already in force: shown as a diff against them.
         <div className="rule-side">
-          <span className="rule-tag">{p.before.length > 1 ? "The rules now" : "The rule now"}</span>
-          <ul className="rule-before">{p.before.map((b, i) => <li key={i}>{b}</li>)}</ul>
+          <DraftDiff before={p.before.join("\n")} text={text} onText={setText} name={p.name} field="The rule" rows={2} />
+          <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
         </div>
+      ) : (
+        <>
+          {p.before.length > 0 && (
+            <div className="rule-side">
+              <span className="rule-tag">{p.before.length > 1 ? "The rules now" : "The rule now"}</span>
+              <ul className="rule-before">{p.before.map((b, i) => <li key={i}>{b}</li>)}</ul>
+            </div>
+          )}
+          <div className="rule-side">
+            <span className="rule-tag">{p.change === "retire" ? "After" : p.change === "add" ? "The rule" : "Becomes"}</span>
+            {writes ? (
+              <>
+                <textarea rows={2} value={text} aria-label="The rule" onChange={(ev) => setText(ev.target.value)} />
+                <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
+              </>
+            ) : p.change === "retire" ? <p className="rule-gone">No longer loaded. It waits a week in the archive in case it's needed again.</p>
+              : <p className="rule-after">{p.after}</p>}
+          </div>
+        </>
       )}
-      <div className="rule-side">
-        <span className="rule-tag">{p.change === "retire" ? "After" : p.change === "add" ? "The rule" : "Becomes"}</span>
-        {writes ? (
-          <>
-            <textarea rows={2} value={text} aria-label="The rule" onChange={(ev) => setText(ev.target.value)} />
-            <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
-          </>
-        ) : p.change === "retire" ? <p className="rule-gone">No longer loaded. It waits a week in the archive in case it's needed again.</p>
-          : <p className="rule-after">{p.after}</p>}
-      </div>
       {writes && (
         <label className="rule-why">Why <span className="meta">(shown here, never in a prompt)</span>
           <input type="text" value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder="The reason for it, in a sentence" />

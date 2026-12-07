@@ -73,7 +73,7 @@ test("a fold reads as an update to the note, and a group merge says how many lin
   render(<ul><ProposalCard p={fold} refresh={() => {}} /><ProposalCard p={group} refresh={() => {}} /></ul>);
   const f = within(screen.getByRole("listitem", { name: "An update to a note in About you" }));
   expect(f.getByText("Update this note?")).toBeTruthy();
-  expect(f.getByText("Every commit gets signed: use git commit -S")).toBeTruthy();
+  expect(f.getAllByRole("cell")[0].textContent).toBe("Every commit gets signed: use git commit -S");
   expect(f.getByText("What was learned: Amends need a signature as well")).toBeTruthy();
   fireEvent.click(f.getByRole("button", { name: "Update it" }));
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "f1", action: "approve", text: "Every commit gets signed, amends too: git commit -S" } }));

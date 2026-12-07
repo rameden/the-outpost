@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import type { Proposal } from "../types/camp.ts";
@@ -7,9 +7,7 @@ import { RuleCard } from "./RuleCard.tsx";
 import { ArchiveCard } from "./ArchiveCard.tsx";
 import { HoldNote } from "./AutoChanges.tsx";
 import { a } from "../utils/words.ts";
-import { compareTexts, rowCounts } from "../utils/diff.ts";
-import { diffLayout } from "../stores/prefs.store.ts";
-import { DiffCounts, DiffLayoutTabs, DiffTable } from "../components/DiffTable.tsx";
+import { DraftDiff } from "./DraftDiff.tsx";
 
 // What a draft left out of the lines it replaces (lossless.service.ts), when it left anything out; a
 // piece put back while editing the draft drops off the list.
@@ -41,11 +39,6 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
   const [text, setText] = useState(p.kind === "tidy" ? p.after : p.kind === "drop" ? "" : p.text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // A tidy shows its draft as a diff, drawn as the Files view draws one; the draft itself opens to
-  // edit, already open when lines were left out that you may want to put back.
-  const [editing, setEditing] = useState(p.kind === "tidy" && !!p.leftOut?.length);
-  const rows = useMemo(() => p.kind === "tidy" ? compareTexts(p.before, text) : [], [p, text]);
-  const layout = diffLayout.use();
   const settle = async (action: "approve" | "dismiss") => {
     setBusy(true); setError("");
     try { await api("/api/memory/proposal", { id: p.id, action, ...(action === "approve" && p.kind !== "drop" ? { text } : {}) }); refresh(); }
@@ -57,16 +50,9 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
     return (
       <li className="mem-wait" aria-label={`An update to a note in ${p.name}`}>
         <div className="mem-wait-head"><b>Update this note?</b><span>in {p.name}{p.thread && <> · from <button type="button" className="linkish" onClick={() => say({ do: "open-conversation", id: p.thread! })}>{p.title || "a conversation"}</button></>}</span></div>
-        <div className="rule-side">
-          <span className="rule-tag">The note now</span>
-          <ul className="rule-before"><li>{p.updates}</li></ul>
-        </div>
         {p.lesson && p.lesson !== p.text && <p className="mem-wait-note">What was learned: {p.lesson}</p>}
         {!!p.replacedSpecifics?.length && <p className="mem-wait-note">Replaces: <Specifics list={p.replacedSpecifics} />{!!p.replacedBy?.length && <> → <Specifics list={p.replacedBy} /></>}</p>}
-        <div className="rule-side">
-          <span className="rule-tag">Becomes</span>
-          <textarea rows={2} value={text} aria-label="The note, updated" onChange={(ev) => setText(ev.target.value)} />
-        </div>
+        <DraftDiff before={p.updates} text={text} onText={setText} name={p.name} field="The note, updated" rows={3} open={!!p.lossless?.missing?.length} />
         <Lost missing={p.lossless?.missing} draft={text} />
         <HoldNote p={p} />
         <div className="mem-wait-actions">
@@ -123,9 +109,8 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
     return (
       <li className="mem-wait" aria-label={`A merge in ${p.name}`}>
         <div className="mem-wait-head"><b>Merge these {n === 2 ? "two" : n}?</b><span>in {p.name} · {n} lines to {into}</span></div>
-        <ul className="mem-left">{p.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
         <p className="mem-wait-note">Drafted by the smallest model to say what {n === 2 ? "both say" : "they all say"}, one note a line. Approve it and it takes {n === 2 ? "both lines'" : `all ${n} lines'`} place; you can edit it here first.</p>
-        <textarea rows={Math.max(2, into + 1)} value={text} aria-label="The merged line" onChange={(ev) => setText(ev.target.value)} />
+        <DraftDiff before={p.lines.join("\n")} text={text} onText={setText} name={p.name} field="The merged line" rows={Math.max(2, into + 1)} open={!!p.lossless?.missing?.length} />
         <Lost missing={p.lossless?.missing} draft={text} />
         <HoldNote p={p} />
         <div className="mem-wait-actions">
@@ -154,20 +139,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
         </div>
       )}
       {over > 0 && <div className="mem-warn" role="status">As edited, this is {over.toLocaleString()} characters over what a prompt loads: the oldest lines would be loaded only when a request is about them.</div>}
-      {editing && <textarea rows={Math.min(12, Math.max(4, now.length + 1))} value={text} aria-label={`The tidied ${p.name}`} spellCheck={false} onChange={(ev) => setText(ev.target.value)} />}
-      <section className="mem-diff" aria-label={`What changes in ${p.name}`}>
-        <div className="file-head fv-file-head">
-          <b>{p.name}</b>
-          <DiffCounts {...rowCounts(rows)} />
-          <small />
-          <button type="button" className="linkish" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Done editing" : "Edit the draft"}</button>
-          <DiffLayoutTabs layout={layout} />
-        </div>
-        <div className="file-body">
-          {rows.length ? <DiffTable rows={rows} layout={layout} label={`Changes in ${p.name}, ${layout === "split" ? "old beside new" : "in one column"}`} />
-            : <div className="ft-note">The draft is empty: approving it would take every line away.</div>}
-        </div>
-      </section>
+      <DraftDiff before={p.before} text={text} onText={setText} name={p.name} field={`The tidied ${p.name}`} rows={Math.min(12, Math.max(4, now.length + 1))} open={leftOut.length > 0} />
       <div className="mem-wait-actions">
         <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Replace it with this</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Leave it as it is</button>
