@@ -120,6 +120,28 @@ test("a ribbon's squares are each drawn once, so the plaiting draws without Reac
   errors.mockRestore();
 });
 
+test("as they go, they spread back over the stretch as many rows as levelling it cut off the highest, and on flat petals none", () => {
+  const bumpy = stageOf((c) => 6 + (c % 4)), go = place(bumpy)!; // (petals 6 to 9 deep: levelled to 6)
+  expect(go.level).toBe(6);
+  expect(go.fill).toBe(3);
+  const doing = doingOf(), View = MAYPOLE.View;
+  render(<View stage={bumpy} doing={doing} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(go.lead + OFF - 200); });
+  expect(doing.dig).toHaveBeenCalledTimes(1);
+  const [x, reach, keep] = doing.dig.mock.calls[0];
+  expect(keep).toBe(6);
+  expect(doing.pile).not.toHaveBeenCalled();
+  act(() => { vi.advanceTimersByTime(400); });
+  expect(doing.pile).toHaveBeenCalledTimes(1);
+  expect(doing.pile).toHaveBeenCalledWith(x, reach, 3); // (over the same stretch)
+  cleanup();
+  const even = doingOf(), flatStage = stageOf(flat(4));
+  render(<View stage={flatStage} doing={even} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(MAYPOLE_MS); });
+  expect(place(flatStage)!.fill).toBe(0);
+  expect(even.pile).not.toHaveBeenCalled();
+});
+
 test("it shows nothing if the room's gone by the time it starts", () => {
   const View = MAYPOLE.View;
   const { container } = render(<View stage={stageOf(flat(0))} doing={doingOf()} rand={Math.random} />);
