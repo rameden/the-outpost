@@ -39,7 +39,7 @@ function grid(w: number, h: number) {
 }
 
 // The track, in two goes: the trestles, and the rails on their sleepers with a stop at the end.
-const TRACK_W = 66, TRACK_H = 8, RAIL_ROW = 2;
+const TRACK_W = 76, TRACK_H = 8, RAIL_ROW = 2;
 export const RAIL = (TRACK_H - RAIL_ROW) * PX;           // the top of the rails, px up: where the cart's wheels run
 const TRESTLES = grid(TRACK_W, TRACK_H), RAILS = grid(TRACK_W, TRACK_H);
 for (let c = 0; c < TRACK_W; c++) {
@@ -74,6 +74,8 @@ for (let c = MOUTH.from; c <= MOUTH.to; c++) {
   if ((c - MOUTH.from) % 4 === 2) TUNNEL.put(c, top + 1, "T");           // and a fang or two
 }
 for (let r = TUN_H - 6; r < TUN_H; r++) for (const c of [TUN_W - 2, TUN_W - 1]) TUNNEL.put(c, r, "K");
+export const SIGN_TOP = TUN_H * PX;                      // the top of the skull sign, px up
+const SIGN_U = (TUN_AT + 6.5) * PX;                      // and its middle, along the track
 const SIGN = ["NNNNNNNNN", "NnnTTTnnN", "NnTKTKTnN", "NnnTTTnnN", "NNNNNNNNN"];
 SIGN.forEach((row, r) => [...row].forEach((ch, k) => TUNNEL.put(2 + k, r, ch)));
 for (const c of [3, 9]) for (let r = SIGN.length; TUNNEL.at(c, r) === "."; r++) TUNNEL.put(c, r, "n");
@@ -97,7 +99,7 @@ const SPOOKS_HERE = [0, 1, 2, 3] as const;
 const PART = [1, 3, 0, 2];       // the part each puts up and takes down: the rails, the lamp, the trestles, the tunnel
 
 // ---------- Where it goes ----------
-const SPAN = 300;                // px of clear heap it takes: from the queue behind the lamp to the stop at the track's end
+const SPAN = 330;                // px of clear heap it takes: from the queue behind the lamp to the stop at the track's end
 const BACK = 90;                 // px of that behind the track's start
 const queue = (e: number) => -36 - 15 * e;                       // where each waits, along the track (u)
 const LAMP_U = -12;                                              // where the lamp's post stands
@@ -105,7 +107,8 @@ const WORK = [60, 30, (TUN_AT + TUN_W / 2) * PX, LAMP_U + 6];    // where each p
 const TUN_MID = (TUN_AT + TUN_W / 2) * PX;
 const MOUTH_U = (TUN_AT + (MOUTH.from + MOUTH.to + 1) / 2) * PX; // the middle of the tunnel's mouth
 const START = 18, END = TRACK_W * PX - 6 - CART_W / 2;          // where the cart's middle waits, and where it stops
-const WATCH = [START - 22, TUN_MID, 52, 70];                     // where each stands to watch (the ghost's in the tunnel)
+const WATCH = [START - 22, TUN_MID, 40, 56];                     // where each stands to watch (the ghost's in the tunnel)
+const GHOST_OUT = MOUTH_U - 30;                                  // where the ghost stands once it's out: clear of the skull sign over the mouth
 const SPEED = 150;                                               // px a second they march at
 
 export interface Place { x0: number; dir: 1 | -1; uEdge: number; lead: number; exit: number; mid: number; level: number }
@@ -130,7 +133,7 @@ const STEP = 1400;                               // each puts one part up: walks
 const PARTS = 4;
 export const RUNS = PARTS * STEP + 1800;         // the first run
 const RUN = 6200, RUN_COUNT = 3;                 // each: off it goes, through and out, a pause, and back
-const FWD = 2800, PAUSE = 500, BACK_MS = 2200;   // the start of a run is 400 in
+const FWD = 2800, PAUSE = 500, BACK_MS = 2200;   // the start of a run is 400 in; it stops at the buffer, well clear of the tunnel, before coming back
 export const POP = 700, POP_MS = 900;            // the ghost's out of the mouth this far into the ride forward, for this long
 const JUMP = 800, JUMP_MS = 450;                 // and the rider jumps
 export const OUT = RUNS + RUN_COUNT * RUN;       // the rider climbs out; the ghost comes out of the tunnel
@@ -185,7 +188,7 @@ export function keys(e: number, go: Pick<Place, "uEdge" | "lead" | "exit">): Key
   if (e === 1) {                                    // straight into the tunnel to wait, then out of its mouth
     at(s + 2600, TUN_MID, "hide");
     at(OUT + 200, TUN_MID, "walk");
-    at(OUT + 800, MOUTH_U - 20, "stand", { face: -1 });
+    at(OUT + 800, GHOST_OUT, "stand", { face: -1 });
   } else at(s + 2200, queue(e), "stand");
   if (e === 0) {                                    // into the cart, for all three runs
     at(RUNS - 1200, queue(e), "walk");
@@ -197,7 +200,7 @@ export function keys(e: number, go: Pick<Place, "uEdge" | "lead" | "exit">): Key
     at(RUNS - 500, WATCH[e], "stand", { face: 1 });
   }
   // Cheering where they are; then over to take their part down, and away with it.
-  const spot = e === 1 ? MOUTH_U - 20 : WATCH[e];
+  const spot = e === 1 ? GHOST_OUT : WATCH[e];
   at(CHEER, spot, "cheer");
   at(CHEER + 1500, spot, "walk");
   const took = CARRY + TAKE * (PARTS - 1 - k);
@@ -287,10 +290,13 @@ export function GhostTrainScene({ stage, doing, at: go, rand }: { stage: Stage; 
   let bubble: ReactNode = null;
   if (say) {
     const [, e, text] = say, po = poses[e];
-    bubble = e === 1 && run != null ? <Bubble x={xOf(MOUTH_U)} y={base + 9 + 41} text={text} />
-      : e === 0 && po.act === "ride" ? <Bubble x={xOf(cartU)} y={cartY + 40 + jumped(tau)} text={text} />
+    // (Kept off the skull sign over the mouth: the ghost's over it while it pops out, and the rest
+    // opening away from it, back towards the start or on past the tunnel.)
+    const off = (u: number) => ((u < SIGN_U) === (dir > 0) ? "left" : "right") as "left" | "right";
+    bubble = e === 1 && run != null ? <Bubble x={xOf(MOUTH_U)} y={base + SIGN_TOP + 3} text={text} />
+      : e === 0 && po.act === "ride" ? <Bubble x={xOf(cartU)} y={cartY + 40 + jumped(tau)} text={text} towards={off(cartU)} />
       : po.act === "hide" ? null
-      : <Bubble x={xOf(po.u)} y={ground(po.u) + 41} text={text} />;
+      : <Bubble x={xOf(po.u)} y={ground(po.u) + 41} text={text} towards={off(po.u)} />;
   }
 
   return (
