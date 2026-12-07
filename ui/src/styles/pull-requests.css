@@ -58,6 +58,7 @@
 .dock-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-row.sent { cursor: default; }
 .dock-row.sent .dock-title { color: var(--muted); }
+.dock-row.fixed .dock-title { text-decoration: line-through; }
 .dock-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 
 /* What's going on in this conversation, above the message box (StatusStack.tsx): the plan, the

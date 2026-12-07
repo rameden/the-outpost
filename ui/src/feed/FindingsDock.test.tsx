@@ -137,3 +137,39 @@ test("findings a later request named (a fix request sent before the dock kept tr
   expect(screen.getByText("2 open findings")).toBeTruthy();
   expect(screen.getByText("Leaks store errors")).toBeTruthy();
 });
+
+const steer = (id: string, text: string): FeedNode => ({ kind: "steer", id, text });
+const fixer = (id: string, status: string | null): FeedNode => ({ ...quest(id, "Engineer", "Fix these review findings"), status } as FeedNode);
+const asking = "Fix these review findings.\n\n1. [must fix] `b.ts:9` — Rejects report.doc.v2.pdf\n2. [should fix] `a.ts:3` — Leaks store errors";
+
+test("a finding sent mid-run is ticked off once the one sent to fix it comes back, while the run goes on", () => {
+  const nodes = (status: string | null) => [run("r1", [msg("m1", "Warden", block(warden)), steer("s1", asking), fixer("q1", status)])];
+  const going = reviewsIn(nodes(null))[0].taken;
+  expect(going.get("blocker|b.ts|9|Rejects report.doc.v2.pdf")).toEqual({ by: "asked", state: "going" });
+  expect(going.has("nit|c.ts||Typo in a comment")).toBe(false); // not asked for: still yours
+  render(<FindingsDock store={storeOf(nodes("done"))} view={view} past={[]} />);
+  expect(screen.getAllByText("fixed")).toHaveLength(2);
+  expect((screen.getByLabelText("Fixed: Rejects report.doc.v2.pdf") as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByText("1 open finding")).toBeTruthy();
+  expect(screen.getByText("2 fixed")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear 2 fixed" }));
+  expect(screen.queryByText("Rejects report.doc.v2.pdf")).toBeNull();
+  expect(screen.getByText("Typo in a comment")).toBeTruthy();
+});
+
+test("a later review by the same reviewer that no longer lists a finding marks it fixed; a run that ended badly, stopped", () => {
+  const recheck = msg("m2", "Warden", block([warden[0]])); // still finds the leak, not the rejection
+  const nodes = [run("r1", [msg("m1", "Warden", block(warden)), steer("s1", asking), fixer("q1", "failed"), recheck])];
+  const taken = reviewsIn(nodes)[0].taken;
+  expect(taken.get("blocker|b.ts|9|Rejects report.doc.v2.pdf")?.state).toBe("fixed");
+  expect(taken.get("should|a.ts|3|Leaks store errors")?.state).toBe("going");
+  const ended = [{ ...run("r1", [msg("m1", "Warden", block(warden)), steer("s1", asking)], true), end: { status: "stopped", seconds: 1, changed: 0, workspaces: {} } } as FeedNode];
+  expect(reviewsIn(ended)[0].taken.get("should|a.ts|3|Leaks store errors")?.state).toBe("stopped");
+});
+
+test("a review handed on is ticked off once the one it went to comes back done", () => {
+  const nodes = [run("r1", [msg("m1", "Warden", block(warden)), fixer("q1", "done"), run("r2", [])])];
+  render(<FindingsDock store={storeOf(nodes)} view={view} past={[]} />);
+  expect(screen.getByText("3 fixed")).toBeTruthy();
+  expect(screen.queryByText("with Engineer")).toBeNull();
+});

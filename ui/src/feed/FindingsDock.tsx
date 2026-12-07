@@ -2,11 +2,13 @@
 // over the message box so it doesn't scroll away while the crew keeps talking. Grouped by the
 // review it came from, must-fix first; tick the ones to fix and send them, or untick the ones you
 // disagree with and dismiss them. A finding that's being seen to stays, marked, while the work goes
-// on, and leaves once nothing in the conversation is running: one you sent (from here or the review),
-// one a later request named, or one whose review the crew handed on by itself (the lead sending the
-// Engineer to fix what the Warden found). So a conversation opened again later doesn't bring back
-// findings that were dealt with before the dock was there. It folds to its one header line (kept per
-// conversation), and isn't there at all when there's nothing left.
+// on: one you sent (from here or the review), one a later request named, or one whose review the
+// crew handed on by itself (the lead sending the Engineer to fix what the Warden found). Once that
+// work is done (the one sent to fix it came back, the reviewer's next review no longer lists it, or
+// the run asked to fix it finished) it's ticked off as fixed. Rows the crew took on leave once
+// nothing in the conversation is running, or when you clear the fixed ones, so a conversation
+// opened again later doesn't bring back findings that were dealt with. It folds to its one header
+// line (kept per conversation), and isn't there at all when there's nothing left.
 
 import { useMemo, useState } from "react";
 import { storeGet, storeRemove, storeSet } from "../services/api.service.ts";
@@ -25,8 +27,8 @@ const LABEL = { blocker: "Must fix", should: "Should fix", nit: "Small" } as con
 const ORDER = { blocker: 0, should: 1, nit: 2 } as const;
 const foldKey = (id: string) => `camp-findings-dock:${id}`;
 
-// taken: who has it in hand ("sent" for you), or null while it waits on you.
-type Row = { key: string; f: Finding; taken: string | null };
+// taken: what's become of it ("sent", "with Engineer", "fixed", "stopped"), or null while it waits on you.
+type Row = { key: string; f: Finding; taken: string | null; fixed: boolean };
 type Group = { id: string; who: string; emoji: string; rows: Row[] };
 
 export function FindingsDock({ store, view, past }: { store: FeedStore; view: View; past: FeedNode[] }) {
@@ -48,9 +50,11 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
         listed.add(key);
         const how = handled[key];
         if (how === "dismissed") return [];
-        const taken = how === "sent" || r.quoted.has(key) ? "sent" : r.handedTo ? `with ${r.handedTo}` : null;
-        if (taken && !running.size) return [];
-        return [{ key, f, taken }];
+        const crew = r.taken.get(key);
+        const state = crew?.state ?? (how === "sent" ? "going" : null);
+        if (state && !running.size) return [];
+        const taken = !state ? null : state !== "going" ? state : how === "sent" || crew?.by === "asked" ? "sent" : `with ${r.handedTo}`;
+        return [{ key, f, taken, fixed: state === "fixed" }];
       }).sort((a, b) => ORDER[a.f.severity] - ORDER[b.f.severity]);
       return rows.length ? [{ id: r.id, who: r.who, emoji: r.emoji, rows }] : [];
     });
@@ -74,7 +78,8 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
   const unticked = open.filter((r) => !ticked(r));
   const blockers = open.filter((r) => r.f.severity === "blocker").length;
   const shoulds = open.filter((r) => r.f.severity === "should").length;
-  const inHand = rows.length - open.length;
+  const fixed = rows.filter((r) => r.fixed);
+  const going = rows.filter((r) => r.taken && !r.fixed && r.taken !== "stopped").length;
   // Who a fix request goes to: whoever is out on this conversation's work, if it's one of them.
   const workers = [...new Set(out.filter((q) => running.has(q.expId)).map((q) => q.who))];
   const to = workers.length === 1 ? workers[0] : `the ${w("crew")}`;
@@ -94,13 +99,18 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
     markFindings(unticked.map((r) => r.f), "dismissed");
     setHint(`Dismissed ${unticked.length}: ${plural(unticked.length, "it stays", "they stay")} in the review in the conversation.`);
   }
+  function clear() {
+    markFindings(fixed.map((r) => r.f), "dismissed");
+    setHint("");
+  }
   function post() {
     if (!chosen.length) { setHint("Tick the findings to post first."); return; }
     say({ do: "compose", text: postRequest(chosen.map((r) => r.f)) });
     setHint("It's in the message box: read it over, then send.");
   }
 
-  const title = open.length ? `${open.length} open ${plural(open.length, "finding")}` : `${inHand} being fixed`;
+  const title = open.length ? `${open.length} open ${plural(open.length, "finding")}`
+    : going ? `${going} being fixed` : fixed.length ? `${fixed.length} fixed` : `${rows.length} stopped`;
   return (
     <section className="findings-dock" aria-label="Open review findings">
       <button type="button" className="dock-head" aria-expanded={!folded} onClick={() => fold(!folded)} title={folded ? "Show the findings" : "Fold them to this line"}>
@@ -108,7 +118,8 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
         <b>{title}</b>
         {blockers > 0 && <span className="pill bad">{blockers} must fix</span>}
         {shoulds > 0 && <span className="pill live">{shoulds} should fix</span>}
-        {inHand > 0 && open.length > 0 && <span className="pill">{inHand} being fixed</span>}
+        {going > 0 && open.length > 0 && <span className="pill">{going} being fixed</span>}
+        {fixed.length > 0 && (open.length > 0 || going > 0) && <span className="pill done">{fixed.length} fixed</span>}
         <span className="dock-from">{groups.length === 1 ? groups[0].who : `${groups.length} reviews`}</span>
         <Icon name={folded ? "chevronUp" : "chevron"} />
       </button>
@@ -120,27 +131,30 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
               <ul>
                 {g.rows.map((r) => (
                   <li key={r.key}>
-                    <label className={cx("dock-row", r.taken && "sent")} title={r.f.detail || r.f.title}>
-                      <input type="checkbox" checked={!r.taken && ticked(r)} disabled={!!r.taken} aria-label={`Include: ${r.f.title}`}
+                    <label className={cx("dock-row", r.taken && "sent", r.fixed && "fixed")} title={r.f.detail || r.f.title}>
+                      <input type="checkbox" checked={r.fixed || (!r.taken && ticked(r))} disabled={!!r.taken} aria-label={r.fixed ? `Fixed: ${r.f.title}` : `Include: ${r.f.title}`}
                         onChange={(ev) => { setHint(""); setTicks((t) => ({ ...t, [r.key]: ev.target.checked })); }} />
                       <span className={cx("pill", r.f.severity === "blocker" ? "bad" : r.f.severity === "should" && "live")}>{LABEL[r.f.severity]}</span>
                       <span className="dock-title">{r.f.title}</span>
-                      {r.taken && <span className="pill">{r.taken}</span>}
+                      {r.taken && <span className={cx("pill", r.fixed && "done")}>{r.taken}</span>}
                     </label>
                   </li>
                 ))}
               </ul>
             </div>
           ))}
-          {open.length > 0 && (
+          {(open.length > 0 || fixed.length > 0) && (
             <div className="dock-foot">
-              <button type="button" className="btn small primary" onClick={send} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">
-                {chosen.length ? `Send ${chosen.length} to ${to}` : `Send to ${to}`}
-              </button>
-              <button type="button" className="btn small" onClick={dismiss} title="Take the unticked findings off this list. They stay in the review in the conversation.">
-                {unticked.length ? `Dismiss ${unticked.length} unticked` : "Dismiss"}
-              </button>
-              {inRepo && <button type="button" className="btn small" onClick={post} title="Put a request in the message box to post the ticked findings on the pull request as you">Post on PR</button>}
+              {open.length > 0 && <>
+                <button type="button" className="btn small primary" onClick={send} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">
+                  {chosen.length ? `Send ${chosen.length} to ${to}` : `Send to ${to}`}
+                </button>
+                <button type="button" className="btn small" onClick={dismiss} title="Take the unticked findings off this list. They stay in the review in the conversation.">
+                  {unticked.length ? `Dismiss ${unticked.length} unticked` : "Dismiss"}
+                </button>
+                {inRepo && <button type="button" className="btn small" onClick={post} title="Put a request in the message box to post the ticked findings on the pull request as you">Post on PR</button>}
+              </>}
+              {fixed.length > 0 && <button type="button" className="btn small" onClick={clear} title="Take the fixed findings off this list. They stay in the review in the conversation.">Clear {fixed.length} fixed</button>}
               {hint && <span className="meta" role="status">{hint}</span>}
             </div>
           )}
