@@ -13,6 +13,8 @@
    two of them can be at work on one thing at once. */
 .visitors { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
 .visitors svg { display: block; }
+/* Winter's rare one, Santa's sleigh going over (visitors/Sleigh.tsx): a canvas the size of the window, over the page with the visitors. */
+.sleigh { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; z-index: 15; }
 /* --ground-floor: the top of a rail along the bottom, where Winter's drift lies (scenes/Ground.tsx). */
 .visitors { --floor: calc(var(--ground-floor, 0px) + var(--rise, 0) * max(0px, 100% - 270px - var(--ground-floor, 0px))); }
 .visitor { position: absolute; left: 0; bottom: var(--floor); width: 0; height: 0; transform: translateX(var(--to)); }

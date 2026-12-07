@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RARES } from "../visitors/rares.ts";
+import { SLEIGH } from "../visitors/sleigh.ts";
 import { EVERY_MS, FINDS, FIRST_MS, caught, crossing } from "./finds.ts";
 import { Finds } from "./Finds.tsx";
 
@@ -46,9 +47,9 @@ test("the odd bat flies across, and none comes to a hidden tab", () => {
   expect(piece()!.getAttribute("aria-label")).toBe("Catch an orange bat");
 });
 
-test("caught, it counts; the third brings the rare visitor on", () => {
-  const asked = vi.fn();
-  window.addEventListener(RARES.winter.event, asked);
+test("caught, it counts; the third sends Santa's sleigh over in Winter", () => {
+  const asked = vi.fn(), canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null); // jsdom draws nothing
+  window.addEventListener(SLEIGH, asked);
   render(<Finds season="winter" effect="snow" rand={() => 0} />);
   for (let n = 1; n <= 3; n++) {
     pass(n === 1 ? FIRST_MS[0] : EVERY_MS[0]);
@@ -58,10 +59,20 @@ test("caught, it counts; the third brings the rare visitor on", () => {
     expect(asked).toHaveBeenCalledTimes(n === 3 ? 1 : 0);
   }
   expect(caught("winter")).toBe(0);
+  expect(document.querySelector("[aria-live]")!.textContent).toContain("Here comes Santa's sleigh");
+  expect(document.querySelector(".sleigh")).not.toBeNull();
+  window.removeEventListener(SLEIGH, asked);
+  canvas.mockRestore();
+});
+
+test("the third brings the rare visitor on in the other decorations", () => {
+  render(<Finds season="autumn" effect="leaves" rand={() => 0} />);
+  for (let n = 1; n <= 3; n++) {
+    pass(n === 1 ? FIRST_MS[0] : EVERY_MS[0]);
+    fireEvent.click(piece()!);
+  }
   expect(document.querySelector("[aria-live]")!.textContent).toContain("Someone rare is coming");
-  // Krampus walks on.
-  expect(document.querySelector<HTMLElement>(".visitors")!.dataset.cast).toBe("krampus");
-  window.removeEventListener(RARES.winter.event, asked);
+  expect(document.querySelector<HTMLElement>(".visitors")!.dataset.cast).toBe(RARES.autumn.id);
 });
 
 test("a rare visitor never drops by unasked", () => {

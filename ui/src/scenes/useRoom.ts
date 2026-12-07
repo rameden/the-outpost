@@ -9,7 +9,7 @@ import { ceilingRows, moundCaps } from "./drift.ts";
 import type { Pack } from "./scene.ts";
 
 // What the drift must stay out from under: the Composer's box (and the wizard's, which is one too).
-const KEEP_CLEAR = ".composer-box";
+export const KEEP_CLEAR = ".composer-box";
 // What it settles on top of: a folded-away zone's rail, when it lies along the window's bottom.
 const LEDGES = ".zone-rail";
 
