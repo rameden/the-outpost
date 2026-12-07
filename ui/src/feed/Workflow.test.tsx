@@ -340,6 +340,27 @@ test("work in several repositories: one strip, about the one with something to d
   expect(strip.classList.contains("changes")).toBe(false);
 });
 
+test("a repository's own, on its row in Files, while the crew works: only its pull request's feedback, to send them", async () => {
+  answer = (url) => (url.startsWith("/api/repo/status") ? { json: standing(1, 0) }
+    : { json: { url: "https://github.com/o/r/pull/7", number: 7, failing: 0, comments: 2, text: "Comments:\n- rename this" } });
+  const { rerender, container } = render(<NextStep compact ws={WS} pr={pr({ comments: 2, attention: true })} running status="running" title="Open button" lastRun="run1" />);
+  const row = screen.getByRole("group", { name: "Where this work stands" });
+  expect(within(row).getByRole("status").textContent).toBe("Pull request #7: 2 comments.");
+  expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Bring in feedback"]);
+  fireEvent.click(within(row).getByRole("button", { name: "Bring in feedback" }));
+  await waitFor(() => expect(asks.length).toBe(1));
+  expect(calls.at(-1)).toEqual({ url: "/api/repo/feedback", body: { link: "web", path: W.path } });
+  (asks[0] as Extract<Ask, { do: "send" }>).sent?.("now");
+  await waitFor(() => expect(within(row).getByRole("status").textContent).toMatch(/Sent to the .* while they work/));
+  // Brought in, it's still under More; nothing else is offered while they work.
+  rerender(<NextStep compact ws={WS} pr={pr({ comments: 2, attention: false, checked: "later" })} running status="running" title="Open button" lastRun="run1" />);
+  fireEvent.click(within(row).getByRole("button", { name: "More" }));
+  expect(within(row).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Bring in feedback"]);
+  // No feedback on it: the row has nothing to say while they work.
+  rerender(<NextStep compact ws={WS} pr={pr({})} running status="running" title="Open button" lastRun="run1" />);
+  expect(container.textContent).toBe("");
+});
+
 test("a repository's own, on its row in Files: no stages or branch, and nothing while the crew works", async () => {
   answer = (url) => (url.startsWith("/api/repo/status") ? { json: standing(1, 0) } : { json: {} });
   const { rerender, container } = render(<NextStep compact ws={WS} running status="running" title="Open button" lastRun="run1" />);

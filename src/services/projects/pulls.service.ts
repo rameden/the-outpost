@@ -273,6 +273,13 @@ export async function checkPullRequests(now = Date.now()): Promise<PrState[]> {
   } finally { looking = false; }
 }
 
+// The address to ask about for a worktree's pull request, when it's one followed from another branch
+// (its own branch has none, so asking by the branch finds nothing).
+export function followedUrl(path: string): string | undefined {
+  const p = loadWatch()[path];
+  return p?.elsewhere ? p.url : undefined;
+}
+
 // You've brought this pull request's feedback into a reply: it stops asking for attention until there's more.
 export function markSeen(path: string): boolean {
   const prs = loadWatch();

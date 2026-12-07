@@ -5,7 +5,7 @@ import { checked, linkedRepos, workspaceStatus, commitWorkspace, openPullRequest
 import { prWatchOn, setPrWatch } from "../services/outposts/settings.service.js";
 import { w as word } from "../services/crew/words.service.js";
 import { briefFor, loadTriggers, pullItems, saveTriggers, PR_TASK, type Trigger } from "../services/jobs/triggers.service.js";
-import { draftCommit, draftPullRequest, updatePullRequest, ticketRefOf, checkPullRequests, markSeen, checkPulls, conversationOf, freshPulls, pulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
+import { draftCommit, draftPullRequest, updatePullRequest, ticketRefOf, checkPullRequests, followedUrl, markSeen, checkPulls, conversationOf, freshPulls, pulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
 import { checkTeamPulls, freshTeamPulls, teamPulls, teamPullSays, type TeamPulls } from "../services/projects/teampulls.service.js";
 import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { checkpointDiff, undoCheckpoint } from "../services/run/checkpoints.service.js";
@@ -100,7 +100,7 @@ export const reposRoutes: Route[] = [
   post("/api/repo/pr/draft", { ...AT, expedition: optionalText, base: optionalText }, async ({ res, body }) => send(res, 200, await draftPullRequest(at(body), { expedition: body.expedition, base: body.base })), { fails: 400 }),
   post("/api/repo/remove", AT, async ({ res, body }) => { await removeWorkspace(at(body)); return send(res, 200, { ok: true }); }, { fails: 400 }),
   // What reviewers and the checks have said on the branch's pull request: the page sends it to the crew when you click.
-  post("/api/repo/feedback", AT, async ({ res, body }) => { const f = await pullRequestFeedback(at(body)); markSeen(body.path); return send(res, 200, f); }, { fails: 400 }),
+  post("/api/repo/feedback", AT, async ({ res, body }) => { const f = await pullRequestFeedback(at(body), followedUrl(body.path)); markSeen(body.path); return send(res, 200, f); }, { fails: 400 }),
   // New commits, pushed to where the branch already goes (its pull request).
   post("/api/repo/push", AT, async ({ res, body }) => { const pushed = await pushWorkspace(at(body)); after(); return send(res, 200, { ok: true, pushed }); }, { fails: 400 }),
 

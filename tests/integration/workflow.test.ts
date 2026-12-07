@@ -222,6 +222,11 @@ test("the watch keeps where each recent worktree's pull request stands, and says
   let [away] = await prs.checkPullRequests();
   assert.deepEqual([away.number, away.branch, away.elsewhere, away.pending], [9, "MP-544-fresh", true, 1]);
   assert.deepEqual(ghCalls(), [`pr view ${fresh} --json number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName`]);
+  // Its feedback is read from that pull request too: the worktree's own branch has none.
+  rmSync(GH_LOG);
+  assert.equal(prs.followedUrl(w.path), fresh);
+  assert.equal((await repos.pullRequestFeedback(w, prs.followedUrl(w.path))).number, 9);
+  assert.equal(ghCalls()[0], `pr view ${fresh} --json number,url,title,reviews,comments,statusCheckRollup`);
   rmSync(prs.PULLS_PATH);
   [away] = await prs.checkPullRequests();
   assert.equal(away.elsewhere, true, "once adopted, it's followed by its address");
