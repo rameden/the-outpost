@@ -2,7 +2,7 @@
 // ribbons and undoes them, and that it ends itself.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DANCE, GARLAND_OFF, LOWER, LOWER_MS, MAYPOLE, MAYPOLE_MS, OFF, RETURN, WOUND, dancer, keys, liftU, place, pole, poleRows, pose, wound } from "./maypole.tsx";
+import { DANCE, GARLAND_OFF, cells, LOWER, LOWER_MS, MAYPOLE, MAYPOLE_MS, OFF, RETURN, WOUND, dancer, keys, liftU, place, pole, poleRows, pose, wound } from "./maypole.tsx";
 import { SPRING } from "./pack.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
 
@@ -105,6 +105,19 @@ test("four march in with the pole, raise it, dance round it with their ribbons, 
   expect(doing.done).toHaveBeenCalledTimes(1);
   unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a ribbon's squares are each drawn once, so the plaiting draws without React's duplicate-key warning", () => {
+  const steep = cells(444, 100, 397, 36); // (one that rounded to the same square twice)
+  expect(new Set(steep.map(([x, y]) => `${x},${y}`)).size).toBe(steep.length);
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const View = MAYPOLE.View, stage = stageOf(flat(4));
+  const { container } = render(<View stage={stage} doing={doingOf()} rand={() => 0.4} />);
+  const { lead } = place(stage)!;
+  for (let t = 0; t < lead + RETURN + 1000; t += 400) act(() => { vi.advanceTimersByTime(400); });
+  expect(container.querySelectorAll(".mp-ribbons rect").length).toBeGreaterThan(0);
+  expect(errors.mock.calls.filter(([m]) => String(m).includes("same key"))).toEqual([]);
+  errors.mockRestore();
 });
 
 test("it shows nothing if the room's gone by the time it starts", () => {

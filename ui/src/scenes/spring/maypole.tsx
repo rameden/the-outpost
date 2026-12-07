@@ -223,10 +223,16 @@ const SAYS = {
 };
 
 // ---------- Drawing ----------
-// A ribbon from (x1, y1) to (x2, y2), in the drift's pixels: a stepped line of squares.
-function cells(x1: number, y1: number, x2: number, y2: number) {
+// A ribbon from (x1, y1) to (x2, y2), in the drift's pixels: a stepped line of squares, each once
+// (two steps of the line can round to the same square).
+export function cells(x1: number, y1: number, x2: number, y2: number) {
   const n = Math.max(1, Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / PX));
-  return Array.from({ length: n + 1 }, (_, i) => [Math.round(lerp(x1, x2, i / n) / PX) * PX, Math.round(lerp(y1, y2, i / n) / PX) * PX] as const);
+  const seen = new Map<string, readonly [number, number]>();
+  for (let i = 0; i <= n; i++) {
+    const x = Math.round(lerp(x1, x2, i / n) / PX) * PX, y = Math.round(lerp(y1, y2, i / n) / PX) * PX;
+    seen.set(`${x},${y}`, [x, y]);
+  }
+  return [...seen.values()];
 }
 
 function Ribbons({ lines, high, z }: { lines: readonly { from: readonly [number, number]; to: readonly [number, number]; c: string }[]; high: number; z: number }) {
