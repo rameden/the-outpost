@@ -13,7 +13,7 @@ beforeEach(() => {
   posts.length = 0;
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => { posts.push({ path, body: JSON.parse(String(init?.body ?? "{}")) }); return new Response(JSON.stringify({ ok: true })); }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 type Auto = NonNullable<CampState["memoryAuto"]>;
 const now = new Date().toISOString();
@@ -89,9 +89,11 @@ test("a fold reads as an update to the note, and a group merge says how many lin
 });
 
 test("a card held for its 24 hours says when it applies, and one put to you says why", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2027, 0, 6, 12)); // (noon, so an hour's hold ends today whenever the test runs)
   const held: Proposal = { ...fold, id: "f2", level: 2, mark: { kind: "note-fold", lossless: true }, hold: { until: new Date(Date.now() + 3_600_000).toISOString(), why: "its source earned it" } };
   const asked: Proposal = { ...fold, id: "f3", level: 3, mark: { kind: "note-fold", lossless: false }, levelWhy: "the lossless check didn't pass" };
   render(<ul><ProposalCard p={held} refresh={() => {}} /><ProposalCard p={asked} refresh={() => {}} /></ul>);
-  expect(screen.getByText(/^Applies on its own (today|tomorrow), .* unless you turn it down \(its source earned it\)\.$/)).toBeTruthy();
+  expect(screen.getByText(/^Applies on its own today, .* unless you turn it down \(its source earned it\)\.$/)).toBeTruthy();
   expect(screen.getByText("Put to you because the lossless check didn't pass.")).toBeTruthy();
 });
