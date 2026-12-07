@@ -8,6 +8,8 @@ import { GHOST_TRAIN, GHOST_TRAIN_MS, OUT, POP, RUNS, cartAt, jumped, keys, plac
 import { HALLOWEEN } from "./pack.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
 
+const TUNNEL_END = (28 + 22) * 3; // px along the track
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -44,7 +46,7 @@ test("it goes up the trestles first, stands through the runs, and comes down the
 test("the cart goes through the tunnel and back three times, and the ghost pops out each time as the rider jumps", () => {
   expect(cartAt(RUNS)).toBe(cartAt(0));
   const along = Array.from({ length: 200 }, (_, i) => cartAt(RUNS + i * 100));
-  expect(Math.max(...along)).toBeGreaterThan(170);
+  expect(Math.max(...along) - 15).toBeGreaterThan(TUNNEL_END + 30); // it stops at the buffer, well clear of the tunnel's far end
   expect(cartAt(OUT)).toBe(cartAt(0));
   const pops = new Set(Array.from({ length: 400 }, (_, i) => popping(RUNS + i * 50)).filter((r) => r != null));
   expect([...pops]).toEqual([0, 1, 2]);
@@ -75,7 +77,7 @@ test("four spooks march in, lay it, ride it with a fright each time, take it awa
   expect(container.querySelectorAll(".scene-visitor")).toHaveLength(4);
   expect(container.querySelector(".gt-tunnel")).toBeNull();
   expect(container.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
-  const { lead } = place(stageOf(flat(4)), () => 0.4)!;
+  const { lead, dir } = place(stageOf(flat(4)), () => 0.4)!;
   act(() => { vi.advanceTimersByTime(lead + RUNS + 100); });
   expect(container.querySelector(".gt-tunnel")).not.toBeNull();
   expect(container.querySelector(".gt-glow")).not.toBeNull();
@@ -86,6 +88,9 @@ test("four spooks march in, lay it, ride it with a fright each time, take it awa
   expect(doing.dig).toHaveBeenCalledTimes(1);                              // (the stretch levelled as they got there)
   act(() => { vi.advanceTimersByTime(OUT - RUNS); });
   expect(container.querySelector(".gt-rider")).toBeNull();
+  // (Half a second after it came out.) The ghost's out, and what it says opens away from the tunnel, off the skull sign over its mouth.
+  const said = [...document.querySelectorAll(".scene-bubble")].find((b) => b.textContent === "Got you every time.")!;
+  expect(said.classList.contains(dir > 0 ? "right" : "left")).toBe(true);
   expect(doing.done).not.toHaveBeenCalled();
   act(() => { vi.advanceTimersByTime(GHOST_TRAIN_MS); });
   expect(container.querySelector(".gt-part")).toBeNull();
