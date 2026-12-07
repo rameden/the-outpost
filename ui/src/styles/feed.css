@@ -10,7 +10,7 @@
    thread. Only its own pieces take clicks: the thread shows, and can be clicked, around them. */
 .dock { position: absolute; inset: auto 0 0 0; z-index: 5; display: flex; flex-direction: column; pointer-events: none; }
 .dock > * { flex: none; }
-.dock .waiting-row, .dock .status-line > *, .dock .composer > *, .dock .zone-broken { pointer-events: auto; }
+.dock .waiting-row, .dock .status-line > *, .dock .findings-dock, .dock .composer > *, .dock .zone-broken { pointer-events: auto; }
 /* A card that's scrolled out of view isn't laid out until it comes near: a long conversation
    costs what's on screen, not everything in it, when the page changes width. (The browser keeps
    each card's last real height, so the scrollbar holds its place.) */
@@ -19,6 +19,9 @@
 button.jump-latest:hover { background: var(--surface-2); }
 .jump-latest.fresh { border-color: var(--accent); }
 .jump-latest > .icon { width: 14px; height: 14px; }
+.jump-latest .arrived, .jump-latest .arrival { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.jump-latest .arrived { gap: 8px; }
+.jump-latest .arrival-sep { color: var(--muted); }
 .feed > .exp { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .feed > * { flex-shrink: 0; width: 100%; max-width: 1100px; margin-inline: auto; } /* cards grow and the feed scrolls, instead of cards being squeezed */
 .empty-feed { margin: auto; text-align: center; max-width: 440px; color: var(--muted); padding: 40px 0; }
