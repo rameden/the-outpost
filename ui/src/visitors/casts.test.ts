@@ -8,6 +8,7 @@ import { ELVES } from "./elves.ts";
 import { SPOOKS } from "./spooks.ts";
 import { SPRITES } from "./sprites.ts";
 import { RARES } from "./rares.ts";
+import { SLEIGH } from "./sleigh.ts";
 import { SEASONS } from "../utils/seasons.ts";
 import { MOMENTS, STAGES, lasts, planVisit, type Cast, type Part, type Visit } from "./visit.ts";
 
@@ -173,11 +174,11 @@ test("a visit about a moment does one of that moment's jobs and opens with one o
   }
 });
 
-test("each decoration has a rare visitor of its own: one figure, a few jobs and lines, who never comes unasked", () => {
-  expect(Object.keys(RARES).sort()).toEqual(SEASONS.map((s) => s.id).sort());
-  expect(Object.values(RARES).map((cast) => cast.looks[0].name)).toEqual(["krampus", "cat", "time", "hare", "owl", "champ"]);
+test("each decoration but Winter (its sleigh: sleigh.ts) has a rare visitor of its own: one figure, a few jobs and lines, who never comes unasked", () => {
+  expect(Object.keys(RARES).sort()).toEqual(SEASONS.map((s) => s.id).filter((id) => id !== "winter").sort());
+  expect(Object.values(RARES).map((cast) => cast.looks[0].name)).toEqual(["cat", "time", "hare", "owl", "champ"]);
   const ids = [...CASTS, ...Object.values(RARES)].map((cast) => cast.id), events = [...CASTS, ...Object.values(RARES)].map((cast) => cast.event);
-  expect([new Set(ids).size, new Set(events).size]).toEqual([ids.length, events.length]);
+  expect([new Set(ids).size, new Set([...events, SLEIGH]).size]).toEqual([ids.length, events.length + 1]);
   for (const cast of Object.values(RARES)) {
     expect([cast.id, cast.looks.length, cast.on]).toEqual([cast.id, 1, undefined]);
     expect(cast.jobs.length).toBeGreaterThanOrEqual(5);

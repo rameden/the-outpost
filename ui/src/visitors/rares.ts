@@ -1,75 +1,15 @@
 // The rare visitors: one for each decoration, who comes only when you've caught three of its
-// hidden finds (finds/finds.ts). Krampus in Winter, a black cat at Halloween, Father Time at New
-// Year, a golden hare in Spring, an old owl in Autumn, and the arcade's champion. Each is a small
+// hidden finds (finds/finds.ts). A black cat at Halloween, Father Time at New Year, a golden hare
+// in Spring, an old owl in Autumn, and the arcade's champion (Winter's isn't a visitor on foot but
+// Santa's sleigh going over: sleigh.ts). Each is a small
 // cast of its own, one figure with a handful of jobs, and never drops by unasked: Visitors.tsx
 // brings it on its cast's event, with `called`.
 // (What a job is made of is in visit.ts; the moves and the shared jobs are in moves.ts.)
 
-import { INK, NOTE, RING, STAR, d, drift, dyed, fall, floats, grow, lob, nap, number, pop, rise, sparks, swing, twinkle, upright } from "./moves.ts";
+import { INK, NOTE, STAR, d, drift, dyed, fall, floats, grow, lob, nap, number, pop, rise, sparks, swing, twinkle, upright } from "./moves.ts";
 import type { Cast, Look, Part } from "./visit.ts";
 
 const legs = (body: readonly string[], a: readonly [string, string], b: readonly [string, string]): Look["frames"] => [[...body, ...a], [...body, ...b]];
-
-// ---------- Winter: Krampus ----------
-// Shaggy and dark, with pale horns, yellow eyes, a long red tongue and a chain for a belt.
-const KRAMPUS: Look = {
-  name: "krampus",
-  frames: legs([
-    "H.......H",
-    ".H.FFF.H.",
-    "..FFFFF..",
-    ".FYFFFYF.",
-    ".FFFFFFF.",
-    "..FRRRF..",
-    "FFFFRFFFF",
-    ".FFFRFFF.",
-    ".FCCCCCF.",
-  ], ["..FF.FF..", ".HH...HH."], ["...F.F...", "..HH.HH.."]),
-  paint: { H: "#d9c9a3", F: "#4a3428", Y: "#ffd84a", R: "#d8382e", C: "#8e96a6" },
-};
-const BIRCH = d("n.n.n", "n.n.n", ".nnn.", "..n..", "..n..", "..n..");
-const CHAIN = d("SS.", "S.S", ".SS", "SS.", "S.S", ".SS");
-const COAL = d(".KK.", "KKKK", "KKK.");
-const BELL = d("..Y..", ".YYY.", ".YYY.", "YYYYY", "..y..");
-
-const WINTER: Cast = {
-  id: "krampus", event: "camp:rare-winter", looks: [KRAMPUS],
-  greetings: ["Someone caught three. Hello.", "Krampus. Charmed, I'm sure.", "You rang? No, you caught.", "Been good this year?", "Three snowflakes? Fair's fair.", "Don't mind the horns."],
-  jobs: [
-    {
-      name: "switches", ms: 3600, pose: "still",
-      hello: ["Birch switches. For the floor.", "A light dusting. Of the floor.", "Mind your ankles."],
-      done: ["Spotless. Fear works.", "Not a crumb dared stay.", "The floor's been very good.", "Tidy. Terrifyingly tidy."],
-      held: () => [{ k: "held-birch", ...BIRCH, x: 18, y: 6, busy: swing(0.25) }],
-    },
-    {
-      name: "chains", ms: 3400, pose: "still",
-      hello: ["Chains. Bit of rattling.", "Traditional, this.", "Cover your ears. Or don't."],
-      done: ["Rattled. Thoroughly.", "That's the spooky bit done.", "My favourite noise.", "Nobody fainted. Pity."],
-      held: () => [{ k: "held-chain", ...CHAIN, x: 18, y: 4, busy: swing(0.2) }],
-      parts: () => [{ k: "ring", ...RING, x: 28, y: 14, a: [twinkle(0.05, 0.4)] }, { k: "ring", ...RING, x: 34, y: 10, a: [twinkle(0.05, 0.4, 0.2)] }],
-    },
-    {
-      name: "coal", ms: 3800,
-      hello: ["Coal. For the naughty bugs.", "One lump or three?", "Stocking-filler, this."],
-      done: ["That'll learn them.", "A little pile of consequences.", "Keeps you warm, at least.", "Coal's underrated."],
-      parts: () => [0, 1, 2].map((i): Part => ({ k: "coal", ...COAL, x: 20 + i * 14, y: 0, a: [fall(0.1 + i * 0.2, 0.15)], vars: { "--dy": "-60px" } })),
-    },
-    {
-      name: "bells", ms: 3400, pose: "hop",
-      hello: ["Bells on my belt. Watch.", "A dance. Don't laugh.", "Krampus can boogie."],
-      done: ["Jingle. Menacingly.", "Told you I could dance.", "That was a good stomp.", "Hooves are made for it."],
-      held: () => [{ k: "held-bell", ...BELL, x: 18, y: 8, busy: swing(0.2) }],
-    },
-    {
-      name: "check", ms: 3800,
-      hello: ["Checking who's been good.", "Let's see the ledger.", "Name, name, name… you."],
-      done: ["You're fine. This time.", "Nice list. Barely.", "I'll be watching. Kindly.", "A good year, all told."],
-      parts: () => [upright(20, 8, 24, 30, [{ k: "scroll", ...d("nWWWWWn", ".WAAAW.", ".WWWWW.", ".WRRRW.", ".WWWWW.", ".WAAAW.", "nWWWWWn"), x: 0, y: 0, a: [rise(0, 0.25, 7)] }]), ...sparks(0.8, [[48, 30], [14, 34]])],
-    },
-  ],
-  pokes: ["Careful. I bite. Politely.", "Hands off the fur.", "Was that naughty? Hmm.", "Grr. There. Happy?"],
-};
 
 // ---------- Halloween: a black cat ----------
 // Black, with a lighter rim so it shows on a dark page, green eyes and a collar with a bell.
@@ -366,4 +306,4 @@ const ARCADE: Cast = {
 };
 
 // Each decoration's rare visitor, by its id (seasons.ts).
-export const RARES: Record<string, Cast> = { winter: WINTER, halloween: HALLOWEEN, newyear: NEWYEAR, spring: SPRING, autumn: AUTUMN, arcade: ARCADE };
+export const RARES: Record<string, Cast> = { halloween: HALLOWEEN, newyear: NEWYEAR, spring: SPRING, autumn: AUTUMN, arcade: ARCADE };

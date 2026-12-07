@@ -2,7 +2,8 @@
 // about once a minute one odd piece comes down with the falling, bigger than the rest and a
 // little slower, and it's the only piece you can click. It's a button, so Tab reaches it too, and
 // it holds still while the pointer is on it or it has the focus. Catch it and a small "1 of 3"
-// floats up where it was; the third brings the decoration's rare visitor (visitors/rares.ts).
+// floats up where it was; the third brings the decoration's rare visitor (visitors/rares.ts), or in
+// Winter sends Santa's sleigh over (visitors/Sleigh.tsx).
 //
 // Decor.tsx puts this on the page only where it draws the falling: never for anyone who has asked
 // for less motion. How it moves is CSS (styles/finds.css).
@@ -11,6 +12,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { cx } from "../utils/format.ts";
 import type { Effect } from "../utils/seasons.ts";
 import { RARES } from "../visitors/rares.ts";
+import { Sleigh } from "../visitors/Sleigh.tsx";
+import { SLEIGH } from "../visitors/sleigh.ts";
 import { Visitors } from "../visitors/Visitors.tsx";
 import { EVERY_MS, FINDS, FIRST_MS, TO_CATCH, between, catchOne, crossing } from "./finds.ts";
 
@@ -23,7 +26,8 @@ interface Note { n: number; x: number; y: number; text: string }
 
 export function Finds({ season, effect, rand = Math.random }: { season: string; effect: Effect; rand?: () => number }) {
   const find = FINDS[effect];
-  const rare = RARES[season];
+  const rare = RARES[season], sleigh = season === "winter";
+  const reward = sleigh ? SLEIGH : rare?.event;
   const [piece, setPiece] = useState<Piece | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [heard, setHeard] = useState("");
@@ -64,8 +68,8 @@ export function Finds({ season, effect, rand = Math.random }: { season: string; 
     const { count, rare: comes } = catchOne(season);
     setPiece(null);
     setNote({ n: Date.now(), x: box.left + box.width / 2, y: box.top, text: `${count} of ${TO_CATCH}` });
-    setHeard(comes && rare ? `Caught ${find.name}: that's ${TO_CATCH}. Someone rare is coming.` : `Caught ${find.name}: ${count} of ${TO_CATCH}.`);
-    if (comes && rare) window.dispatchEvent(new CustomEvent(rare.event));
+    setHeard(comes && reward ? `Caught ${find.name}: that's ${TO_CATCH}. ${sleigh ? "Here comes Santa's sleigh." : "Someone rare is coming."}` : `Caught ${find.name}: ${count} of ${TO_CATCH}.`);
+    if (comes && reward) window.dispatchEvent(new CustomEvent(reward));
   };
 
   const style = { "--at": piece?.at, "--ms": `${piece?.ms}ms` } as CSSProperties;
@@ -87,7 +91,7 @@ export function Finds({ season, effect, rand = Math.random }: { season: string; 
       )}
       {note && <div key={note.n} className="find-note" aria-hidden="true" style={{ left: note.x, top: note.y }}>{note.text}</div>}
       <div className="sr-only" aria-live="polite">{heard}</div>
-      {rare && <Visitors cast={rare} called />}
+      {sleigh ? <Sleigh /> : rare && <Visitors cast={rare} called />}
     </>
   );
 }
