@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { DRIFT_PX, floors, keepClear, type Clear, type Ledge } from "../utils/snowdrift.ts";
-import { clearColumns } from "../utils/snowcastle.ts";
+import { clearColumns } from "../utils/buildspot.ts";
 import { ceilingRows, moundCaps } from "./drift.ts";
 import type { Pack } from "./scene.ts";
 
