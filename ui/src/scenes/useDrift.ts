@@ -33,9 +33,9 @@ export const PLAY = { quietMs: 20_000, restMs: 20_000 } as const;
 // cheering it for the first part and perhaps one thing on it (an activity marked onBuild) after
 // that; then its ending (marked ending) takes it down. The other activities happen in the open
 // drift after that, this many of them at least, before the visitors build it again (and not till
-// the pack's Build.everyMs after they last started it: Winter's igloo camp comes round every ten minutes;
-// one whose everyMs is a pair, 5 to 10 minutes say, comes round on that clock alone). An activity on a
-// clock (Activity.every) comes round once in its time, before the others once it's due.
+// the pack's Build.everyMs after they last started it; one whose everyMs is a pair, 5 to 10 minutes say,
+// comes round on that clock alone: Winter's igloo camp does). An activity on a clock (Activity.every)
+// comes round once in its time, before the others once it's due.
 export const STAND = { cheerMs: 6_000, minMs: 20_000, maxMs: 30_000 } as const;
 export const REBUILD_AFTER = 2;
 // Ask for one by name now, whatever the time (for trying them out): the window event, its detail the name.

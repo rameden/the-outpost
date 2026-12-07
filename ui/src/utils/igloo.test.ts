@@ -78,6 +78,6 @@ describe("igloo", () => {
     expect(wantsBuild(0, IGLOO_NEEDS - 1, 0, BUILD.quietMs)).toBe(false);
     expect(wantsBuild(0, IGLOO_NEEDS, 1, BUILD.quietMs)).toBe(false);
     expect(wantsBuild(0, IGLOO_NEEDS, 0, BUILD.quietMs - 1)).toBe(false);
-    expect(BUILD.everyMs).toBe(600_000);
+    expect(BUILD.everyMs).toEqual([300_000, 600_000]);
   });
 });

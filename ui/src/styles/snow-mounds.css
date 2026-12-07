@@ -77,3 +77,24 @@
 .tob-sitter { bottom: 6px; }
 .tob-chute-at { left: 33px; }
 .tob-carry { position: absolute; left: -12px; bottom: 26px; }
+
+/* ---------- The tree raising ---------- */
+/* The pine is drawn upright from the foot of its trunk, in a box there that turns it over to lie down and up again; its
+   baubles, lights and star are drawn in the same box, so they'd go over with it. The ropes are lines in a picture as wide
+   as the window, from the window's bottom. The lights glow steadily once they're lit. */
+.tree-scene { inset: 0; }
+.tree-scene > * { position: absolute; }
+.tree-scene svg { display: block; }
+.tree-pine { width: 0; height: 0; }
+.tree-part, .tree-bauble, .tree-star { position: absolute; bottom: 0; }
+.tree-part { left: -28.5px; }
+.tree-star { left: -7.5px; }
+.tree-lights { filter: saturate(.35) brightness(.7); }
+.tree-lit { filter: drop-shadow(0 0 2px #ffcf6a) drop-shadow(0 0 5px rgba(255, 190, 90, .55)); }
+.tree-ropes { left: 0; bottom: 0; overflow: visible; }
+.tree-ropes line { stroke: #c9a26b; stroke-width: 2; stroke-linecap: round; }
+.tree-held { position: absolute; }
+.tree-held-box { left: 15px; bottom: 9px; }
+.tree-held-ladder { left: -36px; bottom: 26px; }
+.tree-held-star { left: 18px; bottom: 21px; }
+.tree-heave .scene-visitor-body > svg { transform: rotate(-12deg); transform-origin: 50% 100%; }
