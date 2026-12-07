@@ -8,6 +8,8 @@
 // glass: a wooden shelf of potted seedlings, a few of them in flower. It goes up a row at a time from
 // the kerb, in all about forty seconds' work. Nothing in it flickers: the glass's glints are fixed.
 
+import { buildBase, buildSpot } from "./buildspot.ts";
+
 export const GREENHOUSE_COLUMNS = 51;
 const W = GREENHOUSE_COLUMNS;
 const MID = (W - 1) / 2;
@@ -92,23 +94,9 @@ export const FLAG_COLUMN = MID;
 export const GREENHOUSE_NEEDS = 3;
 export const GREENHOUSE_HOLDS = 2;
 
-// Where it goes: the column (its left edge) nearest the middle of the window where nothing's above it
-// all along it (clear: per column, true where it's clear all the way up, so not under the Composer),
-// keeping `apart` columns off the spans given. null where it won't fit. (The same as Winter's igloo
-// camp's, which keeps it in utils/buildspot.ts on its own branch: this can move there once that's in.)
-export function greenhouseSpot(clear: readonly boolean[], keepOff: readonly { from: number; to: number }[], apart = 4): number | null {
-  const n = clear.length, middle = (n - W) / 2;
-  let best: number | null = null;
-  for (let c = 0; c + W <= n; c++) {
-    if (keepOff.some((k) => c < k.to + apart && c + W > k.from - apart)) continue;
-    let ok = true;
-    for (let i = c; i < c + W && ok; i++) ok = clear[i];
-    if (ok && (best == null || Math.abs(c - middle) < Math.abs(best - middle))) best = c;
-  }
-  return best;
-}
-// The petals it stands on, from its left column: the least of them all along it (pixels).
-export const greenhouseBase = (heights: readonly number[], column: number) => Math.min(...heights.slice(column, column + W));
+// Where it goes, and the petals it stands on (utils/buildspot.ts).
+export const greenhouseSpot = (clear: readonly boolean[], keepOff: readonly { from: number; to: number }[], apart = 4) => buildSpot(W, clear, keepOff, apart);
+export const greenhouseBase = (heights: readonly number[], column: number) => buildBase(W, heights, column);
 
 // When an idle camp's bunnies build it: there's somewhere for it and petals enough to start, it isn't
 // finished, the crew aren't at work, and it's been quiet a little while. A row goes on this often, so
