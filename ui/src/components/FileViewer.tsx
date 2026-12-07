@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, treeImageUrl, treeQuery } from "../services/api.service.ts";
 import { languageOf, useHighlighter } from "../utils/code.ts";
 import { sideBySide } from "../utils/diff.ts";
+import { DiffTable } from "./DiffTable.tsx";
 import { cx } from "../utils/format.ts";
 import type { FilePreview } from "../types/camp.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -107,16 +108,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, onClos
               !diff ? <div className="ft-note">Loading…</div>
                 : !rows.length ? <div className="ft-note">{diff.untracked ? "This file is new and too large to lay out here." : "Nothing has changed in this file since the last commit."}</div>
                 : (
-                  <div className="file-diff" role="table" aria-label={diff.untracked ? "A new file: every line is added" : "Changes since the last commit, old beside new"}>
-                    {rows.map((r, i) => r.kind === "hunk" ? <div key={i} className="fd-hunk" role="row">⋯ {r.label}</div> : (
-                      <div key={i} className="fd-row" role="row">
-                        <span className={cx("fd-n", r.kind === "changed" && r.left && "del")}>{r.left?.n ?? ""}</span>
-                        <span className={cx("fd-t", r.kind === "changed" && (r.left ? "del" : "none"))} role="cell">{r.left?.text ?? ""}</span>
-                        <span className={cx("fd-n", r.kind === "changed" && r.right && "add")}>{r.right?.n ?? ""}</span>
-                        <span className={cx("fd-t", r.kind === "changed" && (r.right ? "add" : "none"))} role="cell">{r.right?.text ?? ""}</span>
-                      </div>
-                    ))}
-                  </div>
+                  <DiffTable rows={rows} layout="split" className="" label={diff.untracked ? "A new file: every line is added" : "Changes since the last commit, old beside new"} />
                 )
             )
             : mode === "read" && page ? (

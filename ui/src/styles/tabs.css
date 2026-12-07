@@ -52,6 +52,12 @@
 .mem-wait textarea, .mem-about, .outpost-about textarea { width: 100%; font: 13px/1.5 var(--sans); color: var(--text); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); resize: vertical; }
 .mem-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .mem-before { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--surface); font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+/* A tidy's draft against what's there now, drawn as the Files view draws a diff (DiffTable). The
+   table's bottom padding keeps a tinted line off the box's rounded corners. */
+.mem-diff { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); overflow: hidden; }
+.mem-diff .file-head { padding: 6px 10px 6px 14px; }
+.mem-diff .file-head .linkish { font-size: 13px; }
+.mem-diff .file-body { max-height: 420px; overflow: auto; }
 .mem-care { display: grid; gap: 4px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
 .mem-care .field-hint { margin: -2px 0 8px 24px; }
 /* The setting for changes made on their own: a select, drawn as Settings draws its others. */

@@ -11,12 +11,13 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { api, errorText, treeQuery } from "../services/api.service.ts";
 import { diffLayout } from "../stores/prefs.store.ts";
 import { useHighlighter } from "../utils/code.ts";
-import { diffCounts, sideBySide, unified } from "../utils/diff.ts";
+import { diffCounts, sideBySide } from "../utils/diff.ts";
 import { changeKey, changeTree, kindOf, matches, rootKeyOf, splitPath, treeOrder, type Kind } from "../utils/changetree.ts";
 import { cx } from "../utils/format.ts";
 import { CommitDialog } from "../feed/CommitDialog.tsx";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
+import { DiffCounts as Counts, DiffLayoutTabs, DiffTable } from "./DiffTable.tsx";
 import { Mark, type Change } from "./Changes.tsx";
 import { refOf } from "./Files.tsx";
 
@@ -31,15 +32,6 @@ const KINDS: { kind: Kind; what: string }[] = [{ kind: "all", what: "All" }, { k
 // A deleted file and a whole new folder have no diff to read.
 const readable = (c: Change) => c.mark !== "D" && !c.path.endsWith("/");
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-
-function Counts({ add, del }: { add: number; del: number }) {
-  if (!add && !del) return null;
-  return (
-    <span className="fv-counts" aria-label={`${add} added, ${del} removed`}>
-      {add > 0 && <span className="fv-add">+{add}</span>}{del > 0 && <span className="fv-del">−{del}</span>}
-    </span>
-  );
-}
 
 // One line of code, coloured by the file's language once the highlighter is here.
 function Code({ text, html }: { text: string; html: string | null | undefined }) {
@@ -148,10 +140,7 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
               <button type="button" className="icon-btn" aria-label="Next file" title="Next file (j)" disabled={at >= order.length - 1} onClick={() => step(1)}><Icon name="chevronRight" /></button>
             </span>
           )}
-          <div className="file-tabs fv-layout" role="group" aria-label="Diff layout">
-            <button type="button" aria-pressed={layout === "unified"} title="One column, as git prints it" onClick={() => diffLayout.set("unified")}>Unified</button>
-            <button type="button" aria-pressed={layout === "split"} title="Old beside new" onClick={() => diffLayout.set("split")}>Split</button>
-          </div>
+          <DiffLayoutTabs layout={layout} />
           <button type="button" className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={onClose}><Icon name="x" /></button>
         </span>
       </header>
@@ -240,7 +229,6 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
 function DiffPane({ change: c, diff, layout, onMention }: { change: Change; diff: Diff | undefined; layout: "split" | "unified"; onMention: (path: string) => void }) {
   const { dir, name } = splitPath(c.path);
   const rows = useMemo(() => (diff && "diff" in diff && diff.diff ? sideBySide(diff.diff) : []), [diff]);
-  const lines = useMemo(() => (layout === "unified" ? unified(rows) : []), [rows, layout]);
   const highlighter: Highlight = useHighlighter(rows.length > 0);
   // Each line coloured on its own: a diff is pieces of the file, not the whole of it.
   const colour = useMemo(() => {
@@ -270,29 +258,7 @@ function DiffPane({ change: c, diff, layout, onMention }: { change: Change; diff
           : !diff ? <div className="ft-note">Loading…</div>
           : "error" in diff ? <div className="form-error" role="alert">{diff.error}</div>
           : !rows.length ? <div className="ft-note">{diff.untracked ? "This file is new and too large to lay out here." : "Nothing has changed in this file since the last commit."}</div>
-          : layout === "split" ? (
-            <div className="file-diff fv-split" role="table" aria-label={`Changes in ${name}, old beside new`}>
-              {rows.map((r, i) => r.kind === "hunk" ? <div key={i} className="fd-hunk" role="row">⋯ {r.label}</div> : (
-                <div key={i} className="fd-row" role="row">
-                  <span className={cx("fd-n", r.kind === "changed" && r.left && "del")}>{r.left?.n ?? ""}</span>
-                  <span className={cx("fd-t", r.kind === "changed" && (r.left ? "del" : "none"))} role="cell">{r.left ? <Code text={r.left.text} html={colour(r.left.text)} /> : ""}</span>
-                  <span className={cx("fd-n", r.kind === "changed" && r.right && "add")}>{r.right?.n ?? ""}</span>
-                  <span className={cx("fd-t", r.kind === "changed" && (r.right ? "add" : "none"))} role="cell">{r.right ? <Code text={r.right.text} html={colour(r.right.text)} /> : ""}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="file-diff fv-unified" role="table" aria-label={`Changes in ${name}, in one column`}>
-              {lines.map((l, i) => l.kind === "hunk" ? <div key={i} className="fd-hunk" role="row">⋯ {l.text}</div> : (
-                <div key={i} className={cx("fv-u-row", l.kind)} role="row">
-                  <span className="fv-n">{l.old ?? ""}</span>
-                  <span className="fv-n">{l.now ?? ""}</span>
-                  <span className="fv-s" aria-hidden="true">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : ""}</span>
-                  <span className="fv-t" role="cell"><Code text={l.text} html={colour(l.text)} /></span>
-                </div>
-              ))}
-            </div>
-          )}
+          : <DiffTable rows={rows} layout={layout} label={`Changes in ${name}, ${layout === "split" ? "old beside new" : "in one column"}`} show={(text) => <Code text={text} html={colour(text)} />} />}
       </div>
     </section>
   );

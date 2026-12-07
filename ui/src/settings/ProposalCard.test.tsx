@@ -43,10 +43,20 @@ test("what's waiting, as the Inbox shows it: a tidy you can read, edit and appro
   expect(t.getByText(/^4 lines to 2 · 15 characters to 7\d$/)).toBeTruthy();
   expect(t.getByText(/^Duplicates merged and superseded lines dropped/)).toBeTruthy();
   expect(t.queryByRole("status")).toBeNull();
-  expect(t.queryByText("- a", { exact: false, selector: "pre" })).toBeNull();
-  fireEvent.click(t.getByRole("button", { name: "Show what's there now" }));
-  expect(t.getByText(/- a\s+- b/, { selector: "pre" })).toBeTruthy();
+  // The draft shows as the Files view shows a diff, against what's there now: every old line goes, the two new ones come.
+  const diff = () => [...t.getByRole("table", { name: /^Changes in Scribe's memory/ }).querySelectorAll("[role=row]")].map((r) => [...r.querySelectorAll("[role=cell]")].map((c) => c.textContent).join(" | "));
+  expect(diff()).toEqual(["- a | - 2026-01-05 Use British spelling", "- b | - 2026-01-09 Headings in sentence case", "- c | ", "- d | "]);
+  expect(t.getByLabelText("2 added, 4 removed")).toBeTruthy();
+  // In one column, as git prints it.
+  fireEvent.click(t.getByRole("button", { name: "Unified" }));
+  expect(diff()).toEqual(["- a", "- b", "- c", "- d", "- 2026-01-05 Use British spelling", "- 2026-01-09 Headings in sentence case"]);
+  expect([...t.getAllByRole("row")].map((r) => r.className)).toEqual(["fv-u-row del", "fv-u-row del", "fv-u-row del", "fv-u-row del", "fv-u-row add", "fv-u-row add"]);
+  fireEvent.click(t.getByRole("button", { name: "Split" }));
+  expect(t.queryByLabelText("The tidied Scribe's memory")).toBeNull();
+  fireEvent.click(t.getByRole("button", { name: "Edit the draft" }));
   fireEvent.change(t.getByLabelText("The tidied Scribe's memory"), { target: { value: "- 2026-01-09 Headings in sentence case" } });
+  // The diff follows the edit.
+  expect(diff()).toEqual(["- a | - 2026-01-09 Headings in sentence case", "- b | ", "- c | ", "- d | "]);
   fireEvent.click(t.getByRole("button", { name: "Replace it with this" }));
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "p1", action: "approve", text: "- 2026-01-09 Headings in sentence case" } }));
   await waitFor(() => expect(refresh).toHaveBeenCalled());
