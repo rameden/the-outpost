@@ -17,6 +17,7 @@ import { MAYPOLE } from "./maypole.tsx";
 import "../../styles/spring-greenhouse.css";
 import { BLOOM } from "./bloom.tsx";
 import { GREENHOUSE_BUILD } from "./build.ts";
+import { REGATTA } from "./regatta.tsx";
 
 // The falling petals' colours (as --decor-bit-1 … 4 in styles/decorations.css), scattered a pixel at
 // a time through the pile.
@@ -47,5 +48,5 @@ export const SPRING: Pack = {
     away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: let the breeze take the petals away", goingAwayTitle: "The petals are blowing away",
   },
   build: GREENHOUSE_BUILD,
-  activities: [MAYPOLE, BLOOM],
+  activities: [MAYPOLE, REGATTA, BLOOM],
 };
