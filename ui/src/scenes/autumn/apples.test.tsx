@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { APPLES, APPLES_MS, APPLE_PICKING, FALL, HIT, LEAVE, UNDER, fallen, inBasket, keys, ladderUp, onTree, place, pose } from "./apples.tsx";
 import { AUTUMN } from "./pack.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
-import { castleAt } from "../winter/snow.fixtures.ts";
+import { iglooAt } from "../winter/snow.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -27,12 +27,12 @@ test("the tree needs a clear stretch of ground: no pile, nothing over it, nothin
   expect(APPLE_PICKING.can(stageOf(flat(2)))).toBe(true);
   expect(APPLE_PICKING.can(stageOf(flat(2), () => true))).toBe(false);
   expect(APPLE_PICKING.can(stageOf((c) => (c % 10) * 2))).toBe(false); // heaped all along
-  expect(APPLE_PICKING.can({ ...stageOf(flat(1)), build: castleAt({ left: 50, right: 550 }) })).toBe(false);
+  expect(APPLE_PICKING.can({ ...stageOf(flat(1)), build: iglooAt({ left: 50, right: 550 }) })).toBe(false);
 });
 
 test("the rest of it goes towards the window's middle", () => {
-  expect(place({ ...stageOf(flat(1)), build: castleAt({ left: 250, right: 600 }) })!.dir).toBe(1);
-  expect(place({ ...stageOf(flat(1)), build: castleAt({ left: 0, right: 350 }) })!.dir).toBe(-1);
+  expect(place({ ...stageOf(flat(1)), build: iglooAt({ left: 250, right: 600 }) })!.dir).toBe(1);
+  expect(place({ ...stageOf(flat(1)), build: iglooAt({ left: 0, right: 350 }) })!.dir).toBe(-1);
 });
 
 test("the first apple falls straight down on to the hedgehog's head, where it's standing", () => {
