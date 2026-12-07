@@ -48,8 +48,8 @@ for (let c = 7; c < 17; c++) FRAME.put(c, 12, "n");
 FRAME.put(11, 1, "K"); FRAME.put(12, 1, "K");
 // The arm, lying flat (long end to the back), the pivot `LONG` px from its back end; a sling at the end.
 const ARM = ["K" + "N".repeat(29), "K" + "n".repeat(29)];
-// The counterweight: a grey box on a strap.
-const WEIGHT = ["..bb..", "..bb..", "GGGGGG", "GGGGGG", "GgGGgG", "GGGGGG", "gggggg"];
+// The counterweight: a grey box on a strap, long enough that it sits just over the base while the arm hangs.
+const WEIGHT = ["..KK..", "..KK..", "..KK..", "..KK..", "GGGGGG", "GGGGGG", "GgGGgG", "GGGGGG", "gggggg"];
 // A pumpkin; a basket of them (up to three left); a plank and a box to carry.
 const PUMPKIN = ["..S..", ".OOO.", "OOOOO", ".ooo."];
 function basket(left: number) {
@@ -62,12 +62,14 @@ const PLANK = ["NNNNNNNN", "nnnnnnnn"];
 const BOX = ["GGGG", "GgGG", "gggg"];
 
 // ---------- Where it goes ----------
-const SPAN = 400;    // px of the heap it takes: from where the spooks wait behind it to just past where the pumpkins land
-const BACK = 110;    // px of that behind the base (where they wait)
-const TARGET = 260;  // where the pumpkins land (u)
+const SPAN = 420;    // px of the heap it takes: from where the spooks wait behind it to just past where the pumpkins land
+const BACK = 140;    // px of that behind the base (where three of them wait)
+const TARGET = 240;  // where the pumpkins land (u)
 const SPOOKS5 = [0, 1, 2, 3, 4] as const;
-const queue = (e: number) => [-26, -56, -70, -84, -40][e];  // where each waits (the count by its basket)
-const BASKET = -18;                                         // where the basket's put down (its middle)
+// Where each waits, a body's width or more apart so each one reads: three behind it (the count by its
+// basket) and two in front, out of the arm's way and short of where the pumpkins come down.
+const queue = (e: number) => [-90, 104, 136, -122, -60][e];
+const BASKET = -30;                                         // where the basket's put down (its middle)
 const WORK = [36, 30, 42, 60, BASKET];                      // where each puts its part: the base, the frame, the arm, the weight, the basket
 const WIND = -14;                                           // where the winder stands to pull the arm down
 const SPEED = 140;                                          // px a second they march at
@@ -82,7 +84,8 @@ export function place(stage: Stage, rand: () => number = stage.rand): Place | nu
   const c = findSpot(stage, { span: SPAN, minDepth: 2, maxRange: 8 }, rand);
   if (c == null) return null;
   const dir = c < stage.width / 2 ? 1 : -1, x0 = c - dir * (SPAN / 2 - BACK);
-  const lo = Math.min(x0, x0 + dir * BASE_W * PX) - BACK / 2, hi = Math.max(x0, x0 + dir * BASE_W * PX) + 10;
+  // (Levelled from just behind the basket to just past the base.)
+  const lo = Math.min(x0 - dir * 70, x0 + dir * (BASE_W * PX + 10)), hi = Math.max(x0 - dir * 70, x0 + dir * (BASE_W * PX + 10));
   const cols = stage.drift.slice(Math.max(0, Math.floor(lo / PX)), Math.ceil(hi / PX) + 1);
   const level = cols.length ? Math.min(...cols) : 0;
   const uEdge = dir * ((dir > 0 ? -40 : stage.width + 40) - x0);
@@ -215,6 +218,9 @@ export function CatapultScene({ stage, doing, at: go, rand }: { stage: Stage; do
   const { x0, dir, lead, exit } = go;
   const endAt = lead + CARRY + 4 * TAKE + 400 + exit + 300;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
+  // Where a spook's feet go: on the highest of the heap under them (so none sinks into a lump), and a
+  // ghost a little over it, as ghosts float.
+  const feet = (u: number, e: number) => Math.max(...[-6, 0, 6].map((dx) => stage.surface(xOf(u) + dx))) + (SPOOKS.looks[e].floats ? 3 : 0);
   // The stretch it stands on is levelled as they get there; each pumpkin heaps the sweets up a little where it lands.
   useCues(t, [
     [lead, () => doing.dig(go.mid, go.reach, go.level)],
@@ -245,7 +251,7 @@ export function CatapultScene({ stage, doing, at: go, rand }: { stage: Stage; do
     const moving = po.act === "walk";
     const hop = po.act === "hammer" ? Math.floor(tau / 480) : po.act === "pull" ? Math.floor(tau / 600) : po.act === "cheer" ? Math.floor((tau + e * 130) / 400) : undefined;
     return (
-      <Visitor key={e} x={xOf(po.u)} y={ground(po.u)} faces={(po.face * dir) as 1 | -1} frame={moving ? leg : 0} hop={hop} look={SPOOKS.looks[e]}>
+      <Visitor key={e} x={xOf(po.u)} y={feet(po.u, e)} faces={(po.face * dir) as 1 | -1} frame={moving ? leg : 0} hop={hop} look={SPOOKS.looks[e]} className={`cat-${SPOOKS.looks[e].name}`}>
         {po.carry && <Held carry={po.carry} full={tau < THROWS} />}
       </Visitor>
     );
@@ -258,7 +264,7 @@ export function CatapultScene({ stage, doing, at: go, rand }: { stage: Stage; do
   ];
   const say = lines.find(([at]) => tau >= at && tau < at + 1700);
   let bubble: ReactNode = null;
-  if (say) { const po = poses[say[1]]; bubble = <Bubble x={xOf(po.u)} y={ground(po.u) + 41} text={say[2]} />; }
+  if (say) { const po = poses[say[1]]; bubble = <Bubble x={xOf(po.u)} y={feet(po.u, say[1]) + 41} text={say[2]} />; }
 
   const landX = xOf(TARGET), landY = ground(TARGET);
   return (
