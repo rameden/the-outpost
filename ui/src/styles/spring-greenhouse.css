@@ -1,0 +1,72 @@
+/* The bunnies' greenhouse in Spring's petals (scenes/Ground.tsx draws it, utils/greenhouse.ts is its
+   shape, scenes/spring/Greenhouse.tsx what moves at it, scenes/spring/bloom.tsx how it comes down):
+   pale glass you can half see through in white frames, on a brick kerb, with a shelf of seedlings
+   inside. Nothing here flickers, and nothing takes a click. */
+:root { --gh-frame: #fbfaf6; --gh-line: #9dbdb1; --gh-glass: #c4e8df; --gh-glint: #f6fffd; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gh-frame: #dcdad3; --gh-line: #dcdad3; --gh-glass: #9fcfc4; --gh-glint: #d9f3ee; } }
+:root[data-theme="dark"] { --gh-frame: #dcdad3; --gh-line: #dcdad3; --gh-glass: #9fcfc4; --gh-glint: #d9f3ee; }
+.gh-brick { fill: #b8573f; }   /* the kerb ('k' in utils/greenhouse.ts) */
+.gh-mortar { fill: #8e3f2d; }  /* its joints ('m') */
+.gh-frame { fill: var(--gh-frame); } /* the white frame ('f') */
+.gh-line { fill: var(--gh-line); }   /* its outer edge ('l'): sage on a light page, so it stands off it; as the frame on a dark one */
+.gh-glass { fill: var(--gh-glass); fill-opacity: .8; } /* the glass ('g') */
+.gh-glint { fill: var(--gh-glint); fill-opacity: .9; }  /* the light on it ('h'), fixed */
+.gh-door { fill: #4f9a4a; }    /* the door's painted panel ('D') */
+.gh-handle { fill: #ffd84a; }  /* its handle ('n') */
+.gh-shelf { fill: #a8733a; }   /* the shelf ('s') */
+.gh-pot { fill: #c8693f; }     /* a pot ('p') */
+.gh-rim { fill: #a6532f; }     /* its rim ('r') */
+.gh-leaf { fill: #3f8f45; }    /* a seedling ('e') */
+.gh-bloom { fill: #f07aa8; }   /* a flower ('b') */
+.gh-eye { fill: #ffd84a; }     /* its middle ('y') */
+
+/* What moves at it (scenes/spring/Greenhouse.tsx): the pieces from scenes.css, placed in this layer.
+   The crew walk and climb smoothly to where they're wanted next. */
+.gh-life { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+.gh-life .scene-visitor, .gh-life .scene-say, .gh-life .scene-lob { position: absolute; }
+.gh-hand { transition: --at-x .5s linear, --at-y .9s linear; }
+.gh-waterer { transition: --at-x 1.2s linear; }
+/* A pane of glass, in the crate and as it's passed along. */
+.gh-pane { position: absolute; width: 9px; height: 9px; box-sizing: border-box; background: var(--gh-glass); border: 2px solid var(--gh-frame); }
+.scene-lob-ball.gh-pane { left: -4px; bottom: -4px; width: 9px; height: 9px; box-shadow: none; }
+/* The crate they stand in. */
+.gh-crate { position: absolute; width: 0; height: 0; }
+.gh-crate b { position: absolute; left: -15px; bottom: 0; width: 30px; height: 12px; box-sizing: border-box; background: #a8733a; border-top: 3px solid #7a4a22; }
+/* The ladder against its end: two rails, and rungs every three pixels' height. */
+.gh-ladder { position: absolute; width: 21px; margin-left: -10px; box-sizing: border-box; border: solid #7a4a22; border-width: 0 3px; transition: height .9s linear;
+  background: repeating-linear-gradient(to top, transparent 0 6px, #7a4a22 6px 9px); }
+/* The duckling's plan on a stick in the petals: green paper, white lines. */
+.gh-plan { position: absolute; width: 24px; height: 18px; margin-left: -12px; box-sizing: border-box; border: 3px solid #7a4a22; background-color: #3f8f45;
+  background-image: linear-gradient(#e9f7e4 0 1px, transparent 1px), linear-gradient(90deg, #e9f7e4 0 1px, transparent 1px); background-size: 6px 6px; }
+.gh-plan::after { content: ""; position: absolute; left: 6px; top: 12px; width: 3px; height: 12px; background: #7a4a22; }
+
+/* The watering can, tipped, and three drops falling from its spout one after another. */
+.gh-can { position: absolute; left: 9px; bottom: 9px; width: 0; height: 0; }
+.gh-can i { position: absolute; left: 0; bottom: 0; width: 15px; height: 12px; background: #3b78b8; box-shadow: inset 0 -3px 0 #2d5686; transform: rotate(-18deg); transform-origin: left bottom; }
+.gh-can i::before { content: ""; position: absolute; left: 12px; top: 6px; width: 9px; height: 3px; background: #3b78b8; }
+.gh-can b { position: absolute; left: 21px; bottom: 6px; width: 3px; height: 3px; background: #8fd3ea; opacity: 0; animation: gh-drop 1.2s linear infinite; }
+.gh-can b:nth-child(3) { animation-delay: .4s; }
+.gh-can b:nth-child(4) { animation-delay: .8s; }
+@keyframes gh-drop { 0% { opacity: 1; transform: translate(0, 0); } 90% { opacity: 1; transform: translate(3px, 21px); } 100% { opacity: 0; transform: translate(3px, 24px); } }
+/* The bee, buzzing slowly about over the roof in a loop. */
+.gh-bee-about { position: absolute; width: 0; height: 0; animation: gh-buzz 9s ease-in-out infinite; }
+@keyframes gh-buzz {
+  0%, 100% { transform: translate(-60px, 0); } 25% { transform: translate(-10px, 24px); }
+  50% { transform: translate(60px, 6px); } 75% { transform: translate(10px, 30px); }
+}
+
+/* The bloom (scenes/spring/bloom.tsx): stalks pushing up out of the pots, the flowers on them,
+   panes of glass falling away, and petals scattering. Petals in the falling petals' colours. */
+.gh-stalk { position: absolute; width: 3px; margin-left: -1px; background: #3f8f45; }
+.gh-flower { position: absolute; width: 0; height: 0; }
+.gh-flower svg { position: absolute; left: -7px; bottom: -3px; display: block; animation: gh-open .4s steps(4) both; }
+@keyframes gh-open { from { transform: scale(.3); } to { transform: scale(1); } }
+.gh-petal { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; background: #f4a6c4; }
+.gh-petal.p1 { background: #fbe3ee; }
+.gh-petal.p2 { background: #f7d64a; }
+.gh-petal.p3 { background: #b9e3a0; }
+.gh-shard { position: absolute; left: -4px; bottom: -4px; width: 9px; height: 6px; box-sizing: border-box; background: var(--gh-glass); border-top: 2px solid var(--gh-frame); transform: rotate(20deg); }
+.gh-bloomer { transition: --at-x .5s linear, --at-y .5s linear; }
+.gh-drop { position: absolute; left: -1px; bottom: -2px; width: 3px; height: 3px; background: #8fd3ea; }
+.gh-holds { position: absolute; left: 8px; bottom: 9px; transform-origin: left bottom; transition: transform .3s; }
+.gh-holds svg { display: block; }
