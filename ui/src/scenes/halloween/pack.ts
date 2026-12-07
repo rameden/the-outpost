@@ -11,6 +11,7 @@ import { seasonById } from "../../utils/seasons.ts";
 import { seasonProgress } from "../../utils/snowdrift.ts";
 import { JACK, SPOOKS } from "../../visitors/spooks.ts";
 import type { Pack } from "../scene.ts";
+import { GHOST_TRAIN } from "./ghosttrain.tsx";
 // Its looks, loaded with it (scenes/packs.ts).
 import "../../styles/halloween.css";
 
@@ -42,5 +43,5 @@ export const HALLOWEEN: Pack = {
     clearNone: "No sweets to sweep",
     away: "Feast", goingAway: "Feasting…", awayTitle: "Feast: eat the sweets where they lie", goingAwayTitle: "The sweets are being eaten",
   },
-  activities: [],
+  activities: [GHOST_TRAIN],
 };
