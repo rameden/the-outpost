@@ -1,14 +1,14 @@
 /* What the dwarves get up to in New Year's confetti (scenes/newyear/poppers.tsx, angels.tsx, toast.tsx,
-   sparklers.tsx): a popper fight between the barricades, confetti angels, a toast on the stage and
-   sparklers written in the air. Pixel art, stepped, nothing takes a click. The paper is the same
+   sparklers.tsx, tower.tsx): a popper fight between the barricades, confetti angels, a toast on the stage,
+   sparklers written in the air and a champagne tower. Pixel art, stepped, nothing takes a click. The paper is the same
    bright colours in either theme; what's drawn over the page itself has its own for each. */
 :root { --ny-dent: #cdbbe0; --ny-tube: #e0409a; --ny-stick: #6a7284; --ny-sp0: #f2b81c; --ny-sp1: #ff8a3d; --ny-sp2: #e0409a; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ny-dent: #a99bbd; --ny-sp0: #ffe07a; --ny-sp1: #ffb35c; --ny-sp2: #ff8fc8; --ny-stick: #b4bccb; } }
 :root[data-theme="dark"] { --ny-dent: #a99bbd; --ny-sp0: #ffe07a; --ny-sp1: #ffb35c; --ny-sp2: #ff8fc8; --ny-stick: #b4bccb; }
 
-.pop-scene, .ca-scene, .toast-scene, .spk-scene { inset: 0; }
-.pop-scene > *, .ca-scene > *, .toast-scene > *, .spk-scene > * { position: absolute; }
-.pop-scene svg, .ca-scene svg, .toast-scene svg, .spk-scene svg { display: block; }
+.pop-scene, .ca-scene, .toast-scene, .spk-scene, .cht-scene { inset: 0; }
+.pop-scene > *, .ca-scene > *, .toast-scene > *, .spk-scene > *, .cht-scene > * { position: absolute; }
+.pop-scene svg, .ca-scene svg, .toast-scene svg, .spk-scene svg, .cht-scene svg { display: block; }
 
 /* ---------- Popper fight ---------- */
 .pop-say { position: absolute; inset: 0; animation: pop-say 2.4s steps(1) both; }
@@ -77,6 +77,32 @@
   box-shadow: 20px 0 #ffd84a, -20px 0 #e0409a, 0 20px #35c4c9, 0 -20px #ff8a3d, 14px 14px #7d48c4, -14px 14px #5cc96b, 14px -14px #ffd84a, -14px -14px #e0409a, 34px 0 #ffd84a, -34px 0 #35c4c9, 0 34px #ff8a3d, 0 -34px #e0409a; }
 @keyframes spk-boom { 0% { opacity: 1; transform: scale(.2); } 40% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: translateY(14px) scale(1.2); } }
 
+/* ---------- The champagne tower ---------- */
+/* The table, the ladder, the crate and what's on the table, in a box at the table's middle that's
+   turned round when the ladder's on its right (each piece's left is set along from there). */
+.cht-set, .cht-flip { width: 0; height: 0; }
+.cht-flip { position: absolute; left: 0; bottom: 0; }
+.cht-piece { position: absolute; bottom: 0; }
+/* What's in a dwarf's hands: the bottle (tipped right over to pour), a glass (raised, sipped), the
+   folded ladder over its head, the crate in front of it. */
+.cht-bottle { position: absolute; left: 4px; bottom: 4px; transform-origin: 50% 100%; }
+.cht-bottle.pour { left: 6px; bottom: 18px; transform: rotate(105deg); }
+.cht-glass { position: absolute; left: 6px; bottom: 9px; transform-origin: 50% 100%; transition: transform .25s steps(2); }
+.cht-glass.up { transform: translate(3px, -9px); }
+.cht-glass.sip { transform: translate(-2px, -14px) rotate(-35deg); }
+.cht-ladder-held { position: absolute; left: -32px; bottom: 27px; }
+.cht-crate-held { position: absolute; left: -12px; bottom: 6px; }
+/* The pour, into the top glass; the fizz rising off a full one; the cork; a clink. */
+.cht-stream { width: 3px; height: 12px; background: #f2c23a; animation: cht-pour .24s steps(1) infinite; }
+@keyframes cht-pour { 50% { background: #fff1a6; } }
+.cht-fizz { width: 0; height: 0; }
+.cht-fizz i { position: absolute; left: -2px; bottom: 0; width: 2px; height: 2px; background: #fff1a6; opacity: 0; animation: cht-fizz 1.4s steps(5) infinite; }
+.cht-fizz i:nth-child(2) { left: 2px; background: #ffd84a; animation-delay: .7s; }
+@keyframes cht-fizz { 0% { opacity: 1; transform: translate(0, 0); } 100% { opacity: 0; transform: translate(-2px, -12px); } }
+.cht-pop, .cht-ting { width: 3px; height: 3px; margin: -1px 0 0 -1px; background: #ffd84a; box-shadow: 6px 0 #ffd84a, -6px 0 #ffd84a, 0 6px #ffd84a, 0 -6px #ffd84a, 4px 4px #fff, -4px -4px #fff; animation: cht-ting .6s steps(3) both; }
+.cht-pop { box-shadow: 5px -5px #ffd84a, -5px -5px #e8b92d, 0 -8px #fff, 7px 0 #ffd84a; }
+@keyframes cht-ting { 0% { opacity: 1; transform: scale(.5); } 100% { opacity: 0; transform: scale(1.5); } }
+
 @media (prefers-reduced-motion: reduce) {
-  .ca-arm.flap, .ca-leg.flap, .pop-piece, .toast-fizz i, .spk-tip, .spk-flame { animation: none; }
+  .ca-arm.flap, .ca-leg.flap, .pop-piece, .toast-fizz i, .spk-tip, .spk-flame, .cht-stream, .cht-fizz i { animation: none; }
 }
