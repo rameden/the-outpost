@@ -58,6 +58,7 @@ const ICONS = {
   panelRight: "M4 5h16v14H4zM14.500 5v14",
   layout: "M4 5h16v14H4zM4 10h16M10 10v9",
   focus: "M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4M9.500 9.500h5v5h-5z",
+  expand: "M14 4h6v6M20 4l-6.500 6.500M10 20H4v-6M4 20l6.500-6.500", // open in a window of its own (the files view)
   refresh: "M19.500 12a7.500 7.500 0 11-2.200-5.300M19.500 4v3.500H16",
   diff: "M12 4v8M8 8h8M8 18h8", // a plus over a minus: what changed
   filter: "M4 7h16M7 12h10M10 17h4",

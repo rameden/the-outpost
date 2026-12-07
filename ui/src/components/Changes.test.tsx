@@ -127,8 +127,12 @@ test("its header folds it down to a rail that says what changed; the rail opens 
   expect(rail.textContent).toBe("Changes5221");
   expect([...rail.querySelectorAll(".rail-counts .ch-mark")].map((m) => m.getAttribute("class"))).toEqual(["ch-mark ch-M", "ch-mark ch-A", "ch-mark ch-D"]);
   expect(rail.title).toContain("5 files · 2 modified · 2 new · 1 deleted");
-  expect(rail.parentElement!.className).toBe("files");
-  expect(rail.previousElementSibling?.getAttribute("role")).toBe("tree");
+  // The rail shares a row with the button that opens every change in a window of its own.
+  const row = rail.parentElement!;
+  expect(row.className).toBe("changes-rail-row");
+  expect(row.parentElement!.className).toBe("files");
+  expect(row.previousElementSibling?.getAttribute("role")).toBe("tree");
+  expect(rail.nextElementSibling).toBe(screen.getByRole("button", { name: "See every change" }));
   expect(localStorage.getItem("camp-changes")).toBe("closed");
   first.unmount();
   show();

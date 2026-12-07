@@ -31,3 +31,37 @@ export function sideBySide(diff: string): DiffRow[] {
   if (last?.kind === "same" && last.left?.text === "" && diff.endsWith("\n")) rows.pop();
   return rows;
 }
+
+// The same rows in one column, as git prints them: each run of removed lines, then the added
+// lines that replaced it. old and now: the line's number before and after (one is missing for a
+// line that was removed or added).
+export type UnifiedRow = { kind: "same" | "add" | "del" | "hunk"; old?: number; now?: number; text: string };
+export function unified(rows: DiffRow[]): UnifiedRow[] {
+  const out: UnifiedRow[] = [];
+  let gone: UnifiedRow[] = [], came: UnifiedRow[] = [];
+  const flush = () => { out.push(...gone, ...came); gone = []; came = []; };
+  for (const r of rows) {
+    if (r.kind === "changed") {
+      if (r.left) gone.push({ kind: "del", old: r.left.n, text: r.left.text });
+      if (r.right) came.push({ kind: "add", now: r.right.n, text: r.right.text });
+      continue;
+    }
+    flush();
+    if (r.kind === "hunk") out.push({ kind: "hunk", text: r.label ?? "" });
+    else out.push({ kind: "same", old: r.left?.n, now: r.right?.n, text: r.left?.text ?? "" });
+  }
+  flush();
+  return out;
+}
+
+// How many lines a unified diff adds and removes (its file header, +++ and ---, isn't counted).
+export function diffCounts(diff: string): { add: number; del: number } {
+  let add = 0, del = 0, started = false;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("@@")) { started = true; continue; }
+    if (!started) continue;
+    if (line.startsWith("+")) add++;
+    else if (line.startsWith("-")) del++;
+  }
+  return { add, del };
+}

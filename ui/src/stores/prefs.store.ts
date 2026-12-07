@@ -64,3 +64,16 @@ export const garland = {
 // A run's worktrees (feed/Workspaces.tsx), when there's more than one: shown row by row, or folded
 // to the one line that sums them up. The last box you opened or folded sets it for the next.
 export const worktreesOpen = flag("camp-worktrees-open", false);
+
+// One of a few named choices, `fallback` until you choose (or when what's kept isn't one of them).
+function choice<T extends string>(key: string, options: readonly T[], fallback: T) {
+  const get = (): T => options.find((o) => o === storeGet(key)) ?? fallback;
+  return {
+    get, options,
+    set(v: T) { storeSet(key, v); window.dispatchEvent(new Event(CHANGED)); },
+    use: () => useSyncExternalStore(subscribe, get),
+  };
+}
+
+// How the files view (components/FilesView.tsx) lays out a diff: old beside new, or one column.
+export const diffLayout = choice("camp-diff-layout", ["split", "unified"] as const, "split");
