@@ -104,8 +104,11 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   const ok = status === "done";
   if (!ws && (running || ok)) return null; // nothing to step through
   if (ws && st && !st.exists) return null;   // the worktree is gone
-  if (compact && running) return null;       // the strip under the title says so, once
-  const stage = stageOf({ running, ok, st, pr });
+  // On its row in Files while the crew works, the strip under the title says so, once: a row stays
+  // only to offer its pull request's feedback, which goes to the crew as they work.
+  const feedbackOnly = !!compact && running;
+  if (feedbackOnly && !(pr?.state === "OPEN" && hasFeedback(pr))) return null;
+  const stage = feedbackOnly ? (pr?.attention ? "feedback" : "open") : stageOf({ running, ok, st, pr });
   const branch = st?.branch || ws?.branch || "";
   // Its pull request is on another branch: say which, and what's left here that isn't in it.
   const away = pr?.elsewhere ? ` It's on ${pr.branch}${st?.changed ? `; ${st.changed} uncommitted ${plural(st.changed, "file")} here ${st.changed === 1 ? "isn't" : "aren't"} in it` : ""}.` : "";
@@ -131,7 +134,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
     st && st.commits > 0 && !st.changed && pr?.state !== "MERGED" && !pr?.elsewhere ? "pr" : null,
     pr?.state === "OPEN" && hasFeedback(pr) ? "feedback" : null,
     ws.created && !running ? "remove" : null,
-  ] : []).filter((a): a is Action => !!a && a !== next);
+  ] : []).filter((a): a is Action => !!a && a !== next && (!feedbackOnly || a === "feedback"));
 
   async function act(a: Action) {
     setMore(false); setNote("");

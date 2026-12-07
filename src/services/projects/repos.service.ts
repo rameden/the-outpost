@@ -230,9 +230,10 @@ export async function switchBranch(linkName: string, name: string, create: boole
 // What reviewers and the checks have said on the pull request for a worktree's branch: failing
 // checks, reviews, comments on lines, and comments on the pull request. Returned as text that the
 // page sends to the crew when you click Bring in feedback, framed as reviewers' comments rather
-// than instructions, since anyone who can comment on the pull request wrote it.
+// than instructions, since anyone who can comment on the pull request wrote it. url: read that pull
+// request instead of the branch's (one the conversation opened from another branch: the watch's elsewhere).
 export type PrFeedback = { url: string; number: number; title: string; failing: number; comments: number; text: string };
-export async function pullRequestFeedback(w: Pick<Workspace, "link" | "path">): Promise<PrFeedback> {
+export async function pullRequestFeedback(w: Pick<Workspace, "link" | "path">, url?: string): Promise<PrFeedback> {
   const dir = await checked(w);
   const read = async (args: string[]) => {
     try { return await gh(args, { cwd: dir }); }
@@ -242,7 +243,7 @@ export async function pullRequestFeedback(w: Pick<Workspace, "link" | "path">): 
     }
   };
   let pr: any;
-  try { pr = JSON.parse(await read(["pr", "view", "--json", "number,url,title,reviews,comments,statusCheckRollup"])); }
+  try { pr = JSON.parse(await read(["pr", "view", ...(url ? [url] : []), "--json", "number,url,title,reviews,comments,statusCheckRollup"])); }
   catch (e: any) { throw new Error(/no pull requests? found/i.test(e.message) ? "There's no pull request for this branch yet." : e.message); }
   let inline: any[] = [];
   try { inline = JSON.parse(await read(["api", `repos/{owner}/{repo}/pulls/${pr.number}/comments`, "--paginate"])); } catch { /* reviews and checks still say a lot */ }
