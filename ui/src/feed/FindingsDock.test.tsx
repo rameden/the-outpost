@@ -108,3 +108,32 @@ test("folds to its header line, remembered per conversation; nothing outside a c
   const { container } = render(<FindingsDock store={store} view={{ kind: "all" }} past={[]} />);
   expect(container.innerHTML).toBe("");
 });
+
+const quest = (id: string, who: string, brief: string, nodes: FeedNode[] = []): FeedNode =>
+  ({ kind: "quest", id, who, emoji: "🔧", status: null, nodes, brief }) as FeedNode;
+
+test("a review the crew handed on by itself is being fixed, not waiting on you, and gone once the work ends", () => {
+  const handedOn = (ended: boolean) => [run("r1", [
+    quest("q1", "Warden", "Review the upload change", [msg("m1", "Warden", block(warden))]),
+    quest("q2", "Test Pilot", "Run the upload tests"), // someone else's work after it: doesn't count
+    quest("q3", "Engineer", "The Warden reviewed your change. Fix these, in the same worktree…"),
+  ], ended)];
+  expect(reviewsIn(handedOn(false))[0].handedTo).toBe("Engineer");
+  render(<FindingsDock store={storeOf(handedOn(false))} view={view} past={[]} />);
+  expect(screen.getByText("3 being fixed")).toBeTruthy();
+  expect(screen.getAllByText("with Engineer")).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: /Send/ })).toBeNull();
+  cleanup();
+  // Read back from history once it's all done: nothing left to show.
+  const { container } = render(<FindingsDock store={storeOf([])} view={view} past={handedOn(true)} />);
+  expect(container.innerHTML).toBe("");
+});
+
+test("findings a later request named (a fix request sent before the dock kept track) aren't open", () => {
+  const asked = { ...run("r2", [], true), task: "Fix these review findings.\n\n1. [must fix] `b.ts:9` — Rejects report.doc.v2.pdf" } as FeedNode;
+  const store = storeOf([run("r1", [msg("m1", "Warden", block(warden))], true), asked]);
+  render(<FindingsDock store={store} view={view} past={[]} />);
+  expect(screen.queryByText("Rejects report.doc.v2.pdf")).toBeNull();
+  expect(screen.getByText("2 open findings")).toBeTruthy();
+  expect(screen.getByText("Leaks store errors")).toBeTruthy();
+});
