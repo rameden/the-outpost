@@ -48,7 +48,10 @@ export const routeId = (model: string, effort?: Effort) => `${model}@${effort ??
 // ---------- The task ----------
 // build: leading a new, many-part piece of work (a new app, a phased plan) that will take many crew
 // runs. It is its own family so its turns, cost and observed record aren't mixed with one edit's.
-export type TaskFamily = "search" | "explanation" | "editing" | "debugging" | "review" | "planning" | "summarization" | "chat" | "build";
+// dispatch: a lead handing crew work over (a fix, a change, a review): it reads the ask, picks who
+// does it, writes the brief and reads the report back. The crew member doing the work is routed on
+// its own, so the lead isn't held to that work's bar.
+export type TaskFamily = "search" | "explanation" | "editing" | "debugging" | "review" | "planning" | "summarization" | "chat" | "build" | "dispatch";
 export type Scope = "symbol" | "package" | "multi" | "unknown";
 export type Consequence = "cosmetic" | "normal" | "high" | "critical";
 export type TaskProfile = {
@@ -62,6 +65,8 @@ export type TaskProfile = {
   followUp: boolean;     // a short "implement it", read against the accepted plan or the turn before
   signals: string[];     // which evidence set the profile (labels, never the prompt itself)
   parts?: number;        // a build: the phases, milestones or workstreams its plan names (each is more turns for the lead)
+  // dispatch: the work being handed over (its family as the words read it) and who to, if the request named them.
+  handing?: { family: TaskFamily; consequence: Consequence; to?: string[] };
 };
 
 export type ProfileInput = {
@@ -76,10 +81,12 @@ export type ProfileInput = {
   managedTokens?: number; // the same request as a context-managing route would carry it (measured, not estimated)
   evidence?: string[];   // what the run's failing checks have said since (their failure lines), in order
   repeatedFailures?: number; // distinct fixes that reproduced the same failure
+  mentions?: string[];   // the crew members the request @mentions, by name, other than the one running it (resolved by the run, not here)
+  working?: boolean;     // a lead that has kept working itself instead of handing the work over: read as the work, not as dispatch
 };
 
 const FAMILY_RULES: [TaskFamily, RegExp][] = [
-  ["debugging", /\b(bug|fix|debug|error|fail(s|ed|ing)?|crash\w*|broke(n)?|regress\w*|stack ?trace|duplicate\w*|not working|flaky|incident|outage|root cause|post-?mortem)\b/i],
+  ["debugging", /\b(bug|fix|debug|error|fail(s|ed|ing)?|crash\w*|broke(n)?|regress\w*|stack ?trace|not working|flaky|incident|outage|root cause|post-?mortem)\b/i],
   ["review", /\b(review|audit|second opinion|look over)\b/i],
   ["summarization", /\b(summar\w+|tl;?dr|recap|changelog|release notes|digest)\b/i],
   ["planning", /\b(plan|design|architect\w*|approach|propos\w+|roadmap|strategy)\b/i],
@@ -90,18 +97,20 @@ const FAMILY_RULES: [TaskFamily, RegExp][] = [
 const ROLE_FAMILY: Record<string, TaskFamily> = { scout: "search", scribe: "summarization", artificer: "editing", warden: "review", quartermaster: "planning", wizard: "debugging" };
 const FOLLOW_UP = /^(ok(ay)?|yes|yep|sure|go( ahead)?|do it|implement it|build it|ship it|continue|proceed|carry on|sounds good|lgtm|please do|approved?)\b[\s\S]{0,40}$/i;
 const CRITICAL = /\b(drop (table|database)|destructive|migrations?|rm -rf|force[- ]push|production|prod\b|permissions?|secrets?|credentials?|iam\b|chmod|delete all|data loss)\b/i;
-// "lock" on its own, not package-lock.json or a lockfile; "auth", not "author".
-const HIGH = /\b(race( condition)?|concurren\w*|deadlock|retr(y|ies)|idempoten\w*|duplicate\w*|(?<![-.])lock(s|ing)?(?![-.]?\w)|transactions?|security|o?auth(n|z|enticat\w*|ori[sz]\w*)?|payments?)\b/i;
+// "lock" on its own, not package-lock.json or a lockfile; "auth", not "author". "Duplicate" only of
+// something sent or stored twice (duplicate charges, duplicate rows), not duplicated code.
+const DUPLICATE_RISK = String.raw`duplicate[ds]? (sends?|charges?|writes?|events?|messages?|requests?|payments?|rows?|records?|notifications?|orders?|keys?|emails?|jobs?|deliver(y|ies))`;
+const HIGH = new RegExp(String.raw`\b(race( condition)?|concurren\w*|deadlock|retr(y|ies)|idempoten\w*|${DUPLICATE_RISK}|(?<![-.])lock(s|ing)?(?![-.]?\w)|transactions?|security|o?auth(n|z|enticat\w*|ori[sz]\w*)?|payments?)\b`, "i");
 // What a run finds while working can show a correctness risk the words didn't mention. It's read
 // from narrower wording than the task is, because it's somebody else's text: a log, not the request.
-const RISK_FOUND = /\b(race( condition)?|data race|concurren\w*|deadlock\w*|retr(y|ies|ied)|idempoten\w*|duplicate\w*|double[- ](send|sent|charge|charged|write|spend))\b/i;
+const RISK_FOUND = new RegExp(String.raw`\b(race( condition)?|data race|concurren\w*|deadlock\w*|retr(y|ies|ied)|idempoten\w*|${DUPLICATE_RISK}|double[- ](send|sent|charge|charged|write|spend))\b`, "i");
 export const showsRisk = (line: string) => RISK_FOUND.test(line);
 const COSMETIC = /\b(typo|wording|comment|format(ting)?|css|colou?r|spacing|whitespace|indent\w*|copy ?edit)\b/i;
 const MULTI = /\b(across|end[- ]to[- ]end|multiple|several|services|microservices|monorepo|worker and (the )?api|api and (the )?worker|everywhere|whole (repo|codebase))\b/i;
 const PACKAGE = /\b(package|module|component|folder|directory|crate|library)\b/i;
 const SYMBOL = /(`[\w.]+`|\b\w+\(\)|\b(function|method|class|variable|constant) \w+)/i;
 
-const BASE_DIFFICULTY: Record<TaskFamily, number> = { chat: 0.1, search: 0.2, summarization: 0.25, explanation: 0.3, editing: 0.45, review: 0.5, planning: 0.5, debugging: 0.6, build: 0.6 };
+const BASE_DIFFICULTY: Record<TaskFamily, number> = { chat: 0.1, search: 0.2, summarization: 0.25, explanation: 0.3, editing: 0.45, review: 0.5, planning: 0.5, debugging: 0.6, build: 0.6, dispatch: 0.3 };
 const SCOPE_DIFFICULTY: Record<Scope, number> = { symbol: 0, package: 0.1, unknown: 0.1, multi: 0.2 };
 const CONSEQUENCE_DIFFICULTY: Record<Consequence, number> = { cosmetic: -0.1, normal: 0, high: 0.15, critical: 0.25 };
 const RANK: Record<Consequence, number> = { cosmetic: 0, normal: 1, high: 2, critical: 3 };
@@ -146,6 +155,8 @@ export function buildSignals(ask: string, all: string): { parts: number; greenfi
 }
 // The lead of a build plans it and directs the crew; a crew member handed part of it is editing.
 const LEADS = new Set(["quartermaster"]);
+// What a lead hands to the crew rather than does: asked of a lead, these are dispatch.
+const CREW_WORK = new Set<TaskFamily>(["debugging", "editing", "review"]);
 
 // A deterministic read of the task from what the harness can see. The role is only used when the
 // words themselves say nothing; a short follow-up is read against the plan it accepts.
@@ -180,6 +191,16 @@ export function profileTask(i: ProfileInput): TaskProfile {
   else family = "chat";
   // A follow-up that accepts a plan is the work the plan describes.
   if (followUp && family === "planning") { family = "editing"; signals.push("family:editing (carrying out a plan)"); }
+  // A lead asked for crew work hands it over, and so does one asked to send it to someone by name
+  // (unless it leads a build). Its own job is the brief and the read-back, not the work, which is
+  // routed when the crew member runs. One that keeps working itself is read as the work (working).
+  const to = (i.mentions ?? []).filter(Boolean);
+  let handing: TaskProfile["handing"];
+  if (i.role && LEADS.has(i.role) && !isBuild && !i.working && (CREW_WORK.has(family) || to.length)) {
+    handing = { family, consequence: "normal", ...(to.length ? { to } : {}) };
+    signals.push(`family:dispatch (the crew does the ${family}${to.length ? `: ${to.join(", ")}` : ""})`);
+    family = "dispatch";
+  }
 
   // Scope and what's at stake are read from the request (and the plan it accepts). What the run
   // turns up can raise the stakes to high, never to critical and never the scope: a file listing or
@@ -197,13 +218,20 @@ export function profileTask(i: ProfileInput): TaskProfile {
   // A concurrency or correctness finding is never cosmetic, whatever the words said.
   const found = RANK[consequence] < RANK.high && (i.evidence ?? []).some(showsRisk);
   if (found) consequence = "high";
-  if (consequence !== "normal") signals.push(`consequence:${consequence}${found ? " (found while working)" : lead ? " (leading a build)" : ""}`);
+  // What's at stake still counts for a lead handing work over, but only a little: half the bump,
+  // and the normal bar for high stakes (critical keeps its own). The crew member is held to the real one.
+  const stakes = consequence;
+  const handedDown = !!handing && consequence === "high" && !found;
+  if (handedDown) consequence = "normal";
+  if (handing) handing.consequence = stakes;
+  if (stakes !== "normal") signals.push(`consequence:${stakes}${found ? " (found while working)" : lead ? " (leading a build)" : handedDown ? " (the crew's; the lead is held to the normal bar)" : ""}`);
 
   const failures = i.repeatedFailures ?? 0;
   if (failures) signals.push(`progress:${failures} distinct fixes reproduced the same failure`);
-  const difficulty = clamp(BASE_DIFFICULTY[family] + SCOPE_DIFFICULTY[scope] + CONSEQUENCE_DIFFICULTY[consequence] + 0.15 * failures, 0, 1);
+  const bump = CONSEQUENCE_DIFFICULTY[stakes] * (handing ? 0.5 : 1);
+  const difficulty = clamp(BASE_DIFFICULTY[family] + SCOPE_DIFFICULTY[scope] + bump + 0.15 * failures, 0, 1);
   return {
-    family, scope, consequence, difficulty: round(difficulty, 3), followUp, signals, ...(isBuild ? { parts: size!.parts } : {}),
+    family, scope, consequence, difficulty: round(difficulty, 3), followUp, signals, ...(isBuild ? { parts: size!.parts } : {}), ...(handing ? { handing } : {}),
     needs: { images: !!i.hasImages, tools: i.tools ?? true, serverTools: !!i.serverTools, structured: !!i.structured, requestTokens: Math.max(0, Math.round(i.requestTokens)),
       ...(i.managedTokens != null ? { managedTokens: Math.max(0, Math.round(i.managedTokens)) } : {}) },
   };
@@ -212,6 +240,7 @@ export function profileTask(i: ProfileInput): TaskProfile {
 // Has new evidence changed the task enough to look again? (Scope wider, consequence higher, or
 // noticeably harder.) Routine reads, edits and tests don't.
 export function materialChange(before: TaskProfile, after: TaskProfile, policy: Policy = POLICY): string | null {
+  if (before.family === "dispatch" && after.family !== "dispatch") return `the lead kept working on the ${after.family} itself instead of handing it over`;
   if (RANK[after.consequence] > RANK[before.consequence]) return `the work turned out to involve a ${after.consequence === "critical" ? "destructive or high-stakes change" : "concurrency or correctness risk"}`;
   if (after.scope === "multi" && before.scope !== "multi") return "the change turned out to span more than one service";
   if (after.difficulty - before.difficulty >= policy.materialDifficultyDelta) return "the task turned out harder than it first looked";
@@ -257,7 +286,7 @@ export type Policy = {
 // difficulty 0 (cap) and how fast it falls as tasks get harder (slope). Observed outcomes
 // (camp/routing-evidence.json) are blended in as they accumulate. Change the numbers, change the version.
 export const POLICY: Policy = {
-  version: "auto-2026-11-28.1",
+  version: "auto-2026-12-07.1",
   modes: {
     economy: { costWeight: 4, timeWeight: 0.0001, switchMargin: 0.03 },
     balanced: { costWeight: 0.6, timeWeight: 0.0004, switchMargin: 0.04 },
@@ -285,9 +314,9 @@ export const POLICY: Policy = {
   },
   // A build's lead plans the whole job, briefs each crew run and reads back what it did: dozens of
   // turns over hours, not the half-dozen of one edit.
-  turns: { chat: 1, explanation: 2, summarization: 2, search: 4, planning: 3, review: 4, editing: 6, debugging: 8, build: 16 },
+  turns: { chat: 1, explanation: 2, summarization: 2, search: 4, planning: 3, review: 4, editing: 6, debugging: 8, build: 16, dispatch: 4 },
   turnsPerPart: 2,
-  outputPerTurn: { chat: 400, explanation: 800, summarization: 700, search: 300, planning: 900, review: 700, editing: 900, debugging: 700, build: 1_000 },
+  outputPerTurn: { chat: 400, explanation: 800, summarization: 700, search: 300, planning: 900, review: 700, editing: 900, debugging: 700, build: 1_000, dispatch: 600 },
   growthPerTurn: 2_500,
   toolSecondsPerTurn: 3,
   priors: {
@@ -621,7 +650,16 @@ function chooseReason(mode: AutoPreference, p: TaskProfile, sess: SessionState, 
     : `best balance of odds (${pct(best.completion)}), cost (${money(best.expectedUsd)}${best.priceKnown ? "" : ", price assumed"}) and time`);
   const short = shortfall != null ? `; no model reaches the ${pct(best.attemptSuccess + shortfall)} bar for this task, so the strongest was taken` : "";
   const lean = leaned ? "; another provider's model came out about even, and Claude is preferred on a close call" : "";
+  if (p.handing) return `${routeName(primary)} ${handingWords(p.handing)}: ${why}${short}${lean}.`;
   return `${routeName(primary)} for a ${what} task: ${why}${short}${lean}.`;
+}
+
+// A lead handing work over: what it hands, and to whom, so it's plain the work is routed on its own.
+const WORK_NOUN: Partial<Record<TaskFamily, string>> = { debugging: "fix", editing: "change", review: "review", planning: "plan", summarization: "summary", explanation: "explanation", search: "search", chat: "reply" };
+function handingWords(h: NonNullable<TaskProfile["handing"]>): string {
+  const stakes = h.consequence === "high" ? " (high-stakes)" : h.consequence === "critical" ? " (critical)" : "";
+  const to = h.to?.length ? h.to.join(" and ") : "the crew";
+  return `to hand the ${WORK_NOUN[h.family] ?? "work"}${stakes} to ${to}, who ${h.to?.length === 1 ? "is" : "are"} routed separately`;
 }
 
 // ---------- Counting attempts ----------

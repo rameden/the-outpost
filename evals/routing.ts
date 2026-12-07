@@ -64,7 +64,7 @@ const tally = (rows: RoutingRow[], key: (r: RoutingRow) => string): Record<strin
 };
 
 export function decide(c: RoutingCase, policy: Policy = POLICY, routes: Route[] = evalRoutes(policy)) {
-  const profile = profileTask({ text: c.text, context: c.context, role: c.role, hasImages: c.images, serverTools: c.web, evidence: c.evidence,
+  const profile = profileTask({ text: c.text, context: c.context, role: c.role, mentions: c.mentions, hasImages: c.images, serverTools: c.web, evidence: c.evidence,
     requestTokens: SIZE_TOKENS[c.size ?? "small"], repeatedFailures: c.session?.repeatedFailures });
   const session: SessionState = { trigger: "new_task", historyTokens: 0, repeatedFailures: 0, ...c.session };
   const snapshot: CandidateSnapshot = { routes, now: 1_000_000, health: {}, credentials: { anthropic: true },

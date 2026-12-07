@@ -419,12 +419,16 @@ export function findCrew(name: string): Identity | undefined {
 
 // The first crew member @mentioned anywhere in a message ("can you have @scribe draft this?").
 // Not an email address (ana@scribe.io), and not a file (@notes/scribe.md, @scribe.ts).
-export function mentionedCrew(text: string): Identity | undefined {
+export const mentionedCrew = (text: string): Identity | undefined => mentionedCrewAll(text)[0];
+
+// Every crew member @mentioned in a message, in order, each once.
+export function mentionedCrewAll(text: string): Identity[] {
+  const out: Identity[] = [];
   for (const m of text.matchAll(/(?<![\w@.])@(\w+)(?![\w@./-])/g)) {
     const who = findCrew(m[1]);
-    if (who) return who;
+    if (who && !out.includes(who)) out.push(who);
   }
-  return undefined;
+  return out;
 }
 
 // Whose job a member says it is when they turn work down, the way their boundaries tell them to: a

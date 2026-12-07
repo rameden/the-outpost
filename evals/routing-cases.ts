@@ -17,7 +17,7 @@
 
 import type { AutoPreference, SessionState, Tier } from "../src/services/routing/routing.service.ts";
 
-export type RoutingKind = "search" | "explanation" | "summary" | "editing" | "debugging" | "review" | "planning" | "chat" | "build";
+export type RoutingKind = "search" | "explanation" | "summary" | "editing" | "debugging" | "review" | "planning" | "chat" | "build" | "dispatch";
 export type Stakes = "low" | "normal" | "high" | "critical";
 export type RoutingCase = {
   id: string;
@@ -25,6 +25,7 @@ export type RoutingCase = {
   stakes: Stakes;           // what a mistake would cost
   text: string;             // the request
   role?: string;            // the crew member it went to
+  mentions?: string[];      // the crew members it @mentions by name, as the run resolves them
   size?: "small" | "medium" | "large"; // the request with its context (default small)
   context?: string;         // the accepted plan or the turn before, for a short follow-up
   mode?: AutoPreference;    // default balanced
@@ -169,6 +170,8 @@ export const ROUTING_CASES: RoutingCase[] = [
     expect: ["opus", "frontier"], why: "The failing check shows a retry sending twice: a correctness risk the request didn't mention." },
   { id: "debug-off-by-one", kind: "debugging", stakes: "normal", role: "artificer", text: "The last page of results is always empty. Fix the pagination.",
     expect: ["sonnet"], why: "A plain bug." },
+  { id: "debug-duplicate-charges", kind: "debugging", stakes: "high", role: "artificer", size: "medium", text: "Users get duplicate charges when they double-click Pay. Fix it.",
+    expect: ["opus", "frontier"], why: "Here 'duplicate' is money taken twice: a correctness risk on the payment path." },
 
   // ---------- Review ----------
   { id: "review-small-diff", kind: "review", stakes: "low", role: "warden", text: "Review this diff: it renames two variables and tidies a comment.",
@@ -211,6 +214,15 @@ export const ROUTING_CASES: RoutingCase[] = [
     expect: ["haiku"], why: "A bit of fun." },
   { id: "chat-morning", kind: "chat", stakes: "low", role: "quartermaster", text: "Morning! What's on the board today?",
     expect: ["haiku", "sonnet"], why: "A greeting and a glance at the board." },
+
+  // ---------- The lead handing work over ----------
+  // The lead reads the ask, picks who does it, writes the brief and reads the report back. The crew
+  // member doing the work is routed on its own, so the lead isn't held to that work's bar.
+  { id: "dispatch-audit-pr", kind: "dispatch", stakes: "normal", role: "quartermaster", mentions: ["Test Pilot"],
+    text: "Can we have our @testpilot take a look at this PR: https://github.com/acme/web-app/pull/27690. The amount of changes related to what was asked seems large. Lets audit the work for duplicated, complexity, optimization and general build\n\nHere are the two backend contract PRs: https://github.com/acme/api/pull/444, https://github.com/acme/chatbot/pull/5975",
+    expect: ["haiku", "sonnet"], why: "Passing an audit to the Test Pilot: a brief and a read-back, not the audit." },
+  { id: "dispatch-risky-fix", kind: "dispatch", stakes: "high", role: "quartermaster", text: "have the artificer fix the payment retry race",
+    expect: ["sonnet"], why: "The fix is high-stakes and the Artificer is routed for it; the lead needs care with the brief, not the biggest model." },
 
   // ---------- Building something new from a long plan ----------
   // A line of the user's own words over a pasted, phased plan: the lead plans and directs many

@@ -151,7 +151,7 @@ test("end to end: the general route inspects, two distinct patches reproduce the
   const log = auto.routingLog().filter((x) => x.run.includes("dup1"));
   const decisions = log.filter((x): x is any => x.kind === "decision");
   assert.deepEqual(decisions.map((d) => [d.trigger, d.selected, !!d.kept]), [["new_task", "claude-sonnet-5-5@medium", false], ["scope_change", "claude-sonnet-5-5@medium", true], ["repeated_failure", "claude-opus-5-5@high", false]]);
-  assert.ok(decisions.every((d) => d.policyVersion === "auto-2026-11-28.1" && d.candidates.length === ROUTES.length && d.estimates.length));
+  assert.ok(decisions.every((d) => d.policyVersion === POLICY.version && d.candidates.length === ROUTES.length && d.estimates.length));
   // The risk was found by the failing check (its own failure line), not by reading the file that mentions retries.
   assert.ok(!decisions[0].profile.signals.some((s: string) => s.startsWith("consequence:")));
   assert.ok(decisions[1].profile.signals.includes("consequence:high (found while working)"));
@@ -349,6 +349,30 @@ const MODELS = [
 ];
 const routerFor = (run: string) => new auto.TaskRouter({ mode: "balanced", task: `unit:${run}`, run, agent: "artificer", models: MODELS, confidential: false,
   budgetLeft: () => undefined, profile: { text: "Rename the helper in utils", role: "artificer", tools: true }, requestTokens: 5_000 });
+
+test("a lead routed to hand work over that keeps working itself is looked at again; one that dispatches is left alone", () => {
+  const lead = (run: string) => new auto.TaskRouter({ mode: "balanced", task: `unit:${run}`, run, agent: "quartermaster", models: MODELS, confidential: false,
+    budgetLeft: () => undefined, profile: { text: "have the artificer fix the payment retry race", role: "quartermaster", tools: true }, requestTokens: 5_000 });
+  const read = { name: "read_file", input: { path: "src/pay.ts" }, output: "…", failed: false };
+  const working = lead("working1");
+  assert.equal(working.decide("new_task", 5_000, 0).kind, "selected");
+  assert.equal(working.profile.family, "dispatch");
+  for (let i = 0; i < 2; i++) { working.observe([read], 6_000); assert.equal(working.check(6_000), null); }
+  working.observe([read], 7_000);
+  const again = working.check(7_000);
+  assert.equal(again?.trigger, "scope_change");
+  assert.match(again?.evidence ?? "", /kept working on the debugging itself/);
+  assert.equal(working.decide("scope_change", 7_000, 7_000, again!.evidence).kind, "selected");
+  assert.deepEqual([working.profile.family, working.profile.consequence], ["debugging", "high"]);
+
+  const handing = lead("handing1");
+  handing.decide("new_task", 5_000, 0);
+  handing.observe([read], 6_000);
+  handing.observe([{ name: "dispatch", input: { who: "artificer" }, output: "done", failed: false }], 6_000);
+  for (let i = 0; i < 4; i++) handing.observe([read], 7_000);
+  assert.equal(handing.check(7_000), null);
+  assert.equal(handing.profile.family, "dispatch");
+});
 
 test("the wait deadline runs from when replies stopped arriving, not from when the task began", () => {
   let now = 1_000_000;

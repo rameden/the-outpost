@@ -7,7 +7,7 @@ import { CAMP_ROOT, displayPath, type Tool, type ToolOutput } from "../../tools/
 import { steerNote, wrapUpNote } from "../../utils/run-notes.js";
 import { wikiIndex } from "../memory/wiki.service.js";
 import { emit } from "./events.service.js";
-import { identityBlock, type CrewId } from "../crew/crew.service.js";
+import { identityBlock, mentionedCrewAll, type CrewId } from "../crew/crew.service.js";
 import { w } from "../crew/words.service.js";
 import { MEMORY_MAX_CHARS, USING_MEMORY, continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
@@ -269,6 +269,10 @@ export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, p
     moving: joinParts([get("fits"), get("worktrees"), get("codemap"), get("continuity"), get("about"), get("project"), get("leftOut"), get("feedback"), get("extra")]),
   };
 }
+
+// The crew members a request @mentions, by name, other than the one running it (for Auto: a lead
+// asked to send work to someone is handing it over).
+const othersMentioned = (text: string, me: CrewId) => mentionedCrewAll(text).filter((c) => c.id !== me).map((c) => c.name);
 
 export async function runAgent(
   spec: AgentSpec,
@@ -537,7 +541,7 @@ export async function runAgent(
     router = new TaskRouter({
       mode: choice.preference, task: `${thread ?? currentExpeditionId() ?? "solo"}:${spec.id}`, run: runId, agent: spec.id, models, confidential,
       budgetLeft: () => (ledger?.budget != null ? ledger.budget - ledger.spent : undefined),
-      profile: { text, context: opts.extraSystem, role: spec.id, hasImages: Array.isArray(task) && task.some((b: any) => b?.type === "image"), tools: tools.some((t) => !!t.run),
+      profile: { text, context: opts.extraSystem, role: spec.id, mentions: othersMentioned(text, spec.id), hasImages: Array.isArray(task) && task.some((b: any) => b?.type === "image"), tools: tools.some((t) => !!t.run),
         serverTools: tools.some(isWeb) && /\b(web|online|internet|latest|news|website|search the)\b|https?:\/\//i.test(text) },
       requestTokens: reqTokens(),
     });
@@ -1052,7 +1056,8 @@ export async function runAgent(
     } catch { /* a check is never a reason to fail a run */ }
     try {
       if (router) return router.finish(r.status, total);
-      const { family, difficulty } = profileTask({ text: requestText(task), role: spec.id, requestTokens: 0 });
+      const asked = requestText(task);
+      const { family, difficulty } = profileTask({ text: asked, role: spec.id, mentions: othersMentioned(asked, spec.id), requestTokens: 0 });
       const id = routeId(model, effort);
       const grade = gradeOf(r.status, pinnedChecks.state);
       const tier = tierOf(model);
