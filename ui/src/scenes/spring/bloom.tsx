@@ -1,9 +1,11 @@
 // The bloom: how the greenhouse comes down so the bunnies can build it again, once it's stood a while.
 // A bunny with a watering can comes over from the side facing the window's middle, a couple of
-// friends, the duckling and the bee with it, and gives the seedlings one last drink. Everything
-// inside blooms at once; the stalks shoot up, push through the glass roof (doing.build takes it off)
-// and the panes fall away down to the pots; then the flowers burst into petals all over (doing.pile
-// leaves them in the drift), the last of it goes with them, and the bunnies cheer. About fourteen
+// friends, the duckling and the bee with it, gives the seedlings one last drink and puts the can
+// away. Everything inside blooms at once; the stalks shoot up, push through the glass roof
+// (doing.build takes it off) and the panes fall away down to the pots; then the flowers burst into
+// petals all over, the last of it goes with them, and the bunnies cheer. The petals (doing.pile) fill
+// the ground it stood on back up, at least as deep as it was and as the drift either side, and a
+// little over. About fourteen
 // seconds, run by a clock of half-second beats (layout() says where everyone is on a beat, rowsAt()
 // how much still stands). Only for looks: it takes no clicks (styles/spring-greenhouse.css has its
 // looks), and nothing in it flickers.
@@ -27,7 +29,8 @@ const FALL = 14, FALL_BEATS = 4;    // the beat the panes start falling away, an
 const BURST = 20;                   // the beat the flowers burst into petals
 const CHEER = BURST + 2;            // the beat they cheer
 const END = CHEER + 6;              // the beat it's done on
-const HEAP = 3;                     // how deep the petals it leaves (drift pixels)
+const HEAP = 3;                     // how deep the petals it leaves, over the ground it stood on (drift pixels)
+const SIDES = 3;                    // the drift columns either side of it that say how deep the ground round it is
 const LEFT = SHELF_ROW + 3;         // what's left standing once the panes have fallen: the kerb, the shelf and its pots
 
 // A flower on a stalk, as it opens: its petals in one colour (dyed), its middle orange.
@@ -64,6 +67,7 @@ export interface Plan {
   near: number;                    // its end on that side
   start: number;                   // where they set out from
   pots: { x: number; y: number; tall: number }[]; // each pot's plant: its middle, its foot (the top of the pot), and how tall it grows
+  ground: { column: number; want: number }[];       // each drift column under it, and how deep the petals it leaves there come to
 }
 export interface Bunny { who: Who; x: number; y: number; faces: Dir; frame: 0 | 1; hop?: number; can: boolean }
 export interface Layout { bunnies: Bunny[]; rows: number; grown: number; flowers: boolean }
@@ -79,7 +83,23 @@ export function planOf(stage: Stage): Plan | null {
   const start = Math.min(stage.width - 20, Math.max(20, near + from * 160));
   const y = c.foot + LEFT * PX, middle = (POTS.length - 1) / 2;
   const pots = POTS.map((col, i) => ({ x: c.left + (col + 1) * PX + 1, y, tall: c.top - y + 12 + Math.round(18 * (1 - Math.abs(i - middle) / middle)) }));
-  return { left: c.left, right: c.right, foot: c.foot, top: c.top, rows: c.built, from, near, start, pots };
+  return { left: c.left, right: c.right, foot: c.foot, top: c.top, rows: c.built, from, near, start, pots, ground: groundOf(stage, c.left, c.right) };
+}
+
+// The ground it took: each drift column under it, wanting the petals there back at least as deep as
+// they were when it began, and as the drift either side of it (the shallower side: wherever a hole
+// under it came from, it isn't left there), with HEAP more on top.
+function groundOf(stage: Stage, left: number, right: number): Plan["ground"] {
+  const from = Math.max(0, Math.floor(left / PX)), to = Math.min(stage.drift.length, Math.ceil(right / PX));
+  const side = (a: number, b: number) => { const d = stage.drift.slice(Math.max(0, a), Math.max(0, b)); return d.length ? d.reduce((x, y) => x + y, 0) / d.length : Infinity; };
+  const round = Math.min(side(from - SIDES, from), side(to, to + SIDES));
+  const level = Number.isFinite(round) ? Math.floor(round) : 0;
+  return Array.from({ length: Math.max(0, to - from) }, (_, i) => ({ column: from + i, want: Math.max(stage.drift[from + i] ?? 0, level) + HEAP }));
+}
+
+// How many rows of petals each column under it wants put back, for the drift as it is now (none where it's deep enough).
+export function petalsBack(plan: Plan, drift: readonly number[]): { column: number; rows: number }[] {
+  return plan.ground.map(({ column, want }) => ({ column, rows: Math.max(0, want - (drift[column] ?? 0)) }));
 }
 
 // How many rows of the greenhouse stand on beat t: all of it, then the roof's pushed off, then the
@@ -111,7 +131,7 @@ export function layout(t: number, p: Plan, surface: (x: number) => number): Layo
     // the one with the can nearest.
     const q = clamp01((t - k * 0.6) / WALK);
     const x = lerp(p.start + p.from * k * 20, p.near + p.from * (16 + k * 26), q);
-    bunnies.push({ who, x, y: surface(x), faces: (-p.from) as Dir, frame: (q < 1 ? t % 2 : 0) as 0 | 1, hop: cheer != null ? cheer + k : t === OPEN && who !== "waterer" ? t : undefined, can: who === "waterer" && t < CHEER });
+    bunnies.push({ who, x, y: surface(x), faces: (-p.from) as Dir, frame: (q < 1 ? t % 2 : 0) as 0 | 1, hop: cheer != null ? cheer + k : t === OPEN && who !== "waterer" ? t : undefined, can: who === "waterer" && t < OPEN });
   });
   return { bunnies, rows: rowsAt(t, p), grown, flowers };
 }
@@ -128,7 +148,12 @@ function Blooming({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: Vie
       // The greenhouse comes down a few rows a beat, from the roof; at the burst, the rest of it.
       const rows = rowsAt(beat, plan);
       if (rows < left && s.build) { left = rows; act.build(rows); }
-      if (beat === BURST + 1) act.pile((plan.left + plan.right) / 2, (plan.right - plan.left) / 2 + 12, HEAP);
+      // The petals it leaves: a row along all of it at a time, so each lies where it's put rather than
+      // rolling off into what's still to fill.
+      if (beat === BURST + 1) {
+        const back = petalsBack(plan, s.drift), most = Math.max(0, ...back.map((b) => b.rows));
+        for (let r = 0; r < most; r++) for (const b of back) if (b.rows > r) act.pile(b.column * PX + PX / 2, 1, 1);
+      }
       setT(beat);
       if (beat >= END) { clearInterval(id); act.done(); }
     }, BEAT_MS);
