@@ -588,6 +588,20 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
   const work = (model: string) => p.providerChat({ provider: "openai", model, system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] });
   await work("gpt-6-luna");
   assert.equal(seen.at(-1)!.body.reasoning_effort, "none");
+  await work("gpt-6.2-sol");
+  assert.equal(seen.at(-1)!.body.reasoning_effort, "none", "Sol too: it answers 400 to tools while it reasons");
+  // One not on the list that answers that 400 is asked once more, with its reasoning off.
+  const refuses = "Function tools with reasoning_effort are not supported for gpt-6.3-nova in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
+  say = (body) => (body.reasoning_effort === "none" ? { text: "Done." } : { status: 400, error: refuses });
+  let before = seen.length;
+  assert.equal((await work("gpt-6.3-nova")).stop_reason, "end_turn");
+  assert.deepEqual(seen.slice(before).map((s) => s.body.reasoning_effort), [undefined, "none"]);
+  // Any other 400 isn't asked again.
+  say = () => ({ status: 400, error: "no such model" });
+  before = seen.length;
+  await assert.rejects(work("gpt-6.3-nova"), /no such model/);
+  assert.equal(seen.length - before, 1);
+  say = () => ({ text: "Done." });
   const sent = seen.length;
   await assert.rejects(work("gpt-6.1-terra"), /can only call tools through OpenAI's Responses API/);
   assert.equal(seen.length, sent, "nothing is sent that would fail");
