@@ -1,5 +1,5 @@
-/* Sledding down a mound, cross-country skiing, and a sculpture carved into a mound (scenes/winter/sledding.tsx, skiing.tsx,
-   sculpture.tsx), inside the elves' layer (scenes.css). Each scene is a box over the whole window that
+/* Sledding down a mound, cross-country skiing, a toboggan run, and a sculpture carved into a mound (scenes/winter/sledding.tsx, skiing.tsx,
+   sculpture.tsx, toboggan.tsx), inside the elves' layer (scenes.css). Each scene is a box over the whole window that
    things are placed in from the left and bottom; the motion is in steps, as the drift is drawn in pixels.
    Nothing here takes a click. */
 .sled-scene, .ski-scene, .sculpt-scene { inset: 0; }
@@ -63,3 +63,38 @@
 @media (prefers-reduced-motion: reduce) {
   .sled-kick .scene-visitor-body, .sled-dizzy svg, .sculpt-shake, .sculpt-wobble, .sculpt-chisel { animation: none; }
 }
+
+/* ---------- The toboggan run ---------- */
+/* The tower and chute are drawn from the foot of the ladder, flipped to point at the window's middle; each part is a picture
+   of the same size, and the chute's two are set along from the tower. A toboggan is its board and its sitters in a box
+   at its middle, tilted to the chute. */
+.tob-scene { inset: 0; }
+.tob-scene > * { position: absolute; }
+.tob-scene svg { display: block; }
+.tob-run, .tob-flip, .tob-rig { width: 0; height: 0; }
+.tob-flip { position: absolute; left: 0; bottom: 0; }
+.tob-part, .tob-board, .tob-sitter { position: absolute; bottom: 0; }
+.tob-sitter { bottom: 6px; }
+.tob-chute-at { left: 33px; }
+.tob-carry { position: absolute; left: -12px; bottom: 26px; }
+
+/* ---------- The tree raising ---------- */
+/* The pine is drawn upright from the foot of its trunk, in a box there that turns it over to lie down and up again; its
+   baubles, lights and star are drawn in the same box, so they'd go over with it. The ropes are lines in a picture as wide
+   as the window, from the window's bottom. The lights glow steadily once they're lit. */
+.tree-scene { inset: 0; }
+.tree-scene > * { position: absolute; }
+.tree-scene svg { display: block; }
+.tree-pine { width: 0; height: 0; }
+.tree-part, .tree-bauble, .tree-star { position: absolute; bottom: 0; }
+.tree-part { left: -28.5px; }
+.tree-star { left: -7.5px; }
+.tree-lights { filter: saturate(.35) brightness(.7); }
+.tree-lit { filter: drop-shadow(0 0 2px #ffcf6a) drop-shadow(0 0 5px rgba(255, 190, 90, .55)); }
+.tree-ropes { left: 0; bottom: 0; overflow: visible; }
+.tree-ropes line { stroke: #c9a26b; stroke-width: 2; stroke-linecap: round; }
+.tree-held { position: absolute; }
+.tree-held-box { left: 15px; bottom: 9px; }
+.tree-held-ladder { left: -36px; bottom: 26px; }
+.tree-held-star { left: 18px; bottom: 21px; }
+.tree-heave .scene-visitor-body > svg { transform: rotate(-12deg); transform-origin: 50% 100%; }

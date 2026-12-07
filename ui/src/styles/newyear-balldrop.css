@@ -1,0 +1,52 @@
+/* New Year's ball drop (scenes/newyear/balldrop.tsx): a mast with guy-lines, a winch, a countdown sign,
+   and a glitter ball hauled up and let down till it bursts into confetti. Pixel art, stepped, nothing
+   takes a click. The mast, winch and sign are drawn where they stand on the levelled confetti; the
+   rope is two thin lines, from the winch's drum over the cap and down to the ball. */
+:root { --bd-rope: #5b6272; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bd-rope: #b4bccb; } }
+:root[data-theme="dark"] { --bd-rope: #b4bccb; }
+
+.bd-scene { inset: 0; }
+.bd-scene > * { position: absolute; }
+.bd-scene svg { display: block; }
+.bd-mast, .bd-flip, .bd-winch, .bd-ball { width: 0; height: 0; }
+.bd-flip { position: absolute; left: 0; bottom: 0; }
+.bd-part { position: absolute; bottom: 0; }
+
+/* The rope: up from the drum to the cap, and straight down to the ball. */
+.bd-rope { height: 1px; background: var(--bd-rope); transform-origin: 0 50%; }
+.bd-rope.down { width: 1px; margin-left: -1px; transform: none; }
+
+/* The winch's crank, on the drum's end: it goes round while it's being wound. */
+.bd-crank { position: absolute; left: 11px; bottom: 6px; width: 2px; height: 8px; background: #8a8f99; box-shadow: 0 -2px #ffd84a; transform-origin: 50% 100%; }
+.bd-crank.turn { animation: bd-crank .6s steps(4) infinite; }
+@keyframes bd-crank { to { transform: rotate(360deg); } }
+
+/* What a dwarf carries, over its head (the ball higher: it's bigger). */
+.bd-carry { position: absolute; left: -4px; bottom: 26px; }
+.bd-carry.ball { left: 0; bottom: 28px; }
+
+/* Sparkles round the hanging ball, one after another. */
+.bd-sparkles { position: absolute; left: 0; bottom: 0; }
+.bd-sparkles i { position: absolute; width: 3px; height: 3px; background: #fff; box-shadow: 0 0 0 1px #ffd84a; opacity: 0; animation: bd-twinkle 1.6s steps(1) infinite; }
+.bd-sparkles i:nth-child(1) { left: -20px; bottom: 22px; }
+.bd-sparkles i:nth-child(2) { left: 16px; bottom: 30px; animation-delay: .4s; }
+.bd-sparkles i:nth-child(3) { left: 18px; bottom: 4px; animation-delay: .8s; }
+.bd-sparkles i:nth-child(4) { left: -22px; bottom: 2px; animation-delay: 1.2s; }
+@keyframes bd-twinkle { 0% { opacity: 1; transform: scale(1); } 15% { transform: scale(1.6); } 30% { opacity: 0; } }
+
+/* The burst: paper thrown up and out from the ball, falling to the confetti, in the pack's colours. */
+.bd-burst { width: 0; height: 0; }
+.bd-burst i { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; background: var(--c); opacity: 0; animation: bd-fleck 1.8s steps(12) both; }
+.bd-burst i.c0 { --c: #e0409a; } .bd-burst i.c1 { --c: #35c4c9; } .bd-burst i.c2 { --c: #ffd84a; }
+.bd-burst i.c3 { --c: #7d48c4; } .bd-burst i.c4 { --c: #5cc96b; } .bd-burst i.c5 { --c: #ff8a3d; }
+@keyframes bd-fleck {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  35% { opacity: 1; transform: translate(calc(var(--dx) * .7), var(--up)) rotate(120deg); }
+  90% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx), var(--down)) rotate(300deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bd-crank.turn, .bd-sparkles i { animation: none; }
+}

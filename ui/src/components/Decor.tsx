@@ -4,7 +4,7 @@
 // now and then (visitors/Visitors.tsx): an elf in Winter, a pumpkin-head, a ghost or one of their
 // friends at Halloween, a dwarf dressed for the party at New Year; and for some a scene along the
 // bottom of the window that the visitors work and play in (scenes/packs.ts says which: Winter's
-// snowdrift and castle, New Year's confetti, Autumn's pile of leaves that the critters rake; the
+// snowdrift and igloo camp, New Year's confetti, Autumn's pile of leaves that the critters rake; the
 // arcade's is its own, scenes/arcade/: falling blocks that stack up and clear in rows). Only for looks: it takes no clicks (but for the odd hidden find,
 // finds/Finds.tsx), screen readers skip it, and it's loaded only while a decoration is on (see App.tsx).
 //

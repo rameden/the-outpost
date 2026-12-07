@@ -13,6 +13,8 @@
 // base is always the ground's, and nothing under it brings it down (only the barn dance's gust, and
 // Blow).
 
+import { buildSpot } from "./buildspot.ts";
+
 export const BARN_COLUMNS = 49;
 const W = BARN_COLUMNS;
 const M = 24;                  // its middle column
@@ -85,21 +87,8 @@ export const BARN: readonly string[] = (() => {
 export const BARN_HOLDS = 0;
 export const barnBase = (_drift: readonly number[], _column: number) => 1;
 
-// Where it goes: the column (its left edge) nearest the window's middle where nothing's above it all
-// along it (clear: per column, true where it's clear all the way up, so not under the Composer),
-// keeping `apart` columns off the spans given. null where it won't fit. (The same as Winter's igloo
-// camp's, in utils/buildspot.ts once that's in.)
-export function barnSpot(clear: readonly boolean[], keepOff: readonly { from: number; to: number }[], apart = 4): number | null {
-  const n = clear.length, middle = (n - W) / 2;
-  let best: number | null = null;
-  for (let c = 0; c + W <= n; c++) {
-    if (keepOff.some((k) => c < k.to + apart && c + W > k.from - apart)) continue;
-    let ok = true;
-    for (let i = c; i < c + W && ok; i++) ok = clear[i];
-    if (ok && (best == null || Math.abs(c - middle) < Math.abs(best - middle))) best = c;
-  }
-  return best;
-}
+// Where it goes (utils/buildspot.ts): nearest the window's middle, clear of the Composer.
+export const barnSpot = (clear: readonly boolean[], keepOff: readonly { from: number; to: number }[], apart = 4) => buildSpot(W, clear, keepOff, apart);
 
 // When an idle camp's critters build it: it isn't finished, the crew aren't at work, and it's been
 // quiet a little while (the leaves under it don't matter). A row goes up this often, so the whole of

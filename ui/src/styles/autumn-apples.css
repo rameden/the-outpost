@@ -1,0 +1,51 @@
+/* ---------- Apple picking ----------
+   Autumn's apple tree and the critters picking it (scenes/autumn/apples.tsx), inside the visitors' layer
+   (scenes.css). The tree is a point at the foot of its trunk, its drawings set up from there and turned
+   round to face the window's middle; it comes up as they arrive and fades as they go. Its crown shakes
+   while the squirrel's at it, the ladder leans in against the trunk, and the hedgehog the apple lands on
+   wobbles under a ring of stars. Nothing here takes a click. */
+.orch-scene { inset: 0; }
+.orch-scene > * { position: absolute; }
+.orch-scene svg { display: block; }
+.orch-tree, .orch-flip, .orch-crown { width: 0; height: 0; }
+.orch-flip { position: absolute; left: 0; bottom: 0; }
+.orch-tree { animation: orch-in .8s steps(4) both; }
+.orch-tree.going { animation: orch-out 1.6s steps(6) both; }
+@keyframes orch-in { from { opacity: 0; } }
+@keyframes orch-out { to { opacity: 0; } }
+.orch-trunk, .orch-leaves, .orch-apple, .orch-ladder { position: absolute; bottom: 0; }
+.orch-trunk, .orch-leaves { left: -39px; }
+.orch-crown { position: absolute; left: 0; bottom: 39px; }
+.orch-crown.shaking { animation: orch-shake .24s steps(2) infinite; }
+@keyframes orch-shake { 50% { transform: translateX(3px); } }
+.orch-ladder { transform: rotate(14deg); transform-origin: 50% 100%; }
+
+/* What they carry: the ladder on its side, the basket over the hedgehog's head, an apple in its paws. */
+.orch-carry-ladder, .orch-carry-basket, .orch-carry-apple { position: absolute; }
+.orch-carry-ladder { left: -30px; bottom: 15px; }
+.orch-carry-basket { left: -14px; bottom: 30px; }
+.orch-carry-apple { left: -3px; bottom: 30px; }
+.orch-tossed { position: absolute; left: -3px; bottom: -4px; }
+
+/* The bonk: a word that pops, three stars going round its head, and a wobble. */
+.orch-bonk {
+  font: 700 10px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+  color: #f2d03a; text-shadow: 1px 1px 0 #3a2110, -1px -1px 0 #3a2110, 1px -1px 0 #3a2110, -1px 1px 0 #3a2110;
+  animation: orch-bonk .7s steps(4) both;
+}
+@keyframes orch-bonk { from { transform: scale(.5); } 40% { transform: scale(1.2); } to { transform: translateY(-6px); opacity: 0; } }
+.orch-stars { width: 0; height: 0; }
+.orch-stars i {
+  position: absolute; left: -1px; bottom: 0; width: 3px; height: 3px; color: #f2d03a; background: currentColor;
+  box-shadow: 3px 0, -3px 0, 0 3px, 0 -3px; animation: orch-orbit .9s steps(8) infinite;
+}
+.orch-stars i:nth-child(2) { animation-delay: -.3s; }
+.orch-stars i:nth-child(3) { animation-delay: -.6s; }
+@keyframes orch-orbit {
+  0%, 100% { transform: translate(-11px, 0); }
+  25% { transform: translate(0, -4px); }
+  50% { transform: translate(11px, 0); }
+  75% { transform: translate(0, 3px); }
+}
+.orch-wobble .scene-visitor-body { transform-origin: 50% 100%; animation: orch-wobble .5s steps(2) infinite; }
+@keyframes orch-wobble { 0% { transform: rotate(-8deg); } 100% { transform: rotate(8deg); } }

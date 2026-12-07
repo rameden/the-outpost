@@ -14,6 +14,10 @@ import { CRITTERS, SQUIRREL } from "../../visitors/critters.ts";
 import type { Pack } from "../scene.ts";
 // Its looks, loaded with it (scenes/packs.ts).
 import "../../styles/autumn.css";
+import "../../styles/autumn-leafjump.css";
+import { LEAFJUMP } from "./leafjump.tsx";
+import "../../styles/autumn-apples.css";
+import { APPLE_PICKING } from "./apples.tsx";
 import "../../styles/autumn-barn.css";
 import { BARN_DANCE } from "./barndance.tsx";
 import { HARVEST_BARN } from "./build.ts";
@@ -47,5 +51,5 @@ export const AUTUMN: Pack = {
     away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: blow the leaves away", goingAwayTitle: "The leaves are blowing away",
   },
   build: HARVEST_BARN,
-  activities: [BARN_DANCE],
+  activities: [LEAFJUMP, APPLE_PICKING, BARN_DANCE],
 };
