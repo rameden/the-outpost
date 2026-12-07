@@ -5,8 +5,10 @@
 //
 // Pink frosted walls under a wafer roof with icing dripping off its eaves, a candy-corn chimney, a
 // warm lit window, a chocolate door, gumdrops studded on its walls and a lollipop either side. Its
-// right-hand corner, where the roof meets the wall, has a bite out of it (the ghost's). It's built a row at a time from the
-// bottom up, in about forty seconds' work.
+// right-hand corner, where the roof meets the wall, has a bite out of it (the ghost's). It's built a
+// row at a time from the bottom up, in about forty seconds' work.
+
+import { buildBase, buildSpot } from "./buildspot.ts";
 
 export const COTTAGE_COLUMNS = 66;
 const W = COTTAGE_COLUMNS;
@@ -110,23 +112,9 @@ export function wantsCottage(built: number, base: number, busy: number, quietMs:
   return built < COTTAGE_ROWS && base >= COTTAGE_NEEDS && busy <= 0 && quietMs >= BUILD.quietMs;
 }
 
-// Where it goes: the column (its left edge) nearest the middle of the window where nothing's above it
-// all along it (clear: per column, true where it's clear all the way up, so not under the Composer),
-// keeping `apart` columns off the spans given. null where it won't fit. (The same as Winter's igloo's,
-// which keeps it in utils/buildspot.ts: this can go there once that's in.)
-export function cottageSpot(clear: readonly boolean[], keepOff: readonly { from: number; to: number }[], apart = 4): number | null {
-  const n = clear.length, middle = (n - W) / 2;
-  let best: number | null = null;
-  for (let c = 0; c + W <= n; c++) {
-    if (keepOff.some((k) => c < k.to + apart && c + W > k.from - apart)) continue;
-    let ok = true;
-    for (let i = c; i < c + W && ok; i++) ok = clear[i];
-    if (ok && (best == null || Math.abs(c - middle) < Math.abs(best - middle))) best = c;
-  }
-  return best;
-}
-// The sweets it stands on, from its left column: the least of them all along it (pixels).
-export const cottageBase = (heights: readonly number[], column: number) => Math.min(...heights.slice(column, column + W));
+// Where it goes, and the sweets it stands on (utils/buildspot.ts).
+export const cottageSpot = (clear: readonly boolean[], keepOff: readonly { from: number; to: number }[], apart = 4) => buildSpot(W, clear, keepOff, apart);
+export const cottageBase = (heights: readonly number[], column: number) => buildBase(W, heights, column);
 
 const line = (row: number) => COTTAGE[COTTAGE_ROWS - 1 - Math.min(COTTAGE_ROWS - 1, Math.max(0, row))];
 
