@@ -1,15 +1,16 @@
 {
-  "accuracy": 0.87,
+  "accuracy": 0.89,
   "byKind": {
     "search": 0.8,
     "explanation": 0.83,
     "summary": 0.71,
-    "editing": 0.9,
+    "editing": 0.95,
     "debugging": 1,
     "review": 1,
     "planning": 0.83,
     "chat": 0.8,
-    "build": 1
+    "build": 1,
+    "dispatch": 1
   },
   "maxUnder": 2,
   "maxRiskyUnder": 1,
@@ -21,7 +22,6 @@
     "summary-meeting",
     "summary-email-thread",
     "edit-typo",
-    "edit-dedupe-totals",
     "plan-split-billing",
     "chat-thanks-to-scribe"
   ]

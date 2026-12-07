@@ -339,6 +339,10 @@ export class Verification {
   }
 }
 const RISK_LINES = 5; // the failure lines kept as evidence of a risk: the first few, for the whole task
+// A lead routed to hand work over that instead keeps working itself (this many turns of its own tool
+// calls before it dispatches anything) is read again as the work, so the route can move up.
+const HAND_OVER = new Set(["dispatch", "dispatch_helper", "submit_plan"]);
+const WORKING_TURNS = 3;
 
 export class TaskRouter {
   readonly mode: AutoPreference;
@@ -360,6 +364,9 @@ export class TaskRouter {
   // is over when one arrives. A task an hour in has the same patience for an outage as a new one.
   private waitingSince: number | null = null;
   private checks = new Verification();
+  private ownTurns = 0;     // a dispatching lead's turns of its own tool calls before it handed anything over
+  private handedOver = false;
+  private working = false;  // it didn't hand the work over: it's read as the work from now on
   private chosen = new Map<string, { route: Route; difficulty: number }>(); // each route this task was on, and how hard the task looked when it was last chosen
   // What a provider that manages its context counted for the last request, next to our estimate of
   // that same request: the estimate counts the whole transcript, the provider only what it kept.
@@ -388,7 +395,7 @@ export class TaskRouter {
 
   private reprofile(requestTokens: number) {
     const n = Math.max(this.repeated, this.hardest);
-    this.profile = profileTask({ ...this.o.profile, requestTokens, managedTokens: this.managed(requestTokens), evidence: this.evidence, repeatedFailures: n >= routingPolicy().repeatFailureThreshold ? n : 0 });
+    this.profile = profileTask({ ...this.o.profile, requestTokens, managedTokens: this.managed(requestTokens), evidence: this.evidence, repeatedFailures: n >= routingPolicy().repeatFailureThreshold ? n : 0, working: this.working });
   }
 
   // Choose (or keep) a route. historyTokens: what a new route would have to read again.
@@ -437,6 +444,10 @@ export class TaskRouter {
   // What this turn's tool calls turned up: progress, a reproduced failure, or a bigger task.
   observe(calls: Call[], requestTokens: number) {
     this.checks.note(calls);
+    if (this.initial.family === "dispatch" && calls.length && !this.handedOver && !this.working) {
+      if (calls.some((c) => HAND_OVER.has(c.name))) this.handedOver = true;
+      else if (++this.ownTurns >= WORKING_TURNS) this.working = true;
+    }
     for (const c of calls) {
       if (CHANGE_TOOLS.has(c.name) && !c.failed) { this.attempts.noteChange(`${c.name}:${canonicalish(c.input)}`); continue; }
       if (c.name !== "bash") continue;

@@ -499,7 +499,9 @@ test("in a long request one stray word doesn't decide the family or the stakes, 
   // Asking about the document is what was asked, whatever the document says.
   const summary = profileTask({ text: `Summarise this design doc for the team\n\n${doc}`, requestTokens: 8_000 });
   assert.equal(summary.family, "summarization");
-  assert.equal(profileTask({ text: `Review this plan before we start\n\n${BUILD_PLAN}`, role: "quartermaster", requestTokens: 8_000 }).family, "review");
+  // (A review asked of the lead is handed over: dispatch of a review, still not a build.)
+  const review = profileTask({ text: `Review this plan before we start\n\n${BUILD_PLAN}`, role: "quartermaster", requestTokens: 8_000 });
+  assert.deepEqual([review.family, review.handing?.family], ["dispatch", "review"]);
   assert.equal(profileTask({ text: `Just plan this out, don't build anything yet\n\n${BUILD_PLAN}`, role: "quartermaster", requestTokens: 8_000 }).family, "planning");
   // "colours" and "spacing" once in a long document don't make it cosmetic.
   assert.equal(summary.consequence, "normal");
@@ -519,10 +521,72 @@ test("in a long request one stray word doesn't decide the family or the stakes, 
 });
 
 test("short requests read as they always did: a genuine bug report, a cosmetic tweak", () => {
-  const bug = task("The settings page crashes with 'cannot read properties of undefined' when a user has no avatar. Fix it.", { role: "quartermaster" });
+  const BUG = "The settings page crashes with 'cannot read properties of undefined' when a user has no avatar. Fix it.";
+  const TWEAK = "Update the wording on the empty-state message and tighten the spacing under it";
+  const bug = task(BUG, { role: "artificer" });
   assert.deepEqual([bug.family, bug.scope, bug.consequence, bug.difficulty], ["debugging", "unknown", "normal", 0.7]);
-  const tweak = task("Update the wording on the empty-state message and tighten the spacing under it", { role: "quartermaster" });
+  const tweak = task(TWEAK, { role: "artificer" });
   assert.deepEqual([tweak.family, tweak.scope, tweak.consequence, tweak.difficulty], ["editing", "unknown", "cosmetic", 0.45]);
-  // Neither is mistaken for a build, and neither is read in parts.
-  for (const p of [bug, tweak]) assert.ok(!p.parts && !p.signals.some((s) => /long request/.test(s)));
+  // Asked of the lead, both are handed over; none is mistaken for a build, and none is read in parts.
+  const led = [task(BUG, { role: "quartermaster" }), task(TWEAK, { role: "quartermaster" })];
+  assert.deepEqual(led.map((p) => [p.family, p.handing?.family, p.consequence]), [["dispatch", "debugging", "normal"], ["dispatch", "editing", "cosmetic"]]);
+  for (const p of [bug, tweak, ...led]) assert.ok(!p.parts && !p.signals.some((s) => /long request/.test(s)));
+});
+
+// The request that put the lead on Opus at high effort only to pass an audit to the Test Pilot.
+const AUDIT_PR = "Can we have our @testpilot take a look at this PR: https://github.com/acme/web-app/pull/27690. The amount of changes related to what was asked seems large. " +
+  "Lets audit the work for duplicated, complexity, optimization and general build\n\nHere are the two backend contract PRs: https://github.com/acme/api/pull/444, https://github.com/acme/chatbot/pull/5975";
+
+test("a lead asked for crew work is routed for handing it over; the crew member is routed for the work", () => {
+  const lead = task(AUDIT_PR, { role: "quartermaster", mentions: ["Test Pilot"] });
+  assert.deepEqual([lead.family, lead.consequence, lead.difficulty], ["dispatch", "normal", 0.4]);
+  assert.deepEqual(lead.handing, { family: "review", consequence: "normal", to: ["Test Pilot"] });
+  assert.ok(lead.signals.includes("family:dispatch (the crew does the review: Test Pilot)"), lead.signals.join("; "));
+  const d = selectRoute(lead, fresh, snap([...LINEUP, FRONTIER]), POLICY, "balanced");
+  assert.equal(d.kind === "selected" && d.primary.tier, "sonnet");
+  assert.match(d.kind === "selected" ? d.reason : "", /to hand the review to Test Pilot, who is routed separately: best balance/);
+  // Named or not, crew work asked of the lead is handed over.
+  assert.equal(task(AUDIT_PR, { role: "quartermaster" }).family, "dispatch");
+  // The Test Pilot doing it: a review at ordinary stakes ("duplicated" is about the code, not a bug or a risk).
+  const pilot = task(AUDIT_PR, { role: "wizard" });
+  assert.deepEqual([pilot.family, pilot.consequence, pilot.handing], ["review", "normal", undefined]);
+
+  // Naming someone hands it over whatever the words; a build's lead still leads it, at the high bar.
+  assert.equal(task("Draft a roadmap for the next quarter from these notes.", { role: "quartermaster" }).family, "planning");
+  assert.equal(task("Draft a roadmap for the next quarter from these notes.", { role: "quartermaster", mentions: ["Scribe"] }).family, "dispatch");
+  const build = profileTask({ text: BUILD_ASK, role: "quartermaster", mentions: ["Artificer"], requestTokens: 20_000 });
+  assert.deepEqual([build.family, build.consequence], ["build", "high"]);
+  // The lead's own planning, read from its words, is its own work and keeps its bar.
+  const billing = task("Design the approach for splitting the monolith's billing code into its own service, including data ownership and the cut-over.", { role: "quartermaster" });
+  assert.deepEqual([billing.family, billing.handing], ["planning", undefined]);
+});
+
+test("what's at stake counts a little for a lead handing work over: half the bump, the normal bar for high, critical kept", () => {
+  const risky = task("have the artificer fix the payment retry race", { role: "quartermaster" });
+  assert.deepEqual([risky.family, risky.consequence, risky.difficulty, risky.handing?.consequence], ["dispatch", "normal", 0.475, "high"]);
+  assert.ok(risky.signals.includes("consequence:high (the crew's; the lead is held to the normal bar)"), risky.signals.join("; "));
+  const d = selectRoute(risky, fresh, snap([...LINEUP, FRONTIER]), POLICY, "balanced");
+  assert.equal(d.kind === "selected" && d.primary.tier, "sonnet");
+  assert.match(d.kind === "selected" ? d.reason : "", /to hand the fix \(high-stakes\) to the crew, who are routed separately/);
+  // The artificer doing it is held to the high bar.
+  assert.equal(task("fix the payment retry race", { role: "artificer" }).consequence, "high");
+  const critical = task("have the artificer delete all rows from the production orders table", { role: "quartermaster" });
+  assert.deepEqual([critical.family, critical.consequence], ["dispatch", "critical"]);
+});
+
+test("duplicated code is a review or a change, not a bug; duplicate charges are still a risk", () => {
+  assert.deepEqual((({ family, consequence }) => [family, consequence])(task("Refactor the report module to remove the duplicated totals code.", { role: "artificer" })), ["editing", "normal"]);
+  assert.deepEqual((({ family, consequence }) => [family, consequence])(task("Audit the PR for duplicated code and needless complexity")), ["review", "normal"]);
+  const charges = task("Users get duplicate charges when they double-click Pay. Fix it.", { role: "artificer" });
+  assert.deepEqual([charges.family, charges.consequence], ["debugging", "high"]);
+  assert.equal(task("We're seeing duplicate rows in the events table", { role: "scout" }).consequence, "high");
+  assert.ok(!showsRisk("found 3 duplicated blocks of code"));
+});
+
+test("a lead that keeps working itself is read again as the work, and that is a reason to look again", () => {
+  const handing = task(AUDIT_PR, { role: "quartermaster", mentions: ["Test Pilot"] });
+  const working = task(AUDIT_PR, { role: "quartermaster", mentions: ["Test Pilot"], working: true });
+  assert.deepEqual([working.family, working.handing], ["review", undefined]);
+  assert.match(materialChange(handing, working) ?? "", /kept working on the review itself/);
+  assert.equal(materialChange(handing, handing), null);
 });
