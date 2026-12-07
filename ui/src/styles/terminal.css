@@ -49,10 +49,20 @@
 .term-error { margin: 6px 14px; }
 .term-empty { padding: 14px; font-size: 13px; color: var(--muted); }
 
-/* The crew's background processes (CrewProcs.tsx): their own tabs after yours, read-only. */
-.term-group { flex: none; align-self: center; margin: 0 2px 0 10px; padding-left: 10px; border-left: 1px solid var(--border); font: 600 11px var(--sans); color: var(--faint); white-space: nowrap; }
-.term-tab.crew > button[role="tab"] { padding-right: 9px; font-family: var(--mono); font-size: 11.5px; }
-.term-tab.crew.ended > button[role="tab"] { color: var(--faint); }
+/* The crew's background processes (CrewProcs.tsx): their own tabs after yours, read-only, folded
+   down to one "Crew processes (n)" tab that slides them out when you click it. Not ".crew": that's
+   the crew strip (crew.css), and its padding made these tabs taller than yours. */
+.term-group { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; padding: 4px 7px 4px 9px; border: 0; border-left: 1px solid var(--border); border-bottom: 2px solid transparent; background: none; font: 12px var(--sans); color: var(--muted); white-space: nowrap; cursor: pointer; }
+.term-group:hover { color: var(--text); }
+.term-group.selected { background: var(--surface-2); border-bottom-color: var(--accent); color: var(--text); }
+.term-group > .icon { width: 12px; height: 12px; transition: transform .2s ease; }
+.term-group.open > .icon { transform: rotate(180deg); }
+.term-procs { flex: none; display: grid; grid-template-columns: 1fr; transition: grid-template-columns .22s ease; }
+.term-procs.shut { grid-template-columns: 0fr; }
+.term-procs-in { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .term-procs, .term-group > .icon { transition: none; } }
+.term-tab.proc > button[role="tab"] { padding-right: 9px; font-family: var(--mono); font-size: 11.5px; }
+.term-tab.proc.ended > button[role="tab"] { color: var(--faint); }
 .proc-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .proc-bar { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 14px; border-bottom: 1px solid var(--border); font-size: 12px; }
 .proc-bar > code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }

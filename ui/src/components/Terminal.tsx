@@ -220,10 +220,13 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
   // A crew process's tab on show instead of a shell (CrewProcs.tsx): read-only, and not remembered.
   const [procTab, setProcTab] = useState<string | null>(null);
   const crew = useCrewProcs();
+  // The crew's processes fold down to one "Crew processes (n)" tab until you open them (remembered).
+  const [procsOpen, setProcsOpen] = useState(() => storeGet("camp-term-procs") === "open");
+  const showProcs = useCallback((on: boolean) => { setProcsOpen(on); storeSet("camp-term-procs", on ? "open" : "shut"); }, []);
   const choose = useCallback((id: string | null) => { setProcTab(null); setActive(id); if (id) storeSet("camp-term-tab", id); }, []);
   // The feed's chip asked for one (before this pane was on the page, or while it is).
   useEffect(() => {
-    const take = () => { const id = takeWanted(); if (id) { setProcTab(id); crew.refresh(); } };
+    const take = () => { const id = takeWanted(); if (id) { setProcTab(id); setProcsOpen(true); crew.refresh(); } };
     take();
     addEventListener(SHOW_PROC, take);
     return () => removeEventListener(SHOW_PROC, take);
@@ -320,17 +323,29 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
               <button type="button" className="att-x" aria-label={`Close terminal ${i + 1}`} title="Close this terminal (ends its shell)" onClick={() => close(t.id)}>×</button>
             </span>
           ))}
-          {crew.procs.length > 0 && <span className="term-group" title={`Background processes the ${w("crew")} started. Read-only: you can watch them and stop them.`}>{w("Crew")} processes</span>}
-          {crew.procs.map((p) => {
-            const port = portOf(p);
-            return (
-              <span key={p.id} className={cx("term-tab", "crew", procShown?.id === p.id && "selected", p.state !== "running" && "ended")}>
-                <button type="button" role="tab" aria-selected={procShown?.id === p.id} title={`${p.command}\n\nStarted by ${p.owner.agent}, in ${p.cwd}`} onClick={() => setProcTab(p.id)}>
-                  {procLabel(p)}{port !== undefined ? ` :${port}` : ""}{p.state !== "running" ? " (ended)" : ""}
-                </button>
+          {crew.procs.length > 0 && (
+            <>
+              <button type="button" className={cx("term-group", procsOpen && "open", !procsOpen && procShown && "selected")} aria-expanded={procsOpen} aria-controls="term-procs"
+                title={`Background processes the ${w("crew")} started. Read-only: you can watch them and stop them.\n\n${procsOpen ? "Click to fold their tabs away." : "Click to show their tabs."}`}
+                onClick={() => showProcs(!procsOpen)}>
+                {w("Crew")} processes ({crew.procs.length})<Icon name="chevronRight" />
+              </button>
+              <span id="term-procs" className={cx("term-procs", !procsOpen && "shut")} inert={!procsOpen}>
+                <span className="term-procs-in">
+                  {crew.procs.map((p) => {
+                    const port = portOf(p);
+                    return (
+                      <span key={p.id} className={cx("term-tab", "proc", procShown?.id === p.id && "selected", p.state !== "running" && "ended")}>
+                        <button type="button" role="tab" aria-selected={procShown?.id === p.id} title={`${p.command}\n\nStarted by ${p.owner.agent}, in ${p.cwd}`} onClick={() => setProcTab(p.id)}>
+                          {procLabel(p)}{port !== undefined ? ` :${port}` : ""}{p.state !== "running" ? " (ended)" : ""}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </span>
               </span>
-            );
-          })}
+            </>
+          )}
         </div>
         {(actions.length > 0 || onSetUp) && (
           <div className="term-actions" role="group" aria-label="Quick actions">

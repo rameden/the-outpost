@@ -42,9 +42,25 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+// Folded down to one "Crew processes (n)" tab at first; clicking it slides their tabs out.
+const openGroup = async () => fireEvent.click(await screen.findByRole("button", { name: "Crew processes (2)" }));
+
+test("the crew's processes fold into one tab that opens out to theirs, and stays as you left it", async () => {
+  render(<TerminalPanel onHide={() => {}} />);
+  const group = await screen.findByRole("button", { name: "Crew processes (2)" });
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+  expect(document.getElementById("term-procs")!.hasAttribute("inert")).toBe(true);
+  fireEvent.click(group);
+  expect(group.getAttribute("aria-expanded")).toBe("true");
+  expect(document.getElementById("term-procs")!.hasAttribute("inert")).toBe(false);
+  cleanup();
+  render(<TerminalPanel onHide={() => {}} />);
+  expect((await screen.findByRole("button", { name: "Crew processes (2)" })).getAttribute("aria-expanded")).toBe("true");
+});
+
 test("the crew's processes get tabs of their own after yours, with the port each serves on", async () => {
   render(<TerminalPanel onHide={() => {}} />);
-  expect(await screen.findByText("Crew processes")).toBeTruthy();
+  await openGroup();
   expect(screen.getByRole("tab", { name: "p1: npm run dev :5173" })).toBeTruthy();
   expect(screen.getByRole("tab", { name: "p2: npm run watch :3101 (ended)" })).toBeTruthy();
   // Your own shell is still the one on show.
@@ -53,6 +69,7 @@ test("the crew's processes get tabs of their own after yours, with the port each
 
 test("a process's tab shows what it printed, read-only, and Stop stops it", async () => {
   render(<TerminalPanel onHide={() => {}} />);
+  await openGroup();
   fireEvent.click(await screen.findByRole("tab", { name: "p1: npm run dev :5173" }));
   expect(screen.getByRole("tab", { name: "p1: npm run dev :5173" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.getByRole("tab", { name: "1: mae" }).getAttribute("aria-selected")).toBe("false");
@@ -68,6 +85,7 @@ test("a process's tab shows what it printed, read-only, and Stop stops it", asyn
 
 test("an ended one says how it ended, and has no Stop", async () => {
   render(<TerminalPanel onHide={() => {}} />);
+  await openGroup();
   fireEvent.click(await screen.findByRole("tab", { name: /^p2:/ }));
   expect(await screen.findByText("stopped when its quest ended")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
@@ -78,6 +96,7 @@ test("the feed's Output opens that process's tab, even when it asked before the 
   render(<TerminalPanel onHide={() => {}} />);
   await screen.findByText(/VITE ready/); // (once its output has been read)
   expect(screen.getByLabelText("Output of p2").textContent).toContain("VITE ready");
+  expect(screen.getByRole("button", { name: "Crew processes (2)" }).getAttribute("aria-expanded")).toBe("true"); // opened out to show it
   act(() => showProc("p1"));
   expect(await screen.findByLabelText("Output of p1")).toBeTruthy();
 });
