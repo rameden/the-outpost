@@ -2,7 +2,7 @@
 // table when, and that it ends itself.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { BARE, CHAMPAGNE_TOWER, CLINK, LIFT, POUR, POURED, TOWER_MS, coupe, fillAt, keys, place, pose, pyramid, standing, tableAt } from "./tower.tsx";
+import { BARE, CHAMPAGNE_TOWER, CLINK, LIFT, POUR, POURED, TOWER_MS, coupe, fillAt, keys, place, placing, pose, pyramid, standing, tableAt } from "./tower.tsx";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
 import type { BuildAt } from "../scene.ts";
 
@@ -40,6 +40,31 @@ test("the glasses go up a row at a time from the bottom, and fill from the top d
   expect(fillAt(0, mid)).toBe(0);
   for (let level = 0; level < 3; level++) expect(fillAt(level, mid)).toBeLessThanOrEqual(fillAt(level + 1, mid));
   expect(tableAt(POURED).glasses.every((g) => g === 2)).toBe(true);
+});
+
+test("each glass is lifted from the stacker's hand to its place, and only then stands there on its own", () => {
+  const hand = 44;
+  expect(placing(POUR, hand)).toBeNull();
+  for (let t = 1000; t < 4000; t += 20) {
+    const lifted = placing(t, hand)!;
+    expect(lifted).not.toBeNull();
+    expect(tableAt(t).glasses[lifted.i]).toBeNull(); // not on the pyramid while it's in the air
+  }
+  expect(placing(1000, hand)).toMatchObject({ i: 0, u: hand - 13.5, h: 9 }); // starts in the hand
+  const top = placing(3999, hand)!;
+  expect(top.i).toBe(9);
+  expect(top.u).toBeLessThan(5);
+  expect(tableAt(4000).glasses[9]).toBe(0);
+});
+
+test("a dwarf beside the table says its piece away from the glasses", () => {
+  const View = CHAMPAGNE_TOWER.View, stage = stageOf(flat(4));
+  const { container } = render(<View stage={stage} doing={doingOf()} rand={() => 0.4} />);
+  const { lead, dir } = place(stage, () => 0.4)!;
+  act(() => { vi.advanceTimersByTime(lead + 6800); }); // "Holding. Mostly.", from beside the ladder
+  const bubble = container.querySelector(".scene-bubble")!;
+  expect(bubble.textContent).toBe("Holding. Mostly.");
+  expect(bubble.classList.contains(dir > 0 ? "right" : "left")).toBe(true); // (its tail's on the side it doesn't open towards)
 });
 
 test("the fizz runs down the outside of a full glass while the ones under it fill", () => {

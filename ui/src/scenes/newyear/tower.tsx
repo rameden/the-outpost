@@ -177,6 +177,16 @@ export function tableAt(t: number): { glasses: (Fill | null)[]; bottle: boolean;
   return { glasses, bottle, set };
 }
 
+// The glass being put on the pyramid at `t`, if one is: lifted from the hand of the dwarf stacking
+// them (standing at `hand`, u) in an arc to its place, so none hangs there on its own before it's
+// down. Its middle (u) and its foot (h).
+export function placing(t: number, hand: number): { i: number; u: number; h: number } | null {
+  if (t < STACK || t >= STACKED) return null;
+  const i = Math.floor((t - STACK) / PER), p = (t - STACK - i * PER) / PER;
+  const from = { u: hand - 13.5, h: 9 }, to = { u: glassU(i), h: TABLE_TOP + GLASSES[i].level * 4 * PX };
+  return { i, u: lerp(from.u, to.u, p), h: lerp(from.h, to.h, p) + Math.sin(Math.PI * p) * 12 };
+}
+
 // What stands where it's set up at `t`, rather than being carried: the table, the ladder, the crate.
 export function standing(t: number) {
   return { table: t >= 0 && t < LIFT, ladder: t >= LADDER_UP && t < FOLD, crate: t >= 0 && t < LIFT };
@@ -343,9 +353,13 @@ export function TowerScene({ stage, doing, at: go, rand }: { stage: Stage; doing
   let bubble: ReactNode = null;
   if (say) {
     const po = poses[say[1]];
-    bubble = <Bubble x={xOf(po.u)} y={ground(po.u) + po.h + 41} text={say[2]} />;
+    // On the ground beside the table, it opens away from the glasses, if there's room that way.
+    const x = xOf(po.u), away = Math.sign(po.u) * dir < 0 ? "left" : "right", wide = say[2].length * 6.5 + 20;
+    const room = away === "left" ? x - wide > 0 : x + wide < stage.width;
+    bubble = <Bubble x={x} y={ground(po.u) + po.h + 41} text={say[2]} towards={po.h === 0 && room ? away : undefined} />;
   }
 
+  const lifted = placing(tau, poses[3].u);
   const fizz = on.glasses.flatMap((fill, i) => (fill === 2 ? [<span key={i} className="cht-fizz" style={{ left: glassU(i), bottom: rimH(i) }}><i /><i /></span>] : []));
   return (
     <div className="cht-scene" aria-hidden="true">
@@ -357,6 +371,7 @@ export function TowerScene({ stage, doing, at: go, rand }: { stage: Stage; doing
           {up.table && <Pixels className="cht-piece cht-pyramid" style={{ left: PYR_LEFT, bottom: TABLE_TOP }} rows={rows} paint={PAINT} />}
           {on.bottle && <Pixels className="cht-piece" style={{ left: BOTTLE_U - 4, bottom: TABLE_TOP }} rows={BOTTLE} paint={PAINT} />}
           {on.set.map((u) => <Pixels key={u} className="cht-piece" style={{ left: u - 7, bottom: TABLE_TOP }} rows={coupe(0)} paint={PAINT} />)}
+          {lifted && <Pixels key={lifted.i} className="cht-piece cht-lifted" style={{ left: Math.round(lifted.u - 7.5), bottom: Math.round(lifted.h) }} rows={coupe(0)} paint={PAINT} />}
           {fizz}
           {pouring && <i className="cht-stream" style={{ left: glassU(TOP_GLASS) - 1.5, bottom: rimH(TOP_GLASS) - 3 }} />}
           {tau >= POP && tau < POP + 600 && <i className="cht-pop" style={{ left: LADDER_U + 10, bottom: STEP_TOP + 40 }} />}
