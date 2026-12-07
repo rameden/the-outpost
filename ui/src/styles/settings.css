@@ -35,7 +35,7 @@
 /* Settings → Appearance: how often a decoration's visitors come, and how many at once. */
 .visitor-sliders { display: grid; gap: 6px; width: min(420px, 100%); }
 .visitor-sliders label { display: grid; grid-template-columns: 74px 1fr 92px; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
-.set-control .visitor-sliders input[type="range"] { width: 100%; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.look-option .visitor-sliders input[type="range"] { width: 100%; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
 .visitor-sliders input[type="range"]:disabled { opacity: .45; }
 .visitor-sliders output { color: var(--text); font-weight: 600; }
 .set-control input.grow { width: 100%; max-width: none; flex: 1; }

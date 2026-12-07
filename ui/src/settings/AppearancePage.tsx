@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { api } from "../services/api.service.ts";
-import { decorAmbient, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
 import { GarlandIcon } from "../components/GarlandIcon.tsx";
 import { PALETTES, choosePack, modeNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, useLook, type Look, type Mode, type PaletteId, type SeasonChoice, type Side } from "../stores/themes.store.ts";
@@ -60,6 +60,50 @@ function GarlandPick({ season, name }: { season: SeasonId; name: string }) {
   );
 }
 
+// How a decoration shows, under its cards in the sheet while one is on: how much of it, whether
+// anything piles up along the bottom, and its visitors (while it isn't ambient). Each is the same
+// for every decoration, and kept in this browser.
+function DecorOptions() {
+  const ambient = decorAmbient.use(), piles = decorPiles.use();
+  const pace = visitorPace.use(), many = visitorsAtOnce.use();
+  const paceName = VISIT_PACES[pace]?.name ?? "Never";
+  return (
+    <section className="look-group look-options" aria-label="How the decoration shows">
+      <h3>How it shows</h3>
+      <div className="look-option">
+        <span className="look-option-text"><b>How much</b><small>Everything is the whole decoration: what falls, the lights, and the scene along the bottom with its visitors. Ambient keeps what falls, the lights and what piles up along the bottom, with no visitors.</small></span>
+        <div className="seg" role="group" aria-label="How much of the decoration">
+          <button type="button" className="seg-btn" aria-pressed={!ambient} onClick={() => decorAmbient.set(false)}>Everything</button>
+          <button type="button" className="seg-btn" aria-pressed={ambient} onClick={() => decorAmbient.set(true)}>Ambient</button>
+        </div>
+      </div>
+      <div className="look-option">
+        <span className="look-option-text"><b>Piles along the bottom</b><small>The snow, leaves, petals, confetti or blocks that build up along the bottom of the window, and the scene the visitors build and play in. Off keeps the bottom clear; what falls, the lights and the visitors stay.</small></span>
+        <label className="switch"><input type="checkbox" checked={piles} aria-label="Piles along the bottom" onChange={(ev) => decorPiles.set(ev.target.checked)} /> {piles ? "On" : "Off"}</label>
+      </div>
+      {!ambient && (
+        <div className="look-option">
+          <span className="look-option-text"><b>Visitors</b><small>How often a little visitor drops by to do an odd job, and how many can be about at once. Never keeps them away.</small></span>
+          <div className="visitor-sliders">
+            <label>
+              <span>How often</span>
+              <input type="range" min={visitorPace.min} max={visitorPace.max} step={1} value={pace} aria-valuetext={paceName}
+                onChange={(ev) => visitorPace.set(Number(ev.target.value))} />
+              <output>{paceName}</output>
+            </label>
+            <label>
+              <span>At once</span>
+              <input type="range" min={visitorsAtOnce.min} max={visitorsAtOnce.max} step={1} value={many} disabled={pace === 0}
+                aria-valuetext={`Up to ${many}`} onChange={(ev) => visitorsAtOnce.set(Number(ev.target.value))} />
+              <output>{`Up to ${many}`}</output>
+            </label>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 // Appearance: light or dark, the theme pack, colours and decorations.
 export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }) {
   const [theme, setTheme] = useState<Mode>(modeNow);
@@ -67,9 +111,6 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
   const look = useLook();
   const palette = look[look.side];
   const [season, setSeasonShown] = useState<SeasonChoice>(seasonChoice);
-  const pace = visitorPace.use(), many = visitorsAtOnce.use();
-  const ambient = decorAmbient.use();
-  const paceName = VISIT_PACES[pace]?.name ?? "Never";
   const decors = decorChoices();
   const decorNow = decors.find((d) => d.id === season) ?? decors[0];
   const inSeason = seasonById(seasonNow())?.name;
@@ -155,7 +196,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           </LookGroup>
         </LookSheet>
       )}
-      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, something hung under the top bar (the little pictures down each card choose what), a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. If your system asks for less motion, nothing moves.</>}>
+      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, something hung under the top bar (the little pictures down each card choose what), a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. How much of it shows, whether anything piles up along the bottom, and its visitors are under Change. If your system asks for less motion, nothing moves.</>}>
         <LookNow art={decorNow.art} name={decorNow.name} about={decorAbout} change="Change decorations" onChange={() => setSheet("decor")} />
       </Row>
       {sheet === "decor" && (
@@ -168,30 +209,9 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
               return d.id && d.id !== "auto" && GARLANDS[d.id] ? <span key={d.id} className="look-pair decor-pair">{card}<GarlandPick season={d.id} name={d.name} /></span> : card;
             })}
           </LookGroup>
+          {season && <DecorOptions />}
         </LookSheet>
       )}
-      {season && <Row label="How much" help="Everything is the whole decoration: what falls, the lights, and the scene along the bottom with its visitors. Ambient keeps what falls, the lights and what piles up along the bottom, with no visitors. Kept in this browser.">
-        <div className="seg" role="group" aria-label="How much of the decoration">
-          <button type="button" className="seg-btn" aria-pressed={!ambient} onClick={() => decorAmbient.set(false)}>Everything</button>
-          <button type="button" className="seg-btn" aria-pressed={ambient} onClick={() => decorAmbient.set(true)}>Ambient</button>
-        </div>
-      </Row>}
-      {season && !ambient && <Row label="Visitors" wide help="How often a decoration's little visitor drops by to do an odd job, and how many can be about at once. Never keeps them away, and leaves the rest of the decoration as it is. Kept in this browser.">
-        <div className="visitor-sliders">
-          <label>
-            <span>How often</span>
-            <input type="range" min={visitorPace.min} max={visitorPace.max} step={1} value={pace} aria-valuetext={paceName}
-              onChange={(ev) => visitorPace.set(Number(ev.target.value))} />
-            <output>{paceName}</output>
-          </label>
-          <label>
-            <span>At once</span>
-            <input type="range" min={visitorsAtOnce.min} max={visitorsAtOnce.max} step={1} value={many} disabled={pace === 0}
-              aria-valuetext={`Up to ${many}`} onChange={(ev) => visitorsAtOnce.set(Number(ev.target.value))} />
-            <output>{`Up to ${many}`}</output>
-          </label>
-        </div>
-      </Row>}
     </>
   );
 }

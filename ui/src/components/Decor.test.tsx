@@ -11,7 +11,7 @@ import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
 import { CRITTERS } from "../visitors/critters.ts";
 import { BUNNIES } from "../visitors/bunnies.ts";
-import { decorAmbient, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
 import { LOOKS, scatter } from "./Garlands.tsx";
 import { loadPack } from "../scenes/packs.ts";
@@ -265,6 +265,29 @@ test("ambient (Settings → Appearance) keeps the falling, the lights and the sc
   expect(shown()).toMatchObject({ fall: true, ground: true, visitors: true });
   unmount();
   localStorage.removeItem("camp-decor-ambient");
+});
+
+test("with the piles off (Settings → Appearance) nothing builds up along the bottom, the arcade's stack too; what falls, the lights and the visitors stay", async () => {
+  motion(false);
+  const call = () => act(() => { window.dispatchEvent(new CustomEvent(ELVES.event, { detail: "present" })); });
+  await act(async () => { await Promise.all([loadPack("winter"), loadPack("autumn"), import("../scenes/arcade/Stack.tsx")]); });
+  decorPiles.set(false);
+  for (const season of ["winter", "autumn"]) {
+    const { unmount } = render(<Decor season={season} />);
+    expect([season, !!document.querySelector("canvas.decor-fall"), !!document.querySelector(".scene-ground")]).toEqual([season, true, false]);
+    unmount();
+  }
+  const arcade = render(<Decor season="arcade" />);
+  expect(document.querySelector("canvas.arcade-stack")).toBeNull();
+  arcade.unmount();
+  const winter = render(<Decor season="winter" />);
+  call();
+  expect([!!document.querySelector(".decor-lights"), !!document.querySelector(".visitors")]).toEqual([true, true]);
+  // On again: the drift comes back.
+  act(() => { decorPiles.set(true); });
+  expect(document.querySelector(".scene-ground")).toBeTruthy();
+  winter.unmount();
+  localStorage.removeItem("camp-decor-piles");
 });
 
 test("the lights show who's working: every third bulb in their colours, with a title, and the season's again when all are idle", () => {

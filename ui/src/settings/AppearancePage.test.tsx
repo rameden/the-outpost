@@ -149,15 +149,17 @@ test("the theme pack sheet makes packs of your own: New pack… opens the dialog
   delete document.documentElement.dataset.pack; delete document.documentElement.dataset.palette; localStorage.clear();
 });
 
-test("Appearance has sliders for how often visitors come and how many at once, only while a decoration is on: kept in this browser, and Never turns them off", () => {
+test("the Decorations sheet has sliders for how often visitors come and how many at once, only while a decoration is on: kept in this browser, and Never turns them off", () => {
   localStorage.clear();
   show("appearance");
-  const pick = (name: RegExp) => { fireEvent.click(within(open("decorations")).getByRole("button", { name })); done(); };
-  // Decorations off: no visitors, so nothing to set.
+  const pick = (name: RegExp) => fireEvent.click(within(screen.getByRole("dialog", { name: "Decorations" })).getByRole("button", { name }));
+  // Decorations off: no visitors, so nothing to set, on the page or in the sheet.
+  open("decorations");
   expect(screen.queryByRole("slider")).toBeNull();
   pick(/Winter/);
   const often = screen.getByRole("slider", { name: /How often/ }) as HTMLInputElement;
   const many = screen.getByRole("slider", { name: /At once/ }) as HTMLInputElement;
+  expect(often.closest(".look-sheet")).toBeTruthy();
   expect([often.value, often.getAttribute("aria-valuetext"), many.value, many.disabled]).toEqual(["3", "Often", "1", false]);
   fireEvent.change(often, { target: { value: "4" } });
   fireEvent.change(many, { target: { value: "3" } });
@@ -171,22 +173,44 @@ test("Appearance has sliders for how often visitors come and how many at once, o
   expect(screen.getAllByRole("slider")).toHaveLength(2);
   pick(/^Off/);
   expect([screen.queryByRole("slider"), localStorage.getItem("camp-visitor-pace")]).toEqual([null, "0"]);
+  // None of it is on the page behind the sheet.
+  done();
+  expect([rowOf("How much"), rowOf("Visitors"), screen.queryByRole("slider")]).toEqual([undefined, undefined, null]);
   expect(posts).toEqual([]);
   localStorage.clear();
 });
 
-test("Appearance can make a decoration ambient, only while one is on: kept in this browser, and the visitors' sliders go while it's ambient", () => {
+test("the Decorations sheet can make a decoration ambient, only while one is on: kept in this browser, and the visitors' sliders go while it's ambient", () => {
   localStorage.clear();
   show("appearance");
-  expect(screen.queryByRole("button", { name: "Ambient" })).toBeNull();
-  fireEvent.click(within(open("decorations")).getByRole("button", { name: /Winter/ })); done();
-  const all = screen.getByRole("button", { name: "Everything" }), ambient = screen.getByRole("button", { name: "Ambient" });
-  expect([all.getAttribute("aria-pressed"), ambient.getAttribute("aria-pressed"), screen.getAllByRole("slider").length]).toEqual(["true", "false", 2]);
-  expect(screen.getByText(/Ambient keeps what falls, the lights and what piles up along the bottom, with no visitors\./)).toBeTruthy();
+  const sheet = open("decorations");
+  expect(within(sheet).queryByRole("button", { name: "Ambient" })).toBeNull();
+  fireEvent.click(within(sheet).getByRole("button", { name: /Winter/ }));
+  const all = within(sheet).getByRole("button", { name: "Everything" }), ambient = within(sheet).getByRole("button", { name: "Ambient" });
+  expect([all.getAttribute("aria-pressed"), ambient.getAttribute("aria-pressed"), within(sheet).getAllByRole("slider").length]).toEqual(["true", "false", 2]);
+  expect(within(sheet).getByText(/Ambient keeps what falls, the lights and what piles up along the bottom, with no visitors\./)).toBeTruthy();
   act(() => { fireEvent.click(ambient); });
   expect([all.getAttribute("aria-pressed"), ambient.getAttribute("aria-pressed"), screen.queryByRole("slider"), localStorage.getItem("camp-decor-ambient")]).toEqual(["false", "true", null, "1"]);
   act(() => { fireEvent.click(all); });
-  expect([screen.getAllByRole("slider").length, localStorage.getItem("camp-decor-ambient")]).toEqual([2, "0"]);
+  expect([within(sheet).getAllByRole("slider").length, localStorage.getItem("camp-decor-ambient")]).toEqual([2, "0"]);
+  expect(posts).toEqual([]);
+  localStorage.clear();
+});
+
+test("the Decorations sheet can turn off what piles up along the bottom, only while a decoration is on: on until you choose, and kept in this browser", () => {
+  localStorage.clear();
+  show("appearance");
+  const sheet = open("decorations");
+  expect(within(sheet).queryByRole("checkbox", { name: "Piles along the bottom" })).toBeNull();
+  fireEvent.click(within(sheet).getByRole("button", { name: /Autumn/ }));
+  const piles = within(sheet).getByRole("checkbox", { name: "Piles along the bottom" }) as HTMLInputElement;
+  expect([piles.checked, piles.closest("label")?.textContent?.trim()]).toEqual([true, "On"]);
+  act(() => { fireEvent.click(piles); });
+  expect([piles.checked, piles.closest("label")?.textContent?.trim(), localStorage.getItem("camp-decor-piles")]).toEqual([false, "Off", "0"]);
+  // It leaves the visitors as they are.
+  expect(within(sheet).getAllByRole("slider")).toHaveLength(2);
+  act(() => { fireEvent.click(piles); });
+  expect([piles.checked, localStorage.getItem("camp-decor-piles")]).toEqual([true, "1"]);
   expect(posts).toEqual([]);
   localStorage.clear();
 });
