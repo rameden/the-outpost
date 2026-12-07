@@ -49,6 +49,20 @@ test("they dance out of the doorway and back in, two and two, and the wind blows
   expect(layout(BEATS.GUST, p, stage.surface)).toMatchObject({ open: false, roof: false, rows: WALL_ROWS });
 });
 
+test("everyone stands on the ground all through it, the fiddler by the barn and the dancers before its door, and on the heap once it's down", () => {
+  for (const side of [-1, 1] as const) {
+    const stage = stageWith(barnAt({ side }));
+    stage.surface = (x) => 6 + (Math.round(x) % 7); // (leaves lying unevenly)
+    const p = planOf(stage)!;
+    for (let t = 0; t <= BEATS.END; t++) {
+      for (const c of layout(t, p, stage.surface).critters) {
+        expect(c.y).toBe(stage.surface(c.x));
+        expect(Math.abs(c.x - (p.left + p.right) / 2)).toBeLessThan((p.right - p.left) / 2 + 40); // by the barn, not off across the window
+      }
+    }
+  }
+});
+
 test("a gust takes the roof, the walls fold down a few rows a beat into a heap of leaves, and they cheer on it", () => {
   const doing = doingOf();
   render(<BARN_DANCE.View stage={stageWith(barnAt())} doing={doing} rand={() => 0.5} />);

@@ -10,7 +10,7 @@ import { AUTUMN } from "./pack.ts";
 import { BarnCrew, BarnPiece } from "./Barn.tsx";
 import { BEATS } from "./barndance.tsx";
 import { askGround, ground } from "../../stores/ground.store.ts";
-import { BARN_COLUMNS, BARN_ROWS, BUILD, ROOF } from "../../utils/barn.ts";
+import { BARN_COLUMNS, BARN_ROWS, BUILD, ROOF, roofRow } from "../../utils/barn.ts";
 import { DIG, type Dig } from "../../visitors/Visitors.tsx";
 
 afterEach(() => { cleanup(); ground.reset(); vi.useRealTimers(); localStorage.clear(); document.body.innerHTML = ""; });
@@ -41,6 +41,30 @@ test("five critters raise it, passing boards up a ladder, then cheer it and go; 
   pass(5_500);
   expect(crew()).toBe(0);
   expect(document.querySelector(".barn-fetch .barn-apple")).not.toBeNull();
+});
+
+test("the crew on the ground work from past the barn's end, the ladder's foot is on the ground and it reaches no further than the wall it leans on, and the one on top stands on the barn", () => {
+  vi.useFakeTimers();
+  const at = (el: Element) => { const s = (el as HTMLElement).style; return { x: parseInt(s.getPropertyValue("--at-x")), y: -parseInt(s.getPropertyValue("--at-y")) }; };
+  for (const side of [-1, 1] as const) for (const built of [4, 16, 18, 22, 27, 31]) {
+    const edge = side < 0 ? props.left : props.left + BARN_COLUMNS * 3;
+    render(<BarnCrew {...props} side={side} built={built} building />);
+    pass(500);
+    const hands = [...document.querySelectorAll(".barn-hand")].map(at);
+    // The foreman, the sawyer and the passer: on the leaves, out past the end.
+    for (const h of hands.slice(0, 3)) { expect(h.y).toBe(6); expect((h.x - edge) * side).toBeGreaterThan(14); }
+    // The one on top: on the top of what's built.
+    expect(hands[4].y).toBe(built * 3);
+    // The ladder: its foot on the leaves outside the end wall; its top just over the wall there, never up into the sky.
+    const ladder = document.querySelector<HTMLElement>(".barn-ladder")!, l = at(ladder);
+    expect(l.y).toBe(6);
+    expect((l.x - edge) * side).toBeGreaterThan(0);
+    expect(l.y + parseInt(ladder.style.height)).toBeLessThanOrEqual(Math.max(33, roofRow(built, side < 0 ? 1 : BARN_COLUMNS - 2) * 3 + 9));
+    // The boards: stacked on the leaves past the end, and a board passed on is gone once it's caught.
+    expect(at(document.querySelector(".barn-stack")!).y).toBe(6);
+    expect([...document.querySelectorAll(".scene-lob")].every((e) => e.classList.contains("barn-pass"))).toBe(true);
+    cleanup();
+  }
 });
 
 test("standing on a reload they don't cheer, and a critter comes to the hayloft now and then; for less motion there are no critters and the weathervane holds still; while something's on, nobody peeks or fetches", () => {
