@@ -4,7 +4,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doing } from "../scene.ts";
 import { TOAST } from "./toast.tsx";
-import { castleAt, stageWith } from "../winter/snow.fixtures.ts";
+import { iglooAt, stageWith } from "../winter/snow.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -14,13 +14,13 @@ const doingOf = () => ({ dig: vi.fn(), pile: vi.fn(), build: vi.fn<Doing["build"
 
 test("it can happen only while the stage is finished", () => {
   expect(TOAST.can(stageWith(null))).toBe(false);
-  expect(TOAST.can(stageWith(castleAt({ done: false })))).toBe(false);
-  expect(TOAST.can(stageWith(castleAt()))).toBe(true);
+  expect(TOAST.can(stageWith(iglooAt({ done: false })))).toBe(false);
+  expect(TOAST.can(stageWith(iglooAt()))).toBe(true);
 });
 
 test("four dwarves with glasses say their resolutions, the last clinks late, and it ends", () => {
   const doing = doingOf();
-  const { container } = render(<TOAST.View stage={stageWith(castleAt())} doing={doing} rand={() => 0.5} />);
+  const { container } = render(<TOAST.View stage={stageWith(iglooAt())} doing={doing} rand={() => 0.5} />);
   expect(container.querySelectorAll(".scene-visitor")).toHaveLength(4);
   expect(container.querySelectorAll(".toast-glass")).toHaveLength(4);
   beats(5);
@@ -39,7 +39,7 @@ test("four dwarves with glasses say their resolutions, the last clinks late, and
 
 test("if the stage goes it ends at once, and unmounted it stops", () => {
   const doing = doingOf();
-  const { unmount } = render(<TOAST.View stage={stageWith(castleAt())} doing={doing} rand={() => 0.5} />);
+  const { unmount } = render(<TOAST.View stage={stageWith(iglooAt())} doing={doing} rand={() => 0.5} />);
   unmount();
   expect(vi.getTimerCount()).toBe(0);
   beats(60);

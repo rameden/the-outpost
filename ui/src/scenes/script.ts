@@ -12,7 +12,7 @@ import { PX, type Stage } from "./scene.ts";
 export interface Wish { span: number; minDepth: number; maxRange: number; lowest?: boolean }
 
 // The middle (px) of a stretch that suits the wish: every column clear to the sky, and clear of the
-// castle and the forts. Of the best ones, one picked by `rand`. null when there's none.
+// build and the forts. Of the best ones, one picked by `rand`. null when there's none.
 export function findSpot(stage: Stage, wish: Wish, rand: () => number = () => 0): number | null {
   const half = wish.span / 2;
   const first = Math.ceil(half / PX), last = stage.columns - first;
