@@ -150,10 +150,11 @@ function unaskedTick() {
     failed("brief and retro", e);
   }
 }
-// Your pull requests, and your teammates' open ones, are read again every ten minutes while the watch
-// is on (the same switch as prs.ts).
+// Your pull requests, and your teammates' open ones, are read again every minute while the watch
+// is on (the same switch as prs.ts), so what's new on them reaches the Activity page soon after it
+// happens. Each read is one search query to GitHub; a read is skipped if one went out just before.
 export function startPullRefresh() {
-  const read = () => { if (prWatchOn()) { void freshPulls(9 * 60_000).catch(() => { /* next time */ }); void freshTeamPulls(9 * 60_000).catch(() => {}); } };
-  setInterval(read, 10 * 60_000).unref();
+  const read = () => { if (prWatchOn()) { void freshPulls(50_000).catch(() => { /* next time */ }); void freshTeamPulls(50_000).catch(() => {}); } };
+  setInterval(read, 60_000).unref();
   setTimeout(read, 25_000).unref();
 }

@@ -1,6 +1,6 @@
 // Your open pull requests in the linked repositories, then your teammates' open ones there, read
-// from GitHub (as you, with the GitHub CLI). The camp asks GitHub every ten minutes while it watches
-// pull requests, and again, behind its answer, when this list opens on something a few minutes old;
+// from GitHub (as you, with the GitHub CLI). The camp asks GitHub every minute while it watches
+// pull requests, and again, behind its answer, when this list opens on something a minute old;
 // Refresh asks now. The last list read is kept while the page is open, so coming back to the tab
 // shows it at once. Each one says where it stands and opens on GitHub, or in the conversation that
 // worked on it.

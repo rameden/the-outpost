@@ -284,8 +284,9 @@ export function markSeen(path: string): boolean {
   return true;
 }
 
-// Every few minutes while mission control is open (and only while the setting is on).
-export function startPrWatch(everyMs = 180_000): NodeJS.Timeout {
+// Every minute while mission control is open (and only while the setting is on): new feedback on
+// the crew's pull requests reaches the Activity page's inbox soon after it's left.
+export function startPrWatch(everyMs = 60_000): NodeJS.Timeout {
   const tick = () => { if (prWatchOn()) void checkPullRequests().catch(() => { /* next time */ }); };
   setTimeout(tick, 20_000).unref();
   const t = setInterval(tick, everyMs);
