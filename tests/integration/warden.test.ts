@@ -322,7 +322,7 @@ test("a review the Artificer turns down as the Warden's goes to the Warden, not 
     if (res.includes("turned this down")) { told.push(res); return { tools: [{ name: "dispatch", input: { adventurer: "warden", brief: "Review pull request 42" } }] }; }
     return { text: "Done." };
   };
-  await runExpedition("@artificer review pull request 42");
+  await runExpedition("Review pull request 42");
   assert.deepEqual(went, ["Artificer", "Warden"]);
   assert.match(told[0], /Artificer turned this down as Warden's work and did none of it/);
   assert.match(told[0], /Dispatch the same brief to Warden now,/);
