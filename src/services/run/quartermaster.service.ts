@@ -8,7 +8,7 @@ import { isAutoChoice } from "../routing/routing.service.js";
 import { clock, logReviewer, snapshot, tierOf } from "../routing/autoroute.service.js";
 import { ROSTER } from "../../config/roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "../../tools/tools.tool.js";
-import { CREW, findCrew, turnedDownFor } from "../crew/crew.service.js";
+import { CREW, findCrew, mentionedCrew, namesMember, turnedDownFor } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { rememberTool, type SessionSource } from "../memory/memory.service.js";
@@ -85,6 +85,7 @@ type Expedition = { planApproved: boolean; job?: string; parked?: { text: string
   // so a fix to that step goes back to whoever did it, with it (dispatch's "follows").
   sessions?: Map<number, { who: string; name: string; carried: Carried }>;
   widened?: boolean;    // a plan that was one long chain has been sent back once to be made wider
+  named?: { id: string; name: string }; // the {member} the user asked for by name in their message (@testpilot), if any
   unlinkedTold?: Set<string> };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
 
 // A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
@@ -131,13 +132,16 @@ function makeSubmitPlan(exp: Expedition): Tool {
       // A plan of one step goes ahead without asking: there's nothing in it to weigh, and waiting
       // for a yes only slows a small change down. The user is told what's starting, and can stop
       // or steer it as it runs. (One that would take the place of a plan waiting to start still asks.)
-      if (oneStep(String(plan), steps) && !waiting.length) {
+      // Not one that leaves out the {member} the user asked for by name: that's the user's call to make.
+      const skipsNamed = !!exp.named && !namesMember(String(plan), exp.named);
+      if (oneStep(String(plan), steps) && !waiting.length && !skipsNamed) {
         exp.planApproved = true;
         exp.parked = undefined;
         stands();
         emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🗺️ One step, so started without asking: ${(steps[0]?.text ?? String(plan).trim()).slice(0, 300)}` });
         return "The user approved the plan ahead of time, as they have every plan of one step: nobody was asked. Go ahead and dispatch now.";
       }
+      if (skipsNamed) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🗺️ You asked for ${exp.named!.name}, and this plan doesn't have them in it, so it waits for your yes.` });
       const reply = await ask({ kind: "plan", title: say("🗺️  The Quartermaster's plan:"), body: String(plan), ...(waiting.length ? { waiting } : {}) }, (id) => { askId = id; });
       const replacing = reply.toLowerCase() === REPLACE_START || reply.toLowerCase() === REPLACE_LATER;
       if (replacing) for (const w of waiting) if (setPlanAside(w.ask)) emit({ type: "plan_aside", ask: w.ask, by: askId });
@@ -319,6 +323,11 @@ function makeDispatch(exp: Expedition): Tool {
         const { checks, text } = back;
         // Turned down as someone else's work: that isn't an answer to hand the user, it's the wrong one sent.
         const theirs = turnedDownFor(text, spec.id);
+        if (theirs && ROSTER[theirs.id] && exp.named?.id === spec.id) {
+          return `${spec.name} turned this down as ${theirs.name}'s work and did none of it:\n${text.trim()}\n\n` +
+            `The user asked for ${spec.name} by name, so don't send it to ${theirs.name} on your own. Ask the user (ask_user) ` +
+            `whether ${theirs.name} should take it or ${spec.name} should go ahead anyway, and do what they say.`;
+        }
         if (theirs && ROSTER[theirs.id]) {
           return `${spec.name} turned this down as ${theirs.name}'s work and did none of it:\n${text.trim()}\n\n` +
             `Don't report that to the user as the outcome. Dispatch the same brief to ${theirs.name} now, ` +
@@ -832,6 +841,8 @@ export async function runExpedition(
   exp.thread = turn.thread;
   exp.project = opts.project;
   exp.shown = shown;
+  const named = namedIn(shown);
+  if (named) exp.named = { id: named.id, name: named.name };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
     ...(thread ? { replyTo: opts.replyTo } : {}), ...(opts.job ? {} : { thread: turn.thread }) });
   if (!opts.job) recordTurn({ ...turn, reply: "", status: "running" });
@@ -855,6 +866,7 @@ export async function runExpedition(
           (setup ? `\n\n${setup}\nMention a failed setup in your briefs: the ${w("crew")}'s checks and tests may fail because of it.` : "") +
           (opening ? `\n\n${opening}` : "") +
           (opts.extraSystem ? `\n\n${opts.extraSystem}` : "") +
+          (exp.named ? `\n\n${namedNote(exp.named.name)}` : "") +
           (opts.approvedPlan ? `\n\n${heldPlanNote(opts.approvedPlan.text, held.length >= 2, held.some((s) => s.after?.length))}` : "") +
           (thread ? `\n\n${thread.history}` : ""),
       });
@@ -878,6 +890,22 @@ export async function runExpedition(
     throw err;
   }
 }
+
+// The {member} a message asks for by name, @ anywhere in it ("can we have our @testpilot look at this?").
+// A message that starts with @ never gets here (it goes to them directly), and in a plain chat an @
+// anywhere hands it over (send.service.ts); in a project it comes to the Quartermaster, who plans
+// with them in it. Naming the Quartermaster asks for nobody in particular.
+export function namedIn(text: string): { id: string; name: string } | undefined {
+  const who = mentionedCrew(text);
+  return who && who.id !== CREW.quartermaster.id ? { id: who.id, name: who.name } : undefined;
+}
+
+export const namedNote = (name: string) => say(
+  `## Who the user asked for\nThe user named ${name} in their message: they want ${name} on this. Give ${name} the work they asked ` +
+  `${name} for, even where it's at the edge of what ${name}'s role lists or the roster would give someone else: the user's choice comes ` +
+  `ahead of the roster. Say in ${name}'s brief that the user asked for them by name. Add another {member} alongside only for a part ` +
+  `that plainly needs them, never in ${name}'s place. If you think ${name} is the wrong one for it, still plan with ${name}, and say why in ` +
+  `one line under the plan so the user can change it. (A plan that leaves ${name} out is held for the user's yes, even a plan of one step.)`);
 
 // A run's end: what its commands left running (a server started in the background, a watcher) is
 // stopped before its changes are sealed, so nothing writes to its folders after that.

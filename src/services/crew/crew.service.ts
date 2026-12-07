@@ -427,6 +427,17 @@ export function mentionedCrew(text: string): Identity | undefined {
   return undefined;
 }
 
+// Whether a plan (or any text) puts this crew member in it: by the name they go by now, their
+// handle, or that name run together ("Test Pilot", "wizard", "@testpilot"). Not their other
+// aliases: "review" or "prototype" are words a plan uses about the work, not about who does it.
+export function namesMember(text: string, who: Pick<Identity, "id" | "name">): boolean {
+  const words = new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  const name = who.name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (words.has(who.id) || words.has(oneWord(who.name))) return true;
+  const flat = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  return flat.includes(` ${name.join(" ")} `);
+}
+
 // Whose job a member says it is when they turn work down, the way their boundaries tell them to: a
 // short reply ("That's the Warden's job.") that names one other member. Not the Quartermaster, who
 // is the one reading it, and not a report that only mentions a teammate along the way.
