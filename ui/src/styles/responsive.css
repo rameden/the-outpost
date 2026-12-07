@@ -45,6 +45,7 @@
   .feed { padding: 16px 16px 12px; }
   .exp-ask { max-width: 92%; }
   .composer { padding: 10px 16px 12px; }
+  .findings-dock { width: calc(100% - 32px); }
   .tool, .notice, .steps { padding-left: 0; }
 }
 /* Narrow: the history (New conversation, Projects, Tickets, the list) is a drawer behind one Menu
