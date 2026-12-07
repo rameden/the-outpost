@@ -123,8 +123,12 @@ test("in the scene, the ghost stands on the heap (a little over it) through and 
       pass(250);
       const ghost = document.querySelector<HTMLElement>(".cat-ghost");
       if (!ghost || t < THROWS + LET_GO) continue; // (from about the first launch, its march in being at most five seconds)
-      const x = parseFloat(ghost.style.getPropertyValue("--at-x")), y = -parseFloat(ghost.style.getPropertyValue("--at-y")), under = top(x);
-      if (under == null) continue; // (off the window, coming or going)
+      // (Its feet go on the highest of the heap a few px either side, as the scene puts them: on a
+      // mound's slope that's above the column right under it.)
+      const x = parseFloat(ghost.style.getPropertyValue("--at-x")), y = -parseFloat(ghost.style.getPropertyValue("--at-y"));
+      const tops = [-6, 0, 6].map((dx) => top(x + dx));
+      if (tops.some((h) => h == null)) continue; // (off the window, coming or going)
+      const under = Math.max(...(tops as number[]));
       expect(y).toBeGreaterThanOrEqual(under);
       expect(y).toBeLessThanOrEqual(under + 12);
       seen++;
