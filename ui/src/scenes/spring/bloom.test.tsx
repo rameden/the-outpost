@@ -4,7 +4,8 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { BuildAt, Doing, Stage } from "../scene.ts";
-import { BEATS, BLOOM, layout, planOf, rowsAt } from "./bloom.tsx";
+import { BEATS, BLOOM, layout, petalsBack, planOf, rowsAt } from "./bloom.tsx";
+import { settle } from "../drift.ts";
 import { EAVES_ROW, GREENHOUSE_ROWS, POTS } from "../../utils/greenhouse.ts";
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("innerWidth", 1280); });
@@ -14,15 +15,15 @@ const beats = (n: number) => { for (let i = 0; i < n; i++) act(() => { vi.advanc
 const doingOf = () => ({ dig: vi.fn(), pile: vi.fn(), build: vi.fn<Doing["build"]>(), done: vi.fn() }) satisfies Doing;
 const said = () => document.body.textContent ?? "";
 
-// A finished greenhouse 153 px wide at 500, on petals 9 px deep.
+// A finished greenhouse 153 px wide at 498 (drift column 166), on petals 9 px deep.
 function greenhouseAt(over: Partial<BuildAt> = {}): BuildAt {
   return {
-    left: 500, right: 653, foot: 6, top: 6 + GREENHOUSE_ROWS * 3, built: GREENHOUSE_ROWS, rows: GREENHOUSE_ROWS, done: true, age: 3, side: -1,
-    windows: [{ x: 509, y: 27, w: 15, h: 21 }], roof: () => 99, flag: { x: 575, y: 99 }, ...over,
+    left: 498, right: 651, foot: 6, top: 6 + GREENHOUSE_ROWS * 3, built: GREENHOUSE_ROWS, rows: GREENHOUSE_ROWS, done: true, age: 3, side: -1,
+    windows: [{ x: 507, y: 27, w: 15, h: 21 }], roof: () => 99, flag: { x: 573, y: 99 }, ...over,
   };
 }
-const stageWith = (build: BuildAt | null): Stage => ({
-  width: 1280, columns: 427, drift: [], caps: [], clear: Array<boolean>(427).fill(true), surface: () => 9, build, forts: [], rand: () => 0.5,
+const stageWith = (build: BuildAt | null, drift: number[] = []): Stage => ({
+  width: 1280, columns: 427, drift, caps: [], clear: Array<boolean>(427).fill(true), surface: () => 9, build, forts: [], rand: () => 0.5,
 });
 
 test("it's the greenhouse's ending, and can happen only once it's finished", () => {
@@ -43,6 +44,7 @@ test("the bunnies come from the side facing the window's middle, and a plant sho
   const at = (t: number) => layout(t, p, stage.surface);
   expect(at(0).bunnies.filter((b) => b.who !== "bee").every((b) => b.x > p.right && b.faces === -1)).toBe(true);
   expect(at(5).bunnies.find((b) => b.who === "waterer")!.can).toBe(true);
+  expect(at(BEATS.OPEN).bunnies.some((b) => b.can)).toBe(false); // put away once it's watered
   expect([at(BEATS.OPEN - 1).flowers, at(BEATS.OPEN).flowers]).toEqual([false, true]);
   expect(at(BEATS.OPEN).grown).toBe(0);
   expect(at(BEATS.BURST - 1).grown).toBe(1);
@@ -62,7 +64,7 @@ test("it comes down from the roof: pushed off, then the panes down to the pots, 
 
 test("it blooms, takes the greenhouse down a few rows at a time, leaves petals, and they cheer", () => {
   const doing = doingOf();
-  render(<BLOOM.View stage={stageWith(greenhouseAt())} doing={doing} rand={() => 0.5} />);
+  render(<BLOOM.View stage={stageWith(greenhouseAt(), Array<number>(427).fill(4))} doing={doing} rand={() => 0.5} />);
   expect(document.querySelectorAll(".scene-visitor")).toHaveLength(5);
   beats(2);
   expect(said()).toContain("Watering time!");
@@ -77,8 +79,7 @@ test("it blooms, takes the greenhouse down a few rows at a time, leaves petals, 
   expect(rows).toEqual([...rows].sort((a, b) => b - a));
   expect(rows.at(-1)).toBe(0);
   beats(1);
-  expect(doing.pile).toHaveBeenCalledTimes(1);
-  expect(doing.pile.mock.calls[0][2]).toBe(BEATS.HEAP);
+  expect(doing.pile).toHaveBeenCalled();
   beats(BEATS.CHEER - BEATS.BURST);
   expect(document.querySelectorAll(".scene-visitor-body.hop").length).toBeGreaterThanOrEqual(4);
   expect(doing.done).not.toHaveBeenCalled();
@@ -97,4 +98,22 @@ test("with no finished greenhouse it ends at once, and unmounted it stops", () =
   beats(BEATS.END + 4);
   expect(later.build).not.toHaveBeenCalled();
   expect(later.done).not.toHaveBeenCalled();
+});
+
+test("the petals it leaves fill the ground it stood on back up: never lower than it was, nor than the drift either side", () => {
+  // Petals 4 deep under it but for a hole in the middle, 8 deep either side of it (columns 166 to 216 under it).
+  const drift: number[] = Array.from({ length: 427 }, (_, c) => (c < 166 || c > 216 ? 8 : c >= 180 && c < 200 ? 0 : 4));
+  const was = [...drift];
+  const doing = { ...doingOf(), pile: vi.fn((x: number, reach: number, rows: number) => {
+    for (let c = Math.floor((x - reach) / 3); c <= Math.floor((x + reach) / 3); c++) for (let r = 0; r < rows; r++) settle(drift, c, [], () => 0.5);
+  }) } satisfies Doing;
+  const stage = stageWith(greenhouseAt(), drift);
+  const p = planOf(stage)!;
+  expect(p.ground.map((g) => g.column)).toEqual(Array.from({ length: 51 }, (_, i) => 166 + i));
+  expect(Math.min(...petalsBack(p, drift).map((b) => b.rows))).toBe(8 + BEATS.HEAP - 4);
+  render(<BLOOM.View stage={stage} doing={doing} rand={() => 0.5} />);
+  beats(BEATS.BURST + 1);
+  for (let c = 166; c <= 216; c++) expect(drift[c], `column ${c}`).toBeGreaterThanOrEqual(Math.max(was[c], 8));
+  const under = drift.slice(166, 217);
+  expect(under.reduce((a, b) => a + b, 0) / under.length).toBeGreaterThanOrEqual(8 + BEATS.HEAP - 1);
 });

@@ -143,3 +143,18 @@ test("it stands on the petals, and blown away from under it, it falls", () => {
   for (let s = 0; s < 30 && greenhouse() > 0; s++) pass(1_000);
   expect(greenhouse()).toBe(0);
 });
+
+test("the bloom leaves the petals under the greenhouse no lower than they were", () => {
+  ticking(2026, 4, 20);
+  localStorage.setItem(SPRING.kept, JSON.stringify({ h: Array(400).fill(5), build: GREENHOUSE_ROWS }));
+  render(<Ground pack={SPRING} visitors />);
+  const spot = greenhouseSpot(Array<boolean>(Math.ceil(window.innerWidth / 3)).fill(true), [])!;
+  const under = () => { const at = new Map(columns().map((c) => [c.x / 3, c.rows])); return Array.from({ length: GREENHOUSE_COLUMNS }, (_, i) => at.get(spot + i) ?? 0); };
+  const before = under();
+  act(() => { window.dispatchEvent(new CustomEvent("camp:scene-play", { detail: "bloom" })); });
+  for (let s = 0; s < 30 && (greenhouse() > 0 || playing()); s++) pass(1_000);
+  expect(greenhouse()).toBe(0);
+  const after = under();
+  after.forEach((rows, i) => expect(rows, `column ${spot + i}`).toBeGreaterThanOrEqual(before[i]));
+  expect(after.reduce((a, b) => a + b, 0)).toBeGreaterThan(before.reduce((a, b) => a + b, 0));
+});
