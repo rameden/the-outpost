@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import type { Proposal } from "../types/camp.ts";
@@ -7,6 +7,9 @@ import { RuleCard } from "./RuleCard.tsx";
 import { ArchiveCard } from "./ArchiveCard.tsx";
 import { HoldNote } from "./AutoChanges.tsx";
 import { a } from "../utils/words.ts";
+import { compareTexts, rowCounts } from "../utils/diff.ts";
+import { diffLayout } from "../stores/prefs.store.ts";
+import { DiffCounts, DiffLayoutTabs, DiffTable } from "../components/DiffTable.tsx";
 
 // What a draft left out of the lines it replaces (lossless.service.ts), when it left anything out; a
 // piece put back while editing the draft drops off the list.
@@ -38,7 +41,11 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
   const [text, setText] = useState(p.kind === "tidy" ? p.after : p.kind === "drop" ? "" : p.text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(false);
+  // A tidy shows its draft as a diff, drawn as the Files view draws one; the draft itself opens to
+  // edit, already open when lines were left out that you may want to put back.
+  const [editing, setEditing] = useState(p.kind === "tidy" && !!p.leftOut?.length);
+  const rows = useMemo(() => p.kind === "tidy" ? compareTexts(p.before, text) : [], [p, text]);
+  const layout = diffLayout.use();
   const settle = async (action: "approve" | "dismiss") => {
     setBusy(true); setError("");
     try { await api("/api/memory/proposal", { id: p.id, action, ...(action === "approve" && p.kind !== "drop" ? { text } : {}) }); refresh(); }
@@ -147,9 +154,20 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
         </div>
       )}
       {over > 0 && <div className="mem-warn" role="status">As edited, this is {over.toLocaleString()} characters over what a prompt loads: the oldest lines would be loaded only when a request is about them.</div>}
-      <textarea rows={Math.min(12, Math.max(4, now.length + 1))} value={text} aria-label={`The tidied ${p.name}`} spellCheck={false} onChange={(ev) => setText(ev.target.value)} />
-      <button type="button" className="linkish" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide what's there now" : "Show what's there now"}</button>
-      {open && <pre className="mem-before">{p.before}</pre>}
+      {editing && <textarea rows={Math.min(12, Math.max(4, now.length + 1))} value={text} aria-label={`The tidied ${p.name}`} spellCheck={false} onChange={(ev) => setText(ev.target.value)} />}
+      <section className="mem-diff" aria-label={`What changes in ${p.name}`}>
+        <div className="file-head fv-file-head">
+          <b>{p.name}</b>
+          <DiffCounts {...rowCounts(rows)} />
+          <small />
+          <button type="button" className="linkish" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Done editing" : "Edit the draft"}</button>
+          <DiffLayoutTabs layout={layout} />
+        </div>
+        <div className="file-body">
+          {rows.length ? <DiffTable rows={rows} layout={layout} label={`Changes in ${p.name}, ${layout === "split" ? "old beside new" : "in one column"}`} />
+            : <div className="ft-note">The draft is empty: approving it would take every line away.</div>}
+        </div>
+      </section>
       <div className="mem-wait-actions">
         <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Replace it with this</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Leave it as it is</button>

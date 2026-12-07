@@ -252,6 +252,10 @@
 .fd-n.add { color: var(--good); }
 .fd-t.none { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--surface-2) 6px 7px); }
 .fd-hunk { padding: 3px 12px; margin: 6px 0; color: var(--faint); background: var(--surface-2); font-size: 12px; }
+/* A reworded line's changed words (DiffTable), a stronger shade of its line's own. */
+.fd-word { color: inherit; border-radius: 2px; }
+:is(.fd-t.del, .fv-u-row.del) .fd-word { background: color-mix(in srgb, var(--bad) 30%, transparent); }
+:is(.fd-t.add, .fv-u-row.add) .fd-word { background: color-mix(in srgb, var(--good) 30%, transparent); }
 /* A file path in an answer: click to open it */
 code.path-link { cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
 code.path-link:hover, code.path-link:focus-visible { color: var(--accent); text-decoration-color: var(--accent); outline: none; }
