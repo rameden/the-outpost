@@ -43,7 +43,11 @@ test("the first apple falls straight down on to the hedgehog's head, where it's 
   for (const t of [FALL - 1500, FALL, HIT, HIT + 1000]) expect(pose(hedgehog, t)).toMatchObject({ u: UNDER, h: 0 });
   expect(fallen(FALL)).toEqual({ u: APPLES[0][0], h: APPLES[0][1] });
   expect(fallen(HIT)).toEqual({ u: UNDER, h: 33 }); // a hedgehog's 33 px tall
-  expect(fallen(HIT + 150)).toEqual({ u: UNDER, h: 33 });
+  expect(fallen(HIT + 450)).toEqual({ u: UNDER, h: 33 }); // (it sits there half a second)
+  const lies = fallen(HIT + 2000)!;
+  expect(lies.h).toBe(0);
+  expect(lies.u - 3).toBeGreaterThan(UNDER + 13.5); // rolled clear of the hedgehog (27 px wide; the apple 6)
+  expect(pose(hedgehog, HIT + 2000)).toMatchObject({ u: UNDER }); // which is still standing where it was hit
   expect(pose(hedgehog, HIT + 200).act).toBe("wobble");
 });
 

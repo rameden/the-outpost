@@ -78,7 +78,9 @@ export function place(stage: Stage, rand: () => number = stage.rand): Place | nu
 // Times are from when they're at the tree (the walk in before it is `lead`).
 const PROPPED = 900;                                // the ladder's up
 export const FALL = 4300, HIT = FALL + 450;         // the first apple comes loose, and lands on the hedgehog's head
-const SITS = HIT + 160, BOUNCED = SITS + 500;      // it sits there a moment, then bounces off on to the ground beside it
+const SITS = HIT + 500, BOUNCED = SITS + 500;      // it sits there half a second, then bounces off on to the ground beside it
+const ROLLED = BOUNCED + 400;                      // and rolls on, clear of the hedgehog
+export const ROLLS = 24;                           // how far along it ends up from where it fell (px: the hedgehog's 27 wide, the apple 6)
 const DIZZY = HIT + 2900;                           // the stars go
 const PICK = 9600, PICK_EVERY = 1000, TOSS = 700;   // the rest are picked one a second, and tossed into the basket
 const IN_BASKET = 8600;                             // when the hedgehog puts the one that hit it in
@@ -134,8 +136,8 @@ export function keys(who: number, go: Pick<Place, "uEdge" | "lead" | "exit">): K
     at(2400, UNDER, 0, "stand", { face: -1 });
     at(HIT, UNDER, 0, "wobble", { face: -1 });
     at(DIZZY - 400, UNDER, 0, "walk");
-    at(DIZZY + 100, UNDER + 14, 0, "stand");
-    at(DIZZY + 300, UNDER + 14, 0, "walk", { carry: "apple" });
+    at(DIZZY + 100, UNDER + ROLLS, 0, "stand");
+    at(DIZZY + 300, UNDER + ROLLS, 0, "walk", { carry: "apple" });
     at(IN_BASKET, BY_BASKET, 0, "stand", { face: -1 });
     at(LEAVE - 300, BY_BASKET, 0, "walk");
     at(LEAVE, BASKET_U, 0, "stand", { carry: "basket", face: -1 });
@@ -171,8 +173,9 @@ export function fallen(t: number): { u: number; h: number } | null {
   const [u0, h0] = APPLES[0];
   if (t < FALL || t >= DIZZY + 300) return null;
   if (t < HIT) return { u: u0, h: lerp(h0, 33, share(t, FALL, HIT - FALL) ** 2) };   // (a hedgehog's 33 px tall)
+  if (t >= BOUNCED) return { u: lerp(u0 + 16, u0 + ROLLS, 1 - (1 - share(t, BOUNCED, ROLLED - BOUNCED)) ** 2), h: 0 };
   const p = share(t, SITS, BOUNCED - SITS);
-  return { u: lerp(u0, u0 + 14, p), h: lerp(33, 0, p) + 16 * Math.sin(Math.PI * p) };
+  return { u: lerp(u0, u0 + 16, p), h: lerp(33, 0, p) + 16 * Math.sin(Math.PI * p) };
 }
 
 // ---------- What's said ----------
