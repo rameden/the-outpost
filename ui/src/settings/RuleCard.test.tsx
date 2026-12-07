@@ -25,7 +25,9 @@ test("a trade shows the rule now and what it becomes, where it came from, and th
   const c = card(trade, refresh);
   expect(c.getByText("Trade one rule for another?")).toBeTruthy();
   expect(c.getByText(/^Scribe's rules · proposed by scribe$/)).toBeTruthy();
-  expect(c.getByText("The rule now").nextElementSibling!.textContent).toBe("Use British spelling");
+  // The rule in force against the one it would become, as a diff; the draft opens to edit.
+  expect([...c.getAllByRole("cell")].map((x) => x.textContent)).toEqual(["Use British spelling", "Write in British English, in sentence case"]);
+  fireEvent.click(c.getByRole("button", { name: "Edit the draft" }));
   expect((c.getByLabelText("The rule") as HTMLTextAreaElement).value).toBe("Write in British English, in sentence case");
   expect(c.getByText("42 of 200 characters")).toBeTruthy();
   expect((c.getByLabelText(/^Why/) as HTMLInputElement).value).toBe("The docs are British");
@@ -63,6 +65,7 @@ test("turned down with a reason; too long can't be approved; a full place's refu
   cleanup();
 
   const c2 = card(trade);
+  fireEvent.click(c2.getByRole("button", { name: "Edit the draft" }));
   fireEvent.change(c2.getByLabelText("The rule"), { target: { value: "x".repeat(201) } });
   expect(c2.getByText(/^201 of 200 characters: a rule is one short line/)).toBeTruthy();
   expect((c2.getByRole("button", { name: "Trade them" }) as HTMLButtonElement).disabled).toBe(true);

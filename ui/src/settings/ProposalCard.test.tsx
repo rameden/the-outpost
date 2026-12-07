@@ -79,7 +79,10 @@ test("a merge asked for on the map waits in the Inbox: both lines, the one draft
   const merge: Proposal = { id: "p3", kind: "merge", where: "agent:scribe", name: "Scribe's memory", created: "2026-03-02T12:00:00Z", lines: ["Use British spelling", "Use British spelling in docs"], text: "Use British spelling, in docs too" };
   cards([merge]);
   const m = within(screen.getByRole("listitem", { name: "A merge in Scribe's memory" }));
-  expect(m.getByText("Use British spelling in docs")).toBeTruthy();
+  // Both lines against the one drafted for them, as a diff; the draft opens to edit.
+  expect([...m.getByRole("table").querySelectorAll("[role=row]")].map((r) => [...r.querySelectorAll("[role=cell]")].map((c) => c.textContent).join(" | ")))
+    .toEqual(["Use British spelling | ", "Use British spelling in docs | Use British spelling, in docs too"]);
+  fireEvent.click(m.getByRole("button", { name: "Edit the draft" }));
   expect((m.getByLabelText("The merged line") as HTMLTextAreaElement).value).toBe("Use British spelling, in docs too");
   fireEvent.change(m.getByLabelText("The merged line"), { target: { value: "British spelling everywhere" } });
   fireEvent.click(m.getByRole("button", { name: "Merge them" }));
@@ -126,7 +129,10 @@ test("an update that replaces what a note said shows what it replaces, old → n
   cards([fold, additive, against]);
   const [f, a, r] = screen.getAllByRole("listitem").filter((li) => li.classList.contains("mem-wait")).map((li) => within(li));
   expect(f.getByText(/^Replaces:/).textContent).toBe("Replaces: 3000 → 8080");
-  expect(f.getByText("3000").tagName).toBe("CODE");
+  expect(f.getByText("3000", { selector: "code" })).toBeTruthy();
+  // The note as it is against the update, the changed words marked.
+  expect([...f.getAllByRole("cell")].map((c) => c.textContent)).toEqual(["The dev server runs on port 3000", "The dev server runs on port 8080"]);
+  expect([...f.getByRole("table").querySelectorAll("mark")].map((x) => x.textContent)).toEqual(["3000", "8080"]);
   expect(a.queryByText(/^Replaces:/)).toBeNull();
   expect(r.getByText(/changes what a rule in force says/).textContent).toBe("This changes what a rule in force says: “Deploy to staging before every release”.");
   expect(r.queryByText(/reads much like/)).toBeNull();
