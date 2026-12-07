@@ -3,14 +3,21 @@
 // later in it, and who has said what since you scrolled up to read.
 
 import { parseFindings, type Finding } from "./Findings.tsx";
-import { findNodes, type FeedNode, type MsgNode } from "./reducer.ts";
+import { findNodes, type ExpNode, type FeedNode, type MsgNode } from "./reducer.ts";
 import { findingKey } from "../stores/findings.store.ts";
 
 // handedTo: someone the crew set to work on the review after it (the lead reading it and sending
 // the Engineer to fix it, say), so its findings are being seen to without you.
-// quoted: findings a later request or mid-run message names by their title (a fix request sent
-// from the review itself, or typed out), by findingKey.
-export type Review = { id: string; who: string; emoji: string; findings: Finding[]; handedTo?: string; quoted: ReadonlySet<string> };
+// taken: what became of each finding the crew took on, by findingKey: one a later request or
+// mid-run message names by its title (a fix request sent from the review or the dock, or typed
+// out), or every one of them when the review was handed on.
+export type Review = { id: string; who: string; emoji: string; findings: Finding[]; handedTo?: string; taken: ReadonlyMap<string, Taken> };
+
+// A finding the crew took on: asked for by name, or handed on with its review; and how far it has
+// got. going: the work on it is still under way. fixed: a crew member sent to fix it came back
+// done, a later review by the same reviewer no longer lists it, or the run that was asked to fix it
+// finished. stopped: that run ended without finishing.
+export type Taken = { by: "asked" | "handed"; state: "going" | "fixed" | "stopped" };
 
 // The findings blocks in a message, run together. (A block still coming in isn't counted until it's closed.)
 export function findingsIn(text: string): Finding[] | null {
@@ -23,9 +30,15 @@ export function findingsIn(text: string): Finding[] | null {
   return out;
 }
 
-// Every line of these runs in the order it came: a run, then what's in it; a quest, then what it did.
-function inOrder(nodes: FeedNode[], out: FeedNode[] = []): FeedNode[] {
-  for (const n of nodes) { out.push(n); if (n.kind === "exp" || n.kind === "quest") inOrder(n.nodes, out); }
+// Every line of these runs in the order it came (a run, then what's in it; a quest, then what it
+// did), with the run it's part of and where it falls.
+type Line = { n: FeedNode; run?: ExpNode; at: number };
+function inOrder(nodes: FeedNode[], run?: ExpNode, out: Line[] = []): Line[] {
+  for (const n of nodes) {
+    const here = n.kind === "exp" ? n : run;
+    out.push({ n, run: here, at: out.length });
+    if (n.kind === "exp" || n.kind === "quest") inOrder(n.nodes, here, out);
+  }
   return out;
 }
 
@@ -35,18 +48,39 @@ const takesOn = (brief: string, reviewer: string) => /\b(review|finding|fix)/i.t
 // Every finished review in these runs, oldest first, with what was done about it afterwards.
 export function reviewsIn(nodes: FeedNode[]): Review[] {
   const lines = inOrder(nodes);
-  return lines.flatMap((m, at): Review[] => {
+  return lines.flatMap(({ n: m, at }): Review[] => {
     if (m.kind !== "msg" || m.streaming) return [];
     const findings = findingsIn(m.text);
     if (!findings?.length) return [];
-    let handedTo: string | undefined;
-    const quoted = new Set<string>();
-    for (const n of lines.slice(at + 1)) {
-      if (!handedTo && n.kind === "quest" && n.who !== m.who && takesOn(n.brief ?? "", m.who)) handedTo = n.who;
-      const said = n.kind === "exp" ? n.task : n.kind === "steer" ? n.text : "";
-      if (said) for (const f of findings) if (said.includes(f.title)) quoted.add(findingKey(f));
+    const keys = findings.map(findingKey);
+    const later = lines.slice(at + 1);
+    // Who was sent to fix it or look at it, and the reviews the same reviewer wrote after it.
+    const fixers = later.filter((l) => l.n.kind === "quest" && l.n.who !== m.who && takesOn(l.n.brief ?? "", m.who));
+    const again = later.flatMap(({ n, at }) => {
+      const found = n.kind === "msg" && !n.streaming && n.who === m.who ? findingsIn(n.text) : null;
+      return found ? [{ at, keys: new Set(found.map(findingKey)) }] : [];
+    });
+    // Where each finding was last asked for by name.
+    const asked = new Map<string, Line>();
+    let firstAsk = Infinity;
+    for (const l of later) {
+      const said = l.n.kind === "exp" ? l.n.task : l.n.kind === "steer" ? l.n.text : "";
+      if (said) findings.forEach((f, i) => { if (said.includes(f.title)) { asked.set(keys[i], l); firstAsk = Math.min(firstAsk, l.at); } });
     }
-    return [{ id: m.id, who: m.who, emoji: m.emoji, findings, ...(handedTo ? { handedTo } : {}), quoted }];
+    // Handed on whole: someone sent to fix it before any of it was asked for by name. (One sent
+    // after a request is carrying out that request, not taking on the findings left out of it.)
+    const handed = fixers.find((q) => q.at < firstAsk);
+    const taken = new Map<string, Taken>();
+    keys.forEach((key) => {
+      const named = asked.get(key);
+      const from = named ?? handed;
+      if (!from) return;
+      const fixed = fixers.some((q) => q.at >= from.at && q.n.kind === "quest" && q.n.status === "done")
+        || again.some((r) => r.at > from.at && !r.keys.has(key))
+        || from.run?.end?.status === "done";
+      taken.set(key, { by: named ? "asked" : "handed", state: fixed ? "fixed" : from.run?.end ? "stopped" : "going" });
+    });
+    return [{ id: m.id, who: m.who, emoji: m.emoji, findings, ...(handed?.n.kind === "quest" ? { handedTo: handed.n.who } : {}), taken }];
   });
 }
 
