@@ -19,7 +19,10 @@
 .barn-hand { transition: --at-x .5s linear, --at-y .9s linear; }
 .barn-board-held { position: absolute; left: -10px; bottom: -3px; }
 .barn-board-held svg, .barn-stack svg { display: block; }
-/* The ladder against the barn's end: two rails, and rungs every three pixels' height. */
+/* A board passed on is gone once it's caught: it doesn't stay where it landed. */
+.barn-pass .barn-board-held { animation: barn-caught var(--t) steps(1) both; }
+@keyframes barn-caught { 0% { opacity: 1; } 96%, 100% { opacity: 0; } }
+/* The ladder against the barn's end wall, its foot on the leaves: two rails, and rungs every three pixels' height. */
 .barn-ladder { position: absolute; width: 21px; margin-left: -10px; box-sizing: border-box; border: solid #7a4a22; border-width: 0 3px; transition: height .9s linear;
   background: repeating-linear-gradient(to top, transparent 0 6px, #7a4a22 6px 9px); }
 /* The boards they saw, stacked. */

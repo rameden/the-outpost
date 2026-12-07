@@ -1,7 +1,8 @@
 // What moves at the critters' harvest barn in Autumn's leaves (the barn itself is drawn with the leaves,
-// in ../Ground.tsx; utils/barn.ts is its shape). While it goes up a crew of five work at it, in front of
-// it: a hedgehog saws boards at a stack of them, and they pass them on hand to hand, up a ladder and
-// onto the top, where a squirrel walks the row tapping each into place, while the scarecrow, as foreman,
+// in ../Ground.tsx; utils/barn.ts is its shape). While it goes up a crew of five work at it, from out
+// past its end, clear of its red wall: a hedgehog saws boards at a stack of them, and they pass them on
+// hand to hand, up a ladder leaning on the end wall and onto the top, where another hedgehog walks the
+// row tapping each into place (each board's gone once it's caught), while the scarecrow, as foreman,
 // calls out directions from a plan. When it's done the crew cheer for a few seconds and go; then a
 // weathervane turns on its ridge, a crate of apples stands by its door, a squirrel now and then brings
 // one more, and a critter looks out of the hayloft. Only for looks: it takes no clicks and screen
@@ -137,26 +138,28 @@ function Crew({ left, bottom, built, rows, side, ground, surface, tick, cheer, f
 }) {
   const wide = BARN_COLUMNS * PX, into = -side as -1 | 1;
   const edge = side < 0 ? left : left + wide;
-  const along = (px: number) => edge + into * px; // a way in from the barn's outward end
+  // Out past the barn's outward end, where they stand clear of its red wall (and on the window).
+  const out = (px: number) => Math.min(window.innerWidth - 16, Math.max(16, edge + side * px));
   // Where a critter standing at x has its feet: on the leaves, but never far above the barn's foot.
   const leaves = (x: number) => Math.max(bottom, Math.min(surface ? surface(x) : ground, bottom + 6));
   const column = (x: number) => Math.min(BARN_COLUMNS - 1, Math.max(0, Math.floor((x - left) / PX)));
   const roof = (x: number) => bottom + roofRow(built, column(x)) * PX;
-  const top = bottom + built * PX;
 
-  const x: Record<Who, number> = { foreman: along(130), sawyer: along(84), passer: along(52), ladder: along(18), roofer: 0 };
+  const x: Record<Who, number> = { foreman: out(124), sawyer: out(84), passer: out(38), ladder: out(9), roofer: 0 };
   const y: Record<Who, number> = { foreman: leaves(x.foreman), sawyer: leaves(x.sawyer), passer: leaves(x.passer), ladder: 0, roofer: 0 };
-  const faces: Record<Who, -1 | 1> = { foreman: side, sawyer: side, passer: side, ladder: into, roofer: into };
-  // The ladder leans on the barn's outward end as far as it reaches; the one on it stands about two thirds of the way up.
-  const foot = leaves(x.ladder), reach = Math.max(0, Math.min(top, bottom + LADDER_MAX) - foot);
+  const faces: Record<Who, -1 | 1> = { foreman: into, sawyer: into, passer: into, ladder: into, roofer: into };
+  // The ladder stands on the leaves against the barn's end wall and reaches just over its top there
+  // (the eave, once it's that high); the one on it stands about two thirds of the way up.
+  const wall = bottom + roofRow(built, side < 0 ? 1 : BARN_COLUMNS - 2) * PX;
+  const foot = leaves(x.ladder), reach = Math.max(0, Math.min(wall, bottom + LADDER_MAX) - foot);
   y.ladder = foot + Math.floor((reach * 0.6) / (PX * 3)) * PX * 3;
   // On top: the row being laid, walked from its outward end to the other and back, tapping.
   const run = workRun(Math.max(0, built - 1));
   const a = left + run.from * PX + 8, b = left + (run.to + 1) * PX - 8;
   const start = side < 0 ? a : b, length = Math.max(0, b - a);
-  const turn = length > 0 ? (tick * 15) % (2 * length) : 0, out = turn < length;
-  x.roofer = start + into * (out ? turn : 2 * length - turn);
-  faces.roofer = (out ? into : -into) as -1 | 1;
+  const turn = length > 0 ? (tick * 15) % (2 * length) : 0, onward = turn < length;
+  x.roofer = start + into * (onward ? turn : 2 * length - turn);
+  faces.roofer = (onward ? into : -into) as -1 | 1;
   y.roofer = roof(x.roofer);
 
   let hands: Hand[] = WHO.map((who) => ({ who, x: x[who], y: y[who], faces: faces[who], frame: (who === "roofer" ? tick % 2 : 0) as 0 | 1, hop: false }));
@@ -181,17 +184,17 @@ function Crew({ left, bottom, built, rows, side, ground, surface, tick, cheer, f
 
   return (
     <>
-      <div className="barn-ladder" style={{ ...placed(x.ladder, foot), height: Math.max(27, reach + 12) }} />
-      <div className="barn-stack" style={placed(along(104), leaves(along(104)))}>
+      <div className="barn-ladder" style={{ ...placed(x.ladder, foot), height: Math.max(27, reach + 9) }} />
+      <div className="barn-stack" style={placed(out(62), leaves(out(62)))}>
         {[0, 1, 2].map((k) => <Pixels key={k} rows={BOARD} paint={WOOD} />)}
       </div>
-      <div className="barn-plan" style={placed(along(156), leaves(along(156)) + 12)} />
+      <div className="barn-plan" style={placed(out(148), leaves(out(148)) + 12)} />
       {hands.map((h) => (
         <Visitor key={h.who} className="barn-hand" x={h.x} y={h.y} faces={h.faces} frame={h.frame} look={LOOKS[h.who].look} paint={LOOKS[h.who].paint}
           hop={h.hop || sends(h.who) ? tick : undefined} />
       ))}
       {!cheer && chain.slice(0, -1).map((who, i) => link(i) && (
-        <Lob key={`${i}-${tick}`} from={held(who)} to={held(chain[i + 1])} ms={TICK_MS - 60} peak={i === 0 ? 12 : 24}>
+        <Lob key={`${i}-${tick}`} className="barn-pass" from={held(who)} to={held(chain[i + 1])} ms={TICK_MS - 60} peak={i === 0 ? 12 : 24}>
           <span className="barn-board-held"><Pixels rows={BOARD} paint={WOOD} /></span>
         </Lob>
       ))}
