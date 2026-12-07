@@ -12,6 +12,7 @@ import { BUNNIES, BUNNY } from "../../visitors/bunnies.ts";
 import type { Pack } from "../scene.ts";
 // Its looks, loaded with it (scenes/packs.ts).
 import "../../styles/spring.css";
+import { REGATTA } from "./regatta.tsx";
 
 // The falling petals' colours (as --decor-bit-1 … 4 in styles/decorations.css), scattered a pixel at
 // a time through the pile.
@@ -41,5 +42,5 @@ export const SPRING: Pack = {
     clearNone: "No petals to sweep",
     away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: let the breeze take the petals away", goingAwayTitle: "The petals are blowing away",
   },
-  activities: [],
+  activities: [REGATTA],
 };
