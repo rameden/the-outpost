@@ -11,7 +11,9 @@ import "../../styles/newyear.css";
 import "../../styles/newyear-stage.css";
 import "../../styles/newyear-party.css";
 import "../../styles/newyear-contest.css";
+import "../../styles/newyear-balldrop.css";
 import { CONFETTI_ANGELS } from "./angels.tsx";
+import { BALL_DROP } from "./balldrop.tsx";
 import { STAGE } from "./build.ts";
 import { FINALE } from "./finale.tsx";
 import { BALLOONS } from "./balloons.tsx";
@@ -54,5 +56,5 @@ export const NEW_YEAR: Pack = {
   // The stage's building isn't one of these: it comes first, whenever there's none; the toast is on it
   // while it stands, and the finale is how it comes down again.
   build: STAGE,
-  activities: [POPPERS, CONFETTI_ANGELS, BALLOONS, DANCE_OFF, CONGA, SPARKLERS, TOAST, CHAMPAGNE_TOWER, FINALE],
+  activities: [POPPERS, CONFETTI_ANGELS, BALLOONS, DANCE_OFF, CONGA, SPARKLERS, TOAST, CHAMPAGNE_TOWER, FINALE, BALL_DROP],
 };

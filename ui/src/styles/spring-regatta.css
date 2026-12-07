@@ -1,0 +1,34 @@
+/* The duck-pond regatta in Spring's petals (scenes/spring/regatta.tsx), inside the bunnies' layer (scenes.css):
+   the pond's water with a lighter line along its top and a few ripples that drift a pixel or two to and fro,
+   three leaf boats with a duckling sat in each, the chequered flag, and the bee's little one. Pixel art,
+   stepped; nothing takes a click, and nothing flickers. A boat is its leaf and its sailor in a box of no size
+   at the leaf's bottom middle, turned round when the race heads left. */
+:root { --reg-water: #4f9fd6; --reg-water-top: #a9daf5; --reg-ripple: #d6effc; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --reg-water: #3a82b8; --reg-water-top: #8cc7ea; --reg-ripple: #bfe3f7; } }
+:root[data-theme="dark"] { --reg-water: #3a82b8; --reg-water-top: #8cc7ea; --reg-ripple: #bfe3f7; }
+
+.reg-scene { inset: 0; }
+.reg-scene > * { position: absolute; }
+.reg-scene svg { display: block; }
+
+.reg-water { background: var(--reg-water); box-shadow: inset 0 3px 0 var(--reg-water-top); }
+.reg-ripple { position: absolute; width: 9px; height: 3px; background: var(--reg-ripple); animation: reg-ripple 3.2s steps(2) infinite alternate; }
+.reg-ripple.r1 { width: 6px; animation-delay: -1.1s; }
+.reg-ripple.r2 { animation-delay: -2.3s; }
+@keyframes reg-ripple { to { transform: translateX(6px); } }
+
+.reg-boat, .reg-flip { width: 0; height: 0; }
+.reg-flip { position: absolute; left: 0; bottom: 0; }
+.reg-leaf, .reg-sat { position: absolute; bottom: 0; }
+.reg-leaf { left: -21px; }
+.reg-sat { left: -14px; bottom: 6px; }
+
+/* What's carried: a leaf held up overhead like a parasol, the finish flag at a bunny's side, the bee's flag in hand. */
+.reg-carry, .reg-carry-flag, .reg-little-flag { position: absolute; }
+.reg-carry { left: -21px; bottom: 30px; }
+.reg-carry-flag { left: 6px; bottom: 3px; }
+.reg-little-flag { left: 10px; bottom: 9px; }
+
+/* The bee hovering: up and down three px, slowly. */
+.reg-hover .scene-visitor-body { animation: reg-hover 1.4s steps(1) infinite; }
+@keyframes reg-hover { 50% { transform: translateY(-3px); } }

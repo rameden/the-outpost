@@ -1,0 +1,42 @@
+/* The spooks' candy cottage in Halloween's heap of sweets (scenes/Ground.tsx draws it from utils/cottage.ts,
+   scenes/halloween/Cottage.tsx what moves at it, scenes/halloween/feast.tsx how it's eaten): pink frosted
+   walls, a wafer roof, icing, a chocolate door, gumdrops, a candy-corn chimney and two lollipops. Its
+   window glows, steadily: nothing here flickers or pulses. It takes no clicks and sits with the visitors. */
+.cottage-wall { fill: #f4a6c6; }
+.cottage-wall-shade { fill: #d9799f; }  /* its shaded side, and the bitten edge ('h') */
+.cottage-wafer { fill: #e0b071; }       /* the roof ('T') */
+.cottage-wafer-line { fill: #b98140; }  /* the wafer's grid ('W') */
+.cottage-icing { fill: #fffaf2; }       /* icing, the window's frame, the lollipops' swirls ('i') */
+.cottage-glow { fill: #ffc861; }        /* the lit window ('w') */
+.cottage-door { fill: #6b3a1e; }
+.cottage-door-line { fill: #48230f; }
+.cottage-knob { fill: #ffd84a; }
+.cottage-corn { fill: #f7c948; }        /* the chimney's candy corn: yellow at its foot ('y'), */
+.cottage-corn-mid { fill: #f08a1c; }    /* orange in the middle ('o'), and iced at its tip */
+.cottage-gum-green { fill: #5cc96b; }
+.cottage-gum-red { fill: #e0405a; }     /* a gumdrop, and a lollipop's red ('r') */
+.cottage-gum-plum { fill: #a05ad6; }
+.cottage-stick { fill: #e8dcc6; }
+.cottage-life { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+/* The crew (scenes/halloween/Cottage.tsx): the pieces from scenes.css, placed in this layer. They walk and
+   climb smoothly to where they're wanted next. */
+.cottage-life .scene-visitor, .cottage-life .scene-say, .cottage-life .scene-lob { position: absolute; }
+.cottage-hand { transition: --at-x .5s linear, --at-y .9s linear; }
+/* A sweet as it's heaped and passed from hand to hand: a pink wafer with icing on top. */
+.cottage-sweet { position: absolute; width: 9px; height: 6px; background: #f4a6c6; box-shadow: inset 0 2px 0 #fffaf2, inset -2px 0 0 #d9799f; }
+.scene-lob-ball.cottage-sweet { left: -4px; bottom: -3px; width: 9px; height: 6px; }
+/* The candy-cane ladder against the cottage's end: two striped rails, and rungs every three pixels' height. */
+.cottage-ladder { position: absolute; width: 21px; margin-left: -10px; box-sizing: border-box; transition: height .9s linear;
+  border: solid transparent; border-width: 0 3px;
+  border-image: repeating-linear-gradient(to top, #e0405a 0 6px, #fffaf2 6px 12px) 0 3;
+  background: repeating-linear-gradient(to top, transparent 0 6px, #e0405a 6px 9px) content-box; }
+/* The witch's recipe on a stick in the heap. */
+.cottage-recipe { position: absolute; width: 24px; height: 18px; margin-left: -12px; box-sizing: border-box; border: 3px solid #6b3a1e; background-color: #fff4e0;
+  background-image: linear-gradient(#a05ad6 0 1px, transparent 1px); background-size: 6px 4px; background-position: 0 1px; }
+.cottage-recipe::after { content: ""; position: absolute; left: 6px; top: 12px; width: 3px; height: 12px; background: #6b3a1e; }
+.cottage-head { position: absolute; width: 0; height: 0; }
+.cottage-head svg { position: absolute; left: 0; bottom: 0; }
+/* The feast (scenes/halloween/feast.tsx): crumbs of frosting and wafer flying as they eat. */
+.feast-crumb { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; background: #f4a6c6; }
+.feast-crumb.wafer { background: #e0b071; }
+.feast-guest { transition: --at-x .5s linear, --at-y .5s linear; }

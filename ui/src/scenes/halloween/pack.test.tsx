@@ -1,6 +1,7 @@
 // Halloween's heap of sweets along the bottom of the window: flecked with candy corn and wrappers,
 // deeper as the week goes on and never deeper than that, building up while the crew work, in a lump
-// now and then for less motion, swept back by the spooks, and eaten (fading) by Feast.
+// now and then for less motion, swept back by the spooks, and eaten (fading) by Feast; and a candy
+// cottage the spooks build on it when the camp's quiet.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, render, screen } from "@testing-library/react";
@@ -10,6 +11,8 @@ import { GroundControls } from "../GroundControls.tsx";
 import { CANDY_COLOURS, HALLOWEEN, candyDepth } from "./pack.ts";
 import { askGround, ground } from "../../stores/ground.store.ts";
 import { SPOOKS } from "../../visitors/spooks.ts";
+import { BUILD, COTTAGE_ROWS } from "../../utils/cottage.ts";
+import { FEAST } from "./feast.tsx";
 import { DIG, type Dig } from "../../visitors/Visitors.tsx";
 import { planVisit } from "../../visitors/visit.ts";
 
@@ -34,7 +37,7 @@ test("it's deeper as Halloween's week goes on: 30 px on its first day, 60 on the
   expect(pile().dataset.rows).toBe("20");
 });
 
-test("it's a plum heap flecked with candy corn and wrappers, in a colour of its own for light and dark, still, and nobody builds in it", () => {
+test("it's a plum heap flecked with candy corn and wrappers, in a colour of its own for light and dark, still", () => {
   const own = readFileSync(join(import.meta.dirname, "../../styles/halloween.css"), "utf8");
   expect(own).toContain('[data-scene="halloween"] { --ground-body: var(--candy-body); --ground-rim: var(--candy-rim); }');
   expect(own).toMatch(/\[data-theme="dark"\] \{ --candy-body: #[0-9a-f]{6}; --candy-rim: #[0-9a-f]{6}; \}/);
@@ -101,4 +104,23 @@ test("Sweep calls the spooks out with their brooms, the sweets go where one swee
   const sweep = SPOOKS.jobs.find((j) => j.name === HALLOWEEN.clearJob)!;
   expect([sweep.ground, !!sweep.travel]).toEqual([true, true]);
   for (let i = 0; i < 5; i++) expect(planVisit(SPOOKS, 1280, Math.random, new Set(), sweep).rise).toBe(0);
+});
+
+test("when the camp's quiet the spooks build a candy cottage on the heap, a row at a time, every five to ten minutes, and the feast eats it", () => {
+  expect(HALLOWEEN.build?.everyMs).toEqual([300_000, 600_000]);
+  expect(HALLOWEEN.activities.filter((a) => a.ending)).toEqual([FEAST]);
+  const own = readFileSync(join(import.meta.dirname, "../../styles/halloween-cottage.css"), "utf8");
+  expect(own).not.toMatch(/animation|@keyframes/); // its window glows steadily: nothing in it flickers
+  ticking(2026, 10, 30);
+  localStorage.setItem(HALLOWEEN.kept, JSON.stringify({ h: Array(500).fill(30) }));
+  render(<Ground pack={HALLOWEEN} visitors />);
+  const cottage = () => document.querySelector<SVGGElement>(".scene-ground .candy-cottage");
+  pass(BUILD.quietMs + 6_000);
+  expect(document.querySelectorAll(".cottage-life .scene-visitor").length).toBeGreaterThan(2); // the crew at work
+  const some = +cottage()!.dataset.built!;
+  expect(some).toBeGreaterThan(2);
+  expect(some).toBeLessThan(COTTAGE_ROWS);
+  pass(COTTAGE_ROWS * BUILD.rowMs);
+  expect(cottage()!.dataset.built).toBe(String(COTTAGE_ROWS));
+  expect(cottage()!.querySelector(".cottage-glow")!.getAttribute("d")).toBeTruthy(); // its lit window
 });

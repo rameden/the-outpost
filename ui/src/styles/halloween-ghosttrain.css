@@ -1,0 +1,19 @@
+/* Halloween's ghost train (scenes/halloween/ghosttrain.tsx): the track on its trestles, the tunnel,
+   the lamp on its post, the cart, and the ghost popping out of the tunnel's mouth. Nothing in it
+   flickers (Halloween's rule, scenes/halloween/pack.ts): the lamp's glow is steady, and the ghost comes
+   out once, smoothly. Nothing here takes a click (the layer it's in, .scene-play, doesn't). */
+.gt-scene { inset: 0; }
+.gt-scene > * { position: absolute; }
+.gt-scene svg { display: block; }
+.gt-run, .gt-flip, .gt-cart { width: 0; height: 0; }
+.gt-flip { position: absolute; left: 0; bottom: 0; }
+.gt-part, .gt-car, .gt-rider { position: absolute; bottom: 0; }
+.gt-car { left: -15px; }
+.gt-rider { left: -13px; }
+.gt-carry { position: absolute; left: -12px; bottom: 30px; }
+/* The lamp's light: a soft warm round, still. */
+.gt-glow { position: absolute; bottom: 24px; width: 36px; height: 36px; margin-left: -16px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgb(255 216 74 / .45), rgb(255 216 74 / .15) 45%, transparent 70%); }
+/* The ghost, out of the mouth and up. */
+.gt-boo { animation: gt-boo .3s ease-out both; }
+@keyframes gt-boo { from { opacity: 0; transform: translateY(14px) scale(.7); } }
