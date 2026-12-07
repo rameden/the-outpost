@@ -10,7 +10,8 @@
 // It starts at 30% of the drawer's height: drag the line above it to change that. Its header
 // folds it down to a rail along the bottom of the drawer, which says how many files changed and
 // how (a count beside each kind's square: the drawer is too narrow to spell it out, so the words
-// are in its tooltip), and opens it again. Both are remembered.
+// are in its tooltip), and opens it again. Both are remembered. The button at the rail's end (and
+// in the section's header) opens every change in a window of its own (FilesView.tsx).
 
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
@@ -42,7 +43,7 @@ function rememberedShare(): number {
 
 // What happened to a file, as a small square: a plus (new), a dot (modified), a minus (deleted).
 // quiet: decoration beside a count that's already put in words elsewhere.
-function Mark({ mark, quiet = false }: { mark: string; quiet?: boolean }) {
+export function Mark({ mark, quiet = false }: { mark: string; quiet?: boolean }) {
   return (
     <svg className={cx("ch-mark", `ch-${mark}`)} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
       {...(quiet ? { "aria-hidden": true } : { role: "img", "aria-label": WHAT[mark] ?? "Changed" })}>
@@ -54,8 +55,9 @@ function Mark({ mark, quiet = false }: { mark: string; quiet?: boolean }) {
 }
 
 // onOpen: a file, at what changed in it. onReveal: a new folder, opened in the tree above.
-export function Changes({ changes, onOpen, onReveal, onMention }: {
-  changes: Change[]; onOpen: (c: Change) => void; onReveal: (c: Change) => void; onMention: (path: string) => void;
+// onShowAll: every change, in the files view.
+export function Changes({ changes, onOpen, onReveal, onMention, onShowAll }: {
+  changes: Change[]; onOpen: (c: Change) => void; onReveal: (c: Change) => void; onMention: (path: string) => void; onShowAll?: () => void;
 }) {
   const [open, setOpen] = useState(() => storeGet("camp-changes") !== "closed");
   const [share, setShare] = useState(rememberedShare);
@@ -99,15 +101,23 @@ export function Changes({ changes, onOpen, onReveal, onMention }: {
     storeSet("camp-changes-share", String(+next.toFixed(4)));
   }
 
+  const all = onShowAll && (
+    <button type="button" className="icon-btn changes-all" aria-haspopup="dialog" aria-label="See every change" title="See every change, with its diff" onClick={onShowAll}>
+      <Icon name="expand" />
+    </button>
+  );
   if (!open) {
     return (
-      <button type="button" className="zone-rail changes-rail" aria-expanded="false" aria-label={`Show the changed files (${summary})`} title={`${summary}\n\nShow the changed files.`} onClick={toggle}>
-        <Icon name="diff" /><span>Changes</span>
-        <span className="rail-counts">
-          <b>{changes.length}</b>
-          {changeCounts(changes).map((k) => <i key={k.mark}><Mark mark={k.mark} quiet />{k.n}</i>)}
-        </span>
-      </button>
+      <div className="changes-rail-row">
+        <button type="button" className="zone-rail changes-rail" aria-expanded="false" aria-label={`Show the changed files (${summary})`} title={`${summary}\n\nShow the changed files.`} onClick={toggle}>
+          <Icon name="diff" /><span>Changes</span>
+          <span className="rail-counts">
+            <b>{changes.length}</b>
+            {changeCounts(changes).map((k) => <i key={k.mark}><Mark mark={k.mark} quiet />{k.n}</i>)}
+          </span>
+        </button>
+        {all}
+      </div>
     );
   }
   let lastRoot = "";
@@ -117,7 +127,7 @@ export function Changes({ changes, onOpen, onReveal, onMention }: {
         aria-valuenow={Math.round(share * 100)} aria-valuemin={MIN_SHARE * 100} aria-valuemax={MAX_SHARE * 100}
         onPointerDown={startDrag} onKeyDown={onLineKey} />
       <section className="changes" aria-label="Changed files" ref={box} style={{ flexBasis: `${+(share * 100).toFixed(2)}%` }}>
-        <DrawerHead icon="diff" label="Changes" hideLabel="Hide the changed files" hideTitle="Fold the changed files down to a rail" onHide={toggle} />
+        <DrawerHead icon="diff" label="Changes" hideLabel="Hide the changed files" hideTitle="Fold the changed files down to a rail" onHide={toggle}>{all}</DrawerHead>
         <label className="hist-search-row changes-filter">
           <Icon name="filter" />
           <input className="hist-search" type="search" placeholder="Filter" aria-label="Filter the changed files" value={filter} onChange={(ev) => setFilter(ev.target.value)} />

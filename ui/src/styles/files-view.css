@@ -1,0 +1,92 @@
+/* ---------- Files view ----------
+   Every change in one window (components/FilesView.tsx): the changed files by folder on the left,
+   the picked file's diff on the right, split (old | new) or unified. Built on the drawer's own
+   pieces: .file-head, .file-tabs, .fd-row and .fd-hunk (notes.css), the change squares (.ch-mark),
+   the search row (history.css). Its opening and closing come with .dialog (motion.css), so they
+   stand down for reduced motion like every other dialog. */
+
+/* The button that opens it, at the end of the Changes rail and in the section's header. */
+.changes-rail-row { flex: none; display: flex; align-items: center; border-top: 1px solid var(--border); background: var(--surface); }
+.changes-rail-row > .zone-rail.changes-rail { flex: 1; min-width: 0; border-top: 0; }
+.changes-all { flex: none; width: 26px; height: 26px; }
+.changes-rail-row > .changes-all { margin-right: 8px; }
+.pane-head > .changes-all { margin-left: auto; }
+.changes-all .icon { width: 15px; height: 15px; }
+
+/* The frame: large and centred. */
+.dialog.fv { width: min(1320px, calc(100vw - 48px)); height: calc(100dvh - 72px); max-height: none; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.fv-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--border); min-width: 0; }
+.fv-head > .icon { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.dialog.fv h2 { margin: 0; font: 600 17px/1.3 var(--display); }
+.fv-meta { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; color: var(--muted); }
+.fv-meta .ft-branch { max-width: 320px; }
+.fv-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+.fv-pager { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fv-pager .icon-btn { width: 26px; height: 26px; }
+.fv-pager .icon-btn:disabled { opacity: .4; cursor: default; background: none; }
+.fv-pager .icon { width: 15px; height: 15px; }
+.fv-layout { margin-right: 4px; }
+.file-tabs button[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--accent); }
+
+.fv-counts { flex: none; display: inline-flex; gap: 6px; font: 600 12px var(--mono); font-variant-numeric: tabular-nums; }
+.fv-add { color: var(--good); }
+.fv-del { color: var(--bad); }
+.fv-dim { color: var(--muted); font-weight: 400; }
+
+.fv-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+.fv-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; color: var(--muted); }
+.fv-empty .icon { width: 28px; height: 28px; color: var(--good); }
+.fv-empty p { margin: 0; }
+
+/* The list: the filter, the kind buttons, the folders, and the commit row at its foot. */
+.fv-list-pane { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface); }
+.fv-filter { margin: 10px 10px 4px; }
+.fv-kinds { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 10px 8px; border-bottom: 1px solid var(--border); }
+.fv-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 9px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--muted); font: 600 12px var(--sans); }
+.fv-chip:hover { color: var(--text); }
+.fv-chip .ch-mark { width: 12px; height: 12px; }
+.fv-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.fv-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 0 8px; }
+.fv-tree .ch-root { padding-left: 12px; }
+.fv-row { display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 3px solid transparent; }
+.fv-row:hover { background: var(--surface-2); }
+.fv-row.sel, .fv-row.sel:hover { background: var(--accent-soft); border-left-color: var(--accent); }
+.fv-check { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.fv-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 3px 10px 3px 2px; border: 0; background: none; color: var(--text); font: 13px var(--sans); text-align: left; }
+.fv-open > .icon { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.fv-open .ft-twist { flex: none; display: inline-grid; width: 14px; }
+.fv-open .ft-twist .icon { width: 14px; height: 14px; color: var(--muted); }
+.fv-in .fv-open { padding-left: 22px; }
+.fv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-dir .fv-name { font-weight: 600; }
+.fv-gone { text-decoration: line-through; color: var(--muted); }
+.fv-open .fv-counts { margin-left: auto; }
+.fv-badge { flex: none; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font: 600 11px/18px var(--sans); }
+.fv-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 13px; border-top: 1px solid var(--border); }
+.fv-picked { margin-right: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* The diff. */
+.fv-diff-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.fv-file-head { gap: 10px; background: var(--surface); }
+.fv-file-head b { font-weight: 500; }
+.fv-file-head small { margin-right: auto; }
+.fv-at { visibility: visible; }
+.fv-diff-pane > .file-body { flex: 1; min-height: 0; overflow: auto; }
+.file-diff.fv-split, .file-diff.fv-unified { font-size: 12.5px; padding-top: 0; }
+.fv-split > .fd-hunk:first-child, .fv-unified > .fd-hunk:first-child { margin-top: 0; }
+.fv-u-row { display: grid; grid-template-columns: 46px 46px 20px minmax(0, 1fr); }
+.fv-n { padding: 0 8px; text-align: right; color: var(--faint); user-select: none; }
+.fv-s { text-align: center; color: var(--faint); user-select: none; }
+.fv-t { padding-right: 16px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 19px; }
+.fv-u-row.add { background: var(--good-soft); }
+.fv-u-row.del { background: var(--bad-soft); }
+.fv-u-row.add :is(.fv-n, .fv-s) { color: var(--good); }
+.fv-u-row.del :is(.fv-n, .fv-s) { color: var(--bad); }
+
+/* Narrow windows: the list over the diff. */
+@media (max-width: 760px) {
+  .dialog.fv { width: calc(100vw - 16px); height: calc(100dvh - 16px); }
+  .fv-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 38%) minmax(0, 1fr); }
+  .fv-list-pane { border-right: 0; border-bottom: 1px solid var(--border); }
+  .fv-meta .ft-branch, .fv-pager > span { display: none; }
+}

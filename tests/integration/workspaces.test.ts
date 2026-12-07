@@ -88,6 +88,22 @@ test("an expedition can work in its own worktree and branch; file tools and the 
   assert.match(git(repo, "branch", "--list", w.branch), /camp\/fix-the-login-button-abcd/, "the branch is kept");
 });
 
+test("a worktree can commit only the files picked, taken literally; the rest stay as they were", async () => {
+  const ws = await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "Pick some files", "beef0001");
+  const w = ws[link.name];
+  writeFileSync(join(w.path, "app.txt"), "v3\n");
+  writeFileSync(join(w.path, "[id].txt"), "picked\n");
+  writeFileSync(join(w.path, "i.txt"), "not picked, though [id] as a pattern would match it\n");
+  mkdirSync(join(w.path, "fresh"));
+  writeFileSync(join(w.path, "fresh", "one.txt"), "1\n");
+  rmSync(join(w.path, "AGENTS.md"));
+  assert.match(await repos.commitWorkspace(w, "Some of it", ["[id].txt", "fresh/", "AGENTS.md"]), /Some of it$/);
+  assert.deepEqual(git(w.path, "show", "--name-status", "--format=", "HEAD").split("\n").sort(), ["A\t[id].txt", "A\tfresh/one.txt", "D\tAGENTS.md"]);
+  assert.deepEqual(git(w.path, "status", "--porcelain").split("\n").map((l) => l.trim()).sort(), ["?? i.txt", "M app.txt"], "what wasn't picked is still uncommitted");
+  for (const bad of ["../outside.txt", "/etc/hosts", "a/../../b"]) await assert.rejects(() => repos.commitWorkspace(w, "x", [bad]), /inside the worktree/);
+  await repos.removeWorkspace(w).catch(() => {});
+});
+
 test("a project's own AGENTS.md reaches every prompt, once", () => {
   const text = projectInstructions();
   assert.match(text, new RegExp(`### ${L}/AGENTS\\.md\\nUse tabs, never spaces`));

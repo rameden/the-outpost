@@ -17,7 +17,7 @@ import { writeBackTo } from "../services/integrations/writeback.service.js";
 import { runningWork } from "../services/run/queue.service.js";
 import { startFromPull } from "../services/jobs/trigger-work.service.js";
 import { refuse, send } from "../utils/http.js";
-import { flag, isTrue, optionalText, sent, text } from "../utils/body.js";
+import { flag, isTrue, optionalText, sent, strings, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
 // A work folder, as the page names it ({ link, path }): each route below that works in one reads these two.
@@ -80,7 +80,8 @@ export const reposRoutes: Route[] = [
 
   // Where a commit message starts ({ expedition }): the conversation's title, led by its ticket.
   post("/api/repo/commit/draft", { ...AT, expedition: optionalText }, async ({ res, body }) => send(res, 200, await draftCommit(at(body), { expedition: body.expedition })), { fails: 400 }),
-  post("/api/repo/commit", { ...AT, message: text }, async ({ res, body }) => send(res, 200, { ok: true, commit: await commitWorkspace(at(body), body.message) }), { fails: 400 }),
+  // { paths }: only those files, from the top of the worktree (the files view's ticked ones); all of them when left out.
+  post("/api/repo/commit", { ...AT, message: text, paths: strings }, async ({ res, body }) => send(res, 200, { ok: true, commit: await commitWorkspace(at(body), body.message, body.paths) }), { fails: 400 }),
   post("/api/repo/pr", { ...AT, expedition: optionalText, update: isTrue, draft: isTrue, title: text, body: text }, async ({ res, body }) => {
     // { update: true }: the branch has a pull request already; change its title and description.
     // { draft: true }: a new pull request opens as a draft.

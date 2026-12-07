@@ -18,6 +18,7 @@ import { Drawer, Icon } from "./bits.tsx";
 import { Presence } from "./Presence.tsx";
 import { FileViewer } from "./FileViewer.tsx";
 import { Changes, type Change } from "./Changes.tsx";
+import { FilesView } from "./FilesView.tsx";
 
 import { w } from "../utils/words.ts";
 // path and branch: a worktree of that linked folder, shown in its place.
@@ -94,6 +95,8 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
   const [tick, setTick] = useState(0);
   const [viewing, setViewing] = useState<{ root: FileRoot; rel: string; changes?: boolean } | null>(null);
   const closeViewing = useCallback(() => setViewing(null), []);
+  const [allOpen, setAllOpen] = useState(false); // every change, in the files view
+  const showAll = useCallback(() => setAllOpen(true), []);
   const tree = useRef<HTMLDivElement>(null);
 
   // A worktree that has been removed since: show the linked folder itself instead.
@@ -249,7 +252,8 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
             );
           })}
         </div>
-        {changes.length > 0 && <Changes changes={changes} onOpen={openChange} onReveal={reveal} onMention={onMention} />}
+        {changes.length > 0 && <Changes changes={changes} onOpen={openChange} onReveal={reveal} onMention={onMention} onShowAll={showAll} />}
+        <Presence>{allOpen && <FilesView changes={changes} onClose={() => setAllOpen(false)} onMention={onMention} onCommitted={() => setTick((t) => t + 1)} />}</Presence>
         <Presence>{viewing && <FileViewer root={viewing.root} rel={viewing.rel} changes={viewing.changes} onClose={closeViewing} onMention={(p) => { onMention(p); setViewing(null); }} />}</Presence>
       </aside>
     </Drawer>

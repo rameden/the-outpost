@@ -116,12 +116,26 @@ export async function checked(w: Pick<Workspace, "link" | "path">): Promise<stri
   return hit.path;
 }
 
+// A path the page picked to commit: from the top of the worktree, and inside it. Taken literally,
+// so a name with * or [ ] in it is that file and no other.
+function pickedPath(p: string): string {
+  if (!p || p.includes("\0") || p.startsWith("/") || p.split("/").includes("..")) throw new Error(`Can't commit "${p}": a path has to be inside the worktree.`);
+  return `:(literal)${p}`;
+}
+
 // Commit everything in the workspace (your own git hooks run as usual). Signed when this computer
-// has a signing key (signing.service.ts).
-export async function commitWorkspace(w: Pick<Workspace, "link" | "path">, message: string): Promise<string> {
+// has a signing key (signing.service.ts). paths: only these files (or new folders, ending in /),
+// as the files view ticks them; everything else is left uncommitted, staged or not, as it was.
+export async function commitWorkspace(w: Pick<Workspace, "link" | "path">, message: string, paths?: string[]): Promise<string> {
   const dir = await checked(w);
   if (!message.trim()) throw new Error("A commit needs a message.");
+  const only = paths?.length ? paths.map(pickedPath) : null;
   try {
+    if (only) {
+      await git(dir, ["add", "-A", "--", ...only]);
+      await git(dir, ["commit", ...(await signFlags(dir)), "-m", message.trim(), "--", ...only], 300_000);
+      return await git(dir, ["log", "-1", "--format=%h %s"]);
+    }
     await git(dir, ["add", "-A"]);
     await git(dir, ["commit", ...(await signFlags(dir)), "-m", message.trim()], 300_000);
     return await git(dir, ["log", "-1", "--format=%h %s"]);
