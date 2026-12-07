@@ -12,6 +12,7 @@ import { askGround, ground } from "../../stores/ground.store.ts";
 import { BUNNIES } from "../../visitors/bunnies.ts";
 import { DIG, type Dig } from "../../visitors/Visitors.tsx";
 import { planVisit } from "../../visitors/visit.ts";
+import { GREENHOUSE_COLUMNS, GREENHOUSE_ROWS, greenhouseSpot } from "../../utils/greenhouse.ts";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ""; localStorage.clear(); });
 
@@ -34,7 +35,7 @@ test("it's deeper as Spring goes on: 30 px of mound on its first day, 60 on its 
   expect(pile().dataset.rows).toBe("20");
 });
 
-test("it's the falling petals' colours, on a pink of its own, and nobody builds in it", () => {
+test("it's the falling petals' colours, on a pink of its own, with no cap or forts", () => {
   const css = readFileSync(join(import.meta.dirname, "../../styles/decorations.css"), "utf8");
   const rule = /:root\[data-season="spring"\] \{([^}]*)\}/.exec(css)![1];
   expect([1, 2, 3, 4].map((n) => new RegExp(`--decor-bit-${n}: (#[0-9a-f]{6})`).exec(rule)?.[1])).toEqual([...PETAL_COLOURS]);
@@ -110,4 +111,50 @@ test("Sweep calls the bunnies out with their brooms, the petals go where one swe
   const sweep = BUNNIES.jobs.find((j) => j.name === SPRING.clearJob)!;
   expect([sweep.ground, !!sweep.travel]).toEqual([true, true]);
   for (let i = 0; i < 5; i++) expect(planVisit(BUNNIES, 1280, Math.random, new Set(), sweep).rise).toBe(0);
+});
+
+const greenhouse = () => +(document.querySelector(".gh-house")?.getAttribute("data-built") ?? 0);
+const playing = () => document.querySelector(".scene-play")?.getAttribute("data-activity") ?? null;
+
+test("when it's quiet the bunnies put up their greenhouse in the petals; it stands a while, then blooms away into more of them", () => {
+  ticking(2026, 4, 20);
+  localStorage.setItem(SPRING.kept, JSON.stringify({ h: Array(400).fill(4) }));
+  render(<Ground pack={SPRING} visitors />);
+  const spot = greenhouseSpot(Array<boolean>(Math.ceil(window.innerWidth / 3)).fill(true), [])!;
+  const under = () => columns().filter((c) => c.x >= spot * 3 && c.x < (spot + GREENHOUSE_COLUMNS) * 3).reduce((sum, c) => sum + c.rows, 0);
+  let crew = 0, s = 0;
+  for (; s < 90 && greenhouse() < GREENHOUSE_ROWS; s++) { pass(1_000); crew = Math.max(crew, document.querySelectorAll(".gh-life .scene-visitor").length); }
+  expect(greenhouse()).toBe(GREENHOUSE_ROWS);
+  expect(crew).toBe(6); // the five raising it, and the duckling with the plan
+  const before = under();
+  let bloomed = false;
+  for (s = 0; s < 60 && (greenhouse() > 0 || playing()); s++) { pass(1_000); bloomed ||= playing() === "bloom"; }
+  expect(bloomed).toBe(true);
+  expect(greenhouse()).toBe(0);
+  expect(under()).toBeGreaterThan(before); // the petals it left
+}, 30_000); // (a long stretch of fake time)
+
+test("it stands on the petals, and blown away from under it, it falls", () => {
+  ticking(2026, 4, 20);
+  localStorage.setItem(SPRING.kept, JSON.stringify({ h: Array(400).fill(5), build: GREENHOUSE_ROWS }));
+  render(<Ground pack={SPRING} visitors />);
+  expect(greenhouse()).toBe(GREENHOUSE_ROWS);
+  act(() => askGround("away"));
+  for (let s = 0; s < 30 && greenhouse() > 0; s++) pass(1_000);
+  expect(greenhouse()).toBe(0);
+});
+
+test("the bloom leaves the petals under the greenhouse no lower than they were", () => {
+  ticking(2026, 4, 20);
+  localStorage.setItem(SPRING.kept, JSON.stringify({ h: Array(400).fill(5), build: GREENHOUSE_ROWS }));
+  render(<Ground pack={SPRING} visitors />);
+  const spot = greenhouseSpot(Array<boolean>(Math.ceil(window.innerWidth / 3)).fill(true), [])!;
+  const under = () => { const at = new Map(columns().map((c) => [c.x / 3, c.rows])); return Array.from({ length: GREENHOUSE_COLUMNS }, (_, i) => at.get(spot + i) ?? 0); };
+  const before = under();
+  act(() => { window.dispatchEvent(new CustomEvent("camp:scene-play", { detail: "bloom" })); });
+  for (let s = 0; s < 30 && (greenhouse() > 0 || playing()); s++) pass(1_000);
+  expect(greenhouse()).toBe(0);
+  const after = under();
+  after.forEach((rows, i) => expect(rows, `column ${spot + i}`).toBeGreaterThanOrEqual(before[i]));
+  expect(after.reduce((a, b) => a + b, 0)).toBeGreaterThan(before.reduce((a, b) => a + b, 0));
 });

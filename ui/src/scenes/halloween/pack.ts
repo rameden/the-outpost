@@ -2,17 +2,23 @@
 // trick-or-treat bags, builds up along the bottom of the window in a low plum heap flecked with candy
 // corn and wrappers, deeper as the week goes on, and the spooks (visitors/spooks.ts) sweep it back:
 // when it's nearly full and the camp's quiet, when the top bar's Sweep calls them, and now and then
-// when one comes by with a broom of its own accord. Feast has it eaten where it lies (it fades). It's
-// just the pile, as Autumn's leaves are (autumn/pack.ts): nothing built, no games, nothing that
-// flickers. (It lands as the other drifts do, drift.ts: faster while the crew are at work; in a lump
-// every half minute for less motion; kept between reloads.) The pumpkins (visitors/Pumpkins.tsx) sit
-// over it in the corner.
+// when one comes by with a broom of its own accord. Feast has it eaten where it lies (it fades). When
+// the camp's quiet the spooks build a candy cottage out of it (build.ts), and eat it again (feast.tsx).
+// Nothing in it flickers. (It lands as the other drifts do, drift.ts: faster while the crew are at
+// work; in a lump every half minute for less motion; kept between reloads.) The pumpkins
+// (visitors/Pumpkins.tsx) sit over it in the corner.
 import { seasonById } from "../../utils/seasons.ts";
 import { seasonProgress } from "../../utils/snowdrift.ts";
 import { JACK, SPOOKS } from "../../visitors/spooks.ts";
 import type { Pack } from "../scene.ts";
+import { GHOST_TRAIN } from "./ghosttrain.tsx";
+import { CATAPULT } from "./catapult.tsx";
 // Its looks, loaded with it (scenes/packs.ts).
 import "../../styles/halloween.css";
+import "../../styles/halloween-catapult.css";
+import "../../styles/halloween-cottage.css";
+import { COTTAGE_BUILD } from "./build.ts";
+import { FEAST } from "./feast.tsx";
 
 // The sweets' colours, scattered a pixel at a time through the heap: candy corn's orange, yellow and
 // white, and a plum wrapper.
@@ -42,5 +48,6 @@ export const HALLOWEEN: Pack = {
     clearNone: "No sweets to sweep",
     away: "Feast", goingAway: "Feasting…", awayTitle: "Feast: eat the sweets where they lie", goingAwayTitle: "The sweets are being eaten",
   },
-  activities: [],
+  build: COTTAGE_BUILD,
+  activities: [GHOST_TRAIN, CATAPULT, FEAST],
 };

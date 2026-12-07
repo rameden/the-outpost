@@ -1,0 +1,17 @@
+/* Halloween's pumpkin catapult (scenes/halloween/catapult.tsx): the trebuchet's parts, laid out from the
+   back of its base and mirrored when it throws the other way; the arm turning on its pivot; a pumpkin in
+   the air (the scenes' Lob, bits.tsx); and the splat where it lands, a burst of orange bits that spreads
+   and fades once. Nothing here flickers or glows, and nothing takes a click. */
+.cat-scene { inset: 0; }
+.cat-scene > * { position: absolute; }
+.cat-scene svg { display: block; }
+.cat-rig, .cat-flip, .cat-pivot { width: 0; height: 0; }
+.cat-flip { position: absolute; left: 0; bottom: 0; }
+.cat-pivot { position: absolute; transition: transform 80ms linear; }
+.cat-part, .cat-arm { position: absolute; bottom: 0; }
+.cat-carry { position: absolute; bottom: 30px; }
+.cat-flying { position: absolute; left: -7px; bottom: -6px; }
+.cat-splat { width: 4px; height: 4px; margin-left: -2px; color: #f08a1c; background: currentColor; opacity: 0;
+  box-shadow: 6px -1px 0 #f08a1c, -6px -1px 0 #c96a12, 3px 5px 0 #f7c948, -4px 5px 0 #f08a1c, 9px 3px 0 #c96a12, -9px 2px 0 #f08a1c, 0 8px 0 #4c8a3c;
+  animation: cat-splat .8s ease-out forwards; }
+@keyframes cat-splat { 0% { opacity: 1; transform: scale(.5); } 60% { opacity: 1; } 100% { opacity: 0; transform: scale(1.6); } }

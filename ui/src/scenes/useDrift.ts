@@ -10,7 +10,7 @@ import { storeGet, storeSet } from "../services/api.service.ts";
 import { GROUND_ASKED, type GroundJob } from "../stores/ground.store.ts";
 import { DRIFT_PX } from "../utils/snowdrift.ts";
 import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
-import { nextActivity } from "./activities.ts";
+import { buildWait, drawEvery, nextActivity } from "./activities.ts";
 import { dig, fall, fallPerSecond, fresh, fullness, rake, rakeAll, resample, settle, together, wantsClearing } from "./drift.ts";
 import type { Activity, Doing, Pack, Stage } from "./scene.ts";
 
@@ -33,7 +33,9 @@ export const PLAY = { quietMs: 20_000, restMs: 20_000 } as const;
 // cheering it for the first part and perhaps one thing on it (an activity marked onBuild) after
 // that; then its ending (marked ending) takes it down. The other activities happen in the open
 // drift after that, this many of them at least, before the visitors build it again (and not till
-// the pack's Build.everyMs after they last started it: Winter's igloo camp comes round every ten minutes).
+// the pack's Build.everyMs after they last started it; one whose everyMs is a pair, 5 to 10 minutes say,
+// comes round on that clock alone: Winter's igloo camp does). An activity on a clock (Activity.every)
+// comes round once in its time, before the others once it's due.
 export const STAND = { cheerMs: 6_000, minMs: 20_000, maxMs: 30_000 } as const;
 export const REBUILD_AFTER = 2;
 // Ask for one by name now, whatever the time (for trying them out): the window event, its detail the name.
@@ -104,6 +106,9 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
   // When the last activity ended (or the build was finished), which it was, and how many there have
   // been since the build was finished (its age: an ending waits a while).
   const ended = useRef(-Infinity), lastPlayed = useRef<string | null>(null), age = useRef(0);
+  // When each of those on a clock (Activity.every) is next due, by name: first a while after the page opens.
+  const dueAt = useRef<Map<string, number> | null>(null);
+  dueAt.current ??= new Map(of.activities.flatMap((a) => (a.every ? [[a.name, Date.now() + drawEvery(a.every, Math.random)] as const] : [])));
   // When the build was finished (null while it isn't), how long it's to stand, and whether something's
   // happened on it yet; and how many activities there have been since its ending took it down.
   const finished = useRef<number | null>(built.current >= ROWS && ROWS > 0 ? Date.now() : null);
@@ -117,6 +122,7 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
     setPlaying(null);
     ended.current = Date.now();
     lastPlayed.current = was.a.name;
+    if (was.a.every) dueAt.current!.set(was.a.name, ended.current + drawEvery(was.a.every, Math.random));
     if (B && built.current >= ROWS) age.current += 1;
     else if (was.a.ending) since.current = 0;
     else since.current += 1;
@@ -210,7 +216,8 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
         }
       }
       // (One half-built carries on; one from the ground up waits till everyMs after the last was started.)
-      if (B && out && L.spot != null && since.current >= REBUILD_AFTER && (built.current > 0 || t - begun.current >= (B.everyMs ?? 0)) && B.wants(built.current, base, L.busy, t - q)) {
+      // (A build on a clock, everyMs a pair, waits only for that, not for REBUILD_AFTER activities first.)
+      if (B && out && L.spot != null && (Array.isArray(B.everyMs) || since.current >= REBUILD_AFTER) && (built.current > 0 || t - begun.current >= buildWait(B.everyMs, begun.current)) && B.wants(built.current, base, L.busy, t - q)) {
         if (built.current === 0) { begun.current = t; dirty.current = true; }
         laid.current = t;
         live.current.building = true;
@@ -218,7 +225,7 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
         return;
       }
       if (out && t - q >= PLAY.quietMs && t - ended.current >= PLAY.restMs && staged.current) {
-        const next = nextActivity(staged.current, lastPlayed.current, Math.random, of.activities.filter((a) => !a.ending));
+        const next = nextActivity(staged.current, lastPlayed.current, Math.random, of.activities.filter((a) => !a.ending), dueAt.current!, t);
         if (next) return play(next);
       }
       if (L.visitors && !document.hidden && q != null && wantsClearing(fullness(h, lying(L.caps)), L.busy, t - q, t - calledOut.current)) {

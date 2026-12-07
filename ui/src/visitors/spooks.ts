@@ -44,7 +44,7 @@ const GHOST_BODY = [
   ".WWWWWWL.",
   ".WWWWWWL.",
 ];
-const GHOST: Look = {
+export const GHOST: Look = {
   name: "ghost", floats: true,
   frames: legs(GHOST_BODY, [".WWWWWWL.", ".W.WW.WL."], [".WWWWWWL.", ".WW.WW.L."]),
   paint: { W: "#e2e9fb", L: "#8e9dd2", K: "#2a2440" }, // a cold white, so it shows on a light page too
@@ -62,7 +62,7 @@ const WITCH_BODY = [
   "DDDDDDDDD",
   ".DDDYDDD.",
 ];
-const WITCH: Look = {
+export const WITCH: Look = {
   name: "witch",
   frames: legs(WITCH_BODY, ["..OO.OO..", ".FF...FF."], ["...O.O...", "..FF.FF.."]),
   paint: { V: "#7d48c4", Y: "#ffd84a", H: "#e0562a", S: "#8fce5a", K: "#14181f", N: "#5fa03a", D: "#5f3499", O: "#f08a1c", F: "#5a3a20" },
@@ -80,7 +80,7 @@ const BONES_BODY = [
   "WUWWWWWUW", // ribs, and a hand each side
   ".UUWWWUU.",
 ];
-const BONES: Look = {
+export const BONES: Look = {
   name: "bones",
   frames: legs(BONES_BODY, ["..WU.UW..", ".WW...WW."], ["...W.W...", "..WW.WW.."]),
   paint: { W: "#e6ebf8", L: "#8e9dd2", K: "#1c1a2c", U: "#3d4266" },
@@ -98,7 +98,7 @@ const COUNT_BODY = [
   "CCCWWWCCC",
   ".CCCWCCC.",
 ];
-const COUNT: Look = {
+export const COUNT: Look = {
   name: "count",
   frames: legs(COUNT_BODY, ["..TT.TT..", ".FF...FF."], ["...T.T...", "..FF.FF.."]),
   paint: { H: "#5d5687", S: "#e6e2f0", K: "#c8303a", R: "#c8303a", W: "#ffffff", C: "#4b2f7a", T: "#5d5687", F: "#5a3a20" },

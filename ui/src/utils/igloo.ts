@@ -88,9 +88,10 @@ export const iglooBase = (heights: readonly number[], column: number) => buildBa
 // When an idle camp's elves build it: there's somewhere for it and snow enough to start, it isn't
 // finished, the crew aren't at work, and it's been quiet a little while. A ring goes on this often,
 // so the whole of it takes forty seconds. It and its housewarming are the big show, so they don't
-// come round often: one's started from the ground up no sooner than everyMs after the last one was.
+// come round often: one's started from the ground up 5 to 10 minutes (everyMs, drawn at random) after
+// the last one was, and once that's up it goes before anything else.
 export const BUILD_MS = 40_000; // how long the whole of it takes the elves
-export const BUILD = { quietMs: 20_000, rowMs: BUILD_MS / ROWS, everyMs: 600_000 } as const;
+export const BUILD = { quietMs: 20_000, rowMs: BUILD_MS / ROWS, everyMs: [300_000, 600_000] as const } as const;
 export function wantsBuild(built: number, base: number, busy: number, quietMs: number): boolean {
   return built < IGLOO_ROWS && base >= IGLOO_NEEDS && busy <= 0 && quietMs >= BUILD.quietMs;
 }

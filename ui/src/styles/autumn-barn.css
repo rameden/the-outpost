@@ -1,0 +1,94 @@
+/* The critters' harvest barn in Autumn's leaves (scenes/Ground.tsx draws it, utils/barn.ts is its shape,
+   scenes/autumn/Barn.tsx what moves at it, scenes/autumn/barndance.tsx its ending): red boards with darker
+   lines between them, white trim, a dark roof; the crew build it, passing boards up a ladder; then the
+   weathervane turns, a squirrel brings apples to the crate by the door, and now and then a critter
+   looks out of the hayloft. It takes no clicks and sits with the visitors. */
+.barn-board { fill: #b8322a; }     /* its boards ('R') */
+.barn-line { fill: #7e1f1a; }      /* the lines between them ('p') */
+.barn-stone { fill: #8a8580; }     /* its footing ('f') */
+.barn-trim { fill: #f4efe6; }      /* white trim ('t') */
+.barn-roof { fill: #4a3a36; }      /* its roof ('r') */
+.barn-roof-lit { fill: #7d6660; }  /* the roof's top edge ('l') */
+.barn-door { fill: #962722; }      /* its doors ('D') */
+.barn-dark { fill: #2b1712; }      /* the hayloft's dark ('o') */
+.barn-straw { fill: #e8c252; }     /* straw ('s') */
+
+.autumn-barn-life { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+.autumn-barn-life .scene-visitor, .autumn-barn-life .scene-say, .autumn-barn-life .scene-lob { position: absolute; }
+/* The crew: they walk and climb smoothly to where they're wanted next. */
+.barn-hand { transition: --at-x .5s linear, --at-y .9s linear; }
+.barn-board-held { position: absolute; left: -10px; bottom: -3px; }
+.barn-board-held svg, .barn-stack svg { display: block; }
+/* A board passed on is gone once it's caught: it doesn't stay where it landed. */
+.barn-pass .barn-board-held { animation: barn-caught var(--t) steps(1) both; }
+@keyframes barn-caught { 0% { opacity: 1; } 96%, 100% { opacity: 0; } }
+/* The ladder against the barn's end wall, its foot on the leaves: two rails, and rungs every three pixels' height. */
+.barn-ladder { position: absolute; width: 21px; margin-left: -10px; box-sizing: border-box; border: solid #7a4a22; border-width: 0 3px; transition: height .9s linear;
+  background: repeating-linear-gradient(to top, transparent 0 6px, #7a4a22 6px 9px); }
+/* The boards they saw, stacked. */
+.barn-stack { position: absolute; width: 0; height: 0; }
+.barn-stack svg { position: absolute; left: -10px; }
+.barn-stack svg:nth-child(1) { bottom: 0; }
+.barn-stack svg:nth-child(2) { bottom: 6px; left: -7px; }
+.barn-stack svg:nth-child(3) { bottom: 12px; }
+/* The foreman's plan on a stick in the leaves. */
+.barn-plan { position: absolute; width: 24px; height: 18px; margin-left: -12px; box-sizing: border-box; border: 3px solid #7a4a22; background-color: #2f5fa8;
+  background-image: linear-gradient(#cfe4ff 0 1px, transparent 1px), linear-gradient(90deg, #cfe4ff 0 1px, transparent 1px); background-size: 6px 6px; }
+.barn-plan::after { content: ""; position: absolute; left: 6px; top: 12px; width: 3px; height: 12px; background: #7a4a22; }
+
+/* Once it's done: the weathervane turning one way and the other, the crate, and who's at the hayloft. */
+.barn-vane, .barn-head, .barn-crate { position: absolute; width: 0; height: 0; }
+.barn-vane svg, .barn-head svg { position: absolute; left: 0; bottom: 0; }
+.barn-vane .vane-1 { opacity: 0; }
+.barn-vane.turning .vane-0 { animation: vane-a 7s steps(1) infinite; }
+.barn-vane.turning .vane-1 { animation: vane-b 7s steps(1) infinite; }
+@keyframes vane-a { 0% { opacity: 1; } 60% { opacity: 0; } 80% { opacity: 1; } }
+@keyframes vane-b { 0% { opacity: 0; } 60% { opacity: 1; } 80% { opacity: 0; } }
+.barn-crate svg { position: absolute; left: -12px; bottom: 0; }
+.barn-head svg { animation: barn-peek .3s steps(3) both; }
+@keyframes barn-peek { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+/* A squirrel bringing one more apple: from past the barn's end to the crate, where the apple goes in,
+   and back, then a while before the next. */
+.barn-fetch { animation: barn-fetch var(--fetch) linear infinite both; }
+.barn-fetch .scene-visitor-turn { animation: barn-fetch-turn var(--fetch) steps(1) infinite both; }
+.barn-fetch .scene-visitor-body { animation: scene-hop .36s steps(3) infinite; }
+.barn-apple { position: absolute; left: 6px; bottom: 12px; animation: barn-fetch-apple var(--fetch) steps(1) infinite both; }
+.barn-apple svg { display: block; }
+@keyframes barn-fetch {
+  0% { transform: translateX(var(--away)); opacity: 0; }
+  3% { opacity: 1; }
+  25%, 33% { transform: translateX(0); }
+  55% { transform: translateX(var(--away)); opacity: 1; }
+  58%, 100% { transform: translateX(var(--away)); opacity: 0; }
+}
+@keyframes barn-fetch-turn { 0% { scale: 1 1; } 30% { scale: -1 1; } }
+@keyframes barn-fetch-apple { 0% { opacity: 1; } 29% { opacity: 0; } }
+
+/* The barn dance: the doors slide open on a lamplit inside; notes from the fiddle; the dancers glide. */
+.barn-doorway { position: absolute; background: #2b1712; }
+.barn-lamp { position: absolute; inset: 6px 6px 0; background: radial-gradient(circle at 50% 35%, #ffd27a 0 6px, #e8913a 6px 14px, transparent 22px); opacity: 0; transition: opacity .6s steps(3); }
+.barn-doorway.open .barn-lamp { opacity: 1; }
+.barn-leaf { position: absolute; bottom: 0; transition: transform .8s steps(6); }
+.barn-leaf.left { left: 0; }
+.barn-leaf.right { right: 0; }
+.barn-doorway.open .barn-leaf.left { transform: translateX(calc(-1 * var(--slide))); }
+.barn-doorway.open .barn-leaf.right { transform: translateX(var(--slide)); }
+.barn-dancer { transition: --at-x .45s linear, --at-y .45s linear; }
+.barn-fiddle { position: absolute; left: 4px; bottom: 15px; }
+.barn-note, .barn-blown { position: absolute; left: -4px; bottom: -4px; }
+.barn-fiddle svg, .barn-note svg, .barn-blown svg { display: block; }
+.barn-blown { animation: barn-tumble .5s steps(4) infinite; }
+@keyframes barn-tumble { to { rotate: 360deg; } }
+/* The roof, lifted off by the gust and carried away, turning over as it goes. */
+.barn-roof-off { position: absolute; width: 0; height: 0; animation: barn-roof-off 2.4s ease-in both; }
+.barn-roof-off svg { position: absolute; left: 0; bottom: 0; display: block; }
+@keyframes barn-roof-off {
+  0% { transform: none; }
+  20% { transform: translate(calc(var(--way) * 10px), -24px) rotate(calc(var(--way) * 4deg)); }
+  90% { opacity: 1; }
+  100% { transform: translate(calc(var(--way) * 420px), -260px) rotate(calc(var(--way) * 40deg)); opacity: 0; }
+}
+/* Leaves puffing up as the walls fold down. */
+.barn-puff { position: absolute; width: 6px; height: 6px; margin: 0 0 -3px -3px; background: #e07a26;
+  box-shadow: -9px -3px 0 #c8402f, 9px -6px 0 #e8b23a, -4px -12px 0 #8a5a2b, 6px -15px 0 #c8402f; animation: barn-puff .5s steps(4) both; }
+@keyframes barn-puff { from { transform: scale(.4); opacity: 1; } to { transform: translateY(-12px) scale(1.4); opacity: 0; } }

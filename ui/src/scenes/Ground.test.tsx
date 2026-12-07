@@ -5,7 +5,8 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { Ground } from "./Ground.tsx";
-import { PLAY_NOW, REBUILD_AFTER, STAND } from "./useDrift.ts";
+import { PLAY_NOW, STAND } from "./useDrift.ts";
+import { buildWait } from "./activities.ts";
 import { WINTER } from "./winter/pack.ts";
 import type { Pack } from "./scene.ts";
 import { BUILD, BUILD_MS, IGLOO_ROWS } from "../utils/igloo.ts";
@@ -342,6 +343,30 @@ test("a pack with no build, no forts and no cap: just the drift, its own visitor
   expect(localStorage.getItem("camp-snowpack")).toBeNull();
 });
 
+test("an activity on a clock comes round once in its 5 to 10 minutes, not sooner, and a pack with only those waits for them", () => {
+  ticking(2027, 1, 6);
+  const View = () => <g className="clocked" />;
+  const timed: Pack = { ...WINTER, id: "timed", kept: "camp-timed", build: undefined, forts: undefined,
+    activities: [{ name: "clocked", ms: 30_000, every: [300_000, 600_000], can: () => true, View }] };
+  localStorage.setItem("camp-timed", JSON.stringify({ h: Array(400).fill(30) }));
+  render(<Ground pack={timed} visitors />);
+  const starts: number[] = [];
+  let was = false;
+  for (let s = 1; s <= 1_500; s++) {
+    pass(1_000);
+    const now = document.querySelector(".scene-play")?.getAttribute("data-activity") === "clocked";
+    if (now && !was) starts.push(s);
+    was = now;
+  }
+  expect(starts.length).toBeGreaterThanOrEqual(2);
+  expect(starts[0]).toBeGreaterThanOrEqual(300);
+  expect(starts[0]).toBeLessThanOrEqual(601);
+  for (let i = 1; i < starts.length; i++) {
+    expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(330); // (its 30 seconds, then 5 to 10 minutes)
+    expect(starts[i] - starts[i - 1]).toBeLessThanOrEqual(632);
+  }
+}, 30_000);
+
 test("the finished igloo stands 20 to 30 seconds, with cocoa on it, and then the housewarming takes it down", () => {
   ticking(2027, 1, 6);
   localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS }));
@@ -357,7 +382,7 @@ test("the finished igloo stands 20 to 30 seconds, with cocoa on it, and then the
   expect(seen.filter((p) => p && p !== "cocoa" && p !== "housewarming")).toEqual([]); // nothing else while it stands
 });
 
-test("after the housewarming they play in the open snow, and build the igloo again only ten minutes after they last started it", () => {
+test("after the housewarming they play in the open snow, and build the igloo again 5 to 10 minutes after they last started it", () => {
   ticking(2027, 1, 6);
   // An igloo they've just finished, started a little while ago (kept with the drift, so a reload doesn't bring the next one early).
   const begun = Date.now() - BUILD_MS;
@@ -366,7 +391,7 @@ test("after the housewarming they play in the open snow, and build the igloo aga
   const playing = () => document.querySelector(".scene-play")?.getAttribute("data-activity") ?? null;
   const building = () => (igloo()?.getAttribute("data-built") ?? "0") !== "0" && !playing();
   let downAt = -1, played = 0, was: string | null = null, rebuiltAt = -1;
-  for (let s = 0; s < 700 && rebuiltAt < 0; s++) {
+  for (let s = 0; s < 800 && rebuiltAt < 0; s++) {
     pass(1_000);
     const now = playing();
     if (downAt < 0 && was === "housewarming" && now !== "housewarming") downAt = s;
@@ -374,14 +399,42 @@ test("after the housewarming they play in the open snow, and build the igloo aga
     if (downAt >= 0 && building()) rebuiltAt = Date.now();
     was = now;
   }
+  const wait = buildWait(BUILD.everyMs, begun);
+  const longest = Math.max(...WINTER.activities.map((a) => a.ms));
+  expect(wait).toBeGreaterThanOrEqual(300_000);
+  expect(wait).toBeLessThanOrEqual(600_000);
   expect(downAt).toBeGreaterThan(0);
   expect(rebuiltAt).toBeGreaterThan(0);
-  expect(rebuiltAt - begun).toBeGreaterThanOrEqual(BUILD.everyMs);
-  expect(rebuiltAt - begun).toBeLessThan(BUILD.everyMs + 60_000); // and not long after, the camp still quiet
-  expect(played).toBeGreaterThanOrEqual(REBUILD_AFTER);
+  expect(rebuiltAt - begun).toBeGreaterThanOrEqual(wait);
+  expect(rebuiltAt - begun).toBeLessThan(wait + longest + 5_000); // once it's due, only what's under way holds it up
+  expect(played).toBeGreaterThanOrEqual(1);
   pass(6_000); // (saved)
-  expect(JSON.parse(localStorage.getItem("camp-snowpack")!).begun).toBeGreaterThanOrEqual(begun + BUILD.everyMs);
+  expect(JSON.parse(localStorage.getItem("camp-snowpack")!).begun).toBeGreaterThanOrEqual(begun + wait);
 }, 30_000); // (a long stretch of fake time: it takes a while under load)
+
+test("a build on a clock (everyMs a pair) comes round on that alone, nothing else played first", () => {
+  ticking(2027, 1, 6);
+  const every = [300_000, 600_000] as const;
+  const clocked: Pack = { ...WINTER, build: { ...WINTER.build!, everyMs: every }, activities: WINTER.activities.filter((a) => a.ending) };
+  const begun = Date.now() - BUILD_MS;
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS, begun }));
+  render(<Ground pack={clocked} visitors />);
+  const playing = () => document.querySelector(".scene-play")?.getAttribute("data-activity") ?? null;
+  let downAt = -1, others = 0, was: string | null = null, rebuiltAt = -1;
+  for (let s = 0; s < 700 && rebuiltAt < 0; s++) {
+    pass(1_000);
+    const now = playing();
+    if (downAt < 0 && was && !now) downAt = s;
+    if (downAt >= 0 && now) others++;
+    if (downAt >= 0 && (igloo()?.getAttribute("data-built") ?? "0") !== "0" && !now) rebuiltAt = Date.now();
+    was = now;
+  }
+  const wait = buildWait(every, begun);
+  expect(downAt).toBeGreaterThan(0);
+  expect(others).toBe(0);
+  expect(rebuiltAt - begun).toBeGreaterThanOrEqual(wait);
+  expect(rebuiltAt - begun).toBeLessThan(wait + 60_000);
+}, 30_000);
 
 test("a drift kept more than a few days ago is gone when the page comes back; one kept with no day is read as it was", () => {
   ticking(2026, 12, 10);

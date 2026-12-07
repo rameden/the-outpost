@@ -1,0 +1,14 @@
+/* Spring's maypole (scenes/spring/maypole.tsx), inside the visitors' layer (scenes.css): a box over the whole window
+   that things are placed in from the left and bottom. The pole is drawn from its foot and tipped about it as it's
+   walked up and down; the ribbons are one picture in front of it and one behind, so the dancers weave between.
+   Nothing here takes a click. */
+.mp-scene { inset: 0; }
+.mp-scene > * { position: absolute; }
+.mp-scene svg { display: block; }
+.mp-pole, .mp-tilt { width: 0; height: 0; }
+.mp-tilt { position: absolute; left: 0; bottom: 0; }
+.mp-stick { position: absolute; left: -6px; bottom: 0; }
+.mp-carry { position: absolute; left: -9px; bottom: -6px; }
+.mp-ribbons { left: 0; bottom: 0; }
+.mp-say { inset: 0; z-index: 5; }
+.mp-say > * { position: absolute; }

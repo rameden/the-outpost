@@ -54,10 +54,15 @@ export interface Doing {
 
 export interface ViewProps { stage: Stage; doing: Doing; rand: () => number }
 
+// A clock's two times, the least and the most, in ms (5 to 10 minutes: [300_000, 600_000]).
+export type Every = readonly [number, number];
+
 export interface Activity {
   name: string;
   ms: number;                    // the longest it runs
   share?: number;                // how often it's picked, against the others' (1 unless said)
+  every?: Every;                 // it comes round on a clock: once in this long, at random between the two (from the page
+                                 // opening, then from when it last ended); not sooner, and before the others once it's due
   can(stage: Stage): boolean;    // whether it can happen now (a mound to sled down, the build standing...)
   ending?: boolean;              // it takes the build down: it comes once the build's stood a while, before anything else
   onBuild?: boolean;             // it happens on the finished build, in the while it stands before its ending (one, at most)
@@ -84,7 +89,8 @@ export interface Build {
   className: string;             // on the group it's drawn in
   columns: number;               // how wide it is, in drift pixels
   rowMs: number;                 // how long each row takes them
-  everyMs?: number;              // the least time from starting it from the ground up to starting it again (none unless said; one half-built carries on)
+  everyMs?: number | Every;      // the least time from starting it from the ground up to starting it again (none unless said; one half-built carries on):
+                                 // a set time, or at random between two, in which case it doesn't wait for other activities first (REBUILD_AFTER)
   holds: number;                 // it falls if the drift under it gets shallower than this
   windows: readonly { column: number; row: number; wide: number }[]; // where they can look out, from its bottom-left (drift pixels)
   windowTall: number;
