@@ -1,0 +1,29 @@
+/* The leaf-pile jump (scenes/autumn/leafjump.tsx), inside the critters' layer (scenes.css): a box over the whole window
+   that things are placed in from the left and bottom. The platform is drawn from the foot of its ladder, flipped to point
+   at the window's middle, each of its parts a picture of the same size; the pile is drawn from the middle of its foot.
+   Nothing here takes a click. */
+.leafjump-scene { inset: 0; }
+.leafjump-scene > * { position: absolute; }
+.leafjump-scene svg { display: block; }
+.leafjump-tower, .leafjump-flip, .leafjump-pile, .leafjump-burst { width: 0; height: 0; }
+.leafjump-flip { position: absolute; left: 0; bottom: 0; }
+.leafjump-part { position: absolute; left: 0; bottom: 0; }
+.leafjump-pile svg { position: absolute; left: -42px; bottom: 0; }
+.leafjump-carry { position: absolute; left: -12px; bottom: 26px; }
+/* A rake held out in front, pushed and pulled through the leaves. */
+.leafjump-rake { position: absolute; left: 2px; bottom: 0; animation: leafjump-rake .6s steps(2) infinite alternate; }
+@keyframes leafjump-rake { to { transform: translateX(5px); } }
+/* Leaves thrown up out of the pile where someone lands: each up and out, then fluttering down as it fades. */
+.leafjump-leaf { position: absolute; left: -2px; bottom: 0; width: 4px; height: 3px; opacity: 0; animation: leafjump-fly 1.3s ease-out var(--t) forwards; }
+.leafjump-leaf-1 { background: var(--decor-bit-1); }
+.leafjump-leaf-2 { background: var(--decor-bit-2); }
+.leafjump-leaf-3 { background: var(--decor-bit-3); }
+.leafjump-leaf-4 { background: var(--decor-bit-4); }
+@keyframes leafjump-fly {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  35% { opacity: 1; transform: translate(calc(var(--dx) * .55), var(--up)) rotate(90deg); }
+  100% { opacity: 0; transform: translate(var(--dx), 8px) rotate(220deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .leafjump-rake, .leafjump-leaf { animation: none; }
+}
