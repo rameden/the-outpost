@@ -381,8 +381,12 @@ test("scrolled up, Jump to latest appears, says when something new came in, and 
   expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
   send(store, { type: "text", ...qm, text: "Second part.", expeditionId: "j1" });
   expect(box.top()).toBe(400); // it doesn't pull you down while you read
-  const jump = screen.getByRole("button", { name: "New messages" });
+  // It says who said what since: a review by its findings and must-fixes.
+  const jump = screen.getByRole("button", { name: "Quartermaster: new message" });
   expect(jump.querySelector(".dot.live")).toBeTruthy();
+  send(store, { type: "text", who: "Warden", emoji: "🛡️", depth: 0, expeditionId: "j1",
+    text: "Review.\n\n```findings\n" + JSON.stringify([{ severity: "blocker", file: "a.ts", title: "Breaks" }, { severity: "should", file: "b.ts", title: "Leaks" }]) + "\n```" });
+  expect(jump.textContent).toBe("Quartermaster: new message·Warden: 2 findings1 must fix");
 
   fireEvent.click(jump);
   expect(box.scrolls).toEqual([{ top: 2000, behavior: "auto" }]); // no motion preference to read here: straight there

@@ -17,6 +17,7 @@ import { worksInRepo, type FeedNode } from "./reducer.ts";
 import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { useFeed, type FeedStore } from "./store.ts";
 import { Nodes, type OnReply } from "./Nodes.tsx";
+import { arrivals, messageIds, type Arrival } from "./findingsDock.ts";
 
 import { w, a as an } from "../utils/words.ts";
 // Also what Today offers a newcomer to try (components/Home.tsx).
@@ -84,6 +85,10 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
   // Scrolled up from the end: a button to jump back, which says so when something new has come in since.
   const [away, setAway] = useState(false);
   const [fresh, setFresh] = useState(false);
+  // The messages there were when you scrolled up, so the button can say who has said what since.
+  const latest = useRef(items);
+  latest.current = items;
+  const seenAt = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -97,7 +102,8 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
       else if (top() < last - 2) stick.current = false;
       last = top();
       setAway(!stick.current);
-      if (stick.current) setFresh(false);
+      if (stick.current) { setFresh(false); seenAt.current = null; }
+      else seenAt.current ??= messageIds(latest.current);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -107,7 +113,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     return () => { el.removeEventListener("scroll", onScroll); window.removeEventListener("scroll", onScroll); resized?.disconnect(); };
   }, []);
   // Opening another conversation starts at its newest line.
-  useLayoutEffect(() => { stick.current = true; setAway(false); setFresh(false); }, [viewKey]);
+  useLayoutEffect(() => { stick.current = true; setAway(false); setFresh(false); seenAt.current = null; }, [viewKey]);
   useLayoutEffect(() => {
     const el = box.current;
     if (el && !stick.current) setFresh(true); // more came in while you were reading further up
@@ -131,11 +137,14 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     stick.current = true;
     setAway(false);
     setFresh(false);
+    seenAt.current = null;
     const behavior: ScrollBehavior = motionOK() ? "smooth" : "auto";
     if (paged()) window.scrollBy({ top: leftBelow(el), behavior });
     else if (typeof el.scrollTo === "function") el.scrollTo({ top: el.scrollHeight, behavior });
     else el.scrollTop = el.scrollHeight;
   }
+
+  const since = useMemo(() => (fresh && seenAt.current ? arrivals(items, seenAt.current) : []), [fresh, items]);
 
   return (
     <>
@@ -158,10 +167,29 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
       <button type="button" className={cx("chip", "jump-latest", fresh && "fresh")} onClick={jump}
         title={fresh ? "Something new came in: go to the newest message" : "Go to the newest message"}>
         {fresh && <span className="dot live" aria-hidden="true" />}
-        <span>{fresh ? "New messages" : "Jump to latest"}</span>
+        {since.length ? <Arrived list={since} /> : <span>{fresh ? "New messages" : "Jump to latest"}</span>}
         <Icon name="chevron" />
       </button>
     )}
     </>
+  );
+}
+
+// Who has said what since you scrolled up: the last two to speak, a review by its findings.
+const SHOWN_ARRIVALS = 2;
+function Arrived({ list }: { list: Arrival[] }) {
+  const shown = list.slice(-SHOWN_ARRIVALS);
+  const more = list.length - shown.length;
+  return (
+    <span className="arrived">
+      {shown.map((a, i) => (
+        <span key={a.who} className="arrival">
+          {i > 0 && <span className="arrival-sep" aria-hidden="true">·</span>}
+          <span>{a.who}: {a.findings ? `${a.findings} ${a.findings === 1 ? "finding" : "findings"}` : "new message"}</span>
+          {a.blockers > 0 && <span className="pill bad">{a.blockers} must fix</span>}
+        </span>
+      ))}
+      {more > 0 && <span className="arrival-sep">+{more} more</span>}
+    </span>
   );
 }

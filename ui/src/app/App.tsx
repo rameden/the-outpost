@@ -24,6 +24,7 @@ import { LayoutEditor } from "../components/LayoutEditor.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { hear, MENU_BROWSER } from "../services/bus.service.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
+import { FindingsDock } from "../feed/FindingsDock.tsx";
 import { Palette } from "../components/Palette.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
@@ -405,6 +406,8 @@ export function App({ store }: { store: FeedStore }) {
                     {/* What the page has to say back (nothing to rate, a file it couldn't find, "queued"). All runs shows the ones it records in the feed itself. */}
                     <StatusLine skipFed={inAll} />
                     {view.kind === "conversation" && thread && !page && <GoalBar goal={S?.goals?.find((g) => g.thread === thread)} paused={!!S?.paused} refresh={refresh} />}
+                    {/* A conversation's review findings you haven't dealt with yet, kept in sight over the message box. */}
+                    {view.kind === "conversation" && !page && !missing && <ZoneBoundary name="Findings"><FindingsDock store={store} view={view} past={past} /></ZoneBoundary>}
                     <ZoneBoundary name="The message box">
                       <Composer ref={composer} S={S} store={store} refresh={refresh} patch={patch} context={context}
                         onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} projectPick={projectPick} />
