@@ -6,6 +6,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CATAPULT, CATAPULT_MS, CHEER, LET_GO, SPLAT, THROWS, armAt, ends, keys, place, pose, standing, throwAt } from "./catapult.tsx";
 import { HALLOWEEN } from "./pack.ts";
+import { Ground } from "../Ground.tsx";
+import { PLAY_NOW } from "../useDrift.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
@@ -97,4 +99,39 @@ test("it shows nothing if the room's gone by the time it starts", () => {
 test("its splat bursts once and fades: nothing in it repeats or flickers", () => {
   const css = readFileSync(join(import.meta.dirname, "../../styles/halloween-catapult.css"), "utf8");
   expect(css).not.toMatch(/infinite|alternate/);
+});
+
+test("in the scene, the ghost stands on the heap (a little over it) through and after the launches, lumps and all", () => {
+  vi.setSystemTime(new Date(2026, 9, 24, 12));
+  const was = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { value: 1400, configurable: true });
+  localStorage.setItem(HALLOWEEN.kept, JSON.stringify({ h: Array(500).fill(30) })); // as deep as its first day lets it: in mounds
+  try {
+    render(<Ground pack={HALLOWEEN} visitors />);
+    pass(500);
+    act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "catapult" })); });
+    expect(document.querySelector(".scene-play")?.getAttribute("data-activity")).toBe("catapult");
+    const heap = document.querySelector(".scene-ground")!;
+    // The heap's top at x (px up), as drawn.
+    const top = (x: number) => {
+      const tall = +heap.getAttribute("height")!;
+      const col = [...heap.querySelector(".scene-body")!.getAttribute("d")!.matchAll(/M(\d+) (\d+)h3v\d+/g)].find(([, at]) => +at <= x && x < +at + 3);
+      return col ? tall - +col[2] : null;
+    };
+    let seen = 0;
+    for (let t = 0; t < CATAPULT_MS; t += 250) {
+      pass(250);
+      const ghost = document.querySelector<HTMLElement>(".cat-ghost");
+      if (!ghost || t < THROWS + LET_GO) continue; // (from about the first launch, its march in being at most five seconds)
+      const x = parseFloat(ghost.style.getPropertyValue("--at-x")), y = -parseFloat(ghost.style.getPropertyValue("--at-y")), under = top(x);
+      if (under == null) continue; // (off the window, coming or going)
+      expect(y).toBeGreaterThanOrEqual(under);
+      expect(y).toBeLessThanOrEqual(under + 12);
+      seen++;
+    }
+    expect(seen).toBeGreaterThan(20);
+  } finally {
+    Object.defineProperty(window, "innerWidth", { value: was, configurable: true });
+    localStorage.clear();
+  }
 });
