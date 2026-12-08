@@ -12,7 +12,7 @@ import { clearGoal, goalFor, resumeGoal, setGoal } from "../services/run/goals.s
 import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { resumeNow } from "../stores/limits.store.js";
 import { allTurns, setPlanAside } from "../stores/threads.store.js";
-import { giveFeedback, skipRating, unratedList } from "../services/memory/feedback.service.js";
+import { autoRateUnrated, giveFeedback, skipRating, unratedList } from "../services/memory/feedback.service.js";
 import { adhdVersion } from "../services/run/adhdversion.service.js";
 import { recordSignal, sendsFindingsBack, signalText } from "../stores/signals.store.js";
 import { aboutWork, afterResume, drain, keepQueue, kickGoal, planStarted, queuedWork, runningWork, stopWork } from "../services/run/queue.service.js";
@@ -52,6 +52,9 @@ export const runRoutes: Route[] = [
     skipRating(body.id);
     return send(res, 200, { ok: true });
   }, { fails: 400 }),
+  // Auto-rate the Rate page ({ preview? }): thumbs and skips by plain rules, the rest left for you
+  // (autorate.service.ts). With preview: true it only says what it would do.
+  post("/api/unrated/auto", { preview: flag }, ({ res, body }) => send(res, 200, { ok: true, ...autoRateUnrated({ preview: body.preview }) })),
 
   // Link a folder on your disk ({ path, access: "read" | "write" }) instead of uploading it.
   // Your rating of a finished run ({ id, rating: "up" | "down", note?, keep? }); see feedback.service.ts.

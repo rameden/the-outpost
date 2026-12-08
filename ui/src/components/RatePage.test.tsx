@@ -29,3 +29,28 @@ test("lists them, a thumb (with its note) records the rating and takes the card 
   expect(posts().map(([u]) => String(u))).toEqual([expect.stringContaining("/api/feedback"), expect.stringContaining("/api/unrated/skip")]);
   expect(JSON.parse(String((posts()[1][1] as RequestInit).body))).toEqual({ id: "e1" });
 });
+
+test("Auto-rate shows what it would do first, and only rates on Do it", async () => {
+  let left = runs;
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const u = String(url);
+    if (u.includes("/api/unrated/auto")) {
+      const preview = JSON.parse(String(init?.body)).preview;
+      if (!preview) left = [runs[1]];
+      return new Response(JSON.stringify({ ok: true, rated: [{ expedition: "e2", title: "Fix the login", task: "Fix it", rating: "up", why: "Answered what was asked." }], left: 1 }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ runs: left }), { status: 200 });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<RatePage S={{ unrated: { count: 2 } } as unknown as CampState} />);
+  await screen.findByText("Fix the login");
+  fireEvent.click(screen.getByRole("button", { name: "Auto-rate…" }));
+  await screen.findByText("Auto-rate would give 1 👍; 1 left for you.");
+  expect(screen.getByText("Fix the login")).toBeTruthy(); // nothing rated yet
+  const autoPosts = () => fetch.mock.calls.filter(([u]) => String(u).includes("/api/unrated/auto")).map(([, i]) => JSON.parse(String(i?.body)));
+  expect(autoPosts()).toEqual([{ preview: true }]);
+  fireEvent.click(screen.getByRole("button", { name: "Do it" }));
+  await screen.findByText("Auto-rated: 1 👍; 1 left for you.");
+  await waitFor(() => expect(screen.queryByText("Fix the login")).toBeNull());
+  expect(autoPosts()).toEqual([{ preview: true }, { preview: false }]);
+});
