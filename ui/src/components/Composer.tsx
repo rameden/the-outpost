@@ -1,11 +1,13 @@
 // Where you write to the camp: the message box, attachments (files, folders, images, links,
 // linked folders), @ mentions of crew and project files, and follow-ups to an earlier expedition.
 
-import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
 import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { COMMANDS, parseCommand, say, type Sent } from "../services/bus.service.ts";
-import type { FeedStore } from "../feed/store.ts";
+import { useFeed, type FeedStore } from "../feed/store.ts";
+import type { FeedState } from "../feed/reducer.ts";
+import { suggestReply } from "../feed/suggest.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 import type { CampState, Link, PendingAttachment, SendResult, TicketAttached, TicketRef, Uploaded } from "../types/camp.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
@@ -74,6 +76,14 @@ export type SendContext = { replyTo?: string; project?: string; placeholder?: st
 // hidden: on a page that isn't a conversation (Projects, Jira, the wiki) there's no message box.
 // It stays in the page, out of sight, so what's attached or half-written is still there when you're back.
 // (memo: it's drawn again when what it's given changes, not each time the feed gets a word.)
+// The answer of the run a reply follows, once it has finished well ("" when there's none).
+const answerOf = (s: FeedState, run: string | undefined): string => {
+  const exp = run ? s.items.findLast((n) => n.kind === "exp" && n.expId === run) : undefined;
+  if (exp?.kind !== "exp" || exp.end?.status !== "done") return "";
+  const msg = exp.nodes.findLast((n) => n.kind === "msg");
+  return msg?.kind === "msg" ? msg.text : "";
+};
+
 // The menu on Stop while an expedition works: what Enter does, queue it for later or say it to the crew now.
 const SEND_OPTIONS = [
   { label: "Queue", now: false, get hint() { return `Sends once the ${w("expedition")} has finished`; } },
@@ -125,11 +135,17 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   // This conversation's run is working: Send talks to it, unless you've pressed Reply on another run or chained this one.
   const live = !reply && !afterLive && context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null;
   const [queueOpen, setQueueOpen] = useState(false);
+  // What the run you're replying to leads to ("Next step: …"), offered as the empty box's ghost
+  // text: Tab takes it into the box (to send or change), Esc waves it off (suggest.ts).
+  const answer = useFeed(store, (s) => answerOf(s, context?.replyTo));
+  const suggested = useMemo(() => (answer ? suggestReply(answer) : null), [answer]);
+  const [waved, setWaved] = useState<string | null>(null);
   const queueMenu = useRef<HTMLDivElement>(null);
   const [stopping, setStopping] = useState<string | null>(null);
   // The menu's highlighted option: it follows the mouse and the arrow keys, and starts on what Enter does (Queue or Steer, below).
   const [pickAt, setPickAt] = useState(0);
   const typed = !!text.trim() || pending.length > 0;
+  const offered = !typed && !text && !live && !reply && !afterLive && suggested !== waved ? suggested : null;
   useEffect(() => { if (!live) setQueueOpen(false); }, [live]);
   // Messages queued behind the run go one after another, each after the last: find the end of the line.
   const queueEnd = (run: string) => queueBehind(S?.queued, run).at(-1)?.id ?? run;
@@ -426,6 +442,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); return pickMention(mention.index); }
       if (ev.key === "Escape") { ev.preventDefault(); return setMention(null); }
     }
+    if (offered && !mention && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      if (ev.key === "Tab") { ev.preventDefault(); select.current = [offered.length, offered.length]; return setText(offered); }
+      if (ev.key === "Escape") { ev.preventDefault(); return setWaved(offered); }
+    }
     // ↑/↓ in an empty box: your earlier messages here (recall.ts). Never while a menu is open.
     const dir = mention ? undefined : whichOf(["recall-back", "recall-on"], ev);
     if (dir && draftKey?.startsWith("c:")) {
@@ -645,7 +665,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           onNote={(note) => { void addFiles([noteFile(note)]); closeMenu(); focus(); }} />
       )}
       <form className="composer-box" onSubmit={(ev) => void submit(ev, !!live && steer && !/^@\w+/.test(text.trim()))}>
-        <MessageInput ref={input} placeholder={live ? (steer ? `Steer: the ${w("crew")} reads it on their next step…` : "Queue a message for when they're done…") : context?.placeholder ?? `Ask the ${leadName()}…`} label={`Request for the ${w("camp")}`} value={text}
+        <MessageInput ref={input} placeholder={offered ?? (live ? (steer ? `Steer: the ${w("crew")} reads it on their next step…` : "Queue a message for when they're done…") : context?.placeholder ?? `Ask the ${leadName()}…`)} hint={offered ? "Tab" : undefined} label={`Request for the ${w("camp")}`} value={text}
           onChange={(t) => { setText(t); updateMention(); }} onClick={updateMention} onKeyDown={onKeyDown} onPaste={onPaste} />
         {/* One row under the text: the + menu, the branch the request will work on (click for the menu's Work in panel), send. */}
         <div className="composer-bar">
