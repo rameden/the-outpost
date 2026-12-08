@@ -20,7 +20,7 @@ Outpost runs on macOS and Linux. Windows isn't supported.
 
 **The desktop app** in your Applications folder (`npm run app:install`) is macOS only. On Linux, `npm run app` opens the same windows from a terminal; see [Outposts](outposts.md#the-desktop-app).
 
-**Keeping an outpost running** on a machine of its own (`scripts/keep/keep.sh`) uses a systemd user service on Linux, where macOS uses launchd; see [Remote access](remote-access.md#on-a-machine-of-its-own) for the steps that differ.
+**Keeping Outpost running** on a machine of its own (`scripts/keep/keep.sh`) runs the star chart as a systemd user service on Linux, where macOS uses launchd, and the chart keeps the outposts running; see [Remote access](remote-access.md#on-a-machine-of-its-own) for the steps that differ.
 
 ## Files
 
@@ -68,7 +68,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `CAMP_UI_PORT` | The live-reload page's port under `npm run ui`. |
 | `HUB_PORT` | The star chart's port (`npm start`), 4700 unless you set another between 1024 and 65535. |
 | `HUB_LAN` | `=1` or `=0` turns the star chart's LAN mode on or off whatever `CAMP_LAN` says. Without it the chart follows `CAMP_LAN`, `CAMP_HOST` and `CAMP_NAMES` from the shell or this checkout's `.env`. |
-| `OUTPOST_SUPERVISED` | `1` when a job (launchd, systemd) keeps the star chart running and starts it again when it stops. The chart then restarts itself when asked (its Updates panel, `npm start -- --restart`). `scripts/keep/keep.sh` writes it into every job it installs. |
+| `OUTPOST_SUPERVISED` | `1` when a job (launchd, systemd) keeps the star chart running and starts it again when it stops. The chart then restarts itself when asked (its Updates panel, `npm start -- --restart`), and keeps a note of the outposts it has going (`camp/.chart-again.json`), so it starts them again whenever it starts. `scripts/keep/keep.sh` writes it into the job it installs. |
 | `OUTPOSTS_DIR` | Where outposts other than the first are kept. `~/Outposts` unless set. |
 | `CAMP_NEW_TOKEN` | `=1` makes a new key for the outpost on its next start, signing every browser out. |
 | `CAMP_APPROVE_PLANS` | `=0` skips plan approval. |

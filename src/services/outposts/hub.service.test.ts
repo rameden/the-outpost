@@ -238,6 +238,28 @@ test("back from a restart, the chart starts again the outposts it had going, onc
   }
 });
 
+test("kept as a job, the chart keeps its note of the outposts going, so they come back every time it starts", async () => {
+  const home = mkdtempSync(join(tmpdir(), "outpost-hub-again-"));
+  const away = await fakeOutpost(randomBytes(24).toString("hex"), () => "unused");
+  mkdirSync(join(home, "away", "camp"), { recursive: true });
+  writeFileSync(join(home, "away", "camp", "outpost.json"), JSON.stringify({ name: "Away", port: away.port }));
+  const againFile = join(home, ".chart-again.json");
+  writeFileSync(againFile, JSON.stringify({ ids: ["away", "gone-since"] }));
+  const before = process.env.OUTPOSTS_DIR;
+  process.env.OUTPOSTS_DIR = home;
+  const hub = startHub({ port: 0, log: () => {}, againFile, remember: true });
+  try {
+    await hub.listen();
+    assert.deepEqual(await hub.bringBack(), ["Away"]);
+    assert.deepEqual(JSON.parse(readFileSync(againFile, "utf8")), { ids: ["away"] }); // kept, now of what came back
+    assert.deepEqual(await hub.bringBack(), ["Away"]);  // and the next start brings it back again
+  } finally {
+    await hub.close();
+    await away.close();
+    if (before === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = before;
+  }
+});
+
 // A request with the Host it names. (fetch won't set Host, so http.request.)
 function call(url: string, path: string, o: { method?: string; host?: string; headers?: Record<string, string>; body?: object } = {}) {
   const u = new URL(url);
@@ -329,3 +351,4 @@ test("in LAN mode, the chart wants its own key from another machine, and Enter g
     if (before === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = before;
   }
 });
+

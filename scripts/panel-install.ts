@@ -1,0 +1,94 @@
+// Set the panel (desktop/panel/main.ts) to start with the desktop on the Linux box that runs Outpost
+// under systemd, and start it now.  npm run panel:install   (-- --remove takes it away)
+//
+// The panel is a systemd user job too, outpost-panel.service, tied to the graphical session: it
+// starts when you log in at the box's screen and stops when you log out, and systemd hands it the
+// session's display. So it can be started (or started again after a pull) over SSH as well,
+// while someone is logged in there: systemctl --user restart outpost-panel.
+//
+// It runs from X11 (XWayland), not Wayland: under Wayland a window can't say where it goes, and the
+// panel goes in the top right corner, under the indicator. And without Chromium's sandbox
+// (--no-sandbox): Ubuntu from 24.04 keeps programs from making the user namespaces it needs
+// (kernel.apparmor_restrict_unprivileged_userns), and the way round that is root's (an AppArmor
+// profile, or a setuid chrome-sandbox). The panel's one page is its own, from a data: address, with
+// no script but its preload and nothing loaded from anywhere, so there's nothing for a sandbox to hold.
+//
+// Linux only: on a Mac, Outpost's jobs are launchd's and the desktop app shows them
+// (npm run panel -- --demo still shows the panel there, with a made-up state).
+
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const NAME = "outpost-panel.service";
+const UNIT = join(homedir(), ".config", "systemd", "user", NAME);
+
+const say = (s: string) => console.log(s);
+const sd = (...args: string[]) => execFileSync("systemctl", ["--user", ...args], { stdio: "inherit" });
+
+if (process.platform !== "linux") {
+  console.error("The panel is for the Linux box that runs Outpost under systemd. To look at it here: npm run panel -- --demo");
+  process.exit(1);
+}
+
+if (process.argv.includes("--remove")) {
+  if (existsSync(UNIT)) {
+    try { sd("disable", "--now", NAME); } catch { /* already stopped */ }
+    rmSync(UNIT);
+    sd("daemon-reload");
+    say("The panel is stopped, and won't start with the desktop again.");
+  } else say("The panel isn't set up here.");
+  process.exit(0);
+}
+
+// Electron's own binary: npm leaves it out when the install skipped downloads (ELECTRON_SKIP_BINARY_DOWNLOAD).
+const require = createRequire(import.meta.url);
+let electron = "";
+try { electron = require("electron") as string; } catch { /* not downloaded */ }
+if (!electron || !existsSync(electron)) {
+  say("Downloading Electron's binary (it wasn't installed)…");
+  execFileSync(process.execPath, [join(ROOT, "node_modules", "electron", "install.js")], { cwd: ROOT, stdio: "inherit" });
+  delete require.cache[require.resolve("electron")];
+  electron = require("electron") as string;
+}
+
+say("Building the panel…");
+execFileSync(process.execPath, ["--import", "tsx", join(ROOT, "scripts", "desktop-build.ts")], { cwd: ROOT, stdio: "inherit" });
+
+// Node for what the panel runs (git, npm, the desktop build after a pull), at a path that lasts
+// past this shell: fnm's per-shell folder is gone at the next boot (scripts/keep/service.sh, lasting_bin).
+const nodeBin = /fnm_multishells|^\/run\/|^\/tmp\//.test(process.execPath) ? realpathSync(process.execPath) : process.execPath;
+const PATH = [dirname(nodeBin), join(homedir(), ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"].join(":");
+
+// One word for a unit file, in double quotes, with what systemd would otherwise expand escaped.
+const q = (s: string) => `"${s.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
+
+const env = [`PATH=${PATH}`, ...["HUB_PORT"].flatMap((v) => (process.env[v] ? [`${v}=${process.env[v]}`] : []))];
+mkdirSync(dirname(UNIT), { recursive: true });
+writeFileSync(UNIT, `[Unit]
+Description=Outpost: the panel in the top bar
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+WorkingDirectory=${ROOT}
+ExecStart=${[electron, "--ozone-platform=x11", "--no-sandbox", join(ROOT, "desktop", "dist", "panel.cjs")].map(q).join(" ")}
+${env.map((e) => `Environment=${q(e)}`).join("\n")}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+`);
+sd("daemon-reload");
+sd("enable", NAME);
+try {
+  sd("restart", NAME);
+  say("The panel is running: look for the dot in the top bar. It starts with the desktop from now on.");
+} catch {
+  say("Set up. It starts the next time someone logs in at this machine's screen.");
+}

@@ -89,7 +89,7 @@ export function useUpdates(ask: Ask, reload: () => void = () => window.location.
     try { was = (await ask<{ boot?: string }>("/api/restart", {})).boot ?? ""; }
     catch (e) { setError(why(e)); setBusy(null); return; }
     if (await backFrom(was)) return reload();
-    setError("Outpost hasn't come back after five minutes. Its log on that machine says why (scripts/keep/keep.sh chart status).");
+    setError("Outpost hasn't come back after five minutes. Its log on that machine says why (scripts/keep/keep.sh status).");
     setBusy(null);
   };
 
