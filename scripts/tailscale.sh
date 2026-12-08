@@ -10,12 +10,13 @@
 #
 # Locks: your tailnet sign-in (Google, with its 2-step verification), then Mae's own key.
 #
-# This is the backup way in; the main one is the Lightsail relay (scripts/relay/relay.sh). Both
-# share one job for Mae (launchd on macOS, a systemd user service on Linux: scripts/relay/service.sh),
-# so both can be on at once.
+# This is the backup way in; the main one is the Lightsail relay (scripts/relay/relay.sh). Mae is
+# the star chart's to start, as every outpost is, and its job (relay.sh chart install: launchd on
+# macOS, a systemd user service on Linux) tells the outposts it starts this machine's tailnet name,
+# so both ways in can be on at once.
 #
-#   scripts/tailscale.sh install    serve Mae on the tailnet and keep it running
-#   scripts/tailscale.sh uninstall  stop serving it on the tailnet (Mae keeps running for the relay)
+#   scripts/tailscale.sh install    serve Mae on the tailnet (the star chart keeps it running)
+#   scripts/tailscale.sh uninstall  stop serving it on the tailnet (Mae keeps running)
 #   scripts/tailscale.sh link       a one-time sign-in link for a phone or laptop (lasts 10 minutes)
 #   scripts/tailscale.sh status     what's running, and the address to open
 #
@@ -26,8 +27,8 @@
 # Other outposts: name one after the command (or OUTPOST=Work), and it's served on a port of its
 # own on the same name: https://<this-machine>.<tailnet>.ts.net:4748/ for an outpost on 4748 (its
 # own port, so it's easy to tell which is which). A tailnet name is per machine, so a Serve port
-# is the one thing that tells outposts apart without a Tailscale service of their own. Its camp
-# job is the relay's for that outpost (scripts/relay/relay.sh camp Work). Mae stays on 443.
+# is the one thing that tells outposts apart without a Tailscale service of their own. The chart
+# starts it, as it does Mae, which stays on 443.
 
 set -euo pipefail
 
@@ -35,7 +36,7 @@ OUTPOST="${2:-${OUTPOST:-}}"
 source "$(dirname "$0")/relay/outpost.sh"   # OUTPOST_NAME, CAMP_PORT, CAMP_DIR, IS_MAE, LABEL_PREFIX, TS_PORT
 DIR="$HOME/.mae-relay"
 source "$(dirname "$0")/relay/service.sh"   # job_state, IS_MAC
-LABEL="$LABEL_PREFIX.camp"   # shared with scripts/relay/relay.sh
+LABEL=app.outpostmae.chart   # the star chart's job (scripts/relay/relay.sh chart install), which starts the outposts
 # Where it's served: Mae on the standard port, the others on their own.
 at() { if [[ "$TS_PORT" == 443 ]]; then echo "https://$1/"; else echo "https://$1:$TS_PORT/"; fi; }
 
@@ -54,7 +55,9 @@ name() {
 
 install() {
   local n; n="$(name)"
-  # The camp itself is the relay's job, which answers to the tailnet name while Tailscale is up.
+  # The chart's job again, with the tailnet name, which the outposts it starts answer to; and the
+  # outpost's own old job, if it has one, taken away (the chart starts it instead).
+  "$REPO/scripts/relay/relay.sh" chart install
   OUTPOST="$OUTPOST" "$REPO/scripts/relay/relay.sh" camp
   # Tailnet only: serve, never funnel (funnel would put it on the public internet).
   # The first time, Tailscale prints a link to turn Serve on for the tailnet and waits for it.
@@ -67,8 +70,7 @@ install() {
 
 uninstall() {
   ts serve --https="$TS_PORT" off >/dev/null 2>&1 || true
-  local stop="scripts/relay/relay.sh uninstall"; [[ -n "$IS_MAE" ]] || stop="$stop '$OUTPOST_NAME'"
-  say "No longer served on the tailnet. $OUTPOST_NAME keeps running for the relay. To stop it: $stop"
+  say "No longer served on the tailnet. $OUTPOST_NAME keeps running: stop it from the star chart."
 }
 
 link() {

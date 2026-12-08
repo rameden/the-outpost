@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { atAddress, chartAddress, chartKey, hubHostOk, hubLanEnv, hubPage, hubRoute, outpostAddress, outpostFacts, relayAddress, runsGoing, signInLinkIn } from "./hub.service.ts";
+import { atAddress, chartAddress, chartKey, hubHostOk, hubLanEnv, hubPage, hubRoute, outpostAddress, outpostFacts, relayAddress, runsGoing, signInLinkIn, tailnetNameFor } from "./hub.service.ts";
 import { startHub } from "../../../scripts/launch.ts";
 
 test("the chart answers only to its own address on this machine", () => {
@@ -255,6 +255,28 @@ test("back from a restart, the chart starts again the outposts it had going, onc
   }
 });
 
+test("kept as a job, the chart keeps its note of the outposts going, so they come back every time it starts", async () => {
+  const home = mkdtempSync(join(tmpdir(), "outpost-hub-again-"));
+  const away = await fakeOutpost(randomBytes(24).toString("hex"), () => "unused");
+  mkdirSync(join(home, "away", "camp"), { recursive: true });
+  writeFileSync(join(home, "away", "camp", "outpost.json"), JSON.stringify({ name: "Away", port: away.port }));
+  const againFile = join(home, ".chart-again.json");
+  writeFileSync(againFile, JSON.stringify({ ids: ["away", "gone-since"] }));
+  const before = process.env.OUTPOSTS_DIR;
+  process.env.OUTPOSTS_DIR = home;
+  const hub = startHub({ port: 0, log: () => {}, againFile, remember: true });
+  try {
+    await hub.listen();
+    assert.deepEqual(await hub.bringBack(), ["Away"]);
+    assert.deepEqual(JSON.parse(readFileSync(againFile, "utf8")), { ids: ["away"] }); // kept, now of what came back
+    assert.deepEqual(await hub.bringBack(), ["Away"]);  // and the next start brings it back again
+  } finally {
+    await hub.close();
+    await away.close();
+    if (before === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = before;
+  }
+});
+
 // A request as the relay's Caddy hands it over, through the tunnel: from this machine, addressed to
 // the chart's relay name, with the forwarding headers Caddy adds. (fetch won't set Host, so http.request.)
 function call(url: string, path: string, o: { method?: string; host?: string; headers?: Record<string, string>; body?: object } = {}) {
@@ -411,4 +433,10 @@ test("in LAN mode, the chart wants its own key from another machine, and Enter g
     await work.close();
     if (before === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = before;
   }
+});
+
+test("tailnetNameFor: Mae on the tailnet's own name, every other outpost on its own port, none without a tailnet", () => {
+  assert.equal(tailnetNameFor("op-nuc.tail1234.ts.net.", true, 4747), "op-nuc.tail1234.ts.net");
+  assert.equal(tailnetNameFor("OP-NUC.tail1234.ts.net", false, 4749), "op-nuc.tail1234.ts.net:4749");
+  assert.equal(tailnetNameFor(" ", false, 4749), "");
 });

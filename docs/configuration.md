@@ -20,7 +20,7 @@ Outpost runs on macOS and Linux. Windows isn't supported.
 
 **The desktop app** in your Applications folder (`npm run app:install`) is macOS only. On Linux, `npm run app` opens the same windows from a terminal; see [Outposts](outposts.md#the-desktop-app).
 
-**Remote access** from anywhere (Tailscale or a relay) keeps the outpost running as a systemd user service on Linux, where macOS uses launchd; see [Remote access](remote-access.md#from-anywhere) for the steps that differ.
+**Remote access** from anywhere (Tailscale or a relay) keeps the star chart running as a systemd user service on Linux, where macOS uses launchd, and the chart keeps the outposts running; see [Remote access](remote-access.md#from-anywhere) for the steps that differ.
 
 ## Files
 
@@ -69,7 +69,8 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `HUB_PORT` | The star chart's port (`npm start`), 4700 unless you set another between 1024 and 65535. |
 | `HUB_LAN` | `=1` or `=0` turns the star chart's LAN mode on or off whatever `CAMP_LAN` says. Without it the chart follows `CAMP_LAN`, `CAMP_HOST` and `CAMP_NAMES` from the shell or this checkout's `.env`. |
 | `HUB_PROXY_NAMES` · `HUB_RELAY` | The names a proxy on the same machine serves the star chart under, and where each outpost is through it (`https://{slug}.outpostmae.app/`). Reached that way the chart asks for its own key. `relay.sh chart install` sets both. |
-| `OUTPOST_SUPERVISED` | `1` when a job (launchd, systemd) keeps the star chart running and starts it again when it stops. The chart then restarts itself when asked (its Updates panel, `npm start -- --restart`). `relay.sh` writes it into every job it installs. |
+| `OUTPOST_SUPERVISED` | `1` when a job (launchd, systemd) keeps the star chart running and starts it again when it stops. The chart then restarts itself when asked (its Updates panel, `npm start -- --restart`), and keeps a note of the outposts it has going (`camp/.chart-again.json`), so it starts them again whenever it starts. `relay.sh` writes it into every job it installs. |
+| `HUB_TAILNET` | This machine's tailnet name, on the star chart's job (`relay.sh chart install` writes it while Tailscale is connected). The outposts the chart starts answer to it, as Tailscale Serve hands them requests: Mae on the name itself, the others on their own port. |
 | `OUTPOSTS_DIR` | Where outposts other than the first are kept. `~/Outposts` unless set. |
 | `CAMP_NEW_TOKEN` | `=1` makes a new key for the outpost on its next start, signing every browser out. |
 | `CAMP_APPROVE_PLANS` | `=0` skips plan approval. |

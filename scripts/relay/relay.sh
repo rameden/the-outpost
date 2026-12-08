@@ -16,10 +16,11 @@
 #   scripts/relay/relay.sh server     install Caddy and the tunnel's key on the server
 #   scripts/relay/relay.sh google     sign in with Google at the door (prompts for the OAuth client)
 #   scripts/relay/relay.sh password   or: a password at the door instead (prompts; never echoed)
-#   scripts/relay/relay.sh install    keep Mae and the tunnel running on this machine
-#   scripts/relay/relay.sh camp       (re)start just Mae's job (scripts/tailscale.sh uses it)
-#   scripts/relay/relay.sh restart    start Mae again, as it's kept (over SSH, when its page won't do)
-#   scripts/relay/relay.sh uninstall  stop both and take their jobs away
+#   scripts/relay/relay.sh install    keep the tunnel to Mae running on this machine (Mae itself is
+#                                     the star chart's to start: chart install first)
+#   scripts/relay/relay.sh camp       take away the job Mae used to run under on its own (install does)
+#   scripts/relay/relay.sh restart    start the chart again, and Mae with it (over SSH, when a page won't do)
+#   scripts/relay/relay.sh uninstall  stop the tunnel and take its job away (Mae keeps running)
 #   scripts/relay/relay.sh link       a one-time sign-in link for a phone or laptop (lasts 10 minutes)
 #   scripts/relay/relay.sh status     what's running, and whether the page answers from outside
 #
@@ -29,12 +30,19 @@
 #
 #   scripts/relay/relay.sh chart door       its DNS record, tunnel key and Caddy site, behind the
 #                                           same Google sign-in as Mae (set that up first)
-#   scripts/relay/relay.sh chart install    keep the chart and its tunnel running on this machine
+#   scripts/relay/relay.sh chart install    keep the chart running on this machine, and its tunnel
+#                                           once its door is up
 #   scripts/relay/relay.sh chart link       a one-time sign-in link for the chart (lasts 10 minutes)
 #   scripts/relay/relay.sh chart restart    start the chart again, and the outposts it had going
 #                                           (as Restart in its page's Updates panel does)
 #   scripts/relay/relay.sh chart status     what's running, and whether it answers from outside
 #   scripts/relay/relay.sh chart uninstall  stop both and take their jobs away
+#
+# Outposts are started from the star chart and nothing else. Its job (chart install) keeps them
+# running: it notes the outposts it has going and starts them again whenever it starts, so
+# launch an outpost from the chart once and it's back after every reboot. An outpost's own job,
+# as these scripts used to make (…camp), is taken away by install, and the chart starts the outpost
+# in its place.
 #
 # The chart has two locks as an outpost has: Google at the door, then a key of its own behind it
 # (camp/.chart-key; its sign-in link sets it in the browser). From there, Enter takes you to the
@@ -44,8 +52,8 @@
 # Settings: override with environment variables. Keys and the server's address live in ~/.mae-relay.
 # The jobs are launchd's on macOS and systemd user services on Linux (scripts/relay/service.sh).
 #
-# Tailscale is the backup way in (scripts/tailscale.sh): the same Mae job answers to its tailnet
-# name too whenever Tailscale is connected, so both routes work at once.
+# Tailscale is the backup way in (scripts/tailscale.sh): the outposts the chart starts answer to
+# this machine's tailnet name too (HUB_TAILNET on the chart's job), so both routes work at once.
 #
 # Other outposts: name one after the command (or OUTPOST=Work) and every command works on it
 # instead of Mae, on the same server: scripts/relay/relay.sh create Work, then server, google
@@ -54,8 +62,7 @@
 # jobs (app.outpostmae.work.camp, …tunnel), and its own Caddy site in
 # /etc/caddy/sites/. Google sign-in is shared: set it up for Mae first; the outpost's door then
 # sends you through Mae's address to sign in once for all of them, with the same allowed list.
-# Its camp job runs `npm run outpost -- start Work` from this checkout. Mae, with no name given,
-# is set up exactly as before.
+# The chart starts it, as it does Mae. Mae, with no name given, is set up exactly as before.
 
 set -euo pipefail
 
@@ -375,24 +382,37 @@ tailnet_name() {
   "$t" status --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.BackendState==="Running")process.stdout.write(j.Self.DNSName.replace(/\.$/,""))}catch{}})' || true
 }
 
+# The outpost as the star chart knows it: Mae is this checkout's, the others go by their folder.
+chart_id() { if [[ -n "$IS_MAE" ]]; then echo _here; else basename "$CAMP_DIR"; fi; }
+
+# Ask the chart to start the outpost, as Enter on its page does (with the token its page carries,
+# so it's asked from this machine only). It notes it, and starts it again whenever it starts.
+chart_launch() {
+  local tok
+  tok="$(curl -fsS "http://127.0.0.1:$HUB_PORT/" 2>/dev/null | sed -n 's/.*name="hub-token" content="\([0-9a-zA-Z_-]*\)".*/\1/p' | head -1)"
+  [[ -n "$tok" ]] || return 1
+  curl -fsS -o /dev/null -m 150 -X POST -H "x-hub-token: $tok" -H "content-type: application/json" \
+    -d "{\"id\":\"$(chart_id)\"}" "http://127.0.0.1:$HUB_PORT/api/launch"
+}
+
+need_chart() {
+  job_loaded "$LABEL_CHART" || { echo "The star chart isn't kept running here, and it's what starts $OUTPOST_NAME now: run '$0 chart install' first." >&2; exit 1; }
+}
+
+# Outposts are started from the star chart, and nowhere else: the job the outpost used to run under
+# on its own is taken away, and the chart starts the outpost in its place.
 camp() {
   if [[ -n "$IS_MAE" && -n "$IS_MAC" ]]; then job_remove app.outpostmae.tailnet; fi   # the old Tailscale-only job
-  if listening "$CAMP_PORT" && ! job_loaded "$LABEL_CAMP"; then
-    sleep 3
-    listening "$CAMP_PORT" && { echo "Something else is on port $CAMP_PORT ($([[ -n "$IS_MAE" ]] && echo "npm run ui" || echo "npm run outpost -- start $OUTPOST_NAME")?). Stop it first." >&2; exit 1; }
-  fi
-  # The built page, kept awake on a Mac (caffeinate -s holds off sleep while on mains power), and
-  # answering to its tailnet name too when Tailscale is up (with its own Serve port, but Mae).
-  local names; names="$(tailnet_name)"
-  [[ -n "$names" && -z "$IS_MAE" ]] && names="$names:$TS_PORT"
-  if [[ -n "$IS_MAE" ]]; then
-    CAMP_PROXY_NAMES="$names" job_put "$LABEL_CAMP" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(lasting_bin npm)" run ui:serve
-  else
-    CAMP_PROXY_NAMES="$names" job_put "$LABEL_CAMP" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(lasting_bin npm)" run outpost -- start "$OUTPOST_NAME"
-  fi
+  job_loaded "$LABEL_CAMP" || return 0
+  job_remove "$LABEL_CAMP"
+  say "Took away $LABEL_CAMP: the star chart starts $OUTPOST_NAME now."
+  local i; for i in 1 2 3 4 5 6 7 8 9 10; do listening "$CAMP_PORT" || break; sleep 1; done
+  if job_loaded "$LABEL_CHART" && chart_launch; then say "The star chart has started $OUTPOST_NAME, and starts it again whenever it starts."
+  else say "Launch $OUTPOST_NAME from the star chart (http://localhost:$HUB_PORT/): from then on it starts it again whenever it starts."; fi
 }
 
 install() {
+  need_chart
   camp
   # The tunnel: its job starts it again whenever it drops (Wi-Fi gone, server rebooted…).
   job_put "$LABEL_TUNNEL" /usr/bin/ssh -N -i "$TUNNEL_KEY" \
@@ -400,11 +420,12 @@ install() {
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$DIR/known_hosts" -o BatchMode=yes \
     -R "127.0.0.1:$RELAY_PORT:127.0.0.1:$CAMP_PORT" "tunnel@$(ip_of)"
   say "Running. Logs: $DIR/*.log"
+  listening "$CAMP_PORT" || say "$OUTPOST_NAME isn't running yet: launch it from the star chart (http://localhost:$HUB_PORT/)."
 }
 
 uninstall() {
   for l in "$LABEL_CAMP" "$LABEL_TUNNEL"; do job_remove "$l"; done
-  say "Stopped. (The server is still there; delete it in Lightsail when you're done with it.)"
+  say "Stopped the tunnel. $OUTPOST_NAME keeps running here: stop it from the star chart. (The server is still there; delete it in Lightsail when you're done with it.)"
 }
 
 link() {
@@ -413,13 +434,13 @@ link() {
     | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const l=JSON.parse(s).link;console.log(l.replace(/^[^#]*/,"https://'"$DOMAIN"'/"))})'
 }
 
+# The star chart starts its outposts, so starting one again is starting the chart again.
 restart() {
-  job_restart "$LABEL_CAMP"
-  say "$OUTPOST_NAME is starting again. Logs: $DIR/$LABEL_CAMP.log"
+  chart_restart
 }
 
 status() {
-  for l in "$LABEL_CAMP" "$LABEL_TUNNEL"; do
+  for l in "$LABEL_CHART" "$LABEL_TUNNEL"; do
     printf '%-28s %s\n' "$l" "$(job_state "$l")"
   done
   printf '%-28s %s\n' "$OUTPOST_NAME here (:$CAMP_PORT)" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CAMP_PORT/")"
@@ -474,16 +495,25 @@ EOF
   say "The chart's door is up at https://$CHART_DOMAIN. Next: $0 chart install"
 }
 
+# The chart's job, with its tunnel when its door is up (chart door); without one, the chart is kept
+# running here for the outposts it starts, and is reached on this machine alone. Its outposts answer
+# to this machine's tailnet name too, while Tailscale is connected (HUB_TAILNET), and a Mac is kept
+# awake while it runs (caffeinate -s holds off sleep while on mains power). Starting it again stops
+# its outposts; it notes them first, and starts them again as it comes back.
 chart_install() {
-  [[ -f "$CHART_TUNNEL_KEY" ]] || { echo "No tunnel key for the chart yet: run '$0 chart door' first." >&2; exit 1; }
   if listening "$HUB_PORT" && ! job_loaded "$LABEL_CHART"; then
     sleep 3
     listening "$HUB_PORT" && { echo "Something else is on port $HUB_PORT (npm start?). Stop it first." >&2; exit 1; }
   fi
-  # The chart answers to its relay name, and sends you into each outpost at that outpost's own
-  # relay address: mae.$ZONE for Mae, <slug>.$ZONE for the others (outpost.sh's SLUG).
-  IS_CHART=1 HUB_PROXY_NAMES="$CHART_DOMAIN" HUB_RELAY="https://{slug}.$ZONE/" \
-    job_put "$LABEL_CHART" "$(lasting_bin npm)" start -- --no-open
+  local door="" relay_at="https://{slug}.$ZONE/"; [[ -f "$CHART_TUNNEL_KEY" ]] && door=1
+  # Through its door, the chart answers to its relay name, and sends you into each outpost at that
+  # outpost's own relay address: mae.$ZONE for Mae, <slug>.$ZONE for the others (outpost.sh's SLUG).
+  IS_CHART=1 HUB_PROXY_NAMES="${door:+$CHART_DOMAIN}" HUB_RELAY="${door:+$relay_at}" HUB_TAILNET="$(tailnet_name)" \
+    job_put "$LABEL_CHART" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(lasting_bin npm)" start -- --no-open
+  if [[ -z "$door" ]]; then
+    say "The chart is kept running here (no door yet, so this machine only). Logs: $DIR/$LABEL_CHART.log"
+    return 0
+  fi
   job_put "$LABEL_CHART_TUNNEL" /usr/bin/ssh -N -i "$CHART_TUNNEL_KEY" \
     -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$DIR/known_hosts" -o BatchMode=yes \
