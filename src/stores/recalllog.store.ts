@@ -13,13 +13,14 @@
 // here ever throws: a prompt is never held up for the sake of this log.
 //
 // To read it: readRecalls() (everything, oldest first) and recallsOf(where, line) (one line's,
-// newest first). It depends only on memlog.store.ts, memfit.service.ts and atomic.ts.
+// newest first). It depends only on memlog.store.ts, rules.store.ts, memfit.service.ts and atomic.ts.
 
 import { existsSync, statSync } from "node:fs";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { archiveText } from "./archive.store.js";
 import { fitMemory, parseEntry, type Meaning } from "../services/memory/memfit.service.js";
-import { norm, readAbout, type Where } from "./memlog.store.js";
+import { aboutRoom, norm, readAbout, type Where } from "./memlog.store.js";
+import { rulesBlock } from "./rules.store.js";
 import { campFile } from "../config/paths.js";
 
 export type RecallHow = "relevant" | "recall";
@@ -90,10 +91,13 @@ export function logRelevant(where: Where, text: string, fit: { relevant: Map<num
     logRecalls(where, lines, "relevant", run, agent);
   } catch { /* never in a prompt's way */ }
 }
-// The note about you is loaded whole, whatever the request: the lines of it that bear on this one.
-export function logAboutRelevant(task: string, run?: string, meaning?: Meaning): void {
+// The note about you is fitted to aboutRoom(campRules) (aboutBlock in memlog.store.ts): log only
+// the relevant lines that actually fit in that room, not ones dropped for length.
+export function logAboutRelevant(task: string, run?: string, meaning?: Meaning, room?: number): void {
   try {
     const text = readAbout();
-    if (text && task) logRelevant("about", text, fitMemory(text, Infinity, task, meaning), run);
+    if (!text || !task) return;
+    const limit = room ?? aboutRoom(rulesBlock({}).room.camp);
+    logRelevant("about", text, fitMemory(text, limit, task, meaning), run);
   } catch { /* never in a prompt's way */ }
 }

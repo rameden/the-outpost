@@ -11,12 +11,15 @@
 // Keeping in step: every source file has a stamp here (size, time, inode). Before a search the
 // stamps are compared, and only what changed is read again: a new session is added, a changed
 // memory file or wiki page has its lines replaced, and threads.jsonl (which only grows) is read
-// from where the last read stopped. Writers also call noteWritten() so the index follows a
-// write straight away; a file changed by hand is caught by its stamp just the same.
+// from where the last read stopped. Writers also call noteWritten() so the index catches up
+// shortly after in the background (coalescing bursts without blocking the writer); a file
+// changed by hand is caught by its stamp just the same.
 //
-// What's in it: one row per piece of text (docs): a session's request, each message of its
-// transcript and its answer; each run of a conversation; each stretch of a wiki page; each
-// memory line. Two FTS5 tables index those rows: docs_fts (words, by their roots, ranked with
+// What's in it: one row per piece of text (docs): a session's request, any follow-up user prompts
+// and its answer (intermediate assistant steps and tool results aren't indexed—they're 90%+ of
+// the rows and drown out real matches, and docsOf() reads a session's transcript file on demand
+// when recall scrolls or reads it whole); each run of a conversation; each stretch of a wiki page;
+// each memory line. Two FTS5 tables index those rows: docs_fts (words, by their roots, ranked with
 // BM25) and docs_tri (trigrams, so part of a word matches: "turns" in "maxTurns").
 //
 // It runs on Node's built-in node:sqlite. Where that isn't there (Node before 22.13), nothing
@@ -25,18 +28,27 @@
 // No imports from the rest of the camp, so anything can use it without import cycles.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { agentDir, agentsDir, campDir, campFile, projectsDir, sessionsDir } from "../../config/paths.js";
 
 const join = posix.join;
 export const INDEX_PATH = campFile("index.db");
-const LAYOUT = 1;              // raise it when the tables or what goes into them change: an older index is built again
+const LAYOUT = 2;              // v1 → v2 migrates in place (drops intermediate session tool/assistant rows); anything else is rebuilt
 const SETTLE_MS = 2000;        // a file changed this recently is read again next time (its time may not have moved: see wiki.service.ts)
 const TEXT_MAX = 20_000;       // characters of one piece that are kept and indexed
 const TOOL_INPUT_MAX = 300, TOOL_RESULT_MAX = 600;
 const WIKI_STRETCH = 1500;     // about how long a stretch of a wiki page is
+const WAL_LIMIT_BYTES = 4 * 1024 * 1024;
+export const WAL_CHECKPOINT_BYTES = 2 * 1024 * 1024; // truncate the WAL after a sync once it reaches this size
+const WAL_CHECKPOINT_MS = 6 * 3_600_000;             // or once this long has passed since the last truncate
+const VACUUM_FREELIST_PAGES = 1000;                  // ~4 MB of free pages: reclaim with VACUUM on open / periodic tidy
+const NOTE_DEBOUNCE_MS = 150;                        // coalesce bursts of noteWritten() calls into one background sync
+const REBUILD_FILE_BATCH = 8;                        // small files per transaction during async rebuild
+const REBUILD_SESSION_BATCH = 20;                    // sessions per transaction during async rebuild
+const REBUILD_TURN_BATCH = 100;                      // thread turns per transaction during async rebuild
+const SKIPPED_SESSION_ROLES = new Set(["tool", "assistant"]);
 
 export type DocKind = "session" | "turn" | "wiki" | "memory";
 // kind session: owner the agent, project the one it was recorded in ("" for none), key the transcript's name, seq the message, role asked | answered | user | assistant | tool.
@@ -47,7 +59,7 @@ export type DocKind = "session" | "turn" | "wiki" | "memory";
 export type Doc = { id: number; kind: DocKind; owner: string; project: string; key: string; seq: number; role: string; ref: string; time: string; text: string; extra: string };
 export type Hit = Doc & { rank: number; partial: boolean }; // rank: BM25, higher is better. partial: found only as part of a word
 
-type Sqlite = { DatabaseSync: new (path: string) => DatabaseSync };
+type Sqlite = { DatabaseSync: new (path: string, opts?: { readOnly?: boolean }) => DatabaseSync };
 let sqlite: Sqlite | null | undefined;
 function driver(): Sqlite | null {
   if (sqlite !== undefined) return sqlite;
@@ -69,6 +81,17 @@ export function resetIndexDriver() { closeIndex(); sqlite = undefined; }
 
 export const indexAvailable = () => !!driver();
 
+const DOCS_TRIGGERS = `
+CREATE TRIGGER docs_ai AFTER INSERT ON docs BEGIN
+  INSERT INTO docs_fts(rowid, text) VALUES (new.id, new.text);
+  INSERT INTO docs_tri(rowid, text) VALUES (new.id, new.text);
+END;
+CREATE TRIGGER docs_ad AFTER DELETE ON docs BEGIN
+  INSERT INTO docs_fts(docs_fts, rowid, text) VALUES ('delete', old.id, old.text);
+  INSERT INTO docs_tri(docs_tri, rowid, text) VALUES ('delete', old.id, old.text);
+END;
+`;
+
 const SCHEMA = `
 CREATE TABLE docs(
   id INTEGER PRIMARY KEY, src TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '',
@@ -79,32 +102,100 @@ CREATE INDEX docs_src ON docs(src);
 CREATE INDEX docs_ref ON docs(ref) WHERE ref <> '';
 CREATE VIRTUAL TABLE docs_fts USING fts5(text, content='docs', content_rowid='id', tokenize='porter unicode61 remove_diacritics 2');
 CREATE VIRTUAL TABLE docs_tri USING fts5(text, content='docs', content_rowid='id', tokenize='trigram');
-CREATE TRIGGER docs_ai AFTER INSERT ON docs BEGIN
-  INSERT INTO docs_fts(rowid, text) VALUES (new.id, new.text);
-  INSERT INTO docs_tri(rowid, text) VALUES (new.id, new.text);
-END;
-CREATE TRIGGER docs_ad AFTER DELETE ON docs BEGIN
-  INSERT INTO docs_fts(docs_fts, rowid, text) VALUES ('delete', old.id, old.text);
-  INSERT INTO docs_tri(docs_tri, rowid, text) VALUES ('delete', old.id, old.text);
-END;
+${DOCS_TRIGGERS}
 CREATE TABLE sources(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, hash TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0);
 `;
 
 // One open index per camp folder (tests move between folders; a camp server stays in one).
 const open = new Map<string, DatabaseSync>();
+const lastCheckpoint = new Map<string, number>();
+const pendingSync = new Map<string, ReturnType<typeof setTimeout>>();
+const inFlightRebuild = new Map<string, Promise<number>>();
 const at = () => `${process.cwd()}|${INDEX_PATH}`;
+const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
 
+function cancelPending(key = at()) {
+  const timer = pendingSync.get(key);
+  if (timer) {
+    clearTimeout(timer);
+    pendingSync.delete(key);
+  }
+}
+
+function walSize(): number {
+  try { return statSync(INDEX_PATH + "-wal").size; } catch { return 0; }
+}
+
+export type CheckpointResult = { busy: number; log: number; checkpointed: number };
+
+function tryCheckpoint(db: DatabaseSync): CheckpointResult | null {
+  try {
+    const row = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as CheckpointResult | undefined;
+    if (row && !row.busy) lastCheckpoint.set(at(), Date.now());
+    return row ?? null;
+  } catch { return null; }
+}
+
+function tryCompact(db: DatabaseSync): boolean {
+  try {
+    const free = (db.prepare("PRAGMA freelist_count").get() as { freelist_count?: number } | undefined)?.freelist_count ?? 0;
+    if (free < VACUUM_FREELIST_PAGES) return false;
+    tryCheckpoint(db);
+    db.exec("VACUUM;");
+    tryCheckpoint(db);
+    return true;
+  } catch { return false; }
+}
+
+function maybeCheckpoint(db: DatabaseSync) {
+  const wal = walSize();
+  if (!wal) return;
+  const elapsed = Date.now() - (lastCheckpoint.get(at()) ?? 0);
+  if (wal >= WAL_CHECKPOINT_BYTES || elapsed >= WAL_CHECKPOINT_MS) tryCheckpoint(db);
+}
+
+// Migrate layout 1 -> 2 in place: drop already-indexed intermediate session tool/assistant rows
+// without throwing away rows that can't be rebuilt (such as full asked/answered text from
+// sessions whose transcripts were already pruned), rebuild both FTS5 tables to purge tombstones,
+// then VACUUM and truncate the WAL.
+function migrateV1ToV2(db: DatabaseSync) {
+  tx(db, () => {
+    const now = (db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined)?.user_version ?? 0;
+    if (now !== 1) return; // another process already migrated while we waited for the lock
+    db.exec(`
+      DROP TRIGGER IF EXISTS docs_ai;
+      DROP TRIGGER IF EXISTS docs_ad;
+      DELETE FROM docs WHERE kind = 'session' AND role IN ('tool', 'assistant');
+      INSERT INTO docs_fts(docs_fts) VALUES('rebuild');
+      INSERT INTO docs_tri(docs_tri) VALUES('rebuild');
+      ${DOCS_TRIGGERS}
+      PRAGMA user_version = ${LAYOUT};
+    `);
+  });
+  try {
+    tryCheckpoint(db);
+    db.exec("VACUUM;");
+    tryCheckpoint(db);
+  } catch { /* busy or low disk: data is migrated, and tryCompact() will reclaim pages later */ }
+}
+
+function removeFilesAt(path: string) {
+  for (const tail of ["", "-wal", "-shm", "-journal"]) rmSync(path + tail, { force: true });
+}
 function removeFiles() {
-  for (const tail of ["", "-wal", "-shm", "-journal"]) rmSync(INDEX_PATH + tail, { force: true });
+  removeFilesAt(INDEX_PATH);
 }
 export function closeIndex() {
-  const db = open.get(at());
+  const key = at();
+  cancelPending(key);
+  const db = open.get(key);
+  lastCheckpoint.delete(key);
   if (!db) return;
-  open.delete(at());
+  open.delete(key);
   try { db.close(); } catch { /* already closed */ }
 }
 
-function connect(): DatabaseSync {
+function connect(opts?: { skipTidy?: boolean }): DatabaseSync {
   const d = driver();
   if (!d) throw new Error("node:sqlite isn't available");
   const had = open.get(at());
@@ -116,12 +207,17 @@ function connect(): DatabaseSync {
   const make = () => {
     const db = new d.DatabaseSync(INDEX_PATH);
     try {
-      db.exec("PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-      const version = (db.prepare("PRAGMA user_version").get() as any)?.user_version ?? 0;
-      const tables = (db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('docs','docs_fts','docs_tri','sources')").get() as any).n;
-      if (version !== LAYOUT || tables !== 4) {
+      db.exec(`PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = ${WAL_LIMIT_BYTES};`);
+      const version = (db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined)?.user_version ?? 0;
+      const tables = (db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('docs','docs_fts','docs_tri','sources')").get() as { n: number }).n;
+      if (version === 1 && tables === 4) {
+        migrateV1ToV2(db);
+      } else if (version !== LAYOUT || tables !== 4) {
         if (tables || version) throw Object.assign(new Error("another layout"), { stale: true });
         db.exec(`BEGIN IMMEDIATE; ${SCHEMA} PRAGMA user_version = ${LAYOUT}; COMMIT;`);
+      } else if (!opts?.skipTidy) {
+        if (walSize() > 0) tryCheckpoint(db);
+        tryCompact(db);
       }
       return db;
     } catch (err) { try { db.close(); } catch { /* */ } throw err; }
@@ -134,6 +230,7 @@ function connect(): DatabaseSync {
     db = make();
   }
   open.set(at(), db);
+  if (!lastCheckpoint.has(at())) lastCheckpoint.set(at(), Date.now());
   return db;
 }
 
@@ -141,12 +238,14 @@ const DAMAGED = /malformed|corrupt|not a database|no such table|no such column|v
 // Run something against the index, in step with the files. If the index turns out to be damaged,
 // it's deleted, built again from the files, and the thing is tried once more.
 function withIndex<T>(fn: (db: DatabaseSync) => T): T {
+  cancelPending();
   try {
     const db = connect();
     sync(db);
     return fn(db);
-  } catch (err: any) {
-    if (!DAMAGED.test(String(err?.message ?? err))) throw err;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!DAMAGED.test(msg)) throw err;
     closeIndex();
     removeFiles();
     const db = connect();
@@ -234,26 +333,41 @@ export function messageText(m: any): { role: string; text: string } {
 
 type SessionLine = { time?: string; task?: string; result?: string; file?: string; project?: string };
 const sessionKey = (file: string) => posix.basename(file.replace(/\\/g, "/")).replace(/\.json$/, "");
-// One session: what was asked (0), each message after the request, and the answer (last). The
-// transcript has all of it while it's kept; once it's pruned, the index line's opening is what there is.
-function sessionRows(src: string, owner: string, line: SessionLine): Row[] {
-  const key = sessionKey(String(line.file ?? ""));
-  const base = { owner, project: line.project ?? "", time: line.time ?? "" };
-  let full: { task?: unknown; result?: unknown; messages?: unknown } | null = null;
-  try { full = JSON.parse(readFileSync(String(line.file), "utf8")); } catch { /* pruned, or not a transcript */ }
-  const task = typeof full?.task === "string" ? full.task : String(line.task ?? "");
-  const result = typeof full?.result === "string" ? full.result : String(line.result ?? "");
-  const out: Row[] = [row(src, "session", key, 0, task, { ...base, role: "asked" })];
+
+function transcriptRows(
+  src: string,
+  key: string,
+  base: { owner: string; project: string; time: string },
+  full: { task?: unknown; result?: unknown; messages?: unknown } | null,
+  fallback?: { task?: string; result?: string },
+  includeIntermediate = false,
+): (Row & { src: string })[] {
+  const task = typeof full?.task === "string" ? full.task : String(fallback?.task ?? "");
+  const result = typeof full?.result === "string" ? full.result : String(fallback?.result ?? "");
+  const out: (Row & { src: string })[] = [row(src, "session", key, 0, task, { ...base, role: "asked" })];
   const messages = Array.isArray(full?.messages) ? full.messages : [];
   messages.forEach((m, n) => {
     if (n === 0 && m?.role === "user") return; // the request itself (with what was put in front of it)
     const { role, text } = messageText(m);
     if (!text) return;
+    if (!includeIntermediate && SKIPPED_SESSION_ROLES.has(role)) return;
     if (n === messages.length - 1 && role === "assistant" && result.trim().startsWith(text)) return; // the answer, which comes next
     out.push(row(src, "session", key, n, text, { ...base, role }));
   });
   out.push(row(src, "session", key, Math.max(1, messages.length), result, { ...base, role: "answered" }));
   return out;
+}
+
+// One session: what was asked (0), any follow-up user prompts, and the answer (last). Intermediate
+// assistant steps and tool results are left out of the index (docsOf() reads the transcript file on
+// demand when recall scrolls or reads a session whole). Once a transcript is pruned, the index
+// line's opening is what there is.
+function sessionRows(src: string, owner: string, line: SessionLine): Row[] {
+  const key = sessionKey(String(line.file ?? ""));
+  const base = { owner, project: line.project ?? "", time: line.time ?? "" };
+  let full: { task?: unknown; result?: unknown; messages?: unknown } | null = null;
+  try { full = JSON.parse(readFileSync(String(line.file), "utf8")); } catch { /* pruned, or not a transcript */ }
+  return transcriptRows(src, key, base, full, { task: String(line.task ?? ""), result: String(line.result ?? "") }, false);
 }
 
 type TurnLine = { thread?: string; expedition?: string; time?: string; task?: string; reply?: string };
@@ -277,7 +391,12 @@ export function turnParts(d: Pick<Doc, "text" | "extra">): { task: string; reply
 
 // ---------- Keeping in step ----------
 const THREADS = campFile("threads.jsonl");
-type Job = { path: string; stat: Stat; run: (db: DatabaseSync, known: Known | undefined) => { hash?: string; at?: number } };
+type Job = {
+  path: string;
+  stat: Stat;
+  run: (db: DatabaseSync, known: Known | undefined) => { hash?: string; at?: number };
+  rebuild?: (db: DatabaseSync) => Promise<{ hash?: string; at?: number }>;
+};
 type Known = { stamp: string; hash: string; at: number };
 
 // A file that is read whole when it changes: its rows are replaced (unless it reads the same as before).
@@ -293,46 +412,88 @@ function whole(path: string, stat: Stat, rows: (text: string) => Row[]): Job {
   } };
 }
 
+function parseSessionIndex(text: string): Map<string, SessionLine> {
+  const listed = new Map<string, SessionLine>();
+  for (const l of text.split("\n")) {
+    if (!l) continue;
+    try { const s = JSON.parse(l) as SessionLine; if (typeof s?.file === "string") listed.set(sessionKey(s.file), s); } catch { /* a torn line */ }
+  }
+  return listed;
+}
+
 // An agent's sessions: the ones its index lists that aren't in yet are added; ones it no longer lists are dropped.
 function sessionsJob(path: string, stat: Stat, owner: string): Job {
-  return { path, stat, run: (db, known) => {
-    const text = readFileSync(path, "utf8");
-    const hash = hashOf(text);
-    if (known?.hash === hash) return { hash };
-    const listed = new Map<string, SessionLine>();
-    for (const l of text.split("\n")) {
-      if (!l) continue;
-      try { const s = JSON.parse(l) as SessionLine; if (typeof s?.file === "string") listed.set(sessionKey(s.file), s); } catch { /* a torn line */ }
-    }
-    const have = new Set((db.prepare("SELECT DISTINCT key FROM docs WHERE src = ?").all(path) as { key: string }[]).map((r) => r.key));
-    const drop = db.prepare("DELETE FROM docs WHERE src = ? AND key = ?");
-    for (const key of have) if (!listed.has(key)) drop.run(path, key);
-    for (const [key, line] of listed) if (!have.has(key)) insert(db, sessionRows(path, owner, line));
-    return { hash };
-  } };
+  return {
+    path,
+    stat,
+    run: (db, known) => {
+      const text = readFileSync(path, "utf8");
+      const hash = hashOf(text);
+      if (known?.hash === hash) return { hash };
+      const listed = parseSessionIndex(text);
+      const have = new Set((db.prepare("SELECT DISTINCT key FROM docs WHERE src = ?").all(path) as { key: string }[]).map((r) => r.key));
+      const drop = db.prepare("DELETE FROM docs WHERE src = ? AND key = ?");
+      for (const key of have) if (!listed.has(key)) drop.run(path, key);
+      for (const [key, line] of listed) if (!have.has(key)) insert(db, sessionRows(path, owner, line));
+      return { hash };
+    },
+    rebuild: async (db) => {
+      const text = readFileSync(path, "utf8");
+      const hash = hashOf(text);
+      const listed = [...parseSessionIndex(text).values()];
+      for (let i = 0; i < listed.length; i += REBUILD_SESSION_BATCH) {
+        const batch = listed.slice(i, i + REBUILD_SESSION_BATCH);
+        tx(db, () => {
+          for (const line of batch) insert(db, sessionRows(path, owner, line));
+        });
+        await yieldLoop();
+      }
+      return { hash };
+    },
+  };
+}
+
+function readWholeLines(path: string, from: number, size: number): { text: string; end: number } {
+  const fd = openSync(path, "r");
+  try {
+    const buf = Buffer.alloc(Math.max(0, size - from));
+    const got = readSync(fd, buf, 0, buf.length, from);
+    const end = buf.lastIndexOf(0x0a, got - 1) + 1; // whole lines only: a line still being written waits for next time
+    return { text: buf.toString("utf8", 0, end), end: from + end };
+  } finally { closeSync(fd); }
 }
 
 // threads.jsonl only grows (a compaction replaces the file): read from where the last read stopped.
 function threadsJob(stat: Stat): Job {
-  return { path: THREADS, stat, run: (db, known) => {
-    const [, , inoWas] = (known?.stamp ?? "").replace(/\?$/, "").split(":");
-    let from = known && Number(inoWas) === stat.ino && known.at <= stat.size ? known.at : 0;
-    if (from === 0) db.prepare("DELETE FROM docs WHERE src = ?").run(THREADS);
-    const fd = openSync(THREADS, "r");
-    let text = "";
-    try {
-      const buf = Buffer.alloc(Math.max(0, stat.size - from));
-      const got = readSync(fd, buf, 0, buf.length, from);
-      const end = buf.lastIndexOf(0x0a, got - 1) + 1; // whole lines only: a line still being written waits for next time
-      text = buf.toString("utf8", 0, end);
-      from += end;
-    } finally { closeSync(fd); }
-    for (const l of text.split("\n")) {
-      if (!l) continue;
-      try { putTurn(db, THREADS, JSON.parse(l)); } catch { /* a torn line */ }
-    }
-    return { at: from };
-  } };
+  return {
+    path: THREADS,
+    stat,
+    run: (db, known) => {
+      const [, , inoWas] = (known?.stamp ?? "").replace(/\?$/, "").split(":");
+      const from = known && Number(inoWas) === stat.ino && known.at <= stat.size ? known.at : 0;
+      if (from === 0) db.prepare("DELETE FROM docs WHERE src = ?").run(THREADS);
+      const { text, end } = readWholeLines(THREADS, from, stat.size);
+      for (const l of text.split("\n")) {
+        if (!l) continue;
+        try { putTurn(db, THREADS, JSON.parse(l) as TurnLine); } catch { /* a torn line */ }
+      }
+      return { at: end };
+    },
+    rebuild: async (db) => {
+      const { text, end } = readWholeLines(THREADS, 0, stat.size);
+      const lines = text.split("\n").filter(Boolean);
+      for (let i = 0; i < lines.length; i += REBUILD_TURN_BATCH) {
+        const batch = lines.slice(i, i + REBUILD_TURN_BATCH);
+        tx(db, () => {
+          for (const l of batch) {
+            try { putTurn(db, THREADS, JSON.parse(l) as TurnLine); } catch { /* a torn line */ }
+          }
+        });
+        await yieldLoop();
+      }
+      return { at: end };
+    },
+  };
 }
 
 function jobs(): Job[] {
@@ -361,6 +522,8 @@ function jobs(): Job[] {
   return out;
 }
 
+const isEnoent = (err: unknown): boolean => typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
+
 function sync(db: DatabaseSync) {
   const known = new Map((db.prepare("SELECT path, stamp, hash, at FROM sources").all() as (Known & { path: string })[]).map((s) => [s.path, s]));
   const all = jobs();
@@ -373,11 +536,17 @@ function sync(db: DatabaseSync) {
     for (const j of changed) {
       // (Read again inside the transaction: another camp process may have brought it in step meanwhile.)
       const was = db.prepare("SELECT stamp, hash, at FROM sources WHERE path = ?").get(j.path) as Known | undefined;
+      if (was?.stamp === j.stat.stamp) continue;
       try {
         const now = j.run(db, was);
-        put.run(j.path, j.stat.settled ? j.stat.stamp : `${j.stat.stamp}?`, now.hash ?? "", now.at ?? 0);
-      } catch (err: any) {
-        if (err?.code !== "ENOENT") throw err; // gone between the listing and the read: next time drops it
+        const nextStamp = j.stat.settled ? j.stat.stamp : `${j.stat.stamp}?`;
+        const nextHash = now.hash ?? "";
+        const nextAt = now.at ?? 0;
+        if (!was || was.stamp !== nextStamp || was.hash !== nextHash || was.at !== nextAt) {
+          put.run(j.path, nextStamp, nextHash, nextAt);
+        }
+      } catch (err: unknown) {
+        if (!isEnoent(err)) throw err; // gone between the listing and the read: next time drops it
       }
     }
     for (const path of gone) {
@@ -385,6 +554,20 @@ function sync(db: DatabaseSync) {
       db.prepare("DELETE FROM sources WHERE path = ?").run(path);
     }
   });
+  maybeCheckpoint(db);
+}
+
+// Truncate the index's WAL (and optionally VACUUM when the freelist has grown). Safe to call on a
+// schedule or at start-up: does nothing if no index exists yet and never throws on lock contention.
+export function checkpointIndex(opts?: { compact?: boolean }): CheckpointResult | null {
+  if (!driver()) return null;
+  if (!open.has(at()) && !existsSync(INDEX_PATH)) return null;
+  try {
+    const db = connect({ skipTidy: true });
+    const res = tryCheckpoint(db);
+    if (opts?.compact) tryCompact(db);
+    return res;
+  } catch { return null; }
 }
 
 // Bring the index in step with the files now. True when it's there and in step.
@@ -393,18 +576,168 @@ export function syncIndex(): boolean {
   try { withIndex(() => undefined); return true; } catch { return false; }
 }
 
-// A camp file that's indexed was just written. The index follows, if there is one already (the
-// first search builds it otherwise). A writer must never fail because of the index.
+// A camp file that's indexed was just written. Schedule a short background sync (coalescing bursts
+// of writes) instead of blocking the writer on filesystem walks and SQLite writes. Readers always
+// call sync() via withIndex() before querying, so nothing reads stale data. A writer must never
+// fail because of the index.
 export function noteWritten() {
-  try { if (driver() && (open.has(at()) || existsSync(INDEX_PATH))) withIndex(() => undefined); } catch { /* the next search catches up */ }
+  try {
+    const key = at();
+    if (pendingSync.has(key)) return;
+    if (!driver() || (!open.has(key) && !existsSync(INDEX_PATH))) return;
+    const cwd = process.cwd();
+    const timer = setTimeout(() => {
+      pendingSync.delete(key);
+      if (process.cwd() !== cwd) return;
+      try { if (driver() && (open.has(key) || existsSync(INDEX_PATH))) withIndex(() => undefined); } catch { /* the next search catches up */ }
+    }, NOTE_DEBOUNCE_MS);
+    timer.unref();
+    pendingSync.set(key, timer);
+  } catch { /* the next search catches up */ }
 }
 
-// Throw the index away and build it from the camp's files. How many rows it has afterwards.
-export function rebuildIndex(): number {
-  if (!driver()) return 0;
-  closeIndex();
-  removeFiles();
-  return withIndex((db) => (db.prepare("SELECT count(*) AS n FROM docs").get() as any).n as number);
+// Run any pending noteWritten() sync right now (for graceful shutdown or before a tidy checkpoint).
+// Does nothing when no write is pending.
+export function flushIndex(): boolean {
+  const key = at();
+  if (!pendingSync.has(key)) return false;
+  cancelPending(key);
+  try {
+    if (driver() && (open.has(key) || existsSync(INDEX_PATH))) {
+      withIndex(() => undefined);
+      return true;
+    }
+  } catch { /* the next search catches up */ }
+  return false;
+}
+
+// Where a session's transcript is kept: beside its agent's index.jsonl, by the session's key.
+const transcriptOf = (src: string, key: string) => join(posix.dirname(src.replace(/\\/g, "/")), `${key}.json`);
+const safeKey = (key: string) => !!key && !/[/\\\0]|\.\./.test(key);
+
+// A session whose transcript has been pruned can't be read again, so what the old index holds of it
+// (the whole request, follow-ups and answer, from when the transcript was there) is worth more than
+// the opening lines index.jsonl keeps. Before the swap those rows take the place of the short ones.
+// Best effort: an old index that can't be read leaves the rebuild as it is. How many sessions it kept.
+function carryPrunedSessions(stage: DatabaseSync, d: Sqlite): number {
+  if (!existsSync(INDEX_PATH)) return 0;
+  let old: DatabaseSync | undefined;
+  try {
+    const listed = stage.prepare("SELECT DISTINCT src, key FROM docs WHERE kind = 'session'").all() as { src: string; key: string }[];
+    const pruned = listed.filter(({ src, key }) => safeKey(key) && !existsSync(transcriptOf(src, key)));
+    if (!pruned.length) return 0;
+    old = new d.DatabaseSync(INDEX_PATH, { readOnly: true });
+    old.exec("PRAGMA busy_timeout = 4000;");
+    const read = old.prepare("SELECT src, kind, owner, project, key, seq, role, ref, time, text, extra FROM docs WHERE kind = 'session' AND src = ? AND key = ? ORDER BY seq, id");
+    const drop = stage.prepare("DELETE FROM docs WHERE kind = 'session' AND src = ? AND key = ?");
+    let carried = 0;
+    tx(stage, () => {
+      for (const { src, key } of pruned) {
+        // (A layout-1 index still has the steps in between: those stay out, as they do everywhere now.)
+        const rows = (read.all(src, key) as unknown as (Row & { src: string })[]).filter((r) => !SKIPPED_SESSION_ROLES.has(r.role));
+        if (!rows.length) continue;
+        drop.run(src, key);
+        insert(stage, rows);
+        carried++;
+      }
+    });
+    return carried;
+  } catch { return 0; } finally { try { old?.close(); } catch { /* already closed */ } }
+}
+
+// Throw the index away and build it from the camp's files asynchronously in bounded batches,
+// yielding to the event loop between batches so the server stays responsive. Builds into a
+// staging DB and swaps atomically so live searches keep working until the new index is ready.
+// Sessions whose transcripts have already been pruned keep what the old index had of them
+// (carryPrunedSessions); only one the old index never had falls back to index.jsonl's opening lines.
+// Returns how many rows it has.
+export function rebuildIndex(): Promise<number> {
+  const d = driver();
+  if (!d) return Promise.resolve(0);
+  const key = at();
+  const existing = inFlightRebuild.get(key);
+  if (existing) return existing;
+
+  const run = (async (): Promise<number> => {
+    const cwd = process.cwd();
+    mkdirSync(campDir(), { recursive: true });
+    const staging = `${INDEX_PATH}.rebuild.${process.pid}.${Date.now()}`;
+    removeFilesAt(staging);
+    let stageDb: DatabaseSync | null = null;
+    try {
+      stageDb = new d.DatabaseSync(staging);
+      stageDb.exec(`PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = ${WAL_LIMIT_BYTES};`);
+      stageDb.exec(`BEGIN IMMEDIATE; ${SCHEMA} PRAGMA user_version = ${LAYOUT}; COMMIT;`);
+      await yieldLoop();
+
+      const all = jobs();
+      const put = stageDb.prepare("INSERT INTO sources(path, stamp, hash, at) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET stamp = excluded.stamp, hash = excluded.hash, at = excluded.at");
+      const recordSource = (j: Job, now: { hash?: string; at?: number }) => {
+        const nextStamp = j.stat.settled ? j.stat.stamp : `${j.stat.stamp}?`;
+        put.run(j.path, nextStamp, now.hash ?? "", now.at ?? 0);
+      };
+
+      let smallBatch: Job[] = [];
+      const flushSmall = async () => {
+        if (!smallBatch.length || !stageDb) return;
+        const batch = smallBatch;
+        smallBatch = [];
+        const db = stageDb;
+        tx(db, () => {
+          for (const j of batch) {
+            try {
+              const now = j.run(db, undefined);
+              recordSource(j, now);
+            } catch (err: unknown) {
+              if (!isEnoent(err)) throw err;
+            }
+          }
+        });
+        await yieldLoop();
+      };
+
+      for (const j of all) {
+        if (j.rebuild) {
+          await flushSmall();
+          try {
+            const now = await j.rebuild(stageDb);
+            tx(stageDb, () => recordSource(j, now));
+          } catch (err: unknown) {
+            if (!isEnoent(err)) throw err;
+          }
+          await yieldLoop();
+        } else {
+          smallBatch.push(j);
+          if (smallBatch.length >= REBUILD_FILE_BATCH) await flushSmall();
+        }
+      }
+      await flushSmall();
+      carryPrunedSessions(stageDb, d);
+
+      tryCheckpoint(stageDb);
+      stageDb.close();
+      stageDb = null;
+      for (const tail of ["-wal", "-shm", "-journal"]) rmSync(staging + tail, { force: true });
+
+      if (process.cwd() !== cwd) return 0;
+      cancelPending(key);
+      closeIndex();
+      removeFiles();
+      renameSync(staging, INDEX_PATH);
+
+      return withIndex((db) => {
+        tryCheckpoint(db);
+        return (db.prepare("SELECT count(*) AS n FROM docs").get() as { n: number }).n;
+      });
+    } finally {
+      if (stageDb) { try { stageDb.close(); } catch { /* already closed */ } }
+      removeFilesAt(staging);
+      inFlightRebuild.delete(key);
+    }
+  })();
+
+  inFlightRebuild.set(key, run);
+  return run;
 }
 
 export function indexStats(): { docs: number; sources: number; byKind: Record<string, number> } | null {
@@ -487,9 +820,40 @@ export function meantDocs(scope?: Scope): Doc[] {
   return withIndex((db) => db.prepare(`SELECT ${COLS} FROM docs d WHERE (d.kind IN ('memory', 'wiki') OR (d.kind = 'turn' AND d.role = 'turn') OR (d.kind = 'session' AND d.role IN ('asked', 'answered'))) AND ${where.sql} ORDER BY d.id`).all(...where.args) as unknown as Doc[]);
 }
 
-// Every piece of one thing, in order: a session's messages, a conversation's runs, a page's stretches.
+// Every piece of one thing, in order: a session's messages (read from its transcript on disk while
+// it's kept, falling back to the indexed request/answer once pruned), a conversation's runs, a
+// page's stretches.
 export function docsOf(kind: DocKind, key: string): Doc[] {
-  return withIndex((db) => db.prepare(`SELECT ${COLS} FROM docs d WHERE d.kind = ? AND d.key = ? ORDER BY d.seq, d.id`).all(kind, key) as unknown as Doc[]);
+  if (kind !== "session") {
+    return withIndex((db) => db.prepare(`SELECT ${COLS} FROM docs d WHERE d.kind = ? AND d.key = ? ORDER BY d.seq, d.id`).all(kind, key) as unknown as Doc[]);
+  }
+  const stored = withIndex((db) => db.prepare(`SELECT ${COLS}, d.src FROM docs d WHERE d.kind = 'session' AND d.key = ? ORDER BY d.seq, d.id`).all(key) as unknown as (Doc & { src: string })[]);
+  if (!stored.length) return [];
+  const strip = ({ src: _src, ...d }: Doc & { src: string }): Doc => d;
+  if (!safeKey(key)) return stored.map(strip);
+  const bySrc = new Map<string, (Doc & { src: string })[]>();
+  for (const d of stored) { const list = bySrc.get(d.src) ?? []; list.push(d); bySrc.set(d.src, list); }
+  const out: Doc[] = [];
+  for (const [src, group] of bySrc) {
+    const file = transcriptOf(src, key);
+    let full: { task?: unknown; result?: unknown; messages?: unknown } | null = null;
+    try {
+      const parsed = JSON.parse(readFileSync(file, "utf8"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) full = parsed;
+    } catch { /* pruned, or not readable */ }
+    if (!full) { out.push(...group.map(strip)); continue; }
+    const first = group[0];
+    const asked = group.find((d) => d.role === "asked");
+    const answered = group.find((d) => d.role === "answered");
+    const bySeq = new Map(group.map((d) => [d.seq, d.id]));
+    for (const r of transcriptRows(src, key, { owner: first.owner, project: first.project, time: first.time }, full, { task: asked?.text ?? "", result: answered?.text ?? "" }, true)) {
+      const text = clip(r.text, TEXT_MAX);
+      if (!text.trim()) continue;
+      const { src: _src, ...rest } = r;
+      out.push({ id: bySeq.get(r.seq) ?? 0, ...rest, text });
+    }
+  }
+  return out;
 }
 
 // What a session was asked and what it answered, for each of these sessions of one agent.

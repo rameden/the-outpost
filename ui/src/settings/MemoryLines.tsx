@@ -41,11 +41,11 @@ function Origin({ line, where }: { line: MemoryLine; where: string }) {
   );
 }
 
-function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refresh: () => void; waiting: boolean }) {
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
+// Shared note rows: newest first, with inline edit, Make a rule, and Forget.
+function NoteList({ m, busy, setBusy, setError, refresh }: { m: MemoryPlace; busy: string; setBusy: (s: string) => void; setError: (s: string) => void; refresh: () => void }) {
   const [all, setAll] = useState(false);
-  const full = Math.min(100, Math.round((m.size / m.limit) * 100));
+  const [editing, setEditing] = useState<{ line: string; text: string } | null>(null);
+  const lists = m.kind !== "about";
   const newest = [...m.lines].reverse();
   const shown = all ? newest : newest.slice(0, 8);
   const forget = async (line: MemoryLine) => {
@@ -60,6 +60,56 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
     try { await api("/api/rules/from-note", { where: m.where, line: line.text }); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
+  const saveEdit = async () => {
+    if (!editing) return;
+    setBusy(`edit:${editing.line}`); setError("");
+    try {
+      await api("/api/memory/edit", { where: m.where, line: editing.line, text: editing.text.trim() });
+      setEditing(null);
+      refresh();
+    } catch (e) { setError(errorText(e)); }
+    setBusy("");
+  };
+  return (
+    <>
+      <ul className="mem-lines" aria-label="Notes">
+        {shown.map((l, i) => {
+          const isEditing = editing?.line === l.text;
+          return (
+            <li key={`${l.date}|${l.text}|${i}`} className={cx(!l.loaded && "unloaded")}>
+              <div>
+                <span>{l.text}</span>
+                <small>{l.date && <time dateTime={l.date}>{dayOrText(l.date)}</time>}<Origin line={l} where={m.where} />{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small>
+                {isEditing && (
+                  <div className="rule-edit">
+                    <textarea rows={2} value={editing.text} aria-label={`Edit note: ${l.text}`} onChange={(ev) => setEditing({ line: editing.line, text: ev.target.value })} />
+                    <div className="mem-wait-actions">
+                      <button type="button" className="btn small primary" disabled={!!busy || !editing.text.trim() || editing.text.trim() === l.text} onClick={() => void saveEdit()}>Save</button>
+                      <button type="button" className="btn small" disabled={!!busy} onClick={() => setEditing(null)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {!isEditing && (
+                <>
+                  <button type="button" className="linkish mem-make" aria-label={`Edit: ${l.text}`} title="Edit this note's words" disabled={!!busy} onClick={() => { setError(""); setEditing({ line: l.text, text: l.text }); }}>Edit</button>
+                  <button type="button" className="linkish mem-make" aria-label={`Make a rule: ${l.text}`} title="Draft a rule from this note, to edit and approve. A rule is loaded in every prompt." disabled={!!busy} onClick={() => void makeRule(l)}>{busy === l.text ? "Drafting…" : "Make a rule"}</button>
+                  <button type="button" className="att-x" aria-label={`Forget: ${l.text}`} title="Forget this line" disabled={!!busy} onClick={() => void forget(l)}>×</button>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {newest.length > shown.length && <button type="button" className="hist-all" onClick={() => setAll(true)}>Show {newest.length - shown.length} older</button>}
+    </>
+  );
+}
+
+function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refresh: () => void; waiting: boolean }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const full = Math.min(100, Math.round((m.size / m.limit) * 100));
   const lists = m.kind !== "about";
   // A crew member's memory goes by the name, emoji and colour they have now (the pack that's on).
   const c = m.kind === "agent" ? (S.characters ?? []).find((x) => `agent:${x.id}` === m.where) : undefined;
@@ -94,37 +144,51 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
       <MemoryRules m={m} S={S} refresh={refresh} />
       <div className="mem-sub-head"><h5>Notes</h5></div>
       {!m.lines.length && <div className="meta">{m.kind === "about" ? `Nothing yet. Write what's true of you whoever you're working with, or let the ${w("crew")} note it as they learn.` : "Nothing remembered yet."}</div>}
-      <ul className="mem-lines" aria-label="Notes">
-        {shown.map((l, i) => (
-          <li key={`${l.date}|${l.text}|${i}`} className={cx(!l.loaded && "unloaded")}>
-            <div><span>{l.text}</span><small>{l.date && <time dateTime={l.date}>{dayOrText(l.date)}</time>}<Origin line={l} where={m.where} />{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small></div>
-            {lists && <button type="button" className="linkish mem-make" aria-label={`Make a rule: ${l.text}`} title="Draft a rule from this note, to edit and approve. A rule is loaded in every prompt." disabled={!!busy} onClick={() => makeRule(l)}>{busy === l.text ? "Drafting…" : "Make a rule"}</button>}
-            <button type="button" className="att-x" aria-label={`Forget: ${l.text}`} title="Forget this line" disabled={!!busy} onClick={() => forget(l)}>×</button>
-          </li>
-        ))}
-      </ul>
-      {newest.length > shown.length && <button type="button" className="hist-all" onClick={() => setAll(true)}>Show {newest.length - shown.length} older</button>}
+      {m.lines.length > 0 && <NoteList m={m} busy={busy} setBusy={setBusy} setError={setError} refresh={refresh} />}
       <MemoryArchive where={m.where} count={archivedCount(m)} refresh={refresh} />
       {error && <div className="form-error" role="alert">{error}</div>}
     </section>
   );
 }
 
-function AboutYou({ m, S, refresh }: { m: MemoryPlace; S: CampState; refresh: () => void }) {
+function AboutYou({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refresh: () => void; waiting: boolean }) {
   const current = m.raw ?? "";
   const [text, setText] = useState(current);
   const [seen, setSeen] = useState(current);
   const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [found, setFound] = useState("");
   const [error, setError] = useState("");
+  const full = Math.min(100, Math.round((m.size / m.limit) * 100));
   // The crew added to it (or a suggestion was approved) while you weren't editing: show that.
   useEffect(() => { if (current !== seen && text === seen) { setText(current); setSeen(current); } }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setError("");
     try { await api("/api/memory/about", { text }); setSeen(text); setSaved(true); refresh(); } catch (e) { setError(errorText(e)); }
   };
+  const find = async () => {
+    setBusy("find"); setError(""); setFound("");
+    try { setFound(findLine(await api<FindReport>("/api/rules/find", { where: m.where }))); refresh(); } catch (e) { setError(errorText(e)); }
+    setBusy("");
+  };
+  const tidy = async () => {
+    setBusy("tidy"); setError("");
+    try { await api("/api/memory/tidy", { where: m.where }); refresh(); } catch (e) { setError(errorText(e)); }
+    setBusy("");
+  };
   return (
     <section className="mem-place" aria-label="About you">
-      <div className="mem-place-head"><h4>About you</h4><span className="mem-meter">{m.size.toLocaleString()} of {m.limit.toLocaleString()} characters</span></div>
+      <div className="mem-place-head">
+        <h4>About you</h4>
+        <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={`A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
+          <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
+          {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters
+        </span>
+        {m.lines.length >= 4 && <button type="button" className="btn small" disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</button>}
+        {m.lines.length >= 2 && <button type="button" className="btn small" disabled={!!busy} title="Look for notes here that say the same thing, or that a rule already says, and propose a merge or a rule" onClick={find}>{busy === "find" ? "Looking…" : "Find duplicates"}</button>}
+      </div>
+      {found && <div className="meta mem-found" role="status" aria-label="What Find duplicates found">{found}</div>}
+      {m.unloaded > 0 && <div className="mem-warn" role="status">The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</div>}
       <MemoryRules m={m} S={S} refresh={refresh} />
       <div className="mem-sub-head"><h5>Notes</h5></div>
       <p className="set-note">One short note that every {w("crew")} member starts with: how you like answers, what you call things, what never to do. Write it here, one line each; the {w("crew")} can add to it too, and you can take any line out.</p>
@@ -134,6 +198,7 @@ function AboutYou({ m, S, refresh }: { m: MemoryPlace; S: CampState; refresh: ()
         <button type="button" className="btn small primary" disabled={text === seen} onClick={save}>Save</button>
         {saved && text === seen && <span className="work-done" role="status">Saved. The {w("crew")} starts with it from their next run.</span>}
       </div>
+      {m.lines.length > 0 && <NoteList m={m} busy={busy} setBusy={setBusy} setError={setError} refresh={refresh} />}
       <MemoryArchive where={m.where} count={archivedCount(m)} refresh={refresh} />
       {error && <div className="form-error" role="alert">{error}</div>}
     </section>
@@ -162,7 +227,7 @@ export function MemoryLines({ S, refresh, where, onOpenInbox }: { S: CampState; 
           </p>
         </section>
       )}
-      {about && <AboutYou m={about} S={S} refresh={refresh} />}
+      {about && <AboutYou m={about} S={S} refresh={refresh} waiting={(S.memoryProposals ?? []).some((p) => p.kind === "tidy" && p.where === about.where)} />}
       {shown.map((m) => <Place key={m.where} m={m} S={S} refresh={refresh} waiting={(S.memoryProposals ?? []).some((p) => p.kind === "tidy" && p.where === m.where)} />)}
       {!shown.length && !about && <div className="hist-empty">Nothing is remembered here yet.</div>}
     </>

@@ -15,6 +15,7 @@ import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
 import { debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
 import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
+import { checkpointIndex, flushIndex } from "../memory/searchindex.service.js";
 import { installSkill, pendingDetails } from "../skills/forge.service.js";
 import { curatorTick } from "../skills/curator.service.js";
 import { w as word } from "../crew/words.service.js";
@@ -89,6 +90,14 @@ export function startReportTidy() {
 // The feed file is trimmed at start-up; a camp that stays up for weeks checks now and then too.
 export function startFeedTrim() {
   setInterval(() => { trimFeed(); }, 6 * 3_600_000).unref();
+}
+
+// Keep the search index's WAL truncated (and migrate/compact if needed) shortly after start-up
+// and every 6 hours while the camp stays up. Does nothing if no index exists yet.
+export function startIndexTidy() {
+  const tidy = () => { try { flushIndex(); checkpointIndex({ compact: true }); } catch (e: unknown) { failed("search index tidy", e); } };
+  setTimeout(tidy, 30_000).unref();
+  setInterval(tidy, 6 * 3_600_000).unref();
 }
 
 // ---------- What the camp does unasked: the morning brief and the weekly retro ----------

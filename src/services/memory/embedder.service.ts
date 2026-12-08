@@ -76,8 +76,10 @@ export type Embedder = (texts: string[]) => Promise<Float32Array[]>;
 
 // ---------- Stand-ins, for tests ----------
 let stand: Embedder | null | undefined; // set by tests; null: as good as unavailable
+let epoch = 0; // bumped whenever tests swap the embedder so in-memory caches don't serve stale vectors
+export const embedderEpoch = (): number => epoch;
 // For tests: stand a function in for the model, or null for "no model to be had". undefined: back to the real one.
-export function setEmbedder(e: Embedder | null | undefined) { stand = e; }
+export function setEmbedder(e: Embedder | null | undefined) { stand = e; epoch++; }
 
 // For tests of the real path (the fetch, the check, the thread) without the network or the model:
 // a stand-in fetch, the two packages by other names (a module of the test's own, or one that isn't
@@ -87,6 +89,7 @@ export type Seams = { fetch?: typeof fetch; packages?: { ort: string; tok: strin
 let seams: Seams | undefined;
 export async function setEmbedderSeams(s: Seams | undefined): Promise<void> {
   seams = s;
+  epoch++;
   failed = undefined;
   await unload();
 }

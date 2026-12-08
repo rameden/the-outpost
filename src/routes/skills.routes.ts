@@ -75,5 +75,5 @@ export const skillsRoutes: Route[] = [
     const { action } = body, owner = body.owner as string, name = body.name as string;
     const ok = action === "approve" ? approveSkill(owner, name) : action === "reject" ? rejectSkill(owner, name) : false;
     return send(res, ok ? 200 : 404, { ok });
-  }),
+  }, { fails: fixableOr(500) }),
 ];

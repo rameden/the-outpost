@@ -64,7 +64,8 @@ let indexCache: { stamp: string; text: string } | null = null;
 
 function parsePage(section: WikiSection, path: string): CachedPage {
   const body = readFileSync(path, "utf8");
-  const summary = (body.match(/^summary:\s*(.+)$/m)?.[1] ?? body.match(/^#\s+(.+)$/m)?.[1] ?? "").trim().slice(0, 140);
+  const rawSummary = body.match(/^summary:\s*(.+)$/m)?.[1] ?? body.match(/^#\s+(.+)$/m)?.[1] ?? "";
+  const summary = redact(stripInvisible(rawSummary)).replace(/\s+/g, " ").trim().slice(0, 140);
   const updated = body.match(/^updated:\s*(.+)$/m)?.[1]?.trim() ?? "";
   return { section, path, summary, updated, body };
 }
@@ -167,7 +168,7 @@ export function wikiWrite(sections: WikiSection[]): Tool {
       // No characters that can't be seen (utils/injection.ts) and no credentials (utils/redact.ts):
       // summaries load into every prompt and bodies enter the search index. Words aren't checked for
       // instructions, as a note's are: a finding may quote one, and the wiki is framed as records.
-      const oneLine = redact(stripInvisible(String(summary))).replace(/\s+/g, " ").trim();
+      const oneLine = redact(stripInvisible(String(summary))).replace(/\s+/g, " ").trim().slice(0, 140);
       const body = redact(stripInvisible(String(content))).trim();
       const sourceBlock = sources.length ? `\n\nSources:\n${sources.map((s: string) => `- ${redact(stripInvisible(String(s))).trim()}`).join("\n")}` : "";
       const entry = `## ${today()}\n\n${body}${sourceBlock}\n`;

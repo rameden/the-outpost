@@ -34,17 +34,19 @@
 // comes back is shown to you before it touches anything.
 
 import { randomBytes } from "node:crypto";
+import { statSync } from "node:fs";
+import { posix } from "node:path";
 import { CREW, CREW_IDS, type CrewId } from "../crew/crew.service.js";
-import { GENERAL, getProject, history } from "../projects/conversations.service.js";
-import { emit } from "../run/events.service.js";
+import { CONVERSATIONS_PATH, GENERAL, getProject, history } from "../projects/conversations.service.js";
+import { emit, onEvent } from "../run/events.service.js";
 import { MEMORY_MAX_CHARS, appendMemory, fullMemory, sessionText, writeMemory, type Near } from "./memory.service.js";
-import { ABOUT_MAX, addAbout, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
+import { ABOUT_MAX, ABOUT_PATH, aboutRoom, addAbout, carryOrigin, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
 import { questsOf } from "../../stores/questlog.store.js";
 import { externalOrigin } from "../../stores/evidence.store.js";
 import { NOTES_MAX, addProjectNote, projectNotes, setProjectNotes } from "../projects/projects.service.js";
 import { memoryCare, memoryAuto } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
-import { allTurns } from "../../stores/threads.store.js";
+import { THREADS_PATH, allTurns } from "../../stores/threads.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { redact } from "../../utils/redact.js";
 import { FLAG_SAYS, flagCategories, flagInjection, stripInvisible, type InjectionFlag } from "../../utils/injection.js";
@@ -56,10 +58,10 @@ import { lossless, specificsOf, type LosslessResult } from "./lossless.service.j
 import { FROM_SAYS, LEVELS, UNDO_DAYS, VETO_HOURS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
 import { changeAuto, loadAuto, type AutoChange, type AutoFile, type NoteDiff } from "../../stores/memauto.store.js";
 import { fixable } from "../../utils/errors.js";
-import { RULE_MAX, addRule, capOf, checkPlace, clearReplaced, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, ruleById, rulesIn, setNeverAutoRetire, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
+import { RULE_MAX, RULES_PATH, addRule, capOf, checkPlace, clearReplaced, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, ruleById, rulesIn, setNeverAutoRetire, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import type { SkillDraft } from "../skills/forge.service.js";
-import { appendArchive, markRestored, readArchive, takeFromArchive } from "../../stores/notearchive.store.js";
-import { campFile } from "../../config/paths.js";
+import { appendArchive, archiveFile, markRestored, readArchive, takeFromArchive } from "../../stores/notearchive.store.js";
+import { agentDir, campFile, projectsDir } from "../../config/paths.js";
 
 const PROPOSALS = campFile("memory-proposals.json");
 const FULL_AT = 0.8;                 // of what a prompt loads: past this, a tidy is worth offering
@@ -97,6 +99,7 @@ export function putText(where: Where, text: string) {
   if (p.kind === "agent") writeMemory(p.id, text);
   else if (p.kind === "project") setProjectNotes(p.id, text);
   else writeAbout(text);
+  invalidateMemoryOverview();
   emit({ type: "changed", what: "memory" });
 }
 // agent: the crew member who put the line forward, for the memory log (a crew member's own memory knows it already).
@@ -105,6 +108,7 @@ function addLine(where: Where, text: string, how: KeptHow, run?: string, agent?:
   if (p.kind === "agent") appendMemory(p.id, text, how, run);
   else if (p.kind === "project") addProjectNote(p.id, text, how, run, { agent });
   else addAbout(text, how, run);
+  invalidateMemoryOverview();
   emit({ type: "changed", what: "memory" });
 }
 export function nameOf(where: Where): string {
@@ -126,42 +130,131 @@ export type MemoryPlace = { where: Where; name: string; emoji?: string; kind: "a
   rules: Rule[]; ruleCap: number; archived?: number;
   raw?: string }; // the note about you, as written (you edit it whole)
 
-// One place, line by line: whether a prompt still loads it, and where it came from when that's known.
-export function describe(where: Where): MemoryPlace {
+// Shared lookup tables built once per memoryOverview() instead of per place (avoiding O(places × turns)).
+type OverviewShared = {
+  titles: Map<string, string>;
+  threadOf: Map<string, string>;
+  rulesByPlace: Map<RulePlace, Rule[]>;
+};
+
+function describePlace(where: Where, shared?: OverviewShared): MemoryPlace {
   const p = place(where);
   const text = textOf(where);
-  const limit = limitOf(where);
-  // The note about you is prose you edit whole: a prompt gets its newest part. A crew member's
-  // memory and a project's notes are lists: which lines load is worked out per request (memfit.service.ts),
-  // and what's marked here is what loads whatever the request.
-  const cut = Math.max(0, text.length - limit);
-  const always = p.kind === "about" ? null : fitMemory(text, limit).always;
+  const rp = rulePlaceOf(where);
+  const rules = shared ? (shared.rulesByPlace.get(rp) ?? []) : loadRules().rules.filter((r) => r.place === rp);
+  // Each place's rules load in full ahead of its notes and shrink its note room (agent.service.ts,
+  // recalllog.store.ts). The note about you never shrinks under ABOUT_FLOOR (aboutRoom).
+  const ruleChars = rules.reduce((sum, r) => sum + r.text.length + 3, 0); // matches `- ${r.text}\n` in rules.store.ts
+  const limit = p.kind === "about" ? aboutRoom(ruleChars) : Math.max(0, limitOf(where) - ruleChars);
+  // Every place (including the note about you via aboutBlock) is fitted per request with fitMemory:
+  // what's marked loaded here is what loads whatever the request.
+  const always = fitMemory(text, limit).always;
   const origins = originsOf(where);
-  const titles = new Map(history().conversations.map((c) => [c.id, c.title]));
-  const threadOf = new Map(allTurns().map((t) => [t.expedition, t.thread]));
+  const titles = shared?.titles ?? new Map(history().conversations.map((c) => [c.id, c.title]));
+  const threadOf = shared?.threadOf ?? new Map(allTurns().map((t) => [t.expedition, t.thread]));
   const lines: MemoryLine[] = [];
-  let at = 0, other = 0;
+  let other = 0;
   for (const [n, raw] of text.split("\n").entries()) {
-    const start = at;
-    at += raw.length + 1;
     const m = parseEntry(raw);
     if (!m) { if (raw.trim()) other++; continue; }
     const o = origins.get(norm(raw));
     const thread = o?.run ? threadOf.get(o.run) : undefined;
-    lines.push({ text: m.text, ...(m.date ? { date: m.date } : {}), loaded: always ? always.has(n) : start >= cut,
+    lines.push({ text: m.text, ...(m.date ? { date: m.date } : {}), loaded: always.has(n),
       ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}), ...(o.project ? { project: o.project } : {}), ...(o.from ? { from: o.from } : {}), ...(o.agent ? { agent: o.agent } : {}) } } : {}) });
   }
-  const rp = rulePlaceOf(where);
-  const rules = loadRules().rules.filter((r) => r.place === rp);
   const archived = readArchive(where).length;
   return { where, name: nameOf(where), ...(p.kind === "agent" ? { emoji: CREW[p.id].emoji } : {}), kind: p.kind, size: text.length, limit, unloaded: lines.filter((l) => !l.loaded).length, lines, other,
     rules, ruleCap: capOf(rp), ...(archived ? { archived } : {}), ...(p.kind === "about" ? { raw: text } : {}) };
 }
+
+// One place, line by line: whether a prompt still loads it, and where it came from when that's known.
+export function describe(where: Where): MemoryPlace {
+  return describePlace(where);
+}
+
+// Cached memoryOverview(): invalidated both on memory/history/crew/settings/run events and whenever
+// any underlying file's inode, mtime, or size changes (catching direct disk or store writes too).
+const MEMORY_LOG_PATH = campFile("memory-log.jsonl");
+type OverviewCache = { cwd: string; gen: number; crew: string; paths: string[]; stamps: string[]; places: MemoryPlace[] };
+let overviewCache: OverviewCache | null = null;
+let overviewGen = 0;
+let overviewBuilds = 0;
+
+export function invalidateMemoryOverview(): void {
+  overviewGen++;
+  overviewCache = null;
+}
+export function overviewBuildsForTests(): number {
+  return overviewBuilds;
+}
+
+onEvent((e) => {
+  if (e.type === "expedition_end" || (e.type === "changed" && (e.what === "memory" || e.what === "history" || e.what === "crew" || e.what === "settings"))) {
+    invalidateMemoryOverview();
+  }
+});
+
+const crewKey = () => CREW_IDS.map((id) => `${CREW[id].name}:${CREW[id].emoji}`).join("|");
+function statStamp(p: string): string {
+  try {
+    const s = statSync(p);
+    return `${s.ino}:${s.mtimeMs}:${s.size}`;
+  } catch {
+    return "-";
+  }
+}
+function overviewPaths(projectIds: string[]): string[] {
+  const paths: string[] = [ABOUT_PATH, RULES_PATH, CONVERSATIONS_PATH, THREADS_PATH, MEMORY_LOG_PATH];
+  const aboutArchive = archiveFile("about");
+  if (aboutArchive) paths.push(aboutArchive);
+  for (const id of CREW_IDS) {
+    paths.push(posix.join(agentDir(id), "memory.md"));
+    const a = archiveFile(`agent:${id}`);
+    if (a) paths.push(a);
+  }
+  for (const id of projectIds) {
+    paths.push(posix.join(projectsDir(id), "notes.md"));
+    const a = archiveFile(`project:${id}`);
+    if (a) paths.push(a);
+  }
+  return paths;
+}
+
 // Everything: the note about you, each crew member, and each project that has notes or rules.
 export function memoryOverview(): MemoryPlace[] {
-  const ruled = new Set(loadRules().rules.map((r) => r.place));
-  const projects = history().projects.filter((p) => p.id !== GENERAL && (projectNotes(p.id) || ruled.has(`project:${p.id}`)));
-  return [describe("about"), ...CREW_IDS.map((id: CrewId) => describe(`agent:${id}`)), ...projects.map((p) => describe(`project:${p.id}`))];
+  const cwd = process.cwd();
+  const crew = crewKey();
+  if (overviewCache && overviewCache.cwd === cwd && overviewCache.gen === overviewGen && overviewCache.crew === crew) {
+    let same = true;
+    for (let i = 0; i < overviewCache.paths.length; i++) {
+      if (statStamp(overviewCache.paths[i]) !== overviewCache.stamps[i]) { same = false; break; }
+    }
+    if (same) return overviewCache.places;
+  }
+  const hist = history();
+  const turns = allTurns();
+  const allRules = loadRules().rules;
+  const rulesByPlace = new Map<RulePlace, Rule[]>();
+  for (const r of allRules) {
+    const bucket = rulesByPlace.get(r.place);
+    if (bucket) bucket.push(r); else rulesByPlace.set(r.place, [r]);
+  }
+  const shared: OverviewShared = {
+    titles: new Map(hist.conversations.map((c) => [c.id, c.title])),
+    threadOf: new Map(turns.map((t) => [t.expedition, t.thread])),
+    rulesByPlace,
+  };
+  const nonGeneral = hist.projects.filter((p) => p.id !== GENERAL);
+  const projects = nonGeneral.filter((p) => projectNotes(p.id) || rulesByPlace.has(`project:${p.id}` as RulePlace));
+  const places = [
+    describePlace("about", shared),
+    ...CREW_IDS.map((id: CrewId) => describePlace(`agent:${id}`, shared)),
+    ...projects.map((p) => describePlace(`project:${p.id}`, shared)),
+  ];
+  const paths = overviewPaths(nonGeneral.map((p) => p.id));
+  overviewCache = { cwd, gen: overviewGen, crew, paths, stamps: paths.map(statStamp), places };
+  overviewBuilds++;
+  return places;
 }
 
 // Take one line out (the first that says exactly this). True if it was there.
@@ -173,6 +266,28 @@ export function forgetLine(where: Where, line: string): boolean {
   rows.splice(at, 1);
   putText(where, rows.join("\n"));
   return true;
+}
+
+// Change one line's words in place (keeping its date and where it came from). User-authored: refuses
+// hidden text and empty or multi-line input; strips invisible characters and redacts credentials via cleanEntry.
+export function editLine(where: Where, line: string, next: string): string {
+  place(where);
+  const flag = ruleFlag(String(next ?? ""), "you");
+  if (flag) throw fixable(`It can't be saved because ${FLAG_SAYS[flag]}.`);
+  if (/[\r\n]/.test(stripInvisible(String(next ?? "")).trim())) throw fixable("A note is one line.");
+  const cleaned = cleanEntry(String(next ?? ""));
+  if (!cleaned) throw fixable("Write the note, or forget it instead.");
+  const want = norm(line);
+  const rows = textOf(where).split("\n");
+  const at = rows.findIndex((r) => !!parseEntry(r) && norm(r) === want);
+  if (at < 0) throw fixable("That line is no longer there.");
+  const existing = parseEntry(rows[at])!;
+  const formatted = `- ${existing.date ? `${existing.date} ` : ""}${cleaned}`;
+  if (rows[at] === formatted) return cleaned;
+  rows[at] = formatted;
+  putText(where, rows.join("\n"));
+  carryOrigin(where, existing.text, cleaned); // where it came from stays with it: an edit isn't a new keep
+  return cleaned;
 }
 
 // ---------- Proposals ----------
@@ -787,7 +902,9 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
     const text = redact(stripInvisible(k.text)).trim();
     if (!text) return [];
     const why = k.why ? redact(stripInvisible(k.why)).trim() : undefined;
-    return [{ ...k, text, ...(k.updates ? { updates: redact(k.updates) } : {}), ...(why ? { why } : {}), ...(flag ? { flag } : {}) }];
+    const updates = k.updates ? redact(stripInvisible(k.updates)).trim() : undefined;
+    const { updates: _rawUpdates, ...rest } = k;
+    return [{ ...rest, text, ...(updates ? { updates } : {}), ...(why ? { why } : {}), ...(flag ? { flag } : {}) }];
   });
   const near = o.near ?? likenessTo;
   const ask: Ask = o.ask ?? ((s, p, max = 400) => askSmall(s, p, max));

@@ -105,8 +105,14 @@ function RuleRow({ r, S, health, editing, setEditing, refresh }: { r: Rule; S: C
 
 export function MemoryRules({ m, S, refresh }: { m: MemoryPlace; S: CampState; refresh: () => void }) {
   const [editing, setEditing] = useState<Editing>(null);
+  const [adding, setAdding] = useState(false);
+  const [addText, setAddText] = useState("");
+  const [addWhy, setAddWhy] = useState("");
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState("");
   const rules = m.rules ?? [];
   const cap = m.ruleCap ?? 0;
+  const rulePlace = m.where === "about" ? "camp" : m.where;
   const waiting = (S.memoryProposals ?? []).filter((p): p is RuleProposal => p.kind === "rule" && p.where === m.where);
   const full = cap > 0 && rules.length >= cap;
   // Health is asked for once per place; a failed ask leaves the rules as they were, with no line.
@@ -120,17 +126,46 @@ export function MemoryRules({ m, S, refresh }: { m: MemoryPlace; S: CampState; r
       .catch(() => { if (live) setHealth({}); });
     return () => { live = false; };
   }, [place]);
+  const startAdd = () => { setEditing(null); setAddText(""); setAddWhy(""); setAddError(""); setAdding(true); };
+  const setRowEditing = (e: Editing) => { if (e) setAdding(false); setEditing(e); };
+  const proposeAdd = async () => {
+    setAddBusy(true); setAddError("");
+    try {
+      await api("/api/rules/propose", {
+        change: "add",
+        place: rulePlace,
+        text: addText.trim(),
+        ...(addWhy.trim() ? { why: addWhy.trim() } : {}),
+      });
+      setAdding(false); setAddText(""); setAddWhy("");
+      refresh();
+    } catch (e) { setAddError(errorText(e)); }
+    setAddBusy(false);
+  };
   return (
     <div className="mem-rules" aria-label={`Rules: ${m.name}`} role="group">
       <div className="mem-sub-head">
         <h5>Rules</h5>
         <span className={full ? "mem-meter over" : "mem-meter"} title={`A place holds at most ${cap} rules. Each is loaded in full ahead of the notes.`}>{rules.length} of {cap}</span>
+        {!adding && <button type="button" className="btn small" onClick={startAdd}>Add rule</button>}
       </div>
+      {adding && (
+        <div className="rule-edit">
+          <textarea rows={2} value={addText} aria-label={`New rule for ${m.name}`} placeholder="One short line saying what to do" onChange={(ev) => setAddText(ev.target.value)} />
+          <input type="text" value={addWhy} aria-label="Why" placeholder="Why (shown here, never in a prompt)" onChange={(ev) => setAddWhy(ev.target.value)} />
+          {addText.trim().length > RULE_MAX && <span className="rule-count over">{addText.trim().length} of {RULE_MAX} characters: a rule is one short line.</span>}
+          <div className="mem-wait-actions">
+            <button type="button" className="btn small primary" disabled={addBusy || !addText.trim()} onClick={() => void proposeAdd()}>Propose</button>
+            <button type="button" className="btn small" disabled={addBusy} onClick={() => setAdding(false)}>Cancel</button>
+          </div>
+          {addError && <div className="form-error" role="alert">{addError}</div>}
+        </div>
+      )}
       {m.kind === "about" && <RulesReport />}
       {rules.length ? (
-        <ul className="mem-lines" aria-label="Rules">{rules.map((r) => <RuleRow key={r.id} r={r} S={S} health={health[r.id]} editing={editing} setEditing={setEditing} refresh={refresh} />)}</ul>
+        <ul className="mem-lines" aria-label="Rules">{rules.map((r) => <RuleRow key={r.id} r={r} S={S} health={health[r.id]} editing={editing} setEditing={setRowEditing} refresh={refresh} />)}</ul>
       ) : (
-        <p className="meta">No rules {m.kind === "about" ? `for the whole ${w("crew")}` : "here"} yet. A rule is loaded in full, ahead of every note. {m.kind === "about" ? `Make one from a ${w("crew")} member's or a project's note, or` : "Make one from a note below, or"} the {w("crew")} may propose one for you to approve.</p>
+        <p className="meta">No rules {m.kind === "about" ? `for the whole ${w("crew")}` : "here"} yet. A rule is loaded in full, ahead of every note. Add one above, make one from a note below, or the {w("crew")} may propose one for you to approve.</p>
       )}
       {waiting.length > 0 && (
         <>

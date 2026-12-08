@@ -461,13 +461,12 @@ export function recentSessions(id: CrewId, n = 8): SessionLine[] {
 }
 
 // The sessions a run may look back on, newest last: the ones recorded in the project it belongs
-// to, and the ones recorded with no project at all (from before sessions carried one, and from
-// jobs that belong to none). Another project's stay out, as they do everywhere else in the camp:
-// the digest in a prompt and recall both go by this.
+// to. Sessions recorded with no project (before projects existed, or from unattached jobs) belong
+// to the general room only and never leak into named projects.
 const GENERAL = "general"; // where a run with no project is filed (conversations.service.ts)
 export function sessionsHere(id: CrewId, n = 8): SessionLine[] {
   const project = currentProjectId() ?? GENERAL;
-  return recentSessions(id, Infinity).filter((s) => !s.project || s.project === project).slice(-n);
+  return recentSessions(id, Infinity).filter((s) => (s.project || GENERAL) === project).slice(-n);
 }
 
 // What was asked and answered in a session, in full. The index keeps the first 600 and 1500

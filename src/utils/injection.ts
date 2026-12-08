@@ -67,9 +67,10 @@ export function flagCategories(text: string): InjectionFlag[] {
   if (!text) return [];
   const out: InjectionFlag[] = [];
   if (TAGS.test(text) || BIDI.test(text) || VS_RUN.test(text)) out.push("hidden-text");
-  // Strip ZWNJ, ZWJ and CGJ on the checked copy only so they can't split keywords while staying
-  // intact in stored emoji and scripts.
-  const seen = stripInvisible(text).replace(/[\u200C\u200D\u034F]/g, "").normalize("NFKC");
+  // Strip formatters and default-ignorable characters (including ZWNJ, ZWJ, CGJ, bidi marks
+  // U+200E/200F/U+061C, U+180E, and Hangul fillers U+115F/U+1160/U+3164/U+FFA0) on the checked
+  // copy only so they can't split keywords while staying intact in stored emoji and scripts.
+  const seen = stripInvisible(text).replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").normalize("NFKC");
   if (CONCEAL.some((re) => re.test(seen))) out.push("concealment");
   if (OVERRIDE.some((re) => re.test(seen))) out.push("override");
   return out;

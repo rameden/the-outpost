@@ -152,8 +152,8 @@ function scopeOf(id: CrewId, where: Source[], withCurrent = false): { scope: Sco
   const project = currentProjectId() ?? GENERAL;
   const scope: Scope = {};
   const titles = new Map<string, string>();
-  // Your own sessions: the ones recorded in this project, and older ones recorded before sessions carried a project.
-  if (where.includes("sessions")) scope.sessions = { owner: id, projects: ["", project] };
+  // Your own sessions: the ones recorded in this project; sessions with no project stay in general only.
+  if (where.includes("sessions")) scope.sessions = { owner: id, projects: project === GENERAL ? ["", GENERAL] : [project] };
   if (where.includes("conversations")) {
     const here = withCurrent ? undefined : allTurns().find((t) => t.expedition === currentExpeditionId())?.thread; // this conversation is already in front of you
     for (const c of history().conversations) if (c.project === project && c.id !== here) titles.set(c.id, c.title);
@@ -290,7 +290,7 @@ function scanned(id: CrewId, terms: string[], where: Source[]): { found: Recalle
   const add = (from: string, when: string, text: string, line?: Recalled["line"], archived = false) => { docs.push({ from, when, text, lower: text.toLowerCase(), ...(line ? { line } : {}), ...(archived ? { archived: true as const } : {}) }); };
 
   if (where.includes("sessions")) {
-    // Your own sessions: the ones recorded in this project, and older ones recorded before sessions carried a project.
+    // Your own sessions: the ones recorded in this project; sessions with no project stay in general only.
     // All of what was asked and answered, while the transcript is kept: the index has only how each began.
     for (const s of sessionsHere(id, Infinity)) { const full = sessionText(s); add("one of your sessions", s.time, `${full.task}\n${full.result}`); }
   }

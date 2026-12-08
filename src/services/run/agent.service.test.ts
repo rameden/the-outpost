@@ -136,11 +136,11 @@ test("two tasks with different requests and different matched skills send a byte
 
 test("systemParts puts the steady blocks first and the task's after them", async () => {
   const { systemParts } = await import("./agent.service.ts");
-  const steadyOnes = { outpost: "OUTPOST", instructions: "INSTRUCTIONS", links: "LINKS", wiki: "WIKI", rules: "RULES", style: "STYLE" };
-  const one = systemParts({ ...steadyOnes, fits: "SKILL A", worktrees: "BRANCH A", codemap: "MAP A", continuity: "SESSIONS A", about: "ABOUT A", project: "NOTES A", leftOut: "LEFT", feedback: "FEEDBACK", extra: "EXTRA" });
-  const two = systemParts({ ...steadyOnes, fits: "SKILL B", worktrees: "BRANCH B", continuity: "SESSIONS B", about: "ABOUT B", project: "NOTES B", leftOut: "LEFT", feedback: "FEEDBACK" });
+  const steadyOnes = { outpost: "OUTPOST", instructions: "INSTRUCTIONS", links: "LINKS", wiki: "WIKI", rules: "RULES", style: "STYLE", project: "PROJECT BRIEF" };
+  const one = systemParts({ ...steadyOnes, fits: "SKILL A", worktrees: "BRANCH A", codemap: "MAP A", continuity: "SESSIONS A", about: "ABOUT A", projectNotes: "NOTES A", leftOut: "LEFT", feedback: "FEEDBACK", extra: "EXTRA" });
+  const two = systemParts({ ...steadyOnes, fits: "SKILL B", worktrees: "BRANCH B", continuity: "SESSIONS B", about: "ABOUT B", projectNotes: "NOTES B", leftOut: "LEFT", feedback: "FEEDBACK" });
   assert.equal(one.steady, two.steady);
-  assert.equal(one.steady, ["OUTPOST", "INSTRUCTIONS", "LINKS", "WIKI", "RULES", "STYLE"].join("\n\n"));
+  assert.equal(one.steady, ["OUTPOST", "INSTRUCTIONS", "LINKS", "WIKI", "RULES", "STYLE", "PROJECT BRIEF"].join("\n\n"));
   assert.equal(one.moving, ["SKILL A", "BRANCH A", "MAP A", "SESSIONS A", "ABOUT A", "NOTES A", "LEFT", "FEEDBACK", "EXTRA"].join("\n\n"));
 });
 
@@ -148,18 +148,153 @@ test("a plain chat gets every block it had before, and what only a crew member g
   const { systemParts, CREW_ONLY } = await import("./agent.service.ts");
   const made: string[] = [];
   const block = (name: string) => () => { made.push(name); return name.toUpperCase(); };
-  const all = { outpost: block("outpost"), instructions: block("instructions"), links: block("links"), wiki: block("wiki"), rules: block("rules"), style: block("style"),
-    fits: block("fits"), worktrees: block("worktrees"), codemap: block("codemap"), continuity: block("continuity"), about: block("about"), project: block("project"), leftOut: block("leftOut"), feedback: block("feedback"), extra: block("extra") };
+  const all = { outpost: block("outpost"), instructions: block("instructions"), links: block("links"), wiki: block("wiki"), rules: block("rules"), style: block("style"), project: block("project"),
+    fits: block("fits"), worktrees: block("worktrees"), codemap: block("codemap"), continuity: block("continuity"), about: block("about"), projectNotes: block("projectNotes"), leftOut: block("leftOut"), feedback: block("feedback"), extra: block("extra") };
   const plain = systemParts(all, true);
   // What a plain chat got before this order: camp rules, the outpost, the note about you, links
   // (with the worktree it's on), project instructions, left-out, the style and what it's told.
   const blocks = [plain.steady, plain.moving].join("\n\n").split("\n\n").sort();
   assert.deepEqual(blocks, ["OUTPOST", "INSTRUCTIONS", "LINKS", "RULES", "STYLE", "WORKTREES", "ABOUT", "LEFTOUT", "EXTRA"].sort());
-  assert.deepEqual(made.filter((m) => (CREW_ONLY as readonly string[]).includes(m)), [], "no skills, wiki, sessions, notes or feedback looked up");
+  assert.deepEqual(made.filter((m) => (CREW_ONLY as readonly string[]).includes(m)), [], "no skills, wiki, project brief/notes, sessions or feedback looked up");
   made.length = 0;
   const crew = systemParts(all);
-  assert.match(crew.steady, /WIKI/);
-  assert.match(crew.moving, /^FITS\n\nWORKTREES\n\nCODEMAP\n\nCONTINUITY\n\nABOUT\n\nPROJECT\n\nLEFTOUT\n\nFEEDBACK\n\nEXTRA$/);
+  assert.match(crew.steady, /WIKI[\s\S]*PROJECT$/);
+  assert.match(crew.moving, /^FITS\n\nWORKTREES\n\nCODEMAP\n\nCONTINUITY\n\nABOUT\n\nPROJECTNOTES\n\nLEFTOUT\n\nFEEDBACK\n\nEXTRA$/);
+});
+
+test("steady project brief and pinned files stay byte-identical across runs with different recall output, within cache breakpoint limits", async () => {
+  const { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { addLink, removeLink } = await import("../projects/links.service.ts");
+  const { history, updateProject } = await import("../projects/conversations.service.ts");
+  const { NOTES_MAX, projectBlock, projectNotesBlock, projectSteadyBlock, setProjectBrief, setProjectNotes } = await import("../projects/projects.service.ts");
+  const { MEMORY_MAX_CHARS, writeMemory } = await import("../memory/memory.service.ts");
+
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-proj-cache-")));
+  let linkName = "";
+  try {
+    mkdirSync(join(folder, "docs"), { recursive: true });
+    writeFileSync(join(folder, "docs/spec.md"), "# Service Spec\nSteady pinned specification content.\n");
+    const link = addLink(folder, "write");
+    linkName = link.name;
+    const proj = history().projects.find((p) => p.links?.includes(link.name))!;
+    updateProject(proj.id, {
+      description: "Steady project description for caching.",
+      pins: [`links/${link.name}/docs/spec.md`, "https://example.com/runbook"],
+    });
+    setProjectBrief(proj.id, "Stack: TypeScript and Node. Steady project survey brief.");
+
+    // Overflow both project notes and agent memory so different tasks recall different old lines.
+    const filler = (label: string, n: number) =>
+      Array.from({ length: n }, (_, i) => `- 2026-11-20 Routine ${label} entry #${i}: ${"x".repeat(160)}`).join("\n");
+    const projNotesText = [
+      "- 2026-01-05 For payments-gateway incidents, rotate the merchant webhook secret first.",
+      "- 2026-01-06 For billing-ledger audits, reconcile the settlement batch table before closing.",
+      filler("project", Math.ceil(NOTES_MAX / 160) + 5),
+    ].join("\n");
+    setProjectNotes(proj.id, projNotesText);
+
+    const agentMemText = [
+      "- 2026-01-05 When debugging payments-gateway timeouts, check upstream TLS keepalive first.",
+      "- 2026-01-06 When auditing billing-ledger drift, dump the journal checksums before replay.",
+      filler("agent", Math.ceil(MEMORY_MAX_CHARS / 160) + 5),
+    ].join("\n");
+    writeMemory("scribe", agentMemText);
+
+    const scribe = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "Writes things.", tools: [], skillDirs: [] };
+    script = () => ({ text: "done" });
+
+    interface CacheBlock { text: string; cache_control?: { type?: string } }
+    interface ApiRequestBody {
+      cache_control?: { type?: string };
+      system: CacheBlock[];
+      tools?: { cache_control?: { type?: string } }[];
+      messages?: { cache_control?: { type?: string }; content?: unknown }[];
+    }
+    const requests: ApiRequestBody[] = [];
+    const tasks = [
+      "Investigate the payments-gateway webhook failure",
+      "Run the billing-ledger settlement reconciliation",
+    ];
+    for (const [i, task] of tasks.entries()) {
+      api.seen.length = 0;
+      await withExpedition({ id: `proj-cache-${i}`, thread: `t-proj-cache-${i}`, project: proj.id, scope: [link.name] }, () =>
+        runAgent(scribe, task)
+      );
+      requests.push(api.seen[0].body as ApiRequestBody);
+    }
+
+    const [reqA, reqB] = requests;
+    const [sysA, sysB] = [reqA.system, reqB.system];
+    assert.equal(sysA.length, 3, "fixed, steady, moving");
+    assert.equal(sysB.length, 3, "fixed, steady, moving");
+
+    // Stable prefix (fixed + steady) is byte-identical across runs with different recall output.
+    assert.equal(sysA[0].text, sysB[0].text, "fixed block is byte-identical");
+    assert.equal(sysA[1].text, sysB[1].text, "steady block is byte-identical across different recall outputs");
+
+    // Steady block carries the project header, description, survey brief, and pinned files/links.
+    assert.match(sysA[1].text, new RegExp(`## Project: ${proj.name}`));
+    assert.match(sysA[1].text, /### What the user wrote about this project[^\n]*\nSteady project description for caching\./);
+    assert.match(sysA[1].text, /### Survey of the project[^\n]*\nStack: TypeScript and Node\. Steady project survey brief\./);
+    assert.match(sysA[1].text, new RegExp(`### Pinned references[\\s\\S]*### links/${link.name}/docs/spec\\.md\\n# Service Spec\\nSteady pinned specification content\\.`));
+    assert.match(sysA[1].text, /### Pinned links[^\n]*\n- https:\/\/example\.com\/runbook/);
+    assert.doesNotMatch(sysA[1].text, /### What the [^\n]+ has learned about this project|## Your memory|## Your recent sessions|payments-gateway|billing-ledger/,
+      "no volatile recall, continuity, or project notes inside steady");
+
+    // Volatile block differs between the two runs because recall picked different lines for each task.
+    assert.notEqual(sysA[2].text, sysB[2].text, "moving block changes with recall output");
+    assert.match(sysA[2].text, /payments-gateway incidents, rotate the merchant webhook secret/);
+    assert.match(sysA[2].text, /payments-gateway timeouts, check upstream TLS keepalive/);
+    assert.doesNotMatch(sysA[2].text, /billing-ledger audits|billing-ledger drift/);
+    assert.match(sysB[2].text, /billing-ledger audits, reconcile the settlement batch table/);
+    assert.match(sysB[2].text, /billing-ledger drift, dump the journal checksums/);
+    assert.doesNotMatch(sysB[2].text, /payments-gateway incidents|payments-gateway timeouts/);
+    assert.doesNotMatch(sysA[2].text + sysB[2].text, /Steady project survey brief|Steady pinned specification content/,
+      "brief and pinned files are not duplicated in moving");
+
+    // Output text fidelity: steady + notes sections match projectBlock's exact text.
+    await withExpedition({ id: "proj-cache-eq", project: proj.id, scope: [link.name] }, async () => {
+      const steadyProj = projectSteadyBlock("scribe", proj.id);
+      const notesProj = projectNotesBlock("scribe", proj.id, tasks[0]);
+      const whole = projectBlock("scribe", proj.id, tasks[0]);
+      assert.ok(sysA[1].text.includes(steadyProj), "steady includes exact projectSteadyBlock text");
+      assert.ok(sysA[2].text.includes(notesProj), "moving includes exact projectNotesBlock text");
+      const notesMatch = whole.match(/\n\n### What the [^\n]+ has learned about this project/);
+      assert.ok(notesMatch?.index != null, "projectBlock includes the notes heading");
+      const notesIdx = notesMatch.index;
+      const pinIdx = whole.indexOf("\n\n### Pinned references");
+      assert.ok(pinIdx > notesIdx, "pins follow notes in projectBlock");
+      assert.equal(steadyProj, whole.slice(0, notesIdx) + whole.slice(pinIdx), "steady block text is verbatim header + description + brief + pins");
+      assert.equal(notesProj, whole.slice(notesIdx + 2, pinIdx), "notes block text is verbatim notes section");
+    });
+
+    // Cache breakpoints stay within Anthropic's 4-breakpoint limit (3 system + 1 automatic top-level).
+    const countBreakpoints = (body: ApiRequestBody): number => {
+      let n = body.cache_control ? 1 : 0;
+      for (const b of body.system ?? []) if (b?.cache_control) n++;
+      for (const t of body.tools ?? []) if (t?.cache_control) n++;
+      for (const m of body.messages ?? []) {
+        if (m?.cache_control) n++;
+        if (Array.isArray(m?.content)) {
+          for (const c of m.content) if (typeof c === "object" && c !== null && "cache_control" in c && c.cache_control) n++;
+        }
+      }
+      return n;
+    };
+    for (const req of [reqA, reqB]) {
+      assert.equal(req.cache_control?.type, "ephemeral");
+      assert.ok(req.system.every((b) => b.cache_control?.type === "ephemeral"));
+      const total = countBreakpoints(req);
+      assert.ok(total <= 4, `expected <= 4 cache breakpoints (Anthropic limit), got ${total}`);
+      assert.equal(total, 4, "3 system breakpoints (fixed, steady, moving) + 1 automatic top-level");
+    }
+  } finally {
+    writeMemory("scribe", "");
+    if (linkName) removeLink(linkName);
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("two tasks in a linked repo, each on its own worktree branch, send a byte-identical fixed + steady prompt", async () => {

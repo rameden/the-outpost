@@ -3,6 +3,7 @@
 // A stand-in embedder is used throughout: no model is fetched or loaded here.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("meaning");
@@ -16,7 +17,7 @@ const { saveWikiPage } = await import("./wiki.service.ts");
 const { buildGraph } = await import("./memgraph.service.ts");
 const { proposeTidy } = await import("./keeping.service.ts");
 const { setSemanticRecall } = await import("../outposts/settings.service.ts");
-const { vectors, closeVectors } = await import("../../stores/vectors.store.ts");
+const { vectors, closeVectors, VECTORS_PATH } = await import("../../stores/vectors.store.ts");
 const { readRecalls } = await import("../../stores/recalllog.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => { ix.closeIndex(); rl.close(); setEmbedder(undefined); });
@@ -177,4 +178,91 @@ test("the map joins lines that mean the same, and a tidy is told which notes say
   await proposeTidy("agent:scribe", async (_system, prompt) => { asked = prompt; return "- 2026-01-02 Sign each commit with gpg\n- 2026-01-03 Lunch orders go in before eleven\n- 2026-01-04 Invoices are numbered by quarter"; });
   assert.match(asked, /saying much the same thing[^]*1\. "Sign each commit with gpg"\n   "Every change needs a verified signature"/);
   assert.doesNotMatch(asked, /2\. "/, "only the pair that's close");
+});
+
+test("recall similarity cutoffs: RECALL_AT gates memory lines and RECALL_ALONE gates longer pieces", async () => {
+  // Unit vectors with exact cosines against basis e0 = (1, 0, 0, ...): (s, sqrt(1-s^2), 0, ...).
+  const atSim = (s: number, axis: number) => {
+    const v = new Float32Array(MODEL.dims);
+    v[0] = s;
+    v[axis] = Math.sqrt(Math.max(0, 1 - s * s));
+    return v;
+  };
+  const query = "alpha beta gamma delta";
+  const belowAt = "Epsilon zeta note sitting just under threshold";
+  const aboveAt = "Eta theta note sitting just over threshold";
+  const wikiMid = "Iota kappa passage between memory bar and long-piece bar.";
+  const wikiHigh = "Lambda mu passage comfortably above long-piece bar.";
+  const entries: [string, Float32Array][] = [
+    [query, atSim(1, 1)],
+    [belowAt, atSim(m.RECALL_AT - 0.02, 2)],
+    [aboveAt, atSim(m.RECALL_AT + 0.01, 3)],
+    [wikiMid, atSim((m.RECALL_AT + m.RECALL_ALONE) / 2, 4)],
+    [wikiHigh, atSim(m.RECALL_ALONE + 0.02, 5)],
+  ];
+  setEmbedder(async (texts) => texts.map((t) => entries.find(([k]) => t.includes(k))?.[1] ?? atSim(0, 6)));
+  try {
+    writeMemory("wizard", `- 2026-03-01 ${belowAt}\n- 2026-03-02 ${aboveAt}`);
+    saveWikiPage({ create: true, section: "facts", title: "Cutoff Mid", summary: "Mid sim", text: wikiMid });
+    saveWikiPage({ create: true, section: "facts", title: "Cutoff High", summary: "High sim", text: wikiHigh });
+    await m.rebuildVectors();
+    const { found } = await recallHybrid("wizard" as any, query, ["memory", "wiki"]);
+    assert.ok(found.some((r) => r.text.includes(aboveAt)), "memory line just above RECALL_AT is returned");
+    assert.ok(!found.some((r) => r.text.includes(belowAt)), "memory line just below RECALL_AT is dropped");
+    assert.ok(found.some((r) => r.from.includes("cutoff-high")), "wiki page above RECALL_ALONE is returned");
+    assert.ok(!found.some((r) => r.from.includes("cutoff-mid")), "wiki page between RECALL_AT and RECALL_ALONE is dropped without word hits");
+  } finally {
+    setEmbedder(standIn);
+  }
+});
+
+test("likenessTo and pairsByMeaning keep probe vectors in memory and never write or trigger vectors.bin rewrites", async () => {
+  await m.rebuildVectors();
+  const beforeStat = statSync(VECTORS_PATH);
+  const beforeCount = vectors(MODEL_KEY, MODEL.dims).count;
+  const probe = "Always verify staging password rotation in the vault";
+  const other = "Credentials for staging live in the vault under team/staging";
+  const unindexedOther = "Unrelated transient candidate about lunchtime sandwiches";
+
+  embedded = [];
+  const sims = await m.likenessTo(probe, [other, unindexedOther]);
+  assert.ok(sims[0]! > 0.9, "probe matches indexed auth line");
+  assert.ok(sims[1]! < 0.1, "probe does not match unrelated transient candidate");
+  assert.deepEqual(embedded.sort(), [probe, unindexedOther].sort(), "only unindexed texts were embedded");
+
+  // vectors.bin must be untouched: no append, no rewrite, count unchanged.
+  const afterLikeness = statSync(VECTORS_PATH);
+  assert.equal(afterLikeness.size, beforeStat.size, "likenessTo does not change vectors.bin size");
+  assert.equal(afterLikeness.ino, beforeStat.ino, "likenessTo does not replace vectors.bin");
+  assert.equal(afterLikeness.mtimeMs, beforeStat.mtimeMs, "likenessTo does not write vectors.bin");
+  assert.equal(vectors(MODEL_KEY, MODEL.dims).count, beforeCount, "store count does not grow from probes");
+  assert.equal(vectors(MODEL_KEY, MODEL.dims).has(probe), false, "probe is not persisted");
+
+  // Calling likenessTo again with the same probe hits the in-memory LRU without re-embedding.
+  embedded = [];
+  const sims2 = await m.likenessTo(probe, [other]);
+  assert.equal(sims2[0], sims[0]);
+  assert.deepEqual(embedded, [], "repeated probe served from in-memory ephemeral LRU");
+
+  // Subsequent catchUp must do nothing and not rewrite vectors.bin.
+  assert.equal(await m.catchUp(), 0);
+  const afterCatchUp = statSync(VECTORS_PATH);
+  assert.equal(afterCatchUp.size, beforeStat.size, "catchUp does not rewrite vectors.bin after likenessTo");
+  assert.equal(afterCatchUp.ino, beforeStat.ino);
+  assert.equal(afterCatchUp.mtimeMs, beforeStat.mtimeMs);
+
+  // pairsByMeaning on transient texts also stays in memory only.
+  const pairs = await m.pairsByMeaning(["Ephemeral login check one", "Ephemeral sign-in check two", "Ephemeral lunch menu"]);
+  assert.equal(pairs.length, 1);
+  assert.equal(statSync(VECTORS_PATH).size, beforeStat.size, "pairsByMeaning does not write vectors.bin");
+  assert.equal(statSync(VECTORS_PATH).ino, beforeStat.ino);
+  assert.equal(vectors(MODEL_KEY, MODEL.dims).count, beforeCount);
+
+  // If a probed text is later saved to memory, catchUp reuses its ephemeral vector without re-embedding.
+  embedded = [];
+  appendMemory("scout", probe);
+  assert.equal(await m.catchUp(), 1, "catchUp persists the newly saved note");
+  assert.deepEqual(embedded, [], "reused vector from ephemeral cache without calling embedder again");
+  closeVectors();
+  assert.equal(vectors(MODEL_KEY, MODEL.dims).has(probe), true, "saved note is now persisted in vectors.bin");
 });

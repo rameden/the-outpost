@@ -96,3 +96,44 @@ test("the note archive: one place's archived notes, and one restored", async () 
   const refused = await s.post("/api/memory/restore", { where: "agent:scout", text: "Old trail map is in the hut" });
   assert.match(refused.json.error, /isn't in this place's archive/);
 });
+
+test("inline note edit, recall misses, and local-only index/vector rebuilds", async () => {
+  await s.post("/api/agent/memory", { id: "scout", text: "- 2026-05-01 Check primary sources" });
+  const edited = await s.post("/api/memory/edit", { where: "agent:scout", line: "Check primary sources", text: "Verify primary sources first" });
+  assert.deepEqual([edited.status, edited.json], [200, { ok: true, text: "Verify primary sources first" }]);
+  await pins(s, [
+    ["POST", "/api/memory/edit", { where: "agent:scout", line: "Check primary sources", text: "nope" }, 400, ["error"]],
+    ["POST", "/api/memory/edit", { where: "nope", line: "x", text: "y" }, 400, ["error"]],
+  ]);
+
+  // Recall misses: empty first, then newest first once logged; refused remotely (localOnly).
+  const emptyMisses = await s.get("/api/memory/misses");
+  assert.deepEqual([emptyMisses.status, emptyMisses.json], [200, { total: 0, misses: [] }]);
+  writeFileSync("camp/recall-misses.jsonl", [
+    JSON.stringify({ time: "2026-12-01T10:00:00Z", who: "scout", query: "older query", terms: ["older", "query"], where: ["memory"], project: "general" }),
+    JSON.stringify({ time: "2026-12-02T11:00:00Z", who: "artificer", query: "newer query", terms: ["newer", "query"], where: ["sessions", "memory"], project: "general" }),
+  ].join("\n") + "\n");
+  const gotMisses = await s.get("/api/memory/misses?limit=1");
+  assert.equal(gotMisses.status, 200);
+  assert.equal(gotMisses.json.total, 2);
+  assert.equal(gotMisses.json.misses.length, 1);
+  assert.equal(gotMisses.json.misses[0].query, "newer query");
+
+  // Rebuild index works locally; rebuild vectors refuses cleanly when semantic recall is switched off.
+  const idx = await s.post("/api/memory/rebuild-index", {});
+  assert.equal(idx.status, 200);
+  assert.equal(idx.json.ok, true);
+  assert.equal(typeof idx.json.docs, "number");
+
+  await s.post("/api/memory/meaning", { on: false });
+  const vecOff = await s.post("/api/memory/rebuild-vectors", {});
+  assert.equal(vecOff.status, 400);
+  assert.match(vecOff.json.error, /switched off/);
+
+  // Remote requests (x-forwarded-for) are refused with 403 on all three local-only routes.
+  const relay = { "x-forwarded-for": "203.0.113.9" };
+  for (const [method, path] of [["GET", "/api/memory/misses"], ["POST", "/api/memory/rebuild-index"], ["POST", "/api/memory/rebuild-vectors"]] as const) {
+    const r = await s.send(method, path, { headers: relay, ...(method === "POST" ? { body: "{}" } : {}) });
+    assert.equal(r.status, 403, `${method} ${path} should be localOnly`);
+  }
+});

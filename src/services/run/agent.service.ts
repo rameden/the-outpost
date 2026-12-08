@@ -44,7 +44,7 @@ import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { codeMapForRun } from "../code/repomap.service.js";
 import { GENERAL, getProject } from "../projects/conversations.service.js";
-import { NOTES_MAX, leftOutBlock, projectBlock, projectRememberFor } from "../projects/projects.service.js";
+import { NOTES_MAX, leftOutBlock, projectNotesBlock, projectRememberFor, projectSteadyBlock } from "../projects/projects.service.js";
 import { keeper } from "../memory/keeping.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
@@ -247,16 +247,16 @@ type Part = string | false | undefined;
 const joinParts = (list: Part[]) => list.filter((p): p is string => !!p).join("\n\n");
 // The system prompt after its fixed part (identity, persona, skill index), in the order that lets
 // the most of it be read back from the cache. First what's steady: the same for this crew member
-// and project from one task to the next, until a rule, the wiki or a setting changes. Then what
-// moves with each task: the skills it looks like, the worktree and branch it's on, memory chosen
-// for it, the project's notes, and feedback. The API caches up to a breakpoint only if everything before it is byte-for-byte what
+// and project from one task to the next, until a rule, the wiki, the project's brief/pins or a
+// setting changes. Then what moves with each task: the skills it looks like, the worktree and
+// branch it's on, memory chosen for it, the project's notes, and feedback. The API caches up to a breakpoint only if everything before it is byte-for-byte what
 // it was, so one task-matched skill ahead of the steady part would make all of it new every time.
 // (What's said about models goes after the moving part, added by the caller for each route.)
 // What only a crew member gets: a plain chat (a model, not a crew member) has no skills, wiki,
-// sessions, project notes or feedback of its own. It gets the rest, the same as before.
-export const CREW_ONLY = ["fits", "wiki", "codemap", "continuity", "project", "feedback"] as const;
-type BlockKey = "outpost" | "instructions" | "links" | "wiki" | "rules" | "style"
-  | "fits" | "worktrees" | "codemap" | "continuity" | "about" | "project" | "leftOut" | "feedback" | "extra";
+// project brief/pins, sessions, project notes or feedback of its own. It gets the rest, the same as before.
+export const CREW_ONLY = ["fits", "wiki", "project", "codemap", "continuity", "projectNotes", "feedback"] as const;
+type BlockKey = "outpost" | "instructions" | "links" | "wiki" | "rules" | "style" | "project"
+  | "fits" | "worktrees" | "codemap" | "continuity" | "about" | "projectNotes" | "leftOut" | "feedback" | "extra";
 // Each block is its text, or what makes it (only called when the run gets that block).
 export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, plain = false): { steady: string; moving: string } {
   const get = (k: BlockKey): Part => {
@@ -265,8 +265,8 @@ export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, p
     return typeof v === "function" ? v() : v;
   };
   return {
-    steady: joinParts([get("outpost"), get("instructions"), get("links"), get("wiki"), get("rules"), get("style")]),
-    moving: joinParts([get("fits"), get("worktrees"), get("codemap"), get("continuity"), get("about"), get("project"), get("leftOut"), get("feedback"), get("extra")]),
+    steady: joinParts([get("outpost"), get("instructions"), get("links"), get("wiki"), get("rules"), get("style"), get("project")]),
+    moving: joinParts([get("fits"), get("worktrees"), get("codemap"), get("continuity"), get("about"), get("projectNotes"), get("leftOut"), get("feedback"), get("extra")]),
   };
 }
 
@@ -308,8 +308,9 @@ export async function runAgent(
   // The prompt comes in three parts, and the order is for caching as much as for the model. First
   // what stays the same from one run to the next: who you are, how you work, your skills. Then
   // what's steady for this crew member and project: the outpost, the project's instructions, the
-  // wiki, the rules (systemParts). Then what moves with each task: the skills it looks like,
-  // memory and recent sessions, the project's notes, feedback, the conversation so far. The API
+  // wiki, the rules, the project's brief and pins (systemParts). Then what moves with each task:
+  // the skills it looks like, memory and recent sessions, the project's notes, feedback, the
+  // conversation so far. The API
   // caches a prompt up to a breakpoint and only if everything before it is byte-for-byte what it
   // was: with the moving part first (as it once was) no run could reuse the one before it; now the
   // fixed and steady parts, and the tools ahead of them, are read back from the cache when the
@@ -357,12 +358,13 @@ export async function runAgent(
     wiki: wikiIndex,
     rules: rules.text,
     style: adhdRepliesOn() && ADHD_STYLE, // Settings → General, or /adhd: here, so switching it leaves the fixed part cached
+    project: () => projectSteadyBlock(spec.id), // steady project header, description, survey brief and pinned files/links
     fits: fits.text,
     worktrees: worktreeBlock(),
     codemap,
     continuity: () => continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
     about: aboutBlock(taskText, meaning, aboutRoom(rules.room.camp)), // never under ABOUT_FLOOR, however many camp rules
-    project: () => projectBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),
+    projectNotes: () => projectNotesBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),
     leftOut: leftOutBlock(),
     feedback: () => feedbackBlock(spec.id, currentProjectId()),
     extra: opts.extraSystem,
