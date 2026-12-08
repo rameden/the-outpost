@@ -33,18 +33,24 @@
 //
 // Updates: the page's Updates panel asks here how far this checkout is behind what's been merged,
 // and moves it forward (src/services/outposts/update.service.ts). What's running keeps its code
-// until it starts again. Started by the desktop app, the chart can do that too: it stops its
-// outposts and exits with RESTART_EXIT, and the app starts again on the new code. Under npm start
-// there's nothing to start it again, so the page says to.
+// until it starts again. Started by the desktop app, or kept running as a job (launchd or systemd,
+// scripts/relay/service.sh: OUTPOST_SUPERVISED=1), the chart can do that too, after an update or
+// whenever it's asked (Restart in the Updates panel, or npm start -- --restart on its machine): it
+// stops its outposts and exits with RESTART_EXIT, the app or the job starts it again on the new
+// code, and it starts the outposts it had going again (camp/.chart-again.json). Under a plain
+// npm start there's nothing to start it again, so the page says to.
+//
+//   npm start -- --restart  ask the running chart to start again, as its page's Restart does
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { createConnection } from "node:net";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDoor } from "../src/services/outposts/doors.service.ts";
+import { hubTokenIn, stopsIn } from "../desktop/quitting.ts";
 import { HUB_PORT, atAddress, chartKey, hubAccess, hubHostOk, hubLanSettings, hubPage, hubProxyNames, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn, type HubRoute } from "../src/services/outposts/hub.service.ts";
 import { addressOf } from "../src/services/outposts/access.service.ts";
 import { outpostSlug, outpostsHome } from "../src/config/outpost.ts";
@@ -73,6 +79,8 @@ const idOf = (o: Place) => (o.dir === ROOT ? HERE_ID : basename(o.dir));
 const slugOf = (o: Place) => (o.dir === ROOT ? "mae" : outpostSlug(o.name));
 const SIGN_IN_MINUTES = 10;
 const KEY_FILE = (root: string) => join(root, campFile(".chart-key"));
+// The outposts it had going when it was asked to restart, to start again once it's back.
+const AGAIN_FILE = (root: string) => join(root, campFile(".chart-again.json"));
 
 // Does something answer on this port at this address of this machine? (The one a browser on the
 // network reached the chart at: an outpost started without LAN mode listens on 127.0.0.1 alone.)
@@ -94,11 +102,13 @@ type Kid = {
 
 export function startHub({
   port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s), root = ROOT, restart = null as (() => void) | null,
-  proxied = hubProxyNames(), relay = process.env.HUB_RELAY, keyFile = KEY_FILE(root),
+  proxied = hubProxyNames(), relay = process.env.HUB_RELAY, keyFile = KEY_FILE(root), againFile = AGAIN_FILE(root),
   lan = hubLanSettings(root), reachable = answersAt,
 } = {}) {
   const access = hubAccess(lan);
   const token = randomBytes(24).toString("hex");
+  // This start's own mark, on every answer: a page waiting through a restart knows it's back when it changes.
+  const boot = randomBytes(6).toString("hex");
   // The key for a browser elsewhere: read (or made) when it's first needed, so a chart that's never
   // reached through a proxy never makes one.
   let kept: string | null = null;
@@ -216,7 +226,7 @@ export function startHub({
   }
 
   const send = (res: http.ServerResponse, status: number, body: unknown, type = "application/json") => {
-    res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
+    res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-chart-boot": boot });
     res.end(type === "application/json" ? JSON.stringify(body) : String(body));
   };
   const readJson = async (req: http.IncomingMessage) => {
@@ -286,8 +296,11 @@ export function startHub({
       }
       if (path === "/api/restart") {
         if (!restart) return send(res, 409, { error: "The star chart was started in a terminal: stop it there (Ctrl-C) and run npm start again." });
-        log("Starting again on the updated code: stopping the outposts started here.");
-        send(res, 200, { restarting: true });
+        const again = [...new Set([...kids.keys(), ...starting.keys()])];
+        try { writeFileSync(againFile, JSON.stringify({ ids: again }) + "\n"); }
+        catch (e) { log(`Couldn't note the outposts to start again: ${e instanceof Error ? e.message : String(e)}`); }
+        log(`Starting again: stopping the outposts started here${again.length ? ", to start them again once it's back" : ""}.`);
+        send(res, 200, { restarting: true, boot });
         setImmediate(restart);
         return;
       }
@@ -342,7 +355,21 @@ export function startHub({
     if (servers[1]) await listenOn(servers[1], "127.0.0.1", port);
     return `http://localhost:${port}/`;
   };
-  return { listen, close, token, key, access };
+  // After a restart: start the outposts it had going again, each on its own, so one that fails
+  // doesn't hold up the rest. What it started, by name.
+  const bringBack = async () => {
+    const was = readJsonFile(againFile, null) as { ids?: unknown } | null;
+    if (!was) return [];
+    rmSync(againFile, { force: true });
+    const ids = Array.isArray(was.ids) ? was.ids.filter((x): x is string => typeof x === "string") : [];
+    const all = outposts();
+    const back = ids.map((id) => all.find((o) => idOf(o) === id)).filter((o): o is Place => !!o);
+    const done = await Promise.all(back.map((o) => launch(o).then(() => o.name, (e) => { log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}`); return null; })));
+    const names = done.filter((n): n is string => !!n);
+    if (names.length) log(`Started again: ${names.join(", ")}.`);
+    return names;
+  };
+  return { listen, close, bringBack, token, key, access };
 }
 
 function openInBrowser(url: string) {
@@ -369,19 +396,41 @@ async function printLink(port: number) {
   for (const a of at) console.log(`   ${atAddress(j.link, a)}`);
 }
 
+// npm start -- --restart: asked on the chart's machine (over SSH, say), the way its page asks:
+// with the token its page carries for this machine. A run going in one of its outposts would be
+// cut off, so that waits for --anyway.
+async function askRestart(port: number, anyway: boolean) {
+  const at = `http://127.0.0.1:${port}/`;
+  let token: string | null = null;
+  try { token = hubTokenIn(await (await fetch(at)).text()); }
+  catch { throw new Error(`The star chart isn't running on port ${port}: start it with npm start.`); }
+  if (!token) throw new Error("The star chart's page isn't built, so there's nothing to ask it with. Start it again by hand.");
+  const ask = (path: string, post = false) => fetch(`${at}${path}`, { method: post ? "POST" : "GET", headers: { "x-hub-token": token, "content-type": "application/json" }, ...(post ? { body: "{}" } : {}) });
+  const stops = stopsIn(await (await ask("api/quitting")).json().catch(() => null));
+  const runs = stops.reduce((n, x) => n + x.runs, 0);
+  if (runs && !anyway) throw new Error(`${runs} run${runs === 1 ? " is" : "s are"} going (${stops.filter((x) => x.runs).map((x) => x.name).join(", ")}), and restarting now would cut ${runs === 1 ? "it" : "them"} off. Wait, or: npm start -- --restart --anyway`);
+  const r = await ask("api/restart", true);
+  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  if (!r.ok) throw new Error(j.error ?? `The star chart answered ${r.status}.`);
+  console.log(`The star chart is starting again${stops.length ? `, and with it ${stops.map((x) => x.name).join(", ")}` : ""}.`);
+}
+
 async function main(args: string[]) {
   const port = Number(process.env.HUB_PORT ?? HUB_PORT);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("HUB_PORT takes a number from 1024 to 65535.");
   if (args.includes("--link")) return printLink(port);
+  if (args.includes("--restart")) return askRestart(port, args.includes("--anyway"));
   const taken = outposts().find((o) => o.port === port);
   if (taken) throw new Error(`Port ${port} is Outpost ${taken.name}'s. Set HUB_PORT to another.`);
   const mode: RunMode = args.includes("--dev") ? "dev" : args.includes("--prod") ? "prod" : "src";
   if (mode === "prod") needServerBuild(); // npm run prod has just built the page and the server
   else { const built = buildPage(); if (built !== 0) process.exit(built); }
-  // Started by the desktop app: restarting is stopping the outposts and exiting with the code that asks it to start again.
+  // Started by the desktop app, or kept running as a job: restarting is stopping the outposts and
+  // exiting with the code that asks it to start again. (A job starts it again whatever the code.)
   let closing = false;
   const restart = () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(RESTART_EXIT)); };
-  const hub = startHub({ port, mode, restart: args.includes("--in-app") ? restart : null });
+  const kept = args.includes("--in-app") || process.env.OUTPOST_SUPERVISED === "1";
+  const hub = startHub({ port, mode, restart: kept ? restart : null });
   let url: string;
   try { url = await hub.listen(); }
   catch (e) {
@@ -405,6 +454,8 @@ async function main(args: string[]) {
   process.on("unhandledRejection", (err) => console.error("💥 Unhandled rejection (the star chart keeps running):", err));
   // However it ends (Ctrl-C, `kill`, a closed terminal window), the outposts it started end with it.
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(0)); });
+  // Back from a restart: the outposts it had going start again.
+  void hub.bringBack();
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

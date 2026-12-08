@@ -1,8 +1,10 @@
 // The star chart's Updates panel: how far this checkout's main is behind what's been merged, the
 // commits an update would bring, and the button that moves it forward (scripts/launch.ts,
 // src/services/outposts/update.service.ts). What's running keeps the code it started with, so
-// after an update the panel asks for a restart: the desktop app starts again by itself; under
-// npm start it says how.
+// after an update the panel asks for a restart: the desktop app, or the job that keeps the chart
+// running (scripts/relay/service.sh), starts it again by itself; under npm start it says how.
+// Where it can, the panel offers a restart at any time too: on an always-on machine reached
+// through the relay, it's the way to start Outpost again without going to that machine.
 
 import { Icon } from "../components/bits.tsx";
 import { plural } from "../utils/format.ts";
@@ -22,6 +24,15 @@ export function UpdatesButton({ u, pressed, onClick }: { u: Updates; pressed: bo
   );
 }
 
+// What a restart does, and what it would cut off.
+function RestartSays({ u }: { u: Updates }) {
+  const runs = u.stops.reduce((n, x) => n + x.runs, 0);
+  return <>
+    <p className="con-quiet">Restarting stops the star chart and the outposts it started, then starts them all again{u.stops.length ? `: ${u.stops.map((x) => x.name).join(", ")}` : ""}. It takes a minute or so.</p>
+    {runs > 0 && <p className="con-error" role="alert">{runs} {plural(runs, "run")} {runs === 1 ? "is" : "are"} going, and restarting now would cut {runs === 1 ? "it" : "them"} off.</p>}
+  </>;
+}
+
 export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }) {
   const s = u.status;
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
@@ -38,9 +49,8 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
           {s.restart ? <>
             <p className="con-text"><b>Restart Outpost to use the update.</b> What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.</p>
             {s.canRestart
-              ? <p className="con-quiet">Restarting stops the star chart and the outposts it started, then opens Outpost again.{u.stops.length ? ` That's ${u.stops.map((x) => x.name).join(", ")}.` : ""}</p>
+              ? <RestartSays u={u} />
               : <p className="con-quiet">The star chart was started in a terminal: stop it there (Ctrl-C) and run <code>npm start</code> again. Outposts started elsewhere need starting again too.</p>}
-            {runs > 0 && <p className="con-error" role="alert">{runs} {plural(runs, "run")} {runs === 1 ? "is" : "are"} going, and restarting now would cut {runs === 1 ? "it" : "them"} off.</p>}
             {u.result?.appAgain && <p className="con-quiet">{u.result.appAgain}</p>}
           </> : s.blocked ? (
             <p className="con-text">{s.blocked}</p>
@@ -57,15 +67,17 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
             </ul>
           )}
           <p className="con-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
+          {!s.restart && s.canRestart && <RestartSays u={u} />}
         </>}
         {u.error && <p className="con-error" role="alert">{u.error}</p>}
       </div>
       <footer>
         {s?.restart && s.canRestart ? (
           <button type="button" className="btn primary" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</button>
-        ) : (
+        ) : (<>
           <button type="button" className="btn primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" ? "Updating…" : "Update"}</button>
-        )}
+          {s?.canRestart && <button type="button" className="btn" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</button>}
+        </>)}
         <button type="button" className="btn" disabled={u.busy !== null} onClick={() => void u.check(true)}>{u.busy === "checking" ? "Looking…" : "Look again"}</button>
       </footer>
     </aside>

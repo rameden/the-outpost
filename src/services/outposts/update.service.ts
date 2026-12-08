@@ -38,7 +38,7 @@ export type UpdateStatus = {
   commits: Commit[];   // what an update brings, newest first
   checked: string;     // when the upstream was last fetched (ISO), "" if never
   restart: boolean;    // the checkout has moved since the chart started: start again to run it
-  canRestart: boolean; // the desktop app started the chart, so the chart can have it start again
+  canRestart: boolean; // the desktop app or a job (launchd, systemd) keeps the chart running, so it can start again
   blocked?: string;    // why this checkout can't be updated from here
   error?: string;      // why the last look failed (no network, no access)
 };

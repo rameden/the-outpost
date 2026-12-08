@@ -69,6 +69,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `HUB_PORT` | The star chart's port (`npm start`), 4700 unless you set another between 1024 and 65535. |
 | `HUB_LAN` | `=1` or `=0` turns the star chart's LAN mode on or off whatever `CAMP_LAN` says. Without it the chart follows `CAMP_LAN`, `CAMP_HOST` and `CAMP_NAMES` from the shell or this checkout's `.env`. |
 | `HUB_PROXY_NAMES` · `HUB_RELAY` | The names a proxy on the same machine serves the star chart under, and where each outpost is through it (`https://{slug}.outpostmae.app/`). Reached that way the chart asks for its own key. `relay.sh chart install` sets both. |
+| `OUTPOST_SUPERVISED` | `1` when a job (launchd, systemd) keeps the star chart running and starts it again when it stops. The chart then restarts itself when asked (its Updates panel, `npm start -- --restart`). `relay.sh` writes it into every job it installs. |
 | `OUTPOSTS_DIR` | Where outposts other than the first are kept. `~/Outposts` unless set. |
 | `CAMP_NEW_TOKEN` | `=1` makes a new key for the outpost on its next start, signing every browser out. |
 | `CAMP_APPROVE_PLANS` | `=0` skips plan approval. |
