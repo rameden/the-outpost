@@ -6,8 +6,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { emptyFeed, type FeedNode, type FeedState } from "./reducer.ts";
 import type { FeedStore } from "./store.ts";
 import { FindingsDock } from "./FindingsDock.tsx";
-import { arrivals, findingsIn, messageIds, reviewsIn } from "./findingsDock.ts";
-import { handledNow, reloadHandled } from "../stores/findings.store.ts";
+import { arrivals, findingsIn, findingsNow, messageIds, reviewsIn } from "./findingsDock.ts";
+import { Findings, type Finding } from "./Findings.tsx";
+import { FindingsNow } from "./context/FindingsNow.tsx";
+import { handledNow, markFindings, reloadHandled } from "../stores/findings.store.ts";
 import { hear, type Ask } from "../services/bus.service.ts";
 
 const block = (list: object[]) => "Here's the review.\n\n```findings\n" + JSON.stringify(list) + "\n```\n";
@@ -172,4 +174,38 @@ test("a review handed on is ticked off once the one it went to comes back done",
   render(<FindingsDock store={storeOf(nodes)} view={view} past={[]} />);
   expect(screen.getByText("3 fixed")).toBeTruthy();
   expect(screen.queryByText("with Engineer")).toBeNull();
+});
+
+test("what's being fixed or fixed can't be sent again; what stopped, or was sent with nothing running now, can", () => {
+  markFindings([warden[0] as Finding], "sent");
+  const reviews = reviewsIn([run("r1", [msg("m1", "Warden", block(warden)), steer("s1", asking), fixer("q1", "done")])]);
+  const now = findingsNow(reviews, handledNow(), true);
+  expect(now.get("should|a.ts|3|Leaks store errors")).toEqual({ label: "fixed", fixed: true, busy: true });
+  expect(now.has("nit|c.ts||Typo in a comment")).toBe(false);
+  const sentOnly = findingsNow(reviewsIn([run("r1", [msg("m1", "Warden", block(warden))])]), handledNow(), true);
+  expect(sentOnly.get("should|a.ts|3|Leaks store errors")).toEqual({ label: "sent", fixed: false, busy: true });
+  expect(findingsNow(reviewsIn([run("r1", [msg("m1", "Warden", block(warden))], true)]), handledNow(), false).get("should|a.ts|3|Leaks store errors")?.busy).toBe(false);
+  const ended = [{ ...run("r1", [msg("m1", "Warden", block(warden)), steer("s1", asking)], true), end: { status: "stopped", seconds: 1, changed: 0, workspaces: {} } } as FeedNode];
+  expect(findingsNow(reviewsIn(ended), {}, true).get("should|a.ts|3|Leaks store errors")).toEqual({ label: "stopped", fixed: false, busy: false });
+});
+
+test("the review in the conversation locks the findings the dock shows as being fixed, and sends only the rest", () => {
+  markFindings([warden[1] as Finding], "sent");
+  const now = findingsNow(reviewsIn([run("r1", [msg("m1", "Warden", block(warden))])]), handledNow(), true);
+  const { unmount } = render(<FindingsNow.Provider value={now}><Findings list={warden as Finding[]} /></FindingsNow.Provider>);
+  const locked = screen.getByLabelText("Being fixed: Rejects report.doc.v2.pdf") as HTMLInputElement;
+  expect(locked.disabled).toBe(true);
+  expect(locked.checked).toBe(false);
+  expect(screen.getByText("sent")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Ask for 1 of them to be fixed" }));
+  const text = (asks[0] as Extract<Ask, { do: "send" }>).text;
+  expect(text).toContain("Leaks store errors");
+  expect(text).not.toContain("Rejects report.doc.v2.pdf");
+  unmount();
+  // Everything sent: nothing to ask for.
+  markFindings(warden as Finding[], "sent");
+  const all = findingsNow(reviewsIn([run("r1", [msg("m1", "Warden", block(warden))])]), handledNow(), true);
+  render(<FindingsNow.Provider value={all}><Findings list={warden as Finding[]} /></FindingsNow.Provider>);
+  expect((screen.getByRole("button", { name: /to be fixed/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("status").textContent).toMatch(/nothing left to send/);
 });

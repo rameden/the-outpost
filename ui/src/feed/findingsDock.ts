@@ -4,7 +4,7 @@
 
 import { parseFindings, type Finding } from "./Findings.tsx";
 import { findNodes, type ExpNode, type FeedNode, type MsgNode } from "./reducer.ts";
-import { findingKey } from "../stores/findings.store.ts";
+import { findingKey, type Handled } from "../stores/findings.store.ts";
 
 // handedTo: someone the crew set to work on the review after it (the lead reading it and sending
 // the Engineer to fix it, say), so its findings are being seen to without you.
@@ -83,6 +83,33 @@ export function reviewsIn(nodes: FeedNode[]): Review[] {
     return [{ id: m.id, who: m.who, emoji: m.emoji, findings, ...(handed?.n.kind === "quest" ? { handedTo: handed.n.who } : {}), taken }];
   });
 }
+
+// What's become of each finding the crew took on or you sent, by findingKey, listed under the first
+// review it's in. label: "sent", "with Engineer", "fixed" or "stopped". busy: it's being fixed
+// right now (sent or taken on while something in the conversation is running) or already fixed, so
+// it can't be sent to be fixed again, from the dock or from the review; a stopped one can.
+export type FindingNow = { label: string; fixed: boolean; busy: boolean };
+export function findingsNow(reviews: Review[], handled: Readonly<Record<string, Handled>>, running: boolean): Map<string, FindingNow> {
+  const out = new Map<string, FindingNow>();
+  const listed = new Set<string>();
+  for (const r of reviews) {
+    for (const f of r.findings) {
+      const key = findingKey(f);
+      if (listed.has(key)) continue;
+      listed.add(key);
+      const how = handled[key];
+      const crew = r.taken.get(key);
+      const state = crew?.state ?? (how === "sent" ? "going" : null);
+      if (!state) continue;
+      const label = state !== "going" ? state : how === "sent" || crew?.by === "asked" ? "sent" : `with ${r.handedTo}`;
+      out.set(key, { label, fixed: state === "fixed", busy: state === "fixed" || (state === "going" && running) });
+    }
+  }
+  return out;
+}
+
+// The runs in these cards that haven't ended.
+export const runningIn = (nodes: FeedNode[]) => new Set(nodes.flatMap((n) => (n.kind === "exp" && !n.end ? [n.expId] : [])));
 
 // What came in after `seen` (the messages there were when you scrolled up), one line per crew
 // member in the order they spoke: how many findings they sent, or that they said something.

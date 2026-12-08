@@ -16,8 +16,8 @@ import { say, type Sent } from "../services/bus.service.ts";
 import { findingKey, markFindings, useHandled } from "../stores/findings.store.ts";
 import { cardsFor, type View } from "./conversation.ts";
 import { fixRequest, postRequest, type Finding } from "./Findings.tsx";
-import { reviewsIn } from "./findingsDock.ts";
-import { worksInRepo, type ExpNode, type FeedNode } from "./reducer.ts";
+import { findingsNow, reviewsIn, runningIn } from "./findingsDock.ts";
+import { worksInRepo, type FeedNode } from "./reducer.ts";
 import { useFeed, type FeedStore } from "./store.ts";
 import { Icon } from "../components/bits.tsx";
 import { cx, plural } from "../utils/format.ts";
@@ -37,8 +37,9 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
   const handled = useHandled();
   const items = useMemo(() => cardsFor(view, live, past), [view, live, past]);
   const reviews = useMemo(() => reviewsIn(items), [items]);
-  const running = useMemo(() => new Set(items.flatMap((n) => (n.kind === "exp" && !(n as ExpNode).end ? [(n as ExpNode).expId] : []))), [items]);
+  const running = useMemo(() => runningIn(items), [items]);
   const inRepo = useMemo(() => worksInRepo(items), [items]);
+  const now = useMemo(() => findingsNow(reviews, handled, running.size > 0), [reviews, handled, running]);
 
   // The same finding in two reviews is listed once, under the first.
   const groups = useMemo(() => {
@@ -48,17 +49,14 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
         const key = findingKey(f);
         if (listed.has(key)) return [];
         listed.add(key);
-        const how = handled[key];
-        if (how === "dismissed") return [];
-        const crew = r.taken.get(key);
-        const state = crew?.state ?? (how === "sent" ? "going" : null);
-        if (state && !running.size) return [];
-        const taken = !state ? null : state !== "going" ? state : how === "sent" || crew?.by === "asked" ? "sent" : `with ${r.handedTo}`;
-        return [{ key, f, taken, fixed: state === "fixed" }];
+        if (handled[key] === "dismissed") return [];
+        const at = now.get(key);
+        if (at && !running.size) return [];
+        return [{ key, f, taken: at?.label ?? null, fixed: !!at?.fixed }];
       }).sort((a, b) => ORDER[a.f.severity] - ORDER[b.f.severity]);
       return rows.length ? [{ id: r.id, who: r.who, emoji: r.emoji, rows }] : [];
     });
-  }, [reviews, handled, running]);
+  }, [reviews, handled, running, now]);
 
   // Ticked or not, by finding: small ones start unticked, as in the review itself.
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
@@ -146,7 +144,7 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
           {(open.length > 0 || fixed.length > 0) && (
             <div className="dock-foot">
               {open.length > 0 && <>
-                <button type="button" className="btn small primary" onClick={send} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">
+                <button type="button" className="btn small primary" onClick={send} disabled={hint === "Sending…"} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">
                   {chosen.length ? `Send ${chosen.length} to ${to}` : `Send to ${to}`}
                 </button>
                 <button type="button" className="btn small" onClick={dismiss} title="Take the unticked findings off this list. They stay in the review in the conversation.">
