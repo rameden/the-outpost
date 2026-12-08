@@ -55,7 +55,7 @@ Everything in `camp/` is local to you and gitignored. The main files:
 
 ## Environment
 
-Put these in `.env` in the folder an outpost runs in (this checkout for Mae), or in the shell that starts it. The star chart and `npm run outpost` don't read `.env`, so `HUB_PORT` and `OUTPOSTS_DIR` go in the shell. [`.env.example`](../.env.example) has the ones most people touch. None is required on a Claude subscription.
+Put these in `.env` in the folder an outpost runs in (this checkout for Mae), or in the shell that starts it. The star chart and `npm run outpost` don't read `.env` (the chart reads only its LAN settings from it), so `HUB_PORT` and `OUTPOSTS_DIR` go in the shell. [`.env.example`](../.env.example) has the ones most people touch. None is required on a Claude subscription.
 
 Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CAMP_PORT`, `OUTPOST_LAN` is `CAMP_LAN`, and so on. Use either; if both are set, the `CAMP_` one wins.
 
@@ -67,11 +67,13 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `CAMP_PORT` | The port for an outpost you start by itself (`npm run ui`, `npm run ui:serve`). Started from the star chart or `npm run outpost`, it uses the port in its `camp/outpost.json` (4747 for Mae when there's no file). |
 | `CAMP_UI_PORT` | The live-reload page's port under `npm run ui`. |
 | `HUB_PORT` | The star chart's port (`npm start`), 4700 unless you set another between 1024 and 65535. |
+| `HUB_LAN` | `=1` or `=0` turns the star chart's LAN mode on or off whatever `CAMP_LAN` says. Without it the chart follows `CAMP_LAN`, `CAMP_HOST` and `CAMP_NAMES` from the shell or this checkout's `.env`. |
+| `HUB_PROXY_NAMES` · `HUB_RELAY` | The names a proxy on the same machine serves the star chart under, and where each outpost is through it (`https://{slug}.outpostmae.app/`). Reached that way the chart asks for its own key. `relay.sh chart install` sets both. |
 | `OUTPOSTS_DIR` | Where outposts other than the first are kept. `~/Outposts` unless set. |
 | `CAMP_NEW_TOKEN` | `=1` makes a new key for the outpost on its next start, signing every browser out. |
 | `CAMP_APPROVE_PLANS` | `=0` skips plan approval. |
 | `CAMP_SHELL_ENV_ALLOW` | Names of secrets to pass to the crew's commands on purpose, comma-separated (`GH_TOKEN,…`). Everything else that looks like a secret is left out. |
-| `CAMP_LAN` | `=1` lets your other machines at home reach the outpost ([Remote access](remote-access.md)). |
+| `CAMP_LAN` | `=1` lets your other machines at home reach the outpost, and the star chart ([Remote access](remote-access.md)). |
 | `CAMP_HOST` · `CAMP_NAMES` | With `CAMP_LAN`: listen on one address instead of all of them; extra names the outpost answers to. |
 | `CAMP_PROXY_NAMES` | The names a proxy in front of the outpost, on the same machine, serves it under. The Tailscale and relay scripts set it. |
 | `CLAUDE_CODE_EXECUTABLE` | The `claude` to run when it isn't on your PATH. `claude` unless set. |

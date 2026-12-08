@@ -150,6 +150,43 @@ describe("the star chart page", () => {
     expect(screen.getByText(about)).toBeTruthy();
   });
 
+  it("through the relay, asks to be signed in when the chart wants its key, and forgets a key it no longer takes", async () => {
+    localStorage.setItem("chart-key", "old");
+    serve([outpost({})], { "/api/outposts": () => ({ status: 401, json: { error: "Sign in to the star chart with a link made on its machine: scripts/relay/relay.sh chart link", signIn: true } }) });
+    render(<Hub />);
+    expect(await screen.findByText("Sign in to the star chart")).toBeTruthy();
+    expect(screen.getByText(/relay\.sh chart link/)).toBeTruthy(); // (what the server says, as it says it)
+    expect(screen.queryByText(/isn't answering/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "About The Outpost" })).toBeNull();
+    expect(localStorage.getItem("chart-key")).toBeNull();
+  });
+
+  it("through the relay, shows and enters each outpost at its relay address", async () => {
+    const calls = serve([outpost({ running: true, address: "https://mae.example.app/" }), outpost({ id: "work", name: "Work", port: 4748, here: false, address: null })], {
+      "/api/launch": () => ({ json: { url: "https://mae.example.app/#k=abc" } }),
+    });
+    const go = vi.fn();
+    render(<Hub go={go} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
+    expect(screen.getByText("none from here")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Outpost Mae, running" }));
+    expect(screen.getByText("mae.example.app")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "About The Outpost" })).getByRole("link", { name: "Take the Tour" }).getAttribute("href")).toBe("https://mae.example.app/splash");
+    fireEvent.click(screen.getByRole("button", { name: "Enter" }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("https://mae.example.app/#k=abc"));
+    expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "_here" });
+  });
+
+  it("across the network, shows and enters each outpost at its port on the name the page came in on", async () => {
+    serve([outpost({ running: true, address: "http://nuc.local:4747/" })], { "/api/launch": () => ({ json: { url: "http://nuc.local:4747/#k=abc" } }) });
+    const go = vi.fn();
+    render(<Hub go={go} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Mae, running" }));
+    expect(screen.getByText("nuc.local:4747")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Enter" }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("http://nuc.local:4747/#k=abc"));
+  });
+
   it("says how long ago in plain words", () => {
     const now = Date.UTC(2026, 10, 23, 12);
     expect(ago(now - 30_000, now)).toBe("just now");

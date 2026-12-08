@@ -58,9 +58,12 @@ const proxyName = (raw: string) => {
   return port === 443 ? m[1] : port > 0 && port < 65536 ? `${m[1]}:${port}` : "";
 };
 
+// A comma-separated list of them (CAMP_PROXY_NAMES, and the star chart's HUB_PROXY_NAMES), each once.
+export const proxyNames = (list: string | undefined): string[] => [...new Set((list ?? "").split(",").map(proxyName).filter(Boolean))];
+
 export function accessFrom(env: Env, hostname: string, interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): Access {
   const on = /^(1|true|yes|on)$/i.test(env.CAMP_LAN?.trim() ?? "");
-  const proxied = [...new Set((env.CAMP_PROXY_NAMES ?? "").split(",").map(proxyName).filter(Boolean))];
+  const proxied = proxyNames(env.CAMP_PROXY_NAMES);
   if (!on) return { lan: false, listen: "127.0.0.1", names: [], proxied };
   const listen = env.CAMP_HOST?.trim() || "0.0.0.0";
   const addresses = Object.values(interfaces).flatMap((list) => (list ?? []).filter((i) => i.family === "IPv4" && !i.internal).map((i) => i.address));

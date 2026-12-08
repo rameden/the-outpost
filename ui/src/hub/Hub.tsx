@@ -35,6 +35,7 @@ import { StarLoop } from "../starloop/StarLoop.tsx";
 import { CHART_NIGHT, SOONER, STAR_DOT, markPlace } from "../starloop/starloop.ts";
 import { motionOK } from "../utils/motion.ts";
 import { arrivingAt, onScreen } from "../starloop/arriving.ts";
+import { chartToken, forgetChartKey } from "./key.ts";
 
 export type HubOutpost = {
   id: string; name: string; port: number; dir: string;
@@ -43,25 +44,32 @@ export type HubOutpost = {
   running: boolean; starting: boolean;
   ours: boolean;      // started from the chart, so the chart can stop it
   crew: number | null; lastActive: number | null; since: number | null;
+  address?: string | null; // where it is for this page, when the page came from another machine (over the network, or the relay; null: nowhere that way)
 };
 
 // The Tour (docs/index.html). A running outpost serves it at /splash, in its own names and words;
 // with none running it's the public page.
 export const TOUR = "https://outpostmae.app/about";
 export const tourOf = (outposts: HubOutpost[] | null, host = location.hostname) => {
-  const up = outposts?.find((o) => o.running);
-  return up ? `http://${host}:${up.port}/splash` : TOUR;
+  const up = outposts?.find((o) => o.running && o.address !== null);
+  return !up ? TOUR : up.address ? `${up.address}splash` : `http://${host}:${up.port}/splash`;
 };
+// An outpost's address as the panel shows it: the one this page has for it.
+const addressOf = (o: HubOutpost) => (o.address ? o.address.replace(/^https?:\/\/|\/$/g, "") : o.address === null ? "none from here" : `localhost:${o.port}`);
 
-const token = () => document.querySelector('meta[name="hub-token"]')?.getAttribute("content") ?? "";
+// The chart won't answer this page until it signs in: from another machine, with no key or one
+// that's no longer good, or the relay's own Google sign-in has lapsed.
+export class SignInNeeded extends Error {}
 
 async function ask<T>(path: string, body?: object): Promise<T> {
   const r = await fetch(path, {
     method: body ? "POST" : "GET",
-    headers: { "x-hub-token": token(), ...(body ? { "content-type": "application/json" } : {}) },
+    headers: { "x-hub-token": chartToken(), ...(body ? { "content-type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (r.status === 401 && r.headers?.get?.("x-outpost-relay") === "sign-in") throw new SignInNeeded("Your Google sign-in at the relay has lapsed. Reload the page to sign in again.");
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.signIn) { forgetChartKey(); throw new SignInNeeded(typeof j.error === "string" ? j.error : "Sign in to the star chart."); }
   if (!r.ok) throw new Error(typeof j.error === "string" ? j.error : `The chart's server answered ${r.status}.`);
   return j as T;
 }
@@ -113,6 +121,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const [started, setStarted] = useState<string | null>(null); // its address, once it's up: the page goes there as the loop's mark bursts
   const [error, setError] = useState("");
   const [lost, setLost] = useState(false); // the chart's server isn't answering
+  const [locked, setLocked] = useState(""); // it answers, but this page has to sign in first: what to do
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState("");
   const [newAbout, setNewAbout] = useState("");
@@ -123,8 +132,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const [updating, setUpdating] = useState(false); // the Updates panel is open
 
   const load = useCallback(async () => {
-    try { setOutposts((await ask<{ outposts: HubOutpost[] }>("/api/outposts")).outposts); setLost(false); }
-    catch { setLost(true); }
+    try { setOutposts((await ask<{ outposts: HubOutpost[] }>("/api/outposts")).outposts); setLost(false); setLocked(""); }
+    catch (e) { if (e instanceof SignInNeeded) setLocked(e.message); else setLost(true); }
   }, []);
 
   useEffect(() => {
@@ -307,14 +316,19 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
         </div>
       </header>
 
-      {lost ? (
+      {locked ? (
+        <div className="con-empty" role="alert">
+          <b>Sign in to the star chart</b>
+          <p>{locked}</p>
+        </div>
+      ) : lost ? (
         <div className="con-empty" role="alert">
           <b>The chart's server isn't answering</b>
           <p>Start it again with <code>npm start</code>.</p>
         </div>
       ) : !outposts ? <p className="con-empty" role="status">Reading the chart…</p> : null}
 
-      {!lost && (
+      {!lost && !locked && (
         <section className="hub-about" aria-label="About The Outpost">
           <p>The Outpost is a team of AI agents that works on your own machine: you ask, a lead plans the work and hands it to the team, and anything that matters waits for your OK. <a href={tourOf(outposts)} target="_blank" rel="noopener noreferrer">Take the Tour</a></p>
           {outposts && !naming && (
@@ -392,7 +406,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               {sel.crew !== null && <><dt>Team</dt><dd>{sel.crew} {plural(sel.crew, "member")}</dd></>}
               <dt>Last active</dt><dd>{sel.lastActive ? ago(sel.lastActive) : "Not yet"}</dd>
               {sel.since && <><dt>Made</dt><dd>{day(sel.since)}</dd></>}
-              <dt>Address</dt><dd className="hub-mono">localhost:{sel.port}</dd>
+              <dt>Address</dt><dd className="hub-mono">{addressOf(sel)}</dd>
               <dt>Folder</dt><dd className="hub-mono">{sel.dir}</dd>
             </dl>
             {sel.running && !sel.ours && <p className="con-quiet">Started outside the chart, so it's stopped where it was started.</p>}

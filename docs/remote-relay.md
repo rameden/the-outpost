@@ -19,6 +19,18 @@ scripts/tailscale.sh install Work     # and on the tailnet
 
 On the relay each outpost gets a subdomain of its own (`work.outpostmae.app`), its own tunnel key and port on the server (its port + 1000), its own Caddy site in `/etc/caddy/sites/` and its own jobs (`app.outpostmae.work.camp`, `…tunnel`), which run `npm run outpost -- start Work` from this checkout. A subdomain needs no change to the page or Caddy's routing, where a path per outpost would. Google sign-in is set up once, for Mae: the other outposts' doors send you through Mae's address to sign in, with the same allowed addresses, and one sign-in then covers them all. Each outpost still has its own key behind the door. On Tailscale a machine has one name, so each outpost but Mae is served on its own port there: `https://<this-machine>.<tailnet>.ts.net:4748/` for an outpost on 4748.
 
+### The star chart through the relay
+
+The star chart (`npm start`) can be the way in from anywhere, at an address of its own, so a phone sees every outpost and enters one. Set up Google sign-in for Mae first; the chart shares it.
+
+```
+scripts/relay/relay.sh chart door      # outposts.outpostmae.app: DNS, tunnel key, Caddy site behind Google
+scripts/relay/relay.sh chart install   # the chart and its tunnel, kept running (app.outpostmae.chart, …chart-tunnel)
+scripts/relay/relay.sh chart link      # a one-time sign-in link for the chart
+```
+
+It has its own address rather than taking Mae's, so every outpost keeps its own (`mae.outpostmae.app` still opens Mae). Behind the Google door the chart asks for a key of its own, `camp/.chart-key` in this checkout (the same one LAN mode uses), which its sign-in link sets in the browser; from this machine it stays keyless at `http://localhost:4700/`. Enter takes you to the outpost's own relay address (`https://<slug>.outpostmae.app/`, from `HUB_RELAY` on the chart's job), so an outpost is entered that way once it's on the relay itself. To sign every browser out of the chart, delete `camp/.chart-key` and restart its job.
+
 ## The landing page
 
 `docs/landing.html` is the public page at `https://outpostmae.app`, and `docs/index.html` (the Tour) is at `https://outpostmae.app/about`: a private S3 bucket behind CloudFront, with a free ACM certificate, and Route 53 pointing the domain and `www` (which redirects) at it. It's all one CloudFormation stack, `infra/site.yaml`, in us-east-1. `npm run site -- setup` makes it the first time (5–15 minutes), `npm run site -- deploy` puts up both pages (with the film, favicon and screenshots they use) after you change them, and `npm run site -- status` checks it from outside. It only touches the apex and `www` records, so the relay's `mae.outpostmae.app` and the outposts' subdomains stay as they are. For another domain, set `SITE_DOMAIN` (its hosted zone must be in the same account).

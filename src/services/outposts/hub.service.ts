@@ -8,21 +8,122 @@
 // in"), exactly as you'd have copied it from the terminal. For an outpost started elsewhere it
 // reads that outpost's key just long enough to ask it for a one-time link (as npm run outpost --
 // link does), and neither keeps the key nor sends it to the page.
+//
+// From another machine: from this machine the chart is keyless, as it always was. A request from
+// anywhere else needs the chart's own key: kept in camp/.chart-key, and set in a browser by a
+// one-time sign-in link (npm start -- --link), as an outpost's is. And the chart sends you into an
+// outpost by the way you came: there are two.
+//
+// LAN mode, as an outpost has it (access.service.ts): CAMP_LAN=1, with CAMP_HOST and CAMP_NAMES,
+// from the environment or this checkout's .env (only those, so nothing else of Mae's settings
+// reaches the outposts it starts); HUB_LAN=1 or 0 decides for the chart alone. The chart then
+// listens on the network as well and answers to this machine's names and addresses, and Enter
+// goes to the outpost's port on the name you came in on. It's plain HTTP: a network you trust.
+//
+// Through a proxy (the relay, scripts/relay/relay.sh chart):
+//   HUB_PROXY_NAMES=outposts.outpostmae.app    the names a proxy on this machine serves the chart
+//                                               under (HTTPS, as CAMP_PROXY_NAMES is for an outpost)
+//   HUB_RELAY=https://{slug}.outpostmae.app/    where each outpost is through the relay ({slug}: mae
+//                                               for this checkout's, else the outpost's own slug)
 
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
+import type http from "node:http";
 import { BUILT_IN } from "../../config/builtin.js";
 import { OUTPOST_FILE } from "../../config/outpost.js";
+import { accessFrom, isLocal, proxyNames, relayed, type Access } from "./access.service.js";
+import { writeAtomic } from "../../utils/atomic.js";
 import { QUEUE_PATH, loadQueue } from "../../stores/queuefile.store.js";
 import { campFile, campOf } from "../../config/paths.js";
 
 export const HUB_PORT = 4700;
 
-// The chart answers only to its own address on this machine: a page elsewhere that has the
-// browser look up a name pointing at 127.0.0.1 arrives with that name as its Host.
-export function hubHostOk(host: string | undefined, port: number): boolean {
+// The chart answers only to its own address on this machine, and to the names a proxy here serves
+// it under (HUB_PROXY_NAMES): a page elsewhere that has the browser look up a name pointing at
+// 127.0.0.1 arrives with that name as its Host.
+// In LAN mode, also to this machine's names and addresses on the network (names), with the port.
+export function hubHostOk(host: string | undefined, port: number, proxied: string[] = [], names: string[] = []): boolean {
   const h = (host ?? "").toLowerCase();
-  return h === `127.0.0.1:${port}` || h === `localhost:${port}`;
+  return h === `127.0.0.1:${port}` || h === `localhost:${port}` || proxied.some((n) => h === n || h === `${n}:443`) || names.some((n) => h === `${n}:${port}`);
+}
+
+// The chart's LAN settings: CAMP_LAN, CAMP_HOST and CAMP_NAMES (or their OUTPOST_ names) from the
+// environment, else from the .env text given; HUB_LAN, when set, decides LAN mode for the chart alone.
+export function hubLanEnv(env: Record<string, string | undefined>, dotenv: string | null): Record<string, string | undefined> {
+  let file: Record<string, string | undefined> = {};
+  try { file = dotenv ? parseEnv(dotenv) : {}; } catch { /* unreadable: the environment alone */ }
+  const pick = (k: string) => env[`CAMP_${k}`] ?? env[`OUTPOST_${k}`] ?? file[`CAMP_${k}`] ?? file[`OUTPOST_${k}`];
+  return { CAMP_LAN: env.HUB_LAN ?? pick("LAN"), CAMP_HOST: pick("HOST"), CAMP_NAMES: pick("NAMES") };
+}
+// The same, read for the checkout in root (its .env).
+export function hubLanSettings(root: string, env: Record<string, string | undefined> = process.env) {
+  let dotenv: string | null = null;
+  try { dotenv = readFileSync(join(root, ".env"), "utf8"); } catch { /* none */ }
+  return hubLanEnv(env, dotenv);
+}
+// Who can reach the chart with those settings: this machine only, or (LAN mode) the network too.
+export const hubAccess = (lan: Record<string, string | undefined>): Access => accessFrom(lan, hostname(), networkInterfaces());
+
+// Which way a request reached the chart: from this machine; through a proxy (the relay: its
+// forwarding headers, or a proxy's name), with the name it was asked under; or across the network
+// in LAN mode, with the name or address the browser used.
+export type HubRoute = { via: "here" } | { via: "relay"; host: string } | { via: "lan"; name: string };
+export function hubRoute(req: Pick<http.IncomingMessage, "headers" | "socket">, port: number, proxied: string[] = []): HubRoute {
+  if (hubFromHere(req, port)) return { via: "here" };
+  const host = String(req.headers.host ?? "").toLowerCase().replace(/:443$/, "");
+  if (relayed(req.headers) || proxied.includes(host)) return { via: "relay", host };
+  return { via: "lan", name: host.replace(/:\d+$/, "") };
+}
+// Where an outpost is for a browser that came that way: its relay address (from HUB_RELAY's
+// pattern), or its own port on the name the browser used. null: it has none that way.
+export function outpostAddress(route: HubRoute, o: { port: number; slug: string }, relay: string | undefined): string | null {
+  if (route.via === "relay") return relayAddress(relay, o.slug);
+  if (route.via === "lan") return `http://${route.name}:${o.port}/`;
+  return null;
+}
+
+// Is this request from this machine, the chart's own page in a browser here? Addressed to the
+// chart's own address, from this machine, and not passed on by a proxy: the relay's tunnel connects
+// from here too, but its Caddy adds X-Forwarded-For, which can only take "here" away.
+export function hubFromHere(req: Pick<http.IncomingMessage, "headers" | "socket">, port: number): boolean {
+  const h = String(req.headers.host ?? "").toLowerCase();
+  return (h === `127.0.0.1:${port}` || h === `localhost:${port}`) && isLocal(req.socket.remoteAddress) && !relayed(req.headers);
+}
+
+// The names the chart is served under through a proxy (HUB_PROXY_NAMES), as an outpost reads CAMP_PROXY_NAMES.
+export const hubProxyNames = (env: Record<string, string | undefined> = process.env) => proxyNames(env.HUB_PROXY_NAMES);
+
+// Where an outpost is through the relay, from HUB_RELAY's pattern and the outpost's slug: an https
+// address with {slug} in its host, nothing after the slash. null when there's no pattern, or it
+// isn't one.
+export function relayAddress(pattern: string | undefined, slug: string): string | null {
+  const p = (pattern ?? "").trim();
+  if (!slug || !/^[a-z0-9-]+$/.test(slug) || !/^https:\/\/[^/]*\{slug\}[^/]*\/?$/i.test(p)) return null;
+  try {
+    const u = new URL(p.replace("{slug}", slug));
+    return u.protocol === "https:" && !u.username && !u.password && u.pathname === "/" && !u.search && !u.hash ? `${u.origin}/` : null;
+  } catch { return null; }
+}
+
+// A sign-in link (or plain address) on this machine, moved to the address the same outpost has for
+// the browser (outpostAddress): what goes after the # (the one-time code) is kept.
+export const atAddress = (link: string, origin: string) => origin + link.replace(/^[^#]*/, "");
+
+// The chart's own key, for when it's reached through a proxy: kept in `file` (yours alone to read,
+// and off limits to the crew's tools, as camp/.token is), made the first time it's asked for.
+// null when there's none yet and `make` is false.
+export function chartKey(file: string, make = true): string | null {
+  try {
+    const kept = readFileSync(file, "utf8").trim();
+    if (/^[0-9a-f]{48}$/.test(kept)) return kept;
+  } catch { /* none yet */ }
+  if (!make) return null;
+  const fresh = randomBytes(24).toString("hex");
+  writeAtomic(file, fresh + "\n", { mode: 0o600 });
+  return fresh;
 }
 
 // An outpost the chart starts is told where the chart is (CAMP_CHART), so its header can offer the
@@ -73,7 +174,8 @@ export function runsGoing(dir: string): number {
   return loadQueue(join(dir, QUEUE_PATH)).running.length;
 }
 
-// The page, with this launch's token in it. null when ui/dist hasn't been built.
+// The page, with this launch's token in it (or none, for a page served through a proxy: it signs in
+// with the chart's key instead). null when ui/dist hasn't been built.
 export function hubPage(dist: string, token: string): string | null {
   const file = join(dist, "hub.html");
   return existsSync(file) ? readFileSync(file, "utf8").replace("__HUB_TOKEN__", token) : null;
