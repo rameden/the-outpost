@@ -9,6 +9,8 @@
     "app": "tsx scripts/desktop-build.ts && tsx scripts/desktop-start.ts",
     "app:build": "tsx scripts/desktop-build.ts && tsx scripts/desktop-app.ts",
     "app:install": "tsx scripts/desktop-install.ts",
+    "panel": "tsx scripts/desktop-build.ts && electron desktop/dist/panel.cjs",
+    "panel:install": "tsx scripts/panel-install.ts",
     "release-notes": "tsx --import ./scripts/env.mjs scripts/release-notes.ts",
     "cli": "tsx --import ./scripts/env.mjs src/camp.ts",
     "headless": "tsx --import ./scripts/env.mjs src/headless.ts",
