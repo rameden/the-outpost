@@ -12,7 +12,7 @@ The star chart (`npm start`) has LAN mode too, so another machine at home can op
 
 ## From anywhere
 
-Two ways in, and both can be on at once. Each keeps the outpost running in the background, started again whenever it stops and at every boot: under launchd on macOS, as a systemd user service on Linux. Each script's header lists its steps.
+Two ways in, and both can be on at once. The outposts themselves are kept running by the star chart, which runs in the background, started again whenever it stops and at every boot (under launchd on macOS, as a systemd user service on Linux), and starts again the outposts it had going. Each script's header lists its steps.
 
 - **Tailscale** (`scripts/tailscale.sh`): tailnet only, no public address. `scripts/tailscale.sh install` serves Mae on your tailnet, and `scripts/tailscale.sh install Work` another outpost. A machine has one name on a tailnet, so each outpost but Mae is served on its own port: `https://<this-machine>.<tailnet>.ts.net:4748/` for an outpost on 4748.
 - **A relay of your own** (`scripts/relay/relay.sh`): a small server with Caddy and Google sign-in at the door, reached through an SSH tunnel from the outpost's machine. Its defaults are the author's own setup, so read [the relay runbook](remote-relay.md) before you run it.

@@ -40,6 +40,11 @@
 // code, and it starts the outposts it had going again (camp/.chart-again.json). Under a plain
 // npm start there's nothing to start it again, so the page says to.
 //
+// Outposts are started from the chart and nothing else. Kept running as a job, the chart keeps
+// that note of what it has going all the time, not only as it restarts: an outpost is noted when
+// the chart starts it and dropped when it's stopped from the page, so whatever was going starts
+// again whenever the chart does (the machine started up, its job was stopped and started).
+//
 //   npm start -- --restart  ask the running chart to start again, as its page's Restart does
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -51,7 +56,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDoor } from "../src/services/outposts/doors.service.ts";
 import { hubTokenIn, stopsIn } from "../desktop/quitting.ts";
-import { HUB_PORT, atAddress, chartKey, hubAccess, hubHostOk, hubLanSettings, hubPage, hubProxyNames, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn, type HubRoute } from "../src/services/outposts/hub.service.ts";
+import { HUB_PORT, tailnetNameFor, atAddress, chartKey, hubAccess, hubHostOk, hubLanSettings, hubPage, hubProxyNames, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn, type HubRoute } from "../src/services/outposts/hub.service.ts";
 import { addressOf } from "../src/services/outposts/access.service.ts";
 import { outpostSlug, outpostsHome } from "../src/config/outpost.ts";
 import { campFile } from "../src/config/paths.ts";
@@ -103,7 +108,7 @@ type Kid = {
 export function startHub({
   port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s), root = ROOT, restart = null as (() => void) | null,
   proxied = hubProxyNames(), relay = process.env.HUB_RELAY, keyFile = KEY_FILE(root), againFile = AGAIN_FILE(root),
-  lan = hubLanSettings(root), reachable = answersAt,
+  lan = hubLanSettings(root), reachable = answersAt, remember = false, tailnet = process.env.HUB_TAILNET ?? "",
 } = {}) {
   const access = hubAccess(lan);
   const token = randomBytes(24).toString("hex");
@@ -128,6 +133,13 @@ export function startHub({
   const updates = updater({ root, running: headNow(root), canRestart: !!restart });
   const kids = new Map<string, Kid>();
   const starting = new Map<string, Promise<string>>();
+  // remember (a job): the outposts it has going, noted in againFile as they change.
+  const going = new Set<string>();
+  const note = () => {
+    if (!remember) return;
+    try { writeFileSync(againFile, JSON.stringify({ ids: [...going] }) + "\n"); }
+    catch (e) { log(`Couldn't note the outposts going: ${e instanceof Error ? e.message : String(e)}`); }
+  };
 
   const nextLink = (kid: Kid, ms: number) => new Promise<string | null>((done) => {
     const got = (link: string | null) => { clearTimeout(timer); done(link); };
@@ -137,7 +149,9 @@ export function startHub({
 
   function run(o: Place): Kid {
     const id = idOf(o);
-    const child = spawnOutpost(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1", ...lanFor }); // so it prints its sign-in link to us (signin-print.ts)
+    // On the tailnet too, when this machine is on one: the name Tailscale Serve hands it requests under.
+    const served = tailnetNameFor(tailnet, o.dir === root, o.port);
+    const child = spawnOutpost(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1", ...lanFor, ...(served ? { CAMP_PROXY_NAMES: served } : {}) }); // so it prints its sign-in link to us (signin-print.ts)
     const kid: Kid = { child, base: "", waiting: [], tail: [] };
     kids.set(id, kid);
     const read = (stream: NodeJS.ReadableStream | null) => {
@@ -201,7 +215,11 @@ export function startHub({
       throw new Error(`Outpost ${o.name} didn't start.${said ? `\n${said}` : ""}`);
     });
     starting.set(id, up);
-    try { return await up; } finally { starting.delete(id); }
+    try {
+      const link = await up;
+      going.add(id); note();
+      return link;
+    } finally { starting.delete(id); }
   }
 
   const stop = (id: string) => new Promise<void>((done) => {
@@ -325,6 +343,7 @@ export function startHub({
         const o = pick();
         if (!o || !kids.has(idOf(o))) return send(res, 409, { error: "That outpost wasn't started from the chart, so it's stopped where it was started." });
         await stop(idOf(o));
+        going.delete(idOf(o)); note();
         return send(res, 200, await chart(route));
       }
       if (path === "/api/new") {
@@ -356,16 +375,18 @@ export function startHub({
     if (servers[1]) await listenOn(servers[1], "127.0.0.1", port);
     return `http://localhost:${port}/`;
   };
-  // After a restart: start the outposts it had going again, each on its own, so one that fails
-  // doesn't hold up the rest. What it started, by name.
+  // After a restart (or, kept as a job, whenever it starts): start the outposts it had going again,
+  // each on its own, so one that fails doesn't hold up the rest. What it started, by name. A job
+  // keeps the note, now of what came back; otherwise it's used once.
   const bringBack = async () => {
     const was = readJsonFile(againFile, null) as { ids?: unknown } | null;
     if (!was) return [];
-    rmSync(againFile, { force: true });
+    if (!remember) rmSync(againFile, { force: true });
     const ids = Array.isArray(was.ids) ? was.ids.filter((x): x is string => typeof x === "string") : [];
     const all = outposts();
     const back = ids.map((id) => all.find((o) => idOf(o) === id)).filter((o): o is Place => !!o);
-    const done = await Promise.all(back.map((o) => launch(o).then(() => o.name, (e) => { log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}`); return null; })));
+    const done = await Promise.all(back.map((o) => launch(o).then(() => { going.add(idOf(o)); return o.name; }, (e) => { log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}`); return null; })));
+    note();
     const names = done.filter((n): n is string => !!n);
     if (names.length) log(`Started again: ${names.join(", ")}.`);
     return names;
@@ -430,8 +451,9 @@ async function main(args: string[]) {
   // exiting with the code that asks it to start again. (A job starts it again whatever the code.)
   let closing = false;
   const restart = () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(RESTART_EXIT)); };
-  const kept = args.includes("--in-app") || process.env.OUTPOST_SUPERVISED === "1";
-  const hub = startHub({ port, mode, restart: kept ? restart : null });
+  const job = process.env.OUTPOST_SUPERVISED === "1";
+  const kept = args.includes("--in-app") || job;
+  const hub = startHub({ port, mode, restart: kept ? restart : null, remember: job });
   let url: string;
   try { url = await hub.listen(); }
   catch (e) {
@@ -455,7 +477,7 @@ async function main(args: string[]) {
   process.on("unhandledRejection", (err) => console.error("💥 Unhandled rejection (the star chart keeps running):", err));
   // However it ends (Ctrl-C, `kill`, a closed terminal window), the outposts it started end with it.
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(0)); });
-  // Back from a restart: the outposts it had going start again.
+  // Back from a restart, or (a job) started at all: the outposts it had going start again.
   void hub.bringBack();
 }
 

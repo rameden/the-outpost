@@ -96,6 +96,16 @@ export function hubFromHere(req: Pick<http.IncomingMessage, "headers" | "socket"
   return (h === `127.0.0.1:${port}` || h === `localhost:${port}`) && isLocal(req.socket.remoteAddress) && !relayed(req.headers);
 }
 
+// The name an outpost the chart starts answers to on the tailnet (Tailscale Serve, scripts/tailscale.sh),
+// given this machine's tailnet name (HUB_TAILNET on the chart's job): Mae on the standard port, every
+// other outpost on its own port, as Serve serves them. It goes to the outpost as CAMP_PROXY_NAMES.
+// None without a tailnet name.
+export function tailnetNameFor(tailnet: string, mae: boolean, port: number): string {
+  const name = tailnet.trim().toLowerCase().replace(/\.$/, "");
+  if (!name) return "";
+  return mae ? name : `${name}:${port}`;
+}
+
 // The names the chart is served under through a proxy (HUB_PROXY_NAMES), as an outpost reads CAMP_PROXY_NAMES.
 export const hubProxyNames = (env: Record<string, string | undefined> = process.env) => proxyNames(env.HUB_PROXY_NAMES);
 
