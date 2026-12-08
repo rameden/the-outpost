@@ -12,3 +12,8 @@
 .rate-foot { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
 .rate-foot input { flex: 1; min-width: 0; }
 @media (max-width: 640px) { .rate-meta { flex-wrap: wrap; } .rate-meta b { white-space: normal; } }
+/* Auto-rate's line under the header: what it would do (with Do it / Cancel), or what it did. */
+.rate-auto { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; font-size: 13px; }
+.rate-auto span { flex: 1 1 240px; min-width: 0; }
+.rate-auto-list { flex-basis: 100%; margin: 0; padding: 0; list-style: none; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.rate-auto-list b { color: var(--text); font-weight: 600; }

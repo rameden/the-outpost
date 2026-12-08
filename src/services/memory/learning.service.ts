@@ -257,8 +257,8 @@ export type ReviewEntry = {
   time: string; agent: string; model: string; runtime: "api" | "claude-code"; run?: string; project?: string;
   turns: number; usage: Usage; costUsd: number; memory: number; skills: number; refused: number; error?: string;
   // The light rules check (rulecheck.service.ts) is logged here too, so Usage counts it: kind "rules",
-  // why it ran (correction, down, sample) and how many verdicts it gave.
-  kind?: "rules"; why?: string; verdicts?: number;
+  // why it ran (correction, down, sample) and how many verdicts it gave. Auto-rate's reviews too, kind "rate" (autorate.service.ts).
+  kind?: "rules" | "rate"; why?: string; verdicts?: number;
 };
 export function logReview(e: ReviewEntry) {
   try { appendLine(REVIEW_LOG, JSON.stringify(e)); emit({ type: "changed", what: "log" }); } catch { /* the review still happened */ }

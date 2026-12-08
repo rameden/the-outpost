@@ -12,6 +12,15 @@ import { w } from "../utils/words.ts";
 import { Icon } from "./bits.tsx";
 
 export type UnratedRun = { expedition: string; thread: string; title: string; agent: string; time: string; task: string; reply: string };
+type AutoRated = { expedition: string; title: string; task: string; rating: "up" | "down" | "skip"; why: string; by: "rules" | "model" };
+type AutoResult = { rated: AutoRated[]; left: number };
+
+// What Auto-rate would do, or did, in one line: "4 👍, 1 👎, 2 skipped; 3 left for you."
+export function autoSummary(r: AutoResult): string {
+  const n = (k: AutoRated["rating"]) => r.rated.filter((x) => x.rating === k).length;
+  const parts = [n("up") && `${n("up")} 👍`, n("down") && `${n("down")} 👎`, n("skip") && `${n("skip")} skipped`].filter(Boolean);
+  return `${parts.length ? parts.join(", ") : "Nothing it can call"}; ${r.left} left for you.`;
+}
 
 export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConversation?: (id: string) => void }) {
   const [runs, setRuns] = useState<UnratedRun[] | null>(null);
@@ -26,6 +35,21 @@ export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConver
   const done = (id: string) => setRuns((r) => r?.filter((x) => x.expedition !== id) ?? r);
   const left = runs?.length ?? 0;
 
+  // Auto-rate (autorate.service.ts): first what it would do (the model's reviews take a moment),
+  // then, on a second click, doing it.
+  const [auto, setAuto] = useState<{ preview: AutoResult } | { done: string } | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [unticked, setUnticked] = useState<Set<string>>(new Set()); // left for you on Do it
+  const runAuto = async (preview: boolean) => {
+    setAutoBusy(true); setError("");
+    try {
+      const r = await api<AutoResult>("/api/unrated/auto", preview ? { preview } : { preview, leave: [...unticked] });
+      if (preview) { setAuto({ preview: r }); setUnticked(new Set()); }
+      else { setAuto({ done: `Auto-rated: ${autoSummary(r)}` }); await load(); }
+    } catch (e) { setError(errorText(e)); }
+    setAutoBusy(false);
+  };
+
   return (
     <div className="feed proj-page rate-page">
       <header className="proj-head">
@@ -36,7 +60,31 @@ export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConver
             {" "}A thumb here is the same as one under the answer: it shapes how the {w("crew")} works from now on. Nothing is sent to the conversation.
           </div>
         </div>
+        {left > 0 && !(auto && "preview" in auto) && (
+          <button type="button" className="btn" disabled={autoBusy} title="Plain rules skip the stopped and failed runs; the small model reviews the rest, and what it isn't sure of stays for you. You see what it would do first."
+            onClick={() => void runAuto(true)}>{autoBusy ? "Reviewing…" : "Auto-rate…"}</button>
+        )}
       </header>
+      {auto && "preview" in auto && (
+        <div className="rate-auto" role="status">
+          <span>Auto-rate would give {autoSummary(auto.preview)}</span>
+          {auto.preview.rated.length > 0 && <button type="button" className="btn" disabled={autoBusy} onClick={() => void runAuto(false)}>Do it</button>}
+          <button type="button" className="linkish" disabled={autoBusy} onClick={() => setAuto(null)}>Cancel</button>
+          {/* The thumbs-down and skips, each with its reason, to look over before Do it: untick one to leave it for you. */}
+          {auto.preview.rated.some((x) => x.rating !== "up") && (
+            <ul className="rate-auto-list">
+              {auto.preview.rated.filter((x) => x.rating !== "up").map((x) => (
+                <li key={x.expedition}><label>
+                  <input type="checkbox" checked={!unticked.has(x.expedition)} disabled={autoBusy}
+                    onChange={(e) => setUnticked((u) => { const n = new Set(u); if (e.target.checked) n.delete(x.expedition); else n.add(x.expedition); return n; })} />
+                  {" "}{x.rating === "down" ? "👎" : "Skip"} <b>{x.title || x.task}</b>: {x.why}
+                </label></li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {auto && "done" in auto && <div className="rate-auto" role="status"><span>{auto.done}</span></div>}
       {error && <div className="form-error" role="alert">{error}</div>}
       {runs !== null && left === 0 && !error && <div className="empty-feed"><div>All caught up.</div></div>}
       {runs?.map((r) => (
