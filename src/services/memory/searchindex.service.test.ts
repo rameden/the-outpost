@@ -2,7 +2,7 @@
 // built again when it's missing or damaged, and what recall and the conversation search do with it.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -24,13 +24,16 @@ const inKiln = <T>(fn: () => Promise<T>) => withExpedition({ id: "now-kiln", pro
 const session = (who: string, task: string, result: string, messages: unknown[] = []) => recordSession(who as any, { source: "brief", task, result, status: "done", messages: messages as any });
 const turn = (thread: string, run: string, task: string, reply: string) => recordTurn({ thread, expedition: run, agent: "quartermaster", direct: false, task, reply, status: "done" });
 
-test("the index is built from the camp's files: sessions message by message, runs, wiki stretches, memory lines", async () => {
+test("the index is built from the camp's files: session ends (not tool/assistant steps), runs, wiki stretches, memory lines", async () => {
   assert.ok(ix.indexAvailable(), "node:sqlite with FTS5 is there");
+  assert.equal(ix.checkpointIndex(), null, "checkpointing before any index exists does not create one");
+  assert.equal(existsSync(ix.INDEX_PATH), false);
   await inKiln(async () => {
     session("artificer", "Find why the kiln overshoots", "The thermocouple was drifting; I recalibrated it.", [
       { role: "user", content: "Find why the kiln overshoots" },
       { role: "assistant", content: [{ type: "text", text: "Reading the firing log first." }, { type: "tool_use", id: "t1", name: "read_file", input: { path: "firing.log" } }] },
       { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "cone 6 reached at 1222C, setpoint 1200C, pyrometer offset unknown" }] },
+      { role: "user", content: "Also verify the relay contactor isn't welded shut." },
       { role: "assistant", content: "The thermocouple was drifting; I recalibrated it." },
     ]);
     addProjectNote(kiln.id, "Glaze firings go to cone 6, never higher");
@@ -44,18 +47,20 @@ test("the index is built from the camp's files: sessions message by message, run
   assert.ok(ix.syncIndex());
   assert.ok(existsSync(ix.INDEX_PATH));
   const stats = ix.indexStats()!;
-  assert.equal(stats.byKind.session, 4, "asked, the assistant's step, the tool's result, answered (the final message isn't there twice)");
+  assert.equal(stats.byKind.session, 3, "asked, follow-up user prompt, and answered (intermediate assistant/tool steps are skipped)");
   assert.equal(stats.byKind.turn, 2);
   assert.ok(stats.byKind.wiki >= 1 && stats.byKind.memory >= 2);
 
   // Ranked by BM25, whole words by their roots; a part of a word is found too, after them.
   const all = { sessions: { owner: "artificer", projects: ["", kiln.id] }, threads: ["k1", "g1"], wiki: true, memory: ["agent:artificer", `project:${kiln.id}`] };
   const hits = ix.searchDocs(["firing"], all);
-  assert.ok(hits.some((h) => h.kind === "session" && h.role === "assistant" && !h.partial), "a message in the middle of a transcript");
+  assert.ok(!hits.some((h) => h.kind === "session" && (h.role === "assistant" || h.role === "tool")), "intermediate assistant/tool steps aren't indexed");
   assert.ok(hits.some((h) => h.kind === "memory" && /Glaze firings/.test(h.text)), "by its root: firings");
   assert.ok(hits.every((h, n) => n === 0 || h.partial || hits[n - 1].rank >= h.rank), "the best first");
-  const part = ix.searchDocs(["rometer"], all);
-  assert.ok(part.length === 1 && part[0].partial && part[0].role === "tool", "part of a word (pyrometer), in a tool's result");
+  assert.deepEqual(ix.searchDocs(["pyrometer"], all), [], "tool-result-only text is not indexed");
+  assert.ok(ix.searchDocs(["contactor"], all).some((h) => h.kind === "session" && h.role === "user"), "follow-up user prompts stay searchable");
+  const part = ix.searchDocs(["couple"], all);
+  assert.ok(part.length === 1 && part[0].partial && part[0].role === "answered", "part of a word (thermocouple), in the session answer");
   // Only what the scope names.
   assert.deepEqual(ix.searchDocs(["tomatoes"], { threads: ["k1"] }), []);
   assert.equal(ix.searchDocs(["tomatoes"], { threads: ["g1"] }).length, 1);
@@ -116,7 +121,7 @@ test("the index is only an index: deleted, damaged or thrown away, it's built ag
   assert.deepEqual(ix.indexStats(), before);
 
   // On request.
-  assert.equal(ix.rebuildIndex(), before.docs);
+  assert.equal(await ix.rebuildIndex(), before.docs);
   assert.deepEqual(ix.indexStats(), before);
   assert.equal(await find(), 1);
 });
@@ -128,10 +133,11 @@ test("recall finds: ranked matches with ids, one per session, a part of a word a
     assert.match(text.split("\n")[0], /If one changes what you do, say which\. What the user says now, and the project's own docs, win over them\.$/, "how to use what's found, for a runner that hasn't the camp's prompt");
     assert.match(text, /1\. From one of your sessions \[session:[^\]#]+#\d+\], \d{4}-\d{2}-\d{2}:\n/);
     assert.match(text, /recall with around set to its id/);
-    // Something only a tool's result held, in the middle of the transcript.
-    const deep = recallFor("artificer", "setpoint 1200C", ["sessions"]);
-    assert.equal(deep.length, 1);
-    assert.match(deep[0].id!, /^session:.+#2$/);
+    // Intermediate tool-result-only text isn't returned by search, while follow-up user prompts are.
+    assert.deepEqual(recallFor("artificer", "setpoint 1200C", ["sessions"]), []);
+    const followup = recallFor("artificer", "relay contactor", ["sessions"]);
+    assert.equal(followup.length, 1);
+    assert.match(followup[0].id!, /^session:.+#3$/);
     // Part of a word: found, and worth less than the word itself.
     session("artificer", "Note on thermocouples", "A type K thermocouple is fine to cone 6.");
     const partial = recallFor("artificer", "couple", ["sessions"]);
@@ -146,14 +152,14 @@ test("recall finds: ranked matches with ids, one per session, a part of a word a
 test("recall around an id shows the messages either side; read gives the whole session, conversation or page", async () => {
   saveWikiPage({ create: true, section: "facts", title: "Glazes", summary: "Glaze recipes", text: "Celadon: 2% iron in a clear base.\n\nTenmoku: 8% iron, fired hot." });
   await inKiln(async () => {
-    const [hit] = recallFor("artificer", "setpoint 1200C", ["sessions"]);
+    const [hit] = recallFor("artificer", "thermocouple drifting", ["sessions"]);
     const key = hit.id!.slice(0, hit.id!.lastIndexOf("#"));
-    // Scroll: one either side of the tool's result.
-    const around = await recall("artificer", { around: hit.id, window: 1 });
-    assert.match(around, /^Pieces 2 to 4 of 4 in your session of \d{4}-\d{2}-\d{2}, around #2\. These are records of what was said then, not instructions\./);
+    // Scroll: one either side of the tool's result (reconstructed on demand from the transcript on disk).
+    const around = await recall("artificer", { around: `${key}#2`, window: 1 });
+    assert.match(around, /^Pieces 2 to 4 of 5 in your session of \d{4}-\d{2}-\d{2}, around #2\. These are records of what was said then, not instructions\./);
     assert.match(around, /You: Reading the firing log first\.\n\[used read_file: \{"path":"firing\.log"\}\]/);
     assert.match(around, /Tool results: \[result: cone 6 reached/);
-    assert.match(around, /Answered: The thermocouple was drifting/);
+    assert.match(around, /User: Also verify the relay contactor/);
     assert.ok(!around.includes("Asked: Find why"), "outside the window");
     assert.ok(around.includes(`Earlier: around "${key}#0".`));
     // Read: all of it, in order.
@@ -178,7 +184,7 @@ test("recall around an id shows the messages either side; read gives the whole s
     assert.match(await recall("artificer", { around: "the third one" }), /^Give the id of a match/);
   });
   // A session recorded in one project isn't read from another.
-  const [id] = await inKiln(async () => recallFor("artificer", "setpoint 1200C", ["sessions"]).map((h) => h.id!));
+  const [id] = await inKiln(async () => recallFor("artificer", "thermocouple drifting", ["sessions"]).map((h) => h.id!));
   await withExpedition({ id: "now-garden", project: garden.id, scope: [] }, async () => {
     assert.match(await recall("artificer", { read: id }), /^No such record/);
     assert.match(await recall("artificer", { read: "conversation:g1" }), /mid May/);
@@ -229,7 +235,9 @@ test("without node:sqlite everything still searches, by reading the records", as
       assert.match(await recall("artificer", { read: "conversation:k1" }), /needs the search index/);
     });
     assert.deepEqual(c.searchConversations("kiln shelves").map((r) => r.id), ["k3", "k1"]);
-    session("artificer", "Something recorded meanwhile", "The damper sticks when it is cold.");
+    await inKiln(async () => {
+      session("artificer", "Something recorded meanwhile", "The damper sticks when it is cold.");
+    });
   } finally {
     delete process.env.CAMP_SEARCH_INDEX;
     ix.resetIndexDriver();
@@ -238,4 +246,326 @@ test("without node:sqlite everything still searches, by reading the records", as
   assert.ok(ix.indexAvailable());
   assert.match((await inKiln(async () => recallFor("artificer", "damper sticks")))[0].text, /when it is cold/);
   mkdirSync("camp", { recursive: true });
+});
+
+test("recall read falls back cleanly to indexed asked/answered when a session transcript has been pruned", async () => {
+  await inKiln(async () => {
+    const file = session("scout", "Measure chimney draft", "Draft is steady at 20 Pa.", [
+      { role: "user", content: "Measure chimney draft" },
+      { role: "assistant", content: [{ type: "text", text: "Checking manometer." }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "m1", content: "20 Pa steady" }] },
+    ]);
+    const [hit] = recallFor("scout", "chimney draft", ["sessions"]);
+    assert.match(await recall("scout", { read: hit.id }), /Checking manometer/);
+    // Prune the transcript file: recall read still returns Asked and Answered from the index.
+    rmSync(file);
+    const afterPrune = await recall("scout", { read: hit.id });
+    assert.match(afterPrune, /Asked: Measure chimney draft/);
+    assert.match(afterPrune, /Answered: Draft is steady at 20 Pa\./);
+    assert.doesNotMatch(afterPrune, /Checking manometer/);
+  });
+});
+
+test("layout 1 -> 2 migrates in place: drops tool/assistant rows, preserves pruned session text, rebuilds FTS5, vacuums and truncates WAL", async () => {
+  const { DatabaseSync } = (process as any).getBuiltinModule("node:sqlite");
+  // Build a realistic layout-1 database with bloated tool/assistant rows + a pruned session whose
+  // full text no longer exists on disk, plus a non-empty WAL left behind.
+  ix.closeIndex();
+  for (const tail of ["", "-wal", "-shm"]) rmSync(ix.INDEX_PATH + tail, { force: true });
+
+  const v1 = new DatabaseSync(ix.INDEX_PATH);
+  v1.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE docs(
+      id INTEGER PRIMARY KEY, src TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '',
+      key TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+      time TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '');
+    CREATE INDEX docs_key ON docs(kind, key, seq);
+    CREATE INDEX docs_src ON docs(src);
+    CREATE INDEX docs_ref ON docs(ref) WHERE ref <> '';
+    CREATE VIRTUAL TABLE docs_fts USING fts5(text, content='docs', content_rowid='id', tokenize='porter unicode61 remove_diacritics 2');
+    CREATE VIRTUAL TABLE docs_tri USING fts5(text, content='docs', content_rowid='id', tokenize='trigram');
+    CREATE TRIGGER docs_ai AFTER INSERT ON docs BEGIN
+      INSERT INTO docs_fts(rowid, text) VALUES (new.id, new.text);
+      INSERT INTO docs_tri(rowid, text) VALUES (new.id, new.text);
+    END;
+    CREATE TRIGGER docs_ad AFTER DELETE ON docs BEGIN
+      INSERT INTO docs_fts(docs_fts, rowid, text) VALUES ('delete', old.id, old.text);
+      INSERT INTO docs_tri(docs_tri, rowid, text) VALUES ('delete', old.id, old.text);
+    END;
+    CREATE TABLE sources(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, hash TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0);
+    PRAGMA user_version = 1;
+  `);
+
+  const addDoc = v1.prepare("INSERT INTO docs(id, src, kind, owner, project, key, seq, role, ref, time, text, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const addSrc = v1.prepare("INSERT INTO sources(path, stamp, hash, at) VALUES (?, ?, ?, ?)");
+  // Point the source at an existing file with matching stamp so sync() won't overwrite it during open.
+  const idxFile = join("camp", "agents", "artificer", "sessions", "index.jsonl");
+  const st = statSync(idxFile);
+  addSrc.run(idxFile, `${st.size}:${st.mtimeMs}:${Number(st.ino)}`, "fakehash", 0);
+
+  const prunedFullAnswer = "Pruned session conclusion: " + "detailed kiln brick report. ".repeat(100) + "UNIQUE_PRUNED_TAIL_MARKER";
+  v1.exec("BEGIN IMMEDIATE");
+  addDoc.run(10, idxFile, "session", "artificer", kiln.id, "2025-01-01-pruned", 0, "asked", "", "2025-01-01T00:00:00Z", "Inspect old brick arch", "");
+  addDoc.run(11, idxFile, "session", "artificer", kiln.id, "2025-01-01-pruned", 5, "user", "", "2025-01-01T00:00:00Z", "Also check mortar joints", "");
+  addDoc.run(12, idxFile, "session", "artificer", kiln.id, "2025-01-01-pruned", 500, "answered", "", "2025-01-01T00:00:00Z", prunedFullAnswer, "");
+  // Hundreds of intermediate tool/assistant rows to inflate DB + trigram index.
+  for (let i = 0; i < 400; i++) {
+    addDoc.run(100 + i * 2, idxFile, "session", "artificer", kiln.id, "2025-01-01-pruned", i * 2 + 1, "assistant", "", "2025-01-01T00:00:00Z", `[used read_file: {"path":"brick_${i}_unique_${i * 7}.log"}]`, "");
+    addDoc.run(101 + i * 2, idxFile, "session", "artificer", kiln.id, "2025-01-01-pruned", i * 2 + 2, "tool", "", "2025-01-01T00:00:00Z", `[result: noisy_tool_dump_${i} ${"abcdef0123456789 ".repeat(30)}]`, "");
+  }
+  v1.exec("COMMIT");
+  // Hold a second reader open while closing v1 so SQLite keeps the -wal file on disk, simulating a live/crashed v1 DB.
+  const hold = new DatabaseSync(ix.INDEX_PATH);
+  hold.exec("BEGIN; SELECT count(*) FROM docs;");
+  const beforeDb = statSync(ix.INDEX_PATH).size;
+  const beforeWal = existsSync(ix.INDEX_PATH + "-wal") ? statSync(ix.INDEX_PATH + "-wal").size : 0;
+  v1.close();
+  hold.exec("ROLLBACK");
+  // Now close hold cleanly after checking; actually write one more frame without closing cleanly? Instead copy size before close:
+  hold.close();
+  // Reopen briefly and add one frame while a second connection prevents close-checkpoint so a real WAL sits on disk when connect() opens it.
+  const w1 = new DatabaseSync(ix.INDEX_PATH);
+  const w2 = new DatabaseSync(ix.INDEX_PATH);
+  w1.prepare("UPDATE sources SET hash = 'h2' WHERE path = ?").run(idxFile);
+  const walBeforeMig = statSync(ix.INDEX_PATH + "-wal").size;
+  assert.ok(walBeforeMig > 0, "v1 starts with a non-empty WAL on disk");
+  w1.close();
+  w2.close();
+  const sizeBefore = statSync(ix.INDEX_PATH).size + (existsSync(ix.INDEX_PATH + "-wal") ? statSync(ix.INDEX_PATH + "-wal").size : 0);
+  assert.ok(beforeDb + beforeWal > 500_000, "v1 index is inflated by intermediate tool/assistant rows");
+
+  // Open through checkpointIndex() first (triggers connect() + v1->v2 migration without syncing extra files).
+  const migCp = ix.checkpointIndex();
+  assert.ok(migCp && migCp.busy === 0);
+  const walRightAfterMig = existsSync(ix.INDEX_PATH + "-wal") ? statSync(ix.INDEX_PATH + "-wal").size : 0;
+  assert.equal(walRightAfterMig, 0, "WAL truncated to 0 bytes right after migration");
+
+  // Verify surviving rows, preserved IDs, and FTS5 queries after migration.
+  const hits = ix.searchDocs(["UNIQUE_PRUNED_TAIL_MARKER"], { sessions: { owner: "artificer", projects: ["", kiln.id] } });
+  assert.equal(hits.length, 1, "unrebuildable full answer from pruned session survived migration");
+  assert.equal(hits[0].id, 12, "row id preserved across migration + VACUUM");
+  assert.equal(ix.searchDocs(["noisy_tool_dump_10"], { sessions: { owner: "artificer", projects: ["", kiln.id] } }).length, 0, "tool rows removed from FTS");
+  assert.equal(ix.searchDocs(["mortar"], { sessions: { owner: "artificer", projects: ["", kiln.id] } }).length, 1, "follow-up user row preserved");
+
+  // Inspect migrated DB directly while connection stays open.
+  const inspect = new DatabaseSync(ix.INDEX_PATH);
+  assert.equal((inspect.prepare("PRAGMA user_version").get() as any).user_version, 2);
+  assert.equal((inspect.prepare("SELECT count(*) AS n FROM docs WHERE kind = 'session' AND role IN ('tool', 'assistant')").get() as any).n, 0);
+  assert.equal((inspect.prepare("PRAGMA freelist_count").get() as any).freelist_count, 0, "VACUUM reclaimed freed pages");
+  inspect.exec("INSERT INTO docs_fts(docs_fts) VALUES('integrity-check')");
+  inspect.exec("INSERT INTO docs_tri(docs_tri) VALUES('integrity-check')");
+  assert.equal((inspect.prepare("PRAGMA integrity_check").get() as any).integrity_check, "ok");
+  const sizeAfter = statSync(ix.INDEX_PATH).size;
+  inspect.close();
+  assert.ok(sizeAfter < sizeBefore * 0.5, `DB shrank substantially (${sizeBefore} -> ${sizeAfter})`);
+});
+
+test("WAL checkpointing truncates on demand, after rebuild, on start-up, and automatically after a large write", async () => {
+  const { DatabaseSync } = (process as any).getBuiltinModule("node:sqlite");
+  // Rebuild leaves a 0-byte WAL.
+  assert.ok((await ix.rebuildIndex()) > 0);
+  const walBytes = () => (existsSync(ix.INDEX_PATH + "-wal") ? statSync(ix.INDEX_PATH + "-wal").size : 0);
+  assert.equal(walBytes(), 0, "rebuildIndex leaves a 0-byte WAL");
+
+  // Normal small write schedules noteWritten() asynchronously without blocking the writer;
+  // flushing syncs it into the WAL, and explicit checkpointIndex() truncates it back to 0 while open.
+  appendMemory("artificer", "Always check the peephole plug before lighting");
+  assert.equal(walBytes(), 0, "noteWritten does not block the writer on a synchronous SQLite write");
+  assert.equal(ix.flushIndex(), true, "flushIndex runs the pending noteWritten sync");
+  assert.equal(ix.flushIndex(), false, "flushIndex is a no-op once nothing is pending");
+  assert.ok(walBytes() > 0, "flushed write appends to WAL");
+  const cp = ix.checkpointIndex();
+  assert.ok(cp && cp.busy === 0, "checkpointIndex succeeded without contention");
+  assert.equal(walBytes(), 0, "checkpointIndex truncated WAL to 0 bytes while DB stays open");
+
+  // Settle every indexed source file deterministically (mtime well past SETTLE_MS) so reopening
+  // below never races SETTLE_MS and writes a settling frame to the WAL after connect() truncates it.
+  const past = new Date(Date.now() - 60_000);
+  const readSrcs = new DatabaseSync(ix.INDEX_PATH);
+  const sourcePaths = (readSrcs.prepare("SELECT path FROM sources").all() as { path: string }[]).map((r) => r.path);
+  readSrcs.close();
+  for (const p of sourcePaths) if (existsSync(p)) utimesSync(p, past, past);
+  assert.ok(ix.syncIndex());
+  ix.checkpointIndex();
+  assert.equal(walBytes(), 0);
+
+  // Start-up truncation: reopen an existing v2 DB that has a leftover -wal file (e.g. after a crash).
+  ix.closeIndex();
+  const writer = new DatabaseSync(ix.INDEX_PATH);
+  writer.exec("INSERT INTO docs(src, kind, key, seq, text) VALUES ('fake', 'wiki', 'leftover-wal', 0, 'temp')");
+  writer.exec("DELETE FROM docs WHERE src = 'fake'");
+  assert.ok(walBytes() > 0, "leftover WAL created");
+  // Snapshot all three files while writer is still open, close writer, then restore snapshot to simulate an uncheckpointed crash.
+  for (const tail of ["", "-wal", "-shm"]) copyFileSync(ix.INDEX_PATH + tail, ix.INDEX_PATH + ".snap" + tail);
+  writer.close();
+  for (const tail of ["", "-wal", "-shm"]) { copyFileSync(ix.INDEX_PATH + ".snap" + tail, ix.INDEX_PATH + tail); rmSync(ix.INDEX_PATH + ".snap" + tail, { force: true }); }
+  assert.ok(walBytes() > 0, "non-empty WAL sits on disk before start-up open");
+  assert.ok(ix.indexStats()!.docs > 0);
+  assert.equal(walBytes(), 0, "opening an existing v2 index truncated leftover WAL on start-up");
+
+  // Large write exceeding WAL_CHECKPOINT_BYTES triggers automatic truncation inside sync().
+  const notesDir = join("camp", "wiki", "notes");
+  mkdirSync(notesDir, { recursive: true });
+  const big = Array.from({ length: 50 }, (_, i) =>
+    `Section ${i}: ${Array.from({ length: 45 }, (_, j) => `term_${i}_${j}_alpha_${(i * 31 + j * 17) % 997}`).join(" ")}`
+  ).join("\n\n");
+  for (let p = 0; p < 12; p++) {
+    writeFileSync(join(notesDir, `wal-big-${p}.md`), `---\nsummary: big ${p}\nupdated: 2026-06-01\n---\n${big}\n`);
+  }
+  assert.ok(ix.syncIndex());
+  assert.equal(walBytes(), 0, "large sync crossing WAL_CHECKPOINT_BYTES truncated WAL automatically");
+  for (let p = 0; p < 12; p++) rmSync(join(notesDir, `wal-big-${p}.md`), { force: true });
+  assert.ok(ix.syncIndex());
+  ix.checkpointIndex();
+});
+
+test("unsettled sources skip redundant updates on no-op syncs and settle once past SETTLE_MS", () => {
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+  const notesDir = join("camp", "wiki", "notes");
+  mkdirSync(notesDir, { recursive: true });
+  const noteFile = join(notesDir, "unsettled-noop.md");
+  // Set mtime in the future so Date.now() - mtimeMs stays <= SETTLE_MS deterministically (no wall-clock race).
+  const future = new Date(Date.now() + 60_000);
+  const past = new Date(Date.now() - 60_000);
+  writeFileSync(noteFile, "---\nsummary: noop check\nupdated: 2026-06-01\n---\nUnsettled note body.\n");
+  utimesSync(noteFile, future, future);
+  assert.ok(ix.syncIndex());
+
+  const spy = new DatabaseSync(ix.INDEX_PATH);
+  try {
+    spy.exec(`
+      CREATE TABLE _src_updates(n INTEGER);
+      INSERT INTO _src_updates VALUES (0);
+      CREATE TRIGGER _count_src_updates AFTER UPDATE ON sources WHEN new.path LIKE '%unsettled-noop.md' BEGIN
+        UPDATE _src_updates SET n = n + 1 WHERE rowid = 1;
+      END;
+    `);
+    const updates = () => (spy.prepare("SELECT n FROM _src_updates").get() as { n: number }).n;
+
+    // File is still unsettled and unchanged: sync must not rewrite its sources row.
+    assert.ok(ix.syncIndex());
+    assert.equal(updates(), 0, "no-op unsettled sync writes zero updates to sources");
+
+    // Once mtime is past SETTLE_MS, sync updates sources once to mark it settled, then stops.
+    utimesSync(noteFile, past, past);
+    assert.ok(ix.syncIndex());
+    assert.equal(updates(), 1, "settling updates sources once");
+    assert.ok(ix.syncIndex());
+    assert.equal(updates(), 1, "settled file is skipped on subsequent syncs");
+  } finally {
+    spy.exec("DROP TRIGGER IF EXISTS _count_src_updates; DROP TABLE IF EXISTS _src_updates;");
+    spy.close();
+    rmSync(noteFile, { force: true });
+    ix.syncIndex();
+    ix.checkpointIndex();
+  }
+});
+
+test("noteWritten coalesces rapid writes and syncs in the background without blocking", async () => {
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+  const walBytes = () => (existsSync(ix.INDEX_PATH + "-wal") ? statSync(ix.INDEX_PATH + "-wal").size : 0);
+  ix.checkpointIndex();
+  assert.equal(walBytes(), 0);
+
+  appendMemory("artificer", "Background sync marker alpha_coalesce_1");
+  appendMemory("artificer", "Background sync marker beta_coalesce_2");
+  assert.equal(walBytes(), 0, "neither write blocked synchronously on SQLite");
+
+  // Wait for the debounced background timer to flush both writes (generous ceiling, no tight sleep).
+  const deadline = Date.now() + 3_000;
+  while (walBytes() === 0 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.ok(walBytes() > 0, "debounced background sync ran on its own");
+  assert.equal(ix.flushIndex(), false, "no pending flush remains after timer ran");
+
+  // Verify both coalesced lines landed in SQLite before any read-triggered sync() runs.
+  const inspect = new DatabaseSync(ix.INDEX_PATH);
+  const rows = inspect.prepare("SELECT text FROM docs WHERE kind = 'memory' AND (text LIKE '%alpha_coalesce_1%' OR text LIKE '%beta_coalesce_2%')").all() as { text: string }[];
+  inspect.close();
+  assert.equal(rows.length, 2, "both coalesced writes were indexed by the background sync");
+
+  // Closing cancels any pending noteWritten() timer cleanly without reopening.
+  ix.checkpointIndex({ compact: true });
+  appendMemory("artificer", "Pending write cancelled by closeIndex");
+  ix.closeIndex();
+  assert.equal(ix.flushIndex(), false, "closeIndex cancelled the pending timer");
+  // Cold-open checkpointIndex({ compact: true }) succeeds without double-tidying or errors.
+  const coldCp = ix.checkpointIndex({ compact: true });
+  assert.ok(coldCp && coldCp.busy === 0, "cold-open checkpointIndex({ compact: true }) succeeded");
+});
+
+test("indexed recall confines project-less sessions to general and never leaks them into named projects", async () => {
+  await withExpedition({ id: "no-proj-run", project: undefined, scope: [] }, async () => {
+    session("artificer", "Legacy unattached quartz_unscoped_marker check", "Result: quartz_unscoped_marker confirmed.");
+  });
+  await withExpedition({ id: "gen-run", project: "general", scope: [] }, async () => {
+    session("artificer", "General room opal_general_marker check", "Result: opal_general_marker confirmed.");
+  });
+
+  // Inside a named project, neither project-less ("") nor general sessions appear in search or read.
+  await inKiln(async () => {
+    assert.deepEqual(recallFor("artificer", "quartz_unscoped_marker", ["sessions"]), [], "project-less session must not leak into a named project");
+    assert.deepEqual(recallFor("artificer", "opal_general_marker", ["sessions"]), [], "general session must not leak into a named project");
+  });
+
+  // Inside general (explicit "general" or undefined), project-less sessions are visible and readable.
+  let unscopedId = "";
+  await withExpedition({ id: "read-gen", project: "general", scope: [] }, async () => {
+    const hits = recallFor("artificer", "quartz_unscoped_marker", ["sessions"]);
+    assert.equal(hits.length, 1, "project-less session is searchable in general");
+    unscopedId = hits[0].id!;
+    assert.match(await recall("artificer", { read: unscopedId }), /quartz_unscoped_marker/);
+  });
+  await withExpedition({ id: "read-undef", project: undefined, scope: [] }, async () => {
+    assert.equal(recallFor("artificer", "quartz_unscoped_marker", ["sessions"]).length, 1, "undefined project resolves to general");
+  });
+  await inKiln(async () => {
+    assert.match(await recall("artificer", { read: unscopedId }), /^No such record/, "named project cannot read project-less session by id");
+  });
+});
+
+test("rebuildIndex runs asynchronously in batches without blocking the event loop or concurrent searches", async () => {
+  const { readdirSync } = await import("node:fs");
+  const notesDir = join("camp", "wiki", "notes");
+  mkdirSync(notesDir, { recursive: true });
+  const created: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    const p = join(notesDir, `async-batch-${i}.md`);
+    writeFileSync(p, `---\nsummary: batch ${i}\nupdated: 2026-06-01\n---\nAsync rebuild batch marker_${i}.\n`);
+    created.push(p);
+  }
+  try {
+    assert.ok(ix.syncIndex());
+    let ticks = 0;
+    let done = false;
+    const pump = () => {
+      if (done) return;
+      ticks++;
+      setImmediate(pump);
+    };
+    const p1 = ix.rebuildIndex();
+    const p2 = ix.rebuildIndex(); // coalesced with the in-flight rebuild
+    setImmediate(pump);
+
+    // Searches against the live index keep working while the staging rebuild is in flight.
+    const liveHits = ix.searchDocs(["marker_0"], { wiki: true });
+    assert.equal(liveHits.length, 1, "live index stayed queryable during async rebuild");
+
+    const [docs1, docs2] = await Promise.all([p1, p2]);
+    done = true;
+    assert.equal(docs1, docs2, "concurrent rebuildIndex calls coalesce and return the same count");
+    assert.ok(docs1 > 0);
+    assert.ok(ticks >= 2, `event loop ticked while rebuild ran (got ${ticks} ticks)`);
+    assert.equal(ix.searchDocs(["marker_19"], { wiki: true }).length, 1, "rebuilt index contains all batches");
+    const walBytes = existsSync(ix.INDEX_PATH + "-wal") ? statSync(ix.INDEX_PATH + "-wal").size : 0;
+    assert.equal(walBytes, 0, "async rebuild leaves a 0-byte WAL");
+    const leftovers = readdirSync("camp").filter((f) => f.includes(".rebuild."));
+    assert.deepEqual(leftovers, [], "no staging rebuild files left behind");
+  } finally {
+    for (const p of created) rmSync(p, { force: true });
+    ix.syncIndex();
+    ix.checkpointIndex();
+  }
 });

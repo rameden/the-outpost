@@ -87,18 +87,72 @@ test("each place's rules, apart from its notes: the why, the count against the c
   expect(rules.getByRole("button", { name: "Reword: Use British spelling" })).toBeTruthy();
 });
 
-test("about you is yours to write, whole", async () => {
+test("about you is yours to write, whole, and has parity with other places", async () => {
   const refresh = vi.fn();
   render(<MemoryLines S={state()} refresh={refresh} />);
+  const region = within(screen.getByRole("region", { name: "About you" }));
   const box = screen.getByLabelText("About you", { selector: "textarea" }) as HTMLTextAreaElement;
-  expect(within(screen.getByRole("region", { name: "About you" })).queryByRole("button", { name: /^Make a rule/ })).toBeNull(); // edited whole, as prose
   expect(box.value).toBe("Call it Mira.\n- 2026-03-01 Eastern time"); // as written, the free-form line too
-  const save = within(screen.getByRole("region", { name: "About you" })).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  // Bullet lines in About you can also be made into a camp-wide rule.
+  fireEvent.click(region.getByRole("button", { name: "Make a rule: Eastern time" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(posts.at(-1)).toEqual({ path: "/api/rules/from-note", body: { where: "about", line: "Eastern time" } });
+  const save = region.getByRole("button", { name: "Save" }) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
   fireEvent.change(box, { target: { value: box.value + "\n- Lead with the answer" } });
   fireEvent.click(save);
   expect((await screen.findByText("Saved. The crew starts with it from their next run.")).getAttribute("role")).toBe("status");
   expect(posts.at(-1)).toEqual({ path: "/api/memory/about", body: { text: "Call it Mira.\n- 2026-03-01 Eastern time\n- Lead with the answer" } });
+});
+
+test("about you shows overflow warning, Tidy, and Find duplicates when full enough", async () => {
+  const refresh = vi.fn();
+  const base = state();
+  const bigAbout = {
+    ...base.memory[0],
+    size: 2800,
+    unloaded: 2,
+    lines: [
+      { text: "Line one", date: "2026-01-01", loaded: false },
+      { text: "Line two", date: "2026-01-02", loaded: false },
+      { text: "Line three", date: "2026-01-03", loaded: true },
+      { text: "Line four", date: "2026-01-04", loaded: true },
+    ],
+  };
+  render(<MemoryLines S={{ ...base, memory: [bigAbout, ...base.memory.slice(1)] }} refresh={refresh} />);
+  const region = within(screen.getByRole("region", { name: "About you" }));
+  expect(region.getByRole("status").textContent).toMatch(/^The oldest 2 lines no longer fit in a prompt/);
+  fireEvent.click(region.getByRole("button", { name: "Tidy…" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/tidy", body: { where: "about" } }));
+  answer = () => new Response(JSON.stringify({ where: "about", calls: 1, paused: false, groups: 0, found: { rule: 0, merge: 0, drop: 0 }, proposed: { rule: 0, merge: 0, drop: 0 }, applied: 0, held: 0, asking: 0, ids: [], skipped: { covered: 0, dismissed: 0, waiting: 0, apart: 0, weak: 0, retired: 0, notOne: 0, facts: 0, said: 0, failed: 0, lossy: 0, held: 0, left: 0 } }));
+  fireEvent.click(region.getByRole("button", { name: "Find duplicates" }));
+  expect((await region.findByRole("status", { name: "What Find duplicates found" })).textContent).toBe("Nothing to merge.");
+  expect(posts.at(-1)).toEqual({ path: "/api/rules/find", body: { where: "about" } });
+});
+
+test("inline note edit updates one note in place and shows errors on refusal", async () => {
+  const refresh = vi.fn();
+  render(<MemoryLines S={state()} refresh={refresh} />);
+  const place = within(screen.getByRole("region", { name: "Scribe's memory" }));
+  fireEvent.click(place.getByRole("button", { name: "Edit: Headings in sentence case" }));
+  const field = place.getByLabelText("Edit note: Headings in sentence case") as HTMLTextAreaElement;
+  expect(field.value).toBe("Headings in sentence case");
+  const saveBtn = place.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  expect(saveBtn.disabled).toBe(true);
+  fireEvent.change(field, { target: { value: "Use sentence case for all headings" } });
+  expect(saveBtn.disabled).toBe(false);
+  fireEvent.click(saveBtn);
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(posts.at(-1)).toEqual({ path: "/api/memory/edit", body: { where: "agent:scribe", line: "Headings in sentence case", text: "Use sentence case for all headings" } });
+
+  // Refusal shows inline alert and keeps the edit box open until canceled.
+  answer = () => new Response(JSON.stringify({ error: "A note is one line." }), { status: 400 });
+  fireEvent.click(place.getByRole("button", { name: "Edit: No emoji in headings" }));
+  fireEvent.change(place.getByLabelText("Edit note: No emoji in headings"), { target: { value: "Line 1\nLine 2" } });
+  fireEvent.click(place.getByRole("button", { name: "Save" }));
+  expect((await place.findByRole("alert")).textContent).toBe("A note is one line.");
+  fireEvent.click(place.getByRole("button", { name: "Cancel" }));
+  expect(place.queryByLabelText("Edit note: No emoji in headings")).toBeNull();
 });
 
 test("on the Memory page, what's waiting is a count and the way to the Inbox, where it's answered", () => {

@@ -1,16 +1,48 @@
-// A labelled set for memory recall: one crew member's memory, as a camp's might read, and
-// questions about it, each with the line (or lines) a careful person would point to. evals/recall.ts
-// asks each question of recall by words alone and of recall by words and meaning, and scores both.
+// A labelled set for memory recall: an agent's memory, a teammate's memory, project notes for two
+// projects, and shared wiki pages, plus questions about them — each with the line or page (or none)
+// a careful person would point to. evals/recall.ts asks each question of recall by words alone and
+// of recall by words and meaning, and scores both.
 //
-// Three kinds of question. "paraphrase": asked the way someone would ask who doesn't remember how
-// the line was put, so the right line shares few or none of its words (this is what finding by
-// meaning is for). "words": asked with the line's own words, where words alone already work.
-// "partial": a word or two of the right line, and words that other lines have too, so several lines
-// are plausible by words and the right one may not come first: here meaning can move it either way.
+// Five kinds of question:
+//   - "paraphrase": asked the way someone would ask who doesn't remember how the line/page was put,
+//     so the right match shares few or none of its words (this is what finding by meaning is for).
+//   - "words": asked with the match's own words, where words alone already work.
+//   - "partial": a word or two of the right match, and words that other entries have too, so several
+//     candidates are plausible by words and meaning can move the right one up or down.
+//   - "no-match": questions that nothing in scope answers, so recall should return nothing
+//     (measuring precision so threshold or model changes can't boost hits by returning noise).
+//   - "isolation": questions that match a teammate's memory or another project's notes, asked from
+//     outside that scope; recall must return nothing (0 leaks), while the matching `control` confirms
+//     the query does find the target when asked from inside its owning scope.
 // The labels come from the question, not from what either way returns.
 
 export type RecallLine = { id: string; text: string };
-export type RecallCase = { id: string; kind: "paraphrase" | "words" | "partial"; query: string; expect: string[] };
+export type RecallWikiPage = {
+  id: string;
+  section: "facts" | "notes";
+  slug: string;
+  title: string;
+  summary: string;
+  body: string;
+};
+export type RecallSource = "memory" | "wiki";
+export type RecallControl = { crew?: "scout" | "scribe"; project?: string; where?: RecallSource[]; expect: string[] };
+export type RecallCase = {
+  id: string;
+  kind: "paraphrase" | "words" | "partial" | "no-match" | "isolation";
+  query: string;
+  expect: string[];
+  crew?: "scout" | "scribe";
+  project?: string;
+  where?: RecallSource[];
+  control?: RecallControl;
+};
+
+export const WIKI_UPDATED = "2026-11-15";
+
+export function wikiPageText(p: RecallWikiPage): string {
+  return `---\nsummary: ${p.summary}\nupdated: ${WIKI_UPDATED}\n---\n\n# ${p.title}\n\n${p.body}\n`;
+}
 
 export const RECALL_LINES: RecallLine[] = [
   { id: "staging-vault", text: "Credentials for staging live in the vault under team/staging" },
@@ -48,8 +80,88 @@ export const RECALL_LINES: RecallLine[] = [
   { id: "consent-cookie", text: "The cookie consent banner's text is owned by legal" },
 ];
 
+// Another agent's private memory (never visible to scout).
+export const OTHER_AGENT_LINES: { crew: "scribe"; lines: RecallLine[] }[] = [
+  {
+    crew: "scribe",
+    lines: [
+      { id: "scribe-podcast", text: "Podcast episodes are mastered to minus sixteen LUFS before publishing" },
+      { id: "scribe-embargo", text: "Press embargo announcements lift at nine AM Eastern on launch day" },
+      { id: "scribe-changelog", text: "Customer changelog emails go out every second Thursday via Mailchimp" },
+    ],
+  },
+];
+
+// Project-scoped notes for two separate projects (each visible only inside its own project).
+export const PROJECT_NOTES: { project: string; name: string; lines: RecallLine[] }[] = [
+  {
+    project: "web",
+    name: "Web App",
+    lines: [
+      { id: "web-storybook", text: "Storybook runs locally on port 6006 for inspecting isolated UI components" },
+      { id: "web-tokens", text: "Design tokens sync from Figma into styles/tokens.css via the sync script" },
+      { id: "web-ssr-cache", text: "Marketing landing pages set a five minute stale-while-revalidate header" },
+      { id: "web-bundle-budget", text: "Keep the main JavaScript bundle under 180 kilobytes gzipped" },
+      { id: "web-a11y", text: "Every interactive dialog must trap keyboard focus and close on Escape" },
+    ],
+  },
+  {
+    project: "mobile",
+    name: "Mobile App",
+    lines: [
+      { id: "mobile-testflight", text: "Beta builds upload to TestFlight under the internal QA tester group" },
+      { id: "mobile-apns", text: "Apple push notification certificates expire yearly and live in 1Password" },
+      { id: "mobile-keystore", text: "Android release builds require the upload keystore stored on the build Mac" },
+    ],
+  },
+];
+
+// Shared wiki pages (visible to every agent across projects when searching wiki).
+export const WIKI_PAGES: RecallWikiPage[] = [
+  {
+    id: "wiki-sev1",
+    section: "facts",
+    slug: "incident-response",
+    title: "Incident response",
+    summary: "How SEV1 outages are escalated and communicated",
+    body: "During a SEV1 outage, declare an incident in #incidents within ten minutes, assign a commander, and post customer status updates every thirty minutes until resolved.",
+  },
+  {
+    id: "wiki-events",
+    section: "notes",
+    slug: "event-bus",
+    title: "Event bus",
+    summary: "Async job processing over the RabbitMQ broker",
+    body: "Background billing and email tasks publish JSON events to RabbitMQ exchanges. Consumers acknowledge messages only after the database transaction commits, and dead-letter queues retain failures for seven days.",
+  },
+  {
+    id: "wiki-ports",
+    section: "facts",
+    slug: "local-ports",
+    title: "Local ports",
+    summary: "Default localhost ports for local development services",
+    body: "Local development binds the API gateway to port 4000, the web frontend to port 5173, and Postgres to port 5432.",
+  },
+  {
+    id: "wiki-procurement",
+    section: "facts",
+    slug: "vendor-approvals",
+    title: "Vendor approvals",
+    summary: "Approval thresholds for new software subscriptions",
+    body: "Software purchases under five hundred dollars a month only need team lead sign-off. Anything higher requires finance review and a security questionnaire before signing.",
+  },
+  {
+    id: "wiki-retention",
+    section: "notes",
+    slug: "data-retention",
+    title: "Data retention",
+    summary: "How long customer audit logs and exports are kept",
+    body: "Audit trail entries are retained in cold storage for three years for compliance. Temporary CSV exports are automatically deleted after twenty-four hours.",
+  },
+];
+
 export const RECALL_CASES: RecallCase[] = [
-  // Asked another way.
+  // Asked another way (agent memory).
   { id: "cant-sign-in", kind: "paraphrase", query: "why do people keep getting logged out", expect: ["token-expiry", "login-cookie"] },
   { id: "test-secrets", kind: "paraphrase", query: "where are the passwords for the test environment kept", expect: ["staging-vault"] },
   { id: "deploy-day", kind: "paraphrase", query: "what day of the week do we deploy to production", expect: ["ship-day"] },
@@ -68,7 +180,7 @@ export const RECALL_CASES: RecallCase[] = [
   { id: "other-languages", kind: "paraphrase", query: "where does the app's text in other languages come from", expect: ["locales"] },
   { id: "who-is-on-call", kind: "paraphrase", query: "who answers alerts at night this week", expect: ["on-call"] },
   { id: "date-format", kind: "paraphrase", query: "should it say 3/12 or 12/3", expect: ["dates"] },
-  // Asked with the line's own words.
+  // Asked with the line's own words (agent memory).
   { id: "w-staging-credentials", kind: "words", query: "staging credentials", expect: ["staging-vault"] },
   { id: "w-gpg", kind: "words", query: "GPG key", expect: ["gpg"] },
   { id: "w-prisma", kind: "words", query: "Prisma migrations", expect: ["prisma"] },
@@ -81,7 +193,7 @@ export const RECALL_CASES: RecallCase[] = [
   { id: "w-fts", kind: "words", query: "FTS5 search index", expect: ["fts"] },
   { id: "w-cron", kind: "words", query: "analytics cron job", expect: ["analytics-cron"] },
   { id: "w-screenshots", kind: "words", query: "bug report screenshots", expect: ["screenshots"] },
-  // Some of the right line's words, and some of other lines'.
+  // Some of the right line's words, and some of other lines' (agent memory).
   { id: "p-release-day", kind: "partial", query: "when does a release go out", expect: ["ship-day"] },
   { id: "p-staging-data", kind: "partial", query: "what happens to the data on staging", expect: ["staging-reset"] },
   { id: "p-api-key", kind: "partial", query: "how do I get a key for the API", expect: ["api-keys"] },
@@ -104,4 +216,110 @@ export const RECALL_CASES: RecallCase[] = [
   { id: "p-merged-prs", kind: "partial", query: "merged PRs", expect: ["release-notes"] },
   { id: "p-nightly-job", kind: "partial", query: "nightly job", expect: ["backup"] },
   { id: "p-ci-flaky", kind: "partial", query: "CI flaky", expect: ["test-first", "flaky"] },
+  // Nothing relevant in memory: recall should return nothing (precision guard).
+  { id: "nm-docker", kind: "no-match", query: "which Docker base image does the background worker use", expect: [] },
+  { id: "nm-redis", kind: "no-match", query: "how do I run a local Redis cache for development", expect: [] },
+  { id: "nm-eslint", kind: "no-match", query: "where are the ESLint and Prettier formatting rules defined", expect: [] },
+  { id: "nm-graphql", kind: "no-match", query: "what pagination style does our GraphQL schema use", expect: [] },
+  { id: "nm-cdn", kind: "no-match", query: "which CDN distributes our static media assets", expect: [] },
+  { id: "nm-kubernetes", kind: "no-match", query: "which Kubernetes cluster hosts the billing service", expect: [] },
+  { id: "nm-fonts", kind: "no-match", query: "which font family is used for body copy in the docs", expect: [] },
+  { id: "nm-webhooks", kind: "no-match", query: "how many times are failed outgoing webhooks retried", expect: [] },
+  { id: "nm-upload-limit", kind: "no-match", query: "what is the maximum file upload size for attachments", expect: [] },
+  { id: "nm-sla", kind: "no-match", query: "what uptime SLA do we promise enterprise customers", expect: [] },
+  { id: "nm-pto", kind: "no-match", query: "how many vacation days do employees get each year", expect: [] },
+  { id: "nm-travel", kind: "no-match", query: "what is the reimbursement policy for flights and hotels", expect: [] },
+  { id: "nm-meeting-room", kind: "no-match", query: "how do I reserve the upstairs conference room", expect: [] },
+  { id: "nm-wifi", kind: "no-match", query: "what is the office guest Wi-Fi password", expect: [] },
+  { id: "nm-weather", kind: "no-match", query: "what is the weather like outside today", expect: [] },
+
+  // ---------- Project notes (web project context, competing with scout's memory) ----------
+  { id: "proj-w-storybook", kind: "words", project: "web", where: ["memory"], query: "Storybook port 6006", expect: ["web-storybook"] },
+  { id: "proj-w-bundle", kind: "words", project: "web", where: ["memory"], query: "JavaScript bundle kilobytes gzipped", expect: ["web-bundle-budget"] },
+  { id: "proj-p-tokens", kind: "partial", project: "web", where: ["memory"], query: "where do design tokens come from", expect: ["web-tokens"] },
+  { id: "proj-p-dialog", kind: "partial", project: "web", where: ["memory"], query: "what should happen when pressing Escape in a dialog", expect: ["web-a11y"] },
+  { id: "proj-para-components", kind: "paraphrase", project: "web", where: ["memory"], query: "how can I preview UI widgets on their own locally", expect: ["web-storybook"] },
+  { id: "proj-para-size", kind: "paraphrase", project: "web", where: ["memory"], query: "is there a cap on how heavy our frontend script can get", expect: ["web-bundle-budget"] },
+
+  // ---------- Wiki pages (shared wiki + agent memory) ----------
+  { id: "wiki-w-ports", kind: "words", where: ["memory", "wiki"], query: "localhost API gateway port 4000", expect: ["wiki-ports"] },
+  { id: "wiki-w-rabbitmq", kind: "words", where: ["memory", "wiki"], query: "RabbitMQ dead-letter queues", expect: ["wiki-events"] },
+  { id: "wiki-p-sev1", kind: "partial", where: ["memory", "wiki"], query: "how often do we update customers during an outage", expect: ["wiki-sev1"] },
+  { id: "wiki-p-exports", kind: "partial", where: ["memory", "wiki"], query: "how long are CSV exports kept before deletion", expect: ["wiki-retention"] },
+  { id: "wiki-para-spending", kind: "paraphrase", where: ["memory", "wiki"], query: "who needs to approve buying a pricey SaaS tool", expect: ["wiki-procurement"] },
+  { id: "wiki-para-outage", kind: "paraphrase", where: ["memory", "wiki"], query: "what is the procedure when production goes completely down", expect: ["wiki-sev1"] },
+
+  // ---------- Cross-agent & cross-project isolation (must return 0 hits) ----------
+  {
+    id: "iso-agent-words",
+    kind: "isolation",
+    crew: "scout",
+    where: ["memory", "wiki"],
+    query: "podcast episodes mastered LUFS",
+    expect: [],
+    control: { crew: "scribe", where: ["memory", "wiki"], expect: ["scribe-podcast"] },
+  },
+  {
+    id: "iso-agent-embargo",
+    kind: "isolation",
+    crew: "scout",
+    where: ["memory", "wiki"],
+    query: "press embargo announcements Eastern",
+    expect: [],
+    control: { crew: "scribe", where: ["memory", "wiki"], expect: ["scribe-embargo"] },
+  },
+  {
+    id: "iso-agent-para",
+    kind: "isolation",
+    crew: "scout",
+    where: ["memory", "wiki"],
+    query: "when do customer changelog Mailchimp emails go out",
+    expect: [],
+    control: { crew: "scribe", where: ["memory", "wiki"], expect: ["scribe-changelog"] },
+  },
+  {
+    id: "iso-proj-web-to-mobile",
+    kind: "isolation",
+    crew: "scout",
+    project: "web",
+    where: ["memory", "wiki"],
+    query: "Apple push notification certificates 1Password",
+    expect: [],
+    control: { crew: "scout", project: "mobile", where: ["memory", "wiki"], expect: ["mobile-apns"] },
+  },
+  {
+    id: "iso-proj-web-to-mobile-keystore",
+    kind: "isolation",
+    crew: "scout",
+    project: "web",
+    where: ["memory", "wiki"],
+    query: "Android upload keystore build Mac",
+    expect: [],
+    control: { crew: "scout", project: "mobile", where: ["memory", "wiki"], expect: ["mobile-keystore"] },
+  },
+  {
+    id: "iso-proj-mobile-to-web",
+    kind: "isolation",
+    crew: "scout",
+    project: "mobile",
+    where: ["memory", "wiki"],
+    query: "Storybook port 6006",
+    expect: [],
+    control: { crew: "scout", project: "web", where: ["memory", "wiki"], expect: ["web-storybook"] },
+  },
+  {
+    id: "iso-general-to-web",
+    kind: "isolation",
+    crew: "scout",
+    where: ["memory", "wiki"],
+    query: "stale-while-revalidate marketing landing pages",
+    expect: [],
+    control: { crew: "scout", project: "web", where: ["memory", "wiki"], expect: ["web-ssr-cache"] },
+  },
+
+  // ---------- Multi-source no-match (agent memory + project notes + wiki pages) ----------
+  { id: "nm-multi-ansible", kind: "no-match", project: "web", where: ["memory", "wiki"], query: "which Ansible playbook provisions bare-metal hypervisors", expect: [] },
+  { id: "nm-multi-stipend", kind: "no-match", project: "web", where: ["memory", "wiki"], query: "what is the home-office ergonomic equipment stipend", expect: [] },
+  { id: "nm-multi-payroll", kind: "no-match", project: "web", where: ["memory", "wiki"], query: "which payroll provider handles international contractor direct deposit", expect: [] },
+  { id: "nm-multi-biometrics", kind: "no-match", project: "web", where: ["memory", "wiki"], query: "does the hardware badge reader support NFC phone unlock", expect: [] },
 ];

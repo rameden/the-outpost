@@ -1,18 +1,24 @@
 {
   "all": {
-    "at3": 0.82,
+    "at3": 0.81,
     "mrr": 0.8
   },
   "paraphrase": {
-    "at3": 0.5,
-    "mrr": 0.47
+    "at3": 0.45,
+    "mrr": 0.43
   },
   "partial": {
     "at3": 1,
-    "mrr": 0.98
+    "mrr": 1
   },
   "words": {
     "at3": 1,
     "mrr": 1
+  },
+  "noMatch": {
+    "rate": 1
+  },
+  "isolation": {
+    "rate": 1
   }
 }

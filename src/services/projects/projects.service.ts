@@ -212,20 +212,14 @@ function fitNotes(id: string, notes: string, task: string, meaning: Meaning | un
   return fit.text;
 }
 
-// Everything about the project the current run belongs to. Empty when there's none.
-// task: the request this run is for, so an older note that bears on it is loaded when the notes have outgrown their room.
-// room: what's left of NOTES_MAX once the project's rules are in (rules.store.ts).
-export function projectBlock(self: string, id = currentProjectId(), task = "", meaning?: Meaning, room = NOTES_MAX): string {
-  const p = getProject(id);
-  if (!p) return "";
+// Keep the head of a long brief (what the survey puts first: what the project is), not only the tail.
+const capBrief = (text: string, max: number) => (text.length > max ? text.slice(0, max).trimEnd() + "\n…" : text);
+
+function projectHeader(p: Project): string {
   const general = p.id === GENERAL;
-  const notes = general ? "" : projectNotes(p.id);
   const brief = general ? "" : projectBrief(p.id);
-  if (general && !p.description && !p.pins?.length) return "";
   const links = loadLinks().filter((l) => p.links?.includes(l.name) && inScope(l.name));
   const left = loadLinks().filter((l) => p.links?.includes(l.name) && !inScope(l.name)).map((l) => l.name); // the ones this conversation was started without
-  // Keep the head of a long brief (what the survey puts first: what the project is), not only the tail.
-  const capBrief = (text: string, max: number) => (text.length > max ? text.slice(0, max).trimEnd() + "\n…" : text);
   return `## Project: ${p.name}\n` +
     (general ? "This conversation isn't filed under a particular project." : `The user filed this conversation under their project "${p.name}".`) +
     (links.length ? ` It is about ${links.map((l) => `links/${l.name}/ (${l.access === "write" ? "you may edit files there" : "read-only"})`).join(" and ")}: unless they say otherwise, that's where the work is.` : "") +
@@ -234,9 +228,44 @@ export function projectBlock(self: string, id = currentProjectId(), task = "", m
     (p.settings?.web === "careful" ? "\nThis project is confidential. Never put its name, its code, its internal names, or anything else from its files into a web search or a fetched address: phrase research generically (the library, the error message, the pattern)." : "") +
     (p.settings?.web === "off" ? "\nWeb search and fetch are turned off for this project. Work from the files, and say so if something needs looking up." : "") +
     (p.description ? `\n\n### What the user wrote about this project (their own words; keep it in mind for everything here)\n${p.description}` : "") +
-    (brief ? `\n\n### Survey of the project (from the ${w("crew")}'s own look through its folders; check the files if it matters)\n${capBrief(brief, BRIEF_MAX)}` : "") +
-    (notes ? `\n\n### What the ${w("crew")} has learned about this project (add to it with project_remember)\n${fitNotes(p.id, notes, task, meaning, room, self)}` : general ? "" : "\n\n(No project notes yet. When you learn something that's true of this project, save it with project_remember.)") +
-    pinsBlock(p, self);
+    (brief ? `\n\n### Survey of the project (from the ${w("crew")}'s own look through its folders; check the files if it matters)\n${capBrief(brief, BRIEF_MAX)}` : "");
+}
+
+function projectNotesSection(p: Project, self: string, task: string, meaning: Meaning | undefined, room: number): string {
+  if (p.id === GENERAL) return "";
+  const notes = projectNotes(p.id);
+  return notes
+    ? `### What the ${w("crew")} has learned about this project (add to it with project_remember)\n${fitNotes(p.id, notes, task, meaning, room, self)}`
+    : "(No project notes yet. When you learn something that's true of this project, save it with project_remember.)";
+}
+
+// The steady part of a project's prompt: identity, links, description, survey brief, and pinned
+// references/links. Same across tasks in this project, so it lives in the cached steady block.
+export function projectSteadyBlock(self: string, id = currentProjectId()): string {
+  const p = getProject(id);
+  if (!p) return "";
+  if (p.id === GENERAL && !p.description && !p.pins?.length) return "";
+  return projectHeader(p) + pinsBlock(p, self);
+}
+
+// The moving part of a project's prompt: notes chosen for this task (or the empty-notes prompt).
+// task: the request this run is for, so an older note that bears on it is loaded when the notes have outgrown their room.
+// room: what's left of NOTES_MAX once the project's rules are in (rules.store.ts).
+export function projectNotesBlock(self: string, id = currentProjectId(), task = "", meaning?: Meaning, room = NOTES_MAX): string {
+  const p = getProject(id);
+  if (!p || p.id === GENERAL) return "";
+  return projectNotesSection(p, self, task, meaning, room);
+}
+
+// Everything about the project the current run belongs to, as one block. Empty when there's none.
+// task: the request this run is for, so an older note that bears on it is loaded when the notes have outgrown their room.
+// room: what's left of NOTES_MAX once the project's rules are in (rules.store.ts).
+export function projectBlock(self: string, id = currentProjectId(), task = "", meaning?: Meaning, room = NOTES_MAX): string {
+  const p = getProject(id);
+  if (!p) return "";
+  if (p.id === GENERAL && !p.description && !p.pins?.length) return "";
+  const notes = projectNotesSection(p, self, task, meaning, room);
+  return projectHeader(p) + (notes ? `\n\n${notes}` : "") + pinsBlock(p, self);
 }
 
 // Folders the user took out of this conversation that aren't its project's own (those are named in

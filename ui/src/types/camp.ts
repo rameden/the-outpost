@@ -29,6 +29,10 @@ import type { RuleHealth } from "../../../src/stores/rulehealth.store.ts";
 export type { RuleHealth };
 // GET /api/memory/rule-health?place=: the health of every rule in force in one place.
 export type PlaceHealth = { place: string; rules: RuleHealth[] };
+// GET /api/memory/misses: recent recall searches that found nothing, newest first.
+import type { RecallMiss } from "../../../src/routes/memory.routes.ts";
+export type { RecallMiss };
+export type RecallMisses = { total: number; misses: RecallMiss[] };
 export type { MemoryGraph, GraphNode, GraphEdge, GraphRun, Why } from "../../../src/services/memory/memgraph.service.ts";
 export type { KeptSource } from "../../../src/stores/memlog.store.ts";
 export type { ProviderState } from "../../../src/providers/providers.provider.ts";

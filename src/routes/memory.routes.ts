@@ -1,18 +1,22 @@
 // Memory: what the crew keeps (its graph, why a line is there, keeping and tidying it), the wiki and learning.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { normalize, resolve } from "node:path";
 import { realUnder } from "../utils/paths.js";
+import { readJsonl } from "../utils/atomic.js";
 import { emit } from "../services/run/events.service.js";
+import { fromHere, notFromHere } from "../services/outposts/here.service.js";
 import { memoryCare, setMemoryCare, setSemanticRecall } from "../services/outposts/settings.service.js";
-import { catchUp, meaningStatus } from "../services/memory/meaning.service.js";
+import { catchUp, meaningStatus, rebuildVectors } from "../services/memory/meaning.service.js";
+import { indexAvailable, indexStats, rebuildIndex } from "../services/memory/searchindex.service.js";
+import { MISS_LOG } from "../services/memory/recall.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
 import { CREW, type CrewId } from "../services/crew/crew.service.js";
 import { noSuch } from "../services/crew/words.service.js";
 import { writeMemory } from "../services/memory/memory.service.js";
 import { WIKI_DIR, saveWikiPage, removeWikiPage } from "../services/memory/wiki.service.js";
 import { setLearning } from "../services/outposts/settings.service.js";
-import { forgetLine, proposeMerge, proposeTidy, raiseBreaker, settleProposal, undoChange } from "../services/memory/keeping.service.js";
+import { editLine, forgetLine, proposeMerge, proposeTidy, raiseBreaker, settleProposal, undoChange } from "../services/memory/keeping.service.js";
 import { installSkill, withdrawSkill } from "../services/skills/forge.service.js";
 import { memoryGraph, memoryWhy } from "../services/memory/memgraph.service.js";
 import { archivedNotes, restoreNote } from "../services/memory/notearchive.service.js";
@@ -22,6 +26,9 @@ import { kindOf, type RulePlace } from "../stores/rules.store.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { isTrue, optionalText, sent, strings, text, whole } from "../utils/body.js";
 import { get, notFound, post, type Route } from "./router.js";
+
+// One logged recall search that found nothing (recall.service.ts, MISS_LOG).
+export type RecallMiss = { time: string; who: string; query: string; terms: string[]; where: string[]; project: string; run?: string };
 
 // What the memory services throw: an error you can put right, or a place in memory that isn't there, is a 400.
 const memoryFault = (e: any) => (e?.fixable || /no such memory/i.test(e?.message) ? 400 : 500);
@@ -56,6 +63,14 @@ export const memoryRoutes: Route[] = [
 
   get("/api/memory/why", ({ res, url }) => send(res, 200, { history: memoryWhy(String(url.searchParams.get("where") ?? ""), String(url.searchParams.get("line") ?? "")) }), { fails: noSuchMemory }),
 
+  // Recent recall searches that found nothing (recall-misses.jsonl), newest first. Local machine only.
+  get("/api/memory/misses", ({ res, url }) => {
+    const rawLimit = Number(url.searchParams.get("limit") ?? 50);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 50;
+    const all = existsSync(MISS_LOG) ? readJsonl<RecallMiss>(MISS_LOG) : [];
+    return send(res, 200, { total: all.length, misses: all.slice(-limit).reverse() });
+  }, { localOnly: true }),
+
   // Your own wiki pages: add one ({ create: true, section, title, summary, text }), change one ({ path, summary, text }), or take one away ({ path }).
   post("/api/wiki/save", whole, ({ res, body }) => send(res, 200, { ok: true, page: saveWikiPage(body) }), { fails: fixableOr(500) }),
   post("/api/wiki/remove", { path: text }, ({ res, body }) => send(res, 200, { ok: removeWikiPage(body.path) }), { fails: fixableOr(500) }),
@@ -82,6 +97,8 @@ export const memoryRoutes: Route[] = [
   // { where, text }: an archived note back among its place's notes, with its own date, and out of the archive → { ok, restored }.
   post("/api/memory/restore", { where: text, text }, ({ res, body }) => send(res, 200, restoreNote(body.where, body.text)), { fails: memoryFault }),
   post("/api/memory/forget", { where: text, line: text }, ({ res, body }) => send(res, 200, { ok: forgetLine(body.where, body.line) }), { fails: memoryFault }),
+  // { where, line, text }: edit one note's words in place (keeping its date).
+  post("/api/memory/edit", { where: text, line: text, text }, ({ res, body }) => send(res, 200, { ok: true, text: editLine(body.where, body.line, body.text) }), { fails: memoryFault }),
   post("/api/memory/tidy", { where: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeTidy(body.where) }), { fails: memoryFault }),
   // { where, lines } (2 to 6 lines of one place; or { where, a, b }, two): draft fewer lines in their place, to approve.
   post("/api/memory/merge", { where: text, lines: strings, a: optionalText, b: optionalText }, async ({ res, body }) => {
@@ -103,6 +120,24 @@ export const memoryRoutes: Route[] = [
     if (body.on !== false) void catchUp(); // embeds what has no vector, in its own time (fetching the model first if there's something to embed and it isn't here yet)
     emit({ type: "changed", what: "memory" });
     return send(res, 200, { ok: true, meaning: meaningStatus() });
+  }, { fails: memoryFault }),
+
+  // Maintenance: rebuild the local SQLite search index or semantic vectors from disk. Local machine only.
+  post("/api/memory/rebuild-index", async ({ req, res }) => {
+    if (!fromHere(req)) throw refuse(403, notFromHere());
+    if (!indexAvailable()) throw refuse(400, "The search index isn't available on this version of Node.");
+    const docs = await rebuildIndex();
+    emit({ type: "changed", what: "memory" });
+    return send(res, 200, { ok: true, docs, stats: indexStats() });
+  }, { fails: memoryFault }),
+  post("/api/memory/rebuild-vectors", async ({ req, res }) => {
+    if (!fromHere(req)) throw refuse(403, notFromHere());
+    if (!indexAvailable()) throw refuse(400, "The search index isn't available on this version of Node.");
+    const status = meaningStatus();
+    if (!status.on || status.state === "off") throw refuse(400, "Finding memory by meaning is switched off.");
+    const embedded = await rebuildVectors();
+    emit({ type: "changed", what: "memory" });
+    return send(res, 200, { ok: true, embedded, meaning: meaningStatus() });
   }, { fails: memoryFault }),
 
   // Edit a crew member's memory by hand ({ id, text }).

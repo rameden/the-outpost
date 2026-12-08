@@ -5,12 +5,17 @@ import { MemoryPage } from "./MemoryPage.tsx";
 import { state } from "./memory.fixtures.ts";
 
 const posts: { path: string; body: any }[] = [];
+const gets: string[] = [];
 let answer: (path: string) => Response = () => new Response(JSON.stringify({ ok: true }));
 const asked: object[] = [];
 const hear = (ev: Event) => asked.push((ev as CustomEvent).detail);
 beforeEach(() => {
-  posts.length = 0; asked.length = 0; answer = () => new Response(JSON.stringify({ ok: true }));
-  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => { posts.push({ path, body: JSON.parse(String(init?.body ?? "{}")) }); return answer(path); }));
+  posts.length = 0; gets.length = 0; asked.length = 0; answer = () => new Response(JSON.stringify({ ok: true }));
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (init?.method === "POST") posts.push({ path, body: JSON.parse(String(init?.body ?? "{}")) });
+    else gets.push(path);
+    return answer(path);
+  }));
   window.addEventListener("camp:ask", hear);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.removeEventListener("camp:ask", hear); });
@@ -44,4 +49,54 @@ test("finding by meaning has a switch that says the model's size, that it runs h
   (S.settings as any).meaning = { ...meaning, state: "missing", fetched: false, vectors: 0 };
   rerender(<MemoryPage S={{ ...S }} refresh={vi.fn()} />);
   expect(screen.getByText(/isn't on this machine yet: it's fetched the first time it's needed/)).toBeTruthy();
+});
+
+test("maintenance buttons rebuild index and vectors, and Recall misses loads and renders logged misses", async () => {
+  const meaning = { on: true, state: "ready", model: "all-MiniLM-L6-v2", megabytes: 24, fetched: true, kept: "/Users/me/Outposts/.models", vectors: 42, bytes: 1024 };
+  const S = state();
+  (S.settings as any).meaning = meaning;
+  const refresh = vi.fn();
+  answer = (path) => {
+    if (path === "/api/memory/rebuild-index") return new Response(JSON.stringify({ ok: true, docs: 120 }));
+    if (path === "/api/memory/rebuild-vectors") return new Response(JSON.stringify({ ok: true, embedded: 42 }));
+    if (path === "/api/memory/misses") {
+      return new Response(JSON.stringify({
+        total: 1,
+        misses: [{ time: "2026-12-03T15:00:00Z", who: "scout", query: "staging redis url", terms: ["staging", "redis"], where: ["memory", "wiki"], project: "general" }],
+      }));
+    }
+    return new Response(JSON.stringify({ ok: true }));
+  };
+  const { rerender } = render(<MemoryPage S={S} refresh={refresh} />);
+  // Clicking Rebuild index opens a confirm warning about pruned session text; cancelling does not post.
+  fireEvent.click(screen.getByRole("button", { name: "Rebuild index" }));
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(screen.getByText(/pruned will lose their full indexed text/)).toBeTruthy();
+  expect(posts).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(posts).toEqual([]);
+
+  // Confirming runs the rebuild and updates status.
+  fireEvent.click(screen.getByRole("button", { name: "Rebuild index" }));
+  fireEvent.click(screen.getByRole("button", { name: "Rebuild the index" }));
+  expect((await screen.findByRole("status")).textContent).toBe("Search index rebuilt (120 pieces).");
+  expect(posts.at(-1)).toEqual({ path: "/api/memory/rebuild-index", body: {} });
+  expect(refresh).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Rebuild vectors" }));
+  expect((await screen.findByRole("status")).textContent).toBe("Vectors rebuilt (42 embedded).");
+  expect(posts.at(-1)).toEqual({ path: "/api/memory/rebuild-vectors", body: {} });
+  expect(refresh).toHaveBeenCalledTimes(2);
+
+  // Recall misses expands on click and renders the logged misses.
+  fireEvent.click(screen.getByRole("button", { name: /^Recall misses/ }));
+  expect(await screen.findByText("staging redis url")).toBeTruthy();
+  expect(gets).toContain("/api/memory/misses");
+  expect(screen.getByText("in memory, wiki")).toBeTruthy();
+
+  // When semantic recall is off, Rebuild vectors is disabled.
+  (S.settings as any).meaning = { ...meaning, on: false };
+  rerender(<MemoryPage S={{ ...S }} refresh={refresh} />);
+  expect((screen.getByRole("button", { name: "Rebuild vectors" }) as HTMLButtonElement).disabled).toBe(true);
 });

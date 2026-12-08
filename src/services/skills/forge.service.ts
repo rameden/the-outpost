@@ -16,6 +16,7 @@ import { a, w } from "../crew/words.service.js";
 import { campFile, skillsDir } from "../../config/paths.js";
 import { FLAG_SAYS, flagInjection, stripInvisible, type InjectionFlag } from "../../utils/injection.js";
 import { redact } from "../../utils/redact.js";
+import { fixable } from "../../utils/errors.js";
 // Paths inside the camp are written with forward slashes.
 const join = posix.join;
 
@@ -273,7 +274,11 @@ export function approveSkill(owner: string, name: string): boolean {
   const p = findPending(owner, name);
   if (!p) return false;
   // The review metadata was for you; the character only needs name, description, and body.
-  const clean = readFileSync(p.path, "utf8").replace(/^proposed:.*\n/m, "").replace(/^reason:.*\n/m, "");
+  const raw = readFileSync(p.path, "utf8").replace(/^proposed:.*\n/m, "").replace(/^reason:.*\n/m, "");
+  // Pre-existing or hand-edited pending files still go through the same guard as draftSkill.
+  const flag = flagInjection(raw);
+  if (flag) throw fixable(`Refused: skill can't be approved because ${FLAG_SAYS[flag]}.`);
+  const clean = redact(stripInvisible(raw));
   goLive(p.owner, p.name, clean);
   clearPending(p);
   emit({ type: "changed", what: "skills" });
@@ -306,8 +311,12 @@ export async function reviewPending(rl: Interface): Promise<void> {
       .trim()
       .toLowerCase();
     if (answer === "a" || answer === "approve") {
-      approveSkill(p.owner, p.name);
-      console.log(`✅ ${p.owner}/${p.name} is live.`);
+      try {
+        approveSkill(p.owner, p.name);
+        console.log(`✅ ${p.owner}/${p.name} is live.`);
+      } catch (e: unknown) {
+        console.log(`⚠️  ${e instanceof Error ? e.message : String(e)}`);
+      }
     } else if (answer === "r" || answer === "reject") {
       rejectSkill(p.owner, p.name);
       console.log(`🗑️  Rejected ${p.owner}/${p.name}.`);

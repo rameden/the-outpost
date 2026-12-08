@@ -38,7 +38,7 @@ import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
 import { sweepOrphans } from "./services/run/procs.service.js";
-import { startFeedTrim, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
+import { startFeedTrim, startIndexTidy, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
@@ -49,6 +49,7 @@ import { ACCESS, HERE, PORT, fromElsewhere, linkAt } from "./services/outposts/h
 import { TOKEN } from "./services/outposts/key.service.js";
 import { freshenUsage } from "./services/outposts/usage-refresh.service.js";
 import { finishReplaced } from "./services/memory/keeping.service.js";
+import { closeIndex, flushIndex } from "./services/memory/searchindex.service.js";
 
 // The code goes in what this prints only for a terminal or the star chart (signin-print.service.ts): in a
 // log file it would sit in plain text. The mark is this process's alone, not its children's.
@@ -84,6 +85,7 @@ function startCamp() {
   startUploadTidy();
   startReportTidy();
   startFeedTrim();
+  startIndexTidy();
 
   // Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.service.ts).
   startHandOvers();
@@ -124,6 +126,7 @@ process.on("exit", () => {
   for (const w of runningWork().values()) { try { w.controller?.abort(); } catch { /* already stopped */ } }
   void closeConnectors();
   stopBrowser();
+  closeIndex();
 });
 let closing = false;
 function shutDown(signal: string) {
@@ -134,6 +137,7 @@ function shutDown(signal: string) {
   stopSlackGateway();
   endStreams();
   endBrowser();
+  flushIndex();
   server.close();
   // A moment for stopped commands to end and the connectors to close, then out (the exit hooks do the rest).
   void closeConnectors().catch(() => {}).finally(() => setTimeout(() => process.exit(0), 300));

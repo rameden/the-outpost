@@ -24,11 +24,11 @@
 // The thresholds were set against a real camp's memory (66 lines in 11 places, 29 wiki stretches,
 // 200 runs, 348 sessions: 970 pieces), and each says beside it what was seen there.
 
-import { cosine, embedTexts, embedderResting, embedderState, modelFetched, modelsDir, MODEL, MODEL_BYTES, MODEL_KEY } from "./embedder.service.js";
+import { cosine, embedTexts, embedderEpoch, embedderResting, embedderState, modelFetched, modelsDir, MODEL, MODEL_BYTES, MODEL_KEY } from "./embedder.service.js";
 import { parseEntry, type Meaning } from "./memfit.service.js";
 import { indexAvailable, indexStamp, meantDocs, turnParts, type Doc, type Scope } from "./searchindex.service.js";
 import { semanticRecall } from "../outposts/settings.service.js";
-import { dropVectors, keepOnly, putVectors, vectorStats, vectors } from "../../stores/vectors.store.js";
+import { dropVectors, keepOnly, putVectors, vectorKey, vectorStats, vectors } from "../../stores/vectors.store.js";
 
 const PIECE = 1200;       // characters of a piece that are embedded: about what the model reads (256 tokens)
 const CHUNK = 900, CHUNKS = 4; // a long request is read in up to this many stretches, and a line is as close as its closest
@@ -55,8 +55,42 @@ const sleep = (ms: number) => new Promise<null>((done) => { const t = setTimeout
 
 // ---------- The request ----------
 // A request's vectors, kept for a while: a run fits several memories to the same request, and a recall often follows.
+let cacheEpoch = -1;
 const asked = new Map<string, Float32Array[]>();
 const ASKED_MOST = 64;
+// Ephemeral vectors for transient probes (likenessTo, pairsByMeaning): kept in RAM only so probe
+// texts never pollute camp/vectors.bin or force a full-file rewrite at the next catchUp().
+const ephemeral = new Map<string, Float32Array>();
+const EPHEMERAL_MOST = 512;
+const SCOPED_MOST = 8;
+const scopedCache = new Map<string, { doc: Doc; vector: Float32Array }[]>();
+
+function syncCaches() {
+  const e = embedderEpoch();
+  if (e !== cacheEpoch) {
+    cacheEpoch = e;
+    asked.clear();
+    ephemeral.clear();
+    scopedCache.clear();
+  }
+}
+function ephemeralOf(text: string): Float32Array | undefined {
+  syncCaches();
+  const key = vectorKey(text);
+  const v = ephemeral.get(key);
+  if (!v) return undefined;
+  ephemeral.delete(key);
+  ephemeral.set(key, v);
+  return v;
+}
+function rememberEphemeral(text: string, vector: Float32Array) {
+  syncCaches();
+  const key = vectorKey(text);
+  ephemeral.delete(key);
+  ephemeral.set(key, vector);
+  while (ephemeral.size > EPHEMERAL_MOST) ephemeral.delete(ephemeral.keys().next().value!);
+}
+
 function chunks(text: string): string[] {
   const t = text.trim();
   const out: string[] = [];
@@ -65,14 +99,18 @@ function chunks(text: string): string[] {
 }
 // The vectors of a request, or null when they can't be had within `wait` ms (embedding carries on, for next time).
 export async function queryVectors(text: string, wait = FIT_WAIT): Promise<Float32Array[] | null> {
+  syncCaches();
   const key = text.trim();
   if (!key || !semanticOn()) return null;
   const had = asked.get(key);
   if (had) return had;
+  const epoch = cacheEpoch;
   const made = embedTexts(chunks(key)).then((v) => {
     if (!v?.length) return null;
-    asked.set(key, v);
-    while (asked.size > ASKED_MOST) asked.delete(asked.keys().next().value!);
+    if (embedderEpoch() === epoch) {
+      asked.set(key, v);
+      while (asked.size > ASKED_MOST) asked.delete(asked.keys().next().value!);
+    }
     return v;
   });
   return Promise.race([made, sleep(wait)]);
@@ -80,6 +118,7 @@ export async function queryVectors(text: string, wait = FIT_WAIT): Promise<Float
 const closest = (q: Float32Array[], v: Float32Array) => { let best = -1; for (const c of q) { const s = cosine(c, v); if (s > best) best = s; } return best; };
 
 // ---------- Keeping the vectors in step ----------
+const PERSIST_BATCH = 256; // batch vector appends instead of flushing every 32-text inference chunk
 let catching: Promise<number> | undefined;
 const caught = new Map<string, string>(); // by camp folder: what the index and the vectors were when they were last in step
 const stampNow = () => `${indexStamp()}\n${store().count}`;
@@ -90,22 +129,41 @@ export function catchUp(): Promise<number> {
   const camp = process.cwd();
   try { if (!semanticOn() || caught.get(camp) === stampNow()) return Promise.resolve(0); } catch { return Promise.resolve(0); }
   catching = (async () => {
+    syncCaches();
+    const epoch = cacheEpoch;
     const stamp = indexStamp();
     const texts = [...new Set(meantDocs().map(meantText).filter((t) => t.trim()))];
     // What was forgotten or changed since leaves a vector no piece has: dropped now, while the list is at hand.
     keepOnly(MODEL_KEY, MODEL.dims, texts);
     const have = store();
-    // (Shortest first: texts of a length go through the model together, with less padding between them.)
-    const missing = texts.filter((t) => !have.has(t)).sort((a, b) => a.length - b.length);
-    let done = 0;
-    for (let i = 0; i < missing.length; i += 32) {
-      const part = missing.slice(i, i + 32);
-      const got = await embedTexts(part);
-      if (!got || process.cwd() !== camp) return done; // no model to be had (or the camp changed under a test): what's done is kept
-      putVectors(MODEL_KEY, MODEL.dims, part.map((text, n) => ({ text, vector: got[n] })));
-      done += part.length;
+    const pending: { text: string; vector: Float32Array }[] = [];
+    const toEmbed: string[] = [];
+    const flush = () => {
+      if (!pending.length || process.cwd() !== camp || embedderEpoch() !== epoch) return;
+      putVectors(MODEL_KEY, MODEL.dims, pending.splice(0, pending.length));
+    };
+    for (const t of texts) {
+      if (have.has(t)) continue;
+      const cached = ephemeralOf(t);
+      if (cached) pending.push({ text: t, vector: cached });
+      else toEmbed.push(t);
     }
-    caught.set(camp, `${stamp}\n${store().count}`);
+    // (Shortest first: texts of a length go through the model together, with less padding between them.)
+    toEmbed.sort((a, b) => a.length - b.length);
+    let done = pending.length;
+    try {
+      for (let i = 0; i < toEmbed.length; i += 32) {
+        const part = toEmbed.slice(i, i + 32);
+        const got = await embedTexts(part);
+        if (!got || process.cwd() !== camp || embedderEpoch() !== epoch) return done; // no model to be had (or the camp changed under a test): what's done is kept
+        for (let n = 0; n < part.length; n++) pending.push({ text: part[n], vector: got[n] });
+        done += part.length;
+        if (pending.length >= PERSIST_BATCH) flush();
+      }
+    } finally {
+      flush();
+    }
+    if (process.cwd() === camp && embedderEpoch() === epoch) caught.set(camp, `${stamp}\n${store().count}`);
     return done;
   })().catch(() => 0).finally(() => { catching = undefined; });
   return catching;
@@ -130,6 +188,7 @@ export async function prepareMeaning(task: string, wait = FIT_WAIT): Promise<voi
 // meaning is ready (prepareMeaning). A line with no vector yet has no answer, and goes by its words.
 export function meaningFor(task: string): Meaning | undefined {
   try {
+    syncCaches();
     if (!semanticOn()) return undefined;
     const q = asked.get(task.trim());
     if (!q) return undefined;
@@ -158,14 +217,21 @@ export function nearestDocs(q: Float32Array[], scope: Scope, most = RECALL_MOST 
   return out.sort((a, b) => b.sim - a.sim || b.doc.id - a.doc.id).slice(0, most);
 }
 // A scope's pieces with their vectors, kept from one search to the next while nothing has changed
-// (an agent often searches a few times in a row): reading the pieces is most of what a search by meaning costs.
-let lastScoped: { key: string; list: { doc: Doc; vector: Float32Array }[] } | undefined;
+// (an agent often searches a few times in a row, and parallel agents use different scopes): reading
+// the pieces is most of what a search by meaning costs.
 function scoped(scope: Scope): { doc: Doc; vector: Float32Array }[] {
+  syncCaches();
   const key = `${process.cwd()}\n${JSON.stringify(scope)}\n${stampNow()}`;
-  if (lastScoped?.key === key) return lastScoped.list;
+  const hit = scopedCache.get(key);
+  if (hit) {
+    scopedCache.delete(key);
+    scopedCache.set(key, hit);
+    return hit;
+  }
   const have = store();
   const list = meantDocs(scope).flatMap((doc) => { const vector = have.of(meantText(doc)); return vector ? [{ doc, vector }] : []; });
-  lastScoped = { key, list };
+  scopedCache.set(key, list);
+  while (scopedCache.size > SCOPED_MOST) scopedCache.delete(scopedCache.keys().next().value!);
   return list;
 }
 export const recallMost = RECALL_MOST;
@@ -177,19 +243,40 @@ export const recallMost = RECALL_MOST;
 // notes on signing commits, four on one repository), where shared words at 0.3 joined 13.
 export const SAME_AT = 0.72, AKIN_AT = 0.6;
 
+// Look up vectors from the persistent store first, then the in-memory ephemeral LRU, embedding only
+// what's missing and keeping newly embedded vectors in memory so transient probes never touch vectors.bin.
+async function resolveVectors(texts: string[]): Promise<(Float32Array | undefined)[]> {
+  syncCaches();
+  const epoch = cacheEpoch;
+  const have = store();
+  const lookup = (t: string): Float32Array | undefined => {
+    if (!t.trim()) return undefined;
+    return have.of(t) ?? ephemeralOf(t);
+  };
+  const seen = new Set<string>();
+  const missing: string[] = [];
+  for (const t of texts) {
+    if (!t.trim()) continue;
+    const k = vectorKey(t);
+    if (seen.has(k) || lookup(t)) continue;
+    seen.add(k);
+    missing.push(t);
+  }
+  if (missing.length) {
+    const got = await embedTexts(missing);
+    if (got && embedderEpoch() === epoch) {
+      for (let n = 0; n < missing.length; n++) rememberEphemeral(missing[n], got[n]);
+    }
+  }
+  return texts.map(lookup);
+}
+
 // The pairs among these texts that are at least this close, the closest first. Texts with no
-// vector yet are embedded first when the model's there; without it, no pairs.
+// vector yet are embedded first when the model's there (kept in memory only); without it, no pairs.
 export async function pairsByMeaning(texts: string[], at = SAME_AT): Promise<{ a: number; b: number; sim: number }[]> {
   try {
     if (!semanticOn() || texts.length < 2) return [];
-    const have = store();
-    const missing = [...new Set(texts.filter((t) => t.trim() && !have.has(t)))];
-    if (missing.length) {
-      const got = await embedTexts(missing);
-      if (got) putVectors(MODEL_KEY, MODEL.dims, missing.map((text, n) => ({ text, vector: got[n] })));
-    }
-    const now = store();
-    const vs = texts.map((t) => now.of(t));
+    const vs = await resolveVectors(texts);
     const out: { a: number; b: number; sim: number }[] = [];
     for (let a = 0; a < texts.length; a++) for (let b = a + 1; b < texts.length; b++) {
       if (!vs[a] || !vs[b]) continue;
@@ -201,22 +288,15 @@ export async function pairsByMeaning(texts: string[], at = SAME_AT): Promise<{ a
 }
 
 // How close one text is to each of some others by meaning (a cosine, 0 to 1), embedding any that
-// have no vector yet. undefined for one that can't be had; all undefined when meaning is off.
+// have no vector yet (in memory only, never persisted to vectors.bin). undefined for one that can't
+// be had; all undefined when meaning is off.
 // For the keep-time checks (keeping.service.ts: is a suggestion a note already kept, or close enough to fold in?).
 // On a real camp's memory, the same lesson reworded scored 0.59 to 0.70 and unrelated lines in one file 0.52 or below.
 export async function likenessTo(text: string, others: string[]): Promise<(number | undefined)[]> {
   try {
     if (!semanticOn() || !text.trim() || !others.length) return others.map(() => undefined);
-    const all = [text, ...others];
-    const have = store();
-    const missing = [...new Set(all.filter((t) => t.trim() && !have.has(t)))];
-    if (missing.length) {
-      const got = await embedTexts(missing);
-      if (got) putVectors(MODEL_KEY, MODEL.dims, missing.map((t, n) => ({ text: t, vector: got[n] })));
-    }
-    const now = store();
-    const v = now.of(text);
-    return others.map((o) => { const u = now.of(o); return v && u ? cosine(v, u) : undefined; });
+    const [v, ...us] = await resolveVectors([text, ...others]);
+    return us.map((u) => (v && u ? cosine(v, u) : undefined));
   } catch { return others.map(() => undefined); }
 }
 
@@ -253,5 +333,8 @@ export function meaningStatus(): MeaningStatus {
 export async function rebuildVectors(): Promise<number> {
   dropVectors();
   caught.delete(process.cwd());
+  asked.clear();
+  ephemeral.clear();
+  scopedCache.clear();
   return catchUp();
 }

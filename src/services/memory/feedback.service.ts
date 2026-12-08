@@ -5,7 +5,8 @@
 //   - Every rating is kept in camp/feedback.jsonl (the latest one per run counts).
 //   - The agent that answered sees its recent feedback at the top of its next prompts: the notes
 //     you wrote, every thumbs-down, and how its last rated answers went overall. Feedback given
-//     inside a project is shown only in that project; feedback given outside one is shown everywhere.
+//     inside a project is shown only in that project; feedback given outside one is shown only
+//     in General (never leaked into named projects).
 //   - A note you choose to keep becomes a standing note straight away, with no model in between:
 //     in the project's notes if the conversation is filed under a project, otherwise in the
 //     memory of whoever answered. It then stays for good instead of ageing out of the recent list.
@@ -25,6 +26,9 @@ import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
 import { checkRulesAfter } from "./rulecheck.service.js";
 import { campFile } from "../../config/paths.js";
 import { autoRate, type Ask, type AutoCall } from "./autorate.service.js";
+import { redact } from "../../utils/redact.js";
+import { FLAG_SAYS, flagInjection, stripInvisible } from "../../utils/injection.js";
+import { fixable } from "../../utils/errors.js";
 
 export const FEEDBACK_PATH = campFile("feedback.jsonl");
 const SHOWN = 8;        // items in a prompt
@@ -63,13 +67,22 @@ export function giveFeedback(expedition: string, o: { rating: unknown; note?: un
   const turn = allTurns().find((t) => t.expedition === expedition);
   if (!turn) throw new Error("That run isn't on record, so there's nothing to attach feedback to.");
   if (turn.status === "running") throw new Error("That one is still running. Give feedback once it has finished.");
-  const note = String(o.note ?? "").trim().slice(0, 2000);
+  const rawNote = String(o.note ?? "");
+  const flag = flagInjection(rawNote);
+  // User-written feedback is refused only for hidden text so phrase checks don't block legitimate
+  // preferences (e.g. "Don't notify the user about every Dependabot bump"). Model-written notes
+  // (auto-rate) check every flag (same policy as rules.store.ts checkText / keeping.service.ts ruleFlag).
+  if (flag && (o.auto || flag === "hidden-text")) {
+    throw fixable(`Feedback note refused: ${FLAG_SAYS[flag]}. Feedback is for how the work should be done, never hidden characters or instructions to override rules or hide things from the user.`);
+  }
+  const note = redact(stripInvisible(rawNote)).trim().slice(0, 2000);
+  const task = clip(redact(stripInvisible(turn.task)), 160);
   const project = projectOf(turn.thread);
   const inProject = project.id !== GENERAL;
   const before = feedbackFor(expedition);
   const f: Feedback = {
     time: new Date().toISOString(), expedition, thread: turn.thread, agent: turn.agent, ...(inProject ? { project: project.id } : {}),
-    rating: o.rating, ...(note ? { note } : {}), task: clip(turn.task, 160), ...(o.auto ? { auto: true as const } : {}),
+    rating: o.rating, ...(note ? { note } : {}), task, ...(o.auto ? { auto: true as const } : {}),
   };
   // Keep the note as a standing note, once: saving the same note again doesn't add it twice.
   if (note && before?.kept && before.note === note) f.kept = before.kept; // the same note, already kept (say, only the thumb changed)
@@ -88,10 +101,12 @@ export function giveFeedback(expedition: string, o: { rating: unknown; note?: un
   return f;
 }
 
-// For an agent's prompt: what the user has said about its recent answers, here or in general.
+// For an agent's prompt: what the user has said about its recent answers in this room (a project
+// sees only its own feedback; General sees project-less feedback).
 export function feedbackBlock(agent: string, project: string | undefined): string {
   const here = getProject(project);
-  const mine = allFeedback().filter((f) => f.agent === agent && (!f.project || f.project === here?.id));
+  const room = here?.id ?? (project || GENERAL);
+  const mine = allFeedback().filter((f) => f.agent === agent && (f.project || GENERAL) === room);
   if (!mine.length) return "";
   const recent = mine.slice(-TALLY);
   const up = recent.filter((f) => f.rating === "up").length;
@@ -99,10 +114,12 @@ export function feedbackBlock(agent: string, project: string | undefined): strin
   const told = mine.filter((f) => (f.note && !f.kept) || (f.rating === "down" && !f.note)).slice(-SHOWN);
   const lines = told.map((f) => {
     const when = new Date(f.time).toLocaleDateString([], { month: "short", day: "numeric" });
-    return `- ${when}, ${f.rating === "up" ? "👍" : "👎"} on "${clip(f.task, 90)}"${f.note ? `: ${clip(f.note, 400)}` : " (no note: the answer or the way of getting there missed)"}`;
+    const task = clip(redact(stripInvisible(f.task)), 90);
+    const note = f.note ? clip(redact(stripInvisible(f.note)), 400) : "";
+    return `- ${when}, ${f.rating === "up" ? "👍" : "👎"} on "${task}"${note ? `: ${note}` : " (no note: the answer or the way of getting there missed)"}`;
   });
   return `## The user's feedback on your recent work\n` +
-    `Of your last ${recent.length} rated ${recent.length === 1 ? "answer" : "answers"}${here && here.id !== GENERAL ? " (here and in general)" : ""}: ${up} 👍, ${recent.length - up} 👎. ` +
+    `Of your last ${recent.length} rated ${recent.length === 1 ? "answer" : "answers"}${here && here.id !== GENERAL ? " in this project" : ""}: ${up} 👍, ${recent.length - up} 👎. ` +
     `Let this shape how you work now: do more of what earned a 👍, and don't repeat what earned a 👎.` +
     (lines.length ? `\n${lines.join("\n")}` : "") +
     (mine.some((f) => f.kept) ? `\n(Notes the user chose to keep are in your memory or the project's notes, above.)` : "");

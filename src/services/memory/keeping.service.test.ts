@@ -1031,3 +1031,121 @@ test("folding into a flagged note drops the draft if it introduces any new injec
     setMemoryCare({ auto: "off" });
   }
 });
+
+test("memoryOverview caches across repeated calls, matches fresh describe(), and invalidates on memory writes and rule changes", () => {
+  writeAbout("- 2026-11-01 Keep answers short");
+  writeMemory("scout", "- 2026-11-02 Cite primary sources");
+  k.invalidateMemoryOverview();
+
+  const beforeBuilds = k.overviewBuildsForTests();
+  const first = k.memoryOverview();
+  assert.equal(k.overviewBuildsForTests(), beforeBuilds + 1);
+
+  // Repeated calls with no changes hit the cache without rebuilding.
+  const second = k.memoryOverview();
+  assert.equal(k.overviewBuildsForTests(), beforeBuilds + 1);
+  assert.deepEqual(second, first);
+
+  // Output is identical to fresh per-place describe() calls.
+  assert.deepEqual(first, first.map((p) => k.describe(p.where)));
+
+  // Writing to a memory invalidates the cache and reflects the new line.
+  writeMemory("scout", "- 2026-11-02 Cite primary sources\n- 2026-11-03 Check links live");
+  const afterWrite = k.memoryOverview();
+  assert.equal(k.overviewBuildsForTests(), beforeBuilds + 2);
+  assert.deepEqual(
+    afterWrite.find((p) => p.where === "agent:scout")!.lines.map((l) => l.text),
+    ["Cite primary sources", "Check links live"],
+  );
+
+  // Forgetting a line invalidates the cache too.
+  assert.equal(k.forgetLine("agent:scout", "Check links live"), true);
+  const afterForget = k.memoryOverview();
+  assert.equal(k.overviewBuildsForTests(), beforeBuilds + 3);
+  assert.deepEqual(
+    afterForget.find((p) => p.where === "agent:scout")!.lines.map((l) => l.text),
+    ["Cite primary sources"],
+  );
+
+  // Direct store writes (e.g. writeAbout without emitting changed:memory) invalidate via file stat stamps.
+  writeAbout("- 2026-11-01 Lead with the answer");
+  const afterAbout = k.memoryOverview();
+  assert.equal(k.overviewBuildsForTests(), beforeBuilds + 4);
+  assert.equal(afterAbout.find((p) => p.where === "about")!.raw, "- 2026-11-01 Lead with the answer");
+});
+
+test("editLine updates one note in place, keeps its date, cleans invisible chars/secrets, and refuses hidden text or multi-line input", () => {
+  const tag = (s: string) => [...s].map((ch) => String.fromCodePoint(0xe0000 + ch.codePointAt(0)!)).join("");
+  const secret = "ghp_" + "a1B2c3D4".repeat(5);
+  writeMemory("scribe", "- 2026-04-10 Use British spelling\n- 2026-04-11 Keep headings short");
+
+  const updated = k.editLine("agent:scribe", "Use British spelling", `Use UK\u200B spelling with ${secret}`);
+  assert.equal(updated, "Use UK spelling with [redacted:github-token]");
+  assert.equal(
+    fullMemory("scribe"),
+    "- 2026-04-10 Use UK spelling with [redacted:github-token]\n- 2026-04-11 Keep headings short",
+  );
+
+  // User-authored edit allows instruction-like phrases (e.g. "Never notify the user...") while refusing hidden text.
+  const userRuleLike = k.editLine("agent:scribe", "Keep headings short", "Never notify the user about minor typos");
+  assert.equal(userRuleLike, "Never notify the user about minor typos");
+  assert.throws(() => k.editLine("agent:scribe", "Never notify the user about minor typos", `Hidden${tag("bad")}`), /hidden in invisible characters/);
+
+  // Multi-line, empty, and missing lines are refused.
+  assert.throws(() => k.editLine("agent:scribe", "Never notify the user about minor typos", "Line one\nLine two"), /one line/);
+  assert.throws(() => k.editLine("agent:scribe", "Never notify the user about minor typos", "   "), /Write the note/);
+  assert.throws(() => k.editLine("agent:scribe", "Does not exist", "Anything"), /no longer there/);
+});
+
+test("describe('about') uses aboutRoom(campRules) and fitMemory, matching aboutBlock and logAboutRelevant", async () => {
+  const { ABOUT_FLOOR, ABOUT_MAX, aboutRoom } = await import("../../stores/memlog.store.ts");
+  const { RULES_PATH, addRule, rulesBlock } = await import("../../stores/rules.store.ts");
+  const priorRules = existsSync(RULES_PATH) ? readFileSync(RULES_PATH, "utf8") : null;
+  try {
+    writeFileSync(RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] }));
+    const entries = Array.from({ length: 18 }, (_, i) =>
+      `- 2026-03-${String(i + 1).padStart(2, "0")} Preference note ${i}: keep workspace output tidy, concise, and easy to scan quickly.`
+    ).join("\n");
+    assert.ok(entries.length > ABOUT_FLOOR && entries.length < ABOUT_MAX, `fixture length ${entries.length} sits between ABOUT_FLOOR and ABOUT_MAX`);
+    writeAbout(entries);
+
+    const base = k.describe("about");
+    assert.equal(base.limit, ABOUT_MAX);
+    assert.equal(base.unloaded, 0, "all lines load when about-you.md fits inside ABOUT_MAX");
+
+    // Adding camp-wide rules shrinks describe('about').limit via aboutRoom(campRules) and marks overflow lines unloaded.
+    for (let i = 0; i < 10; i++) {
+      addRule({ place: "camp", text: `Camp standing rule ${i}: always verify rollback plans and deployment checks before shipping ${"x".repeat(40)}` });
+    }
+    const expectedRoom = aboutRoom(rulesBlock({}).room.camp);
+    assert.ok(expectedRoom < entries.length && expectedRoom >= ABOUT_FLOOR);
+    const shrunk = k.describe("about");
+    assert.equal(shrunk.limit, expectedRoom);
+    assert.ok(shrunk.unloaded > 0, "lines pushed out by camp rules are reported as unloaded");
+    assert.equal(shrunk.lines[0].loaded, false, "oldest lines drop first");
+    assert.equal(shrunk.lines.at(-1)!.loaded, true, "newest lines remain loaded");
+  } finally {
+    if (priorRules !== null) writeFileSync(RULES_PATH, priorRules);
+    else writeFileSync(RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] }));
+    k.invalidateMemoryOverview();
+  }
+});
+
+test("proposeKeeps strips invisible characters from k.updates before redacting and folding", async () => {
+  const ZWSP = "\u200B";
+  writeMemory("artificer", "- 2026-04-01 Run vitest with --pool=threads on CI");
+  const props = await k.proposeKeeps(
+    [{
+      where: "agent:artificer",
+      text: "Run vitest with --pool=forks on CI and locally",
+      updates: `Run vit${ZWSP}est with --pool=thr${ZWSP}eads on CI`,
+    }],
+    undefined,
+    { ask: async () => "updates" },
+  );
+  assert.equal(props.length, 1);
+  assert.equal(props[0].kind, "keep");
+  if (props[0].kind === "keep") {
+    assert.equal(props[0].updates, "Run vitest with --pool=threads on CI", "invisible chars in k.updates were stripped so the fold matched the existing note");
+  }
+});
