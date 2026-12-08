@@ -87,6 +87,7 @@ let chart: ChildProcess | null = null;
 let quitting = false; // the chart has been told to stop, and the quit is waiting on it
 let asking = false;   // the quit is waiting on what the chart would stop, or on the box that asks
 let sure = false;     // the quit needs no asking: it's been agreed to, or there's no one to ask (a signal)
+let leaving = false;  // the quit is going ahead: its windows are closing, and the Dock's icon is left as it is
 
 // Every window runs desktop/preload.ts (built beside this file), which only tells the app the
 // page's theme.
@@ -150,14 +151,14 @@ function drawIcon(svg: string): Promise<NativeImage | null> {
       if (drawnIcons.size > DRAWN_KEPT) drawnIcons.delete(drawnIcons.keys().next().value!);
       return shot;
     } finally { page.destroy(); }
-  }).catch((e) => { note(`Couldn't draw the Dock's icon: ${e instanceof Error ? e.message : String(e)}`); return null; });
+  }).catch((e) => { if (!leaving) note(`Couldn't draw the Dock's icon: ${e instanceof Error ? e.message : String(e)}`); return null; });
   drawing = next;
   return next;
 }
 
-// Put an SVG on the Dock, unless it's already there (or on its way).
+// Put an SVG on the Dock, unless it's already there (or on its way), or the app is quitting.
 function dockWears(svg: string | null) {
-  if (!svg || svg === onDock || !app.dock) return;
+  if (!svg || svg === onDock || !app.dock || leaving) return;
   onDock = svg;
   void drawIcon(svg).then((img) => { if (img && onDock === svg) app.dock?.setIcon(img); });
 }
@@ -165,7 +166,7 @@ function dockWears(svg: string | null) {
 // The Dock follows the window in front. Off macOS, each window wears its own.
 function showIcon(win: BrowserWindow) {
   if (process.platform === "darwin") { if (win.isFocused()) dockWears(iconFor(win)); return; }
-  const svg = iconFor(win);
+  const svg = leaving ? null : iconFor(win);
   if (svg) void drawIcon(svg).then((img) => { if (img && !win.isDestroyed()) win.setIcon(img); });
 }
 
@@ -689,7 +690,7 @@ if (!app.requestSingleInstanceLock()) {
   // the chart has stopped its outposts and gone. (A chart that was already up is left as it is,
   // so there's nothing to ask and nothing to wait for.)
   app.on("before-quit", (e) => {
-    if (!chart || chart.exitCode !== null || chart.signalCode !== null) return;
+    if (!chart || chart.exitCode !== null || chart.signalCode !== null) { leaving = true; return; }
     e.preventDefault();
     if (quitting || asking) return;
     if (!sure) { void askToQuit(); return; }
