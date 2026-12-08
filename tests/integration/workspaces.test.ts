@@ -359,6 +359,45 @@ test("a run that was cut off can be resumed from what the feed recorded", () => 
   assert.match(done.history, /You answered \(done\):\nRenamed\./);
 });
 
+test("a reply whose worktree was removed gets it made again from its branch, never quietly your checkout", async () => {
+  const made = await repos.prepareWorkspaces({ [link.name]: { mode: "new", branch: "restore-me" } }, "t", "rest0001");
+  const w = { ...made[link.name], ready: true };
+  writeFileSync(join(w.path, "app.txt"), "on the branch\n");
+  git(w.path, "commit", "-qam", "branch work");
+  // Still there: nothing changes.
+  const same = { [link.name]: w };
+  assert.deepEqual(await repos.restoreWorkspaces(same), { workspaces: same, notes: [] });
+  assert.deepEqual(await repos.restoreWorkspaces(undefined), { workspaces: undefined, notes: [] });
+
+  // Removed by hand (git still lists it until pruned): made again where it was, as a new one, so its setup runs.
+  rmSync(w.path, { recursive: true, force: true });
+  const again = await repos.restoreWorkspaces({ [link.name]: w });
+  assert.deepEqual(again.workspaces?.[link.name], { ...w, created: true, ready: false });
+  assert.equal(readFileSync(join(w.path, "app.txt"), "utf8"), "on the branch\n", "the branch's work is back");
+  assert.match(again.notes[0], /made again from branch restore-me/);
+
+  // The branch is checked out in another worktree now: the work goes on there.
+  git(repo, "worktree", "remove", "--force", w.path);
+  const other = join(tmpdir(), `outpost-other-${process.pid}`);
+  git(repo, "worktree", "add", "-q", other, "restore-me");
+  const moved = await repos.restoreWorkspaces({ [link.name]: w });
+  assert.ok(samePathish(moved.workspaces![link.name].path, other) && moved.workspaces![link.name].created === false);
+  assert.match(moved.notes[0], /checked out in .*outpost-other/);
+  git(repo, "worktree", "remove", "--force", other);
+
+  // A worktree whose branch the linked checkout is on now: no worktree, the checkout is the place.
+  const onMain = await repos.restoreWorkspaces({ [link.name]: { ...w, branch: "main" } });
+  assert.deepEqual(onMain.workspaces, {});
+  assert.match(onMain.notes[0], /linked checkout is on that branch now/);
+
+  // The branch is gone too: the checkout, and the note says which branch it's on.
+  git(repo, "branch", "-D", "restore-me");
+  const gone = await repos.restoreWorkspaces({ [link.name]: w });
+  assert.deepEqual(gone.workspaces, {});
+  assert.match(gone.notes[0], /its branch is gone too.*on branch main: the work on restore-me isn't in these files/);
+});
+const samePathish = (a: string, b: string) => realpathSync.native(a) === realpathSync.native(b);
+
 test("your checkout can be switched to a branch, or a new one made, and git's refusals come back as they are", async () => {
   const start = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
   assert.equal(await repos.switchBranch(link.name, "mp-601-new", true), "mp-601-new");

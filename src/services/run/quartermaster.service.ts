@@ -29,7 +29,7 @@ import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentLedg
 import { noChecksNote } from "../projects/verify.service.js";
 import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
-import { tryGit, workspaceStatus } from "../projects/repos.service.js";
+import { restoreWorkspaces, tryGit, workspaceStatus } from "../projects/repos.service.js";
 import { adhdRepliesOn, agentSettings, budgetUsd, questLimit, reviewOtherProviderOn, reviewProviders } from "../outposts/settings.service.js";
 
 // On a run's start, when ADHD-style replies are on: the page badges its answer ADHD'ed.
@@ -743,6 +743,10 @@ function stillHere<W>(workspaces: Record<string, W> | undefined, scope: string[]
   return Object.fromEntries(Object.entries(workspaces).filter(([link]) => scope.includes(link)));
 }
 
+// For the prompt: worktrees this conversation worked in that had been removed, and where the work is now.
+// Said once, at the start of the run; the history below it still names the old places.
+const restoredNote = (notes: string[]) => `## Worktrees that were removed\n${notes.map((n) => `- ${n}`).join("\n")}`;
+
 // The Quartermaster's defaults in code; mission control can override both per agent.
 export const QM_DEFAULTS: Pick<AgentSpec, "model" | "effort" | "maxTurns"> = { model: undefined, effort: "high", maxTurns: 30 };
 // Scheduled jobs: cheaper by default (a watch that often ends NOTHING_NEW shouldn't pay a full
@@ -836,7 +840,8 @@ export async function runExpedition(
   // A follow-up keeps working where the conversation was working (the same worktree), unless told otherwise.
   const where = placeOf(opts);
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
-  const workspaces = stillHere(opts.workspaces ?? thread?.workspaces, where.scope);
+  // One that was removed since is made again first (or the run is told where it works instead).
+  const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(opts.workspaces ?? thread?.workspaces, where.scope));
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}) };
   exp.thread = turn.thread;
   exp.project = opts.project;
@@ -845,6 +850,7 @@ export async function runExpedition(
   if (named) exp.named = { id: named.id, name: named.name };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
     ...(thread ? { replyTo: opts.replyTo } : {}), ...(opts.job ? {} : { thread: turn.thread }) });
+  for (const text of restored) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🌿 ${text}` });
   if (!opts.job) recordTurn({ ...turn, reply: "", status: "running" });
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
@@ -864,6 +870,7 @@ export async function runExpedition(
           `(see Dispatch). A skill under shared/ is everyone's. It's also what to check before proposing a skill, so you don't propose one twice.\n${skillCatalog()}` +
           (reviewOn ? `\n\n${say(REVIEW_RULE)}` : "") +
           (setup ? `\n\n${setup}\nMention a failed setup in your briefs: the ${w("crew")}'s checks and tests may fail because of it.` : "") +
+          (restored.length ? `\n\n${restoredNote(restored)}` : "") +
           (opening ? `\n\n${opening}` : "") +
           (opts.extraSystem ? `\n\n${opts.extraSystem}` : "") +
           (exp.named ? `\n\n${namedNote(exp.named.name)}` : "") +
@@ -1036,9 +1043,10 @@ export async function runDirect(
   const thread = threadFor(replyTo, more.stillRunning, more.aside ? spec.id : undefined);
   const where = placeOf(more);
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
-  const workspaces = stillHere(more.workspaces ?? thread?.workspaces, where.scope);
+  const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(more.workspaces ?? thread?.workspaces, where.scope));
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread });
+  for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, text: `🌿 ${text}` });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();
   emit({ type: "dispatch", who: spec.name, emoji: spec.emoji, questId, expeditionId: id });
@@ -1056,7 +1064,7 @@ export async function runDirect(
       try {
         const setup = await setUpWorkspaces(workspaces, { who: spec.name, emoji: spec.emoji });
         const opening = await sessionStart(!thread, spec);
-        const extraSystem = [setup, opening, more.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined;
+        const extraSystem = [setup, restored.length ? restoredNote(restored) : "", opening, more.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined;
         const { result: r, checks, text } = await questWithChecks(spec, questId,
           (task) => runAgent(spec, task ?? content, { depth: 1, source, extraSystem }),
           (run, task, from) => logQuest("quest", spec.name, task ?? shown, from, run, undefined, where.project));
