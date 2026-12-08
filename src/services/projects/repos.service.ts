@@ -94,6 +94,55 @@ export async function prepareWorkspaces(choices: Record<string, WorkspaceChoice>
   return out;
 }
 
+// A reply carries on in its conversation's worktrees, but one may have been removed since (by
+// housekeeping, or by hand). Working on in the linked checkout would be on whatever branch that's
+// on, so first: a worktree of the same branch, made again where it was (then it's new, and its
+// setup runs again); or the worktree that branch is checked out in now. Only when the branch is
+// gone does the folder go back to the linked checkout, and the note says which branch that's on.
+// notes: one line for each folder that changed, for the feed and the crew's prompt.
+export async function restoreWorkspaces(workspaces: Record<string, Workspace> | undefined): Promise<{ workspaces: Record<string, Workspace> | undefined; notes: string[] }> {
+  if (!workspaces || Object.values(workspaces).every((w) => existsSync(w.path))) return { workspaces, notes: [] };
+  const out: Record<string, Workspace> = {};
+  const notes: string[] = [];
+  for (const [name, w] of Object.entries(workspaces)) {
+    if (existsSync(w.path)) { out[name] = w; continue; }
+    const link = findLink(name);
+    if (!link || !existsSync(link.path)) { out[name] = w; continue; } // nothing to go back to: the folder tools say it's missing
+    let why = "";
+    const own = async () => {
+      const on = (await tryGit(link.path, ["rev-parse", "--abbrev-ref", "HEAD"])) || "an unknown branch";
+      return `links/${name}/ had a worktree on branch ${w.branch} at ${w.path}, which was removed${why ? ` (${why})` : ""}. ` +
+        `It's the linked checkout now, on branch ${on}: the work on ${w.branch} isn't in these files.`;
+    };
+    await tryGit(link.path, ["worktree", "prune"]); // forget the removed one, so its branch can be checked out again
+    const elsewhere = w.branch && w.branch !== "(detached)" ? (await listWorktrees(link.path)).find((x) => x.branch === w.branch) : undefined;
+    if (elsewhere && samePath(elsewhere.path, link.path)) {
+      notes.push(`links/${name}/ had a worktree on branch ${w.branch} at ${w.path}, which was removed. The linked checkout is on that branch now, so the work goes on there.`);
+      continue; // no entry: links/<name> is the linked checkout
+    }
+    if (elsewhere) {
+      out[name] = { ...w, path: elsewhere.path, created: false };
+      notes.push(`links/${name}/ had a worktree on branch ${w.branch} at ${w.path}, which was removed. That branch is checked out in ${elsewhere.path} now, so the work goes on there.`);
+      continue;
+    }
+    if (!w.branch || w.branch === "(detached)" || !(await tryGit(link.path, ["rev-parse", "--verify", "--quiet", `refs/heads/${w.branch}`]))) {
+      why = "its branch is gone too";
+      notes.push(await own());
+      continue;
+    }
+    try {
+      mkdirSync(dirname(w.path), { recursive: true });
+      await git(link.path, ["worktree", "add", w.path, w.branch], 180_000);
+      out[name] = { ...w, created: true, ready: false };
+      notes.push(`links/${name}/ had its worktree removed since it was last worked in. It was made again from branch ${w.branch}, at the same place; what was installed or built in it went with the old one.`);
+    } catch (e) {
+      why = `making it again failed: ${fail(e).message}`;
+      notes.push(await own());
+    }
+  }
+  return { workspaces: out, notes };
+}
+
 // ahead: commits on the branch that aren't on its upstream yet (0 when it has no upstream: it was never pushed).
 export type WorkspaceStatus = Workspace & { changed: number; commits: number; exists: boolean; ahead: number };
 
