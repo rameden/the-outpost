@@ -8,6 +8,8 @@ This is the author's own operations note for the copy of Outpost at `outpostmae.
 
 Two ways in, both on at once: the Lightsail relay (`scripts/relay/relay.sh`: your own small server with Caddy and Google sign-in at the door, reached through an SSH tunnel from this machine) and Tailscale as the backup (`scripts/tailscale.sh`: tailnet only, no public address). Each keeps the outpost running under launchd on macOS, or as a systemd user service on Linux ([Remote access](remote-access.md#from-anywhere)), and each script's header lists its steps. The relay script's defaults are the author's own setup: before you run it, set `RELAY_ZONE` to a domain you own (and `RELAY_DOMAIN`, `RELAY_NAME` and `RELAY_REGION` if you want other than `mae.<zone>`, `mae-relay` and `eu-west-1`); the `outpostmae.app` addresses below are examples of what you get. With no name they reach Mae, as they always have. Name an outpost after the command (or set `OUTPOST=Work`) to reach that one too:
 
+On a Linux box with a screen (an always-on machine at home), `npm run panel:install` puts a dot in its top bar that says how Outpost is doing: green when the star chart is up and the checkout is current, amber while something wants doing (a pull, a restart, not on main), red when it's down. Its menu and the small panel it opens show the jobs, the code, the outposts with their runs and the machine, with buttons to start, stop and restart Outpost or one job, check out main and pull. It's `desktop/panel/`, a systemd user job of its own (`outpost-panel.service`) that starts with the desktop; `-- --remove` takes it away.
+
 ```
 scripts/relay/relay.sh create Work    # its DNS record (the server is shared)
 scripts/relay/relay.sh server Work    # its tunnel key and an empty Caddy site
