@@ -52,6 +52,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
         <div className="mem-wait-head"><b>Update this note?</b><span>in {p.name}{p.thread && <> · from <button type="button" className="linkish" onClick={() => say({ do: "open-conversation", id: p.thread! })}>{p.title || "a conversation"}</button></>}</span></div>
         {p.lesson && p.lesson !== p.text && <p className="mem-wait-note">What was learned: {p.lesson}</p>}
         {!!p.replacedSpecifics?.length && <p className="mem-wait-note">Replaces: <Specifics list={p.replacedSpecifics} />{!!p.replacedBy?.length && <> → <Specifics list={p.replacedBy} /></>}</p>}
+        {p.flag && <p className="mem-wait-note" role="note">This draft was flagged{FLAGGED[p.flag]}, so it was held for you. Check the diff before you approve.</p>}
         <DraftDiff before={p.updates} text={text} onText={setText} name={p.name} field="The note, updated" rows={3} open={!!p.lossless?.missing?.length} />
         <Lost missing={p.lossless?.missing} draft={text} />
         <HoldNote p={p} />
@@ -110,6 +111,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
       <li className="mem-wait" aria-label={`A merge in ${p.name}`}>
         <div className="mem-wait-head"><b>Merge these {n === 2 ? "two" : n}?</b><span>in {p.name} · {n} lines to {into}</span></div>
         <p className="mem-wait-note">Drafted by the smallest model to say what {n === 2 ? "both say" : "they all say"}, one note a line. Approve it and it takes {n === 2 ? "both lines'" : `all ${n} lines'`} place; you can edit it here first.</p>
+        {p.flag && <p className="mem-wait-note" role="note">This draft was flagged{FLAGGED[p.flag]}, so it was held for you. Check the diff before you approve.</p>}
         <DraftDiff before={p.lines.join("\n")} text={text} onText={setText} name={p.name} field="The merged line" rows={Math.max(2, into + 1)} open={!!p.lossless?.missing?.length} />
         <Lost missing={p.lossless?.missing} draft={text} />
         <HoldNote p={p} />
@@ -132,6 +134,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
       <p className="mem-wait-note">{cut
         ? "This had outgrown what a prompt loads, so the smallest model drafted it to fit: lines on one subject merged, each said in fewer words, and the least lasting dropped. More goes than usual, so read it before you approve: you can edit it here, and anything added since it was drafted is kept."
         : "Duplicates merged and superseded lines dropped, drafted by the smallest model. Read it before you approve: you can edit it here, and anything added since it was drafted is kept."}</p>
+      {p.flag && <p className="mem-wait-note" role="note">This draft was flagged{FLAGGED[p.flag]}, so it was held for you. Check the diff before you approve.</p>}
       {leftOut.length > 0 && (
         <div className="mem-warn" role="status">
           The draft was still too long, so {leftOut.length === 1 ? "the oldest line was" : `the ${leftOut.length} oldest lines were`} left out to make it fit. Put back what you'd rather keep:

@@ -20,6 +20,7 @@
 import { randomBytes } from "node:crypto";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
+import { FLAG_SAYS, flagInjection, stripInvisible } from "../utils/injection.js";
 import { fixable } from "../utils/errors.js";
 import { campFile } from "../config/paths.js";
 
@@ -95,15 +96,22 @@ export function checkPlace(place: string): RulePlace {
   return place as RulePlace;
 }
 // One line, said once: blanks run together, and what isn't one line or is too long is refused.
-// A credential in it is redacted: a rule goes into every prompt of its place.
+// Hidden text (tag characters, bidi overrides, variation-selector payloads) is refused here;
+// concealment and override phrase checks run in the non-user rule callers (keeping.service.ts,
+// memory.service.ts) so user-written rules aren't blocked by phrase false positives. Credentials
+// are redacted and invisible characters stripped: a rule goes into every prompt of its place.
 export function checkText(text: string): string {
-  const raw = redact(String(text ?? ""));
+  const input = String(text ?? "");
+  const flag = flagInjection(input);
+  if (flag === "hidden-text") throw fixable(`A rule can't be saved because ${FLAG_SAYS[flag]}.`);
+  const raw = redact(stripInvisible(input));
   if (/[\r\n]/.test(raw.trim())) throw fixable("A rule is one line: put its steps in a skill, or split it into more than one rule.");
   const one = raw.replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "");
   if (!one) throw fixable("Write the rule: one short line saying what to do.");
   if (one.length > RULE_MAX) throw fixable(`That's ${one.length} characters; a rule is at most ${RULE_MAX}. Keep the rule short and put the reason in its why.`);
   return one;
 }
+const cleanNote = (text: string | undefined) => (text === undefined ? undefined : redact(stripInvisible(text)).replace(/\s+/g, " ").trim());
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 const replacedOf = (v: unknown): ReplacedNote[] => (Array.isArray(v) ? v : [])
@@ -184,7 +192,7 @@ export function addRule(input: { place: string; text: string; why?: string; skil
   roomIn(file, place);
   noTwin(file, place, text);
   const time = new Date().toISOString();
-  const why = input.why?.replace(/\s+/g, " ").trim();
+  const why = cleanNote(input.why);
   const rule: Rule = {
     id: newId(file), place, text,
     ...(why ? { why } : {}),
@@ -213,7 +221,7 @@ export function rewordRule(id: string, text: string, why?: string): Rule {
     rule.text = next;
   }
   if (why !== undefined) {
-    const w = why.replace(/\s+/g, " ").trim();
+    const w = cleanNote(why);
     if (w) rule.why = w; else delete rule.why;
   }
   save(file);
@@ -258,7 +266,7 @@ export function removeRule(id: string, reason?: string): RetiredRule {
   const file = current();
   const rule = find(file, id);
   file.rules = file.rules.filter((r) => r.id !== id);
-  const retired: RetiredRule = { ...rule, retired: new Date().toISOString(), ...(reason?.trim() ? { reason: reason.trim() } : {}) };
+  const retired: RetiredRule = { ...rule, retired: new Date().toISOString(), ...(cleanNote(reason) ? { reason: cleanNote(reason) } : {}) };
   file.archive.push(retired);
   save(file);
   return retired;
@@ -279,7 +287,7 @@ export function mergeRules(ids: string[], text: string, why?: string): Rule {
   into.text = next;
   into.evidence = [...into.evidence, ...rest.flatMap((r) => r.evidence)];
   if (rest.some((r) => r.neverAutoRetire)) into.neverAutoRetire = true; // never to retire on its own, if any of them was
-  const w = why?.replace(/\s+/g, " ").trim();
+  const w = cleanNote(why);
   if (w) into.why = w;
   file.rules = file.rules.filter((r) => !rest.includes(r));
   file.archive.push(...rest.map((r) => ({ ...r, retired: time, reason: `merged into ${into.id}` })));

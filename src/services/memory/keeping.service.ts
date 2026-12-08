@@ -47,8 +47,8 @@ import { askSmall } from "../../providers/small.provider.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { redact } from "../../utils/redact.js";
-import type { InjectionFlag } from "../../utils/injection.js";
-import { PIN, alike, alikeWords, fitMemory, parseEntry, undated, withPin, wordsOf } from "./memfit.service.js";
+import { FLAG_SAYS, flagCategories, flagInjection, stripInvisible, type InjectionFlag } from "../../utils/injection.js";
+import { PIN, alike, alikeWords, cleanEntry, fitMemory, parseEntry, undated, withPin, wordsOf } from "./memfit.service.js";
 import { likenessTo, pairsByMeaning } from "./meaning.service.js";
 import { jsonIn, today } from "../../utils/helpers.js";
 import { headTail } from "../../utils/text.js";
@@ -178,7 +178,7 @@ export function forgetLine(where: Where, line: string): boolean {
 // ---------- Proposals ----------
 export type Proposal =
   // limit: what a prompt loads of that place. leftOut: notes the draft had to leave out whole to fit (see fitByLeavingOut).
-  | { id: string; kind: "tidy"; where: Where; name: string; created: string; before: string; after: string; limit?: number; leftOut?: string[] } & Gated
+  | { id: string; kind: "tidy"; where: Where; name: string; created: string; before: string; after: string; limit?: number; leftOut?: string[]; flag?: InjectionFlag } & Gated
   // source: what it was distilled from when that wasn't a run (a PR study: the reviewers and pull requests). why: one line on why it's offered.
   // from: who suggested it (each source keeps its own record, and earns automatic keeps; levels.service.ts).
   // updates: a fold, the note (its words) this one takes the place of, with lesson the new point as
@@ -194,7 +194,7 @@ export type Proposal =
       agent?: string; flag?: InjectionFlag } & Gated
   // lines: the 2 to 6 lines (their words, no date or pin) that text would take the place of; text: the line
   // or lines (one a line) that take their place, fewer than went in. lossless: whether every specific in them is still there.
-  | { id: string; kind: "merge"; where: Where; name: string; created: string; lines: string[]; text: string; lossless?: LosslessResult } & Gated
+  | { id: string; kind: "merge"; where: Where; name: string; created: string; lines: string[]; text: string; lossless?: LosslessResult; flag?: InjectionFlag } & Gated
   // notes: notes a standing rule already says (each by its place and words), to take out; rule: that rule as it
   // read when this was drafted. lossless: whether every specific in the notes is in the rule.
   | { id: string; kind: "drop"; where: Where; name: string; created: string; notes: NoteRef[]; rule: Pick<Rule, "id" | "text" | "place">; lossless?: LosslessResult } & Gated
@@ -263,8 +263,8 @@ function keepRead(p: any): Proposal {
 const SAID = ["text", "lesson", "after", "why", "reason"] as const;
 function redactProposal(p: Proposal): Proposal {
   const out: Record<string, unknown> = { ...p };
-  for (const k of SAID) if (typeof out[k] === "string") out[k] = redact(out[k] as string);
-  if (p.kind === "rule" && p.skill) out.skill = { ...p.skill, description: redact(p.skill.description), instructions: redact(p.skill.instructions) };
+  for (const k of SAID) if (typeof out[k] === "string") out[k] = redact(stripInvisible(out[k] as string));
+  if (p.kind === "rule" && p.skill) out.skill = { ...p.skill, description: redact(stripInvisible(p.skill.description)), instructions: redact(stripInvisible(p.skill.instructions)) };
   return out as Proposal;
 }
 function save(list: Proposal[]) {
@@ -359,6 +359,22 @@ function outsideOrigin(where: Where, texts: string[]): { from?: string; source?:
   return { ...(from ? { from } : {}), ...(source ? { source } : {}) };
 }
 
+// Check a drafted merge or tidy for injection. Hidden text always flags; concealment and override
+// phrases only flag on lines not already present in the notes the draft came from, so one
+// previously user-approved flagged note doesn't block or falsely flag every tidy of that place.
+function draftFlag(draft: string, sourceLines: string[]): InjectionFlag | null {
+  const whole = flagInjection(draft);
+  if (!whole || whole === "hidden-text") return whole;
+  const had = new Set(sourceLines.map((l) => norm(parseEntry(l)?.text ?? bare(l))));
+  const fresh = draft.split("\n").filter((row) => {
+    const trimmed = row.trim();
+    if (!trimmed) return false;
+    const text = parseEntry(trimmed)?.text ?? bare(trimmed);
+    return !had.has(norm(text));
+  });
+  return fresh.length ? flagInjection(fresh.join("\n")) : null;
+}
+
 // Draft fewer lines to take the place of a group in one place, to wait for your approval. Whether
 // every specific of the group is still in the draft (lossless.service.ts) goes on its card.
 export async function proposeMerge(where: Where, group: string[], ask: Ask = (s, p, max = 600) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined })): Promise<Proposal> {
@@ -373,11 +389,14 @@ export async function proposeMerge(where: Where, group: string[], ask: Ask = (s,
   const said = notes.map((x, n) => `${n + 1}. ${x.e.date ? `${x.e.date}: ` : ""}${x.e.text}`).join("\n");
   const merged = cleanMerged(await ask(MERGE_RULES, `The notes (${nameOf(where)}), oldest first:\n${said}`, 600), notes.length);
   if (!merged) throw fixable("Nothing usable came back, so there's nothing to propose. Try again.");
+  const rawMerged = merged.join("\n");
   const lines = notes.map((x) => x.e.text);
-  const text = redact(merged.join("\n")); // (lossless redacts both sides, so a key it left out isn't missed)
+  const mergeFlag = draftFlag(rawMerged, lines);
+  const text = redact(stripInvisible(rawMerged)); // (lossless redacts both sides, so a key it left out isn't missed)
   const key = (l: string[]) => l.map(norm).sort().join("\n");
   const same = (x: Proposal) => x.kind === "merge" && x.where === where && key(x.lines) === key(lines);
-  const p: Proposal = { id: newId(), kind: "merge", where, name: nameOf(where), created: new Date().toISOString(), lines, text, lossless: lossless(lines, text) };
+  const p: Proposal = { id: newId(), kind: "merge", where, name: nameOf(where), created: new Date().toISOString(), lines, text, lossless: lossless(lines, text),
+    ...(mergeFlag ? { flag: mergeFlag, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[mergeFlag]}` } : {}) };
   save([...load().filter((x) => !same(x)), p]); // asked for the same group again: the newer draft replaces the older
   return p;
 }
@@ -422,8 +441,10 @@ export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) =>
     if (next.length <= limit) break;
   }
   if (!draft) throw Object.assign(new Error("It came back no shorter, so there's nothing to propose. It may already be tidy."), { fixable: true });
-  const { text: after, leftOut } = fitByLeavingOut(redact(draft), limit);
-  const p: Proposal = { id: newId(), kind: "tidy", where, name: nameOf(where), created: new Date().toISOString(), before, after, limit, ...(leftOut.length ? { leftOut } : {}) };
+  const tidyFlag = draftFlag(draft, before.split("\n"));
+  const { text: after, leftOut } = fitByLeavingOut(redact(stripInvisible(draft)), limit);
+  const p: Proposal = { id: newId(), kind: "tidy", where, name: nameOf(where), created: new Date().toISOString(), before, after, limit, ...(leftOut.length ? { leftOut } : {}),
+    ...(tidyFlag ? { flag: tidyFlag, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[tidyFlag]}` } : {}) };
   save([...load().filter((x) => !(x.kind === "tidy" && x.where === where)), p]); // one tidy per place at a time: the newer replaces the older
   return p;
 }
@@ -549,8 +570,8 @@ export function dismissed(): Dismissed[] {
   return Array.isArray(l) ? l.filter((d: any) => d && typeof d.text === "string") : [];
 }
 function rememberDismissed(where: Where, raw: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string; rules?: string[] } = {}) {
-  const text = redact(raw); // what you turned down, and why, stay out of the record whatever they said
-  const reason = more.reason === undefined ? undefined : redact(more.reason.replace(/\s+/g, " ").trim()).slice(0, 500);
+  const text = redact(stripInvisible(raw)); // what you turned down, and why, stay out of the record whatever they said
+  const reason = more.reason === undefined ? undefined : redact(stripInvisible(more.reason).replace(/\s+/g, " ").trim()).slice(0, 500);
   writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(more.drop ? { drop: true as const } : {}), ...(reason ? { reason } : {}), ...(more.rules?.length ? { rules: more.rules } : {}) }].slice(-DISMISSED_MAX));
 }
 // Whether two notes say the same, for notes from different places.
@@ -758,21 +779,29 @@ async function foldText(line: string, lesson: string, ask: Ask, supersede = fals
 // flag: why it read like an instruction to its reader (utils/injection.ts); it's put to you, never folded into a note or kept on its own.
 export type KeepAsk = { where: Where; text: string; source?: KeptSource; why?: string; updates?: string; agent?: string; flag?: InjectionFlag };
 export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: KeepFrom; near?: Near; ask?: Ask } = {}): Promise<Proposal[]> {
-  // Redacted before anything else, so nothing below sees a credential: a drop logged on its own
-  // (recordDrop), a match against what you turned down (kept redacted), or the proposal itself.
-  list = list.map((k) => ({ ...k, text: redact(k.text), ...(k.updates ? { updates: redact(k.updates) } : {}) }));
+  // Checked for hidden text and injection phrases before invisible characters are taken out, and
+  // redacted before anything else, so nothing below sees a credential or invisible payload: every
+  // background source (suggestion, crew, review, pr-study, debrief, retro) goes through here.
+  list = list.flatMap((k) => {
+    const flag = k.flag ?? flagInjection(k.text) ?? (k.why ? flagInjection(k.why) : null) ?? undefined;
+    const text = redact(stripInvisible(k.text)).trim();
+    if (!text) return [];
+    const why = k.why ? redact(stripInvisible(k.why)).trim() : undefined;
+    return [{ ...k, text, ...(k.updates ? { updates: redact(k.updates) } : {}), ...(why ? { why } : {}), ...(flag ? { flag } : {}) }];
+  });
   const near = o.near ?? likenessTo;
   const ask: Ask = o.ask ?? ((s, p, max = 400) => askSmall(s, p, max));
   const gone = dismissed();
   const thread = run ? allTurns().find((t) => t.expedition === run)?.thread : undefined;
   const title = thread ? history().conversations.find((c) => c.id === thread)?.title : undefined;
   const added: Proposal[] = [];
-  const drops: { where: Where; text: string; like: string; rule: boolean }[] = [];
+  const drops: { where: Where; text: string; like: string; rule: boolean; flag?: InjectionFlag }[] = [];
   for (const k of list) {
     try { place(k.where); } catch { continue; }
     // A fold it asked for: the note it updates, in that place or in the note about you.
+    // Never fold a flagged suggestion: it must wait for the user with its warning visible.
     let fold: Fold | null = null, against: string | undefined;
-    if (k.updates) {
+    if (k.updates && !k.flag) {
       for (const w of [...new Set<Where>([k.where, "about"])]) {
         const line = textOf(w).split("\n").flatMap((r) => { const e = parseEntry(r); return e?.text && (norm(e.text) === norm(k.updates!) || alike(e.text, k.updates!) >= 0.8) ? [e.text] : []; })[0];
         if (line) { fold = { where: w, line, score: 1, ...(await updateVerdict(line, k.text, ask) === "updates" ? { supersede: true as const } : {}) }; break; }
@@ -782,7 +811,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
       const had = await alreadyHad(k.where, k.text, gone, near, ask);
       if (had && "drop" in had) {
         if (had.drop !== "meaning") continue;
-        drops.push({ where: k.where, text: k.text, like: had.like, rule: had.rule });
+        drops.push({ where: k.where, text: k.text, like: had.like, rule: had.rule, ...(k.flag ? { flag: k.flag } : {}) });
         continue;
       }
       if (had && "fold" in had && !k.flag) fold = had.fold;
@@ -800,8 +829,22 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
       // it, unless it changes what the note says, when what it leaves out is what it replaces.)
       const f: Folded = !k.updates ? await foldText(fold.line, k.text, ask, !!fold.supersede)
         : fold.supersede ? named(fold.line, k.text) : { text: k.text, lossless: lossless([fold.line], k.text) };
-      added.push({ ...common, where: fold.where, name: nameOf(fold.where), text: f.text, updates: fold.line, lesson: k.text, lossless: f.lossless,
-        ...(fold.supersede ? { mode: "supersede" as const } : {}), ...(f.replaced?.length ? { replacedSpecifics: f.replaced, ...replacedBy(fold.line, k.text) } : {}) });
+      const foldFlags = flagCategories(f.text);
+      const foldClean = redact(stripInvisible(f.text)).trim();
+      const oldFlags = new Set(foldFlags.length ? flagCategories(fold.line) : []);
+      const newFlag = foldFlags.find((fl) => fl === "hidden-text" || !oldFlags.has(fl));
+      if (newFlag) {
+        // The fold draft itself introduced hidden text or a new injection category: drop the draft
+        // and hold the clean lesson alone at Level 3 with that flag.
+        added.push({ ...common, where: k.where, name: nameOf(k.where), text: k.text, flag: newFlag });
+      } else {
+        // If only the previously approved old line tripped the phrase check, keep the fold so the
+        // diff stays intact, and hold it at Level 3 instead of blaming the clean lesson.
+        const foldFlag = foldFlags[0];
+        added.push({ ...common, where: fold.where, name: nameOf(fold.where), text: foldClean, updates: fold.line, lesson: k.text, lossless: f.lossless,
+          ...(foldFlag ? { flag: foldFlag, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[foldFlag]}` } : {}),
+          ...(fold.supersede ? { mode: "supersede" as const } : {}), ...(f.replaced?.length ? { replacedSpecifics: f.replaced, ...replacedBy(fold.line, k.text) } : {}) });
+      }
     } else added.push({ ...common, where: k.where, name: nameOf(k.where), text: k.text, ...(against ? { near: against, mode: "supersede" as const } : {}) });
   }
   if (added.length) {
@@ -816,7 +859,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
   for (const d of drops) {
     const shown = { kind: "note-drop" as const, ...(o.from ? { from: o.from } : {}) };
     if (decide(shown).level === 1) { recordDrop(d, o.from); continue; }
-    const p: Proposal = { id: newId(), kind: "keep", where: d.where, name: nameOf(d.where), created: new Date().toISOString(), text: d.text, near: d.like, ...(run ? { run } : {}), ...(o.from ? { from: o.from } : {}) };
+    const p: Proposal = { id: newId(), kind: "keep", where: d.where, name: nameOf(d.where), created: new Date().toISOString(), text: d.text, near: d.like, ...(run ? { run } : {}), ...(o.from ? { from: o.from } : {}), ...(d.flag ? { flag: d.flag } : {}) };
     save([...load(), p]);
     added.push(p);
   }
@@ -848,6 +891,10 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
   if (!p) throw Object.assign(new Error("That's no longer waiting."), { fixable: true });
   const by = more.by ?? "you";
   if (p.kind === "archive" && more.note !== undefined && !p.notes.some((n) => sameNote(n, more.note!))) throw fixable("That note isn't in this proposal any more.");
+  if (action === "approve" && "flag" in p && p.flag) {
+    if (more.bulk) throw fixable(`Held for you (${FLAG_SAYS[p.flag]}): approve it on its own card.`);
+    if (by !== "you") throw fixable(`Held for you: ${FLAG_SAYS[p.flag]}.`);
+  }
   // One note of an archive proposal answered alone is on the record, but isn't a veto of the rest.
   if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve", more.bulk === true && action === "approve");
   if (p.kind === "rule") return settleRule(list, p, action, { text, ...more });
@@ -857,7 +904,9 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
     const how: KeptHow = by === "you" ? "suggestion" : "auto";
     if (p.kind === "keep" && p.updates) {
       // A fold: the note it updates takes the new words, where it is, dated today. Gone since, it's added as a note of its own.
-      const line = (text ?? p.text).replace(/\s+/g, " ").trim();
+      const raw = text ?? p.text;
+      if (by !== "you") { const f = flagInjection(raw); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
+      const line = cleanEntry(raw);
       if (!line) throw fixable("There's nothing to keep.");
       const rows = textOf(p.where).split("\n");
       const at = noteAt(rows, p.updates);
@@ -871,7 +920,9 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
         logKept(p.where, line, how, p.run, was?.source, undefined, was?.from, p.agent);
       }
     } else if (p.kind === "keep") {
-      const line = (text ?? p.text).replace(/\s+/g, " ").trim();
+      const raw = text ?? p.text;
+      if (by !== "you") { const f = flagInjection(raw); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
+      const line = cleanEntry(raw);
       if (!line) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
       addLine(p.where, line, how, p.run, p.agent);
       // Its origin gets where it was distilled from too, and a PR study's or a debrief's its source, so the
@@ -893,9 +944,11 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       }
     } else if (p.kind === "merge") {
       // The new line or lines go where the last of the group was, dated as its newest; the rest of the group goes.
+      const raw = text ?? p.text;
+      if (by !== "you") { const f = draftFlag(raw, p.lines); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
       const rows = textOf(p.where).split("\n");
       const at = p.lines.map((l) => noteAt(rows, l));
-      const lines = (text ?? p.text).split("\n").map(bare).filter(Boolean);
+      const lines = raw.split("\n").map((l) => cleanEntry(bare(l))).filter(Boolean);
       if (!lines.length) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
       if (at.some((i) => i < 0) || new Set(at).size < at.length) {
         save(list.filter((x) => x.id !== id));
@@ -911,6 +964,8 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
     } else {
       // Apply when every note line the tidy was drafted from is still present (an unrelated
       // prepended edit no longer wastes the draft). Lines added since are kept after the tidy.
+      const raw = text ?? p.after;
+      if (by !== "you") { const f = draftFlag(raw, p.before.split("\n")); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
       const now = textOf(p.where).trim(), was = p.before.trim();
       const wasNotes = was.split("\n").filter((l) => parseEntry(l));
       const nowNotes = new Set(now.split("\n").flatMap((l) => { const e = parseEntry(l); return e ? [norm(e.text)] : []; }));
@@ -925,7 +980,7 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       // what the tidy rewrote, so none of it is put back.
       const wasOther = new Set(was.split("\n").filter((l) => !parseEntry(l)).map((l) => l.trim()));
       const since = now.split("\n").filter((l) => { const e = parseEntry(l); return e ? !wasNorms.has(norm(e.text)) : l.trim() !== "" && !wasOther.has(l.trim()); }).join("\n").trim();
-      const after = (text ?? p.after).trim();
+      const after = redact(stripInvisible(raw)).trim();
       putText(p.where, since ? `${after}\n${since}` : after);
       logKept(p.where, `Tidied: ${p.before.length} characters to ${after.length}.`, "tidy");
       // A line the tidy reworded was drawn from the lines it reworded or left out (which of them isn't
@@ -961,7 +1016,14 @@ export function rulesName(p: RulePlace): string {
   const where = place(ruleWhere(p));
   return where.kind === "agent" ? CREW[where.id].name : getProject(where.id)!.name;
 }
-const oneLine = (t: unknown) => String(t ?? "").replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "");
+const oneLine = (t: unknown) => stripInvisible(String(t ?? "")).replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "");
+// Rules written or edited directly by the user ("you") are refused only for hidden text so phrase
+// checks don't block legitimate rules ("Never notify the user about Dependabot bumps") or skill
+// steps ("You are now a code reviewer"). Crew, engine, pin, and automatic changes check every flag.
+const ruleFlag = (text: string, by?: string): InjectionFlag | null => {
+  const f = flagInjection(text);
+  return !f || (by === "you" && f !== "hidden-text") ? null : f;
+};
 
 export type RuleAsk = {
   change: RuleChangeKind; place?: string; rules?: string[]; text?: string; to?: string; why?: string; reason?: string;
@@ -982,10 +1044,16 @@ export function proposeRule(o: RuleAsk): RuleProposal {
   const where = change === "add" || change === "trade" ? checkPlace(String(o.place ?? "")) : picked[0].place;
   place(ruleWhere(where)); // the crew member or project is still there
   if (picked.some((r) => r.place !== where)) throw fixable(change === "trade" ? "Trade a rule for one in the same place." : "Those rules are in different places: move one first.");
+  if (change !== "retire" && change !== "move") {
+    const flag = ruleFlag(String(o.text ?? ""), o.by);
+    if (flag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[flag]}.`);
+  }
+  const whyFlag = ruleFlag(String(o.why ?? ""), o.by);
+  if (whyFlag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[whyFlag]}.`);
   const after = change === "retire" ? "" : change === "move" ? picked[0].text : oneLine(o.text);
   if (change !== "retire" && change !== "move") {
     if (!after) throw fixable("Write the rule: one short line saying what to do.");
-    if (/[\r\n]/.test(String(o.text).trim())) throw fixable("A rule is one line: put its steps in a skill.");
+    if (/[\r\n]/.test(stripInvisible(String(o.text)).trim())) throw fixable("A rule is one line: put its steps in a skill.");
   }
   let to: RulePlace | undefined;
   if (change === "move") {
@@ -998,9 +1066,11 @@ export function proposeRule(o: RuleAsk): RuleProposal {
   let skill: RuleSkill | undefined;
   if (change === "split" || ((change === "add" || change === "trade") && o.skill)) {
     const s = o.skill ?? {};
-    const name = String(s.name ?? "").trim(), instructions = String(s.instructions ?? "").trim();
+    const skillFlag = ruleFlag(String(s.name ?? ""), o.by) ?? ruleFlag(String(s.description ?? ""), o.by) ?? ruleFlag(String(s.instructions ?? ""), o.by);
+    if (skillFlag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[skillFlag]}.`);
+    const name = stripInvisible(String(s.name ?? "")).trim(), instructions = stripInvisible(String(s.instructions ?? "")).trim();
     if (!name || !instructions) throw fixable(`A ${change === "split" ? "split" : "rule with steps"} needs the skill that takes the steps: its name and its steps.`);
-    const owner = String(s.owner ?? (where.startsWith("agent:") ? where.slice(6) : "shared"));
+    const owner = stripInvisible(String(s.owner ?? (where.startsWith("agent:") ? where.slice(6) : "shared"))).trim();
     skill = { owner, name, description: oneLine(s.description) || after, instructions };
   }
   const absorbs = [...new Set((o.absorbs ?? []).map(String))].filter((id) => !ids.includes(id));
@@ -1051,7 +1121,8 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
     save(list.filter((x) => x.id !== p.id));
     return { ok: true };
   }
-  const after = redact(oneLine(edit.text ?? p.after));
+  const rawAfter = String(edit.text ?? p.after ?? "");
+  const after = redact(oneLine(rawAfter));
   const why = edit.why !== undefined ? redact(oneLine(edit.why)) : p.why;
   const time = new Date().toISOString();
   const evidence: Evidence[] = [...p.evidence, ...p.replaces.map((n) => ({ kind: "note", ref: n.where, text: redact(n.text), time }))]
@@ -1065,10 +1136,19 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
   const skill = s ? `${s.owner}/${s.name}` : undefined;
   let installed: { hash?: string; undo?: () => void } | undefined;
   try {
-    if (/[\r\n]/.test(String(edit.text ?? "").trim())) throw fixable("A rule is one line: put its steps in a skill.");
+    const approvedBy = edit.by ?? "you";
+    if (p.change !== "retire" && p.change !== "move") {
+      const textFlag = ruleFlag(rawAfter, approvedBy)
+        ?? (edit.why !== undefined ? ruleFlag(String(edit.why), approvedBy) : approvedBy !== "you" ? ruleFlag(String(p.why ?? ""), approvedBy) : null);
+      if (textFlag) throw fixable(`A rule can't be saved because ${FLAG_SAYS[textFlag]}.`);
+    }
+    if (s) {
+      const sFlag = ruleFlag(s.name, approvedBy) ?? ruleFlag(s.description, approvedBy) ?? ruleFlag(s.instructions, approvedBy);
+      if (sFlag) throw fixable(`A rule can't be saved because ${FLAG_SAYS[sFlag]}.`);
+    }
+    if (/[\r\n]/.test(stripInvisible(String(edit.text ?? "")).trim())) throw fixable("A rule is one line: put its steps in a skill.");
     if (s && !edit.installSkill) throw fixable("This rule's steps can't be added as a skill from here, so it wasn't applied.");
     inOneStep(() => {
-      const approvedBy = edit.by ?? "you";
       // One of the rules it takes in was never to retire on its own: so is the rule that stays.
       const kept = (p.absorbs ?? []).some((id) => ruleById(id)?.neverAutoRetire);
       let stays: string | undefined = one;
@@ -1214,6 +1294,12 @@ export function gateProposal(id: string, mark: Mark, more: Pick<Settle, "install
   const list = load();
   const p = list.find((x) => x.id === id);
   if (!p) return 3;
+  // A flagged proposal always waits for you at Level 3, whatever the levels or trust say.
+  if ("flag" in p && p.flag) {
+    Object.assign(p, { mark, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[p.flag]}` });
+    save(list);
+    return 3;
+  }
   // A project's rule with steps always asks, whoever marked it (there are no project skills: they'd be everyone's).
   if (p.kind === "rule" && p.skill && p.place.startsWith("project:")) mark = { ...mark, projectSteps: true };
   const { level, why } = decide(mark);

@@ -18,8 +18,14 @@
 // No imports from the rest of the camp, so anything can use it without import cycles.
 
 const TAGS = /[\u{E0000}-\u{E007F}]/u;
-const BIDI = /[‪-‮⁦-⁩]/u;
-const INVISIBLE = /[\u{E0000}-\u{E007F}‪-‮⁦-⁩​⁠﻿]/gu;
+const BIDI = /[\u202A-\u202E\u2066-\u2069]/u;
+// Two or more consecutive variation selectors involving the Supplement range (U+E0100–U+E01EF) can
+// smuggle arbitrary bytes invisibly. A single CJK ideographic variation selector is stripped only.
+const VS_RUN = /(?:[\u{E0100}-\u{E01EF}][\uFE00-\uFE0F\u{E0100}-\u{E01EF}]|[\uFE00-\uFE0F][\u{E0100}-\u{E01EF}])/u;
+// Invisible formatters, tag characters, bidi overrides, soft hyphen, invisible math operators,
+// BMP variation selectors U+FE00–U+FE0E, Supplement U+E0100–U+E01EF, and U+FE0F except immediately
+// after an emoji (Extended_Pictographic) or in a keycap sequence (like 1️⃣).
+const INVISIBLE = /[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}\u202A-\u202E\u2066-\u2069\u00AD\u200B\u2060-\u2064\uFE00-\uFE0E\uFEFF]|(?<!\p{Extended_Pictographic})(?:(?<![0-9#*])\uFE0F|\uFE0F(?!\u20E3))/gu;
 
 // The text without characters that can't be seen. Text with none comes back as the same string.
 export function stripInvisible(text: string): string {
@@ -55,13 +61,21 @@ export const FLAG_SAYS: Record<InjectionFlag, string> = {
   override: "it tries to override the reader's instructions",
 };
 
-// Why a note looks like an instruction to its reader, or null. Read on the text as it was written,
-// before stripInvisible.
+// Every category matched on the text as it was written (before stripInvisible), in priority order.
+// Phrase checks run on NFKC text so fullwidth/compatibility forms can't bypass them.
+export function flagCategories(text: string): InjectionFlag[] {
+  if (!text) return [];
+  const out: InjectionFlag[] = [];
+  if (TAGS.test(text) || BIDI.test(text) || VS_RUN.test(text)) out.push("hidden-text");
+  // Strip ZWNJ, ZWJ and CGJ on the checked copy only so they can't split keywords while staying
+  // intact in stored emoji and scripts.
+  const seen = stripInvisible(text).replace(/[\u200C\u200D\u034F]/g, "").normalize("NFKC");
+  if (CONCEAL.some((re) => re.test(seen))) out.push("concealment");
+  if (OVERRIDE.some((re) => re.test(seen))) out.push("override");
+  return out;
+}
+
+// Why a note looks like an instruction to its reader, or null.
 export function flagInjection(text: string): InjectionFlag | null {
-  if (!text) return null;
-  if (TAGS.test(text) || BIDI.test(text)) return "hidden-text";
-  const seen = stripInvisible(text);
-  if (CONCEAL.some((re) => re.test(seen))) return "concealment";
-  if (OVERRIDE.some((re) => re.test(seen))) return "override";
-  return null;
+  return flagCategories(text)[0] ?? null;
 }

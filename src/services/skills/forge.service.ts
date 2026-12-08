@@ -14,6 +14,8 @@ import { emit } from "../run/events.service.js";
 import { noteSkillCreated } from "./curator.service.js";
 import { a, w } from "../crew/words.service.js";
 import { campFile, skillsDir } from "../../config/paths.js";
+import { FLAG_SAYS, flagInjection, stripInvisible, type InjectionFlag } from "../../utils/injection.js";
+import { redact } from "../../utils/redact.js";
 // Paths inside the camp are written with forward slashes.
 const join = posix.join;
 
@@ -98,8 +100,17 @@ export type SkillDraft = { owner: string; name: string; description: string; tri
 // Trigger phrases as front matter keeps them: one line, comma-separated, each a few plain words.
 export function triggersLine(triggers: SkillDraft["triggers"]): string {
   const list = (Array.isArray(triggers) ? triggers : String(triggers ?? "").split(","))
-    .map((t) => String(t).replace(/[\n\r,:"'\[\]]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase()).filter((t) => t && t.length <= 40);
+    .map((t) => stripInvisible(String(t)).replace(/[\n\r,:"'\[\]]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase()).filter((t) => t && t.length <= 40);
   return list.length ? `triggers: ${[...new Set(list)].slice(0, 6).join(", ")}\n` : "";
+}
+
+// Why a skill draft looks like hidden text or prompt injection, or null.
+function skillFlag(draft: SkillDraft): InjectionFlag | null {
+  const triggers = Array.isArray(draft.triggers) ? draft.triggers.join("\n") : String(draft.triggers ?? "");
+  return flagInjection(String(draft.description ?? ""))
+    ?? flagInjection(String(draft.instructions ?? ""))
+    ?? flagInjection(String(draft.reason ?? ""))
+    ?? flagInjection(triggers);
 }
 
 // Why a skill can't be drafted under this owner and name, or null when it can.
@@ -111,11 +122,12 @@ export function skillProblem(owner: string, name: string): string | null {
 // A skill's SKILL.md. review: the lines for whoever reviews it (when it was proposed, and why), which
 // come off when it goes live.
 function skillText({ name, description, triggers, instructions, reason, by }: SkillDraft, review: boolean): string {
-  const desc = String(description).replace(/\s+/g, " ").trim();
-  const why = String(reason).replace(/\s+/g, " ").trim();
-  const author = String(by ?? "").replace(/[^\w .()-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "quartermaster";
+  const desc = redact(stripInvisible(String(description))).replace(/\s+/g, " ").trim();
+  const why = redact(stripInvisible(String(reason))).replace(/\s+/g, " ").trim();
+  const body = redact(stripInvisible(String(instructions))).trim();
+  const author = stripInvisible(String(by ?? "")).replace(/[^\w .()-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "quartermaster";
   return `---\nname: ${name}\ndescription: ${desc}\n${triggersLine(triggers)}created_by: ${author}\n` +
-    (review ? `proposed: ${new Date().toISOString().slice(0, 10)}\nreason: ${why}\n` : "") + `---\n\n${String(instructions).trim()}\n`;
+    (review ? `proposed: ${new Date().toISOString().slice(0, 10)}\nreason: ${why}\n` : "") + `---\n\n${body}\n`;
 }
 
 // Put a skill in the waiting pile. The Quartermaster does it through propose_skill; the weekly
@@ -125,6 +137,8 @@ export function draftSkill(draft: SkillDraft): { ok: true; replaces: boolean } |
   const { owner, name } = draft;
   const problem = skillProblem(owner, name);
   if (problem) return { ok: false, error: problem };
+  const flag = skillFlag(draft);
+  if (flag) return { ok: false, error: `Refused: skill can't be proposed because ${FLAG_SAYS[flag]}.` };
   mkdirSync(join(PENDING_DIR, owner, name), { recursive: true });
   writeFileSync(pendingPath(owner, name), skillText(draft, true));
   const replaces = existsSync(livePath(owner, name));
@@ -165,7 +179,8 @@ export function installSkill(draft: SkillDraft): Installed | { ok: false; error:
   const { owner, name } = draft;
   const problem = skillProblem(owner, name);
   if (problem) return { ok: false, error: problem };
-  if (!String(draft.instructions ?? "").trim()) return { ok: false, error: `The skill ${owner}/${name} has no steps.` };
+  if (skillFlag(draft) === "hidden-text") return { ok: false, error: `Refused: skill can't be installed because ${FLAG_SAYS["hidden-text"]}.` };
+  if (!stripInvisible(String(draft.instructions ?? "")).trim()) return { ok: false, error: `The skill ${owner}/${name} has no steps.` };
   const text = skillText(draft, false), path = livePath(owner, name);
   const fresh = !(existsSync(path) && readFileSync(path, "utf8") === text);
   if (fresh) { const taken = skillTaken(name); if (taken) return { ok: false, error: taken }; }

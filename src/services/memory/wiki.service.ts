@@ -21,11 +21,13 @@ import { campDir } from "../../config/paths.js";
 // Paths inside the camp are written with forward slashes.
 const join = posix.join;
 import { stripInvisible } from "../../utils/injection.js";
+import { redact } from "../../utils/redact.js";
 
 export const WIKI_DIR = campDir("wiki");
 export type WikiSection = "facts" | "notes";
 const PAGE_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_INDEX_PAGES = 80;
+const MAX_PAGE = 100_000;
 
 export type WikiPage = { section: WikiSection; path: string; summary: string; updated: string };
 
@@ -162,24 +164,29 @@ export function wikiWrite(sections: WikiSection[]): Tool {
       }
       const dir = join(WIKI_DIR, section);
       const path = join(dir, `${page}.md`);
-      mkdirSync(dir, { recursive: true });
-      // No characters that can't be seen (utils/injection.ts): a page is read back into prompts. Its words
-      // aren't checked for instructions, as a note's are: a finding may quote one, and the wiki is framed as records.
-      const oneLine = stripInvisible(String(summary)).replace(/\s+/g, " ").trim();
-      const sourceBlock = sources.length ? `\n\nSources:\n${sources.map((s: string) => `- ${s}`).join("\n")}` : "";
-      const entry = `## ${today()}\n\n${stripInvisible(String(content)).trim()}${sourceBlock}\n`;
+      // No characters that can't be seen (utils/injection.ts) and no credentials (utils/redact.ts):
+      // summaries load into every prompt and bodies enter the search index. Words aren't checked for
+      // instructions, as a note's are: a finding may quote one, and the wiki is framed as records.
+      const oneLine = redact(stripInvisible(String(summary))).replace(/\s+/g, " ").trim();
+      const body = redact(stripInvisible(String(content))).trim();
+      const sourceBlock = sources.length ? `\n\nSources:\n${sources.map((s: string) => `- ${redact(stripInvisible(String(s))).trim()}`).join("\n")}` : "";
+      const entry = `## ${today()}\n\n${body}${sourceBlock}\n`;
 
+      let next: string;
       if (mode === "replace" || !existsSync(path)) {
         const title = page.replace(/-/g, " ");
-        writeAtomic(path, `---\nsummary: ${oneLine}\nupdated: ${today()}\n---\n\n# ${title}\n\n${entry}`);
+        next = `---\nsummary: ${oneLine}\nupdated: ${today()}\n---\n\n# ${title}\n\n${entry}`;
       } else {
         const old = readFileSync(path, "utf8")
-          .replace(/^summary:.*$/m, `summary: ${oneLine}`)
-          .replace(/^updated:.*$/m, `updated: ${today()}`);
+          .replace(/^summary:.*$/m, () => `summary: ${oneLine}`)
+          .replace(/^updated:.*$/m, () => `updated: ${today()}`);
         // The page as it will be, in one write: a crash between rewriting it and adding the entry
         // must not leave it cut short, or without what was just written.
-        writeAtomic(path, `${old}\n${entry}`);
+        next = `${old}\n${entry}`;
       }
+      if (next.length > MAX_PAGE) return `That's over ${MAX_PAGE.toLocaleString("en-US")} characters: split it into pages about one thing each.`;
+      mkdirSync(dir, { recursive: true });
+      writeAtomic(path, next);
       bustWikiCache();
       emit({ type: "changed", what: "wiki" });
       return `Saved to ${path}.`;
@@ -191,7 +198,6 @@ export function wikiWrite(sections: WikiSection[]): Tool {
 // You can add a page, change one, or take one away. A fact is yours to state, so nothing is asked
 // about where it came from; a note you write is still a note (a claim the crew weighs). The file
 // is the same kind the crew writes: a summary and a date up top, then Markdown.
-const MAX_PAGE = 100_000;
 // A page's name from its title: "Release process (2026)" → "release-process-2026".
 export const pageName = (title: string) => title.toLowerCase().normalize("NFKD").replace(/\p{M}+/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "");
 
@@ -207,17 +213,18 @@ function pageFile(path: string): { section: WikiSection; page: string; file: str
 // create: a new page (title, section); otherwise `path` names the page being changed.
 // summary: the one line the crew sees in the index. text: the page itself, in Markdown.
 export function saveWikiPage(input: { create?: unknown; path?: unknown; section?: unknown; title?: unknown; summary?: unknown; text?: unknown }): WikiPage {
-  const body = String(input.text ?? "").replace(/\r\n/g, "\n").trim();
-  const summary = String(input.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
+  const rawBody = String(input.text ?? "").replace(/\r\n/g, "\n");
+  if (rawBody.includes("\u0000")) throw fixable("That isn't text.");
+  const body = redact(stripInvisible(rawBody)).trim();
+  const summary = redact(stripInvisible(String(input.summary ?? ""))).replace(/\s+/g, " ").trim().slice(0, 140);
   if (!body) throw fixable("Write something for the page to say.");
   if (body.length > MAX_PAGE) throw fixable(`That's over ${MAX_PAGE.toLocaleString("en-US")} characters: split it into pages about one thing each.`);
-  if (body.includes("\u0000")) throw fixable("That isn't text.");
   if (!summary) throw fixable(`Give it a one-line summary: it's what the ${w("crew")} sees in the list, and how they decide whether to open the page.`);
   let section: WikiSection, page: string, file: string, title = "";
   if (input.create === true) {
     if (input.section !== "facts" && input.section !== "notes") throw fixable("Say whether it's a fact or a note.");
     section = input.section;
-    title = String(input.title ?? "").replace(/\s+/g, " ").trim();
+    title = stripInvisible(String(input.title ?? "")).replace(/\s+/g, " ").trim();
     page = pageName(title);
     if (!page || !PAGE_RE.test(page)) throw fixable("Give the page a title (letters and numbers: it becomes the file's name).");
     file = join(WIKI_DIR, section, `${page}.md`);
