@@ -22,6 +22,22 @@
 #   scripts/relay/relay.sh link       a one-time sign-in link for a phone or laptop (lasts 10 minutes)
 #   scripts/relay/relay.sh status     what's running, and whether the page answers from outside
 #
+# The star chart (scripts/launch.ts, every outpost on this machine and a way into each) can be the
+# way in from anywhere too, at an address of its own (outposts.outpostmae.app), so every outpost
+# keeps its own:
+#
+#   scripts/relay/relay.sh chart door       its DNS record, tunnel key and Caddy site, behind the
+#                                           same Google sign-in as Mae (set that up first)
+#   scripts/relay/relay.sh chart install    keep the chart and its tunnel running on this machine
+#   scripts/relay/relay.sh chart link       a one-time sign-in link for the chart (lasts 10 minutes)
+#   scripts/relay/relay.sh chart status     what's running, and whether it answers from outside
+#   scripts/relay/relay.sh chart uninstall  stop both and take their jobs away
+#
+# The chart has two locks as an outpost has: Google at the door, then a key of its own behind it
+# (camp/.chart-key; its sign-in link sets it in the browser). From there, Enter takes you to the
+# outpost's own relay address, so an outpost is entered that way only once it's on the relay
+# itself (create, server, google and install it, as above).
+#
 # Settings: override with environment variables. Keys and the server's address live in ~/.mae-relay.
 # The jobs are launchd's on macOS and systemd user services on Linux (scripts/relay/service.sh).
 #
@@ -40,7 +56,9 @@
 
 set -euo pipefail
 
-OUTPOST="${2:-${OUTPOST:-}}"
+# (`chart <command>`: the chart, run from this checkout, so outpost.sh is left on Mae.)
+if [[ "${1:-}" == chart ]]; then CHART_CMD="${2:-}"; OUTPOST=""
+else CHART_CMD=""; OUTPOST="${2:-${OUTPOST:-}}"; fi
 source "$(dirname "$0")/outpost.sh"   # OUTPOST_NAME, SLUG, CAMP_PORT, CAMP_DIR, IS_MAE, LABEL_PREFIX, TS_PORT
 
 NAME="${RELAY_NAME:-mae-relay}"
@@ -100,10 +118,15 @@ create() {
   aws lightsail put-instance-public-ports --region "$REGION" --instance-name "$NAME" --port-infos \
     fromPort=22,toPort=22,protocol=tcp fromPort=80,toPort=80,protocol=tcp fromPort=443,toPort=443,protocol=tcp >/dev/null
 
-  say "DNS: $DOMAIN → $(ip_of)"
-  local zone_id; zone_id="$(aws route53 list-hosted-zones-by-name --dns-name "$ZONE" --max-items 1 --query 'HostedZones[0].Id' --output text)"
-  aws route53 change-resource-record-sets --hosted-zone-id "$zone_id" --change-batch "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"$DOMAIN\",\"Type\":\"A\",\"TTL\":300,\"ResourceRecords\":[{\"Value\":\"$(ip_of)\"}]}}]}" >/dev/null
+  dns_point "$DOMAIN"
   say "Done. Next: $0 server$FOR"
+}
+
+# An A record for a name under the zone, pointing at the server.
+dns_point() {
+  say "DNS: $1 → $(ip_of)"
+  local zone_id; zone_id="$(aws route53 list-hosted-zones-by-name --dns-name "$ZONE" --max-items 1 --query 'HostedZones[0].Id' --output text)"
+  aws route53 change-resource-record-sets --hosted-zone-id "$zone_id" --change-batch "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"$1\",\"Type\":\"A\",\"TTL\":300,\"ResourceRecords\":[{\"Value\":\"$(ip_of)\"}]}}]}" >/dev/null
 }
 
 server() {
@@ -194,7 +217,9 @@ EOF
 put_door() { if [[ -n "$IS_MAE" ]]; then put_caddyfile; else put_site; fi; }
 
 # The site with Google sign-in at the door: Caddy asks oauth2-proxy about every request; without a
-# session a page is sent to Google, and a call from the page is told 401.
+# session a page is sent to Google, and a call from the page is told 401. What's behind the door is
+# $UPSTREAM's: to_mae (Mae, or the outpost named), or to_chart for the star chart.
+UPSTREAM=to_mae
 google_site() {
   cat <<EOF
 $DOMAIN {
@@ -229,7 +254,7 @@ $DOMAIN {
 			}
 		}
 EOF
-  to_mae
+  "$UPSTREAM"
   printf '\t}\n'
   site_headers
   printf '}\n'
@@ -393,7 +418,100 @@ status() {
   printf '%-28s %s\n' "https://$DOMAIN" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "https://$DOMAIN/" | cut -c1-60) (302 to /oauth2 = Google sign-in; 401 = password)"
 }
 
+# ---- the star chart ----
+
+HUB_PORT="${HUB_PORT:-4700}"
+CHART_DOMAIN="${RELAY_CHART_DOMAIN:-outposts.$ZONE}"
+CHART_RELAY_PORT="$((HUB_PORT + 1000))"           # on the server, loopback only (an outpost's is its port + 1000, Mae's 4748)
+CHART_TUNNEL_KEY="$DIR/chart-tunnel_ed25519"      # (not tunnel-<slug>_…: no outpost's slug can take it)
+LABEL_CHART=app.outpostmae.chart
+LABEL_CHART_TUNNEL=app.outpostmae.chart-tunnel    # (not ….chart.tunnel, which an outpost called Chart would have)
+CHART_SITE="$SITES/_chart.caddy"                  # (an outpost's slug never starts with _)
+
+# The part of the chart's site that hands requests to it. The chart answers to its own name
+# (HUB_PROXY_NAMES on its job), so the Host header goes on as the browser sent it; the
+# X-Forwarded-For Caddy adds tells the chart the request is from elsewhere, so it asks for its key.
+to_chart() {
+  cat <<EOF
+		reverse_proxy 127.0.0.1:$CHART_RELAY_PORT {
+			flush_interval -1
+		}
+EOF
+}
+
+chart_door() {
+  admin "systemctl is-active --quiet oauth2-proxy" || { echo "Google sign-in isn't on for Mae yet: run '$0 google' first. The chart shares it." >&2; exit 1; }
+  mkdir -p "$DIR"; chmod 700 "$DIR"
+  [[ -f "$CHART_TUNNEL_KEY" ]] || ssh-keygen -q -t ed25519 -N "" -C "$NAME-chart-tunnel" -f "$CHART_TUNNEL_KEY"
+  dns_point "$CHART_DOMAIN"
+  local pub key; pub="$(cat "$CHART_TUNNEL_KEY.pub")"; key="$(awk '{print $2}' "$CHART_TUNNEL_KEY.pub")"
+  say "The chart's tunnel key, and its site behind the Google sign-in"
+  admin "sudo bash -s" <<EOF
+set -euo pipefail
+f=/home/tunnel/.ssh/authorized_keys
+[[ -f "\$f" ]] || { echo "No tunnel account on the server yet: run '$0 server' first." >&2; exit 1; }
+{ grep -vF "$key" "\$f" || true; echo 'restrict,port-forwarding,permitlisten="127.0.0.1:$CHART_RELAY_PORT",command="/bin/false" $pub'; } > "\$f.new"
+mv "\$f.new" "\$f"; chown tunnel:tunnel "\$f"; chmod 600 "\$f"
+# The Google sign-in's cookie covers every name under the zone, and may send you back to any of them.
+c=/etc/oauth2-proxy/oauth2-proxy.cfg
+grep -q '^cookie_domains' "\$c" || echo 'cookie_domains = [".$ZONE"]' >> "\$c"
+grep -q '^whitelist_domains' "\$c" || echo 'whitelist_domains = [".$ZONE"]' >> "\$c"
+systemctl restart oauth2-proxy
+mkdir -p $SITES
+grep -q '^import $SITES/' /etc/caddy/Caddyfile || printf '\nimport $SITES/*.caddy\n' >> /etc/caddy/Caddyfile
+EOF
+  # Checked with the rest of Caddy's config before it's reloaded, and put back as it was if refused.
+  ( DOMAIN="$CHART_DOMAIN"; UPSTREAM=to_chart; google_site ) \
+    | admin "sudo bash -c 'f=$CHART_SITE; [[ -f \$f ]] && cp \$f \$f.old; cat > \$f; if caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then rm -f \$f.old; systemctl reload caddy; else echo \"Caddy refused the chart's site.\" >&2; if [[ -f \$f.old ]]; then mv \$f.old \$f; else rm -f \$f; fi; exit 1; fi'"
+  say "The chart's door is up at https://$CHART_DOMAIN. Next: $0 chart install"
+}
+
+chart_install() {
+  [[ -f "$CHART_TUNNEL_KEY" ]] || { echo "No tunnel key for the chart yet: run '$0 chart door' first." >&2; exit 1; }
+  if listening "$HUB_PORT" && ! job_loaded "$LABEL_CHART"; then
+    sleep 3
+    listening "$HUB_PORT" && { echo "Something else is on port $HUB_PORT (npm start?). Stop it first." >&2; exit 1; }
+  fi
+  # The chart answers to its relay name, and sends you into each outpost at that outpost's own
+  # relay address: mae.$ZONE for Mae, <slug>.$ZONE for the others (outpost.sh's SLUG).
+  IS_CHART=1 HUB_PROXY_NAMES="$CHART_DOMAIN" HUB_RELAY="https://{slug}.$ZONE/" \
+    job_put "$LABEL_CHART" "$(lasting_bin npm)" start -- --no-open
+  job_put "$LABEL_CHART_TUNNEL" /usr/bin/ssh -N -i "$CHART_TUNNEL_KEY" \
+    -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$DIR/known_hosts" -o BatchMode=yes \
+    -R "127.0.0.1:$CHART_RELAY_PORT:127.0.0.1:$HUB_PORT" "tunnel@$(ip_of)"
+  say "Running. Logs: $DIR/$LABEL_CHART.log. Next: $0 chart link"
+}
+
+chart_link() {
+  local keyfile="$REPO/camp/.chart-key"
+  [[ -f "$keyfile" ]] || { echo "The chart has no key yet: it makes one when it starts with its relay name ('$0 chart install')." >&2; exit 1; }
+  curl -fsS -X POST -H "x-hub-token: $(cat "$keyfile")" -H "content-type: application/json" -d '{}' "http://127.0.0.1:$HUB_PORT/api/login/link" \
+    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const l=JSON.parse(s).link;console.log(l.replace(/^[^#]*/,"https://'"$CHART_DOMAIN"'/"))})'
+}
+
+chart_status() {
+  for l in "$LABEL_CHART" "$LABEL_CHART_TUNNEL"; do
+    printf '%-28s %s\n' "$l" "$(job_state "$l")"
+  done
+  printf '%-28s %s\n' "The chart here (:$HUB_PORT)" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HUB_PORT/")"
+  printf '%-28s %s\n' "https://$CHART_DOMAIN" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "https://$CHART_DOMAIN/" | cut -c1-60) (302 to /oauth2 = Google sign-in)"
+}
+
+chart_uninstall() {
+  for l in "$LABEL_CHART" "$LABEL_CHART_TUNNEL"; do job_remove "$l"; done
+  say "Stopped. (Its site is still on the server: delete $CHART_SITE there and reload Caddy to take it down.)"
+}
+
+if [[ "${1:-}" == chart ]]; then
+  case "$CHART_CMD" in
+    door|install|link|status|uninstall) "chart_$CHART_CMD" ;;
+    *) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  esac
+  exit 0
+fi
+
 case "${1:-}" in
   create|server|google|password|install|camp|uninstall|link|status) "$1" ;;
-  *) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

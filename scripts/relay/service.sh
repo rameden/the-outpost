@@ -11,8 +11,9 @@
 #                                        sleep while it runs (caffeinate on macOS; empty on Linux,
 #                                        where an always-on box masks sleep instead: see job_put)
 #
-# Each job runs from this checkout with node's folder on its PATH (a lasting one: lasting_bin), CAMP_PROXY_NAMES and
-# OUTPOSTS_DIR passed on when set, and its output appended to $DIR/<label>.log. It's started again
+# Each job runs from this checkout with node's folder on its PATH (a lasting one: lasting_bin),
+# CAMP_PROXY_NAMES, the star chart's HUB_PROXY_NAMES and HUB_RELAY, and OUTPOSTS_DIR passed on when
+# set, and its output appended to $DIR/<label>.log. It's started again
 # whenever it stops (15 s apart), as KeepAlive does on a Mac.
 #
 # On Linux the job is ~/.config/systemd/user/<label>.service, and lingering is turned on for you
@@ -49,9 +50,11 @@ plist() { # label, then the program and its arguments
   for a in "$@"; do printf '    <string>%s</string>\n' "$a"; done
   printf '  </array>\n  <key>WorkingDirectory</key><string>%s</string>\n' "$REPO"
   printf '  <key>EnvironmentVariables</key><dict>\n    <key>PATH</key><string>%s</string>\n' "$(job_path)"
-  [[ -n "${CAMP_PROXY_NAMES:-}" ]] && printf '    <key>CAMP_PROXY_NAMES</key><string>%s</string>\n' "$CAMP_PROXY_NAMES"
-  # So `npm run outpost -- start` finds the outpost where this shell does.
-  [[ -z "$IS_MAE" && -n "${OUTPOSTS_DIR:-}" ]] && printf '    <key>OUTPOSTS_DIR</key><string>%s</string>\n' "$OUTPOSTS_DIR"
+  local v; for v in CAMP_PROXY_NAMES HUB_PROXY_NAMES HUB_RELAY; do
+    [[ -n "${!v:-}" ]] && printf '    <key>%s</key><string>%s</string>\n' "$v" "${!v}"
+  done
+  # So `npm run outpost -- start` (and the star chart) finds the outposts where this shell does.
+  [[ ( -z "$IS_MAE" || -n "${IS_CHART:-}" ) && -n "${OUTPOSTS_DIR:-}" ]] && printf '    <key>OUTPOSTS_DIR</key><string>%s</string>\n' "$OUTPOSTS_DIR"
   printf '  </dict>\n'
   printf '  <key>RunAtLoad</key><true/>\n  <key>KeepAlive</key><true/>\n  <key>ThrottleInterval</key><integer>15</integer>\n'
   printf '  <key>StandardOutPath</key><string>%s/%s.log</string>\n  <key>StandardErrorPath</key><string>%s/%s.log</string>\n' "$DIR" "$label" "$DIR" "$label"
@@ -67,8 +70,10 @@ unit() { # label, then the program and its arguments
   printf '[Unit]\nDescription=Outpost: %s\n# Keep starting it again however often it stops, as KeepAlive does on a Mac.\nStartLimitIntervalSec=0\n\n' "$label"
   printf '[Service]\nWorkingDirectory=%s\nExecStart=%s\n' "$REPO" "$cmd"
   printf 'Environment=%s\n' "$(sd_quote "PATH=$(job_path)")"
-  [[ -n "${CAMP_PROXY_NAMES:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "CAMP_PROXY_NAMES=$CAMP_PROXY_NAMES")"
-  [[ -z "$IS_MAE" && -n "${OUTPOSTS_DIR:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "OUTPOSTS_DIR=$OUTPOSTS_DIR")"
+  local v; for v in CAMP_PROXY_NAMES HUB_PROXY_NAMES HUB_RELAY; do
+    [[ -n "${!v:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "$v=${!v}")"
+  done
+  [[ ( -z "$IS_MAE" || -n "${IS_CHART:-}" ) && -n "${OUTPOSTS_DIR:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "OUTPOSTS_DIR=$OUTPOSTS_DIR")"
   printf 'Restart=always\nRestartSec=15\n'
   printf 'StandardOutput=append:%s/%s.log\nStandardError=append:%s/%s.log\n\n' "$DIR" "$label" "$DIR" "$label"
   printf '[Install]\nWantedBy=default.target\n'
