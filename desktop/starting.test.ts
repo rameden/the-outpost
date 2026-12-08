@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { startingBackground, startingPage } from "./starting.ts";
+import { sayingNow, startingBackground, startingPage } from "./starting.ts";
 
 test("the starting page says what it's told, with nothing in the words read as markup", () => {
   const page = startingPage(`Restarting <b>Outpost</b> & "co"…`);
@@ -28,4 +28,13 @@ test("the window is the page's colour before the page has drawn: dark by default
   assert.ok(!dark.includes(`<html lang="en" class="light">`));
   assert.ok(light.includes(`<html lang="en" class="light">`));
   assert.ok(!dark.includes("prefers-color-scheme"));
+});
+
+test("the starting page's words can be changed as it waits: set as text, the second line empty until then", () => {
+  const page = startingPage("Contacting OP-NUC (ssh op-nuc-pages)…");
+  assert.match(page, /<p id="detail"><\/p>/);
+  const run = sayingNow("Contacting OP-NUC…", `</script><b>"x"</b>`);
+  assert.ok(run.includes(".textContent = "));
+  assert.ok(!run.includes("innerHTML"));
+  assert.ok(run.includes(JSON.stringify(`</script><b>"x"</b>`)));
 });
