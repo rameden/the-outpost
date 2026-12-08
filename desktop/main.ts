@@ -14,11 +14,16 @@
 // Closing a window never stops anything.
 //
 // In remote mode (Outpost → Star Chart on Another Machine; remote.ts) the chart is another
-// machine's, reaching this one's port through a tunnel, and the app never starts one: with the
-// port not answering it shows the waiting window until it does, and opens the chart then. A chart
-// that isn't the app's (remote or already up) is watched while its windows are open: when its
-// port goes and comes back (the tunnel dropped and was made again), the windows whose page didn't
-// load meanwhile are loaded again. Quitting leaves such a chart alone, as it always has.
+// machine's, reaching this one's port through an SSH tunnel, and the app never starts one. Given
+// the tunnel's alias, the app runs the tunnel itself (ssh -N, started again with a growing wait
+// each time it goes, stopped when the app quits), unless something already answers on the chart's
+// port as it opens (a tunnel started by hand), which it uses as it is. With the chart not answering
+// it shows the waiting window, with what ssh said went wrong under its line, until it does; then
+// says the chart was loaded from off world (there and in the chart window's title) and opens it.
+// A chart that isn't the app's (remote or already up) is watched while its windows are open: when
+// its port goes and comes back (the tunnel dropped and was made again), the windows whose page
+// didn't load meanwhile are loaded again. Quitting leaves such a chart alone, as it always has;
+// the only thing it stops is the app's own tunnel.
 //
 // This same file is what Outpost.app runs, the app you open from Finder (npm run app:build): its
 // loader (loader.ts) finds the checkout and loads this from it. Nothing has a terminal then, so
@@ -47,12 +52,12 @@ import { chartIcon, ICON_SIZE, iconPage, LOOK_CHANNEL, lookFrom, outpostIcon, ty
 import { askFrom, barBounds, FIND_CHANNEL, findBarPage, FOUND_CHANNEL, type FindTell } from "./find.ts";
 import { openLog, type Log } from "./log.ts";
 import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
-import { startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
+import { sayingNow, startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
-import { afterCheck, chartPlan, LOCAL, readRemote, remoteText, waitingLine, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
+import { afterCheck, chartPlan, forwardFailed, LOCAL, OFF_WORLD, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
 import { loginPath } from "./shellpath.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
@@ -83,6 +88,7 @@ const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
 const DRAWN_WAIT = 10_000;   // a window whose page never draws is shown anyway after this long
 const ANSWER_WAIT = 3_000;   // how long the chart has to answer, when that's what's asked (remote mode)
+const HANDOVER_WAIT = 1_200; // how long the waiting window says the chart was loaded from off world before it opens
 const REDRAWN_WAIT = 1_000;  // a maximized window whose page doesn't say it has drawn itself again is shown anyway after this long
 
 app.setName("Outpost");
@@ -97,6 +103,14 @@ let chart: ChildProcess | null = null;
 // Remote mode (remote.ts), and the window shown while waiting for a remote chart's port to answer.
 let remote: Remote = LOCAL;
 let waitWin: BrowserWindow | null = null;
+// The app's own tunnel in remote mode (remote.ts): the ssh while it runs, whether it's to be kept
+// up, how many times running it has gone, the start waiting to happen, and the last thing ssh said
+// went wrong, said plainly for the waiting window.
+let tunnel: ChildProcess | null = null;
+let tunnelWanted = false;
+let tunnelFailures = 0;
+let tunnelRetry: NodeJS.Timeout | null = null;
+let trouble = "";
 // The windows whose page didn't load (the chart's port wasn't answering), by their webContents:
 // loaded again when the port answers once more.
 const unloaded = new Set<number>();
@@ -271,21 +285,96 @@ function toggleRemote() {
   }
 }
 
-// Remote mode with the chart's port not answering: the waiting window until it answers, or until
-// remote mode is turned off (then the chart is started here after all).
+// Remote mode with the chart not answering: the tunnel started (given its alias), and the waiting
+// window until the chart answers, or until remote mode is turned off (then the tunnel is stopped
+// and the chart started here after all).
 async function waitForChart(): Promise<Exclude<ChartPlan, "wait">> {
-  log?.say(`Remote mode: nothing on port ${HUB} yet, so waiting for the star chart${remote.machine ? ` on ${remote.machine}` : ""} to come through the tunnel.`);
+  log?.say(`Remote mode: nothing answers on port ${HUB} yet, so ${remote.tunnel ? `starting the tunnel (ssh ${remote.tunnel}) and ` : ""}waiting for the star chart${remote.machine ? ` on ${remote.machine}` : ""}.`);
   waitWin = startingWindow(waitingLine(remote));
+  if (wantsTunnel(remote, false)) keepTunnel();
   try {
     for (;;) {
       await new Promise((done) => setTimeout(done, WAIT_EVERY));
+      if (!remote.on) { // turned off: as if the app had opened without it, once the tunnel has let go of the ports
+        await stopTunnel();
+        return chartPlan(remote, await chartUp()) === "open" ? "open" : "start";
+      }
       const plan = chartPlan(remote, await chartUp());
-      if (plan !== "wait") return plan;
+      if (plan === "wait") continue;
+      trouble = "";
+      say(OFF_WORLD);
+      await new Promise((done) => setTimeout(done, HANDOVER_WAIT));
+      return plan;
     }
   } finally {
     if (!waitWin.isDestroyed()) waitWin.destroy();
     waitWin = null;
   }
+}
+
+// The waiting window's words: its line, and what went wrong under it.
+function say(line = waitingLine(remote)) {
+  if (waitWin && !waitWin.isDestroyed()) waitWin.webContents.executeJavaScript(sayingNow(line, trouble)).catch(() => { /* not loaded yet, or gone */ });
+}
+
+// The tunnel kept up: started now if it isn't running or about to be.
+function keepTunnel() {
+  if (!remote.tunnel) return;
+  tunnelWanted = true;
+  if (!tunnel && !tunnelRetry) runTunnel();
+}
+
+// ssh -N on the alias, its complaints in the log and (plainly) on the waiting window, and when it
+// goes, started again after a wait that grows each time it goes (remote.ts retryAfter), for as long
+// as remote mode is on and the app wants it. Opened from Finder, the app has the system's agent
+// (launchd gives every app SSH_AUTH_SOCK), so a key loaded with ssh-add works with no prompt.
+function runTunnel() {
+  tunnelRetry = null;
+  const alias = remote.tunnel;
+  if (!tunnelWanted || !remote.on || !alias) return;
+  if (!process.env.SSH_AUTH_SOCK) log?.say("SSH_AUTH_SOCK isn't set, so ssh can't reach the agent: only a key with no passphrase will do.");
+  log?.say(`Starting the tunnel: ${SSH} ${tunnelArgs(alias).join(" ")}`);
+  const started = Date.now();
+  const child = spawn(SSH, tunnelArgs(alias), { stdio: ["ignore", "ignore", "pipe"] });
+  tunnel = child;
+  let pending = "";
+  let last = "";
+  const heard = (line: string) => {
+    if (!line.trim()) return;
+    const like = line.trim().replace(/\d+/g, "#"); // "channel 3: open failed…" and "channel 4: …" are the same line
+    if (like !== last) log?.say(`ssh ${alias}: ${line.trim()}`); // logged once, not at each look at a chart not running there
+    last = like;
+    const plain = troubleLine(line, remote);
+    if (plain) { trouble = plain; say(); }
+    if (forwardFailed(line) && child.exitCode === null) child.kill("SIGTERM"); // half a tunnel: stopped, and started again later (remote.ts)
+  };
+  child.stderr?.on("data", (chunk: Buffer) => {
+    pending += chunk.toString("utf8");
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop() ?? "";
+    for (const line of lines) heard(line);
+  });
+  child.once("error", (e) => heard(`ssh didn't start: ${e.message}`));
+  child.once("close", (code, signal) => {
+    heard(pending);
+    tunnel = null;
+    log?.say(`The tunnel (ssh ${alias}) ${signal ? `was stopped (${signal})` : `exited with code ${code}`}.`);
+    if (!tunnelWanted || !remote.on) return;
+    tunnelFailures = Date.now() - started >= STAYED_UP ? 1 : tunnelFailures + 1;
+    const wait = retryAfter(tunnelFailures);
+    log?.say(`Starting the tunnel again in ${wait / 1000}s.`);
+    tunnelRetry = setTimeout(runTunnel, wait);
+  });
+}
+
+// The tunnel stopped, and not started again; resolved once its ssh has gone (and with it its hold
+// on the ports).
+function stopTunnel(): Promise<void> {
+  tunnelWanted = false;
+  if (tunnelRetry) { clearTimeout(tunnelRetry); tunnelRetry = null; }
+  const kid = tunnel;
+  if (!kid) return Promise.resolve();
+  return new Promise((done) => { kid.once("close", () => done()); kid.kill("SIGTERM"); });
 }
 
 // A chart that isn't the app's, watched while the app is open. (The app's own chart is a child of
@@ -300,7 +389,11 @@ function watchChart() {
       looking = false;
       const change = afterCheck(up, now);
       up = now;
-      if (change === "lost") log?.say(`The star chart on port ${HUB} stopped answering${remote.on ? " (remote mode: the tunnel is down?)" : ""}. Nothing is started here; its windows are loaded again when it's back.`);
+      if (change === "lost") {
+        log?.say(`The star chart on port ${HUB} stopped answering${remote.on ? " (remote mode: the tunnel is down?)" : ""}. Nothing is started here; its windows are loaded again when it's back.`);
+        // A tunnel started by hand that has gone: the app keeps its own up from here.
+        if (wantsTunnel(remote, false)) keepTunnel();
+      }
       if (change === "back") {
         const again = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && unloaded.has(w.webContents.id));
         log?.say(`The star chart on port ${HUB} is back${again.length ? `: loading ${again.length} window${again.length === 1 ? "" : "s"} again` : ""}.`);
@@ -379,6 +472,12 @@ function openChart() {
   if (chartWin && !chartWin.isDestroyed()) { show(chartWin); return; }
   chartWin = placedWindow(places.chart, { width: 1100, height: 800 }, (p) => { places.chart = p; });
   guard(chartWin.webContents, HUB);
+  // Another machine's chart says so in its title bar: the chart's own title, then "Star Chart loaded from off world".
+  chartWin.on("page-title-updated", (e, title) => {
+    if (!remote.on || chart) return;
+    e.preventDefault();
+    chartWin?.setTitle(offWorldTitle(title));
+  });
   chartWin.on("closed", () => { chartWin = null; });
   void chartWin.loadURL(chartUrl);
 }
@@ -803,6 +902,8 @@ if (!app.requestSingleInstanceLock()) {
     setTimeout(() => { if (kid.exitCode === null && kid.signalCode === null) kid.kill("SIGKILL"); }, STOP_WAIT).unref();
     kid.kill("SIGTERM");
   });
+  // The app's own tunnel goes with it. (Nothing on the other machine is touched.)
+  app.on("will-quit", () => { void stopTunnel(); });
   // Told to stop from outside (Ctrl+C in the terminal it was started from): no box to answer.
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { sure = true; app.quit(); });
 
