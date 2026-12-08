@@ -59,7 +59,7 @@ export const campOf = (outpost: string, ...parts: string[]): string => join(outp
 // until it's added, so every record the camp keeps is listed in one place.
 export const CAMP_FILES = [
   // the outpost and you
-  "outpost.json", "settings.json", "about-you.md", "about-you.archive.md", ".token", ".chart-key", ".env.secrets.json", "PAUSE",
+  "outpost.json", "settings.json", "about-you.md", "about-you.archive.md", ".token", ".chart-key", ".chart-again.json", ".env.secrets.json", "PAUSE",
   // the conversation and its runs
   "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "queue.json", "goals.json", "errors.jsonl",
   "limits.json", "adhd-versions.json", "notes.json", "notes-restored.json", "tickets.json", "ideas-passed.json",

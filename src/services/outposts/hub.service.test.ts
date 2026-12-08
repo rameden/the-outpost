@@ -4,7 +4,7 @@ import { test } from "node:test";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { atAddress, chartAddress, chartKey, hubHostOk, hubLanEnv, hubPage, hubRoute, outpostAddress, outpostFacts, relayAddress, runsGoing, signInLinkIn } from "./hub.service.ts";
@@ -201,9 +201,10 @@ test("an outpost started elsewhere is launched with a link asked of it, else its
   }
 });
 
-test("the chart restarts only when the desktop app started it, and answers before it goes", async () => {
+test("the chart restarts only when something will start it again, and answers before it goes", async () => {
   const ask = (url: string, token: string, path: string) => fetch(`${url}${path}`, { method: "POST", headers: { "x-hub-token": token, "content-type": "application/json" }, body: "{}" });
-  const terminal = startHub({ port: 0, log: () => {} });
+  const againFile = join(mkdtempSync(join(tmpdir(), "outpost-hub-again-")), ".chart-again.json");
+  const terminal = startHub({ port: 0, log: () => {}, againFile });
   const url = await terminal.listen();
   try {
     const r = await ask(url, terminal.token, "api/restart");
@@ -212,16 +213,44 @@ test("the chart restarts only when the desktop app started it, and answers befor
   } finally { await terminal.close(); }
 
   let restarted = 0;
-  const app = startHub({ port: 0, log: () => {}, restart: () => { restarted++; } });
+  assert.equal(existsSync(againFile), false); // refused: nothing noted
+  const app = startHub({ port: 0, log: () => {}, restart: () => { restarted++; }, againFile });
   const appUrl = await app.listen();
   try {
     const r = await ask(appUrl, app.token, "api/restart");
     assert.equal(r.status, 200);
+    // It says which start it is, as every answer does, so a page waiting on it knows when it's back.
+    const { boot } = (await r.json()) as { boot: string };
+    assert.match(boot, /^[0-9a-f]{12}$/);
+    assert.equal(r.headers.get("x-chart-boot"), boot);
     await new Promise((done) => setImmediate(done));
     assert.equal(restarted, 1);
+    assert.deepEqual(JSON.parse(readFileSync(againFile, "utf8")), { ids: [] }); // none of its own going
     const s = await fetch(`${appUrl}api/update`, { headers: { "x-hub-token": app.token } });
     assert.equal(((await s.json()) as { canRestart: boolean }).canRestart, true);
   } finally { await app.close(); }
+});
+
+test("back from a restart, the chart starts again the outposts it had going, once", async () => {
+  const home = mkdtempSync(join(tmpdir(), "outpost-hub-again-"));
+  const away = await fakeOutpost(randomBytes(24).toString("hex"), () => "unused"); // already up: launching it asks for a link
+  mkdirSync(join(home, "away", "camp"), { recursive: true });
+  writeFileSync(join(home, "away", "camp", "outpost.json"), JSON.stringify({ name: "Away", port: away.port }));
+  const againFile = join(home, ".chart-again.json");
+  writeFileSync(againFile, JSON.stringify({ ids: ["away", "gone-since", 7] }));
+  const before = process.env.OUTPOSTS_DIR;
+  process.env.OUTPOSTS_DIR = home;
+  const hub = startHub({ port: 0, log: () => {}, againFile });
+  try {
+    await hub.listen();
+    assert.deepEqual(await hub.bringBack(), ["Away"]); // one no longer on the chart, and junk, are passed over
+    assert.equal(existsSync(againFile), false);
+    assert.deepEqual(await hub.bringBack(), []);         // once: a plain start after it brings back nothing
+  } finally {
+    await hub.close();
+    await away.close();
+    if (before === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = before;
+  }
 });
 
 // A request as the relay's Caddy hands it over, through the tunnel: from this machine, addressed to

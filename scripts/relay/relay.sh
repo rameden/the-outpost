@@ -18,6 +18,7 @@
 #   scripts/relay/relay.sh password   or: a password at the door instead (prompts; never echoed)
 #   scripts/relay/relay.sh install    keep Mae and the tunnel running on this machine
 #   scripts/relay/relay.sh camp       (re)start just Mae's job (scripts/tailscale.sh uses it)
+#   scripts/relay/relay.sh restart    start Mae again, as it's kept (over SSH, when its page won't do)
 #   scripts/relay/relay.sh uninstall  stop both and take their jobs away
 #   scripts/relay/relay.sh link       a one-time sign-in link for a phone or laptop (lasts 10 minutes)
 #   scripts/relay/relay.sh status     what's running, and whether the page answers from outside
@@ -30,6 +31,8 @@
 #                                           same Google sign-in as Mae (set that up first)
 #   scripts/relay/relay.sh chart install    keep the chart and its tunnel running on this machine
 #   scripts/relay/relay.sh chart link       a one-time sign-in link for the chart (lasts 10 minutes)
+#   scripts/relay/relay.sh chart restart    start the chart again, and the outposts it had going
+#                                           (as Restart in its page's Updates panel does)
 #   scripts/relay/relay.sh chart status     what's running, and whether it answers from outside
 #   scripts/relay/relay.sh chart uninstall  stop both and take their jobs away
 #
@@ -410,6 +413,11 @@ link() {
     | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const l=JSON.parse(s).link;console.log(l.replace(/^[^#]*/,"https://'"$DOMAIN"'/"))})'
 }
 
+restart() {
+  job_restart "$LABEL_CAMP"
+  say "$OUTPOST_NAME is starting again. Logs: $DIR/$LABEL_CAMP.log"
+}
+
 status() {
   for l in "$LABEL_CAMP" "$LABEL_TUNNEL"; do
     printf '%-28s %s\n' "$l" "$(job_state "$l")"
@@ -490,6 +498,18 @@ chart_link() {
     | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const l=JSON.parse(s).link;console.log(l.replace(/^[^#]*/,"https://'"$CHART_DOMAIN"'/"))})'
 }
 
+# Asked of the running chart, so it notes the outposts it has going and starts them again once
+# it's back; one that doesn't answer (stuck) has its job started again, which can't.
+chart_restart() {
+  if listening "$HUB_PORT"; then
+    (cd "$REPO" && HUB_PORT="$HUB_PORT" node --import tsx scripts/launch.ts --restart ${ANYWAY:+--anyway}) && return
+    echo "The chart didn't take the restart (above)." >&2
+    [[ -z "${ANYWAY:-}" ]] && { echo "To start its job again regardless, and stop the outposts it started: ANYWAY=1 $0 chart restart" >&2; exit 1; }
+  fi
+  job_restart "$LABEL_CHART"
+  say "The chart's job is starting again. Logs: $DIR/$LABEL_CHART.log"
+}
+
 chart_status() {
   for l in "$LABEL_CHART" "$LABEL_CHART_TUNNEL"; do
     printf '%-28s %s\n' "$l" "$(job_state "$l")"
@@ -505,13 +525,13 @@ chart_uninstall() {
 
 if [[ "${1:-}" == chart ]]; then
   case "$CHART_CMD" in
-    door|install|link|status|uninstall) "chart_$CHART_CMD" ;;
+    door|install|link|restart|status|uninstall) "chart_$CHART_CMD" ;;
     *) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
   esac
   exit 0
 fi
 
 case "${1:-}" in
-  create|server|google|password|install|camp|uninstall|link|status) "$1" ;;
+  create|server|google|password|install|camp|restart|uninstall|link|status) "$1" ;;
   *) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

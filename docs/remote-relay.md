@@ -31,6 +31,16 @@ scripts/relay/relay.sh chart link      # a one-time sign-in link for the chart
 
 It has its own address rather than taking Mae's, so every outpost keeps its own (`mae.outpostmae.app` still opens Mae). Behind the Google door the chart asks for a key of its own, `camp/.chart-key` in this checkout (the same one LAN mode uses), which its sign-in link sets in the browser; from this machine it stays keyless at `http://localhost:4700/`. Enter takes you to the outpost's own relay address (`https://<slug>.outpostmae.app/`, from `HUB_RELAY` on the chart's job), so an outpost is entered that way once it's on the relay itself. To sign every browser out of the chart, delete `camp/.chart-key` and restart its job.
 
+#### Restarting it from afar
+
+On a machine nobody sits at (a NUC, say), the chart can restart itself: Restart in its page's Updates panel stops the chart and the outposts it started, its job starts it again, and it starts those outposts again. The page waits through it and loads again once the chart is back. It works because the job tells the chart it's kept running (`OUTPOST_SUPERVISED=1` in the job, which `relay.sh chart install` writes); a chart whose job was installed before that needs `relay.sh chart install` once more. Over SSH, the same restart:
+
+```
+scripts/relay/relay.sh chart restart   # asks the chart, as its page does (ANYWAY=1 to cut off runs going, or to start a stuck job again)
+scripts/relay/relay.sh restart [Name]  # an outpost kept by a job of its own (relay.sh install): starts its job again
+npm start -- --restart                 # the chart's restart, asked on its machine however it was started
+```
+
 ## The landing page
 
 `docs/landing.html` is the public page at `https://outpostmae.app`, and `docs/index.html` (the Tour) is at `https://outpostmae.app/about`: a private S3 bucket behind CloudFront, with a free ACM certificate, and Route 53 pointing the domain and `www` (which redirects) at it. It's all one CloudFormation stack, `infra/site.yaml`, in us-east-1. `npm run site -- setup` makes it the first time (5–15 minutes), `npm run site -- deploy` puts up both pages (with the film, favicon and screenshots they use) after you change them, and `npm run site -- status` checks it from outside. It only touches the apex and `www` records, so the relay's `mae.outpostmae.app` and the outposts' subdomains stay as they are. For another domain, set `SITE_DOMAIN` (its hosted zone must be in the same account).

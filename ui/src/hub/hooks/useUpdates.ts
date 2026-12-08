@@ -9,16 +9,37 @@ export type Updates = {
   error: string;
   busy: "checking" | "updating" | "restarting" | null;
   result: UpdateResult | null;
-  stops: Stop[];               // what restarting would stop, read when a restart is due
+  stops: Stop[];               // what restarting would stop, read when the chart can restart
   check: (fresh?: boolean) => Promise<void>;
   update: () => Promise<void>;
   restart: () => Promise<void>;
 };
 
+// How long a restart may take before the page stops waiting: a job waits 15 s to start the chart
+// again, then it builds the page and starts its outposts.
+const BACK_WITHIN = 5 * 60_000;
+const LOOK_EVERY = 2000;
+
+// The chart is back from a restart once its page answers with a mark other than the one it had
+// (x-chart-boot, scripts/launch.ts). Through the relay, a chart that's down is Caddy's 502.
+export async function backFrom(was: string, o: { within?: number; every?: number; look?: () => Promise<Response> } = {}): Promise<boolean> {
+  const look = o.look ?? (() => fetch("/", { cache: "no-store" }));
+  const until = Date.now() + (o.within ?? BACK_WITHIN);
+  while (Date.now() < until) {
+    await new Promise((done) => setTimeout(done, o.every ?? LOOK_EVERY));
+    try {
+      const r = await look();
+      const now = r.headers.get("x-chart-boot");
+      if (r.ok && now && now !== was) return true;
+    } catch { /* still down */ }
+  }
+  return false;
+}
+
 // What the chart says about updates (scripts/launch.ts, src/services/outposts/update.service.ts):
 // asked as the page loads and on coming back to it (the chart fetches at most every half hour
 // then), and afresh when the Updates panel opens.
-export function useUpdates(ask: Ask): Updates {
+export function useUpdates(ask: Ask, reload: () => void = () => window.location.reload()): Updates {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<Updates["busy"]>(null);
@@ -26,12 +47,21 @@ export function useUpdates(ask: Ask): Updates {
   const [stops, setStops] = useState<Stop[]>([]);
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+  // What a restart would stop: the outposts the chart started, and the runs going in them.
+  const loadStops = useCallback(() => {
+    ask<{ stops: Stop[] }>("/api/quitting").then((r) => setStops(r.stops ?? []), () => setStops([]));
+  }, [ask]);
+
   const check = useCallback(async (fresh = false) => {
     if (fresh) setBusy("checking");
-    try { setStatus(await ask<UpdateStatus>(fresh ? "/api/update?fresh=1" : "/api/update")); setError(""); }
+    try {
+      const s = await ask<UpdateStatus>(fresh ? "/api/update?fresh=1" : "/api/update");
+      setStatus(s); setError("");
+      if (fresh && (s.canRestart || s.restart)) loadStops();
+    }
     catch (e) { setError(why(e)); }
     finally { if (fresh) setBusy(null); }
-  }, [ask]);
+  }, [ask, loadStops]);
 
   useEffect(() => {
     const quiet = () => void check();
@@ -40,12 +70,9 @@ export function useUpdates(ask: Ask): Updates {
     return () => window.removeEventListener("pageshow", quiet);
   }, [check]);
 
-  // Once a restart is due, what it would stop: the outposts the chart started, and the runs going in them.
-  const due = !!status?.restart;
-  useEffect(() => {
-    if (!due) return;
-    ask<{ stops: Stop[] }>("/api/quitting").then((r) => setStops(r.stops ?? []), () => setStops([]));
-  }, [due, ask]);
+  // Once a restart is due or can be asked for, what it would stop.
+  const could = !!status?.restart || !!status?.canRestart;
+  useEffect(() => { if (could) loadStops(); }, [could, loadStops]);
 
   const update = async () => {
     setBusy("updating"); setError(""); setResult(null);
@@ -54,11 +81,16 @@ export function useUpdates(ask: Ask): Updates {
     finally { setBusy(null); }
   };
 
-  // The desktop app closes this window as it starts again, so "Restarting…" stays until it does.
+  // The desktop app closes this window as it starts again. In a browser (through the relay, say)
+  // "Restarting…" stays until the chart is back, and then the page loads again from it.
   const restart = async () => {
     setBusy("restarting"); setError("");
-    try { await ask("/api/restart", {}); }
-    catch (e) { setError(why(e)); setBusy(null); }
+    let was = "";
+    try { was = (await ask<{ boot?: string }>("/api/restart", {})).boot ?? ""; }
+    catch (e) { setError(why(e)); setBusy(null); return; }
+    if (await backFrom(was)) return reload();
+    setError("Outpost hasn't come back after five minutes. Its log on that machine says why (scripts/relay/relay.sh chart status).");
+    setBusy(null);
   };
 
   return { status, error, busy, result, stops, check, update, restart };

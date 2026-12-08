@@ -338,6 +338,23 @@ describe("the star chart's Updates", () => {
     expect(within(document.body).getByText("Restarting Outpost…").closest(".starloop")).toBeTruthy(); // the star loop covers the wait
   });
 
+  it("offers a restart at any time when something will start the chart again, and says what it stops", async () => {
+    const calls = serve([outpost({ running: true, ours: true })], {
+      "/api/update": () => ({ json: status() }),
+      "/api/update?fresh=1": () => ({ json: status() }),
+      "/api/quitting": () => ({ json: { stops: [{ name: "Mae", runs: 0 }] } }),
+      "/api/restart": () => ({ json: { restarting: true, boot: "aaaaaaaaaaaa" } }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText(/up to date/)).toBeTruthy();
+    expect(await within(panel).findByText(/then starts them all again: Mae/)).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Restart" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/restart")).toBe(true));
+    expect(within(panel).getByRole("button", { name: "Restarting…" })).toBeTruthy();
+  });
+
   it("explains why a checkout on another branch can't be updated, and offers no Update", async () => {
     serve([outpost({})], {
       "/api/update": () => ({ json: status({ branch: "feature", behind: 1, blocked: "This checkout is on the branch feature, not main." }) }),

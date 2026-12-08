@@ -3,6 +3,7 @@
 #
 #   job_put <label> <program> [args…]   write the job and (re)start it, now and at every boot
 #   job_remove <label>                   stop it and take it away
+#   job_restart <label>                  stop it and start it again, now
 #   job_loaded <label>                   true when the job is there
 #   job_state <label>                    what it's doing (running, active, failed…) or "not loaded"
 #   listening <port>                     true when something on this machine listens on the port
@@ -14,7 +15,8 @@
 # Each job runs from this checkout with node's folder on its PATH (a lasting one: lasting_bin),
 # CAMP_PROXY_NAMES, the star chart's HUB_PROXY_NAMES and HUB_RELAY, and OUTPOSTS_DIR passed on when
 # set, and its output appended to $DIR/<label>.log. It's started again
-# whenever it stops (15 s apart), as KeepAlive does on a Mac.
+# whenever it stops (15 s apart), as KeepAlive does on a Mac. OUTPOST_SUPERVISED=1 tells what it
+# runs so: the star chart can then restart itself when asked from its page, by exiting.
 #
 # On Linux the job is ~/.config/systemd/user/<label>.service, and lingering is turned on for you
 # (loginctl enable-linger, with sudo if it has to) so it runs from boot, logged in or not.
@@ -50,6 +52,7 @@ plist() { # label, then the program and its arguments
   for a in "$@"; do printf '    <string>%s</string>\n' "$a"; done
   printf '  </array>\n  <key>WorkingDirectory</key><string>%s</string>\n' "$REPO"
   printf '  <key>EnvironmentVariables</key><dict>\n    <key>PATH</key><string>%s</string>\n' "$(job_path)"
+  printf '    <key>OUTPOST_SUPERVISED</key><string>1</string>\n'
   local v; for v in CAMP_PROXY_NAMES HUB_PROXY_NAMES HUB_RELAY; do
     [[ -n "${!v:-}" ]] && printf '    <key>%s</key><string>%s</string>\n' "$v" "${!v}"
   done
@@ -70,6 +73,7 @@ unit() { # label, then the program and its arguments
   printf '[Unit]\nDescription=Outpost: %s\n# Keep starting it again however often it stops, as KeepAlive does on a Mac.\nStartLimitIntervalSec=0\n\n' "$label"
   printf '[Service]\nWorkingDirectory=%s\nExecStart=%s\n' "$REPO" "$cmd"
   printf 'Environment=%s\n' "$(sd_quote "PATH=$(job_path)")"
+  printf 'Environment=OUTPOST_SUPERVISED=1\n'
   local v; for v in CAMP_PROXY_NAMES HUB_PROXY_NAMES HUB_RELAY; do
     [[ -n "${!v:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "$v=${!v}")"
   done
@@ -123,6 +127,12 @@ job_remove() {
     rm -f "$UNITS/$label.service"
     sd daemon-reload 2>/dev/null || true
   fi
+}
+
+job_restart() {
+  job_loaded "$1" || { echo "There's no job $1 on this machine." >&2; return 1; }
+  if [[ -n "$IS_MAC" ]]; then launchctl kickstart -k "gui/$(id -u)/$1"
+  else sd restart "$1.service"; fi
 }
 
 job_loaded() {
