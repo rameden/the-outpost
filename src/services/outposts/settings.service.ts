@@ -64,7 +64,7 @@ type Settings = {
   linearWrite?: JiraWrite; // what the camp may write to Linear (linear.service.ts): the same moments as Jira's; nothing unless "on"
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
   smallModel?: string;                      // what does the camp's own small jobs (titles, tidying a memory, suggestions): a Claude model, or "<provider>:<model>", or "auto"
-  memoryCare?: { tidy?: boolean; suggest?: boolean; auto?: AutoSetting }; // looking after what the crew remembers (see keeping.service.ts; auto: levels.service.ts)
+  memoryCare?: { tidy?: boolean; suggest?: boolean; auto?: AutoSetting; generalFeedback?: boolean }; // looking after what the crew remembers (see keeping.service.ts; auto: levels.service.ts; generalFeedback: feedback.service.ts)
   semanticRecall?: boolean;                 // false: memory is found by words alone (see meaning.service.ts). On unless turned off.
   // The learning loop: the review that proposes memory and skills while a run goes (review.ts), and the curator that shelves skills nobody uses (curator.service.ts).
   learning?: { review?: boolean; every?: number; curator?: boolean; staleDays?: number; archiveDays?: number; everyDays?: number };
@@ -456,16 +456,18 @@ export function setSemanticRecall(on: boolean) {
 // Looking after memory. tidy: when a memory or a project's notes near what a prompt can hold,
 // have the smallest model draft a merged version for you to approve (on unless you turn it off;
 // it runs rarely). suggest: after each run, have it propose up to three things worth keeping
-// (off unless you turn it on: it's a small call on every run).
-export const memoryCare = (): { tidy: boolean; suggest: boolean; auto: AutoSetting } => ({ tidy: read().memoryCare?.tidy !== false, suggest: read().memoryCare?.suggest === true, auto: memoryAuto() });
+// (off unless you turn it on: it's a small call on every run). generalFeedback: feedback given outside
+// a project is shown in every project's prompts too (feedback.service.ts; on unless you turn it off).
+export const memoryCare = (): { tidy: boolean; suggest: boolean; auto: AutoSetting; generalFeedback: boolean } => ({ tidy: read().memoryCare?.tidy !== false, suggest: read().memoryCare?.suggest === true, auto: memoryAuto(), generalFeedback: read().memoryCare?.generalFeedback !== false });
 // How much of memory's upkeep happens on its own (levels.service.ts): off, notes only, or notes and rules (the default: levels 1 and 2 on).
 export const memoryAuto = (): AutoSetting => { const a = read().memoryCare?.auto; return a && AUTO_SETTINGS.includes(a) ? a : "notes+rules"; };
-export function setMemoryCare(c: { tidy?: unknown; suggest?: unknown; auto?: unknown }) {
+export function setMemoryCare(c: { tidy?: unknown; suggest?: unknown; auto?: unknown; generalFeedback?: unknown }) {
   const s = load();
   const now = memoryCare();
   const auto = AUTO_SETTINGS.includes(c.auto as AutoSetting) ? c.auto as AutoSetting : now.auto;
-  const next = { tidy: typeof c.tidy === "boolean" ? c.tidy : now.tidy, suggest: typeof c.suggest === "boolean" ? c.suggest : now.suggest };
-  const kept = { ...(next.tidy ? {} : { tidy: false }), ...(next.suggest ? { suggest: true } : {}), ...(auto !== "notes+rules" ? { auto } : {}) };
+  const next = { tidy: typeof c.tidy === "boolean" ? c.tidy : now.tidy, suggest: typeof c.suggest === "boolean" ? c.suggest : now.suggest,
+    generalFeedback: typeof c.generalFeedback === "boolean" ? c.generalFeedback : now.generalFeedback };
+  const kept = { ...(next.tidy ? {} : { tidy: false }), ...(next.suggest ? { suggest: true } : {}), ...(auto !== "notes+rules" ? { auto } : {}), ...(next.generalFeedback ? {} : { generalFeedback: false }) };
   if (Object.keys(kept).length) s.memoryCare = kept; else delete s.memoryCare;
   save(s);
 }

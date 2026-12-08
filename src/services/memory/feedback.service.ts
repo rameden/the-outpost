@@ -6,7 +6,8 @@
 //   - The agent that answered sees its recent feedback at the top of its next prompts: the notes
 //     you wrote, every thumbs-down, and how its last rated answers went overall. Feedback given
 //     inside a project is shown only in that project; feedback given outside one is shown everywhere
-//     (it's about how the agent works, wherever it works).
+//     (it's about how the agent works, wherever it works), unless Settings → Memory turns that off
+//     (memoryCare().generalFeedback), and then it's shown only outside projects.
 //   - A note you choose to keep becomes a standing note straight away, with no model in between:
 //     in the project's notes if the conversation is filed under a project, otherwise in the
 //     memory of whoever answered. It then stays for good instead of ageing out of the recent list.
@@ -26,6 +27,7 @@ import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
 import { checkRulesAfter } from "./rulecheck.service.js";
 import { campFile } from "../../config/paths.js";
 import { autoRate, type Ask, type AutoCall } from "./autorate.service.js";
+import { memoryCare } from "../outposts/settings.service.js";
 import { redact } from "../../utils/redact.js";
 import { FLAG_SAYS, flagInjection, stripInvisible } from "../../utils/injection.js";
 import { fixable } from "../../utils/errors.js";
@@ -102,10 +104,13 @@ export function giveFeedback(expedition: string, o: { rating: unknown; note?: un
 }
 
 // For an agent's prompt: what the user has said about its recent answers, here or in general
-// (another project's feedback stays in that project).
+// (another project's feedback stays in that project; general feedback stays out of projects when
+// that's switched off).
 export function feedbackBlock(agent: string, project: string | undefined): string {
   const here = getProject(project);
-  const mine = allFeedback().filter((f) => f.agent === agent && (!f.project || f.project === here?.id));
+  const inProject = !!here && here.id !== GENERAL;
+  const withGeneral = !inProject || memoryCare().generalFeedback;
+  const mine = allFeedback().filter((f) => f.agent === agent && (f.project ? f.project === here?.id : withGeneral));
   if (!mine.length) return "";
   const recent = mine.slice(-TALLY);
   const up = recent.filter((f) => f.rating === "up").length;
@@ -118,7 +123,7 @@ export function feedbackBlock(agent: string, project: string | undefined): strin
     return `- ${when}, ${f.rating === "up" ? "👍" : "👎"} on "${task}"${note ? `: ${note}` : " (no note: the answer or the way of getting there missed)"}`;
   });
   return `## The user's feedback on your recent work\n` +
-    `Of your last ${recent.length} rated ${recent.length === 1 ? "answer" : "answers"}${here && here.id !== GENERAL ? " (here and in general)" : ""}: ${up} 👍, ${recent.length - up} 👎. ` +
+    `Of your last ${recent.length} rated ${recent.length === 1 ? "answer" : "answers"}${inProject ? (withGeneral ? " (here and in general)" : " in this project") : ""}: ${up} 👍, ${recent.length - up} 👎. ` +
     `Let this shape how you work now: do more of what earned a 👍, and don't repeat what earned a 👎.` +
     (lines.length ? `\n${lines.join("\n")}` : "") +
     (mine.some((f) => f.kept) ? `\n(Notes the user chose to keep are in your memory or the project's notes, above.)` : "");

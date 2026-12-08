@@ -113,7 +113,7 @@ export const memoryRoutes: Route[] = [
   // bulk (true only): answered as one of several at one click ("Keep all"), so it doesn't count toward trust.
   post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText, note: optionalText, bulk: isTrue }, ({ res, body }) =>
     send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, note: body.note, installSkill, bulk: body.bulk })), { fails: memoryFault }),
-  post("/api/memory/care", { tidy: sent, suggest: sent, auto: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest, auto: body.auto }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
+  post("/api/memory/care", { tidy: sent, suggest: sent, auto: sent, generalFeedback: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest, auto: body.auto, generalFeedback: body.generalFeedback }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
 
   post("/api/memory/meaning", { on: sent }, ({ res, body }) => {
     setSemanticRecall(body.on !== false);

@@ -32,6 +32,15 @@ test("the two switches say what each costs, and the page for the lines is one cl
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/care", body: { suggest: true } }));
 });
 
+test("feedback given outside a project reaches every project unless switched off", async () => {
+  render(<MemoryPage S={state()} refresh={vi.fn()} />);
+  const general = screen.getByRole("checkbox", { name: /Show feedback given outside a project in every project/ }) as HTMLInputElement;
+  expect(general.checked).toBe(true); // on when the setting has never been touched
+  expect(screen.getByText(/Turn this off to keep each project to its own feedback/)).toBeTruthy();
+  fireEvent.click(general);
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/care", body: { generalFeedback: false } }));
+});
+
 test("finding by meaning has a switch that says the model's size, that it runs here, and where it stands", async () => {
   const meaning = { on: true, state: "ready", model: "all-MiniLM-L6-v2", megabytes: 24, fetched: true, kept: "/Users/me/Outposts/.models", vectors: 970, bytes: 1509399 };
   const S = state();

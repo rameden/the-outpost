@@ -88,6 +88,19 @@ test("the answerer sees its recent feedback in its next prompt, only where it ap
   const inVault = fb.feedbackBlock("quartermaster", other.id);
   assert.match(inVault, /Lead with the decision I need to make\./, "a project with no feedback of its own still gets the general feedback");
   assert.doesNotMatch(inVault, /Price the lumber|Metric units/, "but not another project's");
+
+  // Settings → Memory can keep each project to its own feedback; outside projects nothing changes.
+  const { setMemoryCare, memoryCare } = await import("../outposts/settings.service.ts");
+  setMemoryCare({ generalFeedback: false });
+  try {
+    assert.equal(memoryCare().generalFeedback, false);
+    const shedOnly = fb.feedbackBlock("quartermaster", p.id);
+    assert.match(shedOnly, /Of your last 1 rated answer in this project: 0 👍, 1 👎\./);
+    assert.doesNotMatch(shedOnly, /Lead with the decision|Tidy the notes/, "general feedback stays out of the project");
+    assert.equal(fb.feedbackBlock("quartermaster", other.id), "", "a project with none of its own gets none");
+    assert.equal(fb.feedbackBlock("quartermaster", undefined), general, "outside projects it's as before");
+  } finally { setMemoryCare({ generalFeedback: true }); }
+  assert.equal(memoryCare().generalFeedback, true);
   assert.equal(fb.feedbackBlock("scribe", undefined), "", "nothing said about the Scribe");
   assert.doesNotMatch(fb.feedbackBlock("scout", undefined), /status update/, "each agent sees feedback on its own answers");
 

@@ -27,8 +27,8 @@ function standing(m: Meaning): string {
 const when = (s: string) => { try { return /^\d{4}-\d{2}-\d{2}$/.test(s) ? dayOrText(s) : date(s); } catch { return s; } };
 
 export function MemoryPage({ S, refresh }: { S: CampState; refresh: () => void }) {
-  const care = S.settings.memoryCare ?? { tidy: true, suggest: false, auto: "notes+rules" as const };
-  const setCare = (change: { tidy?: boolean; suggest?: boolean; auto?: string }) => api("/api/memory/care", change).then(refresh, (e) => complain(errorText(e)));
+  const care = S.settings.memoryCare ?? { tidy: true, suggest: false, auto: "notes+rules" as const, generalFeedback: true };
+  const setCare = (change: { tidy?: boolean; suggest?: boolean; auto?: string; generalFeedback?: boolean }) => api("/api/memory/care", change).then(refresh, (e) => complain(errorText(e)));
   const meaning = S.settings.meaning;
   const [busy, setBusy] = useState<"" | "index" | "vectors">("");
   const [askingIndex, setAskingIndex] = useState(false);
@@ -79,6 +79,8 @@ export function MemoryPage({ S, refresh }: { S: CampState; refresh: () => void }
         <span className="field-hint">The smallest model drafts it, and it waits on the Memory page for you. It runs rarely: only when a memory passes four fifths of what a prompt loads.</span>
         <label className="switch"><input type="checkbox" checked={care.suggest} onChange={(ev) => setCare({ suggest: ev.target.checked })} /> After each run, suggest what's worth keeping</label>
         <span className="field-hint">Up to three suggestions a run, waiting on the Memory page for you; most runs have none. It's one small call per run, so it uses a little of your plan each time.</span>
+        <label className="switch"><input type="checkbox" checked={care.generalFeedback !== false} onChange={(ev) => setCare({ generalFeedback: ev.target.checked })} /> Show feedback given outside a project in every project</label>
+        <span className="field-hint">A 👍, 👎 or note you give outside a project is usually about how a {w("crew")} member works, so their prompts in projects carry it too. Turn this off to keep each project to its own feedback. Notes you chose to keep are in their memory either way.</span>
         <label className="mem-auto">Changes made on their own{" "}
           <select aria-label="Changes made on their own" value={care.auto ?? "notes+rules"} onChange={(ev) => setCare({ auto: ev.target.value })}>
             <option value="notes+rules">Notes and rules</option>
