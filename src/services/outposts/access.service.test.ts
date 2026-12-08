@@ -1,7 +1,7 @@
 // Who can reach mission control: this machine only, or (LAN mode) your other machines at home.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accessFrom, addressOf, hostAllowed, isLocal, relayed, relayedOrigin } from "./access.service.ts";
+import { accessFrom, addressOf, hostAllowed, isLocal, ownAddress, relayed, relayedOrigin } from "./access.service.ts";
 
 const nics = {
   lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true }, { address: "::1", family: "IPv6", internal: true }],
@@ -76,4 +76,11 @@ test("a proxy name with a port of its own is answered only on that port", () => 
   const b = accessFrom({ CAMP_PROXY_NAMES: "mac.tail1234.ts.net:4748" }, "winbox", nics);
   assert.equal(hostAllowed("mac.tail1234.ts.net:4748", 4748, b), true);
   for (const h of ["mac.tail1234.ts.net", "mac.tail1234.ts.net:443", "mac.tail1234.ts.net:4749"]) assert.equal(hostAllowed(h, 4748, b), false, h);
+});
+
+test("a connection from one of this machine's own addresses is from here", () => {
+  const mine = { ...nics, wlan0: [{ address: "fd89:bfbf:cf99:1::6f6c", family: "IPv6", internal: false }, { address: "fe80::e460%wlan0", family: "IPv6", internal: false }] } as any;
+  for (const a of ["192.168.1.20", "::ffff:192.168.1.20", "10.0.0.7", "FD89:BFBF:CF99:1::6F6C", "fe80::e460", "fe80::e460%wlan0", "127.0.0.1", "::1"]) assert.equal(ownAddress(a, mine), true, a);
+  for (const a of ["192.168.1.30", "::ffff:192.168.1.30", "10.0.0.70", "fd89:bfbf:cf99:1::1", "", undefined]) assert.equal(ownAddress(a, mine), false, String(a));
+  assert.equal(ownAddress("192.168.1.20", {}), false);
 });

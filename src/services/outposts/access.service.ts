@@ -15,6 +15,8 @@
 //     a stolen key shouldn't be one: requests for it from anywhere else are refused.
 //   - The "choose a folder" dialog opens on the camp's machine, where you may not be sitting:
 //     from another machine you paste the folder's path instead.
+//   - "The camp's own machine" is a connection from 127.0.0.1 or from one of its own addresses:
+//     a browser there that opens the camp by its LAN name counts too (ownAddress below).
 //   - Signing in still takes a one-time link. The camp's terminal prints one, and a browser
 //     that's already signed in can make one for another device (it lasts ten minutes).
 //
@@ -88,6 +90,17 @@ export function hostAllowed(host: string | undefined, port: number, access: Acce
 export function isLocal(remoteAddress: string | undefined): boolean {
   const a = (remoteAddress ?? "").toLowerCase();
   return a === "::1" || a.startsWith("127.") || a.startsWith("::ffff:127.");
+}
+
+// Did it come from one of this machine's own network addresses? A browser on the camp's machine
+// that opens it by its LAN name (http://op-nuc:4747/) connects from that name's address, not
+// 127.0.0.1, and is just as much here. Another machine can't send from one of ours without
+// spoofing it on the network, and one that can do that can already read the key going by (LAN
+// mode is for a network you trust).
+const bare = (a: string) => a.toLowerCase().replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, "").replace(/%.*$/, "");
+export function ownAddress(remoteAddress: string | undefined, interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): boolean {
+  const a = bare(remoteAddress ?? "");
+  return a !== "" && Object.values(interfaces).some((list) => (list ?? []).some((i) => bare(i.address) === a));
 }
 
 // Did a proxy on this machine pass the request on from somewhere else? A Cloudflare Tunnel (or
