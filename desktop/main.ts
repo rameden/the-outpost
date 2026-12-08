@@ -24,16 +24,18 @@
 // system's browser), places.ts (where a window was left), menu.ts (the menus), quitting.ts
 // (what to say before a quit that would cut a run off), contextmenu.ts (what a right-click on a
 // page offers: spelling fixes, cut, copy and paste), find.ts (Edit → Find's bar), recover.ts (a
-// page that crashes or hangs), theme.ts (the title bar's light or dark),
+// page that crashes or hangs), theme.ts (the title bar's light or dark), dockicon.ts (the Dock's
+// icon for the window in front),
 // starting.ts (the page to look at while the chart starts), shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type WebContents } from "electron";
+import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type WebContents } from "electron";
 import { STARTED_BY } from "./checkout.ts";
 import { contextTemplate } from "./contextmenu.ts";
+import { chartIcon, ICON_SIZE, iconPage, LOOK_CHANNEL, lookFrom, outpostIcon, type Look } from "./dockicon.ts";
 import { askFrom, barBounds, FIND_CHANNEL, findBarPage, FOUND_CHANNEL, type FindTell } from "./find.ts";
 import { openLog, type Log } from "./log.ts";
 import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
@@ -52,7 +54,8 @@ const DEFAULT_HUB_PORT = 4700;
 // This file runs as desktop/dist/main.cjs, so the checkout is two folders up.
 const ROOT = resolve(__dirname, "..", "..");
 // The app's icon, drawn from the brand kit by scripts/desktop-icon.mjs. The Dock takes it as the
-// app starts; off macOS each window carries it (there, a window's icon is the taskbar's).
+// app starts, until a window in front puts up its own (dockicon.ts); off macOS each window carries
+// it (there, a window's icon is the taskbar's) until its page says what it's wearing.
 const ICON = join(ROOT, "desktop", "icon.png");
 // The app bundle whose loader started this (Outpost.app, opened from Finder), or nothing under
 // `npm run app`. Taken out of the environment here so the chart and its outposts don't inherit it.
@@ -108,6 +111,84 @@ function watchThemes() {
     if (win?.isFocused()) wear(win);
   });
   app.on("browser-window-focus", (_e, win) => wear(win));
+}
+
+// ---------- The Dock's icon (dockicon.ts) ----------
+
+// What each page last said it's wearing, by its webContents.
+const looks = new Map<number, Look>();
+// Icons already drawn, by their SVG, so going back and forth between windows draws nothing again.
+const drawnIcons = new Map<string, NativeImage>();
+const DRAWN_KEPT = 24;
+let onDock = ""; // the SVG the Dock is wearing (or on its way to)
+
+// The picture for a window: the chart's or an outpost's, in its page's colours. Anything else
+// (a popup), or an outpost whose page hasn't said yet, has none.
+function iconFor(win: BrowserWindow): string | null {
+  if (win.isDestroyed()) return null;
+  const look = looks.get(win.webContents.id);
+  if (win === chartWin) return chartIcon(look);
+  if ([...outpostWins.values()].includes(win)) return look ? outpostIcon(look) : null;
+  return null;
+}
+
+// Draw an SVG into an image, in a page nobody sees, one at a time. Null if it couldn't be drawn.
+let drawing: Promise<unknown> = Promise.resolve();
+function drawIcon(svg: string): Promise<NativeImage | null> {
+  const had = drawnIcons.get(svg);
+  if (had) return Promise.resolve(had);
+  const next = drawing.then(async () => {
+    const page = new BrowserWindow({ show: false, width: ICON_SIZE, height: ICON_SIZE, frame: false, transparent: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    try {
+      page.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      page.webContents.on("will-navigate", (e) => e.preventDefault());
+      await page.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(iconPage(svg))}`);
+      await new Promise((done) => setTimeout(done, 150)); // a frame or two, so what's captured is the drawn page
+      const shot = await page.webContents.capturePage();
+      if (shot.isEmpty()) return null;
+      drawnIcons.set(svg, shot);
+      if (drawnIcons.size > DRAWN_KEPT) drawnIcons.delete(drawnIcons.keys().next().value!);
+      return shot;
+    } finally { page.destroy(); }
+  }).catch((e) => { note(`Couldn't draw the Dock's icon: ${e instanceof Error ? e.message : String(e)}`); return null; });
+  drawing = next;
+  return next;
+}
+
+// Put an SVG on the Dock, unless it's already there (or on its way).
+function dockWears(svg: string | null) {
+  if (!svg || svg === onDock || !app.dock) return;
+  onDock = svg;
+  void drawIcon(svg).then((img) => { if (img && onDock === svg) app.dock?.setIcon(img); });
+}
+
+// The Dock follows the window in front. Off macOS, each window wears its own.
+function showIcon(win: BrowserWindow) {
+  if (process.platform === "darwin") { if (win.isFocused()) dockWears(iconFor(win)); return; }
+  const svg = iconFor(win);
+  if (svg) void drawIcon(svg).then((img) => { if (img && !win.isDestroyed()) win.setIcon(img); });
+}
+
+// An outpost's window closed with none in front after it: the Dock goes back to the chart's icon.
+function dockAfterClose() {
+  if (process.platform !== "darwin") return;
+  setImmediate(() => {
+    if (BrowserWindow.getFocusedWindow()) return;
+    dockWears(chartIcon(chartWin && !chartWin.isDestroyed() ? looks.get(chartWin.webContents.id) : undefined));
+  });
+}
+
+function watchLooks() {
+  ipcMain.on(LOOK_CHANNEL, (e, said: unknown) => {
+    const look = lookFrom(said);
+    const contents = e.sender;
+    if (!look) return;
+    if (!looks.has(contents.id)) contents.once("destroyed", () => looks.delete(contents.id));
+    looks.set(contents.id, look);
+    const win = BrowserWindow.fromWebContents(contents);
+    if (win && win.webContents === contents) showIcon(win);
+  });
+  app.on("browser-window-focus", (_e, win) => { if (process.platform === "darwin") dockWears(iconFor(win)); });
 }
 
 // ---------- The log ----------
@@ -227,7 +308,7 @@ function openOutpost(port: number, url: string, shown?: () => void) {
   const win = placedWindow(places.outposts[port], { width: 1400, height: 900 }, (p) => { places.outposts[port] = p; }, shown);
   outpostWins.set(port, win);
   guard(win.webContents, port);
-  win.on("closed", () => { if (outpostWins.get(port) === win) outpostWins.delete(port); relist(); });
+  win.on("closed", () => { if (outpostWins.get(port) === win) outpostWins.delete(port); relist(); dockAfterClose(); });
   win.on("page-title-updated", () => setImmediate(relist)); // once the window has taken the new title
   void win.loadURL(url);
   relist();
@@ -633,6 +714,7 @@ if (!app.requestSingleInstanceLock()) {
     log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
     loadPlaces();
     watchThemes();
+    watchLooks();
     watchFind();
     // The bundle carries the icon itself; started any other way, the Dock is handed it here.
     try { app.dock?.setIcon(ICON); } catch (e) { note(`The Dock keeps the icon it has: ${e instanceof Error ? e.message : String(e)}`); }
