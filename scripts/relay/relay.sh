@@ -358,9 +358,9 @@ camp() {
   local names; names="$(tailnet_name)"
   [[ -n "$names" && -z "$IS_MAE" ]] && names="$names:$TS_PORT"
   if [[ -n "$IS_MAE" ]]; then
-    CAMP_PROXY_NAMES="$names" job_put "$LABEL_CAMP" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(command -v npm)" run ui:serve
+    CAMP_PROXY_NAMES="$names" job_put "$LABEL_CAMP" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(lasting_bin npm)" run ui:serve
   else
-    CAMP_PROXY_NAMES="$names" job_put "$LABEL_CAMP" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(command -v npm)" run outpost -- start "$OUTPOST_NAME"
+    CAMP_PROXY_NAMES="$names" job_put "$LABEL_CAMP" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(lasting_bin npm)" run outpost -- start "$OUTPOST_NAME"
   fi
 }
 

@@ -6,11 +6,12 @@
 #   job_loaded <label>                   true when the job is there
 #   job_state <label>                    what it's doing (running, active, failed…) or "not loaded"
 #   listening <port>                     true when something on this machine listens on the port
+#   lasting_bin <program>                its path, past a version manager's per-shell folder
 #   KEEP_AWAKE                           an array to put before a program so this machine doesn't
 #                                        sleep while it runs (caffeinate on macOS; empty on Linux,
 #                                        where an always-on box masks sleep instead: see job_put)
 #
-# Each job runs from this checkout with node's folder on its PATH, CAMP_PROXY_NAMES and
+# Each job runs from this checkout with node's folder on its PATH (a lasting one: lasting_bin), CAMP_PROXY_NAMES and
 # OUTPOSTS_DIR passed on when set, and its output appended to $DIR/<label>.log. It's started again
 # whenever it stops (15 s apart), as KeepAlive does on a Mac.
 #
@@ -22,9 +23,23 @@ AGENTS="$HOME/Library/LaunchAgents"
 if [[ "$(uname -s)" == Darwin ]]; then IS_MAC=1; KEEP_AWAKE=(/usr/bin/caffeinate -is)
 else IS_MAC=""; KEEP_AWAKE=(); fi
 
+# Where a program is, as a path that lasts past this shell. fnm puts the Node it picked on PATH
+# through a folder of this shell's own (…/fnm_multishells/<pid>_<time>/bin, under /run/user or a
+# temp folder) that's gone at the next boot, and a job written with it would never start again; for
+# a folder like that, the real one it points to. Any other path is kept as it is, so Homebrew's
+# /opt/homebrew/bin/node still follows upgrades.
+lasting_bin() {
+  local p; p="$(command -v "$1")" || { echo "$1 isn't on PATH." >&2; return 1; }
+  case "$p" in
+    */fnm_multishells/*|/run/*|/tmp/*) echo "$(cd -P "$(dirname "$p")" && pwd -P)/$(basename "$p")" ;;
+    *) echo "$p" ;;
+  esac
+}
+
 job_path() {
-  local extra=/usr/local/bin; [[ -n "$IS_MAC" ]] && extra=/opt/homebrew/bin
-  echo "$(dirname "$(command -v node)"):$HOME/.local/bin:$extra:/usr/bin:/bin:/usr/sbin:/sbin"
+  local extra=/usr/local/bin node; [[ -n "$IS_MAC" ]] && extra=/opt/homebrew/bin
+  node="$(lasting_bin node)" || exit 1
+  echo "$(dirname "$node"):$HOME/.local/bin:$extra:/usr/bin:/bin:/usr/sbin:/sbin"
 }
 
 plist() { # label, then the program and its arguments
