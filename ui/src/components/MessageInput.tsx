@@ -105,10 +105,11 @@ const editable = (() => {
 })();
 const onMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform ?? "");
 
-export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, placeholder, label, ref }: {
+// hint: a key that takes the placeholder into the box (Tab, for a suggested reply), shown at its end.
+export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, placeholder, hint, label, ref }: {
   value: string; onChange: (text: string) => void; ref?: Ref<MessageInputHandle>;
   onKeyDown?: (ev: KeyboardEvent<HTMLElement>) => void; onPaste?: (ev: ClipboardEvent<HTMLElement>) => void; onClick?: () => void;
-  placeholder?: string; label: string;
+  placeholder?: string; hint?: string; label: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const drawn = useRef<string | null>(null);      // the text the box shows
@@ -280,7 +281,7 @@ export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, pla
   }));
 
   return (
-    <div ref={root} className="mi" role="textbox" aria-multiline="true" aria-label={label} aria-placeholder={placeholder} data-placeholder={placeholder}
+    <div ref={root} className="mi" role="textbox" aria-multiline="true" aria-label={label} aria-placeholder={placeholder} data-placeholder={placeholder} data-hint={hint} aria-keyshortcuts={hint}
       contentEditable={editable} suppressContentEditableWarning spellCheck tabIndex={0}
       onKeyDown={keyDown} onPaste={onPaste} onClick={onClick} />
   );
