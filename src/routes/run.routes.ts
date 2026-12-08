@@ -52,9 +52,13 @@ export const runRoutes: Route[] = [
     skipRating(body.id);
     return send(res, 200, { ok: true });
   }, { fails: 400 }),
-  // Auto-rate the Rate page ({ preview? }): thumbs and skips by plain rules, the rest left for you
-  // (autorate.service.ts). With preview: true it only says what it would do.
-  post("/api/unrated/auto", { preview: flag }, ({ res, body }) => send(res, 200, { ok: true, ...autoRateUnrated({ preview: body.preview }) })),
+  // Auto-rate the Rate page ({ preview? }): thumbs and skips by plain rules and the small model's
+  // review, the rest left for you (autorate.service.ts). With preview: true it only says what it would do;
+  // leave: the runs unticked in the preview, left on the list.
+  post("/api/unrated/auto", { preview: flag, leave: sent }, async ({ res, body }) => {
+    const leave = Array.isArray(body.leave) ? body.leave.filter((x): x is string => typeof x === "string").slice(0, 500) : [];
+    return send(res, 200, { ok: true, ...(await autoRateUnrated({ preview: body.preview, leave })) });
+  }),
 
   // Link a folder on your disk ({ path, access: "read" | "write" }) instead of uploading it.
   // Your rating of a finished run ({ id, rating: "up" | "down", note?, keep? }); see feedback.service.ts.

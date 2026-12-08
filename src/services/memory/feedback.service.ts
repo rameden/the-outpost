@@ -24,7 +24,7 @@ import { flat as clip } from "../../utils/helpers.js";
 import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
 import { checkRulesAfter } from "./rulecheck.service.js";
 import { campFile } from "../../config/paths.js";
-import { autoRate, type AutoCall } from "./autorate.service.js";
+import { autoRate, type Ask, type AutoCall } from "./autorate.service.js";
 
 export const FEEDBACK_PATH = campFile("feedback.jsonl");
 const SHOWN = 8;        // items in a prompt
@@ -182,21 +182,43 @@ export function unratedRuns(now = Date.now()): Unrated {
   return value;
 }
 
-// Auto-rate everything still to rate (autorate.service.ts decides): a thumb up or down, with the
-// reason as the note on a thumbs-down, or a skip. Runs it can't call are left for you. With preview,
-// nothing is recorded: it only says what it would do.
+// Auto-rate everything still to rate (autorate.service.ts decides: plain rules, then the small
+// model's review): a thumb up or down, with the reason as the note on a thumbs-down, or a skip. Runs
+// it can't call are left for you. With preview, nothing is recorded: it only says what it would do
+// (and Do it then reuses the reviews the preview asked for, leaving the ones you unticked).
 export type AutoRated = { expedition: string; title: string; task: string } & AutoCall;
-export function autoRateUnrated(o: { preview?: boolean } = {}, now = Date.now()): { rated: AutoRated[]; left: number } {
+const AT_ONCE = 4; // reviews asked at the same time
+// leave: runs you unticked in the preview, left on the list for you.
+export async function autoRateUnrated(o: { preview?: boolean; leave?: readonly string[]; ask?: Ask } = {}, now = Date.now()): Promise<{ rated: AutoRated[]; left: number }> {
+  const leave = new Set(o.leave ?? []);
+  const runs = unratedList(now).filter((r) => !leave.has(r.expedition));
+  const turns = allTurns();
+  // The turn before each run in its conversation, for context: a "go" or a "2" means little alone.
+  const before = (r: UnratedRun) => {
+    const i = turns.findIndex((t) => t.expedition === r.expedition);
+    for (let j = i - 1; j >= 0; j--) if (turns[j].thread === r.thread && turns[j].reply) return { task: turns[j].task, reply: turns[j].reply };
+    return undefined;
+  };
+  const calls: (AutoCall | null)[] = new Array(runs.length).fill(null);
+  let next = 0;
+  const worker = async () => {
+    while (next < runs.length) {
+      const i = next++, r = runs[i];
+      const project = projectOf(r.thread).id;
+      calls[i] = await autoRate({ expedition: r.expedition, task: r.task, reply: r.reply, time: r.time, agent: r.agent, ...(project !== GENERAL ? { project } : {}), before: before(r) }, o.ask);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, runs.length) }, worker));
   const rated: AutoRated[] = [];
-  let left = 0;
-  for (const run of unratedList(now)) {
-    const call = autoRate(run);
-    if (!call) { left++; continue; }
+  let left = leave.size;
+  runs.forEach((run, i) => {
+    const call = calls[i];
+    if (!call) { left++; return; }
     if (!o.preview) {
       if (call.rating === "skip") skipRating(run.expedition);
       else giveFeedback(run.expedition, { rating: call.rating, ...(call.rating === "down" ? { note: call.why } : {}), auto: true });
     }
     rated.push({ expedition: run.expedition, title: run.title, task: clip(run.task, 160), ...call });
-  }
+  });
   return { rated, left };
 }
