@@ -1097,6 +1097,28 @@ test("editLine updates one note in place, keeps its date, cleans invisible chars
   assert.throws(() => k.editLine("agent:scribe", "Does not exist", "Anything"), /no longer there/);
 });
 
+test("editLine keeps where a note came from under its new words, and isn't counted as new evidence", async () => {
+  const { logKept } = await import("../../stores/memlog.store.ts");
+  const { allEvidence } = await import("../../stores/evidence.store.ts");
+  writeMemory("warden", "- 2026-05-02 Run the migration check before merging");
+  const source = { kind: "pr-review" as const, repo: "acme/kiln", reviewers: ["sam"], prs: [12] };
+  logKept("agent:warden", "Run the migration check before merging", "auto", "run-77", source);
+  const kept = originsOf("agent:warden").get(norm("Run the migration check before merging"))!;
+  const evidenceBefore = allEvidence().length;
+
+  k.editLine("agent:warden", "Run the migration check before merging", "Run the schema migration check before merging");
+  const moved = originsOf("agent:warden").get(norm("Run the schema migration check before merging"));
+  assert.ok(moved, "the edited words have an origin");
+  assert.deepEqual({ ...moved, text: kept.text }, kept, "the same origin, time and all");
+  assert.equal(moved!.text, "Run the schema migration check before merging");
+  assert.equal(allEvidence().length, evidenceBefore, "an edit adds no evidence for the rules");
+
+  // A note whose origin was never known stays that way.
+  writeMemory("warden", "- 2026-05-03 Pin the toolchain");
+  k.editLine("agent:warden", "Pin the toolchain", "Pin the toolchain version");
+  assert.equal(originsOf("agent:warden").get(norm("Pin the toolchain version")), undefined);
+});
+
 test("describe('about') uses aboutRoom(campRules) and fitMemory, matching aboutBlock and logAboutRelevant", async () => {
   const { ABOUT_FLOOR, ABOUT_MAX, aboutRoom } = await import("../../stores/memlog.store.ts");
   const { RULES_PATH, addRule, rulesBlock } = await import("../../stores/rules.store.ts");

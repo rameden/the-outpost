@@ -113,13 +113,12 @@ export function MemoryPage({ S, refresh }: { S: CampState; refresh: () => void }
           <Confirm
             title="Rebuild the search index?"
             action={busy === "index" ? "Rebuilding…" : "Rebuild the index"}
-            danger
             busy={busy === "index"}
             onConfirm={() => void rebuildIndex()}
             onCancel={() => { if (busy !== "index") setAskingIndex(false); }}
           >
-            <p>Drops <code>camp/index.db</code> and rebuilds it from the files on disk. Memory notes, wiki pages, conversations, and recent sessions are re-indexed in full.</p>
-            <p>Older sessions whose transcript files have already been pruned will lose their full indexed text and keep only the short summary from the session index.</p>
+            <p>Builds <code>camp/index.db</code> again from the files on disk. Recall keeps using the current index until the new one is ready.</p>
+            <p>Older sessions whose transcripts have been pruned keep the text the current index has of them.</p>
           </Confirm>
         )}</Presence>
         <div className="mem-archive">

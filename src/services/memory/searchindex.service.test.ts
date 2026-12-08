@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("searchindex");
@@ -263,6 +263,27 @@ test("recall read falls back cleanly to indexed asked/answered when a session tr
     assert.match(afterPrune, /Asked: Measure chimney draft/);
     assert.match(afterPrune, /Answered: Draft is steady at 20 Pa\./);
     assert.doesNotMatch(afterPrune, /Checking manometer/);
+  });
+});
+
+test("rebuildIndex keeps a pruned session's full text from the old index instead of index.jsonl's opening lines", async () => {
+  await inKiln(async () => {
+    // index.jsonl keeps only the opening 1500 characters of an answer: the marker sits past them.
+    const answer = "Flue survey done. " + "Every damper checked by hand. ".repeat(80) + "Verdict: quokkaflue liner cracked.";
+    const file = session("warden", "Survey the flue liner", answer, [
+      { role: "user", content: "Survey the flue liner" },
+      { role: "user", content: "And look for wombatsoot in the cleanout." },
+      { role: "assistant", content: answer },
+    ]);
+    const found = (q: string) => recallFor("warden", q, ["sessions"]).length;
+    assert.equal(found("quokkaflue"), 1);
+    assert.equal(found("wombatsoot"), 1);
+    rmSync(file);
+    await ix.rebuildIndex();
+    assert.equal(found("quokkaflue"), 1, "the end of the answer survived the rebuild");
+    assert.equal(found("wombatsoot"), 1, "the follow-up prompt survived the rebuild");
+    const read = await recall("warden", { read: `session:${posix.basename(file, ".json")}` });
+    assert.match(read, /Answered: Flue survey done/);
   });
 });
 

@@ -68,10 +68,10 @@ test("maintenance buttons rebuild index and vectors, and Recall misses loads and
     return new Response(JSON.stringify({ ok: true }));
   };
   const { rerender } = render(<MemoryPage S={S} refresh={refresh} />);
-  // Clicking Rebuild index opens a confirm warning about pruned session text; cancelling does not post.
+  // Clicking Rebuild index opens a confirm saying pruned sessions keep their text; cancelling does not post.
   fireEvent.click(screen.getByRole("button", { name: "Rebuild index" }));
   expect(screen.getByRole("alertdialog")).toBeTruthy();
-  expect(screen.getByText(/pruned will lose their full indexed text/)).toBeTruthy();
+  expect(screen.getByText(/pruned keep the text the current index has/)).toBeTruthy();
   expect(posts).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());

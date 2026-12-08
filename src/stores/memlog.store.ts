@@ -146,21 +146,37 @@ export function logKept(where: Where, text: string, how: KeptHow, run?: string, 
       if (externalOrigin(merged) && !externalOrigin(prev)) recordEvidence(fromKept(merged));
       return;
     }
-    list.push(line);
-    if (list.length > MEMLOG_MAX + MEMLOG_SLACK) {
-      const { kept, archived } = compactMemoryLog(list, MEMLOG_MAX);
-      if (archived.length) {
-        archiveText("memory-log", "memory-log", archived.map((l) => JSON.stringify(l)).join("\n") + "\n");
-        writeLog(kept);
-      } else {
-        appendLine(MEMLOG_PATH, JSON.stringify(line));
-        cache = { key: stampOf(), lines: list };
-      }
-    } else {
-      appendLine(MEMLOG_PATH, JSON.stringify(line));
-      cache = { key: stampOf(), lines: list };
-    }
+    addToLog(list, line);
     recordEvidence(fromKept(line)); // every note kept is evidence for the rules (evidence.store.ts)
+  } catch { cache = null; /* a missing origin is no loss */ }
+}
+
+// One more line at the end of the log (list: the log as it is, which this changes), archiving the
+// oldest once it's past MEMLOG_MAX + MEMLOG_SLACK.
+function addToLog(list: KeptLine[], line: KeptLine) {
+  list.push(line);
+  if (list.length > MEMLOG_MAX + MEMLOG_SLACK) {
+    const { kept, archived } = compactMemoryLog(list, MEMLOG_MAX);
+    if (archived.length) {
+      archiveText("memory-log", "memory-log", archived.map((l) => JSON.stringify(l)).join("\n") + "\n");
+      writeLog(kept);
+      return;
+    }
+  }
+  appendLine(MEMLOG_PATH, JSON.stringify(line));
+  cache = { key: stampOf(), lines: list };
+}
+
+// A note's words were changed by hand (keeping.service.ts, editLine): what's known of where it came
+// from goes with it, under its new words, with the time it was first kept. It isn't a new keep, so
+// it's no new evidence for the rules (and the backfill in evidence.store.ts, which goes by that time,
+// takes it for the keep it already has). A note whose origin was never known stays that way.
+export function carryOrigin(where: Where, from: string, to: string) {
+  try {
+    const was = originsOf(where).get(norm(from));
+    const text = redact(stripInvisible(to).replace(/\s+/g, " ").trim()).slice(0, 600);
+    if (!was || !text || norm(text) === norm(was.text)) return;
+    addToLog(all().slice(), { ...was, text });
   } catch { cache = null; /* a missing origin is no loss */ }
 }
 

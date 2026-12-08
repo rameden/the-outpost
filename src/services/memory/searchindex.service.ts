@@ -59,7 +59,7 @@ export type DocKind = "session" | "turn" | "wiki" | "memory";
 export type Doc = { id: number; kind: DocKind; owner: string; project: string; key: string; seq: number; role: string; ref: string; time: string; text: string; extra: string };
 export type Hit = Doc & { rank: number; partial: boolean }; // rank: BM25, higher is better. partial: found only as part of a word
 
-type Sqlite = { DatabaseSync: new (path: string) => DatabaseSync };
+type Sqlite = { DatabaseSync: new (path: string, opts?: { readOnly?: boolean }) => DatabaseSync };
 let sqlite: Sqlite | null | undefined;
 function driver(): Sqlite | null {
   if (sqlite !== undefined) return sqlite;
@@ -611,11 +611,46 @@ export function flushIndex(): boolean {
   return false;
 }
 
+// Where a session's transcript is kept: beside its agent's index.jsonl, by the session's key.
+const transcriptOf = (src: string, key: string) => join(posix.dirname(src.replace(/\\/g, "/")), `${key}.json`);
+const safeKey = (key: string) => !!key && !/[/\\\0]|\.\./.test(key);
+
+// A session whose transcript has been pruned can't be read again, so what the old index holds of it
+// (the whole request, follow-ups and answer, from when the transcript was there) is worth more than
+// the opening lines index.jsonl keeps. Before the swap those rows take the place of the short ones.
+// Best effort: an old index that can't be read leaves the rebuild as it is. How many sessions it kept.
+function carryPrunedSessions(stage: DatabaseSync, d: Sqlite): number {
+  if (!existsSync(INDEX_PATH)) return 0;
+  let old: DatabaseSync | undefined;
+  try {
+    const listed = stage.prepare("SELECT DISTINCT src, key FROM docs WHERE kind = 'session'").all() as { src: string; key: string }[];
+    const pruned = listed.filter(({ src, key }) => safeKey(key) && !existsSync(transcriptOf(src, key)));
+    if (!pruned.length) return 0;
+    old = new d.DatabaseSync(INDEX_PATH, { readOnly: true });
+    old.exec("PRAGMA busy_timeout = 4000;");
+    const read = old.prepare("SELECT src, kind, owner, project, key, seq, role, ref, time, text, extra FROM docs WHERE kind = 'session' AND src = ? AND key = ? ORDER BY seq, id");
+    const drop = stage.prepare("DELETE FROM docs WHERE kind = 'session' AND src = ? AND key = ?");
+    let carried = 0;
+    tx(stage, () => {
+      for (const { src, key } of pruned) {
+        // (A layout-1 index still has the steps in between: those stay out, as they do everywhere now.)
+        const rows = (read.all(src, key) as unknown as (Row & { src: string })[]).filter((r) => !SKIPPED_SESSION_ROLES.has(r.role));
+        if (!rows.length) continue;
+        drop.run(src, key);
+        insert(stage, rows);
+        carried++;
+      }
+    });
+    return carried;
+  } catch { return 0; } finally { try { old?.close(); } catch { /* already closed */ } }
+}
+
 // Throw the index away and build it from the camp's files asynchronously in bounded batches,
 // yielding to the event loop between batches so the server stays responsive. Builds into a
 // staging DB and swaps atomically so live searches keep working until the new index is ready.
-// Note: sessions whose transcript files have already been pruned fall back to the short summary
-// kept in index.jsonl (the UI warns before starting a rebuild). Returns how many rows it has.
+// Sessions whose transcripts have already been pruned keep what the old index had of them
+// (carryPrunedSessions); only one the old index never had falls back to index.jsonl's opening lines.
+// Returns how many rows it has.
 export function rebuildIndex(): Promise<number> {
   const d = driver();
   if (!d) return Promise.resolve(0);
@@ -677,6 +712,7 @@ export function rebuildIndex(): Promise<number> {
         }
       }
       await flushSmall();
+      carryPrunedSessions(stageDb, d);
 
       tryCheckpoint(stageDb);
       stageDb.close();
@@ -794,12 +830,12 @@ export function docsOf(kind: DocKind, key: string): Doc[] {
   const stored = withIndex((db) => db.prepare(`SELECT ${COLS}, d.src FROM docs d WHERE d.kind = 'session' AND d.key = ? ORDER BY d.seq, d.id`).all(key) as unknown as (Doc & { src: string })[]);
   if (!stored.length) return [];
   const strip = ({ src: _src, ...d }: Doc & { src: string }): Doc => d;
-  if (!key || /[/\\\0]|\.\./.test(key)) return stored.map(strip);
+  if (!safeKey(key)) return stored.map(strip);
   const bySrc = new Map<string, (Doc & { src: string })[]>();
   for (const d of stored) { const list = bySrc.get(d.src) ?? []; list.push(d); bySrc.set(d.src, list); }
   const out: Doc[] = [];
   for (const [src, group] of bySrc) {
-    const file = join(posix.dirname(src.replace(/\\/g, "/")), `${key}.json`);
+    const file = transcriptOf(src, key);
     let full: { task?: unknown; result?: unknown; messages?: unknown } | null = null;
     try {
       const parsed = JSON.parse(readFileSync(file, "utf8"));

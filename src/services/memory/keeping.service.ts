@@ -40,7 +40,7 @@ import { CREW, CREW_IDS, type CrewId } from "../crew/crew.service.js";
 import { CONVERSATIONS_PATH, GENERAL, getProject, history } from "../projects/conversations.service.js";
 import { emit, onEvent } from "../run/events.service.js";
 import { MEMORY_MAX_CHARS, appendMemory, fullMemory, sessionText, writeMemory, type Near } from "./memory.service.js";
-import { ABOUT_MAX, ABOUT_PATH, aboutRoom, addAbout, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
+import { ABOUT_MAX, ABOUT_PATH, aboutRoom, addAbout, carryOrigin, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
 import { questsOf } from "../../stores/questlog.store.js";
 import { externalOrigin } from "../../stores/evidence.store.js";
 import { NOTES_MAX, addProjectNote, projectNotes, setProjectNotes } from "../projects/projects.service.js";
@@ -268,8 +268,8 @@ export function forgetLine(where: Where, line: string): boolean {
   return true;
 }
 
-// Change one line's words in place (keeping its date). User-authored: refuses hidden text and
-// empty or multi-line input; strips invisible characters and redacts credentials via cleanEntry.
+// Change one line's words in place (keeping its date and where it came from). User-authored: refuses
+// hidden text and empty or multi-line input; strips invisible characters and redacts credentials via cleanEntry.
 export function editLine(where: Where, line: string, next: string): string {
   place(where);
   const flag = ruleFlag(String(next ?? ""), "you");
@@ -286,7 +286,7 @@ export function editLine(where: Where, line: string, next: string): string {
   if (rows[at] === formatted) return cleaned;
   rows[at] = formatted;
   putText(where, rows.join("\n"));
-  logKept(where, cleaned, "you");
+  carryOrigin(where, existing.text, cleaned); // where it came from stays with it: an edit isn't a new keep
   return cleaned;
 }
 
