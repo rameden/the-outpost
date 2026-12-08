@@ -19,6 +19,7 @@
     "ui": "tsx --import ./scripts/env.mjs scripts/ui-dev.ts",
     "ui:serve": "tsx scripts/ui-build.ts --if-stale && tsx --import ./scripts/env.mjs src/server.ts",
     "ui:build": "tsx scripts/ui-build.ts",
+    "pty:build": "tsx scripts/pty-build.ts",
     "build": "npm run typecheck && tsx scripts/ui-build.ts && tsx scripts/server-build.ts",
     "prod": "npm run build && npm run prod:start",
     "headless:build": "tsx scripts/headless-build.ts",

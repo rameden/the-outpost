@@ -16,7 +16,7 @@ On your subscription the crew runs through Claude Code: usage counts against you
 
 Outpost runs on macOS and Linux. Windows isn't supported.
 
-**On Linux** it hasn't been tested yet. Two things to know: the sandbox uses bubblewrap (install your distribution's `bubblewrap` package), and the terminal pane needs `node-pty`, which ships ready-built for macOS only, so on Linux it has to be compiled (`npm rebuild node-pty`, with a C++ toolchain and Python installed; `package.json`'s `allowScripts` turns its build script off by default). Everything but the terminal pane works without it.
+**On Linux** it has run on Ubuntu 26.04 as an always-on host. Two things to know: the sandbox uses bubblewrap (install your distribution's `bubblewrap` package; Ubuntu's own AppArmor profile for it lets it run as it is), and the terminal pane needs `node-pty`, which ships ready-built for macOS only, so on Linux it has to be compiled: `npm run pty:build`, with a C++ toolchain and Python installed (`build-essential python3`), and again after `npm ci` or a new Node. `npm rebuild node-pty` does nothing here: `package.json`'s `allowScripts` turns node-pty's build script off, and npm skips a script turned off that way without a word. Everything but the terminal pane works without it.
 
 **The desktop app** in your Applications folder (`npm run app:install`) is macOS only. On Linux, `npm run app` opens the same windows from a terminal; see [Outposts](outposts.md#the-desktop-app).
 
