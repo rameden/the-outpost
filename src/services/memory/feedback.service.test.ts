@@ -82,10 +82,12 @@ test("the answerer sees its recent feedback in its next prompt, only where it ap
   assert.match(general, /Notes the user chose to keep are in your memory/);
   assert.equal(fb.feedbackBlock("quartermaster", c.GENERAL), general, "explicit general matches undefined");
   const inShed = fb.feedbackBlock("quartermaster", p.id);
-  assert.match(inShed, /Of your last 1 rated answer in this project: 0 👍, 1 👎\./);
-  assert.doesNotMatch(inShed, /Lead with the decision|Tidy the notes|status update/, "general feedback does not leak into a named project");
+  assert.match(inShed, /Of your last 5 rated answers \(here and in general\): 0 👍, 5 👎\./);
+  assert.match(inShed, /Lead with the decision I need to make\./, "feedback given outside a project is about how the agent works: it's shown in projects too");
   const other = c.addProject({ name: "Vault" });
-  assert.equal(fb.feedbackBlock("quartermaster", other.id), "", "a project with no feedback of its own gets no general feedback");
+  const inVault = fb.feedbackBlock("quartermaster", other.id);
+  assert.match(inVault, /Lead with the decision I need to make\./, "a project with no feedback of its own still gets the general feedback");
+  assert.doesNotMatch(inVault, /Price the lumber|Metric units/, "but not another project's");
   assert.equal(fb.feedbackBlock("scribe", undefined), "", "nothing said about the Scribe");
   assert.doesNotMatch(fb.feedbackBlock("scout", undefined), /status update/, "each agent sees feedback on its own answers");
 

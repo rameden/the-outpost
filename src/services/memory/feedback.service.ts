@@ -5,8 +5,8 @@
 //   - Every rating is kept in camp/feedback.jsonl (the latest one per run counts).
 //   - The agent that answered sees its recent feedback at the top of its next prompts: the notes
 //     you wrote, every thumbs-down, and how its last rated answers went overall. Feedback given
-//     inside a project is shown only in that project; feedback given outside one is shown only
-//     in General (never leaked into named projects).
+//     inside a project is shown only in that project; feedback given outside one is shown everywhere
+//     (it's about how the agent works, wherever it works).
 //   - A note you choose to keep becomes a standing note straight away, with no model in between:
 //     in the project's notes if the conversation is filed under a project, otherwise in the
 //     memory of whoever answered. It then stays for good instead of ageing out of the recent list.
@@ -101,12 +101,11 @@ export function giveFeedback(expedition: string, o: { rating: unknown; note?: un
   return f;
 }
 
-// For an agent's prompt: what the user has said about its recent answers in this room (a project
-// sees only its own feedback; General sees project-less feedback).
+// For an agent's prompt: what the user has said about its recent answers, here or in general
+// (another project's feedback stays in that project).
 export function feedbackBlock(agent: string, project: string | undefined): string {
   const here = getProject(project);
-  const room = here?.id ?? (project || GENERAL);
-  const mine = allFeedback().filter((f) => f.agent === agent && (f.project || GENERAL) === room);
+  const mine = allFeedback().filter((f) => f.agent === agent && (!f.project || f.project === here?.id));
   if (!mine.length) return "";
   const recent = mine.slice(-TALLY);
   const up = recent.filter((f) => f.rating === "up").length;
@@ -119,7 +118,7 @@ export function feedbackBlock(agent: string, project: string | undefined): strin
     return `- ${when}, ${f.rating === "up" ? "👍" : "👎"} on "${task}"${note ? `: ${note}` : " (no note: the answer or the way of getting there missed)"}`;
   });
   return `## The user's feedback on your recent work\n` +
-    `Of your last ${recent.length} rated ${recent.length === 1 ? "answer" : "answers"}${here && here.id !== GENERAL ? " in this project" : ""}: ${up} 👍, ${recent.length - up} 👎. ` +
+    `Of your last ${recent.length} rated ${recent.length === 1 ? "answer" : "answers"}${here && here.id !== GENERAL ? " (here and in general)" : ""}: ${up} 👍, ${recent.length - up} 👎. ` +
     `Let this shape how you work now: do more of what earned a 👍, and don't repeat what earned a 👎.` +
     (lines.length ? `\n${lines.join("\n")}` : "") +
     (mine.some((f) => f.kept) ? `\n(Notes the user chose to keep are in your memory or the project's notes, above.)` : "");
