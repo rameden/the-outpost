@@ -242,3 +242,32 @@ test("a suggestion you turned down isn't put to you again, key and all; and what
   k.settleProposal(r.id, "dismiss", undefined, { reason: `Not with ${SECRETS[1].raw}` });
   noSecrets(readFileSync("camp/memory-dismissed.json", "utf8"), "a dismissal's reason");
 });
+
+test("the wiki keeps no credential either (wiki_write and saveWikiPage)", async () => {
+  const { wikiWrite, saveWikiPage } = await import("../../src/services/memory/wiki.service.ts");
+  const tool = wikiWrite(["facts", "notes"]);
+  for (const [i, s] of SECRETS.entries()) {
+    await tool.run!({
+      section: "notes",
+      page: `secret-note-${i}`,
+      summary: `${s.say} ${s.raw}`,
+      content: `${s.say} ${s.raw}\n\n${ORDINARY}`,
+      sources: [`https://example.com/${s.raw}`],
+    });
+    const text = readFileSync(`camp/wiki/notes/secret-note-${i}.md`, "utf8");
+    noSecrets(text, `wiki_write (${s.name})`);
+    assert.ok(text.includes(s.shown), s.name);
+    assert.ok(text.includes(ORDINARY), `ordinary text kept in wiki_write (${s.name})`);
+  }
+  const page = saveWikiPage({
+    create: true,
+    section: "facts",
+    title: "Service keys",
+    summary: `Summary with ${SECRETS[0].raw}`,
+    text: SECRETS.map((s) => `${s.say} ${s.raw}`).join("\n") + `\n${ORDINARY}`,
+  });
+  const saved = readFileSync(page.path, "utf8");
+  noSecrets(saved, "saveWikiPage");
+  for (const s of SECRETS) assert.ok(saved.includes(s.shown), `saveWikiPage (${s.name})`);
+  assert.ok(saved.includes(ORDINARY), "ordinary text kept in saveWikiPage");
+});

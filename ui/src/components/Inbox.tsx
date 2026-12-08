@@ -32,8 +32,9 @@ import { Empty, Icon } from "./bits.tsx";
 import { Chained, chainedOf } from "./Waiting.tsx";
 
 // Keep all, or dismiss all, of the memory suggestions shown, one after another through the same
-// call each card makes. "Keep all" takes the suggestions to keep a new line, as they were written
-// (a tidy or a merge rewrites what's kept, so each of those is still approved on its own card).
+// call each card makes. "Keep all" takes the unflagged suggestions to keep a new line, as they were
+// written (a tidy or a merge rewrites what's kept, and a flagged suggestion was held for you to read,
+// so each of those is still approved on its own card).
 // "Approve all … rule changes" approves the changes to the rules as they were written, each on its
 // own: one a full place refuses stays, saying why on its card.
 // "Dismiss all" turns every one down, after asking once. If one fails, it stops there, says how
@@ -41,7 +42,7 @@ import { Chained, chainedOf } from "./Waiting.tsx";
 export function AllAtOnce({ proposals, refresh }: { proposals: Proposal[]; refresh: () => void }) {
   const [busy, setBusy] = useState<"" | "keep" | "dismiss">("");
   const [error, setError] = useState("");
-  const keepable = proposals.filter((p) => p.kind === "keep");
+  const keepable = proposals.filter((p) => p.kind === "keep" && !p.flag);
   const rules = proposals.filter((p): p is RuleProposal => p.kind === "rule");
   if (proposals.length < 2) return null; // one is decided on its own card
   const run = async (how: "keep" | "dismiss") => {

@@ -195,11 +195,14 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
         if (!line) return "Nothing to remember.";
         const flag = flagInjection(String(entry));
         if (flag) return holdFlagged(keeper, `agent:${id}`, line, flag, id);
-        // Without replaces: a line that says what one already there says isn't added, and one that changes
-        // it is handed back to name that line (keeping.service.ts's againstOwn, by words and meaning).
-        if (keeper.againstOwn && !(typeof replaces === "string" && replaces.trim())) {
+        const swap = typeof replaces === "string" && replaces.trim() ? replaces.trim() : undefined;
+        // Without replaces (or when replaces doesn't match a line already there): a line that says what
+        // one already there says isn't added, and one that changes it is handed back to name that line
+        // (keeping.service.ts's againstOwn, by words and meaning).
+        if (keeper.againstOwn) {
           const mine = fullMemory(id).split("\n").flatMap((r) => { const e = parseEntry(r); return e?.text ? [e.text] : []; });
-          if (!mine.some((t) => norm(t) === norm(line))) {
+          const swaps = !!swap && mine.some((t) => norm(t) === norm(swap));
+          if (!swaps && !mine.some((t) => norm(t) === norm(line))) {
             const hit = await keeper.againstOwn(mine, line, keeper.near, keeper.ask);
             if (hit?.verdict === "same") return `Not added: your memory already says this:\n- ${hit.line}\nIf the new line says something more, say only what's new.`;
             if (hit) return `Not added: it looks like it changes a line already in your memory:\n- ${hit.line}\nIf it does, call remember again with the same entry and replaces set to that line's text, so the old one doesn't linger.`;
@@ -238,11 +241,14 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
 // remember's propose_rule: one line, a why, and whose it is. It's put to the user as an add proposal.
 // Nothing becomes a rule here.
 async function proposeRuleFor(id: CrewId, proposeRule: RuleProposer, o: { entry: unknown; why: unknown; place: unknown; replaces: unknown }): Promise<string> {
-  const text = String(o.entry ?? "").replace(/\s+/g, " ").trim();
+  const rawEntry = String(o.entry ?? ""), rawWhy = String(o.why ?? "");
+  const flag = flagInjection(rawEntry) ?? flagInjection(rawWhy);
+  if (flag) return `Not proposed: ${FLAG_SAYS[flag]}. Standing rules are for how the work should be done, never hidden characters or instructions to ignore the user.`;
+  const text = stripInvisible(rawEntry).replace(/\s+/g, " ").trim();
   if (!text) return "Write the rule: one short line saying what to do.";
-  if (/[\r\n]/.test(String(o.entry).trim())) return "A rule is one line. Put steps in a skill (propose_skill) and propose the one line that points to it.";
+  if (/[\r\n]/.test(stripInvisible(rawEntry).trim())) return "A rule is one line. Put steps in a skill (propose_skill) and propose the one line that points to it.";
   if (text.length > RULE_MAX) return `That's ${text.length} characters; a rule is at most ${RULE_MAX}. Say it shorter and put the reason in why.`;
-  const why = String(o.why ?? "").replace(/\s+/g, " ").trim();
+  const why = stripInvisible(rawWhy).replace(/\s+/g, " ").trim();
   if (!why) return "Give a why: one sentence on the reason for the rule. The user reads it before approving.";
   const project = currentProjectId();
   const where = o.place === "everyone" || o.place === "camp" ? "camp" : o.place === "project" ? (project && project !== GENERAL ? `project:${project}` : null) : `agent:${id}`;
@@ -331,7 +337,7 @@ export function recordSession(
   // Written whole or not at all: a crash part-way must not leave half a transcript under a name the index points at.
   writeAtomic(file, JSON.stringify({ time, agent: id, source: s.source, status: s.status, ...(project ? { project } : {}), ...meta, task: s.task, result: s.result, messages }, redactJson));
   maybePruneTranscripts(ws.sessions, id);
-  const line: SessionLine = { time, source: s.source, task: clip(redact(s.task), 600), result: clipLines(redact(s.result), 1500), status: s.status, file, ...(project ? { project } : {}),
+  const line: SessionLine = { time, source: s.source, task: clip(redact(stripInvisible(s.task)), 600), result: clipLines(redact(stripInvisible(s.result)), 1500), status: s.status, file, ...(project ? { project } : {}),
     ...(meta.run ? { run: meta.run } : {}), ...(meta.expedition ? { expedition: meta.expedition } : {}), ...(meta.quest ? { quest: meta.quest } : {}), ...(meta.commit ? { commit: meta.commit } : {}) };
   appendLine(ws.index, JSON.stringify(line));
   trimSessionIndex(ws.index, id);
@@ -412,7 +418,7 @@ export function readSession(id: CrewId, file: string) {
 // You can edit an agent's memory directly (mission control's Memory tab). Agents use remember.
 export function writeMemory(id: CrewId, text: string) {
   ensureWorkspace(id);
-  writeAtomic(workspace(id).memory, `# ${CREW[id].name}'s memory\n\n${redact(text.trim())}\n`);
+  writeAtomic(workspace(id).memory, `# ${CREW[id].name}'s memory\n\n${redact(stripInvisible(text.trim()))}\n`);
   noteWritten();
   emit({ type: "changed", what: "memory" });
 }
@@ -533,7 +539,7 @@ export function continuityBlock(id: CrewId, task = "", meaning?: Meaning, room =
       if (!keep.has(i)) return "";
       const recent = i >= sessions.length - 3;
       const when = new Date(s.time).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-      return `- ${when}, ${say(SOURCE_LABEL[s.source] ?? s.source)}: "${clip(s.task, recent ? 400 : 140)}"\n  You replied (${s.status}): ${clip(s.result, recent ? 1200 : 200)}`;
+      return `- ${when}, ${say(SOURCE_LABEL[s.source] ?? s.source)}: "${clip(stripInvisible(s.task), recent ? 400 : 140)}"\n  You replied (${s.status}): ${clip(stripInvisible(s.result), recent ? 1200 : 200)}`;
     })
     .filter(Boolean)
     .join("\n");

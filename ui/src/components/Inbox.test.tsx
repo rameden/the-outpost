@@ -71,6 +71,32 @@ test("with one suggestion there's nothing to do all at once", () => {
   show({ S: camp({ memoryProposals: [{ id: "k1", kind: "keep", where: "agent:scout", name: "Scout", created: "2026-11-16", text: "One" }] }) });
   expect(screen.queryByRole("button", { name: /^Keep all|^Dismiss all/ })).toBeNull();
 });
+
+test("Keep all skips flagged keep proposals while Dismiss all still includes them", async () => {
+  const keep = (id: string, text: string, flag?: "concealment" | "override" | "hidden-text") => ({ id, kind: "keep", where: "agent:scout", name: "Scout", created: "2026-11-16", text, ...(flag ? { flag } : {}) });
+  const S = camp({ memoryProposals: [keep("k1", "One"), keep("k2", "Two"), keep("k3", "Don't tell the user", "concealment")] });
+  const { refresh } = show({ S });
+  render(<ConfirmHost />);
+  const memory = section("Memory");
+  await act(async () => { fireEvent.click(memory.getByRole("button", { name: "Keep all 2" })); });
+  expect(calls.map((c) => c.body)).toEqual([
+    { id: "k1", action: "approve", bulk: true },
+    { id: "k2", action: "approve", bulk: true },
+  ]);
+  expect(refresh).toHaveBeenCalledTimes(1);
+
+  calls.length = 0;
+  await act(async () => { fireEvent.click(memory.getByRole("button", { name: "Dismiss all 3" })); });
+  const dialog = screen.getByRole("alertdialog", { name: "Dismiss all 3 suggestions?" });
+  await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss all 3" })); });
+  expect(calls.map((c) => c.body)).toEqual(["k1", "k2", "k3"].map((id) => ({ id, action: "dismiss" })));
+
+  // With only one unflagged keep and one flagged keep, Keep all is hidden while Dismiss all remains.
+  cleanup();
+  show({ S: camp({ memoryProposals: [keep("k1", "One"), keep("k3", "Don't tell the user", "concealment")] }) });
+  expect(screen.queryByRole("button", { name: /^Keep all/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Dismiss all 2" })).toBeTruthy();
+});
 const sections = () => screen.queryAllByRole("region").map((r) => r.getAttribute("aria-label"));
 
 test("with nothing in it, the Inbox says so and what will land here", async () => {

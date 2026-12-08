@@ -188,3 +188,23 @@ test("a rewrite with an instruction to its reader is refused and changes nothing
   assert.match(said, /^Rewrite refused: it tells the reader to keep something from the user\. Nothing was changed/);
   assert.equal(fullMemory("artificer"), "- 2026-01-01 Lint before committing");
 });
+
+test("a non-matching replaces does not bypass againstOwn; a truly new note with bogus replaces still appends with a notice", async () => {
+  writeMemory("scribe", "- 2026-01-01 The docs site builds with npm run docs");
+  const updates = rememberWith("scribe", { says: "updates" });
+  const entry = "The docs site now builds with pnpm docs:build instead";
+  const refused = await updates.remember({ entry, replaces: "Some nonexistent line" });
+  assert.match(refused, /^Not added: it looks like it changes a line already in your memory:\n- The docs site builds with npm run docs/);
+  assert.equal(updates.seen.asked, 1, "againstOwn still ran when replaces didn't match");
+  assert.equal(lines("scribe").length, 1, "nothing was added");
+
+  // A duplicate note with a bogus replaces is refused too.
+  const dup = await updates.remember({ entry: "The docs site builds with npm run docs!", replaces: "Does not exist" });
+  assert.match(dup, /^Not added: your memory already says this:\n- The docs site builds with npm run docs/);
+  assert.equal(lines("scribe").length, 1);
+
+  // A truly unrelated note with a bogus replaces still appends and warns that replaces wasn't found.
+  const added = await updates.remember({ entry: "API snapshots live under fixtures/api", replaces: "Does not exist" });
+  assert.match(added, /^Remembered\. \(The line to replace wasn't found/);
+  assert.equal(lines("scribe").length, 2);
+});

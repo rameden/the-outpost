@@ -25,6 +25,7 @@ import { learning } from "../outposts/settings.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { oneLine } from "../../utils/text.js";
 import { errorLine } from "../../utils/errors.js";
+import { flagInjection, stripInvisible } from "../../utils/injection.js";
 import { zeroUsage } from "../../utils/usage.js";
 import { wordsOf } from "./memfit.service.js";
 import type { QuestEntry } from "../../stores/questlog.store.js";
@@ -187,12 +188,14 @@ const refusal = (name: string) =>
 // file, and both of them (through the roster and the small model) load the agent.
 async function proposeMemory(where: string, text: string, scope: ReviewScope, out: ReviewOutcome): Promise<string> {
   if (out.memory.length >= MAX_MEMORY_PER_REVIEW) return `Refused: a review puts forward at most ${MAX_MEMORY_PER_REVIEW} memory lines. Do not retry.`;
-  const line = oneLine(text).slice(0, 400);
+  const flag = flagInjection(text);
+  const line = oneLine(stripInvisible(text)).slice(0, 400);
   if (!line) return "Nothing to save.";
   const { proposeKeeps } = await import("./keeping.service.js");
-  const added = await proposeKeeps([{ where, text: line, agent: scope.agent }], scope.run, { from: "review" });
+  const added = await proposeKeeps([{ where, text: line, agent: scope.agent, ...(flag ? { flag } : {}) }], scope.run, { from: "review" });
   if (!added.length) return "That's already kept, or already waiting for the user. Nothing was added.";
-  out.memory.push(`${where}: ${line}`);
+  const kept = added[0].kind === "keep" ? added[0].text : line;
+  out.memory.push(`${where}: ${kept}`);
   return added[0].level === 1 ? "Kept: the user lets the learning review's notes be kept on their own (they can undo it)." : "Proposed. It waits for the user to approve it; it is NOT in memory yet.";
 }
 
