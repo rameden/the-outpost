@@ -5,7 +5,7 @@ import type http from "node:http";
 import { hostname, networkInterfaces } from "node:os";
 import { OUTPOST } from "../../config/outpost.js";
 import { w as word } from "../crew/words.service.js";
-import { accessFrom, addressOf, hostAllowed, isLocal, relayed } from "./access.service.js";
+import { accessFrom, addressOf, hostAllowed, isLocal, ownAddress, relayed } from "./access.service.js";
 
 // CAMP_PORT wins; else the port this outpost was given (camp/outpost.json); else 4747.
 export const PORT = Number(process.env.CAMP_PORT ?? OUTPOST.port);
@@ -20,9 +20,13 @@ export const fromElsewhere = () => (ACCESS.names.length ? addressOf(ACCESS.names
 export function hostOk(req: http.IncomingMessage) {
   return hostAllowed(req.headers.host, PORT, ACCESS);
 }
-// Did this request come from the camp's own machine? Asked of the connection; a proxy's headers
-// (a Cloudflare Tunnel's, say) can only say no, since the tunnel itself connects from here.
-export const fromHere = (req: http.IncomingMessage) => isLocal(req.socket.remoteAddress) && !relayed(req.headers);
+// Did this request come from the camp's own machine? Asked of the connection: from 127.0.0.1, or
+// (opened by its LAN name) from one of the machine's own addresses, as they are now. A proxy's
+// headers (a Cloudflare Tunnel's, say) can only say no, since the tunnel itself connects from here.
+export const fromHere = (req: http.IncomingMessage) => {
+  const from = req.socket.remoteAddress;
+  return (isLocal(from) || ownAddress(from, networkInterfaces())) && !relayed(req.headers);
+};
 // Said in the pack's words (words.service.ts), so they're made when they're needed, never at import.
 export const notFromHere = () => `The terminal is a shell on the ${word("camp")}'s own machine, so it only opens in a browser on that machine. Everything else works from here.`;
 // What lets the crew do more on this machine (a looser approval level or shell rule, editing the

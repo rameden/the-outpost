@@ -277,11 +277,11 @@ import http from "node:http";
 import { networkInterfaces } from "node:os";
 
 // A request to a chosen address with a chosen Host header (fetch allows neither).
-function ask(o: { address: string; port: number; host: string; path: string; method?: string; key?: string; body?: object }): Promise<{ status: number; json: any }> {
+function ask(o: { address: string; port: number; host: string; path: string; method?: string; key?: string; body?: object; headers?: Record<string, string> }): Promise<{ status: number; json: any }> {
   return new Promise((ok, no) => {
     const data = o.body ? JSON.stringify(o.body) : undefined;
     const req = http.request({ host: o.address, port: o.port, path: o.path, method: o.method ?? (data ? "POST" : "GET"),
-      headers: { host: o.host, ...(o.key ? { "x-camp-token": o.key } : {}), ...(data ? { "content-type": "application/json", "content-length": Buffer.byteLength(data) } : {}) } }, (res) => {
+      headers: { host: o.host, ...o.headers, ...(o.key ? { "x-camp-token": o.key } : {}), ...(data ? { "content-type": "application/json", "content-length": Buffer.byteLength(data) } : {}) } }, (res) => {
       let text = "";
       res.on("data", (d) => (text += d));
       res.on("end", () => { let json: any = null; try { json = JSON.parse(text); } catch { /* not JSON */ } ok({ status: res.statusCode ?? 0, json }); });
@@ -290,7 +290,7 @@ function ask(o: { address: string; port: number; host: string; path: string; met
     req.end(data);
   });
 }
-// This machine's address on the network, if it has one: a connection to it arrives as "from elsewhere".
+// This machine's address on the network, if it has one: a connection to it is still from this machine.
 const lanAddress = Object.values(networkInterfaces()).flat().find((i) => i && i.family === "IPv4" && !i.internal)?.address;
 
 test("by default nothing off this machine can reach it, and only its own names are answered", async () => {
@@ -325,8 +325,12 @@ test("LAN mode: other machines reach it by this machine's names; the terminal an
   assert.equal((await ask({ address: "127.0.0.1", port: c.port, host: `127.0.0.1:${c.port}`, path: "/api/login/link", body: {} })).status, 401, "making a link needs the key");
 
   if (!lanAddress) { t.diagnostic("this machine has no network address: the from-another-machine half wasn't run"); assert.equal(await stop(c), 0); return; }
-  // From another machine (here: a connection that arrives over the network address).
-  const away = { address: lanAddress, port: c.port, host: `${lanAddress}:${c.port}`, key: c.token };
+  // A browser on the camp's machine that opens it by its network address is still here: the terminal is there.
+  const own = { address: lanAddress, port: c.port, host: `${lanAddress}:${c.port}`, key: c.token };
+  assert.equal((await ask({ ...own, path: "/api/term" })).status, 200, "this machine by its own network address");
+  // From another machine. A test can't connect from one, so a request a proxy passed on stands in:
+  // it is asked the same question (fromHere), and the answer is no.
+  const away = { ...own, headers: { "x-forwarded-for": "192.0.2.10" } };
   assert.equal((await ask({ ...away, path: "/api/ping" })).status, 200, "the camp itself works from there");
   assert.equal((await ask({ ...away, path: "/api/state?full=0" })).status, 200);
   for (const [path, body] of [["/api/term", undefined], ["/api/term/stream?id=x", undefined], ["/api/term/open", { cols: 80, rows: 24 }], ["/api/term/input", { id: "x", data: "whoami\r" }]] as const) {
