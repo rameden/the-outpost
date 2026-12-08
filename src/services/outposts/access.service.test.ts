@@ -64,18 +64,18 @@ test("the address a relayed request was first sent to: one plain host from its p
 });
 
 test("a proxy's HTTPS name is answered without LAN mode, and only as that name", () => {
-  const a = accessFrom({ CAMP_PROXY_NAMES: " Mac.tail1234.ts.net , https://mac.tail1234.ts.net/, bad name!, localhost" }, "winbox", nics);
-  assert.deepEqual(a, { lan: false, listen: "127.0.0.1", names: [], proxied: ["mac.tail1234.ts.net"] });
-  for (const h of ["mac.tail1234.ts.net", "MAC.tail1234.ts.net:443", "127.0.0.1:4747"]) assert.equal(hostAllowed(h, 4747, a), true, h);
-  for (const h of ["mac.tail1234.ts.net:4747", "mac.tail1234.ts.net:80", "evil.ts.net", "tail1234.ts.net", ""]) assert.equal(hostAllowed(h, 4747, a), false, h);
+  const a = accessFrom({ CAMP_PROXY_NAMES: " Outpost.example.com , https://outpost.example.com/, bad name!, localhost" }, "winbox", nics);
+  assert.deepEqual(a, { lan: false, listen: "127.0.0.1", names: [], proxied: ["outpost.example.com"] });
+  for (const h of ["outpost.example.com", "OUTPOST.example.com:443", "127.0.0.1:4747"]) assert.equal(hostAllowed(h, 4747, a), true, h);
+  for (const h of ["outpost.example.com:4747", "outpost.example.com:80", "evil.example.com", "example.com", ""]) assert.equal(hostAllowed(h, 4747, a), false, h);
 });
 
 test("a proxy name with a port of its own is answered only on that port", () => {
-  const a = accessFrom({ CAMP_PROXY_NAMES: "mac.tail1234.ts.net:4748, https://mac.tail1234.ts.net:443/, mac.tail1234.ts.net:99999, localhost:4748" }, "winbox", nics);
-  assert.deepEqual(a.proxied, ["mac.tail1234.ts.net:4748", "mac.tail1234.ts.net"]);
-  const b = accessFrom({ CAMP_PROXY_NAMES: "mac.tail1234.ts.net:4748" }, "winbox", nics);
-  assert.equal(hostAllowed("mac.tail1234.ts.net:4748", 4748, b), true);
-  for (const h of ["mac.tail1234.ts.net", "mac.tail1234.ts.net:443", "mac.tail1234.ts.net:4749"]) assert.equal(hostAllowed(h, 4748, b), false, h);
+  const a = accessFrom({ CAMP_PROXY_NAMES: "outpost.example.com:4748, https://outpost.example.com:443/, outpost.example.com:99999, localhost:4748" }, "winbox", nics);
+  assert.deepEqual(a.proxied, ["outpost.example.com:4748", "outpost.example.com"]);
+  const b = accessFrom({ CAMP_PROXY_NAMES: "outpost.example.com:4748" }, "winbox", nics);
+  assert.equal(hostAllowed("outpost.example.com:4748", 4748, b), true);
+  for (const h of ["outpost.example.com", "outpost.example.com:443", "outpost.example.com:4749"]) assert.equal(hostAllowed(h, 4748, b), false, h);
 });
 
 test("a connection from one of this machine's own addresses is from here", () => {

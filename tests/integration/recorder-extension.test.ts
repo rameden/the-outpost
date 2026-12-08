@@ -71,8 +71,8 @@ const site = http.createServer((req, res) => {
     req.on("end", () => { posted.push(body); res.writeHead(500, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "no table", got: JSON.parse(body) })); });
     return;
   }
-  // A relay's door, as scripts/relay/relay.sh's Google site answers a call from someone not signed in.
-  if (req.url === "/api/report-inbox") { req.resume(); res.writeHead(401, { "x-outpost-relay": "sign-in", "cache-control": "no-store" }); return res.end(); }
+  // A proxy's password door, as it answers a call from someone without the password.
+  if (req.url === "/api/report-inbox") { req.resume(); res.writeHead(401, { "www-authenticate": 'Basic realm="restricted"', "cache-control": "no-store" }); return res.end(); }
   if (req.url === "/favicon.ico") { res.writeHead(204); return res.end(); }
   res.writeHead(200, { "content-type": "text/html" });
   res.end(PAGE);
@@ -213,21 +213,20 @@ test("the extension records the same steps as the in-app recorder, and its repor
   const jpeg = cleanJpeg(reportShot(got.id, shot!.shot!)!);
   assert.deepEqual([jpeg?.width, jpeg?.height !== undefined && jpeg.height > 100], [1000, true], "a picture of the tab, at the page's own size");
 
-  // ---- turned away at a relay's door: told to sign in there, with what was written kept for the next try ----
+  // ---- turned away at a proxy's password door: told to save a file instead, with what was written kept ----
   const shut = await say({ cmd: "send", form, link: `${origin}/api/report-inbox#tok-en_0123456789abcdefghijklmnop` });
-  assert.match(shut.error, /asks for a sign-in at its door.*link is still good.*press Send again/s);
-  assert.deepEqual([shut.door, shut.sent], [origin, undefined]);
+  assert.match(shut.error, /password at its door.*Save the report as a file/s);
+  assert.equal(shut.sent, undefined);
   assert.equal((await inPopup("chrome.storage.session.get('form')")).form.title, "Save fails", "the popup's form outlives the popup");
   // The same when the worker sends without the popup (the browser closed it to ask for leave): what
   // to send is told first, and how it went is kept for the popup that opens next.
   const door = `${origin}/api/report-inbox#tok-en_0123456789abcdefghijklmnop`;
   assert.equal((await say({ cmd: "sendWhenAllowed", form, link: door })).error, undefined);
   const turned = await say({ cmd: "sendAllowed" });
-  assert.match(turned.error, /asks for a sign-in at its door/);
+  assert.match(turned.error, /password at its door/);
   const after = (await say({ cmd: "state" })).state;
-  assert.match(after.failed, /asks for a sign-in at its door/);
-  assert.equal(after.door, origin);
-  assert.match((await say({ cmd: "sendAllowed" })).error, /asks for a sign-in at its door/, "asked again with nothing waiting, it says how the last one went and sends nothing");
+  assert.match(after.failed, /password at its door/);
+  assert.match((await say({ cmd: "sendAllowed" })).error, /password at its door/, "asked again with nothing waiting, it says how the last one went and sends nothing");
 
   // ---- sent through a link ----
   const s = await startRouteServer(camp);

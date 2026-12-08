@@ -28,7 +28,7 @@ The header reads "Outpost" with the outpost's name under it. Rename an outpost f
 
 ## The desktop app
 
-Outpost also runs as a desktop app: the star chart in one window and each outpost you launch in a window of its own, beside your browser, not in it. It's a thin Electron shell (`desktop/`) that starts the chart as `npm start` does, or finds the one already up, and opens its pages. The servers and the page are unchanged, so the browser, your phone and the relay reach an outpost as before.
+Outpost also runs as a desktop app: the star chart in one window and each outpost you launch in a window of its own, beside your browser, not in it. It's a thin Electron shell (`desktop/`) that starts the chart as `npm start` does, or finds the one already up, and opens its pages. The servers and the page are unchanged, so the browser and your other machines at home reach an outpost as before.
 
 ```
 npm run app                           # the app, started from a terminal (--dev and --prod as for npm start)

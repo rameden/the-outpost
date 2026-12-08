@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import type { ArchivedNotes, RestoredNote } from "../types/camp.ts";
 // Talking to the camp server. Every request carries the camp's key.
 //
@@ -34,29 +33,9 @@ export async function signIn(): Promise<boolean> {
   if (!TOKEN) return false;
   try {
     const r = await fetch("/api/ping", { headers: { "x-camp-token": TOKEN } });
-    if (isRelaySignIn(r)) noteRelaySignIn(); // the relay's sign-in lapsed: the camp's key is fine, keep it
-    else if (r.status === 401) { signOut(); return false; }
+    if (r.status === 401) { signOut(); return false; }
   } catch { /* not reachable right now: the page says so and keeps trying */ }
   return true;
-}
-// The remote relay answers a lapsed Google sign-in with a 401 that carries this header (the camp's
-// own 401 doesn't). That's not the camp refusing the key, so the key stays; the page offers to sign in again.
-export const isRelaySignIn = (r: { status: number; headers: { get(k: string): string | null } }) =>
-  r.status === 401 && r.headers.get("x-outpost-relay") === "sign-in";
-let relayLapsed = false;
-const relayListeners = new Set<() => void>();
-export function noteRelaySignIn() { if (!relayLapsed) { relayLapsed = true; for (const l of relayListeners) l(); } }
-export const resetRelaySignIn = () => { relayLapsed = false; for (const l of relayListeners) l(); };
-export function useRelaySignIn(): boolean {
-  return useSyncExternalStore((l) => { relayListeners.add(l); return () => { relayListeners.delete(l); }; }, () => relayLapsed);
-}
-// The event stream can't show its status or headers, so after an error ask once, cheaply, why.
-export async function checkRelaySignIn(): Promise<boolean> {
-  try {
-    const r = await fetch("/api/ping", { headers: { "x-camp-token": TOKEN } });
-    if (isRelaySignIn(r)) { noteRelaySignIn(); return true; }
-  } catch { /* unreachable: the page's own offline notice covers it */ }
-  return false;
 }
 // The key kept here is no good any more (the camp was given a new one): forget it and say so.
 export function signOut() {
@@ -97,7 +76,6 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
       signal: ctl.signal,
     });
     const j = await r.json().catch(() => ({}));
-    if (isRelaySignIn(r)) { noteRelaySignIn(); throw new ApiError("Your sign-in to the remote relay has run out. Reload the page to sign in again.", 401); }
     if (r.status === 401 && TOKEN) signOut();
     if (!r.ok) throw new ApiError(j.error || r.statusText, r.status);
     return j as T;

@@ -12,11 +12,10 @@ import { readLink } from "./capture.ts";
 const app = document.getElementById("app")!;
 let tab: { id?: number; windowId?: number; url?: string } = {};
 let said = ""; // what went wrong, or what was done
-let door = ""; // the address to sign in at, when a relay's door turned the upload away
 let busy = false;
 const form: Required<Form> & { link: string; note: string } = { title: "", actual: "", expected: "", link: "", note: "" };
 
-type Answer = { state?: Summary; error?: string; door?: string; name?: string; data?: string; sent?: string };
+type Answer = { state?: Summary; error?: string; name?: string; data?: string; sent?: string };
 const sentTo = (a: Answer) => { said = `Sent to ${a.sent}.`; };
 const ask = (m: Record<string, unknown>): Promise<Answer> => chrome.runtime.sendMessage(m).then((a: Answer | undefined) => a ?? {}, (e: unknown) => ({ error: String(e) }));
 
@@ -34,7 +33,7 @@ const field = (label: string, key: "title" | "actual" | "expected" | "link" | "n
   return el("label", {}, label, input);
 };
 
-// What's been written is kept while the report is: signing in at a relay's door means leaving this
+// What's been written is kept while the report is: giving the extension leave to reach an address means leaving this
 // popup, which closes it, and the title and the link should be there on coming back. It's kept with
 // the recording (the session's storage, gone when the browser closes) and thrown away with it.
 const FORM_KEY = "form";
@@ -43,10 +42,10 @@ const forget = () => { Object.assign(form, { title: "", actual: "", expected: ""
 
 async function run(m: Record<string, unknown>, after?: (a: Answer) => void | Promise<void>): Promise<void> {
   if (busy) return;
-  busy = true; said = ""; door = "";
+  busy = true; said = "";
   const a = await ask(m);
   busy = false;
-  if (a.error) { said = a.error; door = a.door ?? ""; } else if (after) await after(a);
+  if (a.error) { said = a.error; } else if (after) await after(a);
   if (m.cmd === "discard" && !a.error) forget(); else keep();
   show(a.state ?? (await ask({ cmd: "state" })).state);
 }
@@ -114,7 +113,6 @@ function show(s: Summary | undefined): void {
         el("button", { disabled: busy, onclick: () => void run({ cmd: "discard" }) }, s.sent ? "Done" : "Throw away")));
   }
   if (said) out.push(el("p", { class: /^(Saved|Sent|Note added|Marked)/.test(said) ? "muted" : "error", role: "status" }, said));
-  if (door) out.push(el("div", { class: "row" }, el("button", { class: "main", onclick: () => void chrome.tabs.create({ url: door }) }, `Open ${new URL(door).host} to sign in`)));
   app.replaceChildren(...out);
 }
 
@@ -124,6 +122,6 @@ void (async () => {
   if (kept && typeof kept === "object") for (const k of Object.keys(form) as (keyof typeof form)[]) if (typeof kept[k] === "string") form[k] = kept[k];
   const now = (await ask({ cmd: "state" })).state;
   // A send that went on after the browser closed the popup: how it ended.
-  if (now?.failed) { said = now.failed; door = now.door; }
+  if (now?.failed) { said = now.failed; }
   show(now);
 })();

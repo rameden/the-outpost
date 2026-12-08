@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { checkRelaySignIn, eventsUrl } from "../services/api.service.ts";
+import { eventsUrl } from "../services/api.service.ts";
 import { handleEvent, type Connection } from "../services/camp.service.ts";
 import { noteServerBuild } from "../services/build.service.ts";
 import type { FeedStore } from "../feed/store.ts";
@@ -86,7 +86,6 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
       stream.onerror = () => {
         if (gone || stream !== es) return;
         markDown();
-        void checkRelaySignIn(); // the stream can't say why; one cheap call can
         // Still CONNECTING: the browser is retrying by itself. CLOSED: it won't, so we do.
         if (stream.readyState !== CLOSED) return;
         stream.close();

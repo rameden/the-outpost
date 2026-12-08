@@ -161,7 +161,7 @@ Resources:
             ErrorCachingMinTTL: 60
 
   # The domain and www, IPv4 and IPv6, all pointing at CloudFront. Other names in the zone
-  # (mae.<domain> for the relay, outposts' subdomains, mail) are left alone.
+  # (subdomains, mail) are left alone.
   ApexA:
     Type: AWS::Route53::RecordSet
     Properties:

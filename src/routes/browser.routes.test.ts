@@ -23,7 +23,7 @@ const server = http.createServer(listener(browserRoutes));
 await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
 after(() => { server.close(); server.closeAllConnections(); });
 
-const RELAY = { "x-forwarded-for": "203.0.113.9" }; // what a relay's proxy adds
+const RELAY = { "x-forwarded-for": "203.0.113.9" }; // what a proxy adds
 async function ask(method: "GET" | "POST", path: string, body?: unknown, away = false): Promise<[number, any]> {
   const r = await fetch(`http://127.0.0.1:${port}${path}`, {
     method, headers: { "x-camp-token": TOKEN, ...(away ? RELAY : {}), ...(method === "POST" ? { "content-type": "application/json" } : {}) },

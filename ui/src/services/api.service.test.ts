@@ -142,30 +142,3 @@ test("an answer that is a refusal carries its status, so a caller can tell it fr
   expect(api.errorText(e)).toContain("isn't running");
   expect(api.statusOf(new TypeError("Failed to fetch"))).toBeUndefined();
 });
-
-const relay401 = () => new Response("", { status: 401, headers: { "x-outpost-relay": "sign-in" } });
-
-test("the relay's lapsed sign-in is not the camp refusing the key: the key and cache stay, and the page offers to sign in again", async () => {
-  localStorage.setItem("camp-key", "kept-key");
-  answer = () => json({ ok: true });
-  const api = await load();
-  expect(await api.signIn()).toBe(true);
-  const heard = vi.fn();
-  window.addEventListener("camp:signed-out", heard);
-  vi.mocked(fetch).mockImplementation(async () => relay401());
-  await expect(api.api("/api/state")).rejects.toThrow(/relay has run out/);
-  expect(heard).not.toHaveBeenCalled();
-  expect(api.TOKEN).toBe("kept-key");
-  expect(localStorage.getItem("camp-key")).toBe("kept-key");
-  window.removeEventListener("camp:signed-out", heard);
-});
-
-test("the stream can't show why it failed, so one cheap call tells the relay's 401 from a camp that's down", async () => {
-  const api = await load();
-  vi.mocked(fetch).mockImplementation(async () => relay401());
-  expect(await api.checkRelaySignIn()).toBe(true);
-  vi.mocked(fetch).mockImplementation(async () => new Response("{}", { status: 401 }));
-  expect(await api.checkRelaySignIn()).toBe(false); // the camp's own 401 has no such header
-  vi.mocked(fetch).mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
-  expect(await api.checkRelaySignIn()).toBe(false);
-});

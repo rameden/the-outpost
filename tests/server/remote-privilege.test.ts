@@ -1,7 +1,7 @@
 // What a signed-in browser on another machine can't do: let the crew do more on this one. The camp
 // is started for real in a throwaway folder and asked twice over: plainly (a browser on its own
-// machine), and with a proxy's forwarding header (how a relay, a tunnel or Tailscale Serve hands
-// a request on, which is what "from elsewhere" looks like to the camp; see relayed in access.service.ts).
+// machine), and with a proxy's forwarding header (how a reverse proxy hands a request on, which is
+// what "from elsewhere" looks like to the camp; see relayed in access.service.ts).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
@@ -38,7 +38,7 @@ async function start() {
 after(() => { child?.kill("SIGKILL"); });
 
 type From = "here" | "away";
-const RELAY = { "x-forwarded-for": "203.0.113.9" }; // what the relay's proxy adds
+const RELAY = { "x-forwarded-for": "203.0.113.9" }; // what a proxy adds
 async function ask(from: From, path: string, body?: object, key: string | null = token): Promise<{ status: number; json: any }> {
   const r = await fetch(at + path, {
     method: body ? "POST" : "GET",
@@ -213,12 +213,12 @@ test("a linked folder: for writing only on the camp's machine; for reading from 
   assert.equal((await ask("here", "/api/state")).json.links[0].lsp, undefined);
 });
 
-test("a sign-in link asked for through the relay is for the relay's address, not this machine's", async () => {
+test("a sign-in link asked for through a proxy is for the proxy's address, not this machine's", async () => {
   const link = async (headers: Record<string, string>) => {
     const r = await fetch(`${at}/api/login/link`, { method: "POST", headers: { "x-camp-token": token, "content-type": "application/json", ...headers }, body: "{}" });
     return ((await r.json()) as { link: string }).link;
   };
-  // What the relay's Caddy adds as it passes a request on (the Host it rewrites to this machine's).
+  // What a proxy adds as it passes a request on (the Host it rewrites to this machine's).
   assert.match(await link({ "x-forwarded-for": "203.0.113.9", "x-forwarded-host": "mae.example.com", "x-forwarded-proto": "https" }), /^https:\/\/mae\.example\.com\/#k=[0-9a-f]{32}$/);
   // Asked for on this machine, or with a forwarded host that's no host name: the address the request came to.
   const here = new RegExp(`^${at.replace(/\./g, "\\.")}/#k=[0-9a-f]{32}$`);

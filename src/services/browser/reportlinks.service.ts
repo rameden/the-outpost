@@ -30,7 +30,7 @@ import { MAX_REPORT_ARCHIVE } from "./reportimport.service.js";
 export const REPORT_INBOX = "/api/report-inbox";
 export const LINK_HOURS = 24;
 const MAX_WAITING = 10;
-const KNOCKS = 10, PER_MS = 60_000; // from everyone together: through the relay every sender looks the same
+const KNOCKS = 10, PER_MS = 60_000; // from everyone together: through a proxy every sender looks the same
 export const MAX_TRIES = 5; // uploads on one link that came to nothing, before it's taken back
 const BUSY_MS = 10 * 60_000; // an upload that never ended stops holding its link after this
 
@@ -48,8 +48,8 @@ export function reportLinks(now = Date.now()): ReportLink[] {
   return [...waiting.values()].map(shown);
 }
 
-// A new link, for the address the other person reaches this outpost at (your relay's). name: what
-// you call it, so a report that arrives says which asking it answers.
+// A new link, for the address the other person reaches this outpost at. name: what you call it,
+// so a report that arrives says which asking it answers.
 export function makeReportLink(name: unknown, origin: unknown, now = Date.now()): { link: string; hours: number; links: ReportLink[] } {
   tidy(now);
   if (waiting.size >= MAX_WAITING) throw refuse(409, `${MAX_WAITING} links are already waiting for a report: take one back first.`);

@@ -3,13 +3,9 @@
 // it; the report arrives in the list here, marked as sent in. The link takes one report, lasts a
 // day, and opens nothing else (src/services/browser/reportlinks.service.ts).
 //
-// The link is for the address they reach this outpost at, which is your relay's, not localhost:
+// The link is for the address they reach this outpost at, which isn't localhost:
 // it's remembered once you've given it. The links still waiting are listed, to take back.
 //
-// The relay's door stays in front of the link as it is in front of everything else: a link opens
-// nothing past it. Someone outside your network has to be on the door's sign-in list before their
-// upload gets through, and the form says so; the extension tells them to sign in when the door
-// turns the upload away, and a saved file needs none of it.
 
 import { useEffect, useState } from "react";
 import type { ReportLink } from "../../../src/shared/bugreport.ts";
@@ -54,11 +50,10 @@ export function AskReport({ onClose, onError }: { onClose: () => void; onError: 
     <form className="browser-record stopping browser-ask" aria-label="Ask for a bug report" onSubmit={(e) => { e.preventDefault(); void make(); }}>
       <p className="browser-ask-about">A link someone without a key can send one bug report through, recorded with the Outpost Recorder extension in their own Chrome. It takes one report, lasts a day, and opens nothing else.</p>
       <label>What it's about<input value={name} maxLength={80} placeholder="The save bug on the orders page" autoFocus onChange={(e) => setName(e.target.value)} /></label>
-      <label>The address they reach this outpost at (your relay's)
+      <label>The address they reach this outpost at
         <input value={origin} list="browser-ask-addresses" placeholder="https://mae.example.com" required onChange={(e) => setOrigin(e.target.value)} />
         <datalist id="browser-ask-addresses">{addresses.map((a) => <option key={a} value={a} />)}</datalist>
       </label>
-      <p className="browser-ask-about browser-ask-door">The link doesn't open your relay's door. Someone outside your network must be on its sign-in list first (their Google address, added with <code>scripts/relay/relay.sh google</code>) and signed in there in the browser they record with. Otherwise ask them to save the report as a file, and bring it in with Import a report.</p>
       {made && (
         <label>The link: send it to them. It isn't shown again.
           <span className="browser-ask-link">

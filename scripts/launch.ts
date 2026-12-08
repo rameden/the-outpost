@@ -23,18 +23,17 @@
 // does, and neither keeps the key nor sends it to the page. From this machine, only its own page can
 // ask it for anything: each launch has a token, written into the page as it's served.
 //
-// From another machine (in LAN mode, CAMP_LAN=1 as for an outpost, or through the relay,
-// scripts/relay/relay.sh chart) the page carries no token, and everything it asks takes the chart's
-// own key (camp/.chart-key), which a one-time sign-in link sets in the browser (npm start -- --link).
-// An outpost it sends you into is at the address that browser has for it: its port on the name you
-// came in on, or its relay address. See hub.service.ts.
+// From another machine (in LAN mode, CAMP_LAN=1 as for an outpost) the page carries no token, and
+// everything it asks takes the chart's own key (camp/.chart-key), which a one-time sign-in link sets
+// in the browser (npm start -- --link). An outpost it sends you into is at its port on the name you
+// came in on. A request a proxy passed on is turned away. See hub.service.ts.
 //
 //   npm start -- --link     a one-time sign-in link for the running chart, for another machine
 //
 // Updates: the page's Updates panel asks here how far this checkout is behind what's been merged,
 // and moves it forward (src/services/outposts/update.service.ts). What's running keeps its code
 // until it starts again. Started by the desktop app, or kept running as a job (launchd or systemd,
-// scripts/relay/service.sh: OUTPOST_SUPERVISED=1), the chart can do that too, after an update or
+// scripts/keep/service.sh: OUTPOST_SUPERVISED=1), the chart can do that too, after an update or
 // whenever it's asked (Restart in the Updates panel, or npm start -- --restart on its machine): it
 // stops its outposts and exits with RESTART_EXIT, the app or the job starts it again on the new
 // code, and it starts the outposts it had going again (camp/.chart-again.json). Under a plain
@@ -51,9 +50,9 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDoor } from "../src/services/outposts/doors.service.ts";
 import { hubTokenIn, stopsIn } from "../desktop/quitting.ts";
-import { HUB_PORT, atAddress, chartKey, hubAccess, hubHostOk, hubLanSettings, hubPage, hubProxyNames, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn, type HubRoute } from "../src/services/outposts/hub.service.ts";
+import { HUB_PORT, atAddress, chartKey, hubAccess, hubHostOk, hubLanSettings, hubPage, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn, type HubRoute } from "../src/services/outposts/hub.service.ts";
 import { addressOf } from "../src/services/outposts/access.service.ts";
-import { outpostSlug, outpostsHome } from "../src/config/outpost.ts";
+import { outpostsHome } from "../src/config/outpost.ts";
 import { campFile } from "../src/config/paths.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
 import { readJsonFile } from "../src/utils/atomic.ts";
@@ -75,8 +74,6 @@ export const RESTART_EXIT = 75;
 
 const HERE_ID = "_here"; // this checkout's outpost; the others go by their folder's name, which never starts with _
 const idOf = (o: Place) => (o.dir === ROOT ? HERE_ID : basename(o.dir));
-// Its slug on the relay, as scripts/relay/outpost.sh has it: mae for this checkout's, else from its name.
-const slugOf = (o: Place) => (o.dir === ROOT ? "mae" : outpostSlug(o.name));
 const SIGN_IN_MINUTES = 10;
 const KEY_FILE = (root: string) => join(root, campFile(".chart-key"));
 // The outposts it had going when it was asked to restart, to start again once it's back.
@@ -102,7 +99,7 @@ type Kid = {
 
 export function startHub({
   port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s), root = ROOT, restart = null as (() => void) | null,
-  proxied = hubProxyNames(), relay = process.env.HUB_RELAY, keyFile = KEY_FILE(root), againFile = AGAIN_FILE(root),
+  keyFile = KEY_FILE(root), againFile = AGAIN_FILE(root),
   lan = hubLanSettings(root), reachable = answersAt,
 } = {}) {
   const access = hubAccess(lan);
@@ -110,7 +107,7 @@ export function startHub({
   // This start's own mark, on every answer: a page waiting through a restart knows it's back when it changes.
   const boot = randomBytes(6).toString("hex");
   // The key for a browser elsewhere: read (or made) when it's first needed, so a chart that's never
-  // reached through a proxy never makes one.
+  // reached from another machine never makes one.
   let kept: string | null = null;
   const key = () => (kept ??= chartKey(keyFile));
   const keyIfAny = () => (kept ??= chartKey(keyFile, false));
@@ -122,7 +119,6 @@ export function startHub({
     return code;
   };
   const takeCode = (code: string) => { const until = codes.get(code); codes.delete(code); return until !== undefined && Date.now() < until; };
-  const addressFor = (route: HubRoute, o: Place) => outpostAddress(route, { port: o.port, slug: slugOf(o) }, relay);
   // In LAN mode the outposts it starts are on the network too, under the same names.
   const lanFor = access.lan ? { CAMP_LAN: "1", ...(lan.CAMP_NAMES ? { CAMP_NAMES: lan.CAMP_NAMES } : {}) } : {};
   const updates = updater({ root, running: headNow(root), canRestart: !!restart });
@@ -213,14 +209,14 @@ export function startHub({
   });
 
   // route: the way the page asking came, so each outpost says where it is for that page.
-  async function chart(route: HubRoute = { via: "here" }) {
+  async function chart(route: Exclude<HubRoute, { via: "proxy" }> = { via: "here" }) {
     const all = outposts();
     const up = await Promise.all(all.map((o) => listening(o.port)));
     return {
       home: outpostsHome(),
       outposts: all.map((o, i) => {
         const id = idOf(o);
-        return { id, name: o.name, description: o.description ?? "", port: o.port, dir: o.dir, here: o.dir === ROOT, running: up[i], starting: starting.has(id), ours: kids.has(id), ...outpostFacts(o.dir), ...(route.via !== "here" ? { address: addressFor(route, o) } : {}) };
+        return { id, name: o.name, description: o.description ?? "", port: o.port, dir: o.dir, here: o.dir === ROOT, running: up[i], starting: starting.has(id), ours: kids.has(id), ...outpostFacts(o.dir), ...(route.via === "lan" ? { address: outpostAddress(route, o) } : {}) };
       }),
     };
   }
@@ -237,10 +233,11 @@ export function startHub({
 
   const answer = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     try {
-      if (!hubHostOk(req.headers.host, port, proxied, access.names)) return send(res, 403, { error: "Bad host" });
-      const route = hubRoute(req, port, proxied);
+      if (!hubHostOk(req.headers.host, port, access.names)) return send(res, 403, { error: "Bad host" });
+      const route = hubRoute(req, port);
+      if (route.via === "proxy") return send(res, 403, { error: "The star chart isn't served through a proxy: open it on its machine, in the desktop app, or in LAN mode." });
       const here = route.via === "here";
-      const linkHow = route.via === "relay" ? "scripts/relay/relay.sh chart link" : "npm start -- --link";
+      const linkHow = "npm start -- --link";
       const path = new URL(req.url ?? "/", "http://x").pathname;
       if (req.method === "GET" && path === "/") {
         // (Served elsewhere, it has no token in it: it signs in with the chart's key.)
@@ -281,11 +278,10 @@ export function startHub({
       const body = await readJson(req);
       const pick = () => outposts().find((o) => idOf(o) === String(body.id ?? ""));
       // { } → { link, minutes }: a one-time sign-in link for a browser elsewhere, at the address it was
-      // asked through (a proxy's name, over HTTPS; a name on the network), else this machine's
-      // (npm start -- --link and relay.sh chart link put the address for elsewhere in front of it).
+      // asked through (a name on the network), else this machine's (npm start -- --link puts the
+      // address for elsewhere in front of it).
       if (path === "/api/login/link") {
-        const origin = route.via === "relay" && proxied.includes(route.host) ? `https://${route.host}/`
-          : route.via === "lan" ? addressOf(route.name, port) : `http://localhost:${port}/`;
+        const origin = route.via === "lan" ? addressOf(route.name, port) : `http://localhost:${port}/`;
         key(); // (made now, if it's the first time)
         return send(res, 200, { link: `${origin}#k=${newCode()}`, minutes: SIGN_IN_MINUTES });
       }
@@ -309,8 +305,7 @@ export function startHub({
         if (!o) return send(res, 404, { error: "That outpost isn't on the chart any more." });
         // The way in is the outpost's address for that browser: from elsewhere, not this machine's;
         // from here, localhost, whatever name the outpost's own link gives it.
-        const at = addressFor(route, o);
-        if (!at) return send(res, 409, { error: `Outpost ${o.name} has no address through the relay: the star chart's job needs HUB_RELAY (scripts/relay/relay.sh chart install).` });
+        const at = outpostAddress(route, o);
         let url: string;
         try { url = await launch(o); }
         catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
@@ -349,7 +344,7 @@ export function startHub({
   });
   const listen = async () => {
     // Reachable from elsewhere, the key is there from the start, for npm start -- --link to ask with.
-    if (proxied.length || access.lan) key();
+    if (access.lan) key();
     // Port 0 takes a free one from the system (the tests do, so two never land on the same port):
     // what it got is the port from then on, for the host check and the outposts it starts.
     port = await listenOn(servers[0], access.listen, port);
@@ -384,15 +379,14 @@ async function printLink(port: number) {
   let key = "";
   try { key = readFileSync(KEY_FILE(ROOT), "utf8").trim(); } catch { /* none yet */ }
   const access = hubAccess(hubLanSettings(ROOT));
-  const proxied = hubProxyNames();
-  if (!access.lan && !proxied.length) throw new Error("The star chart is for this machine alone: turn on LAN mode (CAMP_LAN=1 in .env, or HUB_LAN=1) or the relay (scripts/relay/relay.sh chart) and start it again.");
-  if (!key) throw new Error("The star chart has no key yet: it makes one when it starts in LAN mode or behind the relay. Start it again.");
+  if (!access.lan) throw new Error("The star chart is for this machine alone: turn on LAN mode (CAMP_LAN=1 in .env, or HUB_LAN=1) and start it again.");
+  if (!key) throw new Error("The star chart has no key yet: it makes one when it starts in LAN mode. Start it again.");
   let r: Response;
   try { r = await fetch(`http://127.0.0.1:${port}/api/login/link`, { method: "POST", headers: { "x-hub-token": key, "content-type": "application/json" }, body: "{}" }); }
   catch { throw new Error(`The star chart isn't running on port ${port}: start it with npm start.`); }
   const j = (await r.json().catch(() => ({}))) as { link?: string; error?: string };
   if (!r.ok || !j.link) throw new Error(j.error ?? `The star chart answered ${r.status}.`);
-  const at = [...(access.lan ? access.names.map((n) => addressOf(n, port)) : []), ...proxied.map((n) => `https://${n}/`)];
+  const at = access.names.map((n) => addressOf(n, port));
   console.log(`Sign in to the star chart from another machine (once, within ten minutes), at whichever address that machine reaches:`);
   for (const a of at) console.log(`   ${atAddress(j.link, a)}`);
 }
@@ -446,8 +440,6 @@ async function main(args: string[]) {
     const names = hub.access.names.map((n) => addressOf(n, port));
     console.log(`   ⚠️  LAN mode: other machines on this network can reach it${names.length ? ` (${names.join(", ")})` : ", but this machine has no network address just now"}. Sign in there with a link from: npm start -- --link`);
   }
-  const proxied = hubProxyNames();
-  if (proxied.length) console.log(`   Through the relay: https://${proxied[0]}/ (sign in with a link from: scripts/relay/relay.sh chart link)`);
   if (!args.includes("--no-open")) openInBrowser(url);
   // The chart holds the outposts it started, so one stray error (a socket that reset) is said and
   // it carries on, as an outpost's own server does (src/server.ts), instead of taking them all down.

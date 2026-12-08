@@ -8,9 +8,9 @@
 //   npm run outpost -- start Work --prod run the last production build (dist/server.js, from npm run build)
 //   npm run outpost -- link Work         a one-time sign-in link for a running outpost (ten minutes),
 //                                        for one that was started where its own link isn't printed
-//                                        (launchd, the relay: src/services/outposts/signin-print.service.ts)
+//                                        (a job kept by scripts/keep/keep.sh: src/services/outposts/signin-print.service.ts)
 //   npm run outpost -- where Work        name, slug, port, folder and mae|other, tab-separated
-//                                        (for scripts/relay/relay.sh and scripts/tailscale.sh)
+//                                        (for scripts/keep/keep.sh)
 //
 // `npm start` (scripts/launch.ts) is the same from a page: a star chart of them all, where
 // you pick the one to enter.
@@ -136,7 +136,7 @@ async function start(o: Place, mode: RunMode) {
 }
 
 // A sign-in link from the running outpost itself, asked for with its key (camp/.token, which is
-// yours to read), the way scripts/relay/relay.sh link does. Printed here, never to a log.
+// yours to read), as Settings → Devices & uploads does. Printed here, never to a log.
 export function signInLink(o: Place): Promise<string> {
   let token = "";
   try { token = readFileSync(join(o.dir, campFile(".token")), "utf8").trim(); } catch { /* none yet */ }

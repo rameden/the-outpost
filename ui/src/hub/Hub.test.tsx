@@ -150,18 +150,18 @@ describe("the star chart page", () => {
     expect(screen.getByText(about)).toBeTruthy();
   });
 
-  it("through the relay, asks to be signed in when the chart wants its key, and forgets a key it no longer takes", async () => {
+  it("in LAN mode, asks to be signed in when the chart wants its key, and forgets a key it no longer takes", async () => {
     localStorage.setItem("chart-key", "old");
-    serve([outpost({})], { "/api/outposts": () => ({ status: 401, json: { error: "Sign in to the star chart with a link made on its machine: scripts/relay/relay.sh chart link", signIn: true } }) });
+    serve([outpost({})], { "/api/outposts": () => ({ status: 401, json: { error: "Sign in to the star chart with a link made on its machine: npm start -- --link", signIn: true } }) });
     render(<Hub />);
     expect(await screen.findByText("Sign in to the star chart")).toBeTruthy();
-    expect(screen.getByText(/relay\.sh chart link/)).toBeTruthy(); // (what the server says, as it says it)
+    expect(screen.getByText(/npm start -- --link/)).toBeTruthy(); // (what the server says, as it says it)
     expect(screen.queryByText(/isn't answering/)).toBeNull();
     expect(screen.queryByRole("region", { name: "About The Outpost" })).toBeNull();
     expect(localStorage.getItem("chart-key")).toBeNull();
   });
 
-  it("through the relay, shows and enters each outpost at its relay address", async () => {
+  it("from another machine, shows and enters each outpost at the address the chart gives for it", async () => {
     const calls = serve([outpost({ running: true, address: "https://mae.example.app/" }), outpost({ id: "work", name: "Work", port: 4748, here: false, address: null })], {
       "/api/launch": () => ({ json: { url: "https://mae.example.app/#k=abc" } }),
     });

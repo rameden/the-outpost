@@ -73,7 +73,7 @@ const PRIVATE_CAMP_FILES = new Set([
   "slack.json", "gateway.json", // slack.json holds your Slack app's tokens; gateway.json which Slack thread is which conversation
   ".env.secrets.json", // where secrets.service.ts keeps a token on a machine with no credential store of its own (its .env name already hides it; this says so twice)
   ".token", // mission control's access token: with it, a command could drive the camp as you
-  ".chart-key", // the star chart's key, for when it's reached through the relay: with it, a page could start outposts and sign in to them
+  ".chart-key", // the star chart's key, for when it's reached from another machine: with it, a page could start outposts and sign in to them
   // The camp's own records of every conversation: what you asked, what each agent answered (other
   // agents' private work included), what was kept in memory, and how you rated it.
   "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "memory-log.jsonl", "feedback.jsonl", "limits.json",

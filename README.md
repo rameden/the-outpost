@@ -96,4 +96,4 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 | [Development](docs/development.md) | Working on Outpost itself: where the code lives, the tests, the evals, the extension |
 | [GitHub Action](docs/github-action.md) | An example workflow for headless runs |
 
-[The relay runbook](docs/remote-relay.md) is the author's own operations note for the relay and the public landing page. Outpost is under the [ISC licence](LICENSE).
+[The landing page runbook](docs/landing-page.md) is the author's own operations note for the public landing page. Outpost is under the [ISC licence](LICENSE).

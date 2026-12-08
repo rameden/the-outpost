@@ -21,12 +21,7 @@ That builds it and makes `extension/recorder/outpost-recorder-<version>.zip`, wi
 - **A file.** The teammate presses "Save as a file" and sends you the `.zip`. In the Browser panel's reports menu, choose **Import a report…**. No network is involved.
 - **A link.** In the same menu, choose **Ask for a bug report…**, give the address the teammate reaches your outpost at, and send them the link. They paste it into the extension and press Send. The link takes one report, lasts a day, and opens nothing else (`POST /api/report-inbox`, `src/services/browser/reportlinks.service.ts`).
 
-  The link does not open the relay's door. A relay (`scripts/relay/relay.sh`) asks for a sign-in in front of every path, the inbox included, and that is left as it is: a teammate outside your network has to be on the door's sign-in list and signed in there, in the Chrome they record with, before the upload gets through. To add them:
-
-  1. In Google Cloud Console, add their Google address as a test user on the OAuth consent screen (the client is in Testing, so Google turns away anyone who isn't one).
-  2. Run `scripts/relay/relay.sh google` (for Mae, with no outpost's name: the other outposts share her list). It asks again for the client ID and secret, then for the addresses allowed in. Give the whole list, yours included, with theirs added: what you type replaces the list. It also makes a new cookie secret, so everyone signs in once more.
-
-  That address can then reach the outpost's sign-in page as you can; the outpost's own key is still the second lock, and they don't have it. When the door turns an upload away, the extension says so, offers to open the door to sign in, and the same link works on the next Send (the outpost never saw the first try). A relay with a password at its door instead can't take an upload: use a file. None of this has been tried against a real relay.
+  A teammate outside your network needs a way to reach the address you give. If something in front of the outpost asks for a password first, an upload can't get through it: the extension says so, and a file is the way.
 
 Either way the outpost trusts none of it: the archive is unpacked in memory, the report is rebuilt field by field and redacted again, the pictures are checked and rewritten, and the report is marked as having come from outside (`src/services/browser/reportimport.service.ts`).
 

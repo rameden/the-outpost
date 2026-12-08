@@ -239,7 +239,7 @@ test("the doors the port list didn't know: a star chart wherever it is, a dev se
   const was = process.env.OUTPOSTS_DIR;
   process.env.OUTPOSTS_DIR = home;
   try {
-    const off = offLimits({ CAMP_PORT: "4790", CAMP_PROXY_NAMES: "mac.tail1234.ts.net, relay.example.com:8443", CAMP_LAN: "1", CAMP_NAMES: "camp.home" });
+    const off = offLimits({ CAMP_PORT: "4790", CAMP_PROXY_NAMES: "outpost.example.com, proxy.example.com:8443", CAMP_LAN: "1", CAMP_NAMES: "camp.home" });
     const no = (url: string) => crewRefusal(url, off);
     assert.match(no("http://localhost:4801/") ?? "", /the star chart, which starts outposts/, "a chart on a port of its own, that this outpost was never told of");
     assert.match(no("http://127.0.0.1:5217/") ?? "", /Outpost Work's page, as its dev server serves it/);
@@ -248,11 +248,11 @@ test("the doors the port list didn't know: a star chart wherever it is, a dev se
     assert.equal(no("http://localhost:4802/"), null);
     assert.equal(no("http://localhost:4803/"), null);
     // A proxy's name for this outpost is its page, whatever machine the name leads to; only on the port it's served at.
-    assert.match(no("https://mac.tail1234.ts.net/") ?? "", /this outpost's own page, where the user is signed in/);
-    assert.match(no("https://MAC.tail1234.ts.net./c/1#k=abc") ?? "", /this outpost's own page/);
-    assert.match(no("https://relay.example.com:8443/") ?? "", /this outpost's own page/);
-    assert.equal(no("https://relay.example.com/"), null);
-    assert.equal(no("https://mac.tail1234.ts.net:3000/"), null, "something else served under that name");
+    assert.match(no("https://outpost.example.com/") ?? "", /this outpost's own page, where the user is signed in/);
+    assert.match(no("https://OUTPOST.example.com./c/1#k=abc") ?? "", /this outpost's own page/);
+    assert.match(no("https://proxy.example.com:8443/") ?? "", /this outpost's own page/);
+    assert.equal(no("https://proxy.example.com/"), null);
+    assert.equal(no("https://outpost.example.com:3000/"), null, "something else served under that name");
     // A name this machine is told it goes by on the network is this machine.
     assert.match(no("http://camp.home:4790/") ?? "", /this outpost's own page/);
     assert.equal(no("http://camp.home:5173/"), null);

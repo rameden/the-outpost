@@ -1,5 +1,5 @@
 // What the star chart's page asks its server with. From this machine, the token the server wrote
-// into the page as it served it (scripts/launch.ts). From another machine (LAN mode, or the relay)
+// into the page as it served it (scripts/launch.ts). From another machine (LAN mode)
 // the page comes without one, and asks with the chart's own key instead: a one-time sign-in link
 // (…/#k=<code>, from npm start -- --link) is traded for it, and it's kept in this browser's storage
 // for this address alone, as an outpost's page keeps its key (services/api.service.ts).
