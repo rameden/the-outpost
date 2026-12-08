@@ -15,9 +15,11 @@ import { cardsFor, type View } from "./conversation.ts";
 import type { FeedDetail } from "./condense.ts";
 import { worksInRepo, type FeedNode } from "./reducer.ts";
 import { WorksInRepo } from "./context/WorksInRepo.tsx";
+import { FindingsNow } from "./context/FindingsNow.tsx";
+import { useHandled } from "../stores/findings.store.ts";
 import { useFeed, type FeedStore } from "./store.ts";
 import { Nodes, type OnReply } from "./Nodes.tsx";
-import { arrivals, messageIds, type Arrival } from "./findingsDock.ts";
+import { arrivals, findingsNow, messageIds, reviewsIn, runningIn, type Arrival } from "./findingsDock.ts";
 
 import { w, a as an } from "../utils/words.ts";
 // Also what Today offers a newcomer to try (components/Home.tsx).
@@ -70,6 +72,8 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
   const mergedWork = useMemo(() => ({ paths: merged, strip: view.kind === "conversation" }), [merged, view.kind]);
   const items = useMemo(() => cardsFor(view, live, past), [view, live, past]);
   const inRepo = useMemo(() => worksInRepo(items), [items]);
+  const handled = useHandled();
+  const findings = useMemo(() => findingsNow(reviewsIn(items), handled, runningIn(items).size > 0), [items, handled]);
   // In a conversation: its runs in order, so a message can be changed and sent again from where it was.
   // (Made again only when that changes, not with every word streamed in, so the messages aren't drawn again.)
   const runsKey = view.kind !== "conversation" ? "" : items.flatMap((n) => (n.kind === "exp" ? [`${n.expId}${n.end ? "" : "*"}`] : [])).join(" ");
@@ -161,7 +165,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
             {(plain ? plainExamples() : examples()).map((text) => <button key={text} type="button" className="example" onClick={() => onExample(text)}>{text}</button>)}
           </div>
         </div>
-      ) : <Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider>}
+      ) : <Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider>}
     </div>
     {away && items.length > 0 && (
       <button type="button" className={cx("chip", "jump-latest", fresh && "fresh")} onClick={jump}

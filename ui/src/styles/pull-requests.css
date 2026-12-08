@@ -18,6 +18,8 @@
 .finding-top b { font-size: 14px; }
 .finding code { font-size: 12px; }
 .finding p { margin: 4px 0 0; font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+.finding.taken .finding-top b { color: var(--muted); }
+.finding.fixed .finding-top b { text-decoration: line-through; }
 .findings-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--border); background: var(--surface-2); }
 
 .aside-pick, .after-pick { position: relative; display: inline-flex; }
