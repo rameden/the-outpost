@@ -307,9 +307,10 @@ export function startHub({
       if (path === "/api/launch") {
         const o = pick();
         if (!o) return send(res, 404, { error: "That outpost isn't on the chart any more." });
-        // From elsewhere, the way in is the outpost's address for that browser, not this machine's.
-        const at = here ? null : addressFor(route, o);
-        if (!here && !at) return send(res, 409, { error: `Outpost ${o.name} has no address through the relay: the star chart's job needs HUB_RELAY (scripts/relay/relay.sh chart install).` });
+        // The way in is the outpost's address for that browser: from elsewhere, not this machine's;
+        // from here, localhost, whatever name the outpost's own link gives it.
+        const at = addressFor(route, o);
+        if (!at) return send(res, 409, { error: `Outpost ${o.name} has no address through the relay: the star chart's job needs HUB_RELAY (scripts/relay/relay.sh chart install).` });
         let url: string;
         try { url = await launch(o); }
         catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
@@ -318,7 +319,7 @@ export function startHub({
         if (route.via === "lan" && !(await reachable(req.socket.localAddress ?? "", o.port))) {
           return send(res, 409, { error: `Outpost ${o.name} isn't reachable from the network: it was started without LAN mode. Stop it where it was started and launch it from here, or start it with CAMP_LAN=1.` });
         }
-        return send(res, 200, { url: at ? atAddress(url, at) : url });
+        return send(res, 200, { url: atAddress(url, at) });
       }
       if (path === "/api/stop") {
         const o = pick();

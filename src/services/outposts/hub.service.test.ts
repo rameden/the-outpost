@@ -58,7 +58,9 @@ test("a request's way in decides where an outpost is for it", () => {
   assert.equal(outpostAddress({ via: "lan", name: "nuc.local" }, work, undefined), "http://nuc.local:4748/");
   assert.equal(outpostAddress({ via: "relay", host: "outposts.example.app" }, work, "https://{slug}.example.app/"), "https://work.example.app/");
   assert.equal(outpostAddress({ via: "relay", host: "outposts.example.app" }, work, undefined), null);
-  assert.equal(outpostAddress({ via: "here" }, work, "https://{slug}.example.app/"), null);
+  assert.equal(outpostAddress({ via: "here" }, work, "https://{slug}.example.app/"), "http://localhost:4748/");
+  // From here (or through an SSH tunnel to here), a LAN-mode outpost's link to its network name is brought home.
+  assert.equal(atAddress("http://op-nuc:4748/#k=abc", outpostAddress({ via: "here" }, work, undefined)!), "http://localhost:4748/#k=abc");
 });
 
 test("an outpost's relay address comes from the pattern and its slug, and keeps the sign-in code", () => {

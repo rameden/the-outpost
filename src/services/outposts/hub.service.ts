@@ -78,11 +78,14 @@ export function hubRoute(req: Pick<http.IncomingMessage, "headers" | "socket">, 
   return { via: "lan", name: host.replace(/:\d+$/, "") };
 }
 // Where an outpost is for a browser that came that way: its relay address (from HUB_RELAY's
-// pattern), or its own port on the name the browser used. null: it has none that way.
+// pattern), its own port on the name the browser used, or localhost from this machine (which an
+// SSH tunnel's far end is too: the desktop app's remote mode). Never the outpost's own say: in LAN
+// mode its sign-in links name it on the network, which a tunnel's browser can't reach and the
+// desktop app opens outside its windows. null: it has none that way.
 export function outpostAddress(route: HubRoute, o: { port: number; slug: string }, relay: string | undefined): string | null {
   if (route.via === "relay") return relayAddress(relay, o.slug);
   if (route.via === "lan") return `http://${route.name}:${o.port}/`;
-  return null;
+  return `http://localhost:${o.port}/`;
 }
 
 // Is this request from this machine, the chart's own page in a browser here? Addressed to the
