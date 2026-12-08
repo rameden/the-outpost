@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Mae from anywhere, through a small Lightsail server of your own.
 #
-#   your phone ──HTTPS──▶ Lightsail (Caddy + Google sign-in) ──SSH tunnel──▶ this Mac (Mae on 127.0.0.1:4747)
+#   your phone ──HTTPS──▶ Lightsail (Caddy + Google sign-in) ──SSH tunnel──▶ this machine (Mae on 127.0.0.1:4747)
 #
-# The Mac keeps an outbound SSH connection open to the server and forwards the server's
-# 127.0.0.1:4748 back to Mae. Nothing on the Mac is opened to the network, and the server's only
+# This machine keeps an outbound SSH connection open to the server and forwards the server's
+# 127.0.0.1:4748 back to Mae. Nothing here is opened to the network, and the server's only
 # open ports are 22 (SSH), 80 (certificate checks, redirects to HTTPS) and 443.
 #
 # Two locks: your Google account at the door (oauth2-proxy lets in only the addresses you list,
@@ -16,13 +16,14 @@
 #   scripts/relay/relay.sh server     install Caddy and the tunnel's key on the server
 #   scripts/relay/relay.sh google     sign in with Google at the door (prompts for the OAuth client)
 #   scripts/relay/relay.sh password   or: a password at the door instead (prompts; never echoed)
-#   scripts/relay/relay.sh install    run Mae and the tunnel under launchd on this Mac
-#   scripts/relay/relay.sh camp       (re)start just Mae under launchd (scripts/tailscale.sh uses it)
-#   scripts/relay/relay.sh uninstall  stop both and remove them from launchd
+#   scripts/relay/relay.sh install    keep Mae and the tunnel running on this machine
+#   scripts/relay/relay.sh camp       (re)start just Mae's job (scripts/tailscale.sh uses it)
+#   scripts/relay/relay.sh uninstall  stop both and take their jobs away
 #   scripts/relay/relay.sh link       a one-time sign-in link for a phone or laptop (lasts 10 minutes)
 #   scripts/relay/relay.sh status     what's running, and whether the page answers from outside
 #
 # Settings: override with environment variables. Keys and the server's address live in ~/.mae-relay.
+# The jobs are launchd's on macOS and systemd user services on Linux (scripts/relay/service.sh).
 #
 # Tailscale is the backup way in (scripts/tailscale.sh): the same Mae job answers to its tailnet
 # name too whenever Tailscale is connected, so both routes work at once.
@@ -31,7 +32,7 @@
 # instead of Mae, on the same server: scripts/relay/relay.sh create Work, then server, google
 # and install the same way. Each gets its own address (work.outpostmae.app: a subdomain, so the
 # page's own paths need nothing new), its own tunnel key, server-side port (its port + 1000) and
-# launchd jobs (app.outpostmae.work.camp, …tunnel), and its own Caddy site in
+# jobs (app.outpostmae.work.camp, …tunnel), and its own Caddy site in
 # /etc/caddy/sites/. Google sign-in is shared: set it up for Mae first; the outpost's door then
 # sends you through Mae's address to sign in once for all of them, with the same allowed list.
 # Its camp job runs `npm run outpost -- start Work` from this checkout. Mae, with no name given,
@@ -60,7 +61,7 @@ else
   TUNNEL_KEY="$DIR/tunnel-${SLUG}_ed25519"
   DOOR_USER="$SLUG"; FOR=" '$OUTPOST_NAME'"   # for the "Next:" hints
 fi
-AGENTS="$HOME/Library/LaunchAgents"
+source "$(dirname "$0")/service.sh"   # job_put, job_remove, job_loaded, job_state, listening, KEEP_AWAKE, IS_MAC
 LABEL_CAMP="$LABEL_PREFIX.camp"
 OAUTH2_PROXY_VERSION="${OAUTH2_PROXY_VERSION:-v7.15.6}"
 LABEL_TUNNEL="$LABEL_PREFIX.tunnel"
@@ -164,7 +165,7 @@ EOF
 to_mae() {
   cat <<EOF
 		reverse_proxy 127.0.0.1:$RELAY_PORT {
-			# Mae answers only to its own address; the tunnel hands it over on this Mac.
+			# Mae answers only to its own address; the tunnel hands it over on this machine.
 			header_up Host 127.0.0.1:$CAMP_PORT
 			flush_interval -1
 		}
@@ -339,23 +340,7 @@ password() {
   say "Password set. Next: $0 install$FOR"
 }
 
-plist() { # label, then the program and its arguments
-  local label="$1"; shift
-  printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n'
-  printf '  <key>Label</key><string>%s</string>\n  <key>ProgramArguments</key><array>\n' "$label"
-  for a in "$@"; do printf '    <string>%s</string>\n' "$a"; done
-  printf '  </array>\n  <key>WorkingDirectory</key><string>%s</string>\n' "$REPO"
-  printf '  <key>EnvironmentVariables</key><dict>\n    <key>PATH</key><string>%s</string>\n' "$(dirname "$(command -v node)"):$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-  [[ -n "${CAMP_PROXY_NAMES:-}" ]] && printf '    <key>CAMP_PROXY_NAMES</key><string>%s</string>\n' "$CAMP_PROXY_NAMES"
-  # So `npm run outpost -- start` finds the outpost where this shell does.
-  [[ -z "$IS_MAE" && -n "${OUTPOSTS_DIR:-}" ]] && printf '    <key>OUTPOSTS_DIR</key><string>%s</string>\n' "$OUTPOSTS_DIR"
-  printf '  </dict>\n'
-  printf '  <key>RunAtLoad</key><true/>\n  <key>KeepAlive</key><true/>\n  <key>ThrottleInterval</key><integer>15</integer>\n'
-  printf '  <key>StandardOutPath</key><string>%s/%s.log</string>\n  <key>StandardErrorPath</key><string>%s/%s.log</string>\n' "$DIR" "$label" "$DIR" "$label"
-  printf '</dict></plist>\n'
-}
-
-# This Mac's tailnet name, when Tailscale is installed and connected (else nothing).
+# This machine's tailnet name, when Tailscale is installed and connected (else nothing).
 tailnet_name() {
   local t; t="$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
   [[ -x "$t" ]] || return 0
@@ -363,45 +348,34 @@ tailnet_name() {
 }
 
 camp() {
-  mkdir -p "$DIR" "$AGENTS"
-  if [[ -n "$IS_MAE" ]]; then
-    launchctl bootout "gui/$(id -u)/app.outpostmae.tailnet" 2>/dev/null || true   # the old Tailscale-only job
-    rm -f "$AGENTS/app.outpostmae.tailnet.plist"
-  fi
-  if lsof -nP -iTCP:"$CAMP_PORT" -sTCP:LISTEN >/dev/null && ! launchctl print "gui/$(id -u)/$LABEL_CAMP" >/dev/null 2>&1; then
+  if [[ -n "$IS_MAE" && -n "$IS_MAC" ]]; then job_remove app.outpostmae.tailnet; fi   # the old Tailscale-only job
+  if listening "$CAMP_PORT" && ! job_loaded "$LABEL_CAMP"; then
     sleep 3
-    lsof -nP -iTCP:"$CAMP_PORT" -sTCP:LISTEN >/dev/null && { echo "Something else is on port $CAMP_PORT ($([[ -n "$IS_MAE" ]] && echo "npm run ui" || echo "npm run outpost -- start $OUTPOST_NAME")?). Stop it first." >&2; exit 1; }
+    listening "$CAMP_PORT" && { echo "Something else is on port $CAMP_PORT ($([[ -n "$IS_MAE" ]] && echo "npm run ui" || echo "npm run outpost -- start $OUTPOST_NAME")?). Stop it first." >&2; exit 1; }
   fi
-  # The built page, kept awake (caffeinate -s holds off sleep while on mains power), and
+  # The built page, kept awake on a Mac (caffeinate -s holds off sleep while on mains power), and
   # answering to its tailnet name too when Tailscale is up (with its own Serve port, but Mae).
   local names; names="$(tailnet_name)"
   [[ -n "$names" && -z "$IS_MAE" ]] && names="$names:$TS_PORT"
   if [[ -n "$IS_MAE" ]]; then
-    CAMP_PROXY_NAMES="$names" plist "$LABEL_CAMP" /usr/bin/caffeinate -is "$(command -v npm)" run ui:serve > "$AGENTS/$LABEL_CAMP.plist"
+    CAMP_PROXY_NAMES="$names" job_put "$LABEL_CAMP" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(command -v npm)" run ui:serve
   else
-    CAMP_PROXY_NAMES="$names" plist "$LABEL_CAMP" /usr/bin/caffeinate -is "$(command -v npm)" run outpost -- start "$OUTPOST_NAME" > "$AGENTS/$LABEL_CAMP.plist"
+    CAMP_PROXY_NAMES="$names" job_put "$LABEL_CAMP" ${KEEP_AWAKE[@]+"${KEEP_AWAKE[@]}"} "$(command -v npm)" run outpost -- start "$OUTPOST_NAME"
   fi
-  launchctl bootout "gui/$(id -u)/$LABEL_CAMP" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$AGENTS/$LABEL_CAMP.plist"
 }
 
 install() {
   camp
-  # The tunnel: launchd starts it again whenever it drops (Wi-Fi gone, server rebooted…).
-  plist "$LABEL_TUNNEL" /usr/bin/ssh -N -i "$TUNNEL_KEY" \
+  # The tunnel: its job starts it again whenever it drops (Wi-Fi gone, server rebooted…).
+  job_put "$LABEL_TUNNEL" /usr/bin/ssh -N -i "$TUNNEL_KEY" \
     -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$DIR/known_hosts" -o BatchMode=yes \
-    -R "127.0.0.1:$RELAY_PORT:127.0.0.1:$CAMP_PORT" "tunnel@$(ip_of)" > "$AGENTS/$LABEL_TUNNEL.plist"
-  launchctl bootout "gui/$(id -u)/$LABEL_TUNNEL" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$AGENTS/$LABEL_TUNNEL.plist"
+    -R "127.0.0.1:$RELAY_PORT:127.0.0.1:$CAMP_PORT" "tunnel@$(ip_of)"
   say "Running. Logs: $DIR/*.log"
 }
 
 uninstall() {
-  for l in "$LABEL_CAMP" "$LABEL_TUNNEL"; do
-    launchctl bootout "gui/$(id -u)/$l" 2>/dev/null || true
-    rm -f "$AGENTS/$l.plist"
-  done
+  for l in "$LABEL_CAMP" "$LABEL_TUNNEL"; do job_remove "$l"; done
   say "Stopped. (The server is still there; delete it in Lightsail when you're done with it.)"
 }
 
@@ -413,13 +387,13 @@ link() {
 
 status() {
   for l in "$LABEL_CAMP" "$LABEL_TUNNEL"; do
-    printf '%-28s %s\n' "$l" "$(launchctl print "gui/$(id -u)/$l" 2>/dev/null | awk '/state =/{print $3; exit}' || echo 'not loaded')"
+    printf '%-28s %s\n' "$l" "$(job_state "$l")"
   done
-  printf '%-28s %s\n' "$OUTPOST_NAME on this Mac (:$CAMP_PORT)" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CAMP_PORT/")"
+  printf '%-28s %s\n' "$OUTPOST_NAME here (:$CAMP_PORT)" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CAMP_PORT/")"
   printf '%-28s %s\n' "https://$DOMAIN" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "https://$DOMAIN/" | cut -c1-60) (302 to /oauth2 = Google sign-in; 401 = password)"
 }
 
 case "${1:-}" in
   create|server|google|password|install|camp|uninstall|link|status) "$1" ;;
-  *) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
