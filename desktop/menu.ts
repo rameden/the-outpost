@@ -17,6 +17,7 @@ export type MenuDoes = {
   log: () => void;                                // open the app's log (desktop/log.ts)
   browser: () => void;                            // show or hide the Browser section of the outpost window in front
   find: (how: "open" | "next" | "previous") => void; // find in the page in front (desktop/find.ts)
+  remote: { on: boolean; toggle: () => void };    // the star chart is on another machine, through a tunnel (desktop/remote.ts)
 };
 
 // View → Browser reaches the page this way: main.ts sends "browser" on PAGE_CHANNEL to the outpost
@@ -35,14 +36,17 @@ export const CHART_KEY = "CmdOrCtrl+Shift+O";
 export function menuTemplate(platform: NodeJS.Platform, does: MenuDoes): Item[] {
   const mac = platform === "darwin";
   const chart: Item = { label: "Star Chart", accelerator: CHART_KEY, click: does.chart };
+  // A setting, so it sits with the app's own items: the Outpost menu on a Mac, File elsewhere.
+  const remote: Item = { label: "Star Chart on Another Machine", type: "checkbox", checked: does.remote.on, click: does.remote.toggle };
 
   const app: Item = { label: "Outpost", submenu: [
     { role: "about" }, line,
+    remote, line,
     { role: "services" }, line,
     { role: "hide", accelerator: "Cmd+H" }, { role: "hideOthers", accelerator: "Cmd+Alt+H" }, { role: "unhide" }, line,
     { role: "quit", accelerator: "Cmd+Q" },
   ] };
-  const file: Item = { label: "File", submenu: [mac ? { role: "close", accelerator: "Cmd+W" } : { role: "quit", accelerator: "Ctrl+Q" }] };
+  const file: Item = { label: "File", submenu: mac ? [{ role: "close", accelerator: "Cmd+W" }] : [remote, line, { role: "quit", accelerator: "Ctrl+Q" }] };
   // Without an Edit menu, copy and paste have no keys in a macOS app.
   const edit: Item = { label: "Edit", submenu: [
     { role: "undo", accelerator: "CmdOrCtrl+Z" }, { role: "redo", accelerator: "Shift+CmdOrCtrl+Z" }, line,

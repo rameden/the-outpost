@@ -13,6 +13,13 @@
 // with it the outposts it started) when the app quits, asking first if that would cut a run off.
 // Closing a window never stops anything.
 //
+// In remote mode (Outpost → Star Chart on Another Machine; remote.ts) the chart is another
+// machine's, reaching this one's port through a tunnel, and the app never starts one: with the
+// port not answering it shows the waiting window until it does, and opens the chart then. A chart
+// that isn't the app's (remote or already up) is watched while its windows are open: when its
+// port goes and comes back (the tunnel dropped and was made again), the windows whose page didn't
+// load meanwhile are loaded again. Quitting leaves such a chart alone, as it always has.
+//
 // This same file is what Outpost.app runs, the app you open from Finder (npm run app:build): its
 // loader (loader.ts) finds the checkout and loads this from it. Nothing has a terminal then, so
 // two things differ: the chart is started with the PATH of your login shell (shellpath.ts), not
@@ -26,7 +33,8 @@
 // page offers: spelling fixes, cut, copy and paste), find.ts (Edit → Find's bar), recover.ts (a
 // page that crashes or hangs), theme.ts (the title bar's light or dark), dockicon.ts (the Dock's
 // icon for the window in front),
-// starting.ts (the page to look at while the chart starts), shellpath.ts and log.ts.
+// starting.ts (the page to look at while the chart starts), remote.ts (remote mode: whether to start
+// the chart, wait for it or open it), shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -44,6 +52,7 @@ import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
+import { afterCheck, chartPlan, LOCAL, readRemote, remoteText, waitingLine, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
 import { loginPath } from "./shellpath.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
@@ -73,6 +82,7 @@ const STOP_WAIT = 20_000;    // how long the chart gets to stop its outposts bef
 const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
 const DRAWN_WAIT = 10_000;   // a window whose page never draws is shown anyway after this long
+const ANSWER_WAIT = 3_000;   // how long the chart has to answer, when that's what's asked (remote mode)
 const REDRAWN_WAIT = 1_000;  // a maximized window whose page doesn't say it has drawn itself again is shown anyway after this long
 
 app.setName("Outpost");
@@ -84,6 +94,12 @@ const outpostWins = new Map<number, BrowserWindow>(); // by port
 
 // The chart, when the app started it.
 let chart: ChildProcess | null = null;
+// Remote mode (remote.ts), and the window shown while waiting for a remote chart's port to answer.
+let remote: Remote = LOCAL;
+let waitWin: BrowserWindow | null = null;
+// The windows whose page didn't load (the chart's port wasn't answering), by their webContents:
+// loaded again when the port answers once more.
+const unloaded = new Set<number>();
 let quitting = false; // the chart has been told to stop, and the quit is waiting on it
 let asking = false;   // the quit is waiting on what the chart would stop, or on the box that asks
 let sure = false;     // the quit needs no asking: it's been agreed to, or there's no one to ask (a signal)
@@ -221,12 +237,86 @@ function loadPlaces() {
 }
 
 function savePlaces() {
-  const file = placesFile();
+  keep(placesFile(), `${JSON.stringify(places, null, 2)}\n`, "where the windows are");
+}
+
+// A file of the app's own written whole or not at all, so one cut short is never left to be read.
+function keep(file: string, text: string, what: string) {
   try {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(`${file}.tmp`, `${JSON.stringify(places, null, 2)}\n`);
+    writeFileSync(`${file}.tmp`, text);
     renameSync(`${file}.tmp`, file);
-  } catch (e) { note(`Couldn't keep where the windows are (${file}): ${e instanceof Error ? e.message : String(e)}`); }
+  } catch (e) { note(`Couldn't keep ${what} (${file}): ${e instanceof Error ? e.message : String(e)}`); }
+}
+
+// ---------- Remote mode (remote.ts) ----------
+
+// Beside windows.json, for the same reason: it's this app's, on this machine.
+const remoteFile = () => join(app.getPath("userData"), "remote.json");
+
+function loadRemote() {
+  try { remote = readRemote(readFileSync(remoteFile(), "utf8")); } catch { /* none kept: off */ }
+}
+
+// Outpost → Star Chart on Another Machine. Turned off while waiting, the wait ends and the chart is
+// started here (waitForChart). Turned on with the app's own chart running, it changes nothing
+// until the app starts again: that chart is stopped as ever when the app quits.
+function toggleRemote() {
+  remote = { ...remote, on: !remote.on };
+  keep(remoteFile(), remoteText(remote), "remote mode");
+  log?.say(`Remote mode turned ${remote.on ? "on" : "off"}.`);
+  setMenus();
+  if (remote.on && chart) {
+    dialog.showMessageBoxSync({ type: "info", title: "Outpost", message: "Remote mode is on from the next start", detail: "The star chart this app started stays up until you quit. From the next start, Outpost waits for the chart to come through the tunnel instead of starting one.", buttons: ["OK"] });
+  }
+}
+
+// Remote mode with the chart's port not answering: the waiting window until it answers, or until
+// remote mode is turned off (then the chart is started here after all).
+async function waitForChart(): Promise<Exclude<ChartPlan, "wait">> {
+  log?.say(`Remote mode: nothing on port ${HUB} yet, so waiting for the star chart${remote.machine ? ` on ${remote.machine}` : ""} to come through the tunnel.`);
+  waitWin = startingWindow(waitingLine(remote));
+  try {
+    for (;;) {
+      await new Promise((done) => setTimeout(done, WAIT_EVERY));
+      const plan = chartPlan(remote, await chartUp());
+      if (plan !== "wait") return plan;
+    }
+  } finally {
+    if (!waitWin.isDestroyed()) waitWin.destroy();
+    waitWin = null;
+  }
+}
+
+// A chart that isn't the app's, watched while the app is open. (The app's own chart is a child of
+// it: when that goes, the app closes.) Nothing is ever started here when it goes.
+function watchChart() {
+  let up = true;
+  let looking = false;
+  setInterval(() => {
+    if (chart || looking) return;
+    looking = true;
+    void answers(HUB).then((now) => {
+      looking = false;
+      const change = afterCheck(up, now);
+      up = now;
+      if (change === "lost") log?.say(`The star chart on port ${HUB} stopped answering${remote.on ? " (remote mode: the tunnel is down?)" : ""}. Nothing is started here; its windows are loaded again when it's back.`);
+      if (change === "back") {
+        const again = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && unloaded.has(w.webContents.id));
+        log?.say(`The star chart on port ${HUB} is back${again.length ? `: loading ${again.length} window${again.length === 1 ? "" : "s"} again` : ""}.`);
+        for (const w of again) w.webContents.reload();
+      }
+    });
+  }, WATCH_EVERY);
+}
+
+// Which pages didn't load. Electron says "did-finish-load" even for a page that failed (its error
+// page), so a page counts as loaded again only once it has been navigated to.
+function tracksLoads(contents: WebContents) {
+  const id = contents.id;
+  contents.on("did-fail-load", (_e, code, _what, _url, mainFrame) => { if (mainFrame && code !== -3) unloaded.add(id); }); // -3: aborted, not failed
+  contents.on("did-navigate", () => unloaded.delete(id));
+  contents.once("destroyed", () => unloaded.delete(id));
 }
 
 // A window where it was left (places.ts says whether that's still somewhere on a screen), or at
@@ -474,7 +564,7 @@ function watchFind() {
 // the template lists the outposts' windows, so it's built again as they open, close and are named.
 function setMenus() {
   const outposts = [...outpostWins.values()].filter((w) => !w.isDestroyed()).map((w) => ({ name: w.getTitle() || "Outpost", show: () => show(w) }));
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront, find: findInFront })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront, find: findInFront, remote: { on: remote.on, toggle: toggleRemote } })));
 }
 // View → Browser: the outpost window in front shows or hides its Browser section (as /browser
 // does there). With the star chart in front, or no window, there's none to do it in.
@@ -573,10 +663,10 @@ function watchBlank(win: BrowserWindow, openerPort: number) {
   win.on("closed", () => clearTimeout(timer));
 }
 
-// A window to look at while the chart starts (it may build the page first): the stars running
-// together into the mark, over and over (starting.ts), and a line saying which start this is.
-function startingWindow(): BrowserWindow {
-  const says = AGAIN ? "Restarting Outpost…" : "Starting the star chart…";
+// A window to look at while the chart starts (it may build the page first), or while it's waited
+// for in remote mode: the stars running together into the mark, over and over (starting.ts), and
+// a line saying which start this is (or what it waits for).
+function startingWindow(says = AGAIN ? "Restarting Outpost…" : "Starting the star chart…"): BrowserWindow {
   const win = new BrowserWindow({ ...STARTING_SIZE, resizable: false, title: "Outpost", backgroundColor: startingBackground(nativeTheme.themeSource === "light"), icon: ICON, webPreferences: SAFE });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -597,6 +687,21 @@ const listening = (port: number) => new Promise<boolean>((done) => {
   sock.once("timeout", () => { sock.destroy(); done(false); });
   sock.once("error", () => done(false));
 });
+
+// Whether the chart answers on its port: a page back, of any kind. In remote mode a port that
+// takes a connection isn't enough, since the tunnel holds this machine's end of it even when
+// nothing answers at the other (that machine's chart not running, or the machine gone quiet and
+// the tunnel not yet given up on it).
+const answers = async (port: number) => {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(ANSWER_WAIT) });
+    void res.body?.cancel();
+    return true;
+  } catch { return false; }
+};
+// Whether the chart is up: answering, in remote mode; otherwise anything on its port, which would
+// keep one started here from taking it.
+const chartUp = () => (remote.on ? answers(HUB) : listening(HUB));
 
 // Start the chart as `npm start` does, on your own Node (tsx's own launcher finds it on the
 // PATH), and resolve with its address once it has said it. Opened from Finder the app's PATH is
@@ -683,11 +788,11 @@ async function askToQuit() {
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // the app is already open: it's told (second-instance) and brings its chart forward
 } else {
-  app.on("second-instance", () => openChart());
+  app.on("second-instance", () => { if (waitWin && !waitWin.isDestroyed()) show(waitWin); else openChart(); });
 
   // Quitting with the chart ours: ask first if it would cut a run off, then hold the quit until
-  // the chart has stopped its outposts and gone. (A chart that was already up is left as it is,
-  // so there's nothing to ask and nothing to wait for.)
+  // the chart has stopped its outposts and gone. (A chart that was already up, or another
+  // machine's in remote mode, is left as it is, so there's nothing to ask and nothing to wait for.)
   app.on("before-quit", (e) => {
     if (!chart || chart.exitCode !== null || chart.signalCode !== null) return;
     e.preventDefault();
@@ -703,9 +808,9 @@ if (!app.requestSingleInstanceLock()) {
 
   // macOS keeps an app open with no windows (the Dock brings the chart back); elsewhere it closes.
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
-  app.on("activate", () => { if (!BrowserWindow.getAllWindows().some((w) => w.isVisible())) openChart(); });
+  app.on("activate", () => { if (!BrowserWindow.getAllWindows().some((w) => w.isVisible())) { if (waitWin && !waitWin.isDestroyed()) show(waitWin); else openChart(); } });
   // Every page, in any window (popups too): its right-click menu, and what's done when it crashes or hangs.
-  app.on("web-contents-created", (_e, contents) => { rightClicks(contents); recovers(contents); });
+  app.on("web-contents-created", (_e, contents) => { rightClicks(contents); recovers(contents); tracksLoads(contents); });
 
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => answer(permitted(permission, details.requestingUrl)));
@@ -713,6 +818,7 @@ if (!app.requestSingleInstanceLock()) {
     log = openLog(app.getPath("userData"));
     log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
     loadPlaces();
+    loadRemote();
     watchThemes();
     watchLooks();
     watchFind();
@@ -722,9 +828,14 @@ if (!app.requestSingleInstanceLock()) {
     setMenus();
     app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
 
-    if (await listening(HUB)) {
+    // Up already: opened. Not up: started here, or in remote mode waited for (remote.ts).
+    let plan = chartPlan(remote, await chartUp());
+    if (plan === "wait") plan = await waitForChart();
+    if (plan === "open") {
       chartUrl = `http://localhost:${HUB}/`;
-      log.say(`The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
+      log.say(remote.on
+        ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
+        : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
     } else {
       const wait = startingWindow();
       try { chartUrl = await startChart(); }
@@ -739,5 +850,6 @@ if (!app.requestSingleInstanceLock()) {
       wait.destroy();
     }
     openChart();
+    watchChart();
   });
 }
