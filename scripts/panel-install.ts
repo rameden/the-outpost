@@ -60,7 +60,7 @@ say("Building the panel…");
 execFileSync(process.execPath, ["--import", "tsx", join(ROOT, "scripts", "desktop-build.ts")], { cwd: ROOT, stdio: "inherit" });
 
 // Node for what the panel runs (git, npm, the desktop build after a pull), at a path that lasts
-// past this shell: fnm's per-shell folder is gone at the next boot (scripts/relay/service.sh, lasting_bin).
+// past this shell: fnm's per-shell folder is gone at the next boot (scripts/keep/service.sh, lasting_bin).
 const nodeBin = /fnm_multishells|^\/run\/|^\/tmp\//.test(process.execPath) ? realpathSync(process.execPath) : process.execPath;
 const PATH = [dirname(nodeBin), join(homedir(), ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"].join(":");
 

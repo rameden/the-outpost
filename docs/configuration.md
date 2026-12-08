@@ -20,7 +20,7 @@ Outpost runs on macOS and Linux. Windows isn't supported.
 
 **The desktop app** in your Applications folder (`npm run app:install`) is macOS only. On Linux, `npm run app` opens the same windows from a terminal; see [Outposts](outposts.md#the-desktop-app).
 
-**Remote access** from anywhere (Tailscale or a relay) keeps the star chart running as a systemd user service on Linux, where macOS uses launchd, and the chart keeps the outposts running; see [Remote access](remote-access.md#from-anywhere) for the steps that differ.
+**Keeping Outpost running** on a machine of its own (`scripts/keep/keep.sh`) runs the star chart as a systemd user service on Linux, where macOS uses launchd, and the chart keeps the outposts running; see [Remote access](remote-access.md#on-a-machine-of-its-own) for the steps that differ.
 
 ## Files
 
@@ -68,16 +68,14 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `CAMP_UI_PORT` | The live-reload page's port under `npm run ui`. |
 | `HUB_PORT` | The star chart's port (`npm start`), 4700 unless you set another between 1024 and 65535. |
 | `HUB_LAN` | `=1` or `=0` turns the star chart's LAN mode on or off whatever `CAMP_LAN` says. Without it the chart follows `CAMP_LAN`, `CAMP_HOST` and `CAMP_NAMES` from the shell or this checkout's `.env`. |
-| `HUB_PROXY_NAMES` · `HUB_RELAY` | The names a proxy on the same machine serves the star chart under, and where each outpost is through it (`https://{slug}.outpostmae.app/`). Reached that way the chart asks for its own key. `relay.sh chart install` sets both. |
-| `OUTPOST_SUPERVISED` | `1` when a job (launchd, systemd) keeps the star chart running and starts it again when it stops. The chart then restarts itself when asked (its Updates panel, `npm start -- --restart`), and keeps a note of the outposts it has going (`camp/.chart-again.json`), so it starts them again whenever it starts. `relay.sh` writes it into every job it installs. |
-| `HUB_TAILNET` | This machine's tailnet name, on the star chart's job (`relay.sh chart install` writes it while Tailscale is connected). The outposts the chart starts answer to it, as Tailscale Serve hands them requests: Mae on the name itself, the others on their own port. |
+| `OUTPOST_SUPERVISED` | `1` when a job (launchd, systemd) keeps the star chart running and starts it again when it stops. The chart then restarts itself when asked (its Updates panel, `npm start -- --restart`), and keeps a note of the outposts it has going (`camp/.chart-again.json`), so it starts them again whenever it starts. `scripts/keep/keep.sh` writes it into the job it installs. |
 | `OUTPOSTS_DIR` | Where outposts other than the first are kept. `~/Outposts` unless set. |
 | `CAMP_NEW_TOKEN` | `=1` makes a new key for the outpost on its next start, signing every browser out. |
 | `CAMP_APPROVE_PLANS` | `=0` skips plan approval. |
 | `CAMP_SHELL_ENV_ALLOW` | Names of secrets to pass to the crew's commands on purpose, comma-separated (`GH_TOKEN,…`). Everything else that looks like a secret is left out. |
 | `CAMP_LAN` | `=1` lets your other machines at home reach the outpost, and the star chart ([Remote access](remote-access.md)). |
 | `CAMP_HOST` · `CAMP_NAMES` | With `CAMP_LAN`: listen on one address instead of all of them; extra names the outpost answers to. |
-| `CAMP_PROXY_NAMES` | The names a proxy in front of the outpost, on the same machine, serves it under. The Tailscale and relay scripts set it. |
+| `CAMP_PROXY_NAMES` | The names a proxy in front of the outpost, on the same machine, serves it under. |
 | `CLAUDE_CODE_EXECUTABLE` | The `claude` to run when it isn't on your PATH. `claude` unless set. |
 | `CAMP_GH` | The `gh` to run when it isn't on your PATH. |
 | `ELEVENLABS_API_KEY` | A key for read-aloud voices, without saving one in Settings → Voice. |
@@ -97,4 +95,4 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `CAMP_CHART` | Set by the star chart on each outpost it starts, so the header can link back to it. Not one to set yourself. |
 | `EVAL_SET` · `EVAL_CASE_BUDGET` · `EVAL_JUDGE_MODEL` · `EVAL_NO_JUDGE` · `EVAL_RESULTS_DIR` | Read by `npm run eval` ([`evals/README.md`](../evals/README.md)). |
 
-The relay, Tailscale and site scripts read a few of their own (`RELAY_ZONE`, `RELAY_DOMAIN`, `RELAY_NAME`, `RELAY_REGION`, `SITE_DOMAIN`, `OUTPOST`): see [the relay runbook](remote-relay.md) and each script's header.
+The keep and site scripts read a few of their own (`OUTPOST`, `OUTPOST_JOBS_DIR`, `SITE_DOMAIN`): see [the landing page runbook](landing-page.md) and each script's header.

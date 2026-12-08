@@ -9,7 +9,7 @@ test("panelBody: every service, the code, the outposts, the machine; names are t
   const html = panelBody({ ...s, host: "<b>op</b>", outposts: s.outposts.map((o, i) => (i === 0 ? { ...o, runs: ["<img src=x>"] } : o)) });
   assert.ok(!html.includes("<b>op</b>") && html.includes("&#60;b&#62;op"));
   assert.ok(!html.includes("<img"));
-  for (const want of ['data-act="unit:restart:app.outpostmae.tunnel.service"', 'data-act="pull-restart"', 'data-act="restart"', "Meltwater", "1 stopped", "52°C", "Restart due: running 8f71138"]) {
+  for (const want of ['data-act="unit:restart:app.outpostmae.watch.service"', 'data-act="pull-restart"', 'data-act="restart"', "Meltwater", "1 stopped", "52°C", "Restart due: running 8f71138"]) {
     assert.ok(html.includes(want), want);
   }
   assert.ok(!html.includes('data-act="checkout"') && !html.includes("camp"));

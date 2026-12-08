@@ -2,8 +2,8 @@
 // systemd, and the small dashboard it opens.  npm run panel  (npm run panel:install sets it to
 // start with the desktop: scripts/panel-install.ts)
 //
-// Outpost runs there as systemd user jobs (scripts/relay/relay.sh: the star chart, which starts
-// the outposts, and the tunnels), in the background with nothing on the screen to say so. The
+// Outpost runs there as a systemd user job (scripts/keep/keep.sh: the star chart, which starts
+// the outposts), in the background with nothing on the screen to say so. The
 // indicator's dot says how it is (state.ts, lightOf); its menu and the panel say more and do the everyday things: start, stop
 // and restart Outpost or one job, check out main, pull. Outposts themselves are started from the
 // star chart, never from here: its Open star chart is the way to them.
@@ -258,7 +258,7 @@ async function carryOut(a: Action): Promise<Said | null> {
       const w = cutWarning("stop", state.outposts);
       if (w && !(await ask(w, "Stop Outpost"))) return null;
       const r = await systemctl("stop", appUnits(units).filter((u) => u.active !== "inactive").map((u) => u.id));
-      return r.ok ? { ok: true, text: "Stopped. The tunnel stays up, so it can be started again from elsewhere." } : { ok: false, text: r.out };
+      return r.ok ? { ok: true, text: "Stopped." } : { ok: false, text: r.out };
     }
     case "restart": {
       const w = cutWarning("restart", state.outposts);

@@ -350,7 +350,7 @@ test("LAN mode: other machines reach it by this machine's names; the terminal an
   assert.equal(await stop(c), 0);
 });
 
-// Started where its output may be kept in a file (launchd, the relay's job): no terminal and no
+// Started where its output may be kept in a file (launchd or systemd: scripts/keep/keep.sh): no terminal and no
 // star chart reading it. The line has the plain address, and no code lands in the log; a way in
 // is still there (npm run outpost -- link), and the Scheduled jobs page can ask about the watcher.
 import { mkdirSync as mkdirAt, mkdtempSync as tempAt } from "node:fs";

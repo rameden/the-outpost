@@ -144,19 +144,13 @@ export function waitingSend(pending: PendingSend | undefined, origins: unknown, 
   return origins.includes(`${pending.origin}/*`) ? pending : null;
 }
 
-// What to tell the person when the upload was refused. An outpost reached from outside sits behind
-// its relay, and the relay has a door of its own in front of every path, this one included: a
-// Google sign-in (it answers 401 marked X-Outpost-Relay) or a password (401 with WWW-Authenticate).
-// Neither answer came from the outpost, so the link has not been used and is still good. `door` is
-// the address to sign in at, when signing in there in this browser is what lets the upload through.
-export class Refused extends Error {
-  door?: string;
-  constructor(message: string, door?: string) { super(message); this.door = door; }
-}
+// What to tell the person when the upload was refused. An outpost reached through a proxy may have
+// a password at the proxy's door, in front of every path, this one included: it answers 401 with
+// WWW-Authenticate. That answer didn't come from the outpost, so the link has not been used and is still good.
+export class Refused extends Error {}
 export function refused(origin: string, status: number, header: (name: string) => string | null, said: string): Refused {
   let host = origin;
   try { host = new URL(origin).host; } catch { /* as given */ }
-  if (status === 401 && header("x-outpost-relay")) return new Refused(`${host} asks for a sign-in at its door, so the report hasn't been sent and the link is still good. Open ${host} in this browser and sign in with the Google account that whoever sent the link added for you. The page you land on asks for a key: you don't need one, come back here and press Send again. Or save the report as a file and send that instead.`, origin);
   if (status === 401 && header("www-authenticate")) return new Refused(`${host} has a password at its door, which a report can't be sent through. Save the report as a file and send that instead.`);
   if (status === 401 && said === "Missing or wrong camp token") return new Refused("That link isn't waiting for a report any more. Ask for a new one.");
   return new Refused(said || `${host} answered ${status}.`);

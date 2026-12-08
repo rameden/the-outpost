@@ -1,5 +1,5 @@
 // The star chart page's key (key.ts): this machine's page asks with the token written into it;
-// through the relay, a sign-in link's code is traded for the chart's key, kept in this browser.
+// in LAN mode, a sign-in link's code is traded for the chart's key, kept in this browser.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const meta = (content: string) => {
@@ -22,7 +22,7 @@ describe("the star chart's key", () => {
     expect(chartToken()).toBe("launch-token");
   });
 
-  it("through the relay, trades the link's code for the key, once, and takes the code out of the address", async () => {
+  it("in LAN mode, trades the link's code for the key, once, and takes the code out of the address", async () => {
     meta("");
     history.replaceState(null, "", "/#k=c0de");
     const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ key: "the-key" }) }) as unknown as Response);

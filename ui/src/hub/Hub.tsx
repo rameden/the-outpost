@@ -45,7 +45,7 @@ export type HubOutpost = {
   running: boolean; starting: boolean;
   ours: boolean;      // started from the chart, so the chart can stop it
   crew: number | null; lastActive: number | null; since: number | null;
-  address?: string | null; // where it is for this page, when the page came from another machine (over the network, or the relay; null: nowhere that way)
+  address?: string | null; // where it is for this page, when the page came from another machine (over the network; null: nowhere that way)
 };
 
 // The Tour (docs/index.html). A running outpost serves it at /splash, in its own names and words;
@@ -59,7 +59,7 @@ export const tourOf = (outposts: HubOutpost[] | null, host = location.hostname) 
 const addressOf = (o: HubOutpost) => (o.address ? o.address.replace(/^https?:\/\/|\/$/g, "") : o.address === null ? "none from here" : `localhost:${o.port}`);
 
 // The chart won't answer this page until it signs in: from another machine, with no key or one
-// that's no longer good, or the relay's own Google sign-in has lapsed.
+// that's no longer good.
 export class SignInNeeded extends Error {}
 
 async function ask<T>(path: string, body?: object): Promise<T> {
@@ -68,7 +68,6 @@ async function ask<T>(path: string, body?: object): Promise<T> {
     headers: { "x-hub-token": chartToken(), ...(body ? { "content-type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (r.status === 401 && r.headers?.get?.("x-outpost-relay") === "sign-in") throw new SignInNeeded("Your Google sign-in at the relay has lapsed. Reload the page to sign in again.");
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && j.signIn) { forgetChartKey(); throw new SignInNeeded(typeof j.error === "string" ? j.error : "Sign in to the star chart."); }
   if (!r.ok) throw new Error(typeof j.error === "string" ? j.error : `The chart's server answered ${r.status}.`);

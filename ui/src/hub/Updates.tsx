@@ -2,9 +2,9 @@
 // commits an update would bring, and the button that moves it forward (scripts/launch.ts,
 // src/services/outposts/update.service.ts). What's running keeps the code it started with, so
 // after an update the panel asks for a restart: the desktop app, or the job that keeps the chart
-// running (scripts/relay/service.sh), starts it again by itself; under npm start it says how.
+// running (scripts/keep/service.sh), starts it again by itself; under npm start it says how.
 // Where it can, the panel offers a restart at any time too: on an always-on machine reached
-// through the relay, it's the way to start Outpost again without going to that machine.
+// from another one, it's the way to start Outpost again without going to that machine.
 
 import { Icon } from "../components/bits.tsx";
 import { plural } from "../utils/format.ts";

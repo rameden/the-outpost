@@ -27,15 +27,15 @@
 //   CAMP_HOST=192.168.1.20   listen on this one address instead of all of them
 //   CAMP_NAMES=camp.home     more names this machine is reached by, comma-separated
 //
-// Through a proxy on this machine (Tailscale Serve, say): the camp stays on 127.0.0.1, and the
+// Through a proxy on this machine (Caddy or nginx, say): the camp stays on 127.0.0.1, and the
 // proxy hands it requests addressed to the proxy's own HTTPS name, with no port. Those names go in
 //
-//   CAMP_PROXY_NAMES=mac.tail1234.ts.net
+//   CAMP_PROXY_NAMES=outpost.example.com
 //
-// (or mac.tail1234.ts.net:4748 when the proxy serves this camp on a port of its own, as Tailscale
-// Serve does for every outpost but Mae: then only that name with that port is answered),
-// and need no LAN mode. Only something on this machine can deliver them, and what it delivers
-// carries the proxy's forwarding headers, so it never counts as local (see relayed below).
+// (or outpost.example.com:4748 when the proxy serves this camp on a port of its own: then only
+// that name with that port is answered), and need no LAN mode. Only something on this machine can
+// deliver them, and what it delivers carries the proxy's forwarding headers, so it never counts as
+// local (see relayed below).
 //
 // Everything here takes its inputs as arguments, so it can be tested without a network. No
 // imports from the rest of the camp.
@@ -60,7 +60,7 @@ const proxyName = (raw: string) => {
   return port === 443 ? m[1] : port > 0 && port < 65536 ? `${m[1]}:${port}` : "";
 };
 
-// A comma-separated list of them (CAMP_PROXY_NAMES, and the star chart's HUB_PROXY_NAMES), each once.
+// A comma-separated list of them (CAMP_PROXY_NAMES), each once.
 export const proxyNames = (list: string | undefined): string[] => [...new Set((list ?? "").split(",").map(proxyName).filter(Boolean))];
 
 export function accessFrom(env: Env, hostname: string, interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): Access {
@@ -113,15 +113,15 @@ export function relayed(headers: Record<string, string | string[] | undefined>):
 }
 
 // The address a relayed request was first sent to, as its proxy says (X-Forwarded-Host and
-// -Proto): the relay's Caddy hands the camp every request addressed to 127.0.0.1 (scripts/relay/relay.sh),
-// so the Host header no longer says where the browser is. Null unless it names one plain host
+// -Proto): a proxy that hands the camp every request addressed to 127.0.0.1 leaves a
+// Host header that no longer says where the browser is. Null unless it names one plain host
 // that isn't this machine's own. Only for a link to show the person who asked (the caller takes
 // it from a connection from this machine alone): it never decides what a request may do.
 export function relayedOrigin(headers: Record<string, string | string[] | undefined>): string | null {
   const one = (h: string) => (typeof headers[h] === "string" ? (headers[h] as string).trim().toLowerCase() : "");
   const m = /^([^:/]+)(?::(\d{1,5}))?$/.exec(one("x-forwarded-host"));
   if (!m || !NAME.test(m[1]) || m[1] === "localhost" || m[1] === "127.0.0.1") return null;
-  const scheme = one("x-forwarded-proto") === "http" ? "http" : "https"; // a relay is HTTPS unless it says otherwise
+  const scheme = one("x-forwarded-proto") === "http" ? "http" : "https"; // a proxy is HTTPS unless it says otherwise
   const port = m[2] && m[2] !== (scheme === "https" ? "443" : "80") ? `:${m[2]}` : "";
   return `${scheme}://${m[1]}${port}/`;
 }

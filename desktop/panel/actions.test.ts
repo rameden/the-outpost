@@ -7,21 +7,21 @@ const s = demoState();
 
 test("actionFrom: only the actions it knows, and verbs only on this machine's jobs", () => {
   assert.equal(actionFrom("pull", s.units), "pull");
-  assert.equal(actionFrom("unit:restart:app.outpostmae.tunnel.service", s.units), "unit:restart:app.outpostmae.tunnel.service");
+  assert.equal(actionFrom("unit:restart:app.outpostmae.watch.service", s.units), "unit:restart:app.outpostmae.watch.service");
   assert.equal(actionFrom("unit:restart:ssh.service", s.units), null);
   assert.equal(actionFrom("unit:kill:app.outpostmae.chart.service", s.units), null);
   assert.equal(actionFrom("rm -rf", s.units), null);
   assert.equal(actionFrom(42, s.units), null);
 });
 
-test("appUnits: Outpost is every job but the tunnel", () => {
-  assert.deepEqual(appUnits(s.units).map((u) => u.role), ["chart"]);
+test("appUnits: Outpost is every job the panel shows", () => {
+  assert.deepEqual(appUnits(s.units).map((u) => u.role), ["chart", "watch"]);
   assert.deepEqual(systemctlArgs("stop", ["a.service"]), ["--user", "stop", "a.service"]);
 });
 
 test("doingLine", () => {
   assert.equal(doingLine("pull-restart"), "Pulling…");
-  assert.equal(doingLine("unit:stop:app.outpostmae.tunnel.service"), "Stopping tunnel…");
+  assert.equal(doingLine("unit:stop:app.outpostmae.watch.service"), "Stopping watch…");
   assert.equal(doingLine("open-chart"), "");
 });
 

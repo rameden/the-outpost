@@ -7,8 +7,8 @@
 #   Route 53: outpostmae.app and www.outpostmae.app → CloudFront (www redirects to the bare domain)
 #
 # Everything is one CloudFormation stack (infra/site.yaml) in us-east-1, the one region CloudFront
-# takes certificates from. Only the apex and www records are touched: mae.outpostmae.app (the
-# relay), outposts' subdomains and anything else in the zone are left as they are.
+# takes certificates from. Only the apex and www records are touched: subdomains and anything
+# else in the zone are left as they are.
 #
 #   scripts/site.sh setup    make (or update) the stack, then put the page up; first run ~5–15 minutes
 #   scripts/site.sh deploy   put the current pages up and clear CloudFront's cache

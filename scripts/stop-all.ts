@@ -69,6 +69,6 @@ else if (!dryRun) console.log("Stopped.");
 // launchd jobs that start an outpost again as soon as it stops (the remote-access ones).
 const jobs = run("launchctl", ["list"]).split("\n").map((l) => l.split("\t")[2]?.trim()).filter((l): l is string => !!l && /outpostmae\.camp|outpost\.camp/i.test(l));
 for (const job of jobs) console.log(`Note: the launchd job ${job} is loaded and will start its outpost again. To stop it: launchctl bootout gui/$(id -u)/${job}`);
-// Their Linux twins: systemd user services (scripts/relay/service.sh).
+// Their Linux twins: systemd user services (scripts/keep/service.sh).
 const units = run("systemctl", ["--user", "list-units", "--type=service", "--state=active,activating", "--no-legend", "--plain"]).split("\n").map((l) => l.trim().split(/\s+/)[0]).filter((u): u is string => !!u && /outpostmae\.camp|outpost\.camp/i.test(u));
 for (const unit of units) console.log(`Note: the systemd service ${unit} is running and will start its outpost again. To stop it: systemctl --user stop ${unit}`);

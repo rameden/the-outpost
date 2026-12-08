@@ -62,7 +62,7 @@ function ExactList({ exact, save }: { exact: string[]; save: (exact: string[]) =
 export function Approvals({ S, refresh }: { S: CampState; refresh: () => void }) {
   const st = S.settings;
   const noSandbox = S.sandbox.available ? undefined : "Needs macOS (sandbox-exec), or Linux with bubblewrap (bwrap) installed.";
-  // From another machine (through the relay, Tailscale or the network) these only get stricter:
+  // From another machine (over the network) these only get stricter:
   // what would loosen them is shown as it is, and says where it's changed. The camp refuses it too.
   const away = S.here === false;
   const LEVELS = ["ask", "safe", "sandbox", "god"];

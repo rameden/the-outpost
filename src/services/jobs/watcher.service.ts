@@ -8,7 +8,7 @@
 // camp/ and .env, and takes that outpost's camp/scheduler.lock: while the outpost is open, its own
 // server holds the lock and the watcher stands by; another outpost's watcher never sees it.
 //
-// Labels follow the relay's (scripts/relay/outpost.sh): app.outpostmae for Mae (this checkout),
+// Labels follow scripts/keep/outpost.sh's: app.outpostmae for Mae (this checkout),
 // app.outpostmae.<folder> for the others, with .watch on the end. The folder is the outpost's
 // folder under ~/Outposts, which keeps the name it was made with, so renaming an outpost doesn't
 // orphan its watcher. Mae's earlier label (app.mae.watch) and the app's older names still count

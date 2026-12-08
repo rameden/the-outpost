@@ -77,7 +77,7 @@ export function panelBody(s: PanelState): string {
       + `</div>`;
   }).join("");
   parts.push(`<section class="card"><h2>Services${chart?.since ? `<span>up ${howLong(s.at - chart.since)}</span>` : ""}</h2>`
-    + (rows || `<p class="muted">No Outpost jobs on this machine. scripts/relay/relay.sh sets them up.</p>`)
+    + (rows || `<p class="muted">No Outpost jobs on this machine. scripts/keep/keep.sh install sets one up.</p>`)
     + (chart ? `<div class="btns">${up ? btn("Restart Outpost", "restart", !busy) + btn("Stop Outpost", "stop", !busy) : btn("Start Outpost", "start", !busy)}</div>` : "")
     + `</section>`);
 

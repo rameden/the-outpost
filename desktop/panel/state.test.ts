@@ -12,21 +12,21 @@ test("unitFilesFrom: the Outpost jobs this machine has, loaded or not", () => {
 test("unitsFrom: each job's state, when it went active, and the checkout it runs, chart first", () => {
   const now = 1_000_000_000_000, upS = 10_000;
   const out = [
-    "Id=app.outpostmae.tunnel.service\nActiveState=active\nSubState=running\nActiveEnterTimestampMonotonic=4000000000\nWorkingDirectory=/home/mae/code/the-outpost",
+    "Id=app.outpostmae.watch.service\nActiveState=active\nSubState=running\nActiveEnterTimestampMonotonic=4000000000\nWorkingDirectory=/home/mae/code/the-outpost",
     "Id=app.outpostmae.camp.service\nActiveState=inactive\nSubState=dead\nActiveEnterTimestampMonotonic=0\nWorkingDirectory=/home/mae/code/the-outpost",
     "Id=app.outpostmae.chart.service\nActiveState=active\nSubState=running\nActiveEnterTimestampMonotonic=9000000000\nWorkingDirectory=/home/mae/code/the-outpost",
     "Id=app.outpostmae.work.camp.service\nActiveState=active\nSubState=running",
     "Id=something.else.service\nActiveState=active",
   ].join("\n\n");
   const units = unitsFrom(out, upS, now);
-  assert.deepEqual(units.map((u) => u.role), ["chart", "tunnel"]); // a camp job isn't shown: outposts start from the chart
+  assert.deepEqual(units.map((u) => u.role), ["chart", "watch"]); // a camp job isn't shown: outposts start from the chart
   assert.equal(units[0].since, now - 1_000_000); // up 9000 s of 10000: active for the last 1000 s
   assert.equal(units[1].since, now - 6_000_000);
   assert.equal(units[0].dir, "/home/mae/code/the-outpost");
 });
 
 test("logFileIn: where a job's output goes", () => {
-  assert.equal(logFileIn("[Service]\nExecStart=npm start\nStandardOutput=append:/home/mae/.mae-relay/app.outpostmae.chart.log\nStandardError=append:/x"), "/home/mae/.mae-relay/app.outpostmae.chart.log");
+  assert.equal(logFileIn("[Service]\nExecStart=npm start\nStandardOutput=append:/home/mae/.outpost-jobs/app.outpostmae.chart.log\nStandardError=append:/x"), "/home/mae/.outpost-jobs/app.outpostmae.chart.log");
   assert.equal(logFileIn("[Service]\nStandardOutput=journal"), null);
 });
 
@@ -60,8 +60,8 @@ test("lightOf: red when the chart is down or a job failed, amber while something
   assert.deepEqual(lightOf({ ...fine, units: down }), { colour: "red", line: "Star chart stopped" });
   const coming = fine.units.map((u) => (u.role === "chart" ? { ...u, active: "activating", sub: "auto-restart" } : u));
   assert.equal(lightOf({ ...fine, units: coming }).line, "Star chart starting…");
-  const failed = fine.units.map((u) => (u.role === "tunnel" ? { ...u, active: "failed" } : u));
-  assert.deepEqual(lightOf({ ...fine, units: failed }), { colour: "red", line: "tunnel failed" });
+  const failed = fine.units.map((u) => (u.role === "watch" ? { ...u, active: "failed" } : u));
+  assert.deepEqual(lightOf({ ...fine, units: failed }), { colour: "red", line: "watch failed" });
   assert.equal(lightOf({ ...fine, units: [] }).colour, "grey");
 });
 

@@ -1,4 +1,4 @@
-# Keeping a job running on this machine for scripts/relay/relay.sh and scripts/tailscale.sh:
+# Keeping a job running on this machine for scripts/keep/keep.sh:
 # launchd on macOS, a systemd user service on Linux. Sourced after outpost.sh, not run.
 #
 #   job_put <label> <program> [args…]   write the job and (re)start it, now and at every boot
@@ -13,10 +13,10 @@
 #                                        where an always-on box masks sleep instead: see job_put)
 #
 # Each job runs from this checkout with node's folder on its PATH (a lasting one: lasting_bin),
-# CAMP_PROXY_NAMES, the star chart's HUB_PROXY_NAMES, HUB_RELAY and HUB_TAILNET, and OUTPOSTS_DIR passed on when
-# set, and its output appended to $DIR/<label>.log. It's started again
-# whenever it stops (15 s apart), as KeepAlive does on a Mac. OUTPOST_SUPERVISED=1 tells what it
-# runs so: the star chart can then restart itself when asked from its page, by exiting.
+# CAMP_PROXY_NAMES (a proxy on this machine, if you put one in front) and OUTPOSTS_DIR passed on
+# when set, and its output appended to $DIR/<label>.log. It's started again whenever it
+# stops (15 s apart), as KeepAlive does on a Mac. OUTPOST_SUPERVISED=1 tells what it runs so:
+# the star chart can then restart itself when asked from its page, by exiting.
 #
 # On Linux the job is ~/.config/systemd/user/<label>.service, and lingering is turned on for you
 # (loginctl enable-linger, with sudo if it has to) so it runs from boot, logged in or not.
@@ -53,7 +53,7 @@ plist() { # label, then the program and its arguments
   printf '  </array>\n  <key>WorkingDirectory</key><string>%s</string>\n' "$REPO"
   printf '  <key>EnvironmentVariables</key><dict>\n    <key>PATH</key><string>%s</string>\n' "$(job_path)"
   printf '    <key>OUTPOST_SUPERVISED</key><string>1</string>\n'
-  local v; for v in CAMP_PROXY_NAMES HUB_PROXY_NAMES HUB_RELAY HUB_TAILNET; do
+  local v; for v in CAMP_PROXY_NAMES; do
     [[ -n "${!v:-}" ]] && printf '    <key>%s</key><string>%s</string>\n' "$v" "${!v}"
   done
   # So `npm run outpost -- start` (and the star chart) finds the outposts where this shell does.
@@ -74,7 +74,7 @@ unit() { # label, then the program and its arguments
   printf '[Service]\nWorkingDirectory=%s\nExecStart=%s\n' "$REPO" "$cmd"
   printf 'Environment=%s\n' "$(sd_quote "PATH=$(job_path)")"
   printf 'Environment=OUTPOST_SUPERVISED=1\n'
-  local v; for v in CAMP_PROXY_NAMES HUB_PROXY_NAMES HUB_RELAY HUB_TAILNET; do
+  local v; for v in CAMP_PROXY_NAMES; do
     [[ -n "${!v:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "$v=${!v}")"
   done
   [[ ( -z "$IS_MAE" || -n "${IS_CHART:-}" ) && -n "${OUTPOSTS_DIR:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "OUTPOSTS_DIR=$OUTPOSTS_DIR")"

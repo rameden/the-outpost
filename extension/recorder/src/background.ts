@@ -40,9 +40,9 @@ type State = {
   shotBytes: number;
   sent?: string; // where the report was sent, once it has been
   pending?: PendingSend; // what to send once you've let the extension reach the address
-  failed?: { said: string; door?: string }; // why the last send didn't go through
+  failed?: { said: string }; // why the last send didn't go through
 };
-export type Summary = { phase: State["phase"]; tabId?: number; host: string; steps: number; since: number; paused: boolean; cut: boolean; pictures: boolean; sent: string; failed: string; door: string };
+export type Summary = { phase: State["phase"]; tabId?: number; host: string; steps: number; since: number; paused: boolean; cut: boolean; pictures: boolean; sent: string; failed: string };
 export type Form = { title?: string; expected?: string; actual?: string };
 
 let state: State = { phase: "idle", shotBytes: 0 };
@@ -56,7 +56,7 @@ const hostOf = (url: string | undefined) => { try { return new URL(url ?? "").ho
 const summary = (): Summary => ({
   phase: state.phase, tabId: state.tabId, host: hostOf(state.here), steps: state.capture?.steps.length ?? 0, since: state.capture?.started ?? 0,
   paused: !!state.paused, cut: !!state.capture?.cut, pictures: state.shotBytes <= MAX_SHOT_BYTES, sent: state.sent ?? "",
-  failed: state.failed?.said ?? "", door: state.failed?.door ?? "",
+  failed: state.failed?.said ?? "",
 });
 const badge = (text: string) => { void chrome.action.setBadgeBackgroundColor({ color: "#c0392b" }).catch(() => {}); void chrome.action.setBadgeText({ text }).catch(() => {}); };
 
@@ -239,7 +239,7 @@ async function sendTo(form: Form, link: unknown): Promise<string> {
     const { bytes } = await archive(form);
     let res: Response;
     try {
-      // (With whatever sign-in this browser has for that address: an outpost's relay may ask for one at its door.)
+      // (With whatever sign-in this browser has for that address: a proxy in front of the outpost may ask for one.)
       res = await fetch(to.url, { method: "POST", headers: { authorization: `Bearer ${to.token}`, "content-type": REPORT_ARCHIVE_TYPE }, body: bytes as BodyInit, credentials: "include", redirect: "error" });
     } catch { throw new Error(`${hostOf(to.url)} couldn't be reached. Save the report as a file and send that instead.`); }
     if (!res.ok) {
@@ -250,7 +250,7 @@ async function sendTo(form: Form, link: unknown): Promise<string> {
     return state.sent;
   } catch (e) {
     // (Kept, so a popup opened after the browser closed the last one can say what happened.)
-    state.failed = { said: e instanceof Error ? e.message : String(e), ...(e instanceof Refused && e.door ? { door: e.door } : {}) };
+    state.failed = { said: e instanceof Error ? e.message : String(e) };
     throw e;
   } finally {
     await saveNow();
@@ -268,7 +268,7 @@ async function sendAllowed(): Promise<string> {
   if (sending) return sending;
   const w = state.pending;
   if (w) return sendOnce(w.form, w.link);
-  if (state.failed) throw new Refused(state.failed.said, state.failed.door);
+  if (state.failed) throw new Refused(state.failed.said);
   if (state.sent) return state.sent;
   throw new Error("There's nothing waiting to be sent: press Send again.");
 }
@@ -330,7 +330,7 @@ async function handle(m: Message, sender: { tab?: { id?: number; url?: string };
 }
 
 chrome.runtime.onMessage.addListener((m: Message, sender: Parameters<typeof handle>[1], respond: (v: unknown) => void) => {
-  handle(m, sender).then(respond, (e) => respond({ error: e instanceof Error ? e.message : String(e), door: e instanceof Refused ? e.door : undefined }));
+  handle(m, sender).then(respond, (e) => respond({ error: e instanceof Error ? e.message : String(e) }));
   return true;
 });
 // Leave to reach an address was given. If that's the one a send is waiting on, it goes now: the

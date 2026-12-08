@@ -1,5 +1,5 @@
 // What the panel shows: the panel is the indicator in the top bar of an always-on Linux box that
-// runs Outpost under systemd (scripts/relay/relay.sh's jobs), and the small dashboard it opens
+// runs Outpost under systemd (scripts/keep/keep.sh's job), and the small dashboard it opens
 // (desktop/panel/main.ts). It shows the jobs systemd keeps running, the checkout they run from, the
 // outposts on the star chart with the runs going in each, and the machine.
 //
@@ -12,7 +12,7 @@
 
 import type { UpdateStatus } from "../../src/services/outposts/update.service.ts";
 
-// The jobs are <LABEL>.<role>.service: chart, tunnel (scripts/relay/relay.sh). Outposts are
+// The jobs are <LABEL>.<role>.service: chart (scripts/keep/keep.sh), and any other. Outposts are
 // started by the star chart and nothing else, so a camp job (one outpost run as a job of its own,
 // from before the chart started them) isn't shown: the panel never offers to start one.
 export const LABEL = "app.outpostmae";
@@ -70,7 +70,7 @@ export function unitsFrom(out: string, upS: number, now: number): Unit[] {
     return [{ id: p.Id, role: roleOf(p.Id), active: p.ActiveState ?? "unknown", sub: p.SubState ?? "", since: up ? Math.round(now - (upS * 1000 - mono / 1000)) : null, dir: p.WorkingDirectory ?? "" }];
   }).sort((a, b) => order(a.role) - order(b.role) || a.role.localeCompare(b.role));
 }
-const ORDER = ["chart", "tunnel"];
+const ORDER = ["chart"];
 const order = (role: string) => (ORDER.includes(role) ? ORDER.indexOf(role) : ORDER.length);
 
 // Where a unit's output goes: its StandardOutput=append:<file> line (`systemctl --user cat`).

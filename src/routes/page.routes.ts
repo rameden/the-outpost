@@ -54,14 +54,13 @@ export const pageRoutes: Route[] = [
   }, { public: true }),
 
   // { } → { link, lasts }: a one-time sign-in link for another device, from a browser that's
-  // already signed in. For the address that device will use: the relay's when it was asked for
+  // already signed in. For the address that device will use: a proxy's when it was asked for
   // through one, this machine's name on the network in LAN mode, else the one this request came to.
   post("/api/login/link", ({ req, res }) => {
-    // Through the relay the Host header is this machine's own (the relay rewrites it), so the
-    // address is the one its proxy says the browser used. Only the tunnel, which connects from
-    // this machine, is taken at its word.
+    // Through a proxy that rewrites the Host header to this machine's own, the address is the one
+    // the proxy says the browser used. Only a proxy on this machine is taken at its word.
     const relay = isLocal(req.socket.remoteAddress) ? relayedOrigin(req.headers) : null;
-    // A proxy's name (Tailscale Serve) is reached over HTTPS, on the standard port.
+    // A proxy's name (CAMP_PROXY_NAMES) is reached over HTTPS, on the standard port.
     const host = String(req.headers.host ?? "").toLowerCase().replace(/:443$/, "");
     const origin = relay ?? fromElsewhere() ?? (ACCESS.proxied.includes(host) ? `https://${host}/` : `http://${req.headers.host}/`);
     return send(res, 200, { link: linkAt(origin, newSignInCode(10)), minutes: 10 });

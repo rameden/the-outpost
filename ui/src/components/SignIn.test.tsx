@@ -25,8 +25,7 @@ test("the two ways in name the places as the app does: the terminal's link, and 
   // The same words as the Settings page and its button, so they can be found.
   expect(ways[1].textContent).toMatch(/^From a phone or another computer: in a browser that's already signed in, open Settings, Devices & uploads and press Make a sign-in link\./);
   expect(within(ways[1]).getByText("Make a sign-in link").tagName).toBe("B");
-  expect(ways[1].textContent).toContain("scripts/relay/relay.sh link");
-  expect(ways[1].textContent).toContain("scripts/tailscale.sh link");
+  expect(ways[1].textContent).toContain("npm run outpost -- link");
   expect(ways[1].textContent).toContain("These links last ten minutes.");
   // The old names for that page are gone.
   expect(screen.getByRole("main").textContent).not.toMatch(/Other devices|Remote access|Pair a device/);

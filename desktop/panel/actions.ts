@@ -1,7 +1,6 @@
 // What the panel's buttons do (desktop/panel/main.ts carries them out), and what each says while
-// it goes. The app is every Outpost job the panel shows (state.ts) but the tunnel: stopping
-// Outpost leaves the way in from elsewhere up, so it can be started again from afar. A job's own row starts, stops or restarts
-// that job alone, the tunnel included.
+// it goes. The app is every Outpost job the panel shows (state.ts). A job's own row starts, stops
+// or restarts that job alone.
 //
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/actions.test.ts).
 
@@ -30,7 +29,7 @@ export function actionFrom(raw: unknown, units: Unit[]): Action | null {
   return m && units.some((u) => u.id === m[2]) ? (raw as Action) : null;
 }
 
-export const appUnits = (units: Unit[]) => units.filter((u) => u.role !== "tunnel");
+export const appUnits = (units: Unit[]) => units;
 
 // The systemctl arguments for a verb on some jobs.
 export const systemctlArgs = (verb: Verb, ids: string[]) => ["--user", verb, ...ids];

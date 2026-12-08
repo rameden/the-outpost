@@ -21,7 +21,7 @@ const BACK_WITHIN = 5 * 60_000;
 const LOOK_EVERY = 2000;
 
 // The chart is back from a restart once its page answers with a mark other than the one it had
-// (x-chart-boot, scripts/launch.ts). Through the relay, a chart that's down is Caddy's 502.
+// (x-chart-boot, scripts/launch.ts). From another machine, a chart that's down just doesn't answer.
 export async function backFrom(was: string, o: { within?: number; every?: number; look?: () => Promise<Response> } = {}): Promise<boolean> {
   const look = o.look ?? (() => fetch("/", { cache: "no-store" }));
   const until = Date.now() + (o.within ?? BACK_WITHIN);
@@ -81,7 +81,7 @@ export function useUpdates(ask: Ask, reload: () => void = () => window.location.
     finally { setBusy(null); }
   };
 
-  // The desktop app closes this window as it starts again. In a browser (through the relay, say)
+  // The desktop app closes this window as it starts again. In a browser (from another machine, say)
   // "Restarting…" stays until the chart is back, and then the page loads again from it.
   const restart = async () => {
     setBusy("restarting"); setError("");
@@ -89,7 +89,7 @@ export function useUpdates(ask: Ask, reload: () => void = () => window.location.
     try { was = (await ask<{ boot?: string }>("/api/restart", {})).boot ?? ""; }
     catch (e) { setError(why(e)); setBusy(null); return; }
     if (await backFrom(was)) return reload();
-    setError("Outpost hasn't come back after five minutes. Its log on that machine says why (scripts/relay/relay.sh chart status).");
+    setError("Outpost hasn't come back after five minutes. Its log on that machine says why (scripts/keep/keep.sh status).");
     setBusy(null);
   };
 
