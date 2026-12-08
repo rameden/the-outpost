@@ -173,7 +173,7 @@ describe("the star chart page", () => {
     expect(screen.getByText("mae.example.app")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "About The Outpost" })).getByRole("link", { name: "Take the Tour" }).getAttribute("href")).toBe("https://mae.example.app/splash");
     fireEvent.click(screen.getByRole("button", { name: "Enter" }));
-    await waitFor(() => expect(go).toHaveBeenCalledWith("https://mae.example.app/#k=abc"));
+    await waitFor(() => expect(go).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/mae\.example\.app\/\?arrive=\d+%2C\d+%2C[\d.]+#k=abc$/)));
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "_here" });
   });
 
@@ -184,7 +184,7 @@ describe("the star chart page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Outpost Mae, running" }));
     expect(screen.getByText("nuc.local:4747")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Enter" }));
-    await waitFor(() => expect(go).toHaveBeenCalledWith("http://nuc.local:4747/#k=abc"));
+    await waitFor(() => expect(go).toHaveBeenCalledWith(expect.stringMatching(/^http:\/\/nuc\.local:4747\/\?arrive=\d+%2C\d+%2C[\d.]+#k=abc$/)));
   });
 
   it("says how long ago in plain words", () => {
@@ -284,8 +284,19 @@ describe("the star chart's first words: what The Outpost is, and what to do next
     expect(next.getByText("Go into one that's running, or pick another on the chart to launch it.")).toBeTruthy();
     expect(next.queryByRole("button", { name: /^Launch/ })).toBeNull();
     fireEvent.click(next.getByRole("button", { name: "Enter Play" }));
-    await waitFor(() => expect(go).toHaveBeenCalledWith("http://127.0.0.1:4749/#k=abc"));
+    // In a browser, entering one that's running goes through the star loop's burst too, with the mark on the address
+    await waitFor(() => expect(go).toHaveBeenCalledWith(expect.stringMatching(/^http:\/\/127\.0\.0\.1:4749\/\?arrive=\d+%2C\d+%2C[\d.]+#k=abc$/)));
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "play" });
+  });
+
+  it("in the desktop app, entering one that's running goes straight to its window, with no star loop", async () => {
+    vi.stubGlobal("navigator", { ...navigator, userAgent: `${navigator.userAgent} Electron/39.0.0` });
+    serve([outpost({ id: "work", name: "Work", port: 4748, here: false, running: true })], { "/api/launch": () => ({ json: { url: "http://127.0.0.1:4748/#k=abc" } }) });
+    const go = vi.fn();
+    render(<Hub go={go} />);
+    fireEvent.click((await nextStep()).getByRole("button", { name: "Enter Work" }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("http://127.0.0.1:4748/#k=abc"));
+    expect(document.querySelector("main.hub")!.hasAttribute("data-fold")).toBe(false);
   });
 
   it("one of one running reads in the singular", async () => {
