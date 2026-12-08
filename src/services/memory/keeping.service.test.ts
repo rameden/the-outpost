@@ -315,7 +315,7 @@ test("after a run, suggestions wait for you: at most three, nothing already kept
 });
 
 test("after a run: suggestions only if you've turned them on; a tidy only when a memory is nearly full, and not twice a day", async () => {
-  assert.deepEqual(memoryCare(), { tidy: true, suggest: false, auto: "notes+rules" });
+  assert.deepEqual(memoryCare(), { tidy: true, suggest: false, auto: "notes+rules", generalFeedback: true });
   const run = { run: "s1", who: "scout", project: "general", task: "Look something up", reply: "Here is a long enough answer about what was found in the sources." };
   let calls = 0;
   const ask = async (system: string) => { calls++; return /tidy/.test(system) ? "- 2026-04-01 Everything, merged" : '[{"where":"me","text":"Quote the source for every figure"}]'; };
@@ -338,7 +338,7 @@ test("after a run: suggestions only if you've turned them on; a tidy only when a
   await k.afterRun(run, ask);
   assert.equal(calls, 2, "and you said no: it isn't drafted again the same day");
   setMemoryCare({ tidy: false });
-  assert.deepEqual(memoryCare(), { tidy: false, suggest: false, auto: "notes+rules" });
+  assert.deepEqual(memoryCare(), { tidy: false, suggest: false, auto: "notes+rules", generalFeedback: true });
   // A model that fails is never the run's problem.
   setMemoryCare({ suggest: true, tidy: true });
   await k.afterRun(run, async () => { throw new Error("the model is down"); });
