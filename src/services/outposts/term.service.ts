@@ -59,7 +59,7 @@ function loadPty() {
     try { if (existsSync(helper)) chmodSync(helper, 0o755); } catch { /* not ours to change: spawn will say so */ }
   }
   try { ptyModule = require("node-pty"); }
-  catch (e: any) { throw new Error(`The terminal couldn't start (node-pty didn't load: ${e.message}). Run \`npm rebuild node-pty\` in the app's folder.`); }
+  catch (e: any) { throw new Error(`The terminal couldn't start (node-pty didn't load: ${e.message}). Run \`npm run pty:build\` in the app's folder.`); }
   return ptyModule!;
 }
 
