@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { demoState } from "./demo.ts";
-import { howLong, lightOf, logFileIn, memoryFrom, outpostsFrom, queueFrom, temperatureFrom, unitFilesFrom, unitsFrom } from "./state.ts";
+import { howLong, lightOf, runByChart, logFileIn, memoryFrom, outpostsFrom, queueFrom, temperatureFrom, unitFilesFrom, unitsFrom } from "./state.ts";
 
 test("unitFilesFrom: the Outpost jobs this machine has, loaded or not", () => {
   const out = "app.outpostmae.camp.service   enabled enabled\napp.outpostmae.chart.service enabled enabled\nother.service enabled enabled\n\n";
@@ -71,4 +71,13 @@ test("howLong", () => {
   assert.equal(howLong((3 * 60 + 12) * 60_000), "3h 12m");
   assert.equal(howLong((53 * 60) * 60_000), "2d 5h");
   assert.equal(howLong(-5), "0m");
+});
+
+test("runByChart: the camp job isn't needed while the chart runs the same checkout's outpost", () => {
+  const s = demoState();
+  const camp = s.units.find((u) => u.role === "camp")!;
+  assert.equal(runByChart(camp, s.outposts), "Meltwater");
+  assert.equal(runByChart(camp, s.outposts.map((o) => ({ ...o, running: false }))), null);
+  assert.equal(runByChart({ ...camp, active: "active" }, s.outposts), null);
+  assert.equal(runByChart(s.units.find((u) => u.role === "tunnel")!, s.outposts), null);
 });

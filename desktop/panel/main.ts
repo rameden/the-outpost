@@ -33,7 +33,7 @@ import { hubTokenIn } from "../quitting.ts";
 import { ACT_CHANNEL, actionFrom, appUnits, checkoutRefusal, cutWarning, doingLine, pullRefusal, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
 import { panelPage, PANEL_WIDTH } from "./page.ts";
-import { LABEL, lightOf, logFileIn, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said } from "./state.ts";
+import { LABEL, lightOf, logFileIn, runByChart, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said } from "./state.ts";
 import { dotPixels, tooltipOf, trayItems, type Item } from "./tray.ts";
 
 const DEMO = process.argv.includes("--demo");
@@ -252,7 +252,7 @@ async function carryOut(a: Action): Promise<Said | null> {
     return r.ok ? null : { ok: false, text: r.out };
   }
   switch (a) {
-    case "start": { const r = await systemctl("start", appUnits(units).map((u) => u.id)); return r.ok ? null : { ok: false, text: r.out }; }
+    case "start": { const r = await systemctl("start", appUnits(units).filter((u) => !runByChart(u, state.outposts)).map((u) => u.id)); return r.ok ? null : { ok: false, text: r.out }; }
     case "stop": {
       const w = cutWarning("stop", state.outposts);
       if (w && !(await ask(w, "Stop Outpost"))) return null;
@@ -307,6 +307,14 @@ async function act(a: Action) {
 }
 
 // --- Starting --------------------------------------------------------------------------------
+
+// Its own folder for what Electron keeps (~/.config/outpost-panel), not the one every unnamed
+// Electron app shares.
+app.setName("outpost-panel");
+app.setPath("userData", join(app.getPath("appData"), "outpost-panel"));
+// systemd stops it with SIGTERM: quit as the app would, not with Electron's own handling, which
+// leaves a core dump behind.
+for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => app.quit());
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

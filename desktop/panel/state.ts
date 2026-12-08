@@ -149,4 +149,12 @@ export function howLong(ms: number): string {
 // "3.1/16 GB"
 export const gigabytes = (used: number, total: number) => `${(used / 2 ** 30).toFixed(1)}/${Math.round(total / 2 ** 30)} GB`;
 
+// The camp job runs this checkout's own outpost on its own (scripts/relay/relay.sh camp), from
+// before the star chart ran it. While the chart runs that outpost, the job can't start (the port is
+// taken) and isn't needed: the name of the outpost the chart runs in its place, else null.
+export function runByChart(u: Unit, outposts: Outpost[]): string | null {
+  if (u.role !== "camp" || u.active === "active" || u.active === "activating") return null;
+  return outposts.find((o) => o.dir === u.dir && (o.running || o.starting))?.name ?? null;
+}
+
 export const runsGoing = (outposts: Outpost[]) => outposts.reduce((n, o) => n + o.runs.length, 0);

@@ -6,7 +6,7 @@
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/page.test.ts).
 
 import type { Action } from "./actions.ts";
-import { gigabytes, howLong, lightOf, type Colour, type PanelState, type Unit } from "./state.ts";
+import { gigabytes, howLong, lightOf, runByChart, type Colour, type PanelState, type Unit } from "./state.ts";
 
 export const PANEL_WIDTH = 380;
 
@@ -70,6 +70,8 @@ export function panelBody(s: PanelState): string {
 
   // Services
   const rows = s.units.map((u) => {
+    const by = runByChart(u, s.outposts);
+    if (by) return `<div class="row"><span class="dot"></span><span class="name">${esc(u.role)}</span><span class="muted">not needed: the chart runs ${esc(by)}</span></div>`;
     const on = u.active === "active" || u.active === "activating";
     return `<div class="row"><span class="dot ${unitColour(u)}"></span><span class="name">${esc(u.role)}${u.role === "chart" ? ` <span class="faint">:${s.port}</span>` : ""}</span>`
       + `<span class="muted">${esc(unitWord(u))}${u.since ? ` · ${howLong(s.at - u.since)}` : ""}</span>`
