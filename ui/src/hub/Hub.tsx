@@ -10,11 +10,12 @@
 // the Tour, and says what to do next: make an outpost when there's none, launch one when none is
 // running, or go into one that is.
 //
-// Launching an outpost that has to start folds the chart away into the star loop (`fold`, and the
+// Launching an outpost folds the chart away into the star loop (`fold`, and the
 // rules in styles/hub.css): the panels slide shut, the words lift off, the other outposts fade, the
 // one launched falls into the sun, which flares as it takes it; the chart slides across into the room
 // the panel leaves, then, as the release notes slide away after it, on to where the loop's gold dot
 // rests, shrinking to it, so the loop comes up round it. Restarting Outpost folds it the same way.
+// In the desktop app an outpost that's already running skips it: its window is just brought forward.
 //
 // Down its left side is the Release notes drawer (ReleaseNotes.tsx): what's changed in Outpost,
 // open beside the chart or folded to a rail, like the workspace in an outpost. Updates, in the
@@ -84,6 +85,8 @@ const windowSize = () => ({ w: window.innerWidth || 1024, h: window.innerHeight 
 // The fold, from the chart to the star loop: how long until the sun is the loop's dot and the loop comes up over it,
 // and how long the chart takes to come back out when the launch fails or the Back button returns to it (as styles/hub.css times them).
 const FOLD_MS = 1700, UNFOLD_MS = 800;
+// The desktop app's windows (desktop/), whose user agent says Electron: there an outpost opens in a window of its own.
+const inDesktopApp = () => typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent);
 type Fold = "going" | "gone" | "back";
 
 // Orbit's sun, with its corona and dials. It is scenery: the outposts go round it.
@@ -211,7 +214,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   // What covers the chart while something starts, and the fold that hands it over: the chart folds away
   // ("going"), the loop comes up over it once it's gone, and it unfolds ("back") if the loop goes without leaving the page.
   const cover = updates.busy === "restarting" ? "Restarting Outpost…"
-    : busy === "launch" && launching ? (started ? `Entering ${launching.name}…` : `Launching ${launching.name}…`) : null;
+    : busy === "launch" && launching ? (started || launching.running ? `Entering ${launching.name}…` : `Launching ${launching.name}…`) : null;
   const folding = cover !== null;
   const [fold, setFold] = useState<Fold | null>(null);
   useEffect(() => {
@@ -233,15 +236,17 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
     ? { x: mid.x + freed, dx: dot.x - mid.x - freed, y: dot.y, k: (STAR_DOT * dot.k) / SUN_R }
     : { x: mid.x, dx: 0, y: mid.y, k };
 
-  // One that's running is gone into at once. One that has to start has the star loop over the wait,
-  // and once it's up the page goes on to it as the mark bursts, where the burst carries on over the
-  // outpost's own page (starloop/arrive.ts) and lets it in.
+  // A launch folds the chart into the star loop, and once the outpost is up the page goes on to it as
+  // the mark bursts, where the burst carries on over the outpost's own page (starloop/arrive.ts) and
+  // lets it in. In a browser that's every launch, one that's running too, since this tab is the one
+  // that goes there. In the desktop app one that's running is gone into at once: it has a window of
+  // its own, which is just brought forward.
   async function launch(o: HubOutpost) {
-    const cold = !o.running;
-    setBusy("launch"); setError(""); setLaunching(cold ? o : null); setStarted(null);
+    const through = !o.running || !inDesktopApp();
+    setBusy("launch"); setError(""); setLaunching(through ? o : null); setStarted(null);
     try {
       const { url } = await ask<{ url: string }>("/api/launch", { id: o.id });
-      if (cold) setStarted(url); else go(url);
+      if (through) setStarted(url); else go(url);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(null); void load(); }
   }
   async function stop(o: HubOutpost) {
