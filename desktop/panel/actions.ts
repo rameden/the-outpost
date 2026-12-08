@@ -1,6 +1,6 @@
 // What the panel's buttons do (desktop/panel/main.ts carries them out), and what each says while
-// it goes. The app is every Outpost job but the tunnel: stopping Outpost leaves the way in from
-// elsewhere up, so it can be started again from afar. A job's own row starts, stops or restarts
+// it goes. The app is every Outpost job the panel shows (state.ts) but the tunnel: stopping
+// Outpost leaves the way in from elsewhere up, so it can be started again from afar. A job's own row starts, stops or restarts
 // that job alone, the tunnel included.
 //
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/actions.test.ts).

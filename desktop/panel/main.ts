@@ -2,10 +2,11 @@
 // systemd, and the small dashboard it opens.  npm run panel  (npm run panel:install sets it to
 // start with the desktop: scripts/panel-install.ts)
 //
-// Outpost runs there as systemd user jobs (scripts/relay/relay.sh: the star chart, the camp, the
-// tunnel), in the background with nothing on the screen to say so. The indicator's dot says how it
-// is (state.ts, lightOf); its menu and the panel say more and do the everyday things: start, stop
-// and restart Outpost or one job, check out main, pull.
+// Outpost runs there as systemd user jobs (scripts/relay/relay.sh: the star chart, which starts
+// the outposts, and the tunnels), in the background with nothing on the screen to say so. The
+// indicator's dot says how it is (state.ts, lightOf); its menu and the panel say more and do the everyday things: start, stop
+// and restart Outpost or one job, check out main, pull. Outposts themselves are started from the
+// star chart, never from here: its Open star chart is the way to them.
 //
 // It's its own small Electron app, apart from the desktop app (desktop/main.ts), which shows the
 // pages: the panel runs where Outpost runs and only watches and steers it. Stopping Outpost from
@@ -33,7 +34,7 @@ import { hubTokenIn } from "../quitting.ts";
 import { ACT_CHANNEL, actionFrom, appUnits, checkoutRefusal, cutWarning, doingLine, pullRefusal, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
 import { panelPage, PANEL_WIDTH } from "./page.ts";
-import { LABEL, lightOf, logFileIn, runByChart, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said } from "./state.ts";
+import { LABEL, lightOf, logFileIn, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said } from "./state.ts";
 import { dotPixels, tooltipOf, trayItems, type Item } from "./tray.ts";
 
 const DEMO = process.argv.includes("--demo");
@@ -252,7 +253,7 @@ async function carryOut(a: Action): Promise<Said | null> {
     return r.ok ? null : { ok: false, text: r.out };
   }
   switch (a) {
-    case "start": { const r = await systemctl("start", appUnits(units).filter((u) => !runByChart(u, state.outposts)).map((u) => u.id)); return r.ok ? null : { ok: false, text: r.out }; }
+    case "start": { const r = await systemctl("start", appUnits(units).map((u) => u.id)); return r.ok ? null : { ok: false, text: r.out }; }
     case "stop": {
       const w = cutWarning("stop", state.outposts);
       if (w && !(await ask(w, "Stop Outpost"))) return null;

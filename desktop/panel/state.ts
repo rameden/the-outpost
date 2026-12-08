@@ -12,8 +12,11 @@
 
 import type { UpdateStatus } from "../../src/services/outposts/update.service.ts";
 
-// The jobs are <LABEL>.<role>.service: chart, camp, tunnel (scripts/relay/relay.sh).
+// The jobs are <LABEL>.<role>.service: chart, tunnel (scripts/relay/relay.sh). Outposts are
+// started by the star chart and nothing else, so a camp job (one outpost run as a job of its own,
+// from before the chart started them) isn't shown: the panel never offers to start one.
 export const LABEL = "app.outpostmae";
+const NOT_SHOWN = /(^|\.)camp$/;
 
 export type Unit = {
   id: string;           // app.outpostmae.chart.service
@@ -61,13 +64,13 @@ export function unitsFrom(out: string, upS: number, now: number): Unit[] {
   return out.split(/\n\s*\n/).flatMap((block) => {
     const p: Record<string, string> = {};
     for (const line of block.split("\n")) { const i = line.indexOf("="); if (i > 0) p[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
-    if (!p.Id?.startsWith(`${LABEL}.`)) return [];
+    if (!p.Id?.startsWith(`${LABEL}.`) || NOT_SHOWN.test(roleOf(p.Id))) return [];
     const mono = Number(p.ActiveEnterTimestampMonotonic) || 0;
     const up = p.ActiveState === "active" && mono > 0;
     return [{ id: p.Id, role: roleOf(p.Id), active: p.ActiveState ?? "unknown", sub: p.SubState ?? "", since: up ? Math.round(now - (upS * 1000 - mono / 1000)) : null, dir: p.WorkingDirectory ?? "" }];
   }).sort((a, b) => order(a.role) - order(b.role) || a.role.localeCompare(b.role));
 }
-const ORDER = ["chart", "camp", "tunnel"];
+const ORDER = ["chart", "tunnel"];
 const order = (role: string) => (ORDER.includes(role) ? ORDER.indexOf(role) : ORDER.length);
 
 // Where a unit's output goes: its StandardOutput=append:<file> line (`systemctl --user cat`).
@@ -148,13 +151,5 @@ export function howLong(ms: number): string {
 
 // "3.1/16 GB"
 export const gigabytes = (used: number, total: number) => `${(used / 2 ** 30).toFixed(1)}/${Math.round(total / 2 ** 30)} GB`;
-
-// The camp job runs this checkout's own outpost on its own (scripts/relay/relay.sh camp), from
-// before the star chart ran it. While the chart runs that outpost, the job can't start (the port is
-// taken) and isn't needed: the name of the outpost the chart runs in its place, else null.
-export function runByChart(u: Unit, outposts: Outpost[]): string | null {
-  if (u.role !== "camp" || u.active === "active" || u.active === "activating") return null;
-  return outposts.find((o) => o.dir === u.dir && (o.running || o.starting))?.name ?? null;
-}
 
 export const runsGoing = (outposts: Outpost[]) => outposts.reduce((n, o) => n + o.runs.length, 0);

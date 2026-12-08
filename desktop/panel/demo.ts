@@ -10,7 +10,6 @@ export function demoState(now = Date.now()): PanelState {
     at: now,
     units: [
       { id: "app.outpostmae.chart.service", role: "chart", active: "active", sub: "running", since: now - 3.2 * h, dir: "/home/mae/code/the-outpost" },
-      { id: "app.outpostmae.camp.service", role: "camp", active: "inactive", sub: "dead", since: null, dir: "/home/mae/code/the-outpost" },
       { id: "app.outpostmae.tunnel.service", role: "tunnel", active: "active", sub: "running", since: now - 3.5 * h, dir: "/home/mae/code/the-outpost" },
     ],
     port: 4700,

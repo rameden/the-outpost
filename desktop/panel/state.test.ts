@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { demoState } from "./demo.ts";
-import { howLong, lightOf, runByChart, logFileIn, memoryFrom, outpostsFrom, queueFrom, temperatureFrom, unitFilesFrom, unitsFrom } from "./state.ts";
+import { howLong, lightOf, logFileIn, memoryFrom, outpostsFrom, queueFrom, temperatureFrom, unitFilesFrom, unitsFrom } from "./state.ts";
 
 test("unitFilesFrom: the Outpost jobs this machine has, loaded or not", () => {
   const out = "app.outpostmae.camp.service   enabled enabled\napp.outpostmae.chart.service enabled enabled\nother.service enabled enabled\n\n";
@@ -15,14 +15,13 @@ test("unitsFrom: each job's state, when it went active, and the checkout it runs
     "Id=app.outpostmae.tunnel.service\nActiveState=active\nSubState=running\nActiveEnterTimestampMonotonic=4000000000\nWorkingDirectory=/home/mae/code/the-outpost",
     "Id=app.outpostmae.camp.service\nActiveState=inactive\nSubState=dead\nActiveEnterTimestampMonotonic=0\nWorkingDirectory=/home/mae/code/the-outpost",
     "Id=app.outpostmae.chart.service\nActiveState=active\nSubState=running\nActiveEnterTimestampMonotonic=9000000000\nWorkingDirectory=/home/mae/code/the-outpost",
+    "Id=app.outpostmae.work.camp.service\nActiveState=active\nSubState=running",
     "Id=something.else.service\nActiveState=active",
   ].join("\n\n");
   const units = unitsFrom(out, upS, now);
-  assert.deepEqual(units.map((u) => u.role), ["chart", "camp", "tunnel"]);
+  assert.deepEqual(units.map((u) => u.role), ["chart", "tunnel"]); // a camp job isn't shown: outposts start from the chart
   assert.equal(units[0].since, now - 1_000_000); // up 9000 s of 10000: active for the last 1000 s
-  assert.equal(units[1].since, null);
-  assert.equal(units[1].active, "inactive");
-  assert.equal(units[2].since, now - 6_000_000);
+  assert.equal(units[1].since, now - 6_000_000);
   assert.equal(units[0].dir, "/home/mae/code/the-outpost");
 });
 
@@ -73,11 +72,3 @@ test("howLong", () => {
   assert.equal(howLong(-5), "0m");
 });
 
-test("runByChart: the camp job isn't needed while the chart runs the same checkout's outpost", () => {
-  const s = demoState();
-  const camp = s.units.find((u) => u.role === "camp")!;
-  assert.equal(runByChart(camp, s.outposts), "Meltwater");
-  assert.equal(runByChart(camp, s.outposts.map((o) => ({ ...o, running: false }))), null);
-  assert.equal(runByChart({ ...camp, active: "active" }, s.outposts), null);
-  assert.equal(runByChart(s.units.find((u) => u.role === "tunnel")!, s.outposts), null);
-});

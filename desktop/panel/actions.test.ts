@@ -15,7 +15,7 @@ test("actionFrom: only the actions it knows, and verbs only on this machine's jo
 });
 
 test("appUnits: Outpost is every job but the tunnel", () => {
-  assert.deepEqual(appUnits(s.units).map((u) => u.role), ["chart", "camp"]);
+  assert.deepEqual(appUnits(s.units).map((u) => u.role), ["chart"]);
   assert.deepEqual(systemctlArgs("stop", ["a.service"]), ["--user", "stop", "a.service"]);
 });
 
