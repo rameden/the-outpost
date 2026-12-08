@@ -20,6 +20,8 @@ Outpost runs on macOS and Linux. Windows isn't supported.
 
 **The desktop app** in your Applications folder (`npm run app:install`) is macOS only. On Linux, `npm run app` opens the same windows from a terminal; see [Outposts](outposts.md#the-desktop-app).
 
+**Remote access** from anywhere (Tailscale or a relay) keeps the outpost running as a systemd user service on Linux, where macOS uses launchd; see [Remote access](remote-access.md#from-anywhere) for the steps that differ.
+
 ## Files
 
 Everything in `camp/` is local to you and gitignored. The main files:
