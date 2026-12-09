@@ -53,3 +53,20 @@ test("the regular version of an ADHD-style reply: its own rules, kept apart from
   assert.equal((await adhdVersion(reply, { to: "regular" })).kept, true);
   assert.equal((await adhdVersion(reply)).text, adhd.text);
 });
+
+test("a rewrite that hands the prose back unchanged is asked again, then refused, and never kept or reused", async () => {
+  const reply = "**Slack text:** `out/slack.md`\n\n```\n*The problem*\n• Skills run long.\n```\n\n**Tickets**\n- **OP-3:** cap the size.";
+  const same = "Slack text: out/slack.md\n\n```\n*The problem*\n• Skills run long.\n```\n\nTickets\n- OP-3: cap the size.";
+  const asked = sent.length;
+  answer = same;
+  await assert.rejects(adhdVersion(reply, { to: "regular" }), /came back the same as the answer/);
+  assert.equal(sent.length, asked + 2);
+  assert.match(sent.at(-1)!.system, /handed the reply back with its prose unchanged/);
+  assert.equal(Object.values(JSON.parse(readFileSync(ADHD_VERSIONS_PATH, "utf8"))).some((v) => (v as { text: string }).text === same), false);
+
+  let n = 0;
+  setAdhdModel(async (system, prompt) => { sent.push({ system, prompt }); return n++ ? "The ticket OP-3 caps the size; the Slack text is in out/slack.md.\n\n```\n*The problem*\n• Skills run long.\n```" : same; });
+  const v = await adhdVersion(reply, { to: "regular" });
+  assert.match(v.text, /^The ticket OP-3 caps the size/);
+  assert.equal((await adhdVersion(reply, { to: "regular" })).kept, true);
+});

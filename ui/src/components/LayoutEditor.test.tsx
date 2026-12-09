@@ -63,6 +63,20 @@ test("a part that's switched off takes no room; one closed to a tab can't be dra
   expect(container.querySelectorAll(".zone-line").length).toBe(5);
 });
 
+test("a panel sharing the space beside a tab can still be dragged, and gets a width of its own", () => {
+  const l = defaultLayout();
+  const row = l.items[1] as Extract<Item, { kind: "split" }>;
+  row.items = row.items.map((z) => (z.kind === "zone" && (z.part === "browser" || z.part === "notes") ? { ...z, size: { grow: 0.8 } } : z));
+  row.items.push(row.items.splice(row.items.findIndex((z) => z.kind === "zone" && z.part === "notes"), 1)[0]); // … | browser | notes
+  const { container, onChange } = page(l, { terminal: "hidden", browser: "collapsed" });
+  const line = zone(container, "notes").previousElementSibling as HTMLElement;
+  expect(line.classList.contains("drag")).toBe(true);
+  fireEvent.keyDown(line, { key: "ArrowLeft" });
+  const notes = zoneOf(onChange.mock.calls[0][0], "notes")!;
+  expect("px" in notes.size).toBe(true);
+  expect(zoneOf(onChange.mock.calls[0][0], "chat")!.size).toEqual({ grow: 1 });
+});
+
 test("when nothing on show shares the leftover space, the last zone takes it", () => {
   const l = defaultLayout();
   l.items[1] = { kind: "zone", id: "z9", part: null, size: { px: 400 } };
