@@ -54,7 +54,13 @@
 .outpost-title { font-family: var(--sans); font-weight: 700; font-size: 17px; line-height: 1.05; letter-spacing: -.01em; color: var(--wordmark); }
 .outpost-sub { font-family: var(--sans); font-weight: 600; font-size: 11px; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .logo-dot { fill: var(--logo-dot); }
-.beta-tag { flex: none; font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); } /* plain text, like the history's project headers (.hist-project-name): the theme's accent, no chip */
+/* An outpost on another machine (OutpostLogo.tsx): the outpost dot's signal, which reaches a little past the mark's box. */
+.logo-signal { fill: none; stroke: var(--logo-dot); stroke-width: 9; stroke-linecap: round; }
+.outpost-mark.off-world { overflow: visible; }
+.beta-tag { flex: none; font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); } /* at the foot of the More menu (Header.tsx): plain text, like the history's project headers (.hist-project-name), the theme's accent, no chip */
+/* Which machine the outpost runs on, beside the logo when that's not the one the page is open on (Header.tsx). */
+.machine-tag { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .04em; white-space: nowrap; }
+.machine-tag .icon { width: 12px; height: 12px; flex: none; }
 /* The logo kit's ink and its amber (docs/brand): navy on a light page, cream on a dark one. */
 :root { --wordmark: #14233F; --logo-dot: #B97A12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --wordmark: #F3EDE0; --logo-dot: #D9982B; } }
