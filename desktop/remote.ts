@@ -71,6 +71,15 @@ export const waitingLine = (r: Remote) =>
 export const OFF_WORLD = "Star Chart loaded from off world";
 export const offWorldTitle = (title: string) => (title.trim() ? `${title.trim()} · ${OFF_WORLD}` : OFF_WORLD);
 
+// Each page asks this as it opens (desktop/preload.ts), and main.ts answers whether the chart it
+// came from is another machine's. If so, the preload marks the page (data-off-world on its root,
+// read by ui/src/hooks/useOffWorld.ts) so its header can name the machine: through the tunnel its
+// address is localhost, as this machine's own would be.
+export const OFF_WORLD_CHANNEL = "outpost:off-world";
+
+// Remote mode, and no chart of the app's own still up (turned on while one was, it waits for the next start).
+export const offWorld = (r: Remote, ownChart: boolean) => r.on && !ownChart;
+
 // ---------- The tunnel ----------
 
 // Whether the app runs the tunnel: in remote mode with an alias, while the chart doesn't answer.

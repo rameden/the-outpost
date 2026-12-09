@@ -4,11 +4,14 @@
 // it changes (Settings, the header's switch, another tab), so the title bar can match it
 // (desktop/theme.ts); and the outpost's name and the colours it's wearing, for the Dock's icon
 // (desktop/dockicon.ts). And it passes on View → Browser as a plain event on the page's window
-// (desktop/menu.ts, BROWSER_EVENT). It gives the page nothing.
+// (desktop/menu.ts, BROWSER_EVENT). And in remote mode it marks an outpost's page as another
+// machine's (data-off-world on its root), so the header can say where it runs (remote.ts,
+// OFF_WORLD_CHANNEL). It gives the page nothing else.
 
 import { ipcRenderer } from "electron";
 import { darkTokens, LOOK_CHANNEL } from "./dockicon.ts";
 import { BROWSER_EVENT, PAGE_CHANNEL } from "./menu.ts";
+import { OFF_WORLD_CHANNEL } from "./remote.ts";
 import { THEME_CHANNEL } from "./theme.ts";
 
 let said: string | undefined;
@@ -38,7 +41,13 @@ const look = () => {
   ipcRenderer.send(LOOK_CHANNEL, now);
 };
 
+// Asked once, as the page opens: only this app's pages (on localhost) are marked, never a site
+// opened in a window of its own.
+const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+const away = local && ipcRenderer.sendSync(OFF_WORLD_CHANNEL) === true;
+
 document.addEventListener("DOMContentLoaded", () => {
+  if (away) document.documentElement.setAttribute("data-off-world", "1");
   say();
   look();
   new MutationObserver(() => { say(); look(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-palette", "data-pack"] });

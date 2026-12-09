@@ -3,6 +3,7 @@
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
 import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
@@ -270,6 +271,9 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       outpost: OUTPOST.name, // this outpost's name ("Mae"); Settings, General renames it
       outpostDescription: OUTPOST.description ?? "", // what it's for, in the user's words; Settings, General edits it
       chart: chartAddress(process.env.CAMP_CHART), // the star chart that started this outpost, if one did: the header links back to it
+      // The machine this outpost runs on ("OP-NUC"), without the .local a Mac adds: the header names it
+      // when the page is open on another machine (over the network, or the desktop app's remote mode).
+      machine: hostname().replace(/\.local$/i, ""),
       // Where it can be reached from: only here, or (LAN mode) your other machines, at these addresses.
       lan,
     },

@@ -242,6 +242,27 @@ test("the logo is the kit's mark and the words, with no orb beside it", () => {
   expect(logo.hasAttribute("style")).toBe(false); // the page allows no inline styles
 });
 
+test("an outpost on another machine says which: a tag beside the logo and a signal off the outpost dot", () => {
+  const nuc = (here: boolean) => camp({ here, settings: { machine: "OP-NUC" } } as unknown as Partial<CampState>);
+  // Opened on its own machine: nothing to say.
+  const { rerender } = render(<Header S={nuc(true)} store={createFeedStore()} conn="live" refresh={() => {}} />);
+  expect(document.querySelector(".machine-tag")).toBeNull();
+  expect(document.querySelector(".logo-signal")).toBeNull();
+  // Over the network: the server says the browser isn't on its machine.
+  rerender(<Header S={nuc(false)} store={createFeedStore()} conn="live" refresh={() => {}} />);
+  expect(document.querySelector(".machine-tag")!.textContent).toBe("OP-NUC");
+  expect(document.querySelector("svg.outpost-mark.off-world .logo-signal")).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Outpost Mae, on OP-NUC" })).toBeTruthy();
+  // Through the desktop app's tunnel it looks local, and the app marks the page instead.
+  rerender(<Header S={nuc(true)} store={createFeedStore()} conn="live" refresh={() => {}} />);
+  expect(document.querySelector(".machine-tag")).toBeNull();
+  try {
+    act(() => { document.documentElement.setAttribute("data-off-world", "1"); });
+    rerender(<Header S={nuc(true)} store={createFeedStore()} conn="live" refresh={() => {}} />);
+    expect(document.querySelector(".machine-tag")!.textContent).toBe("OP-NUC");
+  } finally { document.documentElement.removeAttribute("data-off-world"); }
+});
+
 test("the connection only shows when it's lost or not made yet", () => {
   const { rerender } = render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} />);
   expect(screen.queryByTitle(/Connection to the camp/)).toBeNull();

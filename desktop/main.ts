@@ -57,7 +57,7 @@ import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
-import { afterCheck, chartPlan, forwardFailed, LOCAL, OFF_WORLD, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
+import { afterCheck, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
 import { loginPath } from "./shellpath.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
@@ -119,8 +119,8 @@ let asking = false;   // the quit is waiting on what the chart would stop, or on
 let sure = false;     // the quit needs no asking: it's been agreed to, or there's no one to ask (a signal)
 let leaving = false;  // the quit is going ahead: its windows are closing, and the Dock's icon is left as it is
 
-// Every window runs desktop/preload.ts (built beside this file), which only tells the app the
-// page's theme.
+// Every window runs desktop/preload.ts (built beside this file), which tells the app the page's
+// theme and look, and asks whether the page is another machine's.
 const SAFE = { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, preload: join(__dirname, "preload.cjs") } as const;
 
 // ---------- The title bar's light or dark (theme.ts) ----------
@@ -142,6 +142,11 @@ function watchThemes() {
     if (win?.isFocused()) wear(win);
   });
   app.on("browser-window-focus", (_e, win) => wear(win));
+}
+
+// Each page asks, as it opens, whether it's another machine's (remote.ts, OFF_WORLD_CHANNEL).
+function answerOffWorld() {
+  ipcMain.on(OFF_WORLD_CHANNEL, (e) => { e.returnValue = offWorld(remote, !!chart); });
 }
 
 // ---------- The Dock's icon (dockicon.ts) ----------
@@ -475,7 +480,7 @@ function openChart() {
   guard(chartWin.webContents, HUB);
   // Another machine's chart says so in its title bar: the chart's own title, then "Star Chart loaded from off world".
   chartWin.on("page-title-updated", (e, title) => {
-    if (!remote.on || chart) return;
+    if (!offWorld(remote, !!chart)) return;
     e.preventDefault();
     chartWin?.setTitle(offWorldTitle(title));
   });
@@ -922,6 +927,7 @@ if (!app.requestSingleInstanceLock()) {
     loadPlaces();
     loadRemote();
     watchThemes();
+    answerOffWorld();
     watchLooks();
     watchFind();
     // The bundle carries the icon itself; started any other way, the Dock is handed it here.

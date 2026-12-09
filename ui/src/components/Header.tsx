@@ -26,6 +26,7 @@ import type { CampState } from "../types/camp.ts";
 import { useNewVersion } from "../services/build.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { useGithub } from "../hooks/useGithub.ts";
+import { useOffWorld } from "../hooks/useOffWorld.ts";
 
 // Finished runs from the last 14 days with no thumb yet (/api/state; older servers leave it out).
 type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
@@ -201,6 +202,11 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   // The star chart that started this outpost (npm start), when this page is on the same machine as
   // it: the chart answers only there, so from anywhere else the link would lead nowhere.
   const chart = S?.settings?.chart && ["127.0.0.1", "localhost"].includes(location.hostname) ? S.settings.chart : null;
+  // The machine the outpost runs on, when the page is open on another: reached over the network
+  // (the server says the browser isn't on its machine), or in the desktop app's remote mode, where
+  // the tunnel makes it look local and the app says so (useOffWorld).
+  const offWorld = useOffWorld();
+  const machine = S?.settings?.machine && (offWorld || S.here === false) ? S.settings.machine : undefined;
   useEffect(() => { document.title = inbox.total ? `(${inbox.total}) ${outpost}` : outpost; }, [inbox.total, outpost]);
   useEffect(() => showWaitingOnIcon(inbox.total), [inbox.total]); // and a badge on the tab's icon
 
@@ -210,10 +216,11 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         {/* The logo, as the logo kit draws it: the mark and the name. */}
         {/* It's also the way home: to Today, the page the camp opens on. */}
         <h1>{onHome
-          ? <button type="button" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} /></button>
-          : <OutpostLogo name={name} />}</h1>
+          ? <button type="button" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} machine={machine} /></button>
+          : <OutpostLogo name={name} machine={machine} />}</h1>
         {/* Outpost is still in beta: said once, quietly, beside the logo. */}
         <span className="beta-tag" title="Outpost is in beta: things may change or break">Beta</span>
+        {machine && <span className="machine-tag" title={`This outpost runs on ${machine}, not on the machine you're looking from`}><Icon name="server" />{machine}</span>}
       </div>
       <div className="top-right">
         {/* What the camp is doing, then the page's own switches. On a phone the first group scrolls sideways and the second stays put (styles/responsive.css). */}

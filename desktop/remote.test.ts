@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterCheck, chartPlan, forwardFailed, LOCAL, OFF_WORLD, offWorldTitle, readRemote, remoteText, retryAfter, troubleLine, tunnelArgs, waitingLine, wantsTunnel } from "./remote.ts";
+import { afterCheck, chartPlan, forwardFailed, LOCAL, OFF_WORLD, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, troubleLine, tunnelArgs, waitingLine, wantsTunnel } from "./remote.ts";
 
 test("remote.json: on only when it says so; missing, broken or odd files leave remote mode off", () => {
   assert.deepEqual(readRemote(`{ "remote": true, "machine": "OP-NUC" }`), { on: true, machine: "OP-NUC" });
@@ -86,4 +86,10 @@ test("the wording: contacting the machine through its alias, and the chart loade
   assert.equal(OFF_WORLD, "Star Chart loaded from off world");
   assert.equal(offWorldTitle("Outposts"), "Outposts · Star Chart loaded from off world");
   assert.equal(offWorldTitle(" "), "Star Chart loaded from off world");
+});
+
+test("a page is another machine's in remote mode, unless the app's own chart is still up", () => {
+  assert.equal(offWorld({ on: true, machine: "OP-NUC" }, false), true);
+  assert.equal(offWorld({ on: true }, true), false); // turned on while the app's chart ran: that chart is still this machine's
+  assert.equal(offWorld(LOCAL, false), false);
 });
