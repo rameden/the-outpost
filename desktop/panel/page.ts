@@ -168,6 +168,7 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
       onMain ? "" : btn("Check out main", "checkout", !busy),
       onMain && c.behind ? btn("Pull", "pull", !busy && !c.blocked) + btn("Pull and restart", "pull-restart", !busy && !c.blocked) : "",
       onMain && !c.behind && c.restart ? btn("Restart to run it", "restart", !busy) : "",
+      btn("Refresh", "refresh", !busy), // main is looked at every half hour; this looks now
     ].join("");
     code = `<section class="card fill"><h2>Code<span>${c.checked ? `checked ${howLong(s.at - Date.parse(c.checked))} ago` : ""}</span></h2>${lines.join("")}`
       + (commits ? `<ul class="commits give">${commits}${more}</ul>` : "") + (btns ? `<div class="btns">${btns}</div>` : "") + `</section>`;

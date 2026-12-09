@@ -10,13 +10,13 @@ import { roleOf, type PanelState, type Outpost, type Unit } from "./state.ts";
 export type Verb = "start" | "stop" | "restart";
 export type Action =
   | Verb
-  | "checkout" | "pull" | "pull-restart"
+  | "checkout" | "pull" | "pull-restart" | "refresh"
   | "open-chart" | "show-log" | "panel" | "quit"
   | "confirm" | "cancel" // the answers to a question on the kiosk's screen (askingFor)
   | `unit:${Verb}:${string}`;
 
 const VERBS: readonly string[] = ["start", "stop", "restart"];
-const PLAIN: readonly string[] = [...VERBS, "checkout", "pull", "pull-restart", "open-chart", "show-log", "panel", "quit", "confirm", "cancel"];
+const PLAIN: readonly string[] = [...VERBS, "checkout", "pull", "pull-restart", "refresh", "open-chart", "show-log", "panel", "quit", "confirm", "cancel"];
 
 export const ACT_CHANNEL = "outpost-panel:act";
 export const STATE_CHANNEL = "outpost-panel:state";
@@ -42,7 +42,15 @@ export function doingLine(a: Action): string {
     const [, verb, id] = a.split(":");
     return `${verb === "start" ? "Starting" : verb === "stop" ? "Stopping" : "Restarting"} ${id.replace(/\.service$/, "").split(".").pop()}…`;
   }
-  return ({ start: "Starting Outpost…", stop: "Stopping Outpost…", restart: "Restarting Outpost…", checkout: "Checking out main…", pull: "Pulling…", "pull-restart": "Pulling…" } as Record<string, string>)[a] ?? "";
+  return ({ start: "Starting Outpost…", stop: "Stopping Outpost…", restart: "Restarting Outpost…", checkout: "Checking out main…", pull: "Pulling…", "pull-restart": "Pulling…", refresh: "Checking main…" } as Record<string, string>)[a] ?? "";
+}
+
+// What Refresh found when it looked at main just now: how far behind, or why it couldn't look.
+export function refreshedLine(code: UpdateStatus | null): { ok: boolean; text: string } {
+  if (!code) return { ok: false, text: "The checkout can't be read." };
+  if (code.error) return { ok: false, text: `Couldn't fetch ${code.upstream || "main"}: ${code.error}` };
+  if (!code.behind) return { ok: true, text: `Up to date with ${code.upstream || "main"}.` };
+  return { ok: true, text: `${code.behind} new ${code.behind === 1 ? "commit" : "commits"} on ${code.upstream || "main"}.` };
 }
 
 // Why main can't be checked out from here, or null when it can.
