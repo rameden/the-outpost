@@ -47,7 +47,7 @@ Twelve 16:9 wallpapers for The Outpost at 8K (7680×4320), in `desktop/8k/` as `
 - `neo-blocks-ember` — Neo Blocks in warm colours only (cream, sand, amber, rust, ink, navy); its own three groups.
 - `neo-sunrise` — thin bands from blue through amber to cream rising over a horizon, mirrored as lines below it.
 - `cyber-hud` — the logo as a glitched reticle, a trace out to each crew member, circuitry behind.
-- `neo-weave` — cream triple-line arcs weaving across navy, crew dots on the lines.
+- `neo-weave` — cream triple-line arcs weaving across navy, crew dots on the lines. The logo sits in a round navy clearing.
 - `neo-radar` — the dark theme with rings of rounded dashes in cream, amber and crew colours round the logo.
 - `cyber-topo` — the contour map as a neon survey grid with a ping for each crew member.
 - `wild-agate` — warped bands in loud colours rippling out from the logo.

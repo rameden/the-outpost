@@ -304,7 +304,7 @@ Object.assign(SCENES,{
     for(const[cx,cy,a]of cs)for(const[r,lw]of[[26,2.4],[40,9],[54,2.4]]){g.beginPath();g.arc(cx,cy,r,a,a+PI/2);g.strokeStyle=paper;g.lineWidth=lw;g.stroke()}
     if(rnd()<.06)dots.push([x+T/2,y])}
   const cols6=[AMBER,CREW.scout,CREW.scribe,CREW.artificer,CREW.warden,CREW.pilot];dots.forEach(([x,y],i)=>{circ(x,y,17,navy);circ(x,y,11,cols6[i%6])});
-  const mi=Math.round(cols*.625)-2,mj=Math.floor(rows/2)-2;g.fillStyle=paper;g.fillRect(mi*T,mj*T,4*T,4*T);mark((mi+2)*T,(mj+2)*T,236,navy,'#d9982b')},
+  const mi=Math.round(cols*.625)-2,mj=Math.floor(rows/2)-2;circ((mi+2)*T,(mj+2)*T,172,paper);circ((mi+2)*T,(mj+2)*T,163,navy);mark((mi+2)*T,(mj+2)*T,236,paper,'#d9982b')},
 'neo-radar'(){fill('#13110f');const cx=W*.3,cy=H*.6,far=Math.max(...[[0,0],[W,0],[0,H],[W,H]].map(([x,y])=>Math.hypot(x-cx,y-cy)));glow(cx,cy,520,AMBER,.1);
   const crew=[CREW.scout,CREW.scribe,CREW.artificer,CREW.warden,CREW.pilot];seed=77;g.lineCap='round';
   for(let r=150;r<far+30;r+=40){let a=rr(0,TAU);const end=a+TAU;for(;;){let len=rr(120,900)/r;const gap=(18+rr(16,70))/r;if(a+len>end-gap)len=end-gap-a;if(len<=.01)break;
