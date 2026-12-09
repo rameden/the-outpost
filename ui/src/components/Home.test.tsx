@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Brief, CampState, HomePage } from "../types/camp.ts";
 import type { InboxCount } from "../utils/inbox.ts";
 import type { Need } from "../utils/needs.ts";
+import { setCached } from "../services/cache.service.ts";
 import { Home, RunsOn, greeting, kickoff } from "./Home.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -235,6 +236,14 @@ test("today's events on your picked calendars are part of the brief; on today's 
   show({ S: { ...S, gcal: { connected: true, email: null, timeZone: null, write: false, broken: null } } as unknown as CampState });
   await screen.findByText("Your tickets · 1");
   expect(screen.queryByText(/on your calendar ·/)).toBeNull();
+});
+
+test("an answer kept from before that isn't a whole one (cut off on the way) doesn't break the page: it asks again and shows what comes back", async () => {
+  setCached("/api/home", {});
+  const asked = camp({ "/api/home": page() });
+  show();
+  expect(await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening), Ryley\.$/ })).toBeTruthy();
+  expect(asked[0]).toBe("GET /api/home");
 });
 
 test("with no brief yet it says so and offers to write one; an earlier day's can be read back, without its buttons", async () => {
