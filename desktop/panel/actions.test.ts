@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionFrom, appUnits, askingFor, checkoutRefusal, cutWarning, doingLine, pullRefusal, systemctlArgs } from "./actions.ts";
+import { actionFrom, appUnits, askingFor, checkoutRefusal, cutWarning, doingLine, pullRefusal, refreshedLine, systemctlArgs } from "./actions.ts";
 import { demoState } from "./demo.ts";
 
 const s = demoState();
@@ -23,6 +23,18 @@ test("doingLine", () => {
   assert.equal(doingLine("pull-restart"), "Pulling…");
   assert.equal(doingLine("unit:stop:app.outpostmae.watch.service"), "Stopping watch…");
   assert.equal(doingLine("open-chart"), "");
+  assert.equal(doingLine("refresh"), "Checking main…");
+});
+
+test("refreshedLine: what Refresh found on main just now, and it never asks first, even on the kiosk", () => {
+  const code = s.code!;
+  assert.equal(actionFrom("refresh", s.units), "refresh");
+  assert.deepEqual(refreshedLine({ ...code, behind: 0 }), { ok: true, text: `Up to date with ${code.upstream}.` });
+  assert.deepEqual(refreshedLine({ ...code, behind: 1 }), { ok: true, text: `1 new commit on ${code.upstream}.` });
+  assert.deepEqual(refreshedLine({ ...code, behind: 3 }), { ok: true, text: `3 new commits on ${code.upstream}.` });
+  assert.deepEqual(refreshedLine({ ...code, error: "Could not resolve host: github.com" }), { ok: false, text: `Couldn't fetch ${code.upstream}: Could not resolve host: github.com` });
+  assert.deepEqual(refreshedLine(null), { ok: false, text: "The checkout can't be read." });
+  assert.equal(askingFor("refresh", s, true), null);
 });
 
 test("checkoutRefusal and pullRefusal", () => {

@@ -5,7 +5,7 @@
 // Outpost runs there as a systemd user job (scripts/keep/keep.sh: the star chart, which starts
 // the outposts), in the background with nothing on the screen to say so. The
 // indicator's dot says how it is (state.ts, lightOf); its menu and the panel say more and do the everyday things: start, stop
-// and restart Outpost or one job, check out main, pull. Outposts themselves are started from the
+// and restart Outpost or one job, check out main, look at main for changes (Refresh), pull. Outposts themselves are started from the
 // star chart, never from here: its Open star chart is the way to them.
 //
 // It's its own small Electron app, apart from the desktop app (desktop/main.ts), which shows the
@@ -39,7 +39,7 @@ import { join, resolve } from "node:path";
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, shell, type MenuItemConstructorOptions } from "electron";
 import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import { hubTokenIn } from "../quitting.ts";
-import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
+import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, refreshedLine, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
 import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
 import { panelPage, PANEL_WIDTH } from "./page.ts";
@@ -375,6 +375,13 @@ async function carryOut(a: Action): Promise<Said | null> {
       if (why) return { ok: false, text: why };
       const r = await run("git", ["switch", "main"], rootOf(state));
       return r.ok ? { ok: true, text: "On main. Restart Outpost to run it." } : { ok: false, text: r.out };
+    }
+    case "refresh": {
+      // Fetched now, not on the half-hourly round: what's new on main shows (and Pull with it) at once.
+      const code = await readCode(rootOf(state), state.answering, true);
+      codeAt = Date.now();
+      state = { ...state, code };
+      return refreshedLine(code);
     }
     case "pull": return pull();
     case "pull-restart": {

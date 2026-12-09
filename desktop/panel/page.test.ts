@@ -15,6 +15,9 @@ test("panelBody: every service, the code, the outposts, the machine; names are t
   assert.ok(!html.includes('data-act="checkout"') && !html.includes("camp"));
   const busy = panelBody({ ...s, doing: "Pulling…" });
   assert.ok(busy.includes('data-act="pull"') && /data-act="pull" disabled/.test(busy));
+  // Refresh is there whether or not main has moved, and waits while something else is going.
+  assert.ok(html.includes('data-act="refresh"') && panelBody({ ...s, code: { ...s.code!, behind: 0, commits: [] } }).includes('data-act="refresh"'));
+  assert.match(busy, /data-act="refresh" disabled/);
   assert.match(panelPage(), /Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"/);
 });
 
