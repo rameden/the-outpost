@@ -45,6 +45,7 @@ npm run app:install -- --to ~/Applications   # or in another folder
 - **Menus of its own:** Outpost, File, Edit, View and Window. Star Chart (⌘⇧O) is in the Window menu and the Dock menu, with every open outpost listed beside it.
 - **Closing a window leaves its outpost running.** Quitting stops the outposts the chart started, and warns first when one of them has a run going.
 - **Links that lead outside** open in your own browser.
+- **Remote mode** (Outpost → Star Chart on Another Machine) opens another machine's star chart and outposts instead of this one's, through an SSH tunnel the app runs itself: at home on its home address, and away over Tailscale. [Remote access](remote-access.md#from-your-laptop-at-home-or-away) has the setup.
 
 On Linux there's no app to install yet: `npm run app` opens the same windows from a terminal.
 
