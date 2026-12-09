@@ -92,7 +92,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 | [Safety](docs/safety.md) | What the crew can and can't touch, what asks first, and approvals from your phone |
 | [Configuration](docs/configuration.md) | Subscription or API key, other providers, Linux, the files in `camp/`, and every environment variable ([`.env.example`](.env.example)) |
 | [Outposts](docs/outposts.md) | The star chart, its updates and release notes, the desktop app, and making, starting, renaming and describing outposts |
-| [Remote access](docs/remote-access.md) | Reaching an outpost from your other machines at home, or from anywhere |
+| [Remote access](docs/remote-access.md) | Reaching an outpost from your other machines at home, or from anywhere through the desktop app's SSH tunnel (over Tailscale when you're away) |
 | [Development](docs/development.md) | Working on Outpost itself: where the code lives, the tests, the evals, the extension |
 | [GitHub Action](docs/github-action.md) | An example workflow for headless runs |
 
