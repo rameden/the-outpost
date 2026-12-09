@@ -2,7 +2,10 @@
    headings (--display) and Outpost Mono for code and the terminal (--mono). They are open source under the
    SIL Open Font License 1.1 (./fonts/OFL.txt). Only the cuts the stylesheet uses are here; Display has 400
    and 700, so a 600 heading takes the 700. The files sit in ./fonts as woff2; Vite copies them into the
-   build's assets, which the camp server serves under font-src 'self' (src/services/outposts/ui-files.service.ts). */
+   build's assets, which the camp server serves under font-src 'self' (src/services/outposts/ui-files.service.ts).
+   One change from 0.500: in every Outpost Sans cut the tails of the comma, semicolon and low quotes (‚ „)
+   reach down to -165 units, not -75 to -118, so a comma no longer reads as a full stop at text size. A new
+   release of the faces needs the same change unless it makes it itself. */
 @font-face { font-family: "Outpost Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/outpost-sans-regular.woff2") format("woff2"); }
 @font-face { font-family: "Outpost Sans"; font-style: italic; font-weight: 400; font-display: swap; src: url("./fonts/outpost-sans-italic.woff2") format("woff2"); }
 @font-face { font-family: "Outpost Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/outpost-sans-medium.woff2") format("woff2"); }
