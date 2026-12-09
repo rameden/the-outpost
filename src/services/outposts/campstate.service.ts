@@ -222,7 +222,9 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // (Pinned notes left in old files are offered as rules first, once: migratePins.)
     // (Doubled dates and empty notes are put right once too: fixDates, an automatic change you can undo.)
     memory: none(() => { migratePins(); fixDates(); return memoryOverview(); }),
-    memoryProposals: none(() => proposals()),
+    // Sent on every refresh, light ones too: the inbox's count (header, sidebar, Today) includes them,
+    // and the crew proposes them after a run has ended, from any page.
+    memoryProposals: proposals(),
     // What memory's upkeep did on its own this week, with undo, and what's waiting out its veto window (levels.service.ts).
     memoryAuto: none(() => autoState()),
     memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: readMemory(id), sessions: recentSessions(id, 1000).length }))),

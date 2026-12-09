@@ -106,10 +106,14 @@ test("the page's key is the same after a restart (an open tab carries on), is yo
 test("it stays up through bad input, and stops promptly when told to", async () => {
   // A typo in a hand-edited file used to end the camp thirty seconds after every start.
   writeFileSync(join(camp, "camp", "jobs.json"), '[{"name": "broken", ');
+  // A memory suggestion made after the page loaded: a light refresh still brings it (the inbox counts it).
+  writeFileSync(join(camp, "camp", "memory-proposals.json"), JSON.stringify([{ id: "p1", kind: "keep", where: "about", text: "Prefers short answers" }]));
   const c = await start();
   const state = await get(c, "/api/state?full=0");
   assert.equal(state.status, 200);
-  assert.deepEqual((await state.json() as any).jobs, []);
+  const light = await state.json() as any;
+  assert.deepEqual(light.jobs, []);
+  assert.deepEqual(light.memoryProposals.map((p: any) => p.id), ["p1"]);
 
   const post = (body: string) => fetch(`http://127.0.0.1:${c.port}/api/send`, { method: "POST", headers: { "x-camp-token": c.token, "content-type": "application/json" }, body });
   const bad = await post('{"text": "hello"');
