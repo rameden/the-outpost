@@ -263,6 +263,15 @@ test("an outpost on another machine says which: a tag beside the logo and a sign
   } finally { document.documentElement.removeAttribute("data-off-world"); }
 });
 
+test("Beta is said at the foot of the More menu, not in the header", () => {
+  render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} />);
+  expect(document.querySelector(".brand .beta-tag")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const menu = screen.getByRole("menu", { name: "More" });
+  expect(menu.querySelector(".top-menu-foot")!.textContent).toBe("Beta Things may change or break");
+  expect(within(menu).queryByRole("menuitem", { name: /Beta/ })).toBeNull(); // read, not clicked
+});
+
 test("the connection only shows when it's lost or not made yet", () => {
   const { rerender } = render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} />);
   expect(screen.queryByTitle(/Connection to the camp/)).toBeNull();

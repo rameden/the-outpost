@@ -57,7 +57,7 @@
 /* An outpost on another machine (OutpostLogo.tsx): the outpost dot's signal, which reaches a little past the mark's box. */
 .logo-signal { fill: none; stroke: var(--logo-dot); stroke-width: 9; stroke-linecap: round; }
 .outpost-mark.off-world { overflow: visible; }
-.beta-tag { flex: none; font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); } /* plain text, like the history's project headers (.hist-project-name): the theme's accent, no chip */
+.beta-tag { flex: none; font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); } /* at the foot of the More menu (Header.tsx): plain text, like the history's project headers (.hist-project-name), the theme's accent, no chip */
 /* Which machine the outpost runs on, beside the logo when that's not the one the page is open on (Header.tsx). */
 .machine-tag { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .04em; white-space: nowrap; }
 .machine-tag .icon { width: 12px; height: 12px; flex: none; }

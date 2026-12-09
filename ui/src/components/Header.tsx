@@ -3,7 +3,7 @@
 // menu (Orbit, the trail map and the constellation), a ··· menu for the page's occasional
 // switches and the games (Barnstorm and Whiteout), and Settings. A problem shows by itself.
 
-import { memo, useEffect } from "react";
+import { memo, useEffect, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { toggleMode } from "../stores/themes.store.ts";
 import type { Connection } from "../services/camp.service.ts";
@@ -129,10 +129,11 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, running, 
 // /trail; the constellation is Memory → Map put over the page, or /constellation.) Barnstorm and Whiteout, the games, are the last rows of ···.
 // A row with an href is a link to another page (newTab: in its own tab) rather than a switch.
 type MenuItem = { label: string; icon: IconName; title: string; onClick?: () => void; href?: string; newTab?: boolean; checked?: boolean; wide?: boolean; says?: string; quiet?: boolean };
-function ToolMenu({ name, title, icon, groups, className, waiting }: {
+function ToolMenu({ name, title, icon, groups, className, waiting, foot }: {
   name: string; title: string; icon: IconName; groups: (MenuItem | false | undefined)[][];
   className?: string;
   waiting?: boolean; // something in here is paused, and there to come back to
+  foot?: ReactNode; // a line under the items, to read rather than click (More: Beta)
 }) {
   const { open, setOpen, box } = usePopover();
   const shown = groups.map((g) => g.filter((i): i is MenuItem => !!i)).filter((g) => g.length);
@@ -158,6 +159,7 @@ function ToolMenu({ name, title, icon, groups, className, waiting }: {
                 className={cls} title={i.title} onClick={() => { setOpen(false); i.onClick?.(); }}>{body}</button>
             );
           }))}
+          {foot && <p className="top-menu-foot">{foot}</p>}
         </div>
       )}
     </span>
@@ -218,8 +220,6 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         <h1>{onHome
           ? <button type="button" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} machine={machine} /></button>
           : <OutpostLogo name={name} machine={machine} />}</h1>
-        {/* Outpost is still in beta: said once, quietly, beside the logo. */}
-        <span className="beta-tag" title="Outpost is in beta: things may change or break">Beta</span>
         {machine && <span className="machine-tag" title={`This outpost runs on ${machine}, not on the machine you're looking from`}><Icon name="server" />{machine}</span>}
       </div>
       <div className="top-right">
@@ -305,7 +305,10 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         <ToolMenu name="More" icon="more" className="top-more" waiting={barnstorm === "paused" || whiteout === "paused"}
           title={barnstorm === "paused" ? "More: Barnstorm is paused, and here to come back to"
             : whiteout === "paused" ? "More: Whiteout is paused, and here to come back to"
-            : "More: focus, layout, light or dark, notifications, About, Promo, Barnstorm and Whiteout"} groups={[
+            : "More: focus, layout, light or dark, notifications, About, Promo, Barnstorm and Whiteout"}
+          // Outpost is still in beta: said once, quietly, at the foot of the menu with About and Promo,
+          // so the header keeps to what changes (the machine an outpost runs on, what needs you).
+          foot={<><span className="beta-tag">Beta</span> Things may change or break</>} groups={[
           [
             onToggleFocus && { label: "Focus mode", icon: "focus", checked: !!focused, wide: true, onClick: onToggleFocus,
               title: focused ? "Leave focus: bring back the panels it closed" : "Focus: close the workspace, files, notes and terminal, leaving the conversation" },
