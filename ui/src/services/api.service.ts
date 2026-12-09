@@ -84,7 +84,7 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
     try { if (text) { j = JSON.parse(text); whole = true; } } catch { /* not JSON */ }
     if (r.status === 401 && TOKEN) signOut();
     if (!r.ok) throw new ApiError(j.error || r.statusText, r.status);
-    if (!whole) throw new ApiError("The camp's answer was cut off on the way. Try again.", r.status);
+    if (!whole) throw new ApiError("That answer was cut off on the way. Try again.", r.status);
     return j as T;
   } catch (e) {
     if (timedOut) throw new Error("That didn't answer in time. Check that it's running, then try again.");
