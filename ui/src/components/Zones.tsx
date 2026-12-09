@@ -112,7 +112,9 @@ export function LayoutFrame({ layout, onChange, stateOf: asked = shownState, chi
   };
   // A panel made `grow` bigger (or smaller): its new size, and those of the panels it squeezes.
   const resizePanel = (split: Split, item: Item, px: number, grow: number, m: ReturnType<typeof measure>): Record<string, Size> => {
-    const size = resizeOne(sizeIn(item, split.dir), px, grow, minOf(item, split.dir), m.room + m.spare);
+    // One that was sharing the space gets a width of its own, starting from the one it has now.
+    const from = sizeIn(item, split.dir);
+    const size = resizeOne(isGrow(from) ? { px } : from, px, grow, minOf(item, split.dir), m.room + m.spare);
     const sizes: Record<string, Size> = { [item.id]: size };
     const over = "px" in size ? size.px - px - m.room : 0;
     if (over > 0) squeeze(m.pushed, over).forEach((n, i) => { if (n !== Math.round(m.pushed[i].px)) sizes[m.pushed[i].item.id] = { px: n }; });
@@ -192,16 +194,24 @@ export function LayoutFrame({ layout, onChange, stateOf: asked = shownState, chi
     const shared = shown.flatMap((item, i) => (isGrow(item.size) && !collapsed(item) && !fits(item) ? [i] : []));
     // What gives or takes the room when a panel is resized: the items sharing the leftover space,
     // or the one filling it when nothing shares it.
-    const places = shared.length ? shared : filler ? [shown.indexOf(filler)] : [];
-    const takers = places.map((j) => shown[j]);
+    const allPlaces = shared.length ? shared : filler ? [shown.indexOf(filler)] : [];
     return (
       <div className={cx("split", split.dir, outer && className)} style={style}>
         {shown.map((item, i) => {
           const before = shown[i - 1];
           // A panel's own line can be dragged whatever is on its other side (a tab, the roster's bar);
           // a line between two that share the space needs both to be open.
-          const owner = lineOwner(i, places);
           const stuck = (x: Item) => collapsed(x) || fits(x);
+          let places = allPlaces, owner = lineOwner(i, places);
+          // A line between a tab and a panel sharing the space (Notes made to share it with Chat,
+          // say) would be the tab's, and a tab can't be dragged: it's the open panel's instead, and
+          // the others sharing the space give or take the room.
+          const mine = owner === "a" ? before : owner === "b" ? item : null, theirs = owner === "a" ? item : before;
+          if (mine && stuck(mine) && allPlaces.length > 1 && allPlaces.includes(shown.indexOf(theirs))) {
+            places = allPlaces.filter((j) => shown[j] !== theirs);
+            owner = lineOwner(i, places);
+          }
+          const takers = places.map((j) => shown[j]);
           // The open panels between this one and the shared space, nearest that space first.
           const pushedAt = owner === "b" ? range(places.at(-1)! + 1, i) : owner === "a" ? range(i, places[0]).reverse() : [];
           const ctx: LineCtx = { owner, takers, places, pushed: [], pushedAt: pushedAt.filter((j) => !stuck(shown[j])) };
