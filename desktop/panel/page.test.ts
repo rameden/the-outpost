@@ -17,3 +17,18 @@ test("panelBody: every service, the code, the outposts, the machine; names are t
   assert.ok(busy.includes('data-act="pull"') && /data-act="pull" disabled/.test(busy));
   assert.match(panelPage(), /Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"/);
 });
+
+test("panelBody on the kiosk's screen: two columns, machine tiles, no links that open other windows", () => {
+  const html = panelBody(s, { kiosk: true });
+  assert.ok(html.includes('class="cols"') && html.includes('class="tiles"'));
+  assert.ok(!html.includes('data-act="open-chart"') && !html.includes('data-act="show-log"'));
+  assert.ok(!html.includes('class="sheet"'));
+  assert.match(panelPage({ kiosk: true }), /<body class="kiosk">/);
+  assert.doesNotMatch(panelPage(), /class="kiosk"/);
+});
+
+test("panelBody on the kiosk's screen: a waiting question covers it, with Cancel and the word that goes ahead", () => {
+  const html = panelBody({ ...s, asking: { action: "stop", message: "Stop <Outpost>?", detail: "It stops.", go: "Stop Outpost" } }, { kiosk: true });
+  assert.ok(html.includes('role="alertdialog"') && html.includes("Stop &#60;Outpost&#62;?"));
+  assert.ok(html.includes('data-act="cancel"') && /class="danger" data-act="confirm">Stop Outpost</.test(html));
+});

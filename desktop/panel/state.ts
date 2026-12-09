@@ -11,6 +11,7 @@
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/state.test.ts).
 
 import type { UpdateStatus } from "../../src/services/outposts/update.service.ts";
+import type { Asking } from "./actions.ts";
 
 // The jobs are <LABEL>.<role>.service: chart (scripts/keep/keep.sh), and any other. Outposts are
 // started by the star chart and nothing else, so a camp job (one outpost run as a job of its own,
@@ -44,6 +45,7 @@ export type PanelState = {
   machine: Machine;
   doing: string;              // what's going now ("Pulling…"), "" when nothing
   said: Said | null;          // what the last thing done said
+  asking: Asking | null;      // on the kiosk's screen: the question waiting for a tap (actions.ts, askingFor)
 };
 
 export const roleOf = (id: string) => id.replace(/\.service$/, "").slice(LABEL.length + 1);

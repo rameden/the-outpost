@@ -1,6 +1,12 @@
 // Set the panel (desktop/panel/main.ts) to start with the desktop on the Linux box that runs Outpost
 // under systemd, and start it now.  npm run panel:install   (-- --remove takes it away)
 //
+//   npm run panel:install -- --kiosk                  the panel as the box's own screen instead
+//   npm run panel:install -- --kiosk --screen=800x480 (desktop/panel/kiosk.ts): it fills a small
+//                                                     touch screen and stays. --screen names that
+//                                                     screen by its size when it isn't the smallest.
+// Installing again without --kiosk puts it back in the top bar alone.
+//
 // The panel is a systemd user job too, outpost-panel.service, tied to the graphical session: it
 // starts when you log in at the box's screen and stops when you log out, and systemd hands it the
 // session's display. So it can be started (or started again after a pull) over SSH as well,
@@ -28,6 +34,12 @@ const NAME = "outpost-panel.service";
 const UNIT = join(homedir(), ".config", "systemd", "user", NAME);
 
 const say = (s: string) => console.log(s);
+const KIOSK = process.argv.includes("--kiosk");
+const SCREEN = process.argv.find((a) => a.startsWith("--screen="));
+if (SCREEN && !/^--screen=\d{2,5}x\d{2,5}$/.test(SCREEN)) {
+  console.error(`${SCREEN}: give the screen's size as WIDTHxHEIGHT, as in --screen=800x480.`);
+  process.exit(1);
+}
 const sd = (...args: string[]) => execFileSync("systemctl", ["--user", ...args], { stdio: "inherit" });
 
 if (process.platform !== "linux") {
@@ -70,13 +82,13 @@ const q = (s: string) => `"${s.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%").rep
 const env = [`PATH=${PATH}`, ...["HUB_PORT"].flatMap((v) => (process.env[v] ? [`${v}=${process.env[v]}`] : []))];
 mkdirSync(dirname(UNIT), { recursive: true });
 writeFileSync(UNIT, `[Unit]
-Description=Outpost: the panel in the top bar
+Description=Outpost: ${KIOSK ? "the panel on the box's own screen" : "the panel in the top bar"}
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
 WorkingDirectory=${ROOT}
-ExecStart=${[electron, "--ozone-platform=x11", "--no-sandbox", join(ROOT, "desktop", "dist", "panel.cjs")].map(q).join(" ")}
+ExecStart=${[electron, "--ozone-platform=x11", "--no-sandbox", join(ROOT, "desktop", "dist", "panel.cjs"), ...(KIOSK ? ["--kiosk"] : []), ...(KIOSK && SCREEN ? [SCREEN] : [])].map(q).join(" ")}
 ${env.map((e) => `Environment=${q(e)}`).join("\n")}
 Restart=on-failure
 RestartSec=5
@@ -88,7 +100,9 @@ sd("daemon-reload");
 sd("enable", NAME);
 try {
   sd("restart", NAME);
-  say("The panel is running: look for the dot in the top bar. It starts with the desktop from now on.");
+  say(KIOSK
+    ? "The panel is running on the box's own screen, and the dot is in the top bar. It starts with the desktop from now on."
+    : "The panel is running: look for the dot in the top bar. It starts with the desktop from now on.");
 } catch {
   say("Set up. It starts the next time someone logs in at this machine's screen.");
 }

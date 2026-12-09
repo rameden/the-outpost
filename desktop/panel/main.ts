@@ -18,11 +18,17 @@
 // them itself: systemctl for the jobs, and the same updater the chart uses
 // (src/services/outposts/update.service.ts, which imports nothing of the camp's) for a pull.
 //
+// With --kiosk (kiosk.ts) the panel is the box's own screen instead: it fills a small touch screen
+// on the box, stays there, asks in the page before anything that stops something, and is opened
+// again if it's closed or its page crashes. The indicator works as before alongside it.
+//
 // The rules are in files of their own, free of Electron so they can be tested: state.ts (what's
 // read and what the dot says), actions.ts (the buttons), tray.ts (the indicator and its menu),
-// page.ts (the panel's page); this file reads, shows and carries out.
+// page.ts (the panel's page), kiosk.ts (the panel as the box's screen); this file reads, shows and
+// carries out.
 //
-//   npm run panel -- --demo   a made-up state, to look at it on a machine without the jobs
+//   npm run panel -- --demo            a made-up state, to look at it on a machine without the jobs
+//   npm run panel -- --demo --kiosk    the kiosk's screen, in an 800x480 window
 
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statfsSync } from "node:fs";
@@ -31,13 +37,16 @@ import { join, resolve } from "node:path";
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, screen, shell, type MenuItemConstructorOptions } from "electron";
 import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import { hubTokenIn } from "../quitting.ts";
-import { ACT_CHANNEL, actionFrom, appUnits, checkoutRefusal, cutWarning, doingLine, pullRefusal, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Verb } from "./actions.ts";
+import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, pullRefusal, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
+import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, reopenDelay, screenFor, zoomFor } from "./kiosk.ts";
 import { panelPage, PANEL_WIDTH } from "./page.ts";
 import { LABEL, lightOf, logFileIn, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said } from "./state.ts";
 import { dotPixels, tooltipOf, trayItems, type Item } from "./tray.ts";
 
 const DEMO = process.argv.includes("--demo");
+const MODE = modeFrom(process.argv, process.env);
+const KIOSK = MODE.kiosk;
 const PORT = Number(process.env.HUB_PORT ?? 4700);
 const CHART = `http://localhost:${PORT}`;
 const HERE = resolve(__dirname, "..", ".."); // desktop/dist/panel.cjs → the checkout
@@ -126,7 +135,7 @@ async function readCode(root: string, answering: boolean, fresh = false): Promis
 
 let state: PanelState = DEMO ? demoState() : {
   host: os.hostname(), at: Date.now(), units: [], port: PORT, answering: false, code: null, outposts: [],
-  machine: readMachine(HERE), doing: "", said: null,
+  machine: readMachine(HERE), doing: "", said: null, asking: null,
 };
 let codeAt = 0;
 let reading: Promise<void> | null = null;
@@ -134,7 +143,7 @@ let reading: Promise<void> | null = null;
 const rootOf = (s: PanelState) => s.units.find((u) => u.role === "chart")?.dir || HERE;
 
 function refresh(o: { code?: boolean; fresh?: boolean } = {}): Promise<void> {
-  if (DEMO) { state = { ...demoState(), doing: state.doing, said: state.said }; show(); return Promise.resolve(); }
+  if (DEMO) { state = { ...demoState(), doing: state.doing, said: state.said, asking: state.asking }; show(); return Promise.resolve(); }
   if (reading) return reading;
   reading = (async () => {
     const units = await readUnits();
@@ -178,11 +187,14 @@ const toMenu = (i: Item): MenuItemConstructorOptions => ("separator" in i
   ? { type: "separator" }
   : { label: i.label, enabled: i.enabled ?? true, ...(i.action ? { click: () => void act(i.action!) } : {}) });
 
+const webPreferences = { preload: join(__dirname, "panel-preload.cjs"), sandbox: true, contextIsolation: true };
+
 function makePanel() {
+  if (KIOSK) { makeKiosk(); return; }
   panel = new BrowserWindow({
     width: PANEL_WIDTH, height: 420, show: false, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: "Outpost", backgroundColor: "#1a1714",
-    webPreferences: { preload: join(__dirname, "panel-preload.cjs"), sandbox: true, contextIsolation: true },
+    webPreferences,
   });
   panel.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(panelPage())}`);
   panel.on("blur", () => { if (!DEMO) panel?.hide(); });
@@ -196,7 +208,86 @@ function place() {
   panel.setPosition(wa.x + wa.width - w - 8, wa.y + 8);
 }
 
+// --- The kiosk's screen ------------------------------------------------------------------------
+
+let quitting = false;
+const went: number[] = []; // when the kiosk's page went (closed or crashed), for reopenDelay
+let reopening: ReturnType<typeof setTimeout> | null = null;
+
+// The screen it fills: the one --screen names, else the smallest (kiosk.ts, screenFor).
+function kioskBounds() {
+  const primary = screen.getPrimaryDisplay().id;
+  const d = screenFor(screen.getAllDisplays().map((x) => ({ id: x.id, bounds: x.bounds, primary: x.id === primary })), MODE.screen);
+  return d?.bounds ?? { x: 0, y: 0, ...KIOSK_SIZE };
+}
+
+// A window that fills that screen, with nothing on it that closes it. In the demo it's an ordinary
+// 800x480 window instead, so looking at it doesn't take over the screen.
+function makeKiosk() {
+  const b = DEMO ? { ...(MODE.screen ?? KIOSK_SIZE), x: undefined, y: undefined } : kioskBounds();
+  const win = new BrowserWindow({
+    x: b.x, y: b.y, width: b.width, height: b.height, useContentSize: true, show: false, title: "Outpost", backgroundColor: "#1a1714",
+    frame: DEMO, resizable: DEMO, closable: DEMO, minimizable: false, maximizable: false, fullscreenable: !DEMO,
+    skipTaskbar: !DEMO, alwaysOnTop: !DEMO, autoHideMenuBar: true, webPreferences,
+  });
+  panel = win;
+  win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(panelPage({ kiosk: true }))}`);
+  win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => { /* no pinch zoom: best effort */ });
+  win.webContents.on("did-finish-load", () => {
+    const [width, height] = win.getContentSize();
+    win.webContents.setZoomFactor(zoomFor({ width, height }));
+  });
+  win.once("ready-to-show", () => { if (!DEMO) win.setKiosk(true); win.show(); });
+  // Nothing on the screen closes it: only quitting (systemd stopping the job, or Quit panel).
+  win.on("close", (e) => { if (!quitting && !DEMO) e.preventDefault(); });
+  let gone = false;
+  win.on("closed", () => {
+    if (panel === win) panel = null;
+    if (quitting) return;
+    if (DEMO && !gone) { app.quit(); return; } // the demo's window closed by hand
+    reopenSoon();
+  });
+  // A crashed or killed page, or one stuck for 10 seconds: a new window, after a wait that grows
+  // if it keeps going.
+  const renew = () => { gone = true; if (!win.isDestroyed()) win.destroy(); };
+  win.webContents.on("render-process-gone", renew);
+  let stuck: ReturnType<typeof setTimeout> | null = null;
+  win.webContents.on("unresponsive", () => { stuck ??= setTimeout(renew, 10_000); });
+  win.webContents.on("responsive", () => { if (stuck) { clearTimeout(stuck); stuck = null; } });
+}
+
+function reopenSoon() {
+  if (reopening || quitting) return;
+  went.push(Date.now());
+  while (went.length > 10) went.shift();
+  reopening = setTimeout(() => { reopening = null; if (!quitting && !panel) { makeKiosk(); void refresh(); } }, reopenDelay(went, Date.now()));
+}
+
+// A screen plugged in or taken away: fill the right one again.
+let placing: ReturnType<typeof setTimeout> | null = null;
+function placeKiosk() {
+  if (placing) clearTimeout(placing);
+  placing = setTimeout(() => {
+    placing = null;
+    if (!panel || panel.isDestroyed() || DEMO) return;
+    const b = kioskBounds();
+    const now = panel.getBounds();
+    if (now.x === b.x && now.y === b.y && now.width === b.width && now.height === b.height) return;
+    panel.setKiosk(false);
+    panel.setBounds(b);
+    panel.setKiosk(true);
+    panel.webContents.setZoomFactor(zoomFor(b));
+  }, 1_000);
+}
+
+function showKiosk() {
+  if (!panel || panel.isDestroyed()) { if (!reopening) makeKiosk(); return; }
+  panel.show();
+  panel.focus();
+}
+
 function togglePanel() {
+  if (KIOSK) { showKiosk(); void refresh(); return; }
   if (!panel || panel.isDestroyed()) makePanel();
   if (panel!.isVisible()) { panel!.hide(); return; }
   place();
@@ -207,8 +298,9 @@ function togglePanel() {
 
 // --- Doing -----------------------------------------------------------------------------------
 
-async function ask(w: { message: string; detail: string }, go: string): Promise<boolean> {
-  const opts = { type: "warning" as const, message: w.message, detail: w.detail, buttons: [go, "Cancel"], defaultId: 1, cancelId: 1 };
+// From the indicator a question is the desktop's own dialog; on the kiosk's screen it's in the page.
+async function ask(w: Asking): Promise<boolean> {
+  const opts = { type: "warning" as const, message: w.message, detail: w.detail, buttons: [w.go, "Cancel"], defaultId: 1, cancelId: 1 };
   const r = panel?.isVisible() ? await dialog.showMessageBox(panel, opts) : await dialog.showMessageBox(opts);
   return r.response === 0;
 }
@@ -255,16 +347,10 @@ async function carryOut(a: Action): Promise<Said | null> {
   switch (a) {
     case "start": { const r = await systemctl("start", appUnits(units).map((u) => u.id)); return r.ok ? null : { ok: false, text: r.out }; }
     case "stop": {
-      const w = cutWarning("stop", state.outposts);
-      if (w && !(await ask(w, "Stop Outpost"))) return null;
       const r = await systemctl("stop", appUnits(units).filter((u) => u.active !== "inactive").map((u) => u.id));
       return r.ok ? { ok: true, text: "Stopped." } : { ok: false, text: r.out };
     }
-    case "restart": {
-      const w = cutWarning("restart", state.outposts);
-      if (w && !(await ask(w, "Restart Outpost"))) return null;
-      return restartOutpost();
-    }
+    case "restart": return restartOutpost();
     case "checkout": {
       const why = checkoutRefusal(state.code);
       if (why) return { ok: false, text: why };
@@ -273,8 +359,6 @@ async function carryOut(a: Action): Promise<Said | null> {
     }
     case "pull": return pull();
     case "pull-restart": {
-      const w = cutWarning("restart", state.outposts);
-      if (w && !(await ask(w, "Pull and restart"))) return null;
       const p = await pull();
       if (!p.ok) return p;
       const r = await restartOutpost();
@@ -284,10 +368,23 @@ async function carryOut(a: Action): Promise<Said | null> {
   }
 }
 
-async function act(a: Action) {
+let askedAt = 0;
+let askTimer: ReturnType<typeof setTimeout> | null = null;
+const stopAsking = () => { if (askTimer) clearTimeout(askTimer); askTimer = null; state = { ...state, asking: null }; };
+
+async function act(a: Action, asked = false) {
   switch (a) {
     case "panel": togglePanel(); return;
     case "quit": app.quit(); return;
+    case "cancel": if (state.asking) { stopAsking(); show(); } return;
+    case "confirm": {
+      // A second tap of the button that asked isn't a yes.
+      const q = state.asking;
+      if (!q || Date.now() - askedAt < 600) return;
+      stopAsking();
+      await act(q.action, true);
+      return;
+    }
     case "open-chart": void shell.openExternal(`${CHART}/`); return;
     case "show-log": {
       const chart = state.units.find((u) => u.role === "chart");
@@ -297,7 +394,16 @@ async function act(a: Action) {
       return;
     }
   }
-  if (state.doing) return; // one thing at a time
+  if (state.doing || (state.asking && !asked)) return; // one thing at a time
+  const q = asked ? null : askingFor(a, state, KIOSK);
+  if (q && KIOSK) {
+    state = { ...state, asking: q };
+    askedAt = Date.now();
+    askTimer = setTimeout(() => { stopAsking(); show(); }, ASK_FOR_MS);
+    show();
+    return;
+  }
+  if (q && !(await ask(q))) return;
   state = { ...state, doing: doingLine(a), said: null };
   show();
   let said: Said | null;
@@ -316,6 +422,7 @@ app.setPath("userData", join(app.getPath("appData"), "outpost-panel"));
 // systemd stops it with SIGTERM: quit as the app would, not with Electron's own handling, which
 // leaves a core dump behind.
 for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => app.quit());
+app.on("before-quit", () => { quitting = true; });
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -333,7 +440,7 @@ else {
       if (a) void act(a);
     });
     ipcMain.on(SIZE_CHANNEL, (e, h) => {
-      if (e.sender !== panel?.webContents || typeof h !== "number" || !Number.isFinite(h)) return;
+      if (KIOSK || e.sender !== panel?.webContents || typeof h !== "number" || !Number.isFinite(h)) return;
       const max = screen.getPrimaryDisplay().workArea.height - 16;
       panel.setContentSize(PANEL_WIDTH, Math.max(120, Math.min(max, Math.ceil(h))));
     });
@@ -341,6 +448,11 @@ else {
     void refresh({ code: true });
     const tick = () => { void refresh().finally(() => setTimeout(tick, panel?.isVisible() ? EVERY_SHOWN : EVERY_HIDDEN)); };
     setTimeout(tick, EVERY_HIDDEN);
-    if (DEMO) togglePanel();
+    if (KIOSK) {
+      makeKiosk();
+      screen.on("display-added", placeKiosk);
+      screen.on("display-removed", placeKiosk);
+      screen.on("display-metrics-changed", placeKiosk);
+    } else if (DEMO) togglePanel();
   });
 }
