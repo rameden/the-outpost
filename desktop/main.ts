@@ -57,7 +57,7 @@ import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
-import { afterCheck, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
+import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
 import { loginPath } from "./shellpath.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
@@ -103,6 +103,8 @@ let chart: ChildProcess | null = null;
 // Remote mode (remote.ts), and the window shown while waiting for a remote chart's port to answer.
 let remote: Remote = LOCAL;
 let waitWin: BrowserWindow | null = null;
+// The chart open now came through remote mode: another machine's, until the app starts again.
+let fromAfar = false;
 // The app's own tunnel in remote mode (remote.ts): the ssh while it runs, whether it's to be kept
 // up, how many times running it has gone, the start waiting to happen, and the last thing ssh said
 // went wrong, said plainly for the waiting window.
@@ -279,16 +281,16 @@ function loadRemote() {
 }
 
 // Outpost → Star Chart on Another Machine. Turned off while waiting, the wait ends and the chart is
-// started here (waitForChart). Turned on with the app's own chart running, it changes nothing
-// until the app starts again: that chart is stopped as ever when the app quits.
+// started here (waitForChart). Turned on with the app's own chart running, or off with the windows
+// on another machine's chart, it changes nothing until the app starts again, so the box says so
+// and offers to restart now (remote.ts afterToggle).
 function toggleRemote() {
   remote = { ...remote, on: !remote.on };
   keep(remoteFile(), remoteText(remote), "remote mode");
   log?.say(`Remote mode turned ${remote.on ? "on" : "off"}.`);
   setMenus();
-  if (remote.on && chart) {
-    dialog.showMessageBoxSync({ type: "info", title: "Outpost", message: "Remote mode is on from the next start", detail: "The star chart this app started stays up until you quit. From the next start, Outpost waits for the chart to come through the tunnel instead of starting one.", buttons: ["OK"] });
-  }
+  const box = afterToggle(remote, { waiting: !!waitWin && !waitWin.isDestroyed(), ownChart: !!chart, fromAfar });
+  if (box && dialog.showMessageBoxSync({ type: "info", title: "Outpost", ...box, buttons: ["Restart Now", "Later"], defaultId: 0, cancelId: 1 }) === 0) void restart();
 }
 
 // Remote mode with the chart not answering: the tunnel started (given its alias), and the waiting
@@ -888,6 +890,23 @@ async function askToQuit() {
   app.quit();
 }
 
+// Start again: quit (asking first, as a quit does, when that would cut a run off in an outpost the
+// app's own chart started) and open once it has gone, saying "Restarting Outpost…" while it starts.
+async function restart() {
+  if (asking || quitting) return;
+  if (chart) {
+    asking = true;
+    const warning = quitWarning(await stops(), "Restarting");
+    const go = !warning || dialog.showMessageBoxSync({ type: "warning", title: "Outpost", ...warning, buttons: ["Restart", "Cancel"], defaultId: 1, cancelId: 1 }) === 0;
+    asking = false;
+    if (!go) return;
+  }
+  log?.say("Restarting.");
+  app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== AGAIN_FLAG), AGAIN_FLAG] });
+  sure = true;
+  app.quit();
+}
+
 // ---------- The app ----------
 
 if (!app.requestSingleInstanceLock()) {
@@ -941,6 +960,7 @@ if (!app.requestSingleInstanceLock()) {
     if (plan === "wait") plan = await waitForChart();
     if (plan === "open") {
       chartUrl = `http://localhost:${HUB}/`;
+      fromAfar = remote.on;
       log.say(remote.on
         ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
         : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);

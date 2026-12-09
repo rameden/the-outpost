@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterCheck, chartPlan, forwardFailed, LOCAL, OFF_WORLD, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, troubleLine, tunnelArgs, waitingLine, wantsTunnel } from "./remote.ts";
+import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, troubleLine, tunnelArgs, waitingLine, wantsTunnel } from "./remote.ts";
 
 test("remote.json: on only when it says so; missing, broken or odd files leave remote mode off", () => {
   assert.deepEqual(readRemote(`{ "remote": true, "machine": "OP-NUC" }`), { on: true, machine: "OP-NUC" });
@@ -92,4 +92,21 @@ test("a page is another machine's in remote mode, unless the app's own chart is 
   assert.equal(offWorld({ on: true, machine: "OP-NUC" }, false), true);
   assert.equal(offWorld({ on: true }, true), false); // turned on while the app's chart ran: that chart is still this machine's
   assert.equal(offWorld(LOCAL, false), false);
+});
+
+test("after remote mode is turned on or off: a restart is offered only when the change waits for the next start", () => {
+  const idle = { waiting: false, ownChart: false, fromAfar: false };
+  // On, with the app's own chart up: it stays until the next start.
+  const on = afterToggle({ on: true, machine: "OP-NUC" }, { ...idle, ownChart: true });
+  assert.equal(on?.message, "Remote mode is on from the next start");
+  assert.match(on?.detail ?? "", /on OP-NUC/);
+  assert.match(afterToggle({ on: true }, { ...idle, ownChart: true })?.detail ?? "", /on the other machine/);
+  // Off, with the windows on another machine's chart: they stay on it until the next start.
+  assert.equal(afterToggle({ on: false, machine: "OP-NUC" }, { ...idle, fromAfar: true })?.message, "Remote mode is off from the next start");
+  // Nothing to wait for: off while waiting (the wait ends at once), or a chart that was up already here.
+  assert.equal(afterToggle({ on: false }, { ...idle, waiting: true, fromAfar: true }), null);
+  assert.equal(afterToggle({ on: true }, { ...idle, waiting: true, ownChart: true }), null);
+  assert.equal(afterToggle({ on: true }, idle), null);
+  assert.equal(afterToggle({ on: false }, idle), null);
+  assert.equal(afterToggle({ on: false }, { ...idle, ownChart: true }), null);
 });

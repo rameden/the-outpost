@@ -27,4 +27,5 @@ test("quitWarning: nothing to ask when no run is going, and the outposts named w
   assert.equal(some?.message, "3 runs are going in Mae and Work");
   assert.match(some?.detail ?? "", /cuts them off\. They stay on record.*Resume picks each up/);
   assert.equal(quitWarning([{ name: "Mae", runs: 1 }, { name: "Work", runs: 1 }, { name: "Lab", runs: 1 }])?.message, "3 runs are going in Mae, Work and Lab");
+  assert.match(quitWarning([{ name: "Mae", runs: 1 }], "Restarting")?.detail ?? "", /^Restarting stops the outposts/);
 });
