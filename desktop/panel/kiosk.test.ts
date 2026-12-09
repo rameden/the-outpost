@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { modeFrom, reopenDelay, screenFor, zoomFor, type Display } from "./kiosk.ts";
+import { clockOf, modeFrom, reopenDelay, screenFor, zoomFor, type Display } from "./kiosk.ts";
 
 test("modeFrom: --kiosk or OUTPOST_PANEL=kiosk, and the screen by its size", () => {
   assert.deepEqual(modeFrom(["electron", "panel.cjs"]), { kiosk: false, screen: null });
@@ -39,4 +39,13 @@ test("reopenDelay: at once, then longer while it keeps going within a minute", (
   assert.equal(reopenDelay([now - 2_000, now], now), 1_000);
   assert.equal(reopenDelay([now - 3_000, now - 2_000, now - 1_000, now], now), 4_000);
   assert.equal(reopenDelay(Array.from({ length: 10 }, (_, i) => now - i * 1_000), now), 30_000);
+});
+
+test("clockOf: the time the box's way, the date month first", () => {
+  const afternoon = new Date(2026, 11, 8, 15, 4);
+  assert.deepEqual(clockOf(afternoon, true), { time: "3:04", half: "PM", date: "Tuesday, December 8" });
+  assert.deepEqual(clockOf(afternoon, false), { time: "15:04", half: "", date: "Tuesday, December 8" });
+  assert.deepEqual(clockOf(new Date(2027, 0, 1, 0, 30), true), { time: "12:30", half: "AM", date: "Friday, January 1" });
+  assert.equal(clockOf(new Date(2027, 0, 1, 9, 5), false).time, "09:05");
+  assert.equal(clockOf(new Date(2027, 0, 1, 12, 0), true).half, "PM");
 });

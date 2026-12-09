@@ -59,3 +59,15 @@ export function reopenDelay(went: number[], now: number): number {
 
 // How long a question waits on the screen before it's taken as Cancel.
 export const ASK_FOR_MS = 30_000;
+
+// The clock in the kiosk's header, for a screen that stands in for a desk clock: the time in the
+// box's own 12- or 24-hour way, and the date month first, as everywhere in Outpost. Read from the
+// local time; the preload sets it every second, apart from the state.
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export function clockOf(d: Date, hour12: boolean): { time: string; half: string; date: string } {
+  const h = d.getHours(), mm = String(d.getMinutes()).padStart(2, "0");
+  const time = hour12 ? `${h % 12 || 12}:${mm}` : `${String(h).padStart(2, "0")}:${mm}`;
+  return { time, half: hour12 ? (h < 12 ? "AM" : "PM") : "", date: `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}` };
+}

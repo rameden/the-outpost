@@ -11,6 +11,7 @@
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/page.test.ts).
 
 import type { Action } from "./actions.ts";
+import { clockOf } from "./kiosk.ts";
 import { gigabytes, howLong, lightOf, type Colour, type PanelState, type Unit } from "./state.ts";
 
 export const PANEL_WIDTH = 380;
@@ -53,8 +54,12 @@ footer button{border:none;background:none;padding:0;color:var(--text);text-decor
 button.danger{background:var(--red);border-color:transparent;color:#fff}
 .kiosk{color-scheme:dark;--bg:#1a1714;--card:#221e1a;--line:#ffffff17;--text:#ece4d9;--muted:#ab9f93;--faint:#7d7269;--green:#3fbf8f;--amber:#efa53a;--red:#ef6a5f;--btn:#ffffff0d;--btn-hover:#ffffff1a;font-size:15px;height:100vh;overflow:hidden;cursor:none;touch-action:manipulation}
 .kiosk main{height:100vh;padding:8px;gap:8px}
-.kiosk header{padding:0 4px;min-height:30px;font-size:16px}
-.kiosk header .sub{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.kiosk header{padding:0 4px;min-height:40px;font-size:16px}
+.kiosk header .sub{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-left:4px;flex:1}
+.clock{margin-left:auto;display:flex;align-items:baseline;gap:10px;white-space:nowrap;flex:none}
+.clock b{font-size:32px;font-weight:600;letter-spacing:-.5px;font-variant-numeric:tabular-nums;line-height:1}
+.clock small{font-size:15px;font-weight:600;margin-left:-6px}
+.clock span{font-size:15px;color:var(--muted)}
 .kiosk .dot{width:10px;height:10px}
 .kiosk .note{font-size:14px;padding:6px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 .kiosk .cols{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
@@ -100,7 +105,8 @@ const unitWord = (u: Unit) => (u.active === "active" ? u.sub || "running" : u.ac
 // The body of the panel for a state: what preload.ts puts in <main>. From the indicator it's one
 // column under a header; on the kiosk's screen the jobs and the code go on the left, the outposts
 // and the machine on the right, and a waiting question covers it all.
-export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
+// hour12: the box's own way of telling the time, for the kiosk's clock (the preload knows it).
+export function panelBody(s: PanelState, o: { kiosk?: boolean; hour12?: boolean } = {}): string {
   const kiosk = !!o.kiosk;
   const light = lightOf(s);
   const busy = !!s.doing;
@@ -108,7 +114,9 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
   const up = chart?.active === "active";
   const m = s.machine;
 
-  const header = `<header><span class="dot ${light.colour}"></span><b>${esc(s.host)}</b><span class="${kiosk ? "sub" : "muted"}">${esc(light.line)}</span></header>`;
+  const now = clockOf(new Date(s.at), o.hour12 ?? true);
+  const clock = kiosk ? `<span class="clock"><b data-clock="time">${now.time}</b><small data-clock="half">${now.half}</small><span data-clock="date">${now.date}</span></span>` : "";
+  const header = `<header><span class="dot ${light.colour}"></span><b>${esc(s.host)}</b><span class="${kiosk ? "sub" : "muted"}">${esc(light.line)}</span>${clock}</header>`;
   const note = s.said && !busy ? `<div class="note${s.said.ok ? "" : " bad"}" role="status">${esc(s.said.text)}</div>` : "";
 
   // Services
@@ -150,13 +158,13 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
   // Now
   const running = s.outposts.filter((o) => o.running || o.starting);
   const stopped = s.outposts.length - running.length;
-  let now = "";
+  let going = "";
   if (s.answering) {
     const items = running.map((o) => `<div class="row"><span class="dot ${o.starting ? "amber" : "green"}"></span><span class="name">${esc(o.name)}</span><span class="muted">${o.starting ? "starting" : o.runs.length ? `${o.runs.length} ${o.runs.length === 1 ? "run" : "runs"}` : "idle"}${o.queued ? `, ${o.queued} waiting` : ""}</span></div>`
       + o.runs.slice(0, kiosk ? 2 : 3).map((r) => (kiosk ? `<div class="muted run">${esc(r)}</div>` : `<div class="muted" style="padding-left:16px">${esc(r)}</div>`)).join("")).join("");
-    now = `<section class="card fill"><h2>Now${stopped ? `<span>${stopped} stopped</span>` : ""}</h2>${items ? (kiosk ? `<div class="give">${items}</div>` : items) : `<p class="muted" style="margin:0">No outpost running.</p>`}</section>`;
+    going = `<section class="card fill"><h2>Now${stopped ? `<span>${stopped} stopped</span>` : ""}</h2>${items ? (kiosk ? `<div class="give">${items}</div>` : items) : `<p class="muted" style="margin:0">No outpost running.</p>`}</section>`;
   } else if (kiosk) {
-    now = `<section class="card fill"><h2>Now</h2><p class="muted" style="margin:0">${chart ? "The star chart isn't answering." : "No star chart on this machine."}</p></section>`;
+    going = `<section class="card fill"><h2>Now</h2><p class="muted" style="margin:0">${chart ? "The star chart isn't answering." : "No star chart on this machine."}</p></section>`;
   }
 
   // Machine
@@ -169,7 +177,7 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
     const machine = `<section class="card"><h2>Machine</h2><div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("")}</div></section>`;
     const sheet = s.asking ? `<div class="sheet" role="alertdialog" aria-modal="true"><div class="box"><h2>${esc(s.asking.message)}</h2><p>${esc(s.asking.detail)}</p>`
       + `<div class="btns">${btn("Cancel", "cancel")}${btn(s.asking.go, "confirm", true, "danger")}</div></div></div>` : "";
-    return header + note + `<div class="cols"><div class="col">${services}${code}</div><div class="col">${now}${machine}</div></div>` + sheet;
+    return header + note + `<div class="cols"><div class="col">${services}${code}</div><div class="col">${going}${machine}</div></div>` + sheet;
   }
 
   const facts = [`load ${load}`, `RAM ${gigabytes(m.memUsed, m.memTotal)}`];
@@ -177,5 +185,5 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
   if (m.tempC !== null) facts.push(`${m.tempC}°C`);
   facts.push(`up ${howLong(m.upMs)}`);
   const footer = `<footer><span>${esc(facts.join(" · "))}</span><span class="links">${btn("Open star chart", "open-chart", s.answering)}${btn("Show log", "show-log", !!chart)}</span></footer>`;
-  return header + note + services + code + now + footer;
+  return header + note + services + code + going + footer;
 }
