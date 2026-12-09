@@ -30,5 +30,6 @@ export function demoState(now = Date.now()): PanelState {
     machine: { load: 0.6, cores: 8, memUsed: 3.1 * 2 ** 30, memTotal: 16 * 2 ** 30, diskUsed: 41, diskTotal: 100, tempC: 52, upMs: 26 * h },
     doing: "",
     said: null,
+    asking: null,
   };
 }

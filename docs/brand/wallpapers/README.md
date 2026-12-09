@@ -74,3 +74,13 @@ and lets the scene fill the extra width. The window is the screen's size and the
   --force-device-scale-factor=1 --window-size=3440,1440 --virtual-time-budget=180000 \
   --screenshot="$PWD/desktop/3440x1440/outpost-neo-split-3440x1440.png" "file://$PWD/desktop.html?scene=neo-split&w=3440&h=1440&d=2"
 ```
+
+The same twelve for the 5" 800×480 touch screen the panel can fill on the box that runs Outpost (`desktop/panel/`,
+`--kiosk`), where they turn behind a big clock, are in `desktop/800x480/` as `outpost-<scene>-800x480.png`. They're drawn
+at `d=1`, not 2, so the art and the logo are big enough to read on a screen that small:
+
+```bash
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --hide-scrollbars \
+  --force-device-scale-factor=1 --window-size=800,480 --virtual-time-budget=180000 \
+  --screenshot="$PWD/desktop/800x480/outpost-neo-split-800x480.png" "file://$PWD/desktop.html?scene=neo-split&w=800&h=480&d=1"
+```

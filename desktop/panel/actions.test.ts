@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionFrom, appUnits, checkoutRefusal, cutWarning, doingLine, pullRefusal, systemctlArgs } from "./actions.ts";
+import { actionFrom, appUnits, askingFor, checkoutRefusal, cutWarning, doingLine, pullRefusal, systemctlArgs } from "./actions.ts";
 import { demoState } from "./demo.ts";
 
 const s = demoState();
@@ -42,4 +42,28 @@ test("cutWarning: asked only while runs are going", () => {
   assert.match(w.detail, /^Restarting Outpost cuts it off\./);
   const two = s.outposts.map((o) => ({ ...o, runs: ["a"] }));
   assert.equal(cutWarning("stop", two)!.message, "3 runs are going in Meltwater, Mainframe and Drift");
+});
+
+test("askingFor: from the indicator, only when runs would be cut off", () => {
+  const idle = { ...s, outposts: s.outposts.map((o) => ({ ...o, runs: [] })) };
+  assert.equal(askingFor("stop", idle, false), null);
+  assert.equal(askingFor("checkout", idle, false), null);
+  assert.equal(askingFor("unit:stop:app.outpostmae.chart.service", s, false), null);
+  const q = askingFor("restart", s, false)!;
+  assert.equal(q.action, "restart");
+  assert.equal(q.go, "Restart Outpost");
+  assert.match(q.message, /A run is going in Meltwater/);
+});
+
+test("askingFor: on the kiosk's screen, everything that stops something or changes the code", () => {
+  const idle = { ...s, outposts: s.outposts.map((o) => ({ ...o, runs: [] })) };
+  assert.equal(askingFor("stop", idle, true)?.message, "Stop Outpost?");
+  assert.equal(askingFor("restart", idle, true)?.go, "Restart Outpost");
+  assert.match(askingFor("pull-restart", idle, true)!.detail, /Pulls 2 commits into main/);
+  assert.match(askingFor("checkout", { ...idle, code: { ...s.code!, branch: "off-world" } }, true)!.detail, /from off-world to main/);
+  assert.equal(askingFor("unit:stop:app.outpostmae.watch.service", idle, true)?.go, "Stop watch");
+  assert.match(askingFor("unit:restart:app.outpostmae.chart.service", s, true)!.message, /A run is going/); // the chart's job holds the outposts
+  for (const a of ["start", "pull", "unit:start:app.outpostmae.watch.service", "open-chart", "confirm", "cancel"] as const) assert.equal(askingFor(a, s, true), null, a);
+  assert.equal(actionFrom("confirm", s.units), "confirm");
+  assert.equal(actionFrom("cancel", s.units), "cancel");
 });

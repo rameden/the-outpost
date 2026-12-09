@@ -5,21 +5,23 @@
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/actions.test.ts).
 
 import type { UpdateStatus } from "../../src/services/outposts/update.service.ts";
-import type { Outpost, Unit } from "./state.ts";
+import { roleOf, type PanelState, type Outpost, type Unit } from "./state.ts";
 
 export type Verb = "start" | "stop" | "restart";
 export type Action =
   | Verb
   | "checkout" | "pull" | "pull-restart"
   | "open-chart" | "show-log" | "panel" | "quit"
+  | "confirm" | "cancel" // the answers to a question on the kiosk's screen (askingFor)
   | `unit:${Verb}:${string}`;
 
 const VERBS: readonly string[] = ["start", "stop", "restart"];
-const PLAIN: readonly string[] = [...VERBS, "checkout", "pull", "pull-restart", "open-chart", "show-log", "panel", "quit"];
+const PLAIN: readonly string[] = [...VERBS, "checkout", "pull", "pull-restart", "open-chart", "show-log", "panel", "quit", "confirm", "cancel"];
 
 export const ACT_CHANNEL = "outpost-panel:act";
 export const STATE_CHANNEL = "outpost-panel:state";
 export const SIZE_CHANNEL = "outpost-panel:size";
+export const PICTURE_CHANNEL = "outpost-panel:picture"; // the kiosk frame's picture, as a data: address
 
 // Only what the page may ask for: a plain action, or a verb on one of this machine's jobs.
 export function actionFrom(raw: unknown, units: Unit[]): Action | null {
@@ -69,4 +71,40 @@ export function cutWarning(verb: "stop" | "restart", outposts: Outpost[]): { mes
     message: `${n === 1 ? "A run is" : `${n} runs are`} going in ${where}`,
     detail: `${verb === "stop" ? "Stopping" : "Restarting"} Outpost cuts ${n === 1 ? "it" : "them"} off. ${n === 1 ? "It stays" : "They stay"} on record: Resume picks ${n === 1 ? "it" : "each"} up where it stopped.`,
   };
+}
+
+// A question before an action goes: what's asked, why, and the word on the button that goes ahead.
+export type Asking = { action: Action; message: string; detail: string; go: string };
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// What to ask before an action, or null when it goes straight away. From the indicator, stopping
+// or restarting Outpost asks only when it would cut runs off (cutWarning). On the kiosk's touch
+// screen, where a tap can be a stray one, everything that stops something or changes the code asks
+// every time: stop, restart, pull and restart, check out main, and stopping or restarting one job.
+export function askingFor(a: Action, s: PanelState, kiosk: boolean): Asking | null {
+  const cutStop = cutWarning("stop", s.outposts), cutRestart = cutWarning("restart", s.outposts);
+  const cut = (w: { message: string; detail: string } | null, go: string, plain: Omit<Asking, "action" | "go">): Asking | null =>
+    w ? { action: a, ...w, go } : kiosk ? { action: a, ...plain, go } : null;
+  if (a.startsWith("unit:")) {
+    if (!kiosk) return null;
+    const [, verb, id] = a.split(":") as [string, Verb, string];
+    if (verb === "start") return null;
+    const role = roleOf(id);
+    const what = verb === "stop" ? "Stop" : "Restart";
+    // A job's outposts run in its control group, so stopping the chart's job stops them too.
+    const w = role === "chart" ? cutWarning(verb, s.outposts) : null;
+    return { action: a, message: w?.message ?? `${what} ${role}?`, detail: w?.detail ?? (verb === "stop" ? `The ${role} job stops until it's started again.` : `The ${role} job stops and starts again.`), go: `${what} ${role}` };
+  }
+  switch (a) {
+    case "stop": return cut(cutStop, "Stop Outpost", { message: "Stop Outpost?", detail: "The star chart and the outposts it started stop until Outpost is started again." });
+    case "restart": return cut(cutRestart, "Restart Outpost", { message: "Restart Outpost?", detail: "The star chart is back in about 15 seconds, with the outposts it had started." });
+    case "pull-restart": {
+      const n = s.code?.behind ?? 0;
+      return cut(cutRestart, "Pull and restart", { message: "Pull and restart?", detail: `Pulls ${plural(n, "commit")} into main, then restarts Outpost to run ${n === 1 ? "it" : "them"}.` });
+    }
+    case "checkout":
+      return kiosk ? { action: a, message: "Check out main?", detail: `The checkout goes from ${s.code?.branch || "where it is"} to main. Outpost runs what it runs now until it's restarted.`, go: "Check out main" } : null;
+    default: return null;
+  }
 }
