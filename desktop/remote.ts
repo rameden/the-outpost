@@ -80,6 +80,32 @@ export const OFF_WORLD_CHANNEL = "outpost:off-world";
 // Remote mode, and no chart of the app's own still up (turned on while one was, it waits for the next start).
 export const offWorld = (r: Remote, ownChart: boolean) => r.on && !ownChart;
 
+// What to say after remote mode is turned on or off (r is as it is now), when the change waits for
+// the next start, so the box can offer to restart now; null when there's nothing to wait for.
+// While the app waits for the chart, turning it off ends the wait at once (main.ts waitForChart).
+// Turned on with the app's own chart up, that chart stays until the app starts again; turned off
+// with the windows on another machine's chart, they stay on it until then. Any other change (on
+// with a chart that was up already, here) would open the same chart again, so there's no restart
+// to offer.
+export type AppState = { waiting: boolean; ownChart: boolean; fromAfar: boolean };
+export function afterToggle(r: Remote, now: AppState): { message: string; detail: string } | null {
+  if (now.waiting) return null;
+  const there = r.machine ? `on ${r.machine}` : "on the other machine";
+  if (r.on && now.ownChart) {
+    return {
+      message: "Remote mode is on from the next start",
+      detail: `The star chart this app started stays up until Outpost starts again. Restart now to stop it and open the star chart ${there} instead.`,
+    };
+  }
+  if (!r.on && now.fromAfar) {
+    return {
+      message: "Remote mode is off from the next start",
+      detail: `The windows stay on the star chart ${there} until Outpost starts again. Restart now to start one on this machine instead.`,
+    };
+  }
+  return null;
+}
+
 // ---------- The tunnel ----------
 
 // Whether the app runs the tunnel: in remote mode with an alias, while the chart doesn't answer.

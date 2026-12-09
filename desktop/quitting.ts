@@ -27,14 +27,14 @@ export function stopsIn(raw: unknown): Stop[] {
 const runs = (n: number) => (n === 1 ? "A run is" : `${n} runs are`);
 const list = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
-// What to say before quitting, or null when no run is going and there's nothing to ask.
-export function quitWarning(stops: Stop[]): { message: string; detail: string } | null {
+// What to say before quitting (or restarting, which quits first), or null when no run is going and there's nothing to ask.
+export function quitWarning(stops: Stop[], how: "Quitting" | "Restarting" = "Quitting"): { message: string; detail: string } | null {
   const busy = stops.filter((s) => s.runs > 0);
   if (!busy.length) return null;
   const total = busy.reduce((n, s) => n + s.runs, 0);
   const one = total === 1;
   return {
     message: `${runs(total)} going in ${list(busy.map((s) => s.name))}`,
-    detail: `Quitting stops the outposts the star chart started, and cuts ${one ? "it" : "them"} off. ${one ? "It stays" : "They stay"} on record: start the outpost again and Resume picks ${one ? "it" : "each"} up where it stopped.`,
+    detail: `${how} stops the outposts the star chart started, and cuts ${one ? "it" : "them"} off. ${one ? "It stays" : "They stay"} on record: start the outpost again and Resume picks ${one ? "it" : "each"} up where it stopped.`,
   };
 }
