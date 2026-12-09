@@ -20,7 +20,8 @@
 //
 // With --kiosk (kiosk.ts) the panel is the box's own screen instead: it fills a small touch screen
 // on the box, stays there, asks in the page before anything that stops something, and is opened
-// again if it's closed or its page crashes. The indicator works as before alongside it.
+// again if it's closed or its page crashes. While it runs the screen stays on: it asks the session
+// not to blank it, so it never goes idle and never locks. The indicator works as before alongside it.
 //
 // The rules are in files of their own, free of Electron so they can be tested: state.ts (what's
 // read and what the dot says), actions.ts (the buttons), tray.ts (the indicator and its menu),
@@ -34,7 +35,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statfsSync } from "node:fs";
 import os from "node:os";
 import { join, resolve } from "node:path";
-import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, screen, shell, type MenuItemConstructorOptions } from "electron";
+import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, shell, type MenuItemConstructorOptions } from "electron";
 import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import { hubTokenIn } from "../quitting.ts";
 import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, pullRefusal, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
@@ -450,6 +451,7 @@ else {
     setTimeout(tick, EVERY_HIDDEN);
     if (KIOSK) {
       makeKiosk();
+      if (!DEMO) powerSaveBlocker.start("prevent-display-sleep"); // let go of when the panel stops
       screen.on("display-added", placeKiosk);
       screen.on("display-removed", placeKiosk);
       screen.on("display-metrics-changed", placeKiosk);

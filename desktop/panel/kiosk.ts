@@ -2,7 +2,8 @@
 // npm run panel:install -- --kiosk). Instead of a dashboard that drops down from the indicator and
 // goes when it loses focus, the panel fills a small touch screen on the box (made for a 5" 800x480
 // one) and stays: nothing on it closes it, and main.ts opens it again if it's closed or its page
-// crashes. The indicator in the top bar works as before alongside it.
+// crashes. The screen stays on while it runs (main.ts asks the session not to blank it). The
+// indicator in the top bar works as before alongside it.
 //
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/kiosk.test.ts).
 
