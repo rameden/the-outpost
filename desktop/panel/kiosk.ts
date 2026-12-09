@@ -5,6 +5,12 @@
 // crashes. The screen stays on while it runs (main.ts asks the session not to blank it). The
 // indicator in the top bar works as before alongside it.
 //
+// It stands in for a desk clock too. Most of the time it's a picture frame: the Outpost wallpapers
+// (docs/brand/wallpapers/desktop/800x480/, or a folder of your own with --wallpapers=<dir>) turning
+// slowly behind a big clock and date, with the light's dot and line in a corner. A tap shows the
+// dashboard; a minute with no taps goes back to the frame, unless a question is waiting or
+// something is going (kioskView).
+//
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/kiosk.test.ts).
 
 export type Size = { width: number; height: number };
@@ -13,7 +19,7 @@ export type Bounds = Size & { x: number; y: number };
 // The screen the kiosk page is laid out for; a bigger one shows it larger (zoomFor).
 export const KIOSK_SIZE: Size = { width: 800, height: 480 };
 
-export type Mode = { kiosk: boolean; screen: Size | null };
+export type Mode = { kiosk: boolean; screen: Size | null; wallpapers: string | null };
 
 const sizeFrom = (s: string | undefined): Size | null => {
   const m = /^(\d{2,5})x(\d{2,5})$/i.exec(s?.trim() ?? "");
@@ -22,10 +28,12 @@ const sizeFrom = (s: string | undefined): Size | null => {
 
 // Kiosk mode is --kiosk, or OUTPOST_PANEL=kiosk. --screen=800x480 (or OUTPOST_PANEL_SCREEN) names
 // the screen to fill by its size, for a box with more than one screen where the smallest isn't it.
+// --wallpapers=<dir> (or OUTPOST_PANEL_WALLPAPERS) is a folder of pictures for the frame instead
+// of Outpost's own.
 export function modeFrom(argv: string[], env: Record<string, string | undefined> = {}): Mode {
   const kiosk = argv.includes("--kiosk") || env.OUTPOST_PANEL === "kiosk";
-  const flag = argv.find((a) => a.startsWith("--screen="))?.slice("--screen=".length);
-  return { kiosk, screen: sizeFrom(flag ?? env.OUTPOST_PANEL_SCREEN) };
+  const flag = (name: string) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  return { kiosk, screen: sizeFrom(flag("screen") ?? env.OUTPOST_PANEL_SCREEN), wallpapers: (flag("wallpapers") ?? env.OUTPOST_PANEL_WALLPAPERS)?.trim() || null };
 }
 
 export type Display = { id: number; bounds: Bounds; primary: boolean };
@@ -70,4 +78,39 @@ export function clockOf(d: Date, hour12: boolean): { time: string; half: string;
   const h = d.getHours(), mm = String(d.getMinutes()).padStart(2, "0");
   const time = hour12 ? `${h % 12 || 12}:${mm}` : `${String(h).padStart(2, "0")}:${mm}`;
   return { time, half: hour12 ? (h < 12 ? "AM" : "PM") : "", date: `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}` };
+}
+
+// --- The picture frame ------------------------------------------------------------------------
+
+// Outpost's own wallpapers for the frame, from the checkout (docs/brand/wallpapers/README.md).
+export const WALLPAPERS = ["docs", "brand", "wallpapers", "desktop", "800x480"];
+// How often the picture turns, and how long the dashboard stays with nobody touching it.
+export const WALLPAPER_EVERY_MS = 3 * 60_000;
+export const IDLE_MS = 60_000;
+
+const PICTURE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+
+// A file's picture type, or null when it isn't one the frame shows.
+export const pictureType = (name: string): string | null => (name.startsWith(".") ? null : PICTURE[/\.([a-z]+)$/i.exec(name)?.[1].toLowerCase() ?? ""] ?? null);
+
+// The pictures in a folder's listing, in order.
+export const picturesIn = (names: string[]): string[] => names.filter((n) => pictureType(n)).sort();
+
+// The next picture: any but the ones shown lately (all but one of them, up to the last six), so
+// each comes round before long and none twice running. rand is Math.random, or a fixed one in tests.
+export function nextPicture(pictures: string[], shown: string[], rand: () => number): string | null {
+  if (!pictures.length) return null;
+  const recent = new Set(shown.slice(-Math.min(6, pictures.length - 1)));
+  const fresh = pictures.filter((p) => !recent.has(p));
+  const from = fresh.length ? fresh : pictures;
+  return from[Math.min(from.length - 1, Math.floor(rand() * from.length))];
+}
+
+export type View = "frame" | "dashboard";
+
+// What the kiosk shows now: the dashboard while a question waits or something is going (so its
+// answer and what it says are seen), the frame once the dashboard has gone a minute untouched.
+export function kioskView(o: { view: View; idleMs: number; asking: boolean; doing: boolean }): View {
+  if (o.asking || o.doing) return "dashboard";
+  return o.view === "dashboard" && o.idleMs >= IDLE_MS ? "frame" : o.view;
 }

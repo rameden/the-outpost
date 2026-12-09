@@ -21,7 +21,8 @@
 // With --kiosk (kiosk.ts) the panel is the box's own screen instead: it fills a small touch screen
 // on the box, stays there, asks in the page before anything that stops something, and is opened
 // again if it's closed or its page crashes. While it runs the screen stays on: it asks the session
-// not to blank it, so it never goes idle and never locks. The indicator works as before alongside it.
+// not to blank it, so it never goes idle and never locks. Most of the time it's a picture frame, the
+// Outpost wallpapers behind a big clock, and a tap shows the dashboard. The indicator works as before alongside it.
 //
 // The rules are in files of their own, free of Electron so they can be tested: state.ts (what's
 // read and what the dot says), actions.ts (the buttons), tray.ts (the indicator and its menu),
@@ -38,9 +39,9 @@ import { join, resolve } from "node:path";
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, shell, type MenuItemConstructorOptions } from "electron";
 import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import { hubTokenIn } from "../quitting.ts";
-import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, pullRefusal, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
+import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
-import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, reopenDelay, screenFor, zoomFor } from "./kiosk.ts";
+import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
 import { panelPage, PANEL_WIDTH } from "./page.ts";
 import { LABEL, lightOf, logFileIn, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said } from "./state.ts";
 import { dotPixels, tooltipOf, trayItems, type Item } from "./tray.ts";
@@ -281,6 +282,23 @@ function placeKiosk() {
   }, 1_000);
 }
 
+// The frame's picture: the next from the folder, read whole and sent as a data: address, since the
+// page loads nothing. Sent again to a page that's just opened.
+const pictureDir = MODE.wallpapers ? resolve(MODE.wallpapers) : join(HERE, ...WALLPAPERS);
+const shownPictures: string[] = [];
+let picture: string | null = null;
+
+function turnPicture() {
+  let names: string[] = [];
+  try { names = picturesIn(readdirSync(pictureDir)); } catch { /* no folder: the frame stays dark */ }
+  const next = nextPicture(names, shownPictures, Math.random);
+  if (!next) return;
+  shownPictures.push(next);
+  while (shownPictures.length > 12) shownPictures.shift();
+  try { picture = `data:${pictureType(next)};base64,${readFileSync(join(pictureDir, next)).toString("base64")}`; } catch { return; }
+  if (panel && !panel.isDestroyed()) panel.webContents.send(PICTURE_CHANNEL, picture);
+}
+
 function showKiosk() {
   if (!panel || panel.isDestroyed()) { if (!reopening) makeKiosk(); return; }
   panel.show();
@@ -434,7 +452,11 @@ else {
     tray = new Tray(dot(lightColour()));
     tray.setToolTip("Outpost");
     tray.on("click", () => togglePanel());
-    ipcMain.on(STATE_CHANNEL, (e) => { if (e.sender === panel?.webContents) e.sender.send(STATE_CHANNEL, state); });
+    ipcMain.on(STATE_CHANNEL, (e) => {
+      if (e.sender !== panel?.webContents) return;
+      e.sender.send(STATE_CHANNEL, state);
+      if (KIOSK && picture) e.sender.send(PICTURE_CHANNEL, picture);
+    });
     ipcMain.on(ACT_CHANNEL, (e, raw) => {
       if (e.sender !== panel?.webContents) return;
       const a = actionFrom(raw, state.units);
@@ -452,6 +474,8 @@ else {
     if (KIOSK) {
       makeKiosk();
       if (!DEMO) powerSaveBlocker.start("prevent-display-sleep"); // let go of when the panel stops
+      turnPicture();
+      setInterval(turnPicture, WALLPAPER_EVERY_MS);
       screen.on("display-added", placeKiosk);
       screen.on("display-removed", placeKiosk);
       screen.on("display-metrics-changed", placeKiosk);

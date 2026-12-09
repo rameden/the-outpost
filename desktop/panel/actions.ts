@@ -21,6 +21,7 @@ const PLAIN: readonly string[] = [...VERBS, "checkout", "pull", "pull-restart", 
 export const ACT_CHANNEL = "outpost-panel:act";
 export const STATE_CHANNEL = "outpost-panel:state";
 export const SIZE_CHANNEL = "outpost-panel:size";
+export const PICTURE_CHANNEL = "outpost-panel:picture"; // the kiosk frame's picture, as a data: address
 
 // Only what the page may ask for: a plain action, or a verb on one of this machine's jobs.
 export function actionFrom(raw: unknown, units: Unit[]): Action | null {

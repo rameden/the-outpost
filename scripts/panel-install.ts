@@ -5,6 +5,8 @@
 //   npm run panel:install -- --kiosk --screen=800x480 (desktop/panel/kiosk.ts): it fills a small
 //                                                     touch screen and stays. --screen names that
 //                                                     screen by its size when it isn't the smallest.
+//   --wallpapers=<dir>  a folder of your own pictures for the kiosk's frame, in place of the
+//                       Outpost wallpapers it turns through behind the clock.
 // Installing again without --kiosk puts it back in the top bar alone.
 //
 //   --autologin      GDM logs this user in by itself at boot, so the box's screen comes up with the
@@ -43,6 +45,11 @@ const UNIT = join(homedir(), ".config", "systemd", "user", NAME);
 const say = (s: string) => console.log(s);
 const KIOSK = process.argv.includes("--kiosk");
 const SCREEN = process.argv.find((a) => a.startsWith("--screen="));
+const PICTURES = process.argv.find((a) => a.startsWith("--wallpapers="))?.slice("--wallpapers=".length);
+if (PICTURES !== undefined && !existsSync(PICTURES)) {
+  console.error(`--wallpapers=${PICTURES}: there's no such folder.`);
+  process.exit(1);
+}
 if (SCREEN && !/^--screen=\d{2,5}x\d{2,5}$/.test(SCREEN)) {
   console.error(`${SCREEN}: give the screen's size as WIDTHxHEIGHT, as in --screen=800x480.`);
   process.exit(1);
@@ -125,7 +132,7 @@ After=graphical-session.target
 
 [Service]
 WorkingDirectory=${ROOT}
-ExecStart=${[electron, "--ozone-platform=x11", "--no-sandbox", ...kioskArgs, join(ROOT, "desktop", "dist", "panel.cjs"), ...(KIOSK ? ["--kiosk"] : []), ...(KIOSK && SCREEN ? [SCREEN] : [])].map(q).join(" ")}
+ExecStart=${[electron, "--ozone-platform=x11", "--no-sandbox", ...kioskArgs, join(ROOT, "desktop", "dist", "panel.cjs"), ...(KIOSK ? ["--kiosk"] : []), ...(KIOSK && SCREEN ? [SCREEN] : []), ...(KIOSK && PICTURES ? [`--wallpapers=${resolve(PICTURES)}`] : [])].map(q).join(" ")}
 ${env.map((e) => `Environment=${q(e)}`).join("\n")}
 Restart=on-failure
 RestartSec=5

@@ -6,7 +6,8 @@
 // On the kiosk's screen (kiosk.ts) the same page is laid out for an 800x480 touch screen: two
 // columns that fit without scrolling, targets a finger can hit, nothing that needs a hover, and a
 // question in the page itself, with big buttons, before anything that stops something
-// (actions.ts, askingFor).
+// (actions.ts, askingFor). Over it most of the time is the picture frame (kiosk.ts): a wallpaper,
+// sent by main.ts as a data: address, behind a big clock and date, and the light in a corner.
 //
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/page.test.ts).
 
@@ -89,12 +90,34 @@ button.danger{background:var(--red);border-color:transparent;color:#fff}
 .sheet p{margin:0;font-size:16px;color:var(--muted)}
 .sheet .btns{margin-top:10px;gap:12px}
 .sheet button{min-height:64px;font-size:18px}
+.frame{position:fixed;inset:0;background:#0c0b0a;opacity:0;pointer-events:none;transition:opacity .5s}
+.framed .frame{opacity:1;pointer-events:auto}
+.art{position:absolute;inset:0;background:center/cover no-repeat;opacity:0;transition:opacity 2s}
+.art.on{opacity:1}
+.glass{background:#0c0b0a8c;-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);border:1px solid #ffffff1f;color:#f3ede0}
+.face{position:absolute;left:24px;bottom:24px;border-radius:20px;padding:10px 22px 14px;display:flex;flex-direction:column}
+.face .t{display:flex;align-items:baseline;gap:8px}
+.face b{font-size:88px;font-weight:600;letter-spacing:-2px;line-height:1;font-variant-numeric:tabular-nums}
+.face small{font-size:24px;font-weight:600}
+.face span{font-size:21px;opacity:.85;margin-top:2px}
+.pill{position:absolute;right:16px;top:16px;border-radius:999px;padding:6px 14px 6px 12px;display:flex;align-items:center;gap:8px;font-size:14px;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
 
 // The page; on the kiosk's screen its <body> says so, and the preload passes that to panelBody.
+// The kiosk's starts on its picture frame (the preload turns it and the pictures).
+const FRAME = `<div id="frame" class="frame" role="button" aria-label="Show the dashboard"><div class="art"></div><div class="art"></div>`
+  + `<div class="pill glass" id="frame-light"></div>`
+  + `<div class="face glass"><div class="t"><b data-clock="time"></b><small data-clock="half"></small></div><span data-clock="date"></span></div></div>`;
+
 export function panelPage(o: { kiosk?: boolean } = {}): string {
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Outpost</title><style>${STYLE}</style><body${o.kiosk ? ' class="kiosk"' : ""}><main id="panel" aria-live="polite"><p class="muted">Looking…</p></main></body></html>`;
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>Outpost</title><style>${STYLE}</style><body${o.kiosk ? ' class="kiosk framed"' : ""}><main id="panel" aria-live="polite"><p class="muted">Looking…</p></main>${o.kiosk ? FRAME : ""}</body></html>`;
+}
+
+// The light in the frame's corner: what the dot says, so a red one is seen without a tap.
+export function frameLight(s: PanelState): string {
+  const light = lightOf(s);
+  return `<span class="dot ${light.colour}"></span>${esc(light.line)}`;
 }
 
 const btn = (label: string, act: Action, on = true, cls = "") => `<button${cls ? ` class="${cls}"` : ""} data-act="${esc(act)}"${on ? "" : " disabled"}>${esc(label)}</button>`;
