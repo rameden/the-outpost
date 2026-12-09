@@ -142,3 +142,16 @@ test("an answer that is a refusal carries its status, so a caller can tell it fr
   expect(api.errorText(e)).toContain("isn't running");
   expect(api.statusOf(new TypeError("Failed to fetch"))).toBeUndefined();
 });
+
+test("an answer that doesn't come through whole is an error, not an empty success a cached read would keep", async () => {
+  const api = await load();
+  vi.stubGlobal("fetch", vi.fn(async () => new Response('{"name":"Ryley","to', { status: 200 })));
+  const e = await api.api("/api/home").catch((x) => x);
+  expect(api.statusOf(e)).toBe(200);
+  expect(api.errorText(e)).toContain("cut off");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 200 })));
+  expect(api.errorText(await api.api("/api/home").catch((x) => x))).toContain("cut off");
+  // Nothing to say is fine when that's what the status means.
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+  expect(await api.api("/api/client-error", { message: "x" })).toEqual({});
+});
