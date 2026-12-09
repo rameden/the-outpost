@@ -23,9 +23,8 @@ test("panelBody on the kiosk's screen: two columns, machine tiles, no links that
   assert.ok(html.includes('class="cols"') && html.includes('class="tiles"'));
   assert.ok(!html.includes('data-act="open-chart"') && !html.includes('data-act="show-log"'));
   assert.ok(!html.includes('class="sheet"'));
-  assert.match(html, /<b data-clock="time">\d{1,2}:\d\d<\/b><small data-clock="half">[AP]M<\/small><span data-clock="date">\w+day, \w+ \d{1,2}<\/span>/);
-  assert.match(panelBody(s, { kiosk: true, hour12: false }), /<small data-clock="half"><\/small>/);
-  assert.ok(!panelBody(s).includes("data-clock"));
+  assert.ok(html.includes('<button data-view="frame">Ambient</button>') && !html.includes("data-clock"));
+  assert.ok(!panelBody(s).includes("data-view"));
   assert.match(panelPage({ kiosk: true }), /<body class="kiosk framed">.*<div id="frame" class="frame"/s);
   assert.doesNotMatch(panelPage(), /class="kiosk|id="frame"/);
 });

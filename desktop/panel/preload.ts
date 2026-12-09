@@ -5,9 +5,10 @@
 // how tall the page is, so the window fits it.
 //
 // On the kiosk's screen (the page's <body class="kiosk">) the window is the screen's size instead
-// and Escape doesn't hide it. The clocks are set every second from the local time, apart from the
-// state. And it runs the picture frame (kiosk.ts): each picture main.ts sends fades in over the
-// last, a tap on the frame shows the dashboard, and kioskView says when to go back to it.
+// and Escape doesn't hide it. And it runs the picture frame (kiosk.ts): its clock is set every second
+// from the local time, apart from the state; each picture main.ts sends fades in over the last; a
+// tap on the frame shows the dashboard, the dashboard's Ambient goes back, and so does a minute
+// untouched (kioskView).
 
 import { ipcRenderer } from "electron";
 import { ACT_CHANNEL, PICTURE_CHANNEL, SIZE_CHANNEL, STATE_CHANNEL } from "./actions.ts";
@@ -61,13 +62,14 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   main.addEventListener("click", (e) => {
+    if (kiosk && (e.target as HTMLElement).closest("button[data-view]")) { show("frame"); return; }
     const b = (e.target as HTMLElement).closest("button[data-act]") as HTMLButtonElement | null;
     if (b && !b.disabled) ipcRenderer.send(ACT_CHANNEL, b.dataset.act);
   });
   ipcRenderer.on(STATE_CHANNEL, (_e, s: PanelState) => {
     state = s;
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.act;
-    main.innerHTML = panelBody(s, { kiosk, hour12 });
+    main.innerHTML = panelBody(s, { kiosk });
     if (kiosk) tick();
     if (focused) (main.querySelector(`button[data-act="${CSS.escape(focused)}"]`) as HTMLButtonElement | null)?.focus();
     if (!kiosk) ipcRenderer.send(SIZE_CHANNEL, Math.ceil(main.getBoundingClientRect().height));
