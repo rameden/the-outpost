@@ -9,8 +9,10 @@ import { imageTaker, TrackerTicket, startBrief, ticketBranch, withImages } from 
 import { TicketsPage as JiraPage } from "./TicketsPage.tsx";
 
 const MINE = JIRA_PRESETS[0].jql;
+// Changed a few days ago, whenever the test runs: a fixed date goes quiet as the calendar moves on.
+const RECENT = new Date(Date.now() - 3 * 86_400_000).toISOString();
 const card = (key: string, summary: string, group: string, status: string, more: object = {}) =>
-  ({ key, summary, group, status, type: "Story", priority: "High", assignee: "Ryley", labels: ["web"], project: "MP", updated: "2026-11-09T10:00:00.000Z", url: `https://team.atlassian.net/browse/${key}`, epic: null, ...more });
+  ({ key, summary, group, status, type: "Story", priority: "High", assignee: "Ryley", labels: ["web"], project: "MP", updated: RECENT, url: `https://team.atlassian.net/browse/${key}`, epic: null, ...more });
 const CANVAS = { key: "MP-500", summary: "Reports canvas", type: "Epic" };
 const TICKETS = [card("MP-544", "Open button on file citations", "doing", "In Progress", { epic: CANVAS }), card("MP-601", "Fix the nav on small screens", "todo", "To Do", { type: "Bug", assignee: null, labels: [] }),
   card("MP-590", "Tidy the report header", "done", "Done", { epic: CANVAS })];
