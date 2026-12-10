@@ -21,7 +21,7 @@ Each entry: the date (month first), the PR that made the update, the commit on `
   - Tour and Promo: Windows is gone from the system lines and the app notes, which #460 had missed.
   - Promo: connectors in the kit's intro; rules, runs picked up after a restart, the code map and hooks, and a box at home, each as a line in an existing card.
 - Left out: already on the pages (#387, #390, #422, #460, #462, #467, #510, #521, #531); too small to say, or a change to how something already described looks (#365, #367, #368, #373, #375, #420, #443, #461, #492, #495, #511, #512, #513, #514, #517, #518, #529, #532); internal, tests, or fixes to what the pages already claim (#357, #364, #369, #370, #392, #395, #405, #406, #409, #412, #414, #415, #423, #425, #427, #428, #430, #432, #436, #439, #440, #446, #447, #449, #450, #452, #455, #456, #457, #458, #459, #465, #493, #507, #515, #524, #525, #527, #528, #530).
-- Not brought up to date: `docs/how-it-works.md`, `docs/configuration.md` and the README say nothing yet of `/btw`, hooks, language servers, rules or background processes.
+- Also brought up to date: `docs/how-it-works.md` (the message box, runs picked up after a restart, side questions, background processes, rules, code and language servers, hooks, jobs in one conversation, MCP servers), `docs/configuration.md` (new `camp/` files and the code map's variables), `docs/commands.md` (`/btw`) and the README's pointer.
 
 ## 12/04/2026 — #356
 

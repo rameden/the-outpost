@@ -30,8 +30,12 @@ Everything in `camp/` is local to you and gitignored. The main files:
 |---|---|
 | `camp/outpost.json` | The outpost's name, port and what it's for (`description`, set in Settings → General) |
 | `camp/settings.json` | Models, budget, runtime, how much runs at once, shell rules, `selfEdit`, `phone`, terminal quick actions, `autoExclude` (models Auto never picks), `compactAt` (the share of a model's context at which a long run is compacted: 0.7 unless set, `0` for never), `githubLogin` (the GitHub account this outpost works as; `gh`'s active account unless set) |
-| `camp/mcp.json` | MCP connectors (copy `mcp.example.json`) and which agents may use each |
-| `camp/links.json` | Linked folders, their access, and their check commands |
+| `camp/mcp.json` | MCP connectors, local or remote (copy `mcp.example.json`), and which agents may use each. A header's secret is put in the secret store with `npm run mcp:secret -- <name>` |
+| `camp/mcp-auth.json` · `camp/mcp-pins.json` | What a signed-in MCP server granted and when it runs out (the tokens themselves are in the secret store); a hash of each MCP tool as you accepted it. Both off limits to the crew |
+| `camp/links.json` | Linked folders, their access, their check commands and hooks, whether their language servers are on, and which hook files you trusted |
+| `camp/rules.json` · `camp/rule-evidence.jsonl` · `camp/rule-health.jsonl` · `camp/reports/rules/` | The rules in force; what the rule engine has seen for and against each; whether each run's rules held; the weekly Rules report |
+| `camp/sides.jsonl` · `camp/queue.json` | Side questions (`/btw`) and their answers; what's queued or running, so it comes back after a restart |
+| `camp/cache/code/` | What each file in a linked folder defines and uses, for the code map and the `symbols` tools. A cache: delete it at any time |
 | `camp/conversations.json` · `camp/projects/<id>/` | Projects and conversation filing; each project's survey, notes and chronicle |
 | `camp/agents/<id>/` | Each agent's memory, sessions, and outputs |
 | `camp/wiki/` · `camp/inbox.md` · `camp/quest-log.jsonl` | Shared knowledge, job reports, run history |
@@ -91,6 +95,9 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `CAMP_SEMANTIC` | `=off` finds memory by its words alone, without the embedding model. |
 | `OUTPOST_MODELS_DIR` | Where the embedding model is kept. `~/Outposts/.models` unless set. |
 | `CAMP_SEARCH_INDEX` | `=off` searches the files directly, without `camp/index.db`. |
+| `CAMP_CODEMAP` | `=off` leaves the code map out of the crew's prompts everywhere. |
+| `CAMP_CODE_MEANING` | `=on` also searches code by meaning for the code map. Experimental, and off unless set here or in a project's settings. |
+| `CAMP_TREESITTER` | `=off` parses no source files: the outline goes back to reading patterns, and `symbols` and `find_references` say they have nothing to go on. |
 | `CAMP_SIGN_IN_LINK` | `=1` prints the one-time sign-in link even when the output isn't a terminal. The star chart and `npm run ui` set it, since they read the line as it comes; anywhere the output goes to a file, leave it unset, so no code sits in a log. |
 | `CAMP_CHART` | Set by the star chart on each outpost it starts, so the header can link back to it. Not one to set yourself. |
 | `EVAL_SET` · `EVAL_CASE_BUDGET` · `EVAL_JUDGE_MODEL` · `EVAL_NO_JUDGE` · `EVAL_RESULTS_DIR` | Read by `npm run eval` ([`evals/README.md`](../evals/README.md)). |
