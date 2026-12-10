@@ -8,9 +8,9 @@
 .proj-head .meta { font-size: 13px; color: var(--muted); max-width: 64ch; }
 .proj-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; max-width: 100%; }
 .proj-actions > .proj-default { margin-right: 6px; }
-.proj-folder { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.proj-folder { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .proj-folder code { color: var(--text); }
-.proj-about { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.proj-about { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .proj-about .section-label, .proj-page section > .section-label { margin: 0 0 8px; }
 .proj-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .proj-section-head .section-label { margin: 0; }
@@ -18,21 +18,21 @@
 .proj-page section > .section-label, .proj-page .proj-section-head .section-label { color: var(--accent); }
 .proj-page section > .section-label, .proj-page .proj-section-head { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .proj-edit-actions { display: flex; align-items: center; gap: 10px; }
-.proj-edit { width: 100%; min-height: 160px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); color: var(--text); font: 13px/1.5 var(--sans); resize: vertical; }
+.proj-edit { width: 100%; min-height: 160px; padding: 9px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); color: var(--text); font: 13px/1.5 var(--sans); resize: vertical; }
 .proj-folder .checks-edit { flex-basis: 100%; }
 .proj-defaults { margin-top: -8px; }
 .proj-pins { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; overflow-wrap: anywhere; }
 .proj-pins b { font-size: 12px; color: var(--muted); font-weight: 600; }
-.proj-box { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.proj-box { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
 .proj-box .exp-work { border-top: 0; }
-.proj-files { list-style: none; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); display: grid; gap: 4px; font-size: 13px; }
+.proj-files { list-style: none; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); display: grid; gap: 4px; font-size: 13px; }
 .proj-files li { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
 .proj-files code { overflow-wrap: anywhere; }
 .proj-files .chg { flex: none; min-width: 58px; color: var(--muted); font-size: 12px; }
 .proj-files .linkish { margin-left: auto; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-files .meta { margin: 0 0 0 auto; }
 .proj-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.proj-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); text-align: left; color: var(--text); font-size: 14px; }
+.proj-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); text-align: left; color: var(--text); font-size: 14px; }
 .proj-row:hover { border-color: var(--border-strong); background: var(--surface-2); }
 .proj-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .proj-row .meta { flex: none; margin: 0; }
