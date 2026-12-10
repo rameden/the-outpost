@@ -4,7 +4,7 @@
 .tab:hover { color: var(--text); }
 .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 /* A count beside a name. Quiet by default: the filled accent is kept for what's waiting on you (.count.needs). */
-.count { font-size: 11px; font-weight: 600; background: var(--surface-2); color: var(--muted); border-radius: 999px; padding: 0 6px; line-height: 17px; }
+.count { font-size: 11px; font-weight: 600; background: var(--surface-2); color: var(--muted); border-radius: var(--radius-pill); padding: 0 6px; line-height: 17px; }
 .count.needs { background: var(--accent); color: var(--accent-ink); }
 /* The model for a conversation, beside the message box. */
 .model-pick { position: relative; display: inline-flex; min-width: 0; }
@@ -20,7 +20,7 @@
 .project-menu .project-default { border-top: 1px solid var(--border); border-radius: 0; margin-top: 4px; padding-top: 10px; color: var(--muted); }
 .default-hint .waiting-what { flex: 1; min-width: 0; }
 /* Settings → Models */
-.prov { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px 14px; margin: 0 0 10px; }
+.prov { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 12px 14px; margin: 0 0 10px; }
 .prov-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .prov-head h4 { margin: 0 auto 0 0; font: 600 15px var(--display); }
 .prov .set-note { margin-bottom: 8px; }
@@ -28,7 +28,7 @@
 .prov-approve { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: baseline; margin: 0 0 10px; font-size: 13px; }
 .prov-approve .field-hint { grid-column: 2; }
 .prov-key { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.prov-key input { flex: 1 1 260px; min-width: 0; font: 13px var(--mono); color: var(--text); padding: 7px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); }
+.prov-key input { flex: 1 1 260px; min-width: 0; font: 13px var(--mono); color: var(--text); padding: 7px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
 .prov-key a { font-size: 13px; }
 .prov-small { max-width: 460px; }
 .auto-models { display: grid; max-width: 620px; margin-bottom: 8px; border-top: 1px solid var(--border); }
@@ -36,7 +36,7 @@
 .auto-row .switch { margin-right: 0; color: var(--text); }
 .auto-row > .btn { justify-self: end; }
 .auto-pick { grid-column: 1 / -1; display: grid; gap: 8px; padding: 4px 0 10px 36px; }
-.auto-search { max-width: 320px; font: 13px var(--sans); color: var(--text); padding: 6px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); }
+.auto-search { max-width: 320px; font: 13px var(--sans); color: var(--text); padding: 6px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
 .auto-pick-item input { accent-color: var(--accent); margin: 0; }
 .auto-pick-list { max-height: 260px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 16px; }
 .auto-pick-item { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; min-width: 0; }
@@ -45,28 +45,28 @@
 .prov-notes b { color: var(--text); font-weight: 600; }
 /* Settings → Memory */
 .mem-waiting { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 10px; }
-.mem-wait { border: 2px solid var(--accent); border-radius: 10px; background: var(--accent-soft); padding: 12px 14px; display: grid; gap: 8px; }
+.mem-wait { border: 2px solid var(--accent); border-radius: var(--radius-md); background: var(--accent-soft); padding: 12px 14px; display: grid; gap: 8px; }
 .mem-wait-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; }
 .mem-wait-head span, .mem-wait-note { color: var(--muted); font-size: 13px; margin: 0; }
 .outpost-about { display: grid; gap: 6px; width: 100%; }
-.mem-wait textarea, .mem-about, .outpost-about textarea { width: 100%; font: 13px/1.5 var(--sans); color: var(--text); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); resize: vertical; }
+.mem-wait textarea, .mem-about, .outpost-about textarea { width: 100%; font: 13px/1.5 var(--sans); color: var(--text); padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); resize: vertical; }
 .mem-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.mem-before { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--surface); font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+.mem-before { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface); font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
 /* A tidy's draft against what's there now, drawn as the Files view draws a diff (DiffTable). The
    table's bottom padding keeps a tinted line off the box's rounded corners. */
-.mem-diff { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); overflow: hidden; }
+.mem-diff { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; }
 .mem-diff .file-head { padding: 6px 10px 6px 14px; }
 .mem-diff .file-head .linkish { font-size: 13px; }
 .mem-diff .file-body { max-height: 420px; overflow: auto; }
-.mem-care { display: grid; gap: 4px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.mem-care { display: grid; gap: 4px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .mem-care .field-hint { margin: -2px 0 8px 24px; }
 /* The setting for changes made on their own: a select, drawn as Settings draws its others. */
 .mem-care .mem-auto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
-.mem-care .mem-auto select { font: 14px var(--sans); color: var(--text); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
+.mem-care .mem-auto select { font: 14px var(--sans); color: var(--text); padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); }
 .mem-care .mem-auto + .field-hint { margin-left: 0; }
 /* Settings → Skills → Learning: the same box, with numbers you can type inside the hints. */
 .learn-care .field-hint { margin-left: 36px; line-height: 1.9; }
-.learn-count { width: 58px; padding: 2px 6px; margin: 0 2px; font: inherit; color: var(--text); border-radius: 6px; border: 1px solid var(--field); background: var(--surface); }
+.learn-count { width: 58px; padding: 2px 6px; margin: 0 2px; font: inherit; color: var(--text); border-radius: var(--radius-xs); border: 1px solid var(--field); background: var(--surface); }
 .learn-count:focus-visible { outline: none; border: 2px solid var(--accent); padding: 1px 5px; }
 .learn-count:disabled { opacity: .55; }
 .learn-last { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 8px; border-top: 1px solid var(--border); }
@@ -88,7 +88,7 @@
 .mem-meter.near .mem-bar > span { background: var(--accent); }
 .mem-meter.over { color: var(--bad); }
 .mem-meter.over .mem-bar > span { background: var(--bad); }
-.mem-warn { margin: 4px 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); color: var(--text); font-size: 13px; }
+.mem-warn { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bad-soft); color: var(--text); font-size: 13px; }
 .mem-wait .mem-warn { margin: 0; }
 .mem-left { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
 .mem-lines { list-style: none; margin: 0; padding: 0; }
@@ -98,14 +98,14 @@
 .mem-lines li.unloaded > div > span { color: var(--muted); }
 /* Settings → Appearance (LookSheet.tsx): each look is one line with what's on and Change, and Change
    opens a sheet of cards. The card that's on is marked by its border, all the way round. */
-.look-now { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.look-now { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
 .look-now:hover { border-color: var(--border-strong); }
 .look-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .look-text b { font-size: 14px; font-weight: 600; }
 .look-text small, .look-card small { font-size: 12px; color: var(--muted); line-height: 1.4; }
 .look-art { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; font-size: 20px; line-height: 1; }
 .look-crew { display: inline-flex; gap: 1px; font-size: 15px; }
-.look-swatch { display: block; width: 40px; height: 26px; border-radius: 6px; border: 1px solid var(--border-strong); background: linear-gradient(90deg, var(--sw-paper) 0 60%, var(--sw-accent) 60% 100%); }
+.look-swatch { display: block; width: 40px; height: 26px; border-radius: var(--radius-xs); border: 1px solid var(--border-strong); background: linear-gradient(90deg, var(--sw-paper) 0 60%, var(--sw-accent) 60% 100%); }
 .look-swatch.p-camp { --sw-paper: #f5efe4; --sw-accent: #9e5c0c; }
 .look-swatch.p-harbor { --sw-paper: #eef2f7; --sw-accent: #1d62ad; }
 .look-swatch.p-moss { --sw-paper: #f0f3ea; --sw-accent: #3d7a2a; }
@@ -115,7 +115,7 @@
 .look-group + .look-group { margin-top: 16px; }
 .look-group h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: none; }
 .look-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
-.look-card { display: grid; align-content: start; justify-items: start; gap: 4px; padding: 10px 12px; text-align: left; border: 2px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
+.look-card { display: grid; align-content: start; justify-items: start; gap: 4px; padding: 10px 12px; text-align: left; border: 2px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: inherit; }
 .look-card b { font-size: 14px; font-weight: 600; }
 .look-card .look-art { justify-content: flex-start; min-width: 0; margin-bottom: 2px; }
 .look-card:hover { border-color: var(--border-strong); }
@@ -140,7 +140,7 @@
    the one it wears in a solid accent border. */
 .decor-pair .look-card { padding-right: 42px; }
 .garland-pick { position: absolute; top: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
-.garland-opt { display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; opacity: .7; }
+.garland-opt { display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: var(--radius-xs); background: none; opacity: .7; }
 .garland-opt:hover { opacity: 1; border-color: var(--border-strong); }
 .garland-opt[aria-pressed="true"] { opacity: 1; border-color: var(--accent); }
 .garland-icon { display: block; }
@@ -167,7 +167,7 @@
 .pack-more[open] > summary { margin-bottom: 6px; }
 .pack-name > span { font-size: 14px; font-weight: 400; color: var(--text); }
 .pack-name .pack-emoji { text-align: center; font-size: 18px; padding: 4px; }
-.signin-link { width: min(420px, 100%); font: 13px var(--mono); padding: 5px 8px; border: 1px solid var(--field); border-radius: 6px; background: var(--bg); color: var(--text); }
+.signin-link { width: min(420px, 100%); font: 13px var(--mono); padding: 5px 8px; border: 1px solid var(--field); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); }
 /* Not signed in: one quiet card in the middle of the page */
 .sign-in { max-width: 460px; margin: 18vh auto 0; padding: 0 24px; display: grid; gap: 10px; color: var(--text); font-size: 15px; line-height: 1.5; }
 .sign-in h1 { margin: 0 0 10px; color: var(--wordmark); }
@@ -203,7 +203,7 @@
 .rules-report { margin: 2px 0 6px; }
 .rules-report-body { display: grid; gap: 8px; margin: 4px 0 8px; padding-left: 14px; }
 .rules-report-week { font-size: 12px; color: var(--muted); }
-.rules-report-week select { font: 12px var(--sans); color: var(--text); padding: 3px 6px; border-radius: 6px; border: 1px solid var(--field); background: var(--surface); }
+.rules-report-week select { font: 12px var(--sans); color: var(--text); padding: 3px 6px; border-radius: var(--radius-xs); border: 1px solid var(--field); background: var(--surface); }
 .rules-report-week select:focus-visible { outline: none; border: 2px solid var(--accent); padding: 2px 5px; }
 .rules-report-text { font-size: 13.5px; }
 .mem-rules > .mem-wait-actions { margin-top: 8px; }
@@ -214,7 +214,7 @@
 .rule-broke { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--bad); vertical-align: middle; }
 .rule-acts { display: flex; gap: 10px; flex: none; padding-top: 2px; font-size: 12px; }
 .rule-edit { display: grid; gap: 6px; margin-top: 6px; }
-.rule-edit textarea, .rule-edit input, .rule-edit select, .rule-why input, .rule-reason { font: 13px/1.5 var(--sans); color: var(--text); padding: 6px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
+.rule-edit textarea, .rule-edit input, .rule-edit select, .rule-why input, .rule-reason { font: 13px/1.5 var(--sans); color: var(--text); padding: 6px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); }
 .rule-edit textarea { width: 100%; resize: vertical; }
 .rule-edit textarea:focus-visible, .rule-edit input:focus-visible, .rule-edit select:focus-visible, .rule-why input:focus-visible, .rule-reason:focus-visible { outline: none; border: 2px solid var(--accent); padding: 5px 8px; }
 /* A rule change waiting (RuleCard.tsx): the rule as it is, then as it would be. */
@@ -238,7 +238,7 @@
 .upkeep-acts { display: flex; align-items: center; gap: 10px; }
 .upkeep-hold { color: var(--text); }
 .mem-upkeep { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-top: 6px; }
-.mem-upkeep select { font: 13px var(--sans); color: var(--text); padding: 4px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
+.mem-upkeep select { font: 13px var(--sans); color: var(--text); padding: 4px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); }
 .mem-upkeep select:focus-visible { outline: none; border: 2px solid var(--accent); padding: 3px 7px; }
 .rule-reason { flex: 1; min-width: 200px; }
 .mem-origin .linkish { font-size: 12px; }
@@ -246,7 +246,7 @@
 .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 28px 10px; }
 .empty b { display: block; color: var(--text); font-family: var(--display); font-size: 16px; margin-bottom: 4px; }
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--bg); min-width: 0; }
+.card { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; background: var(--bg); min-width: 0; }
 .card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .card-top .who { font-weight: 600; font-size: 14px; color: color-mix(in srgb, var(--c, var(--text)) 60%, var(--text)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-top time, .meta { color: var(--faint); font-size: 12px; }
@@ -265,21 +265,21 @@
 .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: auto; }
 /* On or off: a switch, not a tick box (a tick box is for picking among things). The knob is painted
    on the track, so there's nothing for a browser to leave out. */
-.switch input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: 999px; cursor: pointer;
+.switch input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: var(--radius-pill); cursor: pointer;
   background: radial-gradient(circle 7px at 9px 50%, var(--surface) 98%, transparent) var(--field); transition: background-color .12s; }
 .switch input[type="checkbox"]:checked { background: radial-gradient(circle 7px at calc(100% - 9px) 50%, var(--accent-ink) 98%, transparent) var(--accent); }
 .switch input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
-.switch input[type="checkbox"]:focus-visible { border-radius: 999px; }
+.switch input[type="checkbox"]:focus-visible { border-radius: var(--radius-pill); }
 .wiki-group h4 { margin: 4px 0 8px; font: 600 14px var(--display); }
 .wiki-group + .wiki-group { margin-top: 18px; }
 .wiki-group p { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
-.page-link { display: block; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--bg); border-radius: 10px; padding: 8px 11px; margin-bottom: 6px; }
+.page-link { display: block; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--bg); border-radius: var(--radius-md); padding: 8px 11px; margin-bottom: 6px; }
 .page-link:hover { border-color: var(--border-strong); }
 .page-link strong { display: block; font-size: 14px; font-family: var(--mono); font-weight: 600; }
 .page-link span { font-size: 13px; color: var(--muted); }
 .viewer-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
 .viewer-head code { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin: 8px 0 0; font-size: 13px; max-height: 320px; overflow: auto; }
+pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; margin: 8px 0 0; font-size: 13px; max-height: 320px; overflow: auto; }
 details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 8px; }
 .ledger li { font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--border); list-style: none; }
 .ledger { padding: 0; margin: 0; }
@@ -314,7 +314,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
    the right. The one picked is marked by a border all the way round, in their colour. */
 .mem-crew { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
 .mem-rail { display: grid; gap: 4px; position: sticky; top: 8px; }
-.mem-rail-item { --c: var(--c-other); display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 2px solid transparent; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mem-rail-item { --c: var(--c-other); display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 2px solid transparent; border-radius: var(--radius-md); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .mem-rail-item:hover { background: var(--surface-2); }
 .mem-rail-item[aria-current="true"] { border-color: var(--c); background: var(--surface); }
 .mem-rail-item:focus-visible { outline: none; border-color: var(--accent); }
@@ -329,7 +329,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 .mem-rail-item .avatar .icon { width: 17px; height: 17px; color: var(--muted); }
 .mem-crew-view .mem-place { border-top: 0; padding-top: 0; }
 /* Rules are cards, so they stand apart from the plain list of notes; health and "never retire" share one line. */
-.mem-crew-view .mem-rules .mem-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 14px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+.mem-crew-view .mem-rules .mem-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 14px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
 .mem-crew-view .mem-rules li > div { display: contents; }
 .mem-crew-view .mem-rules li > div > :not(.rule-health):not(.rule-never) { grid-column: 1 / -1; }
 .mem-crew-view .mem-rules li > .rule-acts { padding-top: 0; }

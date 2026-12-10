@@ -43,7 +43,7 @@
 .browser-bar .hist-icon:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .browser-bar .hist-icon:disabled { opacity: .4; cursor: default; }
 .browser-bar .hist-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.browser-address { flex: 1; min-width: 0; height: 28px; margin: 0 4px; padding: 0 10px; border: 1px solid var(--field); border-radius: 6px; background: var(--bg); color: var(--text); font: 13px var(--mono); }
+.browser-address { flex: 1; min-width: 0; height: 28px; margin: 0 4px; padding: 0 10px; border: 1px solid var(--field); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 13px var(--mono); }
 .browser-address:focus { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .browser-address[aria-invalid="true"] { border-color: var(--bad); }
 /* Loading: a straight line along the foot of the bar, travelling. */
@@ -63,7 +63,7 @@
   .browser-more { position: relative; display: inline-flex; align-items: center; }
   .browser-bar .browser-more-toggle { display: grid; }
   .browser-more-items { display: none; }
-  .browser-more-items.open { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-menu); }
+  .browser-more-items.open { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-menu); }
 }
 /* The camera, and beside it a narrow arrow for its menu (visible area or whole page). */
 .browser-shot { position: relative; display: inline-flex; align-items: center; }
@@ -107,21 +107,21 @@
 .browser-suggestions .mention-item small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .browser-suggestion-url { font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .browser-error { margin: 6px 12px 0; }
-.browser-said { margin: 6px 12px 0; padding: 6px 10px; border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 12px; }
+.browser-said { margin: 6px 12px 0; padding: 6px 10px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); font-size: 12px; }
 /* Who has the page, when it isn't simply you: a crew member (Take over), or you, having taken it (Give back). */
-.browser-driver { display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: 6px; background: var(--info-soft); color: var(--text); font-size: 12px; }
+.browser-driver { display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: var(--radius-xs); background: var(--info-soft); color: var(--text); font-size: 12px; }
 .browser-driver > span { flex: 1; min-width: 0; }
 .browser-driver.held, .browser-driver.idle { background: var(--surface-2); }
 .browser-view.locked { cursor: not-allowed; }
 /* The page's own dialog (alert, confirm, prompt), to answer here; and a page that crashed. What the page says is its own words, as text. */
-.browser-dialog, .browser-crashed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 12px 0; padding: 6px 6px 6px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 12px; }
+.browser-dialog, .browser-crashed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 12px 0; padding: 6px 6px 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); font-size: 12px; }
 .browser-crashed { border-color: transparent; background: var(--bad-soft); }
 .browser-crashed > span { flex: 1; min-width: 0; }
 .browser-dialog { align-items: baseline; }
 /* (Whose dialog it is wraps and is never cut short: the end of an address is the part that says whose.) */
 .browser-dialog-kind { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .browser-dialog-said { flex: 1 1 200px; min-width: 0; max-height: 7.5em; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.browser-dialog-text { flex: 1 1 160px; min-width: 120px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: 12px var(--sans); }
+.browser-dialog-text { flex: 1 1 160px; min-width: 120px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 12px var(--sans); }
 .browser-dialog-buttons { display: inline-flex; gap: 6px; margin-left: auto; }
 .browser-view.stopped .browser-frame { opacity: .6; }
 .browser-tab-flag { margin-right: 4px; font-weight: 700; color: var(--bad); }
@@ -134,7 +134,7 @@
 .browser-view:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .browser-keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden; pointer-events: none; }
 /* The stream is down: the picture is the last one, not live. */
-.browser-dropped { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 12px; box-shadow: var(--shadow-menu); pointer-events: none; }
+.browser-dropped { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font-size: 12px; box-shadow: var(--shadow-menu); pointer-events: none; }
 .browser-view:has(.browser-dropped) .browser-frame { opacity: .6; }
 .browser-frame { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left top; pointer-events: none; }
 /* A tab at a phone's or a tablet's size: in the middle, at its own size or scaled down to fit (input.ts). */
@@ -151,9 +151,9 @@
    and the words and places to go back to under it, all in the middle of the panel. */
 .browser-empty { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px 16px; text-align: center; font-size: 13px; color: var(--muted); }
 .browser-empty-sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.browser-empty-words { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 16px; border-radius: 12px; background: color-mix(in srgb, var(--bg) 80%, transparent); }
+.browser-empty-words { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--bg) 80%, transparent); }
 .browser-empty-places { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
-.browser-empty-place { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: 12px var(--mono); cursor: pointer; }
+.browser-empty-place { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font: 12px var(--mono); cursor: pointer; }
 .browser-empty-place:hover { border-color: var(--accent); }
 .browser-empty-place:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .browser-empty-orbit { position: relative; flex: none; width: clamp(120px, 28vh, 180px); height: auto; aspect-ratio: 1; }
@@ -188,7 +188,7 @@
 .browser-devtools-tab { display: inline-flex; align-items: center; gap: 6px; border: 0; border-bottom: 2px solid transparent; background: none; padding: 6px 8px 4px; font: 12px var(--sans); color: var(--muted); cursor: pointer; }
 .browser-devtools-tab.selected { color: var(--text); border-bottom-color: var(--accent); }
 .browser-devtools-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.browser-devtools-count { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--surface-2); color: var(--muted); font-size: 10px; line-height: 16px; text-align: center; }
+.browser-devtools-count { min-width: 16px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--muted); font-size: 10px; line-height: 16px; text-align: center; }
 .browser-devtools-count.bad { background: var(--bad-soft); color: var(--bad); }
 .browser-devtools-head .hist-icon > .icon { width: 13px; height: 13px; }
 .browser-devtools-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -229,7 +229,7 @@
 .devtools-line.debug { color: var(--muted); }
 .devtools-line.input { color: var(--muted); }
 .devtools-mark { flex: none; width: 10px; text-align: center; font-weight: 700; }
-.devtools-repeat { flex: none; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--surface-2); color: var(--text); font: 10px/16px var(--sans); text-align: center; }
+.devtools-repeat { flex: none; min-width: 16px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: 10px/16px var(--sans); text-align: center; }
 .devtools-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .devtools-open { display: inline-flex; align-items: flex-start; gap: 2px; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .devtools-open > .icon { flex: none; width: 12px; height: 12px; margin-top: 2px; }
@@ -315,17 +315,17 @@
 .browser-ask-waiting > li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .browser-ask-waiting small { color: var(--muted); }
 .browser-report-from { color: var(--text); }
-.browser-record { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: 6px; background: var(--bad-soft); color: var(--text); font-size: 12px; }
+.browser-record { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: var(--radius-xs); background: var(--bad-soft); color: var(--text); font-size: 12px; }
 .browser-record-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: browser-record-pulse 1.4s ease-in-out infinite; }
 @keyframes browser-record-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .browser-record-dot { animation: none; } }
 .browser-record-said { flex: none; font-weight: 600; }
-.browser-record-note { flex: 1; min-width: 120px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: 12px var(--sans); }
+.browser-record-note { flex: 1; min-width: 120px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 12px var(--sans); }
 .browser-record-wrong { display: inline-flex; align-items: center; gap: 4px; }
 .browser-record-wrong > .icon { width: 12px; height: 12px; }
 .browser-record.stopping { display: grid; gap: 6px; padding: 10px; background: var(--surface-2); }
 .browser-record.stopping label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); }
-.browser-record.stopping input, .browser-record.stopping textarea { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: 13px var(--sans); resize: vertical; }
+.browser-record.stopping input, .browser-record.stopping textarea { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 13px var(--sans); resize: vertical; }
 .browser-record-actions { display: flex; justify-content: flex-end; gap: 6px; }
 
 .browser-report { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; font-size: 12px; }

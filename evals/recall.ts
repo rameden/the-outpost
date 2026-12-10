@@ -1,7 +1,9 @@
 // Scores memory recall against the labelled questions in recall-cases.ts, two ways: by words alone
 // (recallSearch, as it was before meaning) and by words and meaning (recallHybrid, what the recall
 // tool uses now). Covers single-agent memory, project notes, shared wiki pages, cross-agent and
-// cross-project scope isolation, and no-match precision.
+// cross-project scope isolation, and no-match precision. Then two things beside recall's hit rate:
+// whether a fact that changed is recalled ahead of the line it outdated, and whether two notes that
+// read alike but say different things are kept apart when the second is added.
 //
 // The model is the real one (src/services/memory/embedder.service.ts, fetched once, 23 MB, if it
 // isn't on this machine yet), run once over every text the eval needs. --cached uses the vectors
@@ -23,9 +25,12 @@ import {
   PROJECT_NOTES,
   RECALL_CASES,
   RECALL_LINES,
+  NEAR_PAIRS,
+  STALE_CASES,
+  STALE_CREW,
+  STALE_PAIRS,
   WIKI_PAGES,
   wikiPageText,
-  type RecallCase,
 } from "./recall-cases.ts";
 
 export type Metrics = { cases: number; at1: number; at3: number; at5: number; mrr: number };
@@ -44,6 +49,14 @@ export type RecallRow = {
 }; // the right match's place, from 1; null: not in the first ten
 export type NoMatchRow = { id: string; words: number; hybrid: number; topScore?: number; topText?: string }; // count of returned hits; 0 = pass
 export type IsolationRow = NoMatchRow & { controlFound: boolean };
+// now, was: the current line's place and the outdated one's, from 1; null: not in the first ten.
+// A pass has the current line found, and the outdated one below it or not found.
+export type StaleRow = { id: string; kind: "plain" | "premise"; words: { now: number | null; was: number | null }; hybrid: { now: number | null; was: number | null } };
+export type Rate = { cases: number; pass: number; rate: number };
+// sim: how close the two are by meaning. asked: the model was asked what the second does to the first
+// (here it always answers "adds"), so false with a fail is a line refused as a copy without a question.
+// band: where sim falls among keeping.service.ts's bars (MEANS_FOLD, MEANS_SAME).
+export type NearRow = { id: string; kind: "apart" | "reworded"; sim: number | null; band: "apart" | "fold" | "same"; asked: boolean; pass: boolean };
 export type RecallScore = {
   model: string;
   words: Way;
@@ -52,6 +65,8 @@ export type RecallScore = {
   rows: RecallRow[];
   noMatch: { words: NoMatchMetrics; hybrid: NoMatchMetrics; rows: NoMatchRow[] };
   isolation: { words: NoMatchMetrics; hybrid: NoMatchMetrics; rows: IsolationRow[] };
+  stale: { words: Record<"plain" | "premise", Rate>; hybrid: Record<"plain" | "premise", Rate>; rows: StaleRow[] };
+  near: { apart: Rate; reworded: Rate; rows: NearRow[] };
 };
 type Vectors = Map<string, Float32Array>;
 
@@ -80,6 +95,9 @@ export const textsNeeded = (): string[] => [
     ...PROJECT_NOTES.flatMap((p) => p.lines.map((l) => l.text.trim())),
     ...WIKI_PAGES.map((p) => wikiPageText(p).trim()),
     ...RECALL_CASES.map((c) => c.query.trim()),
+    ...STALE_PAIRS.flatMap((p) => [p.was, p.now]),
+    ...STALE_CASES.map((c) => c.query.trim()),
+    ...NEAR_PAIRS.flatMap((p) => [p.have, p.add]),
   ]),
 ];
 
@@ -112,6 +130,8 @@ function noMatchMetrics(counts: number[]): NoMatchMetrics {
   const pass = counts.filter((n) => n === 0).length;
   return { cases: counts.length, pass, rate: counts.length ? r2(pass / counts.length) : 1, falseHits: counts.reduce((s, n) => s + n, 0) };
 }
+const rate = (passes: boolean[]): Rate => { const pass = passes.filter(Boolean).length; return { cases: passes.length, pass, rate: passes.length ? r2(pass / passes.length) : 1 }; };
+const currentFirst = (p: { now: number | null; was: number | null }) => p.now !== null && (p.was === null || p.now < p.was);
 const way = (rows: RecallRow[], key: "words" | "hybrid"): Way => ({
   all: metrics(rows.map((r) => r[key])),
   paraphrase: metrics(rows.filter((r) => r.kind === "paraphrase").map((r) => r[key])),
@@ -126,7 +146,8 @@ export async function scoreRecall(vectors: Vectors, model: string): Promise<Reca
   const { setEmbedder } = await import("../src/services/memory/embedder.service.ts");
   const { writeMemory } = await import("../src/services/memory/memory.service.ts");
   const { recallHybrid, recallSearch } = await import("../src/services/memory/recall.service.ts");
-  const { catchUp, semanticOn } = await import("../src/services/memory/meaning.service.ts");
+  const { catchUp, likenessTo, semanticOn } = await import("../src/services/memory/meaning.service.ts");
+  const { againstOwn, MEANS_FOLD, MEANS_SAME } = await import("../src/services/memory/keeping.service.ts");
   const { addProject, history } = await import("../src/services/projects/conversations.service.ts");
   const { setProjectNotes } = await import("../src/services/projects/projects.service.ts");
   const { withExpedition } = await import("../src/services/run/context.service.ts");
@@ -142,6 +163,10 @@ export async function scoreRecall(vectors: Vectors, model: string): Promise<Reca
     for (const other of OTHER_AGENT_LINES) {
       writeMemory(other.crew, other.lines.map((l, n) => `- 2026-11-${String(n + 1).padStart(2, "0")} ${l.text}`).join("\n"));
     }
+    // The facts that changed, oldest first, dated back from today.
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    writeMemory(STALE_CREW, STALE_PAIRS.flatMap((p) => [{ day: daysAgo(p.wasDays), text: p.was }, { day: daysAgo(p.nowDays), text: p.now }])
+      .sort((a, b) => a.day.localeCompare(b.day)).map((l) => `- ${l.day} ${l.text}`).join("\n"));
     const projectIds = new Map<string, string>();
     for (const p of PROJECT_NOTES) {
       const existing = history().projects.find((pr) => pr.name === p.name);
@@ -212,6 +237,34 @@ export async function scoreRecall(vectors: Vectors, model: string): Promise<Reca
         rows.push({ id: c.id, kind: c.kind, source: sourceOf(c.expect), words: placeOf(words, c.expect), hybrid: placeOf(hybrid, c.expect) });
       }
     }
+    const staleRows: StaleRow[] = [];
+    const pairs = new Map(STALE_PAIRS.map((p) => [p.id, p] as const));
+    for (const c of STALE_CASES) {
+      const pair = pairs.get(c.pair)!;
+      const places = (found: { line?: { text: string } }[]) => {
+        const at = (text: string) => { const n = found.slice(0, TOP).findIndex((r) => r.line?.text.includes(text)); return n < 0 ? null : n + 1; };
+        return { now: at(pair.now), was: at(pair.was) };
+      };
+      staleRows.push({
+        id: c.id,
+        kind: c.kind,
+        words: places(recallSearch(STALE_CREW, c.query, ["memory"]).found),
+        hybrid: places((await recallHybrid(STALE_CREW, c.query, ["memory"])).found),
+      });
+    }
+    const staleWay = (key: "words" | "hybrid") => ({
+      plain: rate(staleRows.filter((r) => r.kind === "plain").map((r) => currentFirst(r[key]))),
+      premise: rate(staleRows.filter((r) => r.kind === "premise").map((r) => currentFirst(r[key]))),
+    });
+
+    const nearRows: NearRow[] = [];
+    for (const p of NEAR_PAIRS) {
+      const sim = (await likenessTo(p.add, [p.have]))[0] ?? null;
+      let asked = false;
+      const verdict = await againstOwn([p.have], p.add, likenessTo, async () => { asked = true; return "adds"; });
+      nearRows.push({ id: p.id, kind: p.kind, sim: sim === null ? null : r2(sim), band: (sim ?? 0) >= MEANS_SAME ? "same" : (sim ?? 0) >= MEANS_FOLD ? "fold" : "apart", asked, pass: p.kind === "apart" ? verdict === null : sim !== null && sim >= MEANS_FOLD });
+    }
+
     if (missing.size) throw new Error(`${missing.size} texts had no vector (${[...missing].slice(0, 3).map((t) => `"${t}"`).join(", ")}…): run it without --cached, with --save`);
     const forSource = (s: SourceKind) => {
       const sub = rows.filter((r) => r.source === s);
@@ -233,6 +286,12 @@ export async function scoreRecall(vectors: Vectors, model: string): Promise<Reca
         hybrid: noMatchMetrics(isolationRows.map((r) => r.hybrid)),
         rows: isolationRows,
       },
+      stale: { words: staleWay("words"), hybrid: staleWay("hybrid"), rows: staleRows },
+      near: {
+        apart: rate(nearRows.filter((r) => r.kind === "apart").map((r) => r.pass)),
+        reworded: rate(nearRows.filter((r) => r.kind === "reworded").map((r) => r.pass)),
+        rows: nearRows,
+      },
     };
   } finally { setEmbedder(undefined); }
 }
@@ -252,6 +311,8 @@ export async function realVectors(): Promise<{ model: string; vectors: Vectors }
 export type RecallFloor = Record<Part, Pick<Metrics, "at3" | "mrr">> & {
   noMatch: { rate: number };
   isolation?: { rate: number };
+  stale?: { plain: number; premise: number };
+  near?: { apart: number; reworded: number };
 };
 export const FLOOR_PATH = fileURLToPath(new URL("./recall-floor.json", import.meta.url));
 export const readFloor = (): RecallFloor => JSON.parse(readFileSync(FLOOR_PATH, "utf8"));
@@ -264,6 +325,8 @@ export function floorOf(s: RecallScore): RecallFloor {
     ...(Object.fromEntries(PARTS.map((part) => [part, { at3: s.hybrid[part].at3, mrr: s.hybrid[part].mrr }])) as Record<Part, Pick<Metrics, "at3" | "mrr">>),
     noMatch: { rate: s.noMatch.hybrid.rate },
     isolation: { rate: s.isolation.hybrid.rate },
+    stale: { plain: s.stale.hybrid.plain.rate, premise: s.stale.hybrid.premise.rate },
+    near: { apart: s.near.apart.rate, reworded: s.near.reworded.rate },
   };
 }
 function belowWords(s: RecallScore): string[] {
@@ -283,6 +346,12 @@ export function belowFloor(s: RecallScore, f: RecallFloor): string[] {
   }
   if (f.isolation && s.isolation.hybrid.rate < f.isolation.rate) {
     out.push(`isolation rate ${s.isolation.hybrid.rate} is below the floor of ${f.isolation.rate}`);
+  }
+  if (f.stale) for (const k of ["plain", "premise"] as const) {
+    if (s.stale.hybrid[k].rate < f.stale[k]) out.push(`stale ${k} rate ${s.stale.hybrid[k].rate} is below the floor of ${f.stale[k]}`);
+  }
+  if (f.near) for (const k of ["apart", "reworded"] as const) {
+    if (s.near[k].rate < f.near[k]) out.push(`near ${k} rate ${s.near[k].rate} is below the floor of ${f.near[k]}`);
   }
   return [...out, ...belowWords(s)];
 }
@@ -327,6 +396,27 @@ export function formatScore(s: RecallScore): string {
   if (badIso.length) {
     out.push("", "Isolation issues (leaks or missing control match)");
     for (const r of badIso) out.push(`  ${r.id}: ${r.hybrid} leak(s), control=${r.controlFound ? "ok" : "MISS"}`);
+  }
+  const rateLine = (name: string, m: Rate) => `  ${name.padEnd(18)}${`${m.pass}/${m.cases}`.padStart(6)} (${Math.round(m.rate * 100)}%)`;
+  const at = (p: number | null) => (p === null ? "—" : `#${p}`);
+  out.push("", "A fact that changed: the current line ahead of the one it outdated");
+  for (const [label, k] of [["Asked plainly", "plain"], ["Asked with the old answer in the question", "premise"]] as const) {
+    out.push(label, rateLine("words alone", s.stale.words[k]), rateLine("words and meaning", s.stale.hybrid[k]));
+  }
+  const badStale = s.stale.rows.filter((r) => !currentFirst(r.hybrid));
+  if (badStale.length) {
+    out.push("", "The outdated line first, or the current one not found, by words and meaning");
+    for (const r of badStale) out.push(`  ${r.id} (${r.kind}): current ${at(r.hybrid.now)}, outdated ${at(r.hybrid.was)}`);
+  }
+  out.push("", "Two notes that read alike (the remember tool's check)");
+  out.push(rateLine("different, kept", s.near.apart), rateLine("reworded, noticed", s.near.reworded));
+  // Not a fail, but worth seeing: a suggested note this close to a kept one is put to you as an update to it.
+  const folded = s.near.rows.filter((r) => r.kind === "apart" && r.band === "fold");
+  if (folded.length) out.push(`  ${folded.length} of the ${s.near.apart.cases} different pairs are close enough by meaning to be offered as an update to the other: ${folded.map((r) => `${r.id} ${r.sim}`).join(", ")}`);
+  const badNear = s.near.rows.filter((r) => !r.pass);
+  if (badNear.length) {
+    out.push("", "Different notes refused as a copy, or a rewording that went unnoticed");
+    for (const r of badNear) out.push(`  ${r.id} (${r.kind}): ${r.sim ?? "?"} by meaning${r.kind === "apart" ? (r.asked ? "" : ", refused without asking") : ""}`);
   }
   return out.join("\n");
 }

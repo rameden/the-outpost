@@ -21,7 +21,7 @@
 .home-inbox-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .home-inbox-foot .meta { margin: 0; }
 /* Today, when the crew has nothing to run on: said plainly, with the action that fixes it. */
-.home-setup { padding: 14px 16px; border: 2px solid var(--bad); border-radius: 10px; background: var(--surface); font-size: 14px; }
+.home-setup { padding: 14px 16px; border: 2px solid var(--bad); border-radius: var(--radius-md); background: var(--surface); font-size: 14px; }
 .home-setup b { color: var(--text); }
 .home-setup p { margin: 0; color: var(--muted); max-width: 70ch; overflow-wrap: anywhere; }
 .home-setup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -30,7 +30,7 @@
 /* Automatic work: each switch is one line, with how it works behind a disclosure; Activity shows which are on. */
 .set-more > summary { margin-top: 4px; }
 .set-more > p { margin: 6px 0 0; }
-.auto-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.auto-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .auto-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; font-size: 14px; }
 .auto-list li + li { border-top: 1px solid var(--border); }
 .auto-list b { font-weight: 600; }
@@ -42,7 +42,7 @@
 .top-tools > .top-pick > .chip-status { padding-right: 6px; } /* the chevron is its edge: no more room after it than between the icons */
 .popover.top-menu { position: absolute; top: calc(100% + 8px); right: 0; left: auto; bottom: auto; width: 280px; max-height: 70dvh; overflow-y: auto; padding: 6px; z-index: 45; display: grid; gap: 1px; }
 .popover.top-more { width: 230px; }
-.top-item { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 9px; border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; font-size: 13px; }
+.top-item { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 9px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: left; font-size: 13px; }
 a.top-item { text-decoration: none; }
 button.top-item:hover, button.top-item:focus-visible, a.top-item:hover, a.top-item:focus-visible { background: var(--surface-2); }
 button.top-item:focus-visible, a.top-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
