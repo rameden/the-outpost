@@ -83,6 +83,22 @@ const typeAndGo = (text: string) => {
   fireEvent.submit(address().closest("form")!);
 };
 
+test("its head is the strip of tabs, with New tab and the X that closes the browser; it has no rail of its own", async () => {
+  const onHide = vi.fn();
+  const { container } = render(<BrowserPanel onHide={onHide} />);
+  await screen.findByText("No page open");
+  const head = container.querySelector(".browser-head")!;
+  expect(head.textContent).toBe("Browser"); // no tab yet: the strip says what this is
+  expect(container.querySelector(".zone-rail, .side-drawer")).toBeNull();
+  expect([...head.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["New tab", "Close the browser"]);
+  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+  await vi.waitFor(() => expect(tabs().length).toBe(1));
+  expect(head.querySelector('[role="tablist"]')).toBeTruthy();
+  expect(onHide).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Close the browser" }));
+  expect(onHide).toHaveBeenCalledTimes(1);
+});
+
 test("a fresh panel has no tabs and the address bar ready; the first Enter opens a tab there", async () => {
   render(<BrowserPanel onHide={() => {}} />);
   await screen.findByText("No page open");

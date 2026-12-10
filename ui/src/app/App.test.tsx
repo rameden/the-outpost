@@ -189,3 +189,54 @@ test("View → Browser in the desktop app's menu shows the browser as /browser d
   act(() => { window.dispatchEvent(new Event(MENU_BROWSER)); });
   await waitFor(() => expect(localStorage.getItem("camp-browser-open")).toBe("0"));
 });
+
+test("the browser takes the stage beside the layout: the Workspace folds to its tab, Files and Notes step aside and come back as they were", async () => {
+  localStorage.setItem("camp-history-open", "1"); localStorage.setItem("camp-notes-open", "1");
+  render(<App store={createFeedStore()} />);
+  const part = (p: string) => document.querySelector<HTMLElement>(`.zones [data-part="${p}"]`);
+  const button = screen.getByRole("button", { name: "Browser" });
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect(document.querySelector(".browser-stage")).toBeNull();
+  expect(part("browser")).toBeNull(); // it has no zone in the layout
+  expect(part("history")!.classList.contains("collapsed")).toBe(false);
+  expect(part("notes")!.classList.contains("collapsed")).toBe(false);
+
+  fireEvent.click(button); // the header's button, always in sight
+  const stage = document.querySelector<HTMLElement>(".browser-stage")!;
+  expect(stage.parentElement).toBe(document.querySelector(".zones")!.parentElement); // beside the layout, not in it
+  expect(stage.style.width).toBe("60%");
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  expect(part("history")!.classList.contains("collapsed")).toBe(true);
+  expect(part("notes")).toBeNull();
+  expect(part("chat")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Request for the camp" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "Browser" })).toBeTruthy(); // the browser itself, its own script
+  // Their own switches weren't touched.
+  expect([localStorage.getItem("camp-history-open"), localStorage.getItem("camp-notes-open")]).toEqual(["1", "1"]);
+
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(document.querySelector(".browser-stage")).toBeNull();
+  expect(localStorage.getItem("camp-browser-open")).toBe("0");
+  expect(part("history")!.classList.contains("collapsed")).toBe(false);
+  expect(part("notes")!.classList.contains("collapsed")).toBe(false);
+
+  // /browser opens it again, and its own X closes it.
+  act(() => say({ do: "command", name: "browser" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Close the browser" }));
+  expect(document.querySelector(".browser-stage")).toBeNull();
+  // The Workspace's tab, pressed while the browser is open, closes the browser to show the Workspace.
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("button", { name: "Show the workspace" }));
+  expect(document.querySelector(".browser-stage")).toBeNull();
+  expect(part("history")!.classList.contains("collapsed")).toBe(false);
+});
+
+test("a layout kept with a browser zone comes up as it was arranged, without the zone", () => {
+  const zone = (id: string, part: string, size: string) => `{"kind":"zone","id":"${id}","part":"${part}","size":${size}}`;
+  localStorage.setItem("camp-layout", `{"kind":"split","id":"s1","dir":"col","size":{"grow":1},"items":[${zone("z1", "roster", '{"auto":true}')},{"kind":"split","id":"s2","dir":"row","size":{"grow":1},"items":[${zone("z3", "chat", '{"grow":1}')},${zone("z7", "browser", '{"px":700}')},${zone("z2", "history", '{"px":333}')}]}]}`);
+  localStorage.setItem("camp-layout-notes", "1"); localStorage.setItem("camp-layout-browser", "1"); localStorage.setItem("camp-history-open", "1");
+  render(<App store={createFeedStore()} />);
+  expect([...document.querySelectorAll<HTMLElement>(".zones .zone")].map((z) => z.dataset.part)).toEqual(["roster", "chat", "history"]); // yours, not the default
+  expect(document.querySelector<HTMLElement>('.zones [data-part="history"]')!.style.flex).toBe("0 1 333px");
+  expect(localStorage.getItem("camp-layout")).not.toContain("browser");
+});

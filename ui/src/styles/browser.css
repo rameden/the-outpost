@@ -1,8 +1,34 @@
-/* ---------- The browser (browser/BrowserPanel.tsx) ----------
-   The panel's rail (a Drawer, like Notes), then a strip of its tabs, a bar with back / forward /
-   reload and the address, and the page itself: a picture of the tab, fitted into what's left. */
+/* ---------- The browser (browser/BrowserStage.tsx, browser/BrowserPanel.tsx) ----------
+   The stage: beside the layout, on the right, a share of the page's width, with a line on its left
+   edge to drag. The layout keeps what's left, and never less than it can work in (--stage-least).
+   On it, the browser: a strip of its tabs with New tab and the X that closes it, a bar with back /
+   forward / reload and the address, and the page itself: a picture of the tab, fitted into what's left. */
+.stage-row { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; }
+.browser-stage { flex: none; display: flex; flex-direction: column; min-width: 0; max-width: calc(100% - var(--stage-least, 320px)); min-height: 0; background: var(--bg); }
+.browser-stage > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
+/* The stage's line, like the one between two zones (styles/layout.css). */
+.stage-line { flex: none; position: relative; z-index: 4; width: 1px; background: var(--border); cursor: ew-resize; touch-action: none; }
+.stage-line::before { content: ""; position: absolute; inset: 0 -4px; }
+.stage-line:hover::before, .stage-line:focus-visible::before { background: var(--accent-soft); }
+.stage-line:focus-visible { outline: none; background: var(--accent); }
+.stage-line.dragging { background: var(--accent); }
+@media (max-width: 860px) {
+  /* Narrow: no room for the two side by side, so the browser fills the page, over the top bar too. Its X (or Esc) gives the page back. */
+  .stage-row { display: block; }
+  .stage-line { display: none; }
+  .browser-stage { position: fixed; inset: 0; z-index: 40; width: auto !important; max-width: none; }
+}
 .browser { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--bg); }
-.browser-tabs { flex: none; min-width: 0; display: flex; gap: 2px; overflow-x: auto; padding: 4px 8px 0; border-bottom: 1px solid var(--border); background: var(--surface); }
+.browser-head { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; padding-right: 6px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.browser-head > .hist-icon { flex: none; }
+.browser-head > .hist-icon > .icon { width: 15px; height: 15px; }
+.browser-head > .hist-icon:hover { background: var(--surface-2); color: var(--text); }
+.browser-head > .hist-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-head > .browser-close { margin-left: 4px; }
+/* With no tab open, the strip says what this is. */
+.browser-name { flex: 1; display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 12px; color: var(--muted); font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.browser-name > .icon { width: 15px; height: 15px; }
+.browser-tabs { flex: 1; align-self: flex-end; min-width: 0; display: flex; gap: 2px; overflow-x: auto; padding: 4px 8px 0; }
 .browser-tab { display: inline-flex; align-items: center; flex: none; max-width: 200px; border-bottom: 2px solid transparent; }
 .browser-tab.selected { background: var(--surface-2); border-bottom-color: var(--accent); }
 .browser-tab > button[role="tab"] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; border: 0; background: none; padding: 4px 2px 4px 9px; font: 12px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -8,7 +8,7 @@ import type { Need } from "../../utils/needs.ts";
 import { createFeedStore } from "../../feed/store.ts";
 import { conv, fakeComposer, project, said } from "../app.fixtures.ts";
 import { commandsOn } from "../../../../src/shared/commands.ts";
-import { addZone, defaultLayout, MAX_ZONES, placed, removeZone, zoneOf, zonesOf, type Layout } from "../../utils/layout.ts";
+import { addZone, defaultLayout, MAX_ZONES, zoneOf, zonesOf, type Layout } from "../../utils/layout.ts";
 
 const actual = await vi.importActual<typeof import("../../services/bus.service.ts")>("../../services/bus.service.ts");
 const bus = vi.hoisted(() => ({ pageCommand: undefined as undefined | ((name: string) => unknown) }));
@@ -33,12 +33,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const fns = <T extends string>(...names: T[]) => Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<T, Mock<(...a: any[]) => any>>;
 
-function setup(o: { project?: ReturnType<typeof project>; conversation?: ReturnType<typeof conv>; convRunning?: boolean; adhdOn?: boolean; hasFiles?: boolean; hasNotes?: boolean; hasBrowser?: boolean; layout?: Layout; asks?: unknown[]; needs?: Need[] } = {}) {
+function setup(o: { project?: ReturnType<typeof project>; conversation?: ReturnType<typeof conv>; convRunning?: boolean; adhdOn?: boolean; hasFiles?: boolean; hasNotes?: boolean; layout?: Layout; asks?: unknown[]; needs?: Need[] } = {}) {
   const store = createFeedStore();
   const { ref, handle } = fakeComposer();
   const nav = fns("setSettings", "openSettings", "setView", "setOrbit", "setTrail", "setTrailPick", "setMapFull", "openMap");
   const panels = { ...fns("showNotes", "toggleNotes", "toggleFiles", "toggleTerminal", "toggleHistory", "toggleFocus", "setLayoutEditor", "showBrowser", "toggleBrowser", "setLayout"),
-    hasNotes: o.hasNotes ?? true, hasBrowser: o.hasBrowser ?? false, layout: o.layout ?? defaultLayout() };
+    hasNotes: o.hasNotes ?? true, layout: o.layout ?? defaultLayout() };
   const h = fns("refresh", "nextDecision", "goToNeed", "noteIt", "goHome", "setPalette", "setKeysOpen", "setWizard");
   const openPath = vi.fn(() => Promise.resolve());
   const command = renderHook(() => useCommands({
@@ -87,31 +87,21 @@ test("files toggles the files panel, or says there's no folder to show", () => {
   expect(said(none.store)).toEqual(["No folder is attached here, so there are no files to show."]);
 });
 
-test("browser is a page command: with a zone it toggles the panel, without one it gets one back right of Notes", () => {
+test("browser is a page command: it opens the browser on its stage, or closes it, whatever the layout", () => {
   expect(commandsOn("ui").map((c) => c.name)).toContain("browser");
-  const there = setup({ hasBrowser: true });
-  there.command("browser");
-  expect(there.panels.toggleBrowser).toHaveBeenCalled();
-  expect(there.panels.setLayout).not.toHaveBeenCalled();
-
-  const fresh = setup({ layout: removeZone(defaultLayout(), zoneOf(defaultLayout(), "browser")!.id) });
-  fresh.command("browser");
-  const next = fresh.panels.setLayout.mock.calls[0][0] as Layout;
-  expect(placed(next, "browser")).toBe(true);
-  const row = zonesOf(next).map((z) => z.part);
-  expect(row.indexOf("browser")).toBe(row.indexOf("notes") + 1); // right of Notes
-  expect(zoneOf(next, "browser")?.size).toEqual({ px: 560 });
-  expect(fresh.panels.showBrowser).toHaveBeenCalledWith(true);
-});
-
-test("browser with no room for another zone says so and opens the layout editor", () => {
+  const { command, panels, store } = setup();
+  command("browser");
+  expect(panels.toggleBrowser).toHaveBeenCalledTimes(1);
+  // The browser has no zone, so there's none to make room for: a full layout is no different.
   let full = defaultLayout();
   while (zonesOf(full).length < MAX_ZONES) full = addZone(full, zoneOf(full, "chat")!.id, "below").layout;
-  const { command, panels, store } = setup({ layout: full });
-  command("browser");
-  expect(panels.setLayout).not.toHaveBeenCalled();
-  expect(panels.setLayoutEditor).toHaveBeenCalledWith({});
-  expect(said(store)).toEqual(["There's no room for another zone: make one for the browser here."]);
+  const packed = setup({ layout: full });
+  packed.command("browser");
+  expect(packed.panels.toggleBrowser).toHaveBeenCalledTimes(1);
+  expect(packed.panels.setLayout).not.toHaveBeenCalled();
+  expect(packed.panels.setLayoutEditor).not.toHaveBeenCalled();
+  expect(said(packed.store)).toEqual([]);
+  expect(said(store)).toEqual([]);
 });
 
 test("notes toggles the panel, or tells you it has no zone and opens the layout editor", () => {

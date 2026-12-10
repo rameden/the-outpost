@@ -14,7 +14,7 @@ import { Composer, type ComposerHandle } from "../components/Composer.tsx";
 import { Dock } from "../components/Dock.tsx";
 import { History, HistoryRail } from "../components/History.tsx";
 import { TerminalRail } from "../components/TerminalRail.tsx";
-import { BrowserRail } from "../browser/BrowserRail.tsx";
+import { BrowserStage } from "../browser/BrowserStage.tsx";
 import { FilesPanel, FilesRail } from "../components/Files.tsx";
 import { NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
@@ -179,7 +179,7 @@ export function App({ store }: { store: FeedStore }) {
   // they sit in, and focus mode (useFileRoots.ts, usePanels.ts).
   const { fileRoots, hasFiles, setAttached } = useFileRoots(S, project, conversation);
   const panels = usePanels(hasFiles);
-  const { toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, toggleBrowser, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, hasNotes, focused, toggleFocus } = panels;
+  const { toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, leaveBrowserForHistory, browserOpen, toggleBrowser, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, drawnAs, frameLeast, hasNotes, focused, toggleFocus } = panels;
   const running = useFeed(store, runningCount);
   const onMention = useCallback((path: string) => composer.current?.mention(path), []);
 
@@ -353,9 +353,11 @@ export function App({ store }: { store: FeedStore }) {
         <ConnectionLoop conn={conn} />
         <ZoneBoundary name="The top bar">
           <Header S={S} store={store} conn={conn} stale={stale} refresh={refresh} onOpenSettings={openSettings} onOpenActivity={openActivity} onRate={openRate} focused={focused} onToggleFocus={onToggleFocus}
-            onOpenLayout={openLayout} inbox={inbox} barnstorm={barnstorm} onBarnstorm={barnstormIs.toggle} whiteout={whiteout} onWhiteout={whiteoutIs.toggle} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
+            onOpenLayout={openLayout} browser={browserOpen} onBrowser={toggleBrowser} inbox={inbox} barnstorm={barnstorm} onBarnstorm={barnstormIs.toggle} whiteout={whiteout} onWhiteout={whiteoutIs.toggle} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
         </ZoneBoundary>
-        <LayoutFrame layout={layout} onChange={setLayout} className="zones" stateOf={(z) => stateOf(z.part)} animate>
+        {/* The layout, and beside it the browser's stage while the browser is open (browser/BrowserStage.tsx). */}
+        <div className={browserOpen ? "stage-row staged" : "stage-row"}>
+        <LayoutFrame layout={layout} onChange={setLayout} className="zones" stateOf={(z) => drawnAs(z.part)} animate>
           {(zone, state) => {
             switch (zone.part) {
               // Each zone keeps its own trouble: one that can't be drawn says so in its own space,
@@ -366,7 +368,8 @@ export function App({ store }: { store: FeedStore }) {
                     onAdd={() => setCrewDialog({ member: null })} onEdit={(c) => setCrewDialog({ member: c })} />
                 </ZoneBoundary>
               );
-              case "history": return state === "collapsed" ? <HistoryRail onShow={toggleHistory} /> : (
+              // (While the browser has the stage the Workspace is its tab, whatever its own switch says: the tab closes the browser to bring it back.)
+              case "history": return state === "collapsed" ? <HistoryRail onShow={browserOpen ? leaveBrowserForHistory : toggleHistory} /> : (
                 <ZoneBoundary name="Workspace">
                   <History S={S} store={store} view={view} setView={setView} patch={patch} onHide={toggleHistory} needs={needs} inbox={inbox}
                     onStartTicket={startTicket} onNewProject={newProject} onEditProject={editProject} />
@@ -443,9 +446,6 @@ export function App({ store }: { store: FeedStore }) {
               case "terminal": return state === "collapsed"
                 ? <TerminalRail onShow={toggleTerminal} />
                 : <ZoneBoundary name="The terminal"><Suspense fallback={<LazyWait inline />}><TerminalPanel project={project?.id} onHide={toggleTerminal} ready={!!S} actions={S?.settings.termActions} onSetUp={setUpTerminal} /></Suspense></ZoneBoundary>;
-              case "browser": return state === "collapsed"
-                ? <BrowserRail onShow={toggleBrowser} />
-                : <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} onAttach={page ? undefined : onAttachShot} project={project?.id} /></Suspense></ZoneBoundary>;
               default: return (
                 <div className="zone-empty">
                   <b>Empty zone</b>
@@ -455,6 +455,12 @@ export function App({ store }: { store: FeedStore }) {
             }
           }}
         </LayoutFrame>
+        {browserOpen && (
+          <BrowserStage onClose={toggleBrowser} least={frameLeast}>
+            <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} onAttach={page ? undefined : onAttachShot} project={project?.id} /></Suspense></ZoneBoundary>
+          </BrowserStage>
+        )}
+        </div>
       </div>
       {/* Orbit takes the whole page, and sits under what opens over the page: an agent's page opens over it, and it stays. */}
       <Presence>{orbit && (

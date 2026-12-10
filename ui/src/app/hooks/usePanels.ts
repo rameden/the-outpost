@@ -1,12 +1,15 @@
-// The panels around the conversation (History, Files, Notes, the terminal, the browser): which are open, the
-// layout they sit in, and focus mode, which closes them all and brings them back.
+// The panels around the conversation (History, Files, Notes, the terminal): which are open, the
+// layout they sit in, and focus mode, which closes them all and brings them back. And the browser,
+// which isn't one of them: it opens on a stage beside the layout (browser/BrowserStage.tsx).
 
 import { useCallback, useEffect, useState } from "react";
 import { storeGet, storeSet } from "../../services/api.service.ts";
 import type { ZoneState } from "../../components/Zones.tsx";
 import { matches } from "../../config/shortcuts.ts";
 import { OPEN_BROWSER } from "../../services/bus.service.ts";
-import { focusPlan, loadLayout, PANELS, placed, saveLayout, type Layout, type Panel, type Part } from "../../utils/layout.ts";
+import { focusPlan, loadLayout, minDrawn, PANELS, placed, saveLayout, type Layout, type Panel, type Part } from "../../utils/layout.ts";
+
+const RAIL = 30; // a closed panel's tab, in pixels (.zone-rail)
 
 // hasFiles: whether a folder is attached where you are (useFileRoots).
 export function usePanels(hasFiles: boolean) {
@@ -38,8 +41,9 @@ export function usePanels(hasFiles: boolean) {
   const showNotes = useCallback((on: boolean) => { setNotesOpen(on); storeSet("camp-notes-open", on ? "1" : "0"); }, []);
   const toggleNotes = useCallback(() => setNotesOpen((on) => { storeSet("camp-notes-open", on ? "0" : "1"); return !on; }), []);
 
-  // The in-app browser (browser/BrowserPanel.tsx): shown or closed to a tab (remembered). It has no
-  // zone until /browser gives it one (withBrowser).
+  // The in-app browser, on its stage beside the layout (browser/BrowserStage.tsx): open or not
+  // (remembered). This is the one switch: /browser, View → Browser, the header's button and "Open
+  // the browser" in the conversation all turn it. Nothing opens it by itself.
   const [browserOpen, setBrowserOpen] = useState(() => storeGet("camp-browser-open") === "1");
   const showBrowser = useCallback((on: boolean) => { setBrowserOpen(on); storeSet("camp-browser-open", on ? "1" : "0"); }, []);
   const toggleBrowser = useCallback(() => setBrowserOpen((on) => { storeSet("camp-browser-open", on ? "0" : "1"); return !on; }), []);
@@ -57,13 +61,23 @@ export function usePanels(hasFiles: boolean) {
   const setLayout = useCallback((next: Layout) => { setLayoutState(next); saveLayout(next); }, []);
   const [layoutEditor, setLayoutEditor] = useState<{ select?: string } | null>(null);
   const closeLayoutEditor = useCallback(() => setLayoutEditor(null), []);
-  // History, Files, Notes, the terminal and the browser each close to a slim tab; Files has nothing to show without a folder.
+  // History, Files, Notes and the terminal each close to a slim tab; Files has nothing to show without a folder.
   const stateOf = (part: Part | null): ZoneState =>
     part === "terminal" ? (terminal ? "shown" : "collapsed") : part === "history" ? (historyOpen ? "shown" : "collapsed")
-    : part === "notes" ? (notesOpen ? "shown" : "collapsed") : part === "browser" ? (browserOpen ? "shown" : "collapsed")
+    : part === "notes" ? (notesOpen ? "shown" : "collapsed")
     : part === "files" ? (!hasFiles ? "hidden" : files ? "shown" : "collapsed") : "shown";
   const hasNotes = placed(layout, "notes");
-  const hasBrowser = placed(layout, "browser");
+  // What the page draws while the browser has the stage: History as its tab, and Files and Notes
+  // not at all. Their own switches aren't touched, so closing the browser brings each back as it was.
+  const drawnAs = (part: Part | null): ZoneState => {
+    const own = stateOf(part);
+    if (!browserOpen) return own;
+    return part === "files" || part === "notes" ? "hidden" : part === "history" && own === "shown" ? "collapsed" : own;
+  };
+  // The least width the layout can be drawn in beside the stage: what the stage leaves it.
+  const frameLeast = minDrawn(layout, "row", (z) => { const as = drawnAs(z.part); return as === "hidden" ? 0 : as === "collapsed" ? RAIL : undefined; });
+  // The Workspace's tab, pressed while the browser has the stage: the browser closes and the Workspace is open.
+  const leaveBrowserForHistory = useCallback(() => { showBrowser(false); setHistoryOpen(true); storeSet("camp-history-open", "1"); }, [showBrowser]);
   // "Open the browser" under a crew member's browsing in the conversation (feed/BrowsingRow.tsx) shows it.
   // (A crew member opening a page doesn't: nothing opens the browser by itself.)
   useEffect(() => {
@@ -82,7 +96,6 @@ export function usePanels(hasFiles: boolean) {
       if (part === "files") { setFiles(on); storeSet("camp-files-open-pane", on ? "1" : "0"); }
       if (part === "notes") showNotes(on);
       if (part === "terminal") { setTerminal(on); storeSet("camp-term-open", on ? "1" : "0"); }
-      if (part === "browser") showBrowser(on);
     };
     const plan = focusPlan(openNow, storeGet("camp-focus-closed"));
     if (plan.close.length) storeSet("camp-focus-closed", plan.close.join(","));
@@ -91,8 +104,8 @@ export function usePanels(hasFiles: boolean) {
   };
 
   return {
-    toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, showBrowser, toggleBrowser, hasBrowser,
-    layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, hasNotes, focused, toggleFocus,
+    toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, leaveBrowserForHistory, frameLeast, browserOpen, showBrowser, toggleBrowser,
+    layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, drawnAs, hasNotes, focused, toggleFocus,
   };
 }
 export type Panels = ReturnType<typeof usePanels>;
