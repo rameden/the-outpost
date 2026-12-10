@@ -334,7 +334,16 @@ async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPl
 // After the command's shell has exited, how long its output pipes may stay open before it's taken
 // as done: "npm run dev &" hands them to a server that keeps running, and waiting for them to close
 // would hold the call until the time limit. What it left running is stopped when its quest or run ends.
+// The same wait after the time limit or Stop has stopped the command's process group.
 const PIPES_GRACE_MS = 500;
+
+// Why a call came back before its pipes closed: something still holds its output.
+type LeftRunning = "group" | "detached" | "stopped";
+const leftNote = (why: LeftRunning): string => why === "group"
+  ? `\n[It left something running in the background that still holds its output. That is stopped when this ${w("quest")} ends. To start a server or a watcher and keep reading it, use bash with background: true instead of &.]`
+  : why === "detached"
+    ? `\n[It started something that detached itself from the command (as a daemon does) and still holds its output. The output so far is what you get. That process is not stopped when this ${w("quest")} ends: stop it yourself when it's done with. To start a server or a watcher and keep reading it, use bash with background: true instead.]`
+    : "\n[Something it started may still be running: it detached itself from the command, so stopping the command couldn't reach it, and it still holds the command's output.]";
 
 export async function runShell(command: string, signalOrOpts?: AbortSignal | ShellOpts, timeout?: number): Promise<string> {
   const o: ShellOpts = signalOrOpts instanceof AbortSignal || signalOrOpts === undefined ? { signal: signalOrOpts, timeoutMs: timeout } : signalOrOpts;
@@ -357,40 +366,53 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     let stderr = "";
     if (o.onExit) child.stderr!.on("data", (chunk: Buffer) => { if (!settled && stderr.length < SHELL_MAX_BYTES) stderr += chunk.toString("utf8"); });
     child.stderr!.on("data", take);
+    let pipesTimer: NodeJS.Timeout | undefined;
+    let stopTimer: NodeJS.Timeout | undefined;
+    // The time limit and Stop: the command's process group is stopped, and if its pipes still
+    // haven't closed a moment later, something outside the group holds them and the call comes back.
     const kill = (why: string) => {
       ended ??= why;
-      void stopTree(child); // the command and everything it started
+      void stopTree(child).then(() => {
+        if (settled) return;
+        clearTimeout(stopTimer);
+        stopTimer = setTimeout(() => settle(child.exitCode, "stopped"), PIPES_GRACE_MS);
+      }); // the command and everything it started
     };
     const timer = setTimeout(() => kill(`Stopped after ${Math.round(timeoutMs / 1000)}s (the time limit for one command).`), timeoutMs);
     const onAbort = () => kill("Stopped by the user.");
     signal?.addEventListener("abort", onAbort, { once: true });
     const finish = (text: string) => {
       clearTimeout(timer);
+      clearTimeout(pipesTimer);
+      clearTimeout(stopTimer);
       signal?.removeEventListener("abort", onAbort);
       done(text);
     };
-    let pipesTimer: NodeJS.Timeout | undefined;
     child.on("error", (err) => { if (settled) return; settled = true; o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
-    const settle = (code: number | null, leftRunning: boolean) => {
+    const settle = (code: number | null, left: LeftRunning | null) => {
       if (settled) return;
       settled = true;
-      clearTimeout(pipesTimer);
       shellEnded(child.pid);
       o.onExit?.({ code, stdout, stderr, ended });
+      // Stopped: what still holds the pipes is let go of. Otherwise what it printed from here on is
+      // read and dropped, so the pipe never fills and stalls what it left running (or kills it, as
+      // a closed pipe would on its next write).
+      if (left === "stopped") { child.stdout?.destroy(); child.stderr?.destroy(); }
       const body = out.trim();
-      // (what it printed from here on is read and let go, so the pipe never fills and stalls it)
-      const left = leftRunning ? `\n[It left something running in the background that still holds its output. That is stopped when this ${w("quest")} ends. To start a server or a watcher and keep reading it, use bash with background: true instead of &.]` : "";
-      if (ended) return finish(`${ended}\n${body}`.trim() + left);
+      const note = left ? leftNote(left) : "";
+      if (ended) return finish(`${ended}\n${body}`.trim() + note);
       // A failing test run is useful output, not a crash.
-      finish((code === 0 ? body || "(no output)" : `Exit code ${code ?? "?"}\n${body}`.trim()) + left);
+      finish((code === 0 ? body || "(no output)" : `Exit code ${code ?? "?"}\n${body}`.trim()) + note);
     };
-    child.on("close", (code) => settle(code, false));
-    // Its shell has exited, but its pipes may be held by something it started with & (which is
-    // still in its process group: with nothing left there, the output is just still draining).
+    child.on("close", (code) => settle(code, null));
+    // Its shell has exited, but its pipes may be held by something it started: with & (still in its
+    // process group), or something that detached itself (setsid, a daemon's double fork) and that
+    // the group can't account for. Either way the call comes back after the grace period; with
+    // nothing holding them, the output is just still draining and close comes first.
     child.on("exit", (code) => {
-      if (ended || !child.pid) return;
+      if (!child.pid || settled) return;
       const pid = child.pid;
-      pipesTimer = setTimeout(() => { if (groupAlive(pid)) settle(code, true); }, PIPES_GRACE_MS);
+      pipesTimer = setTimeout(() => settle(code, ended ? "stopped" : groupAlive(pid) ? "group" : "detached"), PIPES_GRACE_MS);
     });
   });
 }
