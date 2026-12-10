@@ -61,8 +61,8 @@ const FILMS: { key: string; file: string; note: string; tab?: string; length?: s
 const SECTIONS = [
   {
     id: "films", name: "Films", label: "Films", title: "Watch the work go round the crew.",
-    lede: "Six short films, drawn live in this page. The first shows all of Outpost in a single shot, from the ground to the sky, and the second all of it in one loop, from the star chart to the night shift. In the next two the <span data-crew='0'>Quartermaster</span> is the sun, the <span data-word='crew'>crew</span> are its planets, and the view goes close on each one as the work reaches it. Then the night shift, at work while you sleep, and last the stars that settle into the mark.",
-    before: '<section id="faq">', linkBefore: '        <a href="#faq">FAQ</a>', // last before the questions
+    lede: "Six short films, drawn live in this page. All of Outpost in a single shot, then all of it in one loop, two pieces of work going round the <span data-word='crew'>crew</span>, the night shift at work while you sleep, and the stars that settle into the mark.",
+    before: '<div class="rules-band" id="rules">', linkBefore: '        <a href="#versus">vs Claude Code</a>', // after Orbit, before the rules
   },
 ];
 // The film whose styles the others share. What a film has beyond them goes in with that film alone.
