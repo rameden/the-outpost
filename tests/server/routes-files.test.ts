@@ -4,7 +4,7 @@
 // removed when the file ends.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
@@ -92,4 +92,62 @@ test("uploads: how much is kept, clearing it, how long it's kept", async () => {
     ["POST", "/api/upload/zip", {}, 400, ["error"]],
     ["POST", "/api/upload/zip", { name: "x.zip", data: Buffer.from("not a zip").toString("base64") }, 400, ["error"]],
   ]);
+});
+
+// A file sent as the page sends it: the request's body is the file, its name in a header.
+const upload = (body: Uint8Array | string, headers: Record<string, string>, key?: string | null) =>
+  s.send("POST", "/api/upload", { body: body as string, key, headers: { "content-type": "application/octet-stream", ...headers } });
+
+test("an upload is the request's body, saved under the name in its header", async () => {
+  const bytes = new Uint8Array(300_000).map((_, i) => i % 251);
+  const first = await upload(bytes, { "x-upload-name": encodeURIComponent("../Großes Bild?.bin") });
+  assert.deepEqual(shape(first), { status: 200, keys: ["batch", "image", "name", "path", "size"] });
+  assert.equal(first.json.size, bytes.length);
+  assert.equal(first.json.name, "Gro_es Bild_.bin", "cleaned as any upload's name is");
+  assert.deepEqual(new Uint8Array(readFileSync(join(camp, first.json.path))), bytes);
+  // Its batch and its place in a folder, the same way.
+  const second = await upload("<h1>Home</h1>", { "x-upload-name": "home.html", "x-upload-batch": first.json.batch, "x-upload-path": encodeURIComponent("site/../pages/home.html") });
+  assert.equal(second.json.path, join("camp", "uploads", first.json.batch, "site", "pages", "home.html"));
+  assert.deepEqual(readdirSync(join(camp, "camp", "uploads", first.json.batch)).sort(), ["Gro_es Bild_.bin", "site"]);
+});
+
+test("an upload with no name, a name that isn't one, or no key is turned down", async () => {
+  assert.deepEqual(shape(await upload("x", {})), { status: 400, keys: ["error"] });
+  assert.deepEqual(shape(await upload("x", { "x-upload-name": "%E0%A4%A" })), { status: 400, keys: ["error"] });
+  assert.deepEqual(shape(await upload("x", { "x-upload-name": ".." })), { status: 400, keys: ["error"] });
+  assert.equal((await upload("x", { "x-upload-name": "a.txt" }, null)).status, 401);
+});
+
+test("an upload over the cap is refused before it's read, and says what to do instead", async () => {
+  // The length a 2 GB file would say, with no such body behind it: node's own fetch won't lie
+  // about a length, so this one request is written by hand.
+  const { request } = await import("node:http");
+  const got = await new Promise<{ status: number; text: string }>((ok, no) => {
+    const req = request(`${s.at}/api/upload`, { method: "POST", headers: { "x-camp-token": s.token, "content-type": "application/octet-stream", "x-upload-name": "huge.bin", "content-length": String(2 * 1024 ** 3) } }, (res) => {
+      let text = "";
+      res.on("data", (d) => (text += d));
+      res.on("end", () => { ok({ status: res.statusCode ?? 0, text }); req.destroy(); });
+    });
+    req.on("error", no);
+    req.write("the first of it");
+  });
+  assert.equal(got.status, 413);
+  assert.match(JSON.parse(got.text).error, /over 1024\.0 MB.*@.*desktop app/);
+  assert.ok(!readdirSync(join(camp, "camp", "uploads")).some((b) => existsSync(join(camp, "camp", "uploads", b, "huge.bin"))));
+});
+
+test("a path attached where it is: what it is, or why not", async () => {
+  writeFileSync(join(folder, "big.bin"), "0123456789");
+  const file = await s.post("/api/upload/path", { path: join(folder, "big.bin") });
+  assert.deepEqual(shape(file), { status: 200, keys: ["kind", "name", "path", "size"] });
+  assert.deepEqual([file.json.kind, file.json.name, file.json.size], ["file", "big.bin", 10]);
+  assert.deepEqual((await s.post("/api/upload/path", { path: folder })).json.kind, "folder");
+  await pins(s, [
+    ["POST", "/api/upload/path", { path: join(folder, "gone.bin") }, 400, ["error"]],
+    ["POST", "/api/upload/path", { path: "big.bin" }, 400, ["error"]],
+    ["POST", "/api/upload/path", {}, 400, ["error"]],
+  ]);
+  // Only from the outpost's own machine: a path means nothing from anywhere else.
+  const away = await s.send("POST", "/api/upload/path", { body: JSON.stringify({ path: folder }), headers: { "x-forwarded-for": "203.0.113.9" } });
+  assert.equal(away.status, 403);
 });

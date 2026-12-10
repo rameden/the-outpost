@@ -68,4 +68,6 @@
 .hint { border: 0; background: none; border-radius: 6px; padding: 4px 7px; color: var(--muted); font-size: 13px; }
 .hint:hover { color: var(--text); background: var(--surface-2); }
 .form-error { color: var(--bad); font-size: 13px; margin-top: 6px; }
+.paste-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.paste-note .linkish { font-size: inherit; }
 

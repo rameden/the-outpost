@@ -83,6 +83,8 @@ const PRIVATE_HOME = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".netrc", ".
   ".mozilla", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".config/microsoft-edge",
   // What you've typed at a prompt, which now and then includes a pasted key.
   ".zsh_history", ".bash_history", ".zsh_sessions"];
+// The same, as full paths: what is never attached by its path either (attachments.service.ts).
+export const privateHome = () => PRIVATE_HOME.map((p) => join(HOME, p));
 
 export type SandboxPlan = {
   writable: string[];      // folders the command may write in (real paths)

@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path
 import { homedir } from "node:os";
 import { ask, LIKE } from "../services/run/ask.service.js";
 import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, campFile, outpostDir, outputsDir } from "../config/paths.js";
-import { currentExpeditionId, currentQuestId, currentSignal, currentWorkspaces, isUnattended } from "../services/run/context.service.js";
+import { currentExpeditionId, currentOutside, currentQuestId, currentSignal, currentWorkspaces, isUnattended } from "../services/run/context.service.js";
 import { emit } from "../services/run/events.service.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
@@ -117,6 +117,8 @@ export function campPath(path: string, mode: "read" | "write", self?: string): s
     return linked;
   }
   const abs = resolve(CAMP_ROOT, path);
+  const given = mode === "read" ? attachedOutside(abs) : undefined;
+  if (given) return given;
   campRules(abs, path, mode, self);
   // Symlinks. The rules above went by the path as written; a shell command can make a symlink
   // with an innocent name that points at camp/providers.json or ~/.ssh/id_ed25519. So when the
@@ -136,6 +138,21 @@ export function campPath(path: string, mode: "read" | "write", self?: string): s
     if (mode === "write" && isSymlink(abs)) throw new Error(`${path} is a symlink. File tools don't write through symlinks: write to the file it points to, by its own path.`);
   }
   return abs;
+}
+
+// A file or folder outside the outpost that the user attached to this run by its own path
+// (attachments.service.ts, outsideFile): the run may read exactly that, and what's in such a
+// folder bar its secrets. Where the path really leads is what counts, so a symlink in an attached
+// folder can't lead out of it. Never written, and nothing beside it is opened.
+function attachedOutside(abs: string): string | undefined {
+  const given = currentOutside();
+  if (!given.length || inside(abs, CAMP_ROOT)) return undefined;
+  const real = realTarget(abs);
+  for (const g of given) {
+    if (real === g) return real;
+    if (inside(real, g) && !relative(g, real).split(sep).some((seg) => SECRET_NAME.test(seg))) return real;
+  }
+  return undefined;
 }
 
 // The camp's own rules for one place inside the camp folder. Throws when `abs` isn't allowed.

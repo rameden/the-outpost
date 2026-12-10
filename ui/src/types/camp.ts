@@ -48,7 +48,7 @@ import type { CampEvent } from "../../../src/services/run/events.service.ts";
 import type { CampState } from "../../../src/services/outposts/campstate.service.ts";
 import type { listModels } from "../../../src/providers/models.provider.ts";
 import type { checkpointDiff, undoCheckpoint } from "../../../src/services/run/checkpoints.service.ts";
-import type { saveUpload, saveZipFolder } from "../../../src/services/run/attachments.service.ts";
+import type { attachInPlace, saveUpload, saveZipFolder } from "../../../src/services/run/attachments.service.ts";
 
 export type EventOf<T extends CampEvent["type"]> = Extract<CampEvent, { type: T }>;
 export type Character = CampState["characters"][number];
@@ -60,6 +60,8 @@ export type Uploaded = ReturnType<typeof saveUpload>;
 // A ticket attached to a message: its text as a file, and (a Jira ticket's) screenshots saved beside it.
 export type TicketAttached = Uploaded & { images?: ReadTicket["images"] };
 export type UploadedZip = ReturnType<typeof saveZipFolder>;
+// A file or folder attached where it is, by its own path (the desktop app).
+export type InPlace = ReturnType<typeof attachInPlace>;
 // The worktrees a finished expedition worked in, and where each stood when it ended.
 export type Workspaces = NonNullable<EventOf<"expedition_end">["workspaces"]>;
 // thread: the conversation the request landed in (a new one is named after its first run).

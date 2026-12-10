@@ -6,10 +6,16 @@ import { realUnder } from "../utils/paths.js";
 import { uploadKeepDays, setUploadKeepDays } from "../services/outposts/settings.service.js";
 import { pruneUploads, uploadsUsage } from "../services/outposts/uploads.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
-import { imageType, saveUpload, saveZipFolder, UPLOADS_DIR } from "../services/run/attachments.service.js";
+import { attachInPlace, imageType, MAX_UPLOAD_BYTES, saveUploadStream, saveZipFolder, tooBigToUpload, UPLOADS_DIR } from "../services/run/attachments.service.js";
 import { fixableOr, refuse, send, MAX_UPLOAD_BODY } from "../utils/http.js";
-import { sent } from "../utils/body.js";
+import { sent, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
+
+// A header's value as it was before it was URI-encoded to travel in one. Nothing, if it isn't there or isn't that.
+function said(header: string | string[] | undefined): string | undefined {
+  if (typeof header !== "string" || !header) return undefined;
+  try { return decodeURIComponent(header); } catch { throw refuse(400, "Bad file name"); }
+}
 
 export const uploadsRoutes: Route[] = [
   // Uploads: how much is kept, and how much of it nothing uses any more (?days= how old that must be).
@@ -25,11 +31,19 @@ export const uploadsRoutes: Route[] = [
     return res.end(readFileSync(abs));
   }, { keyInAddress: true }),
 
-  // batch and relPath go on as sent: saveUpload and saveZipFolder check them.
-  post("/api/upload", { name: sent, data: sent, batch: sent, relPath: sent }, ({ res, body }) => {
-    if (typeof body.data !== "string" || typeof body.name !== "string") throw refuse(400, "Missing file");
-    return send(res, 200, saveUpload({ name: body.name, data: body.data, batch: body.batch as string | undefined, relPath: body.relPath as string | undefined }));
-  }, { bodyLimit: MAX_UPLOAD_BODY }),
+  // The file is the request's body, as it is (application/octet-stream), written to disk as it
+  // arrives. Its name, and its batch and its place in a folder if it has them, come in headers,
+  // URI-encoded; saveUploadStream cleans them as it does any upload's.
+  post("/api/upload", async ({ req, res }) => {
+    const name = said(req.headers["x-upload-name"]);
+    if (!name) throw refuse(400, "Missing file");
+    if (Number(req.headers["content-length"]) > MAX_UPLOAD_BYTES) throw refuse(413, tooBigToUpload().message);
+    return send(res, 200, await saveUploadStream(req, { name, batch: said(req.headers["x-upload-batch"]), relPath: said(req.headers["x-upload-path"]) }));
+  }, { raw: true, fails: (e) => ((e as { tooBig?: unknown } | null)?.tooBig ? 413 : fixableOr(500)(e)) }),
+
+  // { path }: a file or folder to attach where it is, by its own path on this machine (the desktop
+  // app, for a big file or a folder): nothing is copied. Answers what it is, or why it can't be read.
+  post("/api/upload/path", { path: text }, ({ res, body }) => send(res, 200, attachInPlace(body.path)), { localOnly: true, fails: fixableOr(500) }),
 
   // A folder sent as a .zip ({ name, data, batch }): unpacked into the batch, and attached as a folder.
   post("/api/upload/zip", { name: sent, data: sent, batch: sent }, ({ res, body }) => {

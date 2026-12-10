@@ -18,7 +18,9 @@ beforeEach(() => {
   calls.length = 0; refuse = false;
   localStorage.clear();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    // An upload's body is the file itself, its name and batch in headers: read here as the { name, batch } the rest of this file asks about.
+    const said = (init?.headers ?? {}) as Record<string, string>;
+    const body = url === "/api/upload" ? { name: decodeURIComponent(said["x-upload-name"]), batch: said["x-upload-batch"] } : init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ url, body });
     const u = new URL(url, "http://camp");
     const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
