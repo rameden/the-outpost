@@ -44,9 +44,9 @@ function Kit({ name, kit, picked, onPick }: { name: string; kit: KitItem[]; pick
         {kit.map((k) => {
           const open = picked === k.id;
           return (
-            <li key={k.id} className={cx(`kit-${k.kind}`, k.state === "error" && "bad", open && "on")}>
+            <li key={k.id} className={cx(`kit-${k.kind}`, (k.state === "error" || k.state === "signin") && "bad", open && "on")}>
               <button type="button" aria-expanded={open} onClick={() => onPick(open ? null : k.id)}>
-                <i aria-hidden="true" /><span>{k.name}</span><em>{k.kind === "skill" ? (k.shared ? "shared skill" : "skill") : k.state === "error" ? "connector, failing" : k.state === "connected" ? "connector" : "connector, not yet used"}</em>
+                <i aria-hidden="true" /><span>{k.name}</span><em>{k.kind === "skill" ? (k.shared ? "shared skill" : "skill") : k.state === "error" ? "connector, failing" : k.state === "signin" ? "connector, needs a sign-in" : k.state === "connected" ? "connector" : "connector, not yet used"}</em>
               </button>
               {open && (
                 <div className="orb-kit-about">

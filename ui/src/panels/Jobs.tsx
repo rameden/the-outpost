@@ -15,7 +15,8 @@ import { Triggers } from "./Triggers.tsx";
 import { w } from "../utils/words.ts";
 import type { Panel } from "./types.ts";
 
-export function Jobs({ S, refresh }: Panel) {
+// onOpenConversation: opens the conversation a job's runs all happen in (a job set to "Same conversation each run").
+export function Jobs({ S, refresh, onOpenConversation }: Panel & { onOpenConversation?: (id: string) => void }) {
   const act = (name: string, action: string) => api("/api/jobs", { name, action }).then(refresh, (e) => complain(errorText(e)));
   const [editing, setEditing] = useState<string | null>(null); // a job's name, or "" for a new one
   const closeForm = () => { setEditing(null); refresh(); };
@@ -35,7 +36,7 @@ export function Jobs({ S, refresh }: Panel) {
             <li className="card" key={j.name}>
               <div className="card-top"><span className="who">⏰ {j.name}</span><time>{j.schedule}{j.timezone ? ` · ${j.timezone}` : ""}</time></div>
               <div className="meta">{j.lastRun ? `Last ran ${when(j.lastRun)}` : "Hasn't run yet"}{j.next ? ` · next ${Date.parse(j.next) <= Date.now() ? "run is due" : when(j.next)}` : ""}
-                {j.contextFrom?.length ? ` · starts from ${j.contextFrom.join(", ")}` : ""}{j.noAgent ? " · no model" : ""}</div>
+                {j.contextFrom?.length ? ` · starts from ${j.contextFrom.join(", ")}` : ""}{j.noAgent ? " · no model" : ""}{j.conversation === "same" && !j.noAgent ? " · same conversation each run" : ""}</div>
               <div className="clamp open">{j.task}</div>
               {j.script && <details><summary>Script{j.skipExit ? ` (exit ${j.skipExit}: nothing to do)` : ""}</summary><pre className="job-script-shown">{j.script}</pre></details>}
               {j.script && j.scriptApproved === false && (
@@ -46,6 +47,9 @@ export function Jobs({ S, refresh }: Panel) {
               <div className="card-actions">
                 <label className="switch"><input type="checkbox" checked={j.enabled} onChange={(ev) => act(j.name, ev.target.checked ? "enable" : "disable")} /> {j.enabled ? "On" : "Off"}</label>
                 <button className="btn small" type="button" disabled={!!S.paused} title={S.paused ? "Everything is paused: resume to run it" : undefined} onClick={() => act(j.name, "run")}>Run now</button>
+                {j.conversation === "same" && !j.noAgent && j.thread && onOpenConversation && (
+                  <button className="btn small" type="button" title="The conversation every run of this job happens in" onClick={() => onOpenConversation(j.thread!)}>Open its conversation</button>
+                )}
                 <button className="btn small" type="button" onClick={() => setEditing(j.name)}>Edit</button>
                 <button className="btn small danger" type="button" onClick={async () => { if (await ask({ title: `Delete the job "${j.name}"?`, action: "Delete", danger: true })) void act(j.name, "delete"); }}>Delete</button>
               </div>

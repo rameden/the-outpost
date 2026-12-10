@@ -51,6 +51,17 @@ test("MCP: reconnecting a server that isn't in camp/mcp.json", async () => {
   await pins(s, [
     ["POST", "/api/mcp/reconnect", { name: "nope" }, 404, ["error"]],
     ["POST", "/api/mcp/reconnect", {}, 404, ["error"]],
+    ["POST", "/api/mcp/signin", { name: "nope" }, 404, ["error"]],
+    ["POST", "/api/mcp/signout", { name: "nope" }, 404, ["error"]],
+  ]);
+});
+
+test("MCP: resources and prompts for a crew member with no servers, and a read or a prompt from none", async () => {
+  await pins(s, [
+    ["GET", "/api/mcp/context?agent=warden", null, 200, ["prompts", "resources"]],
+    ["GET", "/api/mcp/context", null, 200, ["prompts", "resources"]],
+    ["POST", "/api/mcp/resource", { agent: "warden", server: "nope", uri: "things://readme" }, 400, ["error"]],
+    ["POST", "/api/mcp/prompt", { agent: "warden", server: "nope", name: "summarize", args: { topic: "x" } }, 400, ["error"]],
   ]);
 });
 

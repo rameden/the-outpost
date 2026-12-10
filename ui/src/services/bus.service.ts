@@ -1,6 +1,6 @@
 import { fillWords } from "../utils/words.ts";
 import type { Moment } from "../visitors/visit.ts";
-import { commandsOn, findCommand, parseSlash, type BusyPolicy, type Category, type SurfaceCommand } from "../../../src/shared/commands.ts";
+import { commandsOn, findCommand, isJoined, parseSlash, type BusyPolicy, type Category, type JoinedPrompt, type SurfaceCommand } from "../../../src/shared/commands.ts";
 
 // A few things one part of the page asks of another that sits far from it in the tree: an
 // answer's file path asking for the file viewer, a worktree's row putting text in the message
@@ -32,9 +32,11 @@ export function hear(fn: (ask: Ask) => void): () => void {
 // page's share of the one registry (src/shared/commands.ts), which the terminal's /help reads too. What
 // each does is App.tsx's command(). arg is what it takes, as the / menu shows it ("[demo]"); brief is
 // the few words the / menu puts beside it, does the whole sentence (the palette, /help).
-export type PageCommand = { name: string; aliases: readonly string[]; arg?: string; brief: string; does: string; category: Category; busy: BusyPolicy };
-const page = (c: SurfaceCommand): PageCommand => ({ name: c.name, aliases: c.aliases, arg: c.args, get brief() { return fillWords(c.brief ?? c.description); }, get does() { return fillWords(c.description); }, category: c.category, busy: c.busy });
-export const COMMANDS: PageCommand[] = commandsOn("ui").map(page);
+// prompt: a connector's prompt (connectorContext.store.ts joins them), which the message box fills in and sends.
+export type PageCommand = { name: string; aliases: readonly string[]; arg?: string; brief: string; does: string; category: Category; busy: BusyPolicy; prompt?: JoinedPrompt };
+const page = (c: SurfaceCommand): PageCommand => ({ name: c.name, aliases: c.aliases, arg: c.args, get brief() { return fillWords(c.brief ?? c.description); }, get does() { return fillWords(c.description); }, category: c.category, busy: c.busy, ...(isJoined(c) ? { prompt: c.prompt } : {}) });
+// Asked for each time: the connectors' prompts come and go.
+export const pageCommands = (): PageCommand[] => commandsOn("ui").map(page);
 // "/good nice work" → { name: "good", arg: "nice work" }; an alias gives the command's own name;
 // anything that isn't one of ours (a path, a word we don't know) → null, and goes to the crew.
 export function parseCommand(text: string): { name: string; arg: string } | null {

@@ -49,7 +49,7 @@ export function ActivityPage({ S, store, tab, setTab, refresh, onOpenSettings, s
           : tab === "usage" ? <Usage S={S} refresh={refresh} onOpenSettings={() => onOpenSettings("limits")} />
           : tab === "stats" ? <StatsPage S={S} />
           : tab === "unasked" ? <AutomaticSummary S={S} onOpen={() => onOpenSettings("automatic")} />
-          : <Jobs S={S} refresh={refresh} />}
+          : <Jobs S={S} refresh={refresh} onOpenConversation={(id) => setView({ kind: "conversation", id })} />}
       </div>
     </div>
   );

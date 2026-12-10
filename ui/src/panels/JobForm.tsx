@@ -22,6 +22,7 @@ export function JobForm({ S, job, done }: { S: CampState; job?: JobRow; done: ()
   const [script, setScript] = useState(job?.script ?? "");
   const [noAgent, setNoAgent] = useState(!!job?.noAgent);
   const [skipExit, setSkipExit] = useState(job?.skipExit ? String(job.skipExit) : "");
+  const [conversation, setConversation] = useState<"each" | "same">(job?.conversation === "same" ? "same" : "each");
   const [contextFrom, setContextFrom] = useState<string[]>(job?.contextFrom ?? []);
   const [watch, setWatch] = useState((job?.watch ?? []).join(", "));
   const [busy, setBusy] = useState(false);
@@ -36,6 +37,7 @@ export function JobForm({ S, job, done }: { S: CampState; job?: JobRow; done: ()
       await api("/api/jobs", { action: "save", job: {
         name: name.trim(), schedule: schedule.trim(), timezone: timezone.trim(), task: task.trim(), script: script.trim(),
         noAgent: hasScript && noAgent, skipExit: hasScript ? skipExit.trim() : "",
+        conversation: hasScript && noAgent ? "each" : conversation,
         contextFrom: contextFrom.filter((n) => others.some((j) => j.name === n)),
         watch: watch.split(",").map((p) => p.trim()).filter(Boolean),
       } });
@@ -68,6 +70,17 @@ export function JobForm({ S, job, done }: { S: CampState; job?: JobRow; done: ()
           <small>When the script exits with this code the run is skipped quietly. Any other failure is reported.</small>
         </label>
       </>}
+      {!(hasScript && noAgent) && (
+        <label>Runs in
+          <select id="job-conversation" value={conversation} onChange={(ev) => setConversation(ev.target.value === "same" ? "same" : "each")}>
+            <option value="each">New conversation each run</option>
+            <option value="same">Same conversation each run</option>
+          </select>
+          <small>{conversation === "same"
+            ? "Every run is a reply in one conversation, so each has the earlier runs to build on. You can open it from the job and answer in it."
+            : "Each run starts fresh, with only its last report carried over."}</small>
+        </label>
+      )}
       {others.length > 0 && (
         <fieldset className="job-from">
           <legend>Start from the latest report of</legend>

@@ -22,7 +22,7 @@ const wrongSameLength = () => s.token.replace(/./g, (c) => (c === "0" ? "1" : "0
 
 test("every route behind the gate turns away no key and a wrong one", async () => {
   const gated = routes.filter((r) => !r.public);
-  assert.equal(gated.length, 262);
+  assert.equal(gated.length, 267);
   for (const r of gated) {
     for (const key of [null, "", "nope", wrongSameLength(), `${s.token}x`]) {
       const got = await ask(r, key);
@@ -54,7 +54,7 @@ test("a method a route doesn't answer is still turned away at the gate", async (
 
 test("the public routes answer without a key, each for itself", async () => {
   const pub = routes.filter((r) => r.public);
-  assert.equal(pub.length, 16);
+  assert.equal(pub.length, 17);
   for (const r of pub) {
     if (r.path === "/api/login") continue; // below: it has a 401 of its own
     for (const key of [null, "nope"]) {
@@ -76,6 +76,11 @@ test("the public routes answer without a key, each for itself", async () => {
   assert.equal(back.status, 200);
   assert.match(back.type, /^text\/html/);
   assert.match(back.text, /wasn't linked/);
+  // An MCP server's way back, the same: nothing to finish, so a page that says nobody was signed in.
+  const mcp = await s.get("/oauth/mcp", null);
+  assert.equal(mcp.status, 200);
+  assert.match(mcp.type, /^text\/html/);
+  assert.match(mcp.text, /Not signed in/);
 });
 
 test("signing in needs no key: a good code gets one, a used or wrong one its own 401", async () => {

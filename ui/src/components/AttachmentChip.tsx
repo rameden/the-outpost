@@ -15,7 +15,7 @@ export function AttachmentChip({ a, big, status, onRemove }: { a: Attached; big?
   } else {
     const linked = (a.path ?? "").startsWith("links/");
     const label = a.kind === "folder" ? `${a.name}${a.count ? ` · ${a.count} files` : ""}${linked ? " · linked" : ""}` : a.name;
-    inner = <><span className="att-icon"><Icon name={a.kind === "folder" ? "folder" : a.image ? "image" : "file"} /></span><span className="att-name" title={a.path ?? ""}>{label}{suffix}</span></>;
+    inner = <><span className="att-icon"><Icon name={a.kind === "folder" ? "folder" : a.kind === "resource" ? "plug" : a.image ? "image" : "file"} /></span><span className="att-name" title={a.path ?? ""}>{label}{suffix}</span></>;
   }
   return (
     <span className={cx("chip-att", status)}>

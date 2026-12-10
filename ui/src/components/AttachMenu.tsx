@@ -1,10 +1,10 @@
-// The + menu in the composer: attach files, a folder, images, a link, a Jira ticket, a Linear issue or one of
-// your notes; then, below them, pick who to talk to and where to work. A row with a chevron opens a panel that flies
+// The + menu in the composer: attach files, a folder, images, a link, a Jira ticket, a Linear issue, one of
+// your notes or a connector's resource (read when the message is sent); then, below them, pick who to talk to and where to work. A row with a chevron opens a panel that flies
 // out beside the menu (the crew, where to work, a link, a ticket, notes): `view` is "main" with
 // nothing out, or the name of the panel that is.
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { CampState, Note, RepoInfo, TicketRef } from "../types/camp.ts";
+import type { CampState, ContextResource, Note, RepoInfo, TicketRef } from "../types/camp.ts";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import { JiraPicker } from "./JiraPicker.tsx";
 import { WorkOptions } from "./WorkOptions.tsx";
@@ -13,7 +13,7 @@ import { Icon as LineIcon } from "./bits.tsx";
 
 import { w, a as an } from "../utils/words.ts";
 import { handleOf } from "../utils/format.ts";
-export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes";
+export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes" | "resources";
 type Fly = Exclude<MenuView, "main">;
 
 const Icon = ({ d, children }: { d?: string; children?: ReactNode }) => (
@@ -21,7 +21,7 @@ const Icon = ({ d, children }: { d?: string; children?: ReactNode }) => (
 );
 const FOLDER = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
 
-export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote }: {
+export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote, resources = [], onResource }: {
   S: CampState | null;
   view: MenuView;
   setView: (v: MenuView) => void;
@@ -46,6 +46,8 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
   onPaste: () => void;
   onUrl: (url: string) => void;
   onNote?: (note: Note) => void;                  // one of your notes, picked to attach as a file
+  resources?: ContextResource[];                  // the connectors' resources of whoever the message goes to
+  onResource?: (r: ContextResource) => void;      // one picked: read when the message is sent
 }) {
   // The folders left out right now: chosen for the next request, or (a follow-up) by the conversation.
   const leftOutNow = [...repos.map((r) => r.link), ...workPlain].filter((l) => (workLocked ? outOnReply(work, workWithout, l) : work[l] === "none"));
@@ -57,7 +59,7 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
 
   // The menu opens with the keyboard on its first row; a panel, on its first control.
   useEffect(() => {
-    const first = view === "main" ? '[data-view="main"] .menu-item' : view === "notes" ? ".fly button" : view === "work" ? ".fly .work-list button, .fly .work-list input" : ".fly input";
+    const first = view === "main" ? '[data-view="main"] .menu-item' : view === "notes" || view === "resources" ? ".fly button" : view === "work" ? ".fly .work-list button, .fly .work-list input" : ".fly input";
     // Where to work: on the choice that's made, if there is one in view.
     ((view === "work" && box.current?.querySelector<HTMLElement>('.fly .work-pick[aria-checked="true"]')) || box.current?.querySelector<HTMLElement>(first))?.focus();
   }, [view]);
@@ -135,6 +137,7 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
         {onJira && <button type="button" {...flyRow("jira")}><LineIcon name="check" />Jira ticket<LineIcon name="chevronRight" /></button>}
         {onLinear && <button type="button" {...flyRow("linear")}><LineIcon name="check" />Linear issue<LineIcon name="chevronRight" /></button>}
         {onNote && <button type="button" {...flyRow("notes")}><LineIcon name="note" />Note<LineIcon name="chevronRight" /></button>}
+        {onResource && resources.length > 0 && <button type="button" {...flyRow("resources")}><LineIcon name="plug" />From a connector<LineIcon name="chevronRight" /></button>}
         {/* Who answers and where they work: one group, below what's attached. */}
         {(crew.length > 1 || showWork) && <div className="menu-sep" />}
         {crew.length > 1 && <button type="button" {...flyRow("crew")}><LineIcon name="users" />{w("Crew")}<LineIcon name="chevronRight" /></button>}
@@ -216,6 +219,21 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
             {notes.map((n) => (
               <div className="snippet" key={n.id}>
                 <button type="button" className="use" onClick={() => onNote(n)}><strong>{titleOf(n)}</strong><span>{n.text.trim().slice(0, 200)}</span></button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {view === "resources" && onResource && (
+        <div className="fly" role="dialog" aria-label="Attach from a connector" onKeyDown={onFlyKeys}>
+          <div className="fly-head">Attach from a connector <small>read when the message is sent</small></div>
+          <div className="snippet-list">
+            {resources.map((r) => (
+              <div className="snippet" key={`${r.server} ${r.uri}`}>
+                <button type="button" className="use" onClick={() => onResource(r)} title={r.uri}>
+                  <strong>{r.name}</strong><span>{r.server}{r.description ? ` · ${r.description}` : ""}</span>
+                </button>
               </div>
             ))}
           </div>

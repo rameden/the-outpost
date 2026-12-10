@@ -7,7 +7,7 @@ import type { CampState } from "../types/camp.ts";
 export type KitItem = {
   id: string; kind: "skill" | "connector"; name: string; about: string;
   shared?: boolean;             // a skill the whole camp has
-  state?: "connected" | "error" | "idle"; error?: string; tools?: string[]; write?: boolean; // a connector's: how it stands, and what it offers
+  state?: "connected" | "error" | "idle" | "signin"; error?: string; tools?: string[]; write?: boolean; // a connector's: how it stands, and what it offers
 };
 export const SATS_MAX = 10; // as many satellites as a planet is drawn with (the panel lists every one)
 

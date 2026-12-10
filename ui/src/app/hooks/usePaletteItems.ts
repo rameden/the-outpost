@@ -6,7 +6,8 @@ import { activityTabs } from "../../components/ActivityPage.tsx";
 import type { IconName } from "../../components/bits.tsx";
 import type { PaletteItem } from "../../components/Palette.tsx";
 import { memoryKey, type View } from "../../feed/conversation.ts";
-import { COMMANDS } from "../../services/bus.service.ts";
+import { pageCommands } from "../../services/bus.service.ts";
+import { connectorContextNow, loadConnectorContext, useConnectorContext } from "../../stores/connectorContext.store.ts";
 import { settingsGroups, type SettingsSection } from "../../settings/sections.ts";
 import { loadNotes, titleOf, useNotes } from "../../stores/notes.store.ts";
 import { loadTickets, showTicket, useTickets } from "../../stores/tickets.store.ts";
@@ -39,12 +40,15 @@ export type PaletteFor = {
 };
 
 export function usePaletteItems({ palette, S, inbox, tickets, act, setSettings, openSettings, setView, setAgentId, showNote }: PaletteFor) {
-  useEffect(() => { if (palette) { void loadNotes(); void loadTickets(); } }, [!!palette]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A connector's prompts: the ones of whoever the message box is talking to (the lead, until it says).
+  const context = useConnectorContext();
+  const lead = S?.characters[0]?.id;
+  useEffect(() => { if (palette) { void loadNotes(); void loadTickets(); const who = connectorContextNow().agent ?? lead; if (who) void loadConnectorContext(who); } }, [!!palette]); // eslint-disable-line react-hooks/exhaustive-deps
   const notes = useNotes();
   return useMemo<PaletteItem[]>(() => !palette || !S ? [] : [
     // help is the palette itself (with "/"), find is typing here, and good/bad need a note's words.
-    ...COMMANDS.filter((c) => !["help", "find", "good", "bad"].includes(c.name)).map((c): PaletteItem => ({
-      id: `do:${c.name}`, group: "Do", icon: COMMAND_ICONS[c.name] ?? "focus", label: c.does, hint: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, run: () => act.current.command(c.name),
+    ...pageCommands().filter((c) => !["help", "find", "good", "bad"].includes(c.name)).map((c): PaletteItem => ({
+      id: `do:${c.name}`, group: "Do", icon: c.prompt ? "plug" : COMMAND_ICONS[c.name] ?? "focus", label: c.does, hint: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, run: () => act.current.command(c.name),
     })),
     ...PAGES.map(([label, icon, to]): PaletteItem => ({ id: `page:${label}`, group: "Pages", icon, label, run: () => { setSettings(null); setView(to); } })),
     ...S.characters.map((c): PaletteItem => ({ id: `crew:${c.id}`, group: "Crew", icon: "users", label: c.name, hint: c.role, run: () => setAgentId(c.id) })),
@@ -63,5 +67,5 @@ export function usePaletteItems({ palette, S, inbox, tickets, act, setSettings, 
       id: `m:${p.where}:${i}`, group: "Memory", icon: "layers", label: l.text.length > 80 ? `${l.text.slice(0, 80).trimEnd()}…` : l.text, hint: p.name,
       run: () => { setSettings(null); setView({ kind: "memory", tab: "member", member: memoryKey(p.where) }); },
     }))),
-  ], [palette, S?.history, S?.memory, S?.characters, tickets.tickets, notes.notes]);
+  ], [palette, S?.history, S?.memory, S?.characters, tickets.tickets, notes.notes, context.prompts]);
 }
