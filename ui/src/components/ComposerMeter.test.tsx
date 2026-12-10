@@ -1,16 +1,19 @@
 // The meter at the message box's edge: hidden until it's turned on, what it shows on the
 // subscription and on an API key, and where it turns amber and red.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { ComposerMeter, meterFigures, meterLevel, resetAt, tightest, type MeterConversation } from "./ComposerMeter.tsx";
 import { showMeter } from "../stores/prefs.store.ts";
 import { hear } from "../services/bus.service.ts";
 
-beforeEach(() => { localStorage.clear(); });
-afterEach(cleanup);
-
+// The meter says a reset's time alone when it's today and with its date otherwise, by the real
+// clock: the clock is held at NOW, so what's "today" here doesn't depend on when or where this runs.
+// Times are made and read in the machine's own zone, so the zone doesn't matter either.
 const NOW = new Date(2026, 11, 9, 13, 0).getTime();
+beforeEach(() => { localStorage.clear(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
 const at = (h: number, m: number, day = 9) => new Date(2026, 11, day, h, m).getTime();
 const limit = (type: string, label: string, utilization: number | undefined, resetsAt?: number, status = "allowed") => ({ type, label, status, utilization, resetsAt, seen: NOW });
 const plan = (limits: unknown[]) => ({ runtime: "claude-code", limits, quests: [], budgetUsd: null }) as unknown as CampState;
@@ -28,6 +31,11 @@ test("it's off until you turn it on, and goes again when you turn it off", () =>
   showMeter.set(true);
   render(<ComposerMeter S={S} conversation={chat(340_000, 1_000_000)} />);
   expect(screen.getByRole("button", { name: /^Context and limits/ }).textContent).toMatch(/Context 34%.*5-hour limit 72%, resets 3:40 PM/);
+  // The same reset read the day after: it's no longer "today", so its date is with it.
+  vi.setSystemTime(at(1, 0, 10));
+  cleanup();
+  render(<ComposerMeter S={S} conversation={chat(340_000, 1_000_000)} />);
+  expect(screen.getByRole("button", { name: /^Context and limits/ }).textContent).toMatch(/5-hour limit 72%, resets 12\/09 3:40 PM$/);
   cleanup();
   showMeter.set(false);
   render(<ComposerMeter S={S} conversation={chat(340_000, 1_000_000)} />);
