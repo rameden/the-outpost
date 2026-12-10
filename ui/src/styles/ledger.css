@@ -2,4 +2,89 @@
    The switch sets data-look="ledger" on <html> (stores/themes.store.ts). Every rule in this file
    is scoped under :root[data-look="ledger"], so with the switch off nothing here applies and the
    page looks as it always has. It is imported last in index.css so its rules win over the
-   sections they restyle. */
+   sections they restyle.
+
+   Ledger changes shape, not colour: 4px corners, hairline borders, no shadows, mono for meta
+   text. Every colour here comes from a token, so each palette and theme pack carries through.
+   What is selected or at work is marked by a solid 2px border or a straight underline, never by a
+   strip of colour down one side of a rounded box. */
+
+/* ---------- Tokens ---------- */
+/* :root twice: a palette sets its shadows on :root[data-palette][data-theme], which would
+   otherwise out-rank this. A shadow is a zero one, not `none`: .btn.primary writes
+   `box-shadow: inset …, var(--shadow)`, and `none` in a list makes the whole declaration invalid. */
+:root:root[data-look="ledger"] {
+  --radius: 4px;
+  --radius-xs: 4px; --radius-sm: 4px; --radius-md: 4px; --radius-lg: 4px; --radius-xl: 4px; --radius-pill: 4px;
+  --shadow: 0 0 transparent; --shadow-lg: 0 0 transparent;
+  --shadow-menu: 0 0 transparent; --shadow-side: 0 0 transparent; --shadow-dialog: 0 0 transparent; --shadow-drawer: 0 0 transparent;
+}
+
+/* The shapes that are written out rather than taken from a token. */
+:root[data-look="ledger"] :is(.chip, .icon-btn, .ask-bubble, .browser-mark, .browser-badge, .devtools-filter, .note-pick) { border-radius: var(--radius-sm); }
+:root[data-look="ledger"] .mi[data-empty][data-hint]::after { border-radius: var(--radius-sm); }
+/* Today's list: its rows' corners sit inside the list's own 1px edge. */
+:root[data-look="ledger"] .home-line:first-child { border-radius: 3px 3px 0 0; }
+:root[data-look="ledger"] .home-line:last-child { border-radius: 0 0 3px 3px; }
+:root[data-look="ledger"] .home-line:only-child { border-radius: 3px; }
+/* A switch stays round: its knob is a circle, and a square track round a circle reads as a tick box. */
+:root[data-look="ledger"] .switch input[type="checkbox"] { border-radius: 999px; }
+/* No gloss on a filled button either. */
+:root[data-look="ledger"] .btn.primary { box-shadow: none; }
+
+/* Meta text in mono: the small uppercase labels, counts, times and readouts of the page frame.
+   (Not everything with the class .meta: a good many of those are a sentence under a heading.) */
+:root[data-look="ledger"] :is(.section-label, .menu-label, .set-group-title, .ask-plain-head, .hist-pop-label, .home-date, .jira-body h3),
+:root[data-look="ledger"] :is(.outpost-sub, .count, .hist-count, .hist-project-count, .hist-agent-count, .hist-needs, .hist-project-name),
+:root[data-look="ledger"] :is(.co-head, .co-time, .co-doing, .half-rail > b, .meter-btn),
+:root[data-look="ledger"] :is(.zone-rail > span, .rail-main > span),
+:root[data-look="ledger"] .zone-rail.changes-rail > .rail-counts { font-family: var(--mono); }
+
+/* ---------- Header and status ---------- */
+/* The header sits on the page's own colour, over a hairline. */
+:root[data-look="ledger"] .top { background: var(--bg); }
+/* Status is a dot and a word: no tint behind it while the crew is out. */
+:root[data-look="ledger"] .chip.chip-status.busy { background: none; }
+:root[data-look="ledger"] .chip.chip-status.busy:hover { background: var(--surface-2); }
+
+/* ---------- Crew bar ---------- */
+/* Slim: a row of names with no boxes. Whoever is working (or waiting on you) is underlined in
+   their colour (the accent, when waiting), with square ends so the line stays straight. */
+:root[data-look="ledger"] .crew.slim .member { border-color: transparent; background: none; box-shadow: none; }
+:root[data-look="ledger"] .crew.slim .member:hover { background: var(--surface-2); }
+:root[data-look="ledger"] .crew.slim .member:is(.active, .waiting) { border-radius: 0; }
+:root[data-look="ledger"] .crew.slim .member.active { border-bottom-color: var(--c); }
+:root[data-look="ledger"] .crew.slim .member.waiting { border-bottom-color: var(--accent); }
+/* Opened up: squared cards on a hairline. The one at work has a 2px border in their colour;
+   the padding gives back the pixel, so a card is the same size either way. */
+:root[data-look="ledger"] .crew:not(.slim) .member { border-width: 1px; padding: 8px 12px; background: var(--surface); box-shadow: none; }
+:root[data-look="ledger"] .crew:not(.slim) .member:is(.active, .waiting) { border-width: 2px; padding: 7px 11px; }
+:root[data-look="ledger"] .crew:not(.slim) .member.waiting { background: var(--accent-soft); }
+
+/* ---------- Workspace list ---------- */
+/* New conversation: an outlined button, not a raised one. */
+:root[data-look="ledger"] .hist-nav-item.hist-new { border-color: var(--border); background: none; }
+:root[data-look="ledger"] .hist-nav-item.hist-new:hover { border-color: var(--accent); background: none; }
+/* Where you are: a solid 2px line all the way round the row, drawn inside its edge so nothing
+   moves when a row is picked. */
+:root[data-look="ledger"] .hist-row { padding-right: 2px; }
+:root[data-look="ledger"] .hist-row.selected { border-left-color: transparent; border-radius: var(--radius-sm); }
+:root[data-look="ledger"] :is(.hist-row, .hist-nav-row, .hist-nav-item, .hist-project-head).selected { background: none; outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-look="ledger"] :is(.hist-row, .hist-nav-row, .hist-nav-item, .hist-project-head).selected:hover { background: var(--surface-2); }
+
+/* ---------- Message box ---------- */
+/* A hairline box. With the cursor in it the border is 2px of accent; the padding gives back the
+   pixel, so the text doesn't move. */
+:root[data-look="ledger"] .composer > .composer-box { border-width: 1px; padding: 1px; box-shadow: none; }
+:root[data-look="ledger"] .composer > .composer-box:focus-within { border-width: 2px; padding: 0; }
+/* Stop is outlined in red, not filled: the one filled button by the message box is Send. */
+:root[data-look="ledger"] .send-split.stop > .btn.primary { background: none; border-color: var(--bad); color: var(--bad); filter: none; }
+:root[data-look="ledger"] .send-split.stop > .btn.primary:hover:not(:disabled) { background: var(--bad-soft); }
+:root[data-look="ledger"] .send-split.stop > .btn.primary.send-more { margin-left: -1px; border-left-color: var(--bad); }
+
+/* ---------- Rails ---------- */
+/* A folded part's rail is on the page's colour, like the header: the open parts are the surfaces. */
+:root[data-look="ledger"] .zone-rail { background: var(--bg); }
+:root[data-look="ledger"] .zone-rail:hover { background: var(--surface-2); }
+:root[data-look="ledger"] .zone-rail.open:hover:has(.rail-tools button:hover) { background: var(--bg); }
+:root[data-look="ledger"] .changes-rail-row { background: var(--bg); }
