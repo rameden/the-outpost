@@ -10,6 +10,7 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { stripInvisible } from "../../utils/injection.js";
 import { fixable } from "../../utils/errors.js";
+import { w } from "../crew/words.service.js";
 import { connectorData, serversGiven, type GivenServer } from "./mcp.service.js";
 
 const LIST_MS = 5_000;        // how long a server has to list what it has
@@ -103,7 +104,7 @@ export const listPrompts = (agentId: string) => fromEach(agentId, "prompts", pro
 // One of the crew member's servers that has `what`, by name; a fixable error when it isn't one.
 async function serverFor(agentId: string, server: string, what: "resources" | "prompts"): Promise<{ s: GivenServer; c: Client }> {
   const s = contextServers(agentId).find((x) => x.server === server);
-  if (!s) throw fixable(`There's no connector called "${server}" for that crew member.`);
+  if (!s) throw fixable(`There's no connector called "${server}" for that ${w("crew")} member.`);
   let c: Client;
   try { c = await s.client(); } catch (e: any) { throw new Error(`${server} isn't connected: ${e?.message ?? e}`); }
   if (!c.getServerCapabilities()?.[what]) throw fixable(`${server} has no ${what}.`);
