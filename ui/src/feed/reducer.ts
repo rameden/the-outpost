@@ -14,7 +14,8 @@ import { leadName, shown } from "../utils/format.ts";
 export type CrewStatus = { status: "idle" | "active" | "waiting"; line: string };
 
 export type MsgNode = { kind: "msg"; id: string; who: string; emoji: string; text: string; streaming: boolean };
-export type ToolNode = { kind: "tool"; id: string; who: string; tool: string; input: string };
+// time: when the call was made (absent on an event kept without one).
+export type ToolNode = { kind: "tool"; id: string; who: string; tool: string; input: string; time?: string };
 // A file the crew wrote whole: a card that opens it. It takes the place of the write_file line it came from.
 export type FileNode = { kind: "file"; id: string; who: string; path: string; change: "created" | "updated"; bytes: number };
 // kept: the notice as the camp wrote it, with {tokens} for the pack's words (the feed shows it with
@@ -50,11 +51,12 @@ export function stepState(step: PlanStep, planEnded?: string): StepState {
   if (step.quests.some((q) => q.status === null)) return ended ? "stopped" : "out";
   return step.quests.every((q) => q.status === "done") ? "done" : "failed";
 }
-// status null: still out. brief: the quest in a line. started: when it set out.
+// status null: still out. brief: the quest in a line. started: when it set out. ended: when it
+// came back, however it came back (or its run ended with it still out); none while it is out.
 // trees: where it works when others write in the same repository at once: its own worktree, on
 // its own branch, and what became of its changes. helper: it was sent by another quest, not by whoever leads.
 export type QuestTree = { link: string; branch: string; state: "working" | "merged" | "kept" | "unchanged"; reason?: string; files?: number };
-export type QuestNode = { kind: "quest"; id: string; who: string; emoji: string; status: string | null; nodes: FeedNode[]; brief?: string; started?: string; step?: number;
+export type QuestNode = { kind: "quest"; id: string; who: string; emoji: string; status: string | null; nodes: FeedNode[]; brief?: string; started?: string; ended?: string; step?: number;
   trees?: QuestTree[]; helper?: boolean; procs?: ProcChip[] };
 // A background process a crew member started (the "process" event): its chip under the quest (or
 // the run, when no quest started it). ready: found serving on port. end: how it ended, in a few words.
@@ -206,6 +208,9 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">) {
   if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));
   // Nothing it started outlives it (procs.service.ts stops them all), though their own "exited" may not have come.
   s.items = replaceNode(s.items, exp.node, (n) => endProcs(n));
+  // A quest still out when its run ends (its "return" never came) ended then too.
+  if (e.time) s.items = replaceNode(s.items, exp.node, (n) => n.kind !== "exp" ? n
+    : { ...n, nodes: n.nodes.map((q) => (q.kind === "quest" && q.status === null && !q.ended ? { ...q, ended: e.time } : q)) });
   const { [e.id]: _ended, ...stillOpen } = s.open;
   s.open = stillOpen;
   if (s.quests.some((q) => q.expId === e.id)) s.quests = s.quests.filter((q) => q.expId !== e.id); // stopped mid-quest: nobody's out any more
@@ -289,7 +294,7 @@ function addReturn(s: FeedState, e: EventOf<"return">) {
   const key = liveKey(e);
   finishLive(s, (k) => k === key);
   const quest = e.expeditionId && e.questId ? s.open[e.expeditionId]?.quests[e.questId] : undefined;
-  if (quest) s.items = replaceNode(s.items, quest.node, (n) => (n.kind === "quest" ? { ...n, status: e.status } : n));
+  if (quest) s.items = replaceNode(s.items, quest.node, (n) => (n.kind === "quest" ? { ...n, status: e.status, ...(e.time ? { ended: e.time } : {}) } : n));
   const plan = quest && e.expeditionId ? s.open[e.expeditionId]?.plan : undefined;
   if (quest && plan) {
     s.items = replaceNode(s.items, plan, (n) => n.kind !== "plan" ? n
@@ -374,7 +379,7 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
     case "text": addText(s, e); break;
     case "tool":
       finishLive(s, (k) => k === liveKey(e)); // the next words after a tool call start a new message
-      place(s, { kind: "tool", id: `t${e.seq}`, who: e.who, tool: e.tool, input: e.input }, e.questId, e.expeditionId);
+      place(s, { kind: "tool", id: `t${e.seq}`, who: e.who, tool: e.tool, input: e.input, ...(e.time ? { time: e.time } : {}) }, e.questId, e.expeditionId);
       setCrew(s, e.who, "active", `Using ${e.tool}`);
       touchQuest(s, e, { line: `Using ${e.tool}` });
       break;
