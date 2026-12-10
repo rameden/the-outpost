@@ -375,7 +375,7 @@ export async function finishSignIn(params: URLSearchParams): Promise<{ name: str
   prune();
   const state = params.get("state") ?? "";
   const p = pending.get(state);
-  if (!p) throw new McpAuthError("That sign-in isn't one this camp started, or it took too long. Start again from Settings → Connectors.");
+  if (!p) throw new McpAuthError("That sign-in wasn't started here, or it took too long. Start again from Settings → Connectors.");
   pending.delete(state); // once only, whatever happens next
   const cfg = entry(p.name);
   const at = cfg && usesOAuth(cfg) ? remoteAddress(cfg.url) : undefined;

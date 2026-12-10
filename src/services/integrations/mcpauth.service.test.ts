@@ -181,7 +181,7 @@ test("the way back works once: the same address again signs nothing in", async (
   const trades = tokenAsks(open, "authorization_code");
   const again = await (await fetch(back)).text();
   assert.match(again, /Not signed in/);
-  assert.match(again, /isn&#39;t one this camp started|isn't one this camp started/);
+  assert.match(again, /wasn't started here/);
   assert.equal(tokenAsks(open, "authorization_code"), trades, "the code wasn't offered a second time");
   // A state nobody made, and none at all.
   assert.match(await (await fetch(`${HERE}/oauth/mcp?state=made-up&code=x`)).text(), /Not signed in/);
