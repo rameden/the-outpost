@@ -5,7 +5,7 @@
 import { subscriptionOf } from "../../shared/runners.js";
 import { existsSync, readFileSync } from "node:fs";
 import { allQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
-import { allTurns, type Turn } from "../../stores/threads.store.js";
+import { type Turn, turnsOf } from "../../stores/threads.store.js";
 import { measurePart } from "../routing/routing.service.js";
 import { currentName } from "../crew/crew.service.js";
 import { flat as clip } from "../../utils/helpers.js";
@@ -86,7 +86,7 @@ function toolCalls(messages: Msg[], into: Map<string, number>) {
 }
 
 export function threadStats(thread: string): ThreadStats {
-  const turns = allTurns().filter((t) => t.thread === thread);
+  const turns = turnsOf(thread);
   const quests = allQuests();
   const runs: StatsRun[] = [];
   const total = { cost: 0, seconds: 0, turns: 0, usage: zero(), runs: turns.length, quests: 0, estimated: false, subscription: {} as Record<string, number> };

@@ -11,7 +11,7 @@ import { findCrew, mentionedCrew } from "../crew/crew.service.js";
 import { w as word } from "../crew/words.service.js";
 import { setGoal } from "./goals.service.js";
 import { noteAsked } from "../jobs/nightshift.service.js";
-import { allTurns, latestDirect, threadFor } from "../../stores/threads.store.js";
+import { allTurns, latestDirect, threadFor, turnOf } from "../../stores/threads.store.js";
 import { type SentRequest } from "../../stores/queuefile.store.js";
 import { keptMessages } from "../../stores/runstore.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "../../config/review.js";
@@ -55,7 +55,7 @@ export async function resumeCutOff(id: string, o: { said?: Sent; auto?: number }
   // A run that's still going (or waiting its turn) has nothing to pick up: a second run beside it would only get in its way.
   if (runningWork().has(id) || queuedWork().some((q) => q.id === id)) return answer(409, { error: "That run is still going, so there's nothing to resume. Reload the page if it isn't showing as running." });
   // (Without its turn on record there's no conversation to carry on: it would start a new one.)
-  if (o.auto && !allTurns().some((t) => t.expedition === id)) return answer(404, { error: "That run's conversation isn't on record." });
+  if (o.auto && !turnOf(id)) return answer(404, { error: "That run's conversation isn't on record." });
   const said = o.said ?? NOTHING_SAID;
   return send({ ...said, resume: id, text: said.text.trim() || PICK_UP }, o.auto);
 }
@@ -134,7 +134,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   // { after: <run id> }: a chained request. It waits until that run has finished, then starts
   // (told what that run did, and working where it worked unless you chose somewhere else).
   const follows = body.after;
-  const after = follows !== undefined && (inFlight(follows) || allTurns().some((t) => t.expedition === follows)) ? follows : undefined;
+  const after = follows !== undefined && (inFlight(follows) || !!turnOf(follows)) ? follows : undefined;
   if (follows !== undefined && !after) return answer(400, { error: "The work this was to follow can't be found any more. Send it without waiting." });
   let workspaces: Awaited<ReturnType<typeof prepareWorkspaces>> | undefined;
   try {

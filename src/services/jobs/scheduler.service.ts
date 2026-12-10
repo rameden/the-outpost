@@ -10,7 +10,7 @@ import { runExpedition } from "../run/quartermaster.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
-import { allTurns } from "../../stores/threads.store.js";
+import { turnsOf } from "../../stores/threads.store.js";
 import { emit } from "../run/events.service.js";
 import { campClosing } from "../run/oplog.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
@@ -111,7 +111,7 @@ export function jobConversation(job: Job): { thread: string; replyTo: string; re
   const c = history().conversations.find((x) => x.id === job.thread);
   // A job whose project has gone runs in General, which is where its conversation went too.
   if (!c || c.project !== (getProject(job.project)?.id ?? GENERAL)) return null;
-  const last = allTurns().filter((t) => t.thread === job.thread).at(-1);
+  const last = turnsOf(job.thread).at(-1);
   if (!last) return null;
   return { thread: c.id, replyTo: last.expedition, reported: last.by === `job:${job.name}` && last.status === "done" && !isQuiet(last.reply) };
 }

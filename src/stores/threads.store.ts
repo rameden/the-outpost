@@ -3,7 +3,8 @@
 // joins the thread of the run it answers, and the agent gets every earlier request and its
 // full answer (the newest ~40,000 characters when a thread grows long).
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync, type Stats } from "node:fs";
+import { resolve } from "node:path";
 import type { Workspace } from "../services/run/context.service.js";
 import { expeditionDigest } from "./feed.store.js";
 import { changedFiles } from "../services/run/checkpoints.service.js";
@@ -91,46 +92,182 @@ const sideNote = (s: SideTurn) => {
   return `### ${when}\nThe user asked a question on the side (nobody in this conversation saw it asked):\n${s.question.trim()}\n\nA small model answered, and the user added its answer to this conversation as a note:\n${shortened(s.answer, 4000)}`;
 };
 
-let cache: { key: string; turns: Turn[]; byExpedition: Map<string, Turn> } | null = null;
-function stampKey(): string | null {
-  if (!existsSync(THREADS_PATH)) return null;
-  const st = statSync(THREADS_PATH);
-  return `${st.mtimeMs}:${st.size}`;
-}
-function rebuild(raw: Turn[]): { turns: Turn[]; byExpedition: Map<string, Turn> } {
+function rebuild(raw: Turn[]): Turn[] {
   // The last line for each run wins (its ending, if it got that far).
   const last = new Map<string, Turn>();
   for (const t of raw) last.set(t.expedition, last.has(t.expedition) ? { ...t, time: last.get(t.expedition)!.time } : t);
-  return { turns: [...last.values()], byExpedition: last };
+  return [...last.values()];
 }
-function all(): Turn[] {
-  const key = stampKey();
-  if (!key) return [];
-  if (cache?.key === key) return cache.turns;
-  const built = rebuild(readJsonl<Turn>(THREADS_PATH));
-  cache = { key, ...built };
-  return cache.turns;
+
+// The record held in memory: one entry per run, in the order runs first appeared, and each
+// conversation's runs grouped as they come in. It's read from the file once, and after that only
+// what was added to the end is read, whoever added it: this process, the terminal, the watcher
+// that runs jobs while the outpost is closed. Each read looks at the file first (a stat), and the
+// whole file is read again, from scratch, only when it isn't the file this was built from: it was
+// replaced (compacting writes a new file in its place, so it's another inode, or a file made at
+// another time), it's shorter than what was read, it was rewritten at the same size, or the bytes
+// just before where reading stopped aren't the ones read there (rewritten in place). What's
+// handed out is frozen: a caller can't change the record by changing what it was given.
+type Index = {
+  path: string; dev: number; ino: number; born: number;
+  size: number; mtimeMs: number;           // the file as last read
+  offset: number;                          // read up to here: the end of its last whole line
+  before: Buffer;                          // the bytes just before `offset`, to tell an append from a rewrite
+  turns: Turn[];                           // one per run, oldest first: the last line for each, with its first time
+  at: Map<string, number>;                 // a run's place in `turns`
+  threads: Map<string, Turn[]>;            // each conversation's runs, oldest first, in the order conversations began
+  // What's been handed out, made again only after a change.
+  all: readonly Turn[] | null;
+  each: Map<string, readonly Turn[]>;
+  grouped: ReadonlyArray<readonly [string, readonly Turn[]]> | null;
+};
+const KEEP_BEFORE = 256;
+const NOTHING: readonly Turn[] = Object.freeze([]);
+let index: Index | null = null;
+
+function take(ix: Index, t: Turn) {
+  if (!t || typeof t !== "object") return;
+  const at = ix.at.get(t.expedition);
+  if (at === undefined) {
+    ix.at.set(t.expedition, ix.turns.length);
+    ix.turns.push(t);
+    const mine = ix.threads.get(t.thread);
+    if (mine) mine.push(t); else ix.threads.set(t.thread, [t]);
+    changed(ix, t.thread);
+    return;
+  }
+  // The last line for each run wins (its ending, if it got that far), and keeps the time it started.
+  const prior = ix.turns[at];
+  const next = { ...t, time: prior.time };
+  ix.turns[at] = next;
+  if (prior.thread !== next.thread) { regroup(ix); return; } // a run moved to another conversation: rare
+  const mine = ix.threads.get(next.thread)!;
+  mine[mine.lastIndexOf(prior)] = next; // usually the newest: a run's start and end are written close together
+  changed(ix, next.thread);
 }
-// Write turns to the end of the file and keep the cache in step without re-parsing it all. The
-// cache is only added to when it matched the file just before the write. If it didn't (nothing
-// read yet since the camp started, just compacted, or the file changed under us), it's dropped
-// and the next read builds it from the file, so the cache never stands in for history it hasn't read.
+function changed(ix: Index, thread: string) {
+  ix.all = null;
+  ix.grouped = null;
+  ix.each.delete(thread);
+}
+function regroup(ix: Index) {
+  ix.threads = new Map();
+  for (const t of ix.turns) {
+    const mine = ix.threads.get(t.thread);
+    if (mine) mine.push(t); else ix.threads.set(t.thread, [t]);
+  }
+  ix.all = null;
+  ix.grouped = null;
+  ix.each = new Map();
+}
+// Whole lines are taken and read past. A last line with no newline yet is taken too if it parses
+// (a file written without a final newline), but not read past: it's read again with what follows,
+// which takes it a second time to the same effect. A line that doesn't parse (torn) is skipped.
+function takeBytes(ix: Index, buf: Buffer, from: number) {
+  const end = buf.lastIndexOf(10);
+  if (end >= from) {
+    for (const line of buf.toString("utf8", from, end).split("\n")) {
+      if (!line) continue;
+      let t: Turn;
+      try { t = JSON.parse(line); } catch { continue; }
+      take(ix, t);
+    }
+  }
+  const whole = Math.max(end + 1, from);
+  if (whole < buf.length) {
+    try { take(ix, JSON.parse(buf.toString("utf8", whole))); } catch { /* not finished being written */ }
+  }
+  return whole - from; // how many bytes were read past
+}
+function readAt(fd: number, start: number, length: number): Buffer {
+  const buf = Buffer.alloc(length);
+  let got = 0;
+  while (got < length) {
+    const n = readSync(fd, buf, got, length - got, start + got);
+    if (n === 0) break;
+    got += n;
+  }
+  return got < length ? buf.subarray(0, got) : buf;
+}
+function current(): Index | null {
+  let st: Stats;
+  try { st = statSync(THREADS_PATH); } catch { index = null; return null; }
+  const path = resolve(THREADS_PATH);
+  const same = (ix: Index | null, s: Stats): ix is Index =>
+    !!ix && ix.path === path && ix.dev === s.dev && ix.ino === s.ino && ix.born === s.birthtimeMs;
+  if (same(index, st) && st.size === index.size && st.mtimeMs === index.mtimeMs) return index;
+  let fd: number;
+  try { fd = openSync(THREADS_PATH, "r"); } catch { index = null; return null; }
+  try {
+    const now = fstatSync(fd); // what's actually open, in case it was replaced since the stat
+    const ix = index;
+    if (same(ix, now) && now.size > ix.size) {
+      const start = ix.offset - ix.before.length;
+      const buf = readAt(fd, start, now.size - start);
+      if (buf.length >= ix.before.length && buf.subarray(0, ix.before.length).equals(ix.before)) {
+        const read = takeBytes(ix, buf, ix.before.length);
+        ix.offset += read;
+        ix.before = Buffer.from(buf.subarray(Math.max(0, ix.before.length + read - KEEP_BEFORE), ix.before.length + read));
+        ix.size = start + buf.length;
+        ix.mtimeMs = now.mtimeMs;
+        return ix;
+      }
+    }
+    // From scratch.
+    const fresh: Index = { path, dev: now.dev, ino: now.ino, born: now.birthtimeMs, size: 0, mtimeMs: now.mtimeMs, offset: 0, before: Buffer.alloc(0),
+      turns: [], at: new Map(), threads: new Map(), all: null, each: new Map(), grouped: null };
+    const buf = readAt(fd, 0, now.size);
+    fresh.offset = takeBytes(fresh, buf, 0);
+    fresh.before = Buffer.from(buf.subarray(Math.max(0, fresh.offset - KEEP_BEFORE), fresh.offset));
+    fresh.size = buf.length;
+    index = fresh;
+    return fresh;
+  } finally { closeSync(fd); }
+}
+
+// Write turns to the end of the file. The record in memory takes them in on the next read, from
+// the file, the same way it takes in what another process added.
 function append(turns: Turn[]) {
-  const before = cache && cache.key === stampKey() ? cache : null;
   appendLine(THREADS_PATH, turns.map((t) => JSON.stringify(t)).join("\n"));
   noteWritten(); // the search index takes the new lines in
-  const key = stampKey();
-  if (!before || !key) { cache = null; return; }
-  const by = new Map(before.byExpedition);
-  for (const t of turns) {
-    const prior = by.get(t.expedition);
-    by.set(t.expedition, prior ? { ...t, time: prior.time } : t);
+}
+
+function all(): readonly Turn[] {
+  const ix = current();
+  if (!ix) return NOTHING;
+  return ix.all ??= Object.freeze(ix.turns.slice());
+}
+function ofThread(ix: Index, thread: string): readonly Turn[] {
+  let mine = ix.each.get(thread);
+  if (!mine) {
+    const turns = ix.threads.get(thread);
+    if (!turns) return NOTHING;
+    mine = Object.freeze(turns.slice());
+    ix.each.set(thread, mine);
   }
-  cache = { key, turns: [...by.values()], byExpedition: by };
+  return mine;
 }
 
 // Every run on record, oldest first (one entry per run: its ending, if it got that far).
-export const allTurns = (): Turn[] => all();
+export const allTurns = (): readonly Turn[] => all();
+// One conversation's runs, oldest first, without going through everyone else's.
+export function turnsOf(thread: string): readonly Turn[] {
+  const ix = current();
+  return ix ? ofThread(ix, thread) : NOTHING;
+}
+// One run, by its id.
+export function turnOf(expedition: string | undefined): Turn | undefined {
+  if (expedition === undefined) return undefined;
+  const ix = current();
+  const at = ix?.at.get(expedition);
+  return at === undefined ? undefined : ix!.turns[at];
+}
+// Every conversation with its runs, in the order the conversations began.
+export function turnsByThread(): ReadonlyArray<readonly [string, readonly Turn[]]> {
+  const ix = current();
+  if (!ix) return [];
+  return ix.grouped ??= Object.freeze([...ix.threads.keys()].map((id) => Object.freeze([id, ofThread(ix, id)] as const)));
+}
 
 // Each run writes a line when it starts and another when it ends, and only the last counts. So
 // the file carries lines nothing reads any more: how many, and a way to drop them. Compacting
@@ -143,10 +280,10 @@ export function compactThreads(): number {
   if (!existsSync(THREADS_PATH)) return 0;
   // Always from the file itself, never from the cache: what's written back is every run the file has.
   const raw = readJsonl<Turn>(THREADS_PATH);
-  const { turns } = rebuild(raw);
+  const turns = rebuild(raw);
   if (raw.length <= turns.length) return 0;
   writeAtomic(THREADS_PATH, turns.map((t) => JSON.stringify(t)).join("\n") + "\n");
-  cache = null;
+  index = null;
   noteWritten();
   return raw.length - turns.length;
 }
@@ -176,7 +313,7 @@ export function recordTurn(t: Omit<Turn, "time">) {
 // run is written down again with it, so a reply or a resume sent before the run ends is in the
 // folder too. False when the run has no record (a scheduled job's) or the folder is already there.
 export function attachFolder(expedition: string, link: string): boolean {
-  const t = all().find((x) => x.expedition === expedition);
+  const t = turnOf(expedition);
   if (!t || t.links?.includes(link)) return false;
   const { time: _, without, ...rest } = t;
   const out = without?.filter((l) => l !== link);
@@ -198,7 +335,7 @@ export function setPlanAside(ask: string): Turn | undefined {
 // The folders a conversation has, as its runs leave them, oldest first: each run adds the ones it
 // was given and takes out the ones it was sent without. So a folder taken out part-way is out from
 // then on, and one that's attached or mentioned again later is back.
-export function foldersOf(turns: Pick<Turn, "links" | "without">[]): { links: string[]; without: string[] } {
+export function foldersOf(turns: readonly Pick<Turn, "links" | "without">[]): { links: string[]; without: string[] } {
   const links = new Set<string>(), without = new Set<string>();
   for (const t of turns) {
     for (const l of t.without ?? []) { without.add(l); links.delete(l); }
@@ -225,10 +362,10 @@ export type ThreadContext = { thread: string; agent: string; direct: boolean; tu
 // conversation is with, an answer someone else gave in passing is named as theirs too.
 export function threadFor(replyTo: string | undefined, stillRunning: (expedition: string) => boolean = () => false, reader?: string): ThreadContext | null {
   if (!replyTo) return null;
-  const turns = all();
-  const hit = turns.find((t) => t.expedition === replyTo);
-  if (!hit) return null;
-  const mine = turns.filter((t) => t.thread === hit.thread);
+  const run = turnOf(replyTo);
+  if (!run) return null;
+  const mine = turnsOf(run.thread);
+  const hit = mine.find((t) => t.expedition === replyTo) ?? run; // the same run, as this conversation's list has it
   const blocks: string[] = [];
   let used = 0;
   let behind = 0; // how many exchanges back from the newest

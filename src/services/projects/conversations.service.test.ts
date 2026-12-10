@@ -289,3 +289,40 @@ test("a conversation carries how full its context was at the end of its latest r
   turn("cx6", "cx6", "Hello", "Hi.");
   assert.equal(of("cx6"), undefined);
 });
+
+test("the list of conversations follows runs another process writes, and what it hands out is the caller's own", async () => {
+  const { appendFileSync } = await import("node:fs");
+  const { allTurns, THREADS_PATH } = await import("../../stores/threads.store.ts");
+  const elsewhere = (thread: string, expedition: string, more: object = {}) => appendFileSync(THREADS_PATH, JSON.stringify({ thread, expedition, agent: "scout", direct: false,
+    task: `Asked in ${expedition}`, reply: "Done.", status: "done", time: new Date(Date.now() + 60_000).toISOString(), ...more }) + "\n");
+  // The list as it was built before: every run, grouped by conversation in the order they began.
+  const rebuilt = () => {
+    const byThread = new Map<string, string[]>();
+    for (const t of allTurns()) byThread.set(t.thread, [...(byThread.get(t.thread) ?? []), t.expedition]);
+    return byThread;
+  };
+  const check = (why: string) => {
+    const h = c.history(), want = rebuilt(), removed = new Set(h.removed ?? []);
+    for (const x of h.conversations) assert.deepEqual(x.expeditions, want.get(x.id), `${x.id}: ${why}`);
+    assert.deepEqual(h.conversations.map((x) => x.id).sort(), [...want.keys()].filter((id) => !removed.has(id)).sort(), `every conversation, once: ${why}`);
+  };
+  check("to begin with");
+  turn("ox", "ox1", "Watch the build", "Watching.");
+  elsewhere("ox", "ox2", { links: [linkName] }); // a scheduled job, from the watcher
+  let h = c.history();
+  const ox = h.conversations.find((x) => x.id === "ox")!;
+  assert.deepEqual(ox.expeditions, ["ox1", "ox2"]);
+  assert.equal(h.conversations[0].id, "ox", "newest first");
+  assert.deepEqual(ox.links, [linkName]);
+  check("after another process added a run");
+  ox.expeditions.push("not-a-run");
+  ox.links!.push("not-a-folder");
+  h = c.history();
+  assert.deepEqual(h.conversations.find((x) => x.id === "ox")!.expeditions, ["ox1", "ox2"], "changing what was handed out changes nothing kept");
+  assert.deepEqual(h.conversations.find((x) => x.id === "ox")!.links, [linkName]);
+  elsewhere("oy", "ox1"); // a run written again under another conversation
+  h = c.history();
+  assert.deepEqual(h.conversations.find((x) => x.id === "ox")!.expeditions, ["ox2"]);
+  assert.deepEqual(h.conversations.find((x) => x.id === "oy")!.expeditions, ["ox1"]);
+  check("after a run moved");
+});

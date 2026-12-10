@@ -20,7 +20,7 @@ import { UPLOADS_DIR } from "../run/attachments.service.js";
 import { CONVERSATIONS_PATH, history } from "../projects/conversations.service.js";
 import { FEED_PATH } from "../../stores/feed.store.js";
 import { QUEUE_PATH } from "../../stores/queuefile.store.js";
-import { allTurns } from "../../stores/threads.store.js";
+import { allTurns, turnsOf } from "../../stores/threads.store.js";
 import { WIKI_DIR } from "../memory/wiki.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 
@@ -79,7 +79,7 @@ function referenced(batches: string[], without?: string): Set<string> {
 export function uploadsOnlyIn(thread: string): Batch[] {
   if (!existsSync(UPLOADS_DIR)) return [];
   const names = readdirSync(UPLOADS_DIR, { withFileTypes: true }).filter((e) => e.isDirectory() && BATCH.test(e.name)).map((e) => e.name);
-  const runs = new Set(allTurns().filter((t) => t.thread === thread).map((t) => t.expedition));
+  const runs = new Set(turnsOf(thread).map((t) => t.expedition));
   const sent = new Set<string>();
   try {
     for (const line of readFileSync(FEED_PATH, "utf8").split("\n")) {

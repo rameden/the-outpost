@@ -41,7 +41,7 @@ import { canon as real } from "../../utils/platform.js";
 import { conversationOf, prStates, pulls } from "../projects/pulls.service.js";
 import { RUNS_DIR } from "../../stores/runstore.store.js";
 import { noteWritten } from "../memory/searchindex.service.js";
-import { allTurns, copyTurns, THREADS_PATH, type Turn } from "../../stores/threads.store.js";
+import { allTurns, copyTurns, THREADS_PATH, type Turn, turnsOf } from "../../stores/threads.store.js";
 import { uploadBatches } from "./uploads.service.js";
 import { sha256 } from "../../utils/hash.js";
 
@@ -86,7 +86,7 @@ export function listening(port: number, timeoutMs = 400): Promise<boolean> {
 // Why it can't be moved now, in plain words; null when it can. busy: whether this outpost still has
 // work of the conversation running or waiting (mission control's queue, which only it knows).
 export function whyNotMove(thread: string, o: { busy?: (thread: string, expeditions: string[]) => boolean } = {}): string | null {
-  const turns = allTurns().filter((t) => t.thread === thread);
+  const turns = turnsOf(thread);
   if (!THREAD_ID.test(thread) || !turns.length || !history().conversations.some((c) => c.id === thread)) return "There's no such conversation here.";
   const runs = turns.map((t) => t.expedition);
   if (o.busy?.(thread, runs)) return "It has work in progress. Wait for it to finish, or stop it, then move it.";
@@ -136,7 +136,7 @@ const slashed = (p: string) => p.replace(/[\\/]+/g, "/");
 type Gathered = { turns: Turn[]; feed: string[]; feedback: string[]; files: string[]; batches: Set<string> };
 
 function gather(thread: string): Gathered {
-  const turns = allTurns().filter((t) => t.thread === thread);
+  const turns = turnsOf(thread);
   const ids = new Set(turns.map((t) => t.expedition));
   const feed = ownLines(FEED_PATH, ids, feedRun).mine;
   const feedback = ownLines(FEEDBACK_PATH, ids, feedbackRun).mine;
@@ -240,7 +240,7 @@ export function moveOut(thread: string, toId: unknown, o: MoveOpts = {}): MoveOu
 // Drop a moved conversation's lines from this outpost's files. Its runs go last: while any is left,
 // the move counts as unfinished (and is finished at the next settle).
 function purge(thread: string, batches = new Set<string>()) {
-  const ids = new Set(allTurns().filter((t) => t.thread === thread).map((t) => t.expedition));
+  const ids = new Set(turnsOf(thread).map((t) => t.expedition));
   if (!ids.size) return;
   for (const [path, of] of [[FEED_PATH, feedRun], [FEEDBACK_PATH, feedbackRun]] as const) {
     if (!existsSync(path)) continue;

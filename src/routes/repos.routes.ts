@@ -9,7 +9,7 @@ import { draftCommit, draftPullRequest, updatePullRequest, ticketRefOf, checkPul
 import { checkTeamPulls, freshTeamPulls, teamPulls, teamPullSays, type TeamPulls } from "../services/projects/teampulls.service.js";
 import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { checkpointDiff, undoCheckpoint } from "../services/run/checkpoints.service.js";
-import { allTurns } from "../stores/threads.store.js";
+import { allTurns, turnOf } from "../stores/threads.store.js";
 import { githubStatus, switchGithub } from "../services/integrations/github.service.js";
 import { projectOf } from "../services/projects/conversations.service.js";
 import { recordSignal } from "../stores/signals.store.js";
@@ -114,7 +114,7 @@ export const reposRoutes: Route[] = [
     if (runningWork().has(id)) throw refuse(409, `That ${word("expedition")} is still running. Stop it first.`);
     const r = undoCheckpoint(id);
     // On record (signals.store.ts), when it's a run there's a record of: you put back what it changed.
-    const undone = allTurns().find((t) => t.expedition === id);
+    const undone = turnOf(id);
     if (undone) recordSignal("undone", { restored: r.restored.length, skipped: r.skipped.length }, { expedition: id, thread: undone.thread, agent: undone.agent, project: projectOf(undone.thread).id });
     emit({ type: "changed", what: "checkpoints" });
     return send(res, 200, { ok: true, ...r });

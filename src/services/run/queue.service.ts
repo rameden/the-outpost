@@ -23,7 +23,7 @@ import { runFinished } from "../integrations/jiramoments.service.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { allQuests } from "../../stores/questlog.store.js";
-import { allTurns, threadFor } from "../../stores/threads.store.js";
+import { allTurns, threadFor, turnOf, turnsOf } from "../../stores/threads.store.js";
 import { followResume, loadQueue, planRestore, saveQueue, type PickUp, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
 import { failed } from "../../stores/errlog.store.js";
 import type { JobSlot } from "../jobs/jobs.service.js";
@@ -187,7 +187,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   };
   const chainedWork = () => {
     if (!r.after) return { workspaces: r.workspaces, links: where.links, extraSystem: undefined as string | undefined };
-    const before = allTurns().find((t) => t.expedition === r.after);
+    const before = turnOf(r.after);
     const named = new Set(loadLinks().map((l) => l.name));
     return {
       workspaces: r.workspaces ?? (r.replyTo ? undefined : before?.workspaces),
@@ -316,7 +316,7 @@ export function stopWork(id?: string): string[] {
     // Its goal has nothing left to carry it on: one whose conversation never started goes with
     // it, and any other ends here, to be taken up again when you say.
     if (w.thread && goalFor(w.thread)?.status === "active" && !threadBusy(w.thread)) {
-      if (allTurns().some((t) => t.thread === w.thread)) stopGoal(w.thread, runEndsGoal("stopped")!);
+      if (turnsOf(w.thread).length > 0) stopGoal(w.thread, runEndsGoal("stopped")!);
       else clearGoal(w.thread);
     }
   }
@@ -350,7 +350,7 @@ async function goalCheck(thread: string, run: { id: string; status: string; text
   if (goalFor(thread)?.status !== "active") return;
   // You (or a chain) already have something on its way in this conversation: how that run ends decides.
   if (threadBusy(thread, run.id)) return;
-  const turn = allTurns().find((t) => t.expedition === run.id);
+  const turn = turnOf(run.id);
   // A plan you approved to start later is yours to start: no round is sent past it.
   const next = await afterRound(thread, run, { project: projectOf(thread).id, paused: isPaused(), waiting: !!turn?.parked && !turn.parked.aside });
   const goal = goalFor(thread);
@@ -402,7 +402,7 @@ export function afterResume() {
   drain();
   for (const g of loadGoals()) {
     if (g.status !== "active" || !g.owed) continue;
-    const turn = allTurns().find((t) => t.expedition === g.owed);
+    const turn = turnOf(g.owed);
     if (turn) void goalCheck(g.thread, { id: turn.expedition, status: turn.status, text: turn.reply }).catch((e) => failed("goal", e));
   }
 }

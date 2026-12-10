@@ -21,7 +21,7 @@ import { emit } from "../run/events.service.js";
 import { appendMemory } from "./memory.service.js";
 import { likenessTo } from "./meaning.service.js";
 import { addProjectNote } from "../projects/projects.service.js";
-import { allTurns } from "../../stores/threads.store.js";
+import { allTurns, turnOf } from "../../stores/threads.store.js";
 import { flat as clip } from "../../utils/helpers.js";
 import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
 import { checkRulesAfter } from "./rulecheck.service.js";
@@ -66,7 +66,7 @@ export const feedbackFor = (expedition: string) => allFeedback().find((f) => f.e
 // Rate a finished run. keep: also save the note as a standing note (see the top of this file).
 export function giveFeedback(expedition: string, o: { rating: unknown; note?: unknown; keep?: unknown; auto?: boolean }): Feedback {
   if (o.rating !== "up" && o.rating !== "down") throw new Error("Feedback is a thumbs up or a thumbs down.");
-  const turn = allTurns().find((t) => t.expedition === expedition);
+  const turn = turnOf(expedition);
   if (!turn) throw new Error("That run isn't on record, so there's nothing to attach feedback to.");
   if (turn.status === "running") throw new Error("That one is still running. Give feedback once it has finished.");
   const rawNote = String(o.note ?? "");
@@ -167,7 +167,7 @@ function skippedRuns(): Set<string> {
 // Skip a run on the Rate page: it was neither good nor bad, so it leaves the list (and the
 // header's count) without a thumb. It can still be rated under the answer later.
 export function skipRating(expedition: string): void {
-  const turn = allTurns().find((t) => t.expedition === expedition);
+  const turn = turnOf(expedition);
   if (!turn) throw new Error("That run isn't on record, so there's nothing to skip.");
   if (skippedRuns().has(expedition)) return;
   appendLine(SKIPPED_PATH, JSON.stringify({ time: new Date().toISOString(), expedition }));
