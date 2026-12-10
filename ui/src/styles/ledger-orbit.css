@@ -96,5 +96,5 @@
 
 /* Making an outpost. */
 :root[data-look="ledger"] .hub-new label { font: 600 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
-:root[data-look="ledger"] .hub-new label .con-quiet { font-weight: 400; letter-spacing: 0; text-transform: none; }
+:root[data-look="ledger"] .hub-new label .con-quiet { font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 :root[data-look="ledger"] :is(.hub-new input, .hub-new textarea) { border-color: var(--border); border-radius: 4px; }
