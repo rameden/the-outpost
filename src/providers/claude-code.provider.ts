@@ -19,7 +19,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Options, SDKMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import type { Tool } from "../tools/tools.tool.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
-import { campMcp, SIDE_BY_SIDE } from "./camptools.provider.js";
+import { campMcp, NOT_RUN_STOPPED, SIDE_BY_SIDE } from "./camptools.provider.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
 import { w } from "../services/crew/words.service.js";
 import { costOf } from "../services/run/costs.service.js";
@@ -86,8 +86,9 @@ export async function claudeLogin(force = false): Promise<LoginStatus> {
 
 // ---------- The camp's tools, served to Claude Code ----------
 // An MCP server (inside this process) exposing the agent's camp tools (camptools.provider.ts).
-function campServer(tools: Tool[], inContext: <R>(fn: () => R) => R, note: () => string | null = () => null, spillAs?: string): McpSdkServerConfigWithInstance {
-  return { type: "sdk", name: "camp", instance: campMcp(tools, { inContext, note, spillAs }) };
+// stopped: once it says so (Stop, or the budget), a call still waiting its turn in line isn't run.
+function campServer(tools: Tool[], inContext: <R>(fn: () => R) => R, note: () => string | null = () => null, spillAs?: string, stopped: () => boolean = () => false): McpSdkServerConfigWithInstance {
+  return { type: "sdk", name: "camp", instance: campMcp(tools, { inContext, note, spillAs, before: () => (stopped() ? { refuse: NOT_RUN_STOPPED } : undefined) }) };
 }
 export { SIDE_BY_SIDE };
 
@@ -193,7 +194,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     ...(r.effort ? { effort: r.effort as Options["effort"] } : {}),
     systemPrompt: r.system,
     tools: builtins,                                  // only web search/fetch, if any
-    mcpServers: { camp: campServer(r.tools, inContext, turnNote, r.spillAs) },
+    mcpServers: { camp: campServer(r.tools, inContext, turnNote, r.spillAs, () => abort.signal.aborted) },
     canUseTool: async (name, input) => {
       const refused = r.mayUse?.(name);
       if (refused) return { behavior: "deny", message: refused };
