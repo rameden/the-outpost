@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { Crew } from "./Crew.tsx";
+import { setLook } from "../stores/themes.store.ts";
 
 const S = {
   xp: { Scout: 120 },
@@ -15,7 +16,7 @@ const S = {
 } as unknown as CampState;
 
 beforeEach(() => { localStorage.clear(); vi.useFakeTimers(); });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); act(() => setLook("")); vi.useRealTimers(); });
 
 function show(store = createFeedStore()) {
   const onOpenAgent = vi.fn(), onOpenPicker = vi.fn(), onAdd = vi.fn();
@@ -252,4 +253,59 @@ test("with a decoration on, each crew member wears its costume over their icon, 
 test("with no decoration on, nobody wears a costume", () => {
   const { container } = show();
   expect(container.querySelector(".costume")).toBeNull();
+});
+
+// The Ledger look lays the bar out as its drawings have it. The look everyone knows is what every test above checks.
+const ledger = () => act(() => setLook("ledger"));
+
+test("under Ledger the slim row starts with the Crew label, which opens it up: no rail under the row", () => {
+  ledger();
+  const { container, bar } = show();
+  const more = screen.getByRole("button", { name: "Show more about the crew" });
+  expect(more.className).toBe("crew-cap");
+  expect(more.textContent).toBe("Crew");
+  expect(more.nextElementSibling).toBe(bar());
+  expect(container.querySelector(".crew-rail")).toBeNull();
+  expect(container.querySelector(".crew-head, .crew-add-card")).toBeNull();
+  expect(screen.getByRole("button", { name: "Add a crew member" }).className).toBe("hist-icon crew-add");
+  fireEvent.click(more);
+  expect(bar().classList.contains("slim")).toBe(false);
+  expect(localStorage.getItem("camp-crew")).toBe("cards");
+});
+
+test("under Ledger the cards have a line over them with the tally, the + as a card after the last one, and the rail under them", () => {
+  ledger();
+  localStorage.setItem("camp-crew", "cards");
+  const { container, bar, store, onAdd } = show();
+  expect(container.querySelector(".crew-cap")).toBeNull();
+  expect(container.querySelector(".crew-half")!.className).toBe("crew-half opened");
+  const head = container.querySelector(".crew-head")!;
+  expect([...head.children].map((c) => c.textContent)).toEqual(["Crew", "2"]);
+  expect(head.nextElementSibling).toBe(bar());
+  act(() => {
+    store.apply({ type: "expedition_start", id: "e1", task: "Look into it", source: "user", thread: "e1", expeditionId: "e1", seq: 1, time: "2026-11-10T09:00:00Z" } as CampEvent);
+    vi.advanceTimersByTime(50);
+  });
+  expect(head.querySelector(".crew-tally")!.textContent).toBe("2 · 1 out");
+  // The + is the last thing in the row of cards, and the only one.
+  const add = screen.getByRole("button", { name: "Add a crew member" });
+  expect(add.className).toBe("crew-add-card");
+  expect(bar().lastElementChild).toBe(add);
+  fireEvent.click(add);
+  expect(onAdd).toHaveBeenCalledTimes(1);
+  // A card is the markup it always was.
+  const scout = screen.getByRole("button", { name: "Open Scout's page" });
+  expect([...scout.children].map((c) => c.className)).toEqual(["avatar", "member-main"]);
+  fireEvent.click(screen.getByRole("button", { name: "Show less about the crew" }));
+  expect(bar().classList.contains("slim")).toBe(true);
+  expect(container.querySelector(".crew-head, .crew-add-card, .crew-rail")).toBeNull();
+});
+
+test("under Ledger, with the crew folded away, the rail under the roster still brings it back", () => {
+  ledger();
+  const { container } = show();
+  fireEvent.click(screen.getByRole("button", { name: "Hide the crew" }));
+  expect(container.querySelector(".crew")).toBeNull();
+  fireEvent.click(container.querySelector<HTMLElement>(".crew-rail")!);
+  expect(container.querySelector(".crew-cap")).not.toBeNull();
 });
