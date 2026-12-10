@@ -11,7 +11,7 @@ import type { FeedDetail } from "../condense.ts";
 import type { QuestNode } from "../reducer.ts";
 import { InStep } from "./InStep.tsx";
 import { Row } from "./Row.tsx";
-import { questState, secondsBetween, type RowState } from "./log.ts";
+import { questState, secondsBetween, type RowState } from "./derive.ts";
 import { useNow } from "./useNow.ts";
 
 const SAYS: Partial<Record<RowState, string>> = { working: "working", waiting: "waiting", stopped: "cut short" };

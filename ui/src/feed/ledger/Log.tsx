@@ -22,7 +22,7 @@ import { LogHead } from "./LogHead.tsx";
 import { OwnRow, whoOf } from "./OwnRow.tsx";
 import { ResultBox } from "./ResultBox.tsx";
 import { Row } from "./Row.tsx";
-import { filesOf, rowStateOf, unsent } from "./log.ts";
+import { filesOf, rowStateOf, unsent } from "./derive.ts";
 
 type View = (node: FeedNode) => ReactNode;
 type RowItem = QuestNode | StepsNode | PlanNode;

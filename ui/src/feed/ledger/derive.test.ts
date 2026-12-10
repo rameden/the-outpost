@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FeedNode, PlanNode, QuestNode } from "../reducer.ts";
-import { filesOf, planRows, questState, secondsBetween, unsent, verbOf } from "./log.ts";
+import { filesOf, planRows, questState, secondsBetween, unsent, verbOf } from "./derive.ts";
 
 const quest = (over: Partial<QuestNode>): QuestNode => ({ kind: "quest", id: "q1", who: "Scout", emoji: "🔭", status: null, nodes: [], ...over });
 const file = (id: string, path: string, change: "created" | "updated", bytes = 10): FeedNode => ({ kind: "file", id, who: "Scribe", path, change, bytes });

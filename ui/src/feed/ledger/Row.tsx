@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import { cClass, cx, nameNow, took } from "../../utils/format.ts";
 import { Marker } from "./Marker.tsx";
-import type { RowState } from "./log.ts";
+import type { RowState } from "./derive.ts";
 
 export type RowProps = {
   state: RowState;

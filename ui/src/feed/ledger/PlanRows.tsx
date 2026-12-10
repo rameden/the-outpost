@@ -2,7 +2,7 @@
 // under it whatever the plan wrote beneath that step. The box, its buttons and what they do are
 // the approval card's own (AskCard.tsx). A plan with nothing numbered in it is shown as written.
 
-import { planRows } from "./log.ts";
+import { planRows } from "./derive.ts";
 
 export function PlanRows({ body }: { body: string }) {
   const plan = planRows(body);

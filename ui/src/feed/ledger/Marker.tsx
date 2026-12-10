@@ -1,4 +1,4 @@
-import type { RowState } from "./log.ts";
+import type { RowState } from "./derive.ts";
 
 // The mark at the end of a row: a tick when it's done, a ring with a dot while it's going, a
 // clock while it waits on you, a cross or a dash when it didn't finish. The row says the same in

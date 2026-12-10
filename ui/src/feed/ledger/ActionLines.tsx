@@ -8,7 +8,7 @@ import { useContext, useState, type ReactNode } from "react";
 import { clock, cx, plural } from "../../utils/format.ts";
 import { Detail } from "../context/Detail.tsx";
 import type { FeedNode, ToolNode } from "../reducer.ts";
-import { verbOf } from "./log.ts";
+import { verbOf } from "./derive.ts";
 
 export const KEPT = 5; // how many lines Condensed leaves in sight
 

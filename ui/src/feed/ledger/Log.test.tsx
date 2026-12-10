@@ -18,11 +18,11 @@ afterEach(() => { cleanup(); act(() => setLook("")); vi.useRealTimers(); vi.unst
 
 let seq = 0;
 // Each event lands a minute after the last, unless it says when (`at`, in seconds from the start).
-function send(store: ReturnType<typeof createFeedStore>, ...bodies: (object & { at?: number })[]) {
+function send(store: ReturnType<typeof createFeedStore>, ...bodies: (Record<string, unknown> & { at?: number })[]) {
   act(() => {
     for (const { at, ...b } of bodies) {
       if (at !== undefined) vi.setSystemTime(T0 + at * 1000);
-      store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent);
+      store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as unknown as CampEvent);
     }
     vi.advanceTimersByTime(20); // the store tells React once per frame
   });
