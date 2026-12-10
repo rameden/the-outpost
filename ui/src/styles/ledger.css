@@ -175,6 +175,11 @@
 :root[data-look="ledger"] .choice.on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--accent); }
 :root[data-look="ledger"] .seg-btn[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--c); }
 :root[data-look="ledger"] .fv-chip[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--accent); }
+/* Where you are, at the top of the page, as a path: mono, lower case, a slash between. */
+:root[data-look="ledger"] .set-head .crumbs { font: 12px var(--mono); text-transform: lowercase; color: var(--faint); }
+:root[data-look="ledger"] .set-head .crumbs b { font-weight: 400; }
+:root[data-look="ledger"] .set-head .crumbs span { margin: 0; font-size: 0; }
+:root[data-look="ledger"] .set-head .crumbs span::before { content: "/"; font-size: 12px; }
 
 /* ---------- The crew member's drawer ---------- */
 /* It comes in from the edge behind a 2px line, where its shadow was. */
