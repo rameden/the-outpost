@@ -92,6 +92,32 @@ export class RunStore {
   abandon() { this.closed = true; held.delete(this.path); }
 }
 
+// The transcripts of a conversation's runs that are going right now, to read and nothing else (a
+// side question: services/run/side.service.ts). Each save writes the file whole and swaps it in,
+// so a read here never sees half of one, and the run that's writing it is none the wiser.
+export function liveTranscripts(thread: string): SavedRun[] {
+  const start = `${thread}_`.replace(/[^\w.-]+/g, "_");
+  let names: string[];
+  try { names = readdirSync(RUNS_DIR); } catch { return []; }
+  return names.filter((n) => n.startsWith(start) && n.endsWith(".json")).sort()
+    .map((n) => readJsonFile<SavedRun | null>(`${RUNS_DIR}/${n}`, null))
+    .filter((s): s is SavedRun => valid(s) && isLiveRun(s.run));
+}
+
+// How many messages are kept of a run's work, over every crew member's transcript of it: what a
+// run that picks it up has restored to it.
+export function keptMessages(expedition: string): number {
+  let names: string[];
+  try { names = readdirSync(RUNS_DIR); } catch { return 0; }
+  let n = 0;
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const saved = readJsonFile<SavedRun | null>(`${RUNS_DIR}/${name}`, null);
+    if (valid(saved) && saved.run.startsWith(`${expedition}:`)) n += saved.messages.length;
+  }
+  return n;
+}
+
 const INTERRUPTED = "[Interrupted: this task broke off before a result for this call was recorded. If you still need it, make the call again: anything that already changed something is not done a second time.]";
 // What a run is told when it's sent back to work it finished a moment ago (a failing check, a merge
 // that met someone else's change, findings from a review): its own transcript is above.

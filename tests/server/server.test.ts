@@ -3,13 +3,17 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 import { startServer } from "../helpers/server.ts";
 
 const camp = enterSandbox("server");
+// Every test here starts a camp of its own in this one folder, and some close theirs with a run
+// going: left on, each such run would be picked up by the next test's camp (tests/server/queue-restart.test.ts covers that).
+mkdirSync(join(camp, "camp"), { recursive: true });
+writeFileSync(join(camp, "camp", "settings.json"), JSON.stringify({ agents: {}, pickUp: "off" }));
 
 const freePort = () => new Promise<number>((ok) => {
   const s = createServer();

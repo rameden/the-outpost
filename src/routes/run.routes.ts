@@ -15,7 +15,7 @@ import { allTurns, setPlanAside } from "../stores/threads.store.js";
 import { autoRateUnrated, giveFeedback, skipRating, unratedList } from "../services/memory/feedback.service.js";
 import { adhdVersion } from "../services/run/adhdversion.service.js";
 import { recordSignal, sendsFindingsBack, signalText } from "../stores/signals.store.js";
-import { aboutWork, afterResume, drain, keepQueue, kickGoal, planStarted, queuedWork, runningWork, stopWork } from "../services/run/queue.service.js";
+import { aboutWork, afterResume, drain, keepQueue, kickGoal, leaveCutOff, planStarted, queuedWork, runningWork, stopWork } from "../services/run/queue.service.js";
 import { notePaused } from "../services/jobs/ticks.service.js";
 import { refuse, send } from "../utils/http.js";
 import { flag, optionalText, sent, text } from "../utils/body.js";
@@ -133,6 +133,13 @@ export const runRoutes: Route[] = [
     if (!w) throw refuse(404, "That one isn't waiting any more.");
     delete w.after; delete w.held;
     drain();
+    return send(res, 200, { ok: true });
+  }),
+
+  // A run a restart cut off that waits on you to say (its card on the page): leave it as it is
+  // ({ id }). It keeps its Resume, in its conversation.
+  post("/api/cut-off/leave", { id: sent }, ({ res, body }) => {
+    leaveCutOff(String(body.id));
     return send(res, 200, { ok: true });
   }),
 

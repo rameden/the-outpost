@@ -7,6 +7,7 @@ import type { ComposerHandle } from "../../components/Composer.tsx";
 import type { TicketStart } from "../../components/JiraPage.tsx";
 import { tell } from "../../components/StatusLine.tsx";
 import type { OpenAsk } from "../../feed/reducer.ts";
+import { openSide } from "../../feed/side.ts";
 import type { FeedStore } from "../../feed/store.ts";
 import { api, errorText } from "../../services/api.service.ts";
 import { pageCommand } from "../../services/bus.service.ts";
@@ -130,6 +131,8 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     pause: (arg) => void pauseAll(true, arg.trim()),
     resume: () => void pauseAll(false),
     adhd: (arg) => adhd(arg),
+    // A side question: the Side panel opens on this conversation and asks it (feed/Side.tsx).
+    btw: (arg) => { if (conversation) openSide(conversation.id, arg); else tell(store, "A side question is about a conversation: open one, or send a message first."); },
     week: (arg) => void weekReview(arg),
     prstudy: (arg) => void prStudy(arg),
   };

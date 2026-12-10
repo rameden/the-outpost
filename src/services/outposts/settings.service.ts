@@ -46,6 +46,7 @@ type Settings = {
   refusalFallback?: boolean; // on the API: a request a model declines is carried on by another Claude model (on unless false)
   parallel?: number;      // how many expeditions mission control runs at once (the rest wait)
   questsAtOnce?: number;  // how many dispatched quests run at once, across every expedition
+  pickUp?: PickUpMode;    // a run a restart cut off: picked up by itself ("on", unless set), offered on a card ("ask"), or left ("off")
   selfEdit?: boolean;     // let agents edit the camp's own source (src/, tests/, evals/, package.json)
   autoTitles?: boolean;   // name new conversations with the smallest model (titles.service.ts)
   adhdReplies?: boolean;  // the crew writes ADHD-style replies (config/replystyle.ts, added to every prompt in agent.service.ts)
@@ -331,6 +332,18 @@ export function setDrive(c: { brief?: unknown; briefAt?: unknown; briefNews?: un
   if (typeof c.nightFrom === "string" && CLOCK.test(c.nightFrom)) next.nightFrom = c.nightFrom.padStart(5, "0");
   if (typeof c.nightTo === "string" && CLOCK.test(c.nightTo)) next.nightTo = c.nightTo.padStart(5, "0");
   if (Object.keys(next).length) s.drive = next; else delete s.drive;
+  save(s);
+}
+
+// A run a restart cut off part-way (queue.service.ts): the outpost picks it up by itself, asks
+// first with a card on the page, or leaves it as it is until you resume it.
+export const PICKUP_MODES = ["on", "ask", "off"] as const;
+export type PickUpMode = (typeof PICKUP_MODES)[number];
+export const isPickUpMode = (v: unknown): v is PickUpMode => (PICKUP_MODES as readonly unknown[]).includes(v);
+export const pickUpMode = (): PickUpMode => { const m = read().pickUp; return isPickUpMode(m) ? m : "on"; };
+export function setPickUpMode(mode: PickUpMode) {
+  const s = load();
+  if (mode === "on") delete s.pickUp; else s.pickUp = mode;
   save(s);
 }
 

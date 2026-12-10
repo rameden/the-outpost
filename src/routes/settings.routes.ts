@@ -3,7 +3,7 @@
 import { emit } from "../services/run/events.service.js";
 import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service.js";
 import { listModels } from "../providers/models.provider.js";
-import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
+import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
 import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "../providers/acp.provider.js";
 import { runnerState, runnersState } from "../providers/runners.provider.js";
@@ -281,6 +281,13 @@ export const settingsRoutes: Route[] = [
     emit({ type: "changed", what: "settings" });
     return send(res, 200, { ok: true, runner: await runnerState(cfg.id) });
   }, { fails: fixableOr(500), localOnly: true }),
+
+  // A run a restart cut off: picked up by itself, asked about first, or left ({ mode: "on" | "ask" | "off" }).
+  post("/api/pick-up", { mode: sent }, ({ res, body }) => {
+    if (!isPickUpMode(body.mode)) throw refuse(400, "Pick one of: on, ask, off.");
+    setPickUpMode(body.mode);
+    return send(res, 200, { ok: true, pickUp: pickUpMode() });
+  }),
 
   // How many expeditions run at once ({ parallel: 1–8 }).
   post("/api/parallel", { parallel: sent }, ({ res, body }) => {

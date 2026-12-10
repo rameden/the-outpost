@@ -21,6 +21,7 @@ import { ticketsRoutes } from "./tickets.routes.js";
 import { reportsRoutes } from "./reports.routes.js";
 import { jobsRoutes } from "./jobs.routes.js";
 import { runRoutes } from "./run.routes.js";
+import { sideRoutes } from "./side.routes.js";
 import { liveRoutes } from "./live.routes.js";
 import { pageRoutes } from "./page.routes.js";
 
@@ -44,6 +45,7 @@ export const ROUTES: Route[] = [
   ...reportsRoutes,
   ...jobsRoutes,
   ...runRoutes,
+  ...sideRoutes,
   ...liveRoutes,
   ...pageRoutes,
 ];

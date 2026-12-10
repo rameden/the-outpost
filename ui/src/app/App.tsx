@@ -25,6 +25,8 @@ import { Presence } from "../components/Presence.tsx";
 import { hear, MENU_BROWSER } from "../services/bus.service.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
 import { FindingsDock } from "../feed/FindingsDock.tsx";
+import { SidePanel } from "../feed/Side.tsx";
+import { useSideOpen } from "../feed/side.ts";
 import { Palette } from "../components/Palette.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
@@ -57,6 +59,7 @@ import { StatusLine, tell, complain } from "../components/StatusLine.tsx";
 import { ModelPicker } from "../components/ModelPicker.tsx";
 import { DETAIL_KEY, parseDetail, type FeedDetail } from "../feed/condense.ts";
 import { Waiting } from "../components/Waiting.tsx";
+import { CutOff } from "../components/CutOff.tsx";
 import { activityOf } from "../feed/conversation.ts";
 import { DefaultProjectHint } from "../components/DefaultProjectHint.tsx";
 import type { Address } from "../utils/address.ts";
@@ -201,6 +204,9 @@ export function App({ store }: { store: FeedStore }) {
   // Everything that needs you, wherever it is (needs.ts). Having a conversation open marks what's in it as seen.
   const activity = useFeed(store, activityOf);
   const convRunning = !!(conversation && activity[conversation.id]?.running);
+  // The Side panel belongs to the conversation it was opened on: it shows there and nowhere else.
+  const sideOpen = useSideOpen();
+  const sideHere = sideOpen && sideOpen.thread === thread && !page && !missing ? sideOpen : null;
   const { worktrees, mergedPaths, stepLooks, stepChanged, worktreeStep } = useWorktrees(S, conversation, convRunning);
   const { needs, inbox, onSeenAll } = useNeeds(S, conversation, thread, activity, asks.length);
   const { goToNeed, nextDecision, openQuest } = useJumps({ S, store, view, setView, asks });
@@ -367,7 +373,7 @@ export function App({ store }: { store: FeedStore }) {
                 </ZoneBoundary>
               );
               case "chat": return (
-                <main className="mission">
+                <main className={sideHere ? "mission side-open" : "mission"}>
                   {/* Going somewhere else gives it another go: the trouble may be one conversation's. */}
                   <ZoneBoundary name={page ? "This page" : "This conversation"} resetKey={draftKey}>
                   {page === "project" && S && project ? (
@@ -403,6 +409,7 @@ export function App({ store }: { store: FeedStore }) {
                   <Dock>
                     {/* The message box belongs to conversations: the pages (Projects, a project, Jira, the wiki) don't have one. */}
                     {suggestHere && !page && <DefaultProjectHint key={suggestHere.id} project={suggestHere} onSet={(id) => void setDefaultProject(id)} />}
+                    {S && !page && <ZoneBoundary name="Cut off by a restart"><CutOff S={S} refresh={refresh} /></ZoneBoundary>}
                     {S && !page && <ZoneBoundary name="What's waiting"><Waiting S={S} onOpenInbox={openInbox} here={context?.live ?? context?.replyTo} /></ZoneBoundary>}
                     {/* What the page has to say back (nothing to rate, a file it couldn't find, "queued"). All runs shows the ones it records in the feed itself. */}
                     <StatusLine skipFed={inAll} />
@@ -414,6 +421,8 @@ export function App({ store }: { store: FeedStore }) {
                         onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} projectPick={projectPick} />
                     </ZoneBoundary>
                   </Dock>
+                  {/* Questions asked on the side of this conversation, beside it (feed/Side.tsx). */}
+                  {sideHere && <ZoneBoundary name="Side"><SidePanel open={sideHere} live={convRunning ? liveRun : undefined} /></ZoneBoundary>}
                 </main>
               );
               case "files": return state === "collapsed"
