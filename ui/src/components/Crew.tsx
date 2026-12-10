@@ -16,10 +16,9 @@
 // half adds a crew member. Click an agent for its page;
 // on a card, click the model line to change model, effort, or turns.
 //
-// Under the Ledger look the bar is laid out as its drawings have it. Slim: the "Crew" label sits at
-// the start of the row and is what opens it up, so there is no rail under the row. Opened up: a line
-// over the cards with the label and a tally (how many, and how many are out), the + as a dashed card
-// after the last one, and the rail under the cards folds them down again.
+// Under the Ledger look the cards are laid out as its drawings have them: a line over them with
+// the label and a tally (how many, and how many are out), and the + as a dashed card after the
+// last one. The rail under the roster opens and folds them, as it does in the look everyone knows.
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
@@ -137,12 +136,6 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
       </button>
     ) : (
     <div className={cx("crew-half", opened && "opened")}>
-    {ledger && slim && S && (
-      <button type="button" className="crew-cap" aria-expanded="false" aria-label={`Show more about the ${w("crew")}`}
-        title={`Open the ${w("crew")} up into cards: level, model, and what each is doing`} onClick={toggle}>
-        <span>{w("Crew")}</span><Icon name="chevron" />
-      </button>
-    )}
     {opened && S && <div className="crew-head"><span>{w("Crew")}</span><span className="crew-tally">{S.characters.length}{busy > 0 && ` · ${busy} out`}</span></div>}
     <section className={cx("crew", slim && "slim")} aria-label={`The ${w("crew")}`} ref={bar}>
       {S?.characters.map((c) => {
@@ -201,7 +194,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
       <button type="button" className="zone-rail crew-rail" aria-expanded="false" aria-label={`Show the ${w("crew")}`} title={`Show the ${w("crew")}`} onClick={toggle}>
         <Icon name="users" /><span>{w("Crew")}</span><Icon name="chevronRight" />
       </button>
-    ) : S && !(ledger && slim) && (
+    ) : S && (
       <button type="button" className="zone-rail crew-rail" aria-expanded={!slim} aria-label={slim ? `Show more about the ${w("crew")}` : `Show less about the ${w("crew")}`}
         title={slim ? `Open the ${w("crew")} up into cards: level, model, and what each is doing` : `Fold the ${w("crew")} down to a slim strip`} onClick={toggle}>
         <Icon name="users" /><span>{w("Crew")}</span><Icon name={slim ? "chevron" : "chevronUp"} />
