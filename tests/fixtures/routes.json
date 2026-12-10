@@ -275,6 +275,7 @@
   {"method":"POST","path":"/api/wiki/remove","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/wiki/save","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/assets/","match":"prefix","public":true,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/browser","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/c","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/events","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
   {"method":"GET","path":"/home","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},

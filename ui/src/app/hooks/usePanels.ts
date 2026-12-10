@@ -2,11 +2,12 @@
 // layout they sit in, and focus mode, which closes them all and brings them back. And the browser,
 // which isn't one of them: it opens on a stage beside the layout (browser/BrowserStage.tsx).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { storeGet, storeSet } from "../../services/api.service.ts";
 import type { ZoneState } from "../../components/Zones.tsx";
 import { matches } from "../../config/shortcuts.ts";
-import { OPEN_BROWSER } from "../../services/bus.service.ts";
+import { OPEN_BROWSER, say } from "../../services/bus.service.ts";
+import { useBrowserOut } from "../../browser/popout.ts";
 import { focusPlan, loadLayout, minDrawn, PANELS, placed, saveLayout, type Layout, type Panel, type Part } from "../../utils/layout.ts";
 
 const RAIL = 30; // a closed panel's tab, in pixels (.zone-rail)
@@ -44,9 +45,26 @@ export function usePanels(hasFiles: boolean) {
   // The in-app browser, on its stage beside the layout (browser/BrowserStage.tsx): open or not
   // (remembered). This is the one switch: /browser, View → Browser, the header's button and "Open
   // the browser" in the conversation all turn it. Nothing opens it by itself.
-  const [browserOpen, setBrowserOpen] = useState(() => storeGet("camp-browser-open") === "1");
-  const showBrowser = useCallback((on: boolean) => { setBrowserOpen(on); storeSet("camp-browser-open", on ? "1" : "0"); }, []);
-  const toggleBrowser = useCallback(() => setBrowserOpen((on) => { storeSet("camp-browser-open", on ? "0" : "1"); return !on; }), []);
+  // While it's out in a window of its own (browser/popout.ts) the stage isn't drawn, whatever the
+  // switch says, and each of those brings that window forward instead: there is one browser. The
+  // switch is left as it was, so closing the window gives the stage back.
+  const { out: browserOut, moveOut, forward } = useBrowserOut();
+  const [browserKept, setBrowserKept] = useState(() => storeGet("camp-browser-open") === "1");
+  const browserOpen = browserKept && !browserOut;
+  const outNow = useRef(browserOut);
+  outNow.current = browserOut;
+  const showBrowser = useCallback((on: boolean) => {
+    if (outNow.current) { if (on) forward(); return; }
+    setBrowserKept(on); storeSet("camp-browser-open", on ? "1" : "0");
+  }, [forward]);
+  const toggleBrowser = useCallback(() => {
+    if (outNow.current) return forward();
+    setBrowserKept((on) => { storeSet("camp-browser-open", on ? "0" : "1"); return !on; });
+  }, [forward]);
+  // "Move to its own window", on the stage. A browser that won't open one says so and keeps the stage.
+  const popOutBrowser = useCallback(() => {
+    if (!moveOut()) say({ do: "tell", text: "This browser wouldn't open a new window. Allow pop-ups for this page and try again.", error: true });
+  }, [moveOut]);
 
   // History closes to a tab too (remembered).
   // On a narrow page, where it would sit above the conversation, it starts closed unless you've opened it.
@@ -79,7 +97,8 @@ export function usePanels(hasFiles: boolean) {
   // The Workspace's tab, pressed while the browser has the stage: the browser closes and the Workspace is open.
   const leaveBrowserForHistory = useCallback(() => { showBrowser(false); setHistoryOpen(true); storeSet("camp-history-open", "1"); }, [showBrowser]);
   // "Open the browser" under a crew member's browsing in the conversation (feed/BrowsingRow.tsx) shows it.
-  // (A crew member opening a page doesn't: nothing opens the browser by itself.)
+  // (A crew member opening a page doesn't: nothing opens the browser by itself.) Out in its own
+  // window, that window comes forward.
   useEffect(() => {
     const show = () => showBrowser(true);
     window.addEventListener(OPEN_BROWSER, show);
@@ -104,7 +123,7 @@ export function usePanels(hasFiles: boolean) {
   };
 
   return {
-    toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, leaveBrowserForHistory, frameLeast, browserOpen, showBrowser, toggleBrowser,
+    toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, leaveBrowserForHistory, frameLeast, browserOpen, browserOut, showBrowser, toggleBrowser, popOutBrowser,
     layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, drawnAs, hasNotes, focused, toggleFocus,
   };
 }

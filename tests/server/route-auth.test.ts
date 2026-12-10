@@ -54,7 +54,7 @@ test("a method a route doesn't answer is still turned away at the gate", async (
 
 test("the public routes answer without a key, each for itself", async () => {
   const pub = routes.filter((r) => r.public);
-  assert.equal(pub.length, 17);
+  assert.equal(pub.length, 18);
   for (const r of pub) {
     if (r.path === "/api/login") continue; // below: it has a 401 of its own
     for (const key of [null, "nope"]) {

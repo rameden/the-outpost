@@ -172,6 +172,6 @@ test("the tour's films are drawn by the page itself, so its policy needs nothing
 });
 
 test("the page's own addresses are the page; the camp's paths and the tour keep theirs", () => {
-  for (const at of ["/home", "/all", "/new", "/c/abc", "/p/site", "/p/site/new", "/projects", "/tickets", "/activity", "/activity/jobs", "/memory/member/scout", "/settings/models"]) assert.ok(isAppPath(at), at);
+  for (const at of ["/home", "/all", "/new", "/c/abc", "/p/site", "/p/site/new", "/projects", "/tickets", "/activity", "/activity/jobs", "/memory/member/scout", "/settings/models", "/browser"]) assert.ok(isAppPath(at), at);
   for (const at of ["/", "/api/state", "/api/c", "/assets/index.js", "/events", "/splash", "/hub.html", "/oauth2/start", "/cats", "/c/../api/state"]) assert.ok(!isAppPath(at), at);
 });

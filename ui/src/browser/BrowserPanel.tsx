@@ -75,7 +75,9 @@ export { shownUrl, tabLabel };
 
 // onAttach: hands a saved picture to the message box. Without it (a page with no message box) there's no camera.
 // project: the id of the project you're in, whose last page the address bar suggests.
-export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, project }: { onHide: () => void; onAttach?: (shot: BrowserScreenshot) => void; project?: string }) {
+// onPopOut: moves the browser to a window of its own (popout.ts); given on the stage only.
+// alone: it's in that window (BrowserWindow.tsx), where the X closes the window.
+export const BrowserPanel = memo(function BrowserPanel({ onHide, onPopOut, alone, onAttach, project }: { onHide: () => void; onPopOut?: () => void; alone?: boolean; onAttach?: (shot: BrowserScreenshot) => void | Promise<void>; project?: string }) {
   const { state, frames, dropped, console: lines, network, error: unreachable, refresh, setState, setBookmarks } = useBrowser(true);
   const tabs = state?.tabs ?? [];
   const front = tabs.find((t) => t.id === state?.front) ?? null;
@@ -166,7 +168,8 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
           </div>
           )}
           {!off && <button type="button" className="hist-icon" aria-label="New tab" title="New tab" onClick={() => void newTab()}><Icon name="plus" /></button>}
-          <button type="button" className="hist-icon browser-close" aria-label="Close the browser" title="Close the browser (Esc). Its tabs stay open." onClick={onHide}><Icon name="x" /></button>
+          {onPopOut && <button type="button" className="hist-icon browser-out" aria-label="Move to its own window" title="Move the browser to a window of its own. Closing that window brings it back here." onClick={onPopOut}><Icon name="expand" /></button>}
+          <button type="button" className="hist-icon browser-close" aria-label="Close the browser" title={alone ? "Close this window. The browser goes back beside the conversation, and its tabs stay open." : "Close the browser (Esc). Its tabs stay open."} onClick={onHide}><Icon name="x" /></button>
         </div>
         {off ? (
           <div className="browser-off" role="status">

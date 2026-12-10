@@ -65,6 +65,8 @@ test("popup: what a page's new windows become", () => {
     ["empty, from window.open('')", MAE, "", { act: "hidden" }],
     ["about:blank", MAE, "about:blank", { act: "hidden" }],
     ["its own page, with the page's key", MAE, "http://localhost:4747/api/files/raw?t=secret", { act: "child" }],
+    ["the browser in a window of its own", MAE, "http://localhost:4747/browser", { act: "child" }],
+    ["another outpost's browser", MAE, "http://localhost:4748/browser", { act: "browser", url: "http://localhost:4748/browser" }],
     ["its own page, by the other name", MAE, "http://127.0.0.1:4747/splash", { act: "child" }],
     ["chart's own page", CHART, "http://localhost:4700/", { act: "child" }],
     ["chart's Take the Tour (an outpost's /splash)", CHART, "http://localhost:4747/splash", { act: "browser", url: "http://localhost:4747/splash" }],

@@ -4,6 +4,7 @@
 //   /home  /all  /new  /p/<project>/new  /c/<conversation>  /p/<project>  /projects  /tickets  /rate
 //   /activity[/inbox|usage|stats|automatic|jobs]  /memory[/map|/wiki|/member/<id>][?page=<wiki page>]
 //   /settings/<section>  (Settings over whatever page is under it)
+//   /browser  (the browser alone, in a window of its own: browser/BrowserWindow.tsx)
 //
 // The bare "/" is what it always was: the page you had open last (kept in this browser). An
 // address holds nothing secret, only which page; anyone it's sent to still has to be signed in to
@@ -14,8 +15,9 @@
 import { ACTIVITY_TABS, type ActivityTab, type View } from "../feed/conversation.ts";
 import { isSettingsSection, type SettingsSection } from "../settings/sections.ts";
 
-// Where an address goes: a page, Settings over the page under it, or both.
-export type Address = { view?: View; settings?: SettingsSection };
+// Where an address goes: a page, Settings over the page under it, or both. Or the browser alone,
+// which isn't a page of the outpost's: it's what a window of its own shows (main.tsx).
+export type Address = { view?: View; settings?: SettingsSection; browser?: true };
 
 // Activity's tabs as they read in an address ("unasked" is Automatic work).
 const ACTIVITY_SLUG: Record<ActivityTab, string> = { inbox: "inbox", pulls: "pull-requests", usage: "usage", stats: "stats", unasked: "automatic", jobs: "jobs" };
@@ -71,6 +73,7 @@ export function placeAt(pathname: string, search = ""): Address | null {
       const tab = second === "map" ? "map" as const : second === "wiki" ? "wiki" as const : member ? "member" as const : undefined;
       return { view: { kind: "memory", ...(tab ? { tab } : {}), ...(member ? { member } : {}), ...(page ? { page } : {}) } };
     }
+    case "browser": return second ? null : { browser: true };
     case "settings": return { settings: isSettingsSection(second ?? null) ? second as SettingsSection : "general" };
   }
   return null;
