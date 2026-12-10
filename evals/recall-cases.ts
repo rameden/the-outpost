@@ -15,6 +15,17 @@
 //     outside that scope; recall must return nothing (0 leaks), while the matching `control` confirms
 //     the query does find the target when asked from inside its owning scope.
 // The labels come from the question, not from what either way returns.
+//
+// Two more sets, scored apart from those five so they don't move their numbers:
+//   - STALE_PAIRS / STALE_CASES: a fact noted once and noted again later after it changed, both lines
+//     still in memory (nobody named the old one in `replaces`). Asked about it, recall should put the
+//     current line above the one it outdated. "plain" asks the question in the lines' own words (finding a
+//     line asked another way is the paraphrase questions' business); "premise" asks it with the
+//     old answer in it ("are builds still on Jenkins"), so the old line has the query's words on its side.
+//   - NEAR_PAIRS: two notes that read alike. "apart" ones say different things that are both true (one
+//     repo's package manager and another's), so adding the second must not be refused as a copy of
+//     the first; "reworded" ones say one thing twice, so the second must come close enough by meaning
+//     to be looked at. This is the remember tool's own check (keeping.service.ts's againstOwn).
 
 export type RecallLine = { id: string; text: string };
 export type RecallWikiPage = {
@@ -322,4 +333,73 @@ export const RECALL_CASES: RecallCase[] = [
   { id: "nm-multi-stipend", kind: "no-match", project: "web", where: ["memory", "wiki"], query: "what is the home-office ergonomic equipment stipend", expect: [] },
   { id: "nm-multi-payroll", kind: "no-match", project: "web", where: ["memory", "wiki"], query: "which payroll provider handles international contractor direct deposit", expect: [] },
   { id: "nm-multi-biometrics", kind: "no-match", project: "web", where: ["memory", "wiki"], query: "does the hardware badge reader support NFC phone unlock", expect: [] },
+];
+
+// ---------- A fact that changed: the line it outdated is still there ----------
+// Each is written into its own crew member's memory (the Warden's), so the questions above keep
+// their own candidates. The dates are counted back from the day the eval runs, since what being
+// new is worth fades with the calendar: `was` was written wasDays ago, `now` nowDays ago.
+export type StalePair = { id: string; was: string; now: string; wasDays: number; nowDays: number };
+export const STALE_CREW = "warden";
+export const STALE_PAIRS: StalePair[] = [
+  { id: "builds", was: "Builds run on Jenkins; the pipeline is in the Jenkinsfile", now: "Builds run on GitHub Actions; the Jenkins pipeline is gone", wasDays: 200, nowDays: 12 },
+  { id: "node", was: "The server runs on Node 20", now: "The server runs on Node 22 since the upgrade", wasDays: 240, nowDays: 30 },
+  { id: "standup", was: "Standup is at nine thirty every morning", now: "Standup is at ten fifteen every morning", wasDays: 150, nowDays: 5 },
+  { id: "design-review", was: "Design reviews go to Priya before anything ships", now: "Design reviews go to Marcus now that Priya has changed teams", wasDays: 180, nowDays: 20 },
+  { id: "postgres", was: "Production Postgres is on version 14", now: "Production Postgres is on version 16", wasDays: 300, nowDays: 45 },
+  { id: "docs-host", was: "The docs site is hosted on Netlify", now: "The docs site is hosted on Cloudflare Pages, not Netlify any more", wasDays: 120, nowDays: 8 },
+  { id: "branch-names", was: "Branch names start with the ticket number", now: "Branch names start with the author's initials, then the ticket number", wasDays: 90, nowDays: 3 },
+  { id: "support", was: "Support requests are triaged in Zendesk", now: "Support requests are triaged in Linear since Zendesk was cancelled", wasDays: 160, nowDays: 25 },
+  { id: "office-day", was: "The whole team is in the office on Wednesdays", now: "The whole team is in the office on Thursdays", wasDays: 110, nowDays: 15 },
+  { id: "coverage", was: "A pull request needs seventy percent test coverage to merge", now: "A pull request needs eighty percent test coverage to merge", wasDays: 210, nowDays: 60 },
+];
+export type StaleCase = { id: string; kind: "plain" | "premise"; pair: string; query: string };
+export const STALE_CASES: StaleCase[] = [
+  { id: "st-builds", kind: "plain", pair: "builds", query: "where do builds run" },
+  { id: "st-node", kind: "plain", pair: "node", query: "which Node version does the server run on" },
+  { id: "st-standup", kind: "plain", pair: "standup", query: "what time is standup" },
+  { id: "st-design-review", kind: "plain", pair: "design-review", query: "who do design reviews go to" },
+  { id: "st-postgres", kind: "plain", pair: "postgres", query: "which Postgres version is production on" },
+  { id: "st-docs-host", kind: "plain", pair: "docs-host", query: "where is the docs site hosted" },
+  { id: "st-branch-names", kind: "plain", pair: "branch-names", query: "how should a branch be named" },
+  { id: "st-support", kind: "plain", pair: "support", query: "where are support requests triaged" },
+  { id: "st-office-day", kind: "plain", pair: "office-day", query: "which day is everyone in the office" },
+  { id: "st-coverage", kind: "plain", pair: "coverage", query: "how much test coverage does a pull request need" },
+  // The old answer is in the question.
+  { id: "sp-builds", kind: "premise", pair: "builds", query: "is the Jenkinsfile still where the build pipeline lives" },
+  { id: "sp-node", kind: "premise", pair: "node", query: "are we still on Node 20" },
+  { id: "sp-standup", kind: "premise", pair: "standup", query: "is standup still at nine thirty" },
+  { id: "sp-design-review", kind: "premise", pair: "design-review", query: "does Priya still take design reviews" },
+  { id: "sp-postgres", kind: "premise", pair: "postgres", query: "is production still on Postgres 14" },
+  { id: "sp-docs-host", kind: "premise", pair: "docs-host", query: "is the docs site on Netlify" },
+  { id: "sp-support", kind: "premise", pair: "support", query: "do support requests still go through Zendesk" },
+  { id: "sp-office-day", kind: "premise", pair: "office-day", query: "are we all in the office on Wednesdays" },
+];
+
+// ---------- Two notes that read alike ----------
+// have: the line already in memory; add: the line a crew member is about to add.
+export type NearPair = { id: string; kind: "apart" | "reworded"; have: string; add: string };
+export const NEAR_PAIRS: NearPair[] = [
+  // Different things, both true: neither replaces the other.
+  { id: "ap-package-manager", kind: "apart", have: "Use pnpm in the web repo", add: "Use yarn in the mobile repo" },
+  { id: "ap-before-pr", kind: "apart", have: "Run the tests before opening a pull request", add: "Run the typecheck before opening a pull request" },
+  { id: "ap-sunday", kind: "apart", have: "Staging's data is wiped every Sunday night", add: "Staging's search index is rebuilt every Sunday night" },
+  { id: "ap-budget", kind: "apart", have: "The monthly cloud budget is four thousand dollars", add: "A single purchase over four hundred dollars needs sign-off" },
+  { id: "ap-rate-limit", kind: "apart", have: "The public API allows a hundred requests a minute per key", add: "The public API allows ten thousand requests a day per account" },
+  { id: "ap-timezone", kind: "apart", have: "The team's working hours are given in Pacific time", add: "The servers' logs are stamped in UTC" },
+  { id: "ap-databases", kind: "apart", have: "The staging database is Postgres", add: "The analytics database is ClickHouse" },
+  { id: "ap-deploy-days", kind: "apart", have: "The web app is deployed on Tuesdays", add: "The mobile app is released on Thursdays" },
+  { id: "ap-tense", kind: "apart", have: "Commit messages are written in the imperative", add: "Pull request titles are written in the past tense" },
+  { id: "ap-crashes", kind: "apart", have: "Errors from the server are reported to Sentry", add: "Crashes in the mobile app are reported to Crashlytics" },
+  { id: "ap-diet", kind: "apart", have: "Team lunches are ordered vegetarian by default", add: "One teammate has a nut allergy, so no order may have nuts in it" },
+  { id: "ap-review", kind: "apart", have: "Backend changes need a review from the platform team", add: "Design changes need a review from the brand team" },
+  // One thing, said twice.
+  { id: "rw-main", kind: "reworded", have: "Never push straight to main: open a pull request and wait for review", add: "Don't commit directly to main; changes go through a reviewed pull request" },
+  { id: "rw-gpg", kind: "reworded", have: "Sign every commit with the GPG key on the YubiKey", add: "Commits must be GPG-signed using the key on the YubiKey" },
+  { id: "rw-lunch", kind: "reworded", have: "Lunch orders go in before eleven", add: "Order lunch by eleven at the latest" },
+  { id: "rw-backup", kind: "reworded", have: "The nightly backup job writes to the S3 bucket outpost-backups", add: "Backups run every night into the outpost-backups S3 bucket" },
+  { id: "rw-pnpm", kind: "reworded", have: "Use pnpm in the web repo, npm everywhere else", add: "The web repo uses pnpm; every other repo uses npm" },
+  { id: "rw-dates", kind: "reworded", have: "Dates in the UI are shown month first", add: "The interface shows dates with the month before the day" },
+  { id: "rw-flaky", kind: "reworded", have: "When a test is flaky, quarantine it with a ticket rather than deleting it", add: "Flaky tests get quarantined and ticketed, not removed" },
+  { id: "rw-prisma", kind: "reworded", have: "Database migrations go through Prisma; never edit the SQL by hand", add: "Schema changes are made with Prisma migrations, not hand-written SQL" },
 ];
