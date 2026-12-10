@@ -1,17 +1,17 @@
 /* ---------- Settings ---------- */
 .icon-btn { position: relative; }
-.icon-btn .badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.icon-btn .badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
 /* A modal over the camp: dimmed backdrop, a centered panel. Full screen on a phone (below). */
 .settings-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 28px; background: var(--scrim); }
-.settings { width: min(1040px, 100%); height: min(780px, 100%); display: grid; grid-template-columns: 220px minmax(0, 1fr); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-dialog); }
+.settings { width: min(1040px, 100%); height: min(780px, 100%); display: grid; grid-template-columns: 220px minmax(0, 1fr); background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); overflow: hidden; box-shadow: var(--shadow-dialog); }
 .set-nav { background: var(--surface); border-right: 1px solid var(--border); padding: 16px 10px; overflow: auto; }
 .set-nav-select { display: none; }
 .set-nav-head { font: 600 18px/1.2 var(--display); padding: 4px 10px 14px; }
 .set-group + .set-group { margin-top: 14px; }
 .set-group-title { padding: 0 10px 6px; }
-.set-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; border-left: 2px solid transparent; border-radius: 8px; color: var(--muted); font-size: 14px; }
+.set-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; border-left: 2px solid transparent; border-radius: var(--radius-sm); color: var(--muted); font-size: 14px; }
 .set-nav-item:hover { color: var(--text); background: var(--surface-2); }
-.set-nav-item[aria-current="page"] { color: var(--text); background: var(--surface-2); font-weight: 600; border-left-color: var(--accent); border-radius: 0 8px 8px 0; }
+.set-nav-item[aria-current="page"] { color: var(--text); background: var(--surface-2); font-weight: 600; border-left-color: var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .set-nav-item[aria-current="page"] > .icon { color: var(--accent); }
 .set-nav-item .count { margin-left: auto; }
 .set-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -29,7 +29,7 @@
 .set-control { display: flex; justify-content: flex-end; min-width: 0; }
 .set-row.wide .set-control { justify-content: stretch; display: block; }
 .set-control select, .set-control input:not([type="checkbox"]):not([type="radio"]), .list-edit textarea {
-  font: 14px var(--sans); color: var(--text); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); min-width: 0;
+  font: 14px var(--sans); color: var(--text); padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); min-width: 0;
 }
 .set-control > select, .set-control > input:not([type="checkbox"]) { width: 100%; max-width: 320px; }
 /* Settings → Appearance: how often a decoration's visitors come, and how many at once. */
@@ -52,11 +52,11 @@
   .set-crew .mem-rail-text small, .set-crew .mem-rail-head { display: none; }
 }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
-.seg-btn { --c: var(--c-other); border: 1px solid var(--border-strong); background: var(--surface); border-radius: 999px; padding: 5px 13px; font-size: 14px; color: var(--muted); }
+.seg-btn { --c: var(--c-other); border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-pill); padding: 5px 13px; font-size: 14px; color: var(--muted); }
 .seg-btn:hover { color: var(--text); }
 .seg-btn[aria-pressed="true"] { color: var(--text); border-color: var(--c); background: var(--accent-soft); font-weight: 600; }
 .choices { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
-.choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
 .choice input { accent-color: var(--accent); margin-top: 3px; flex: none; }
 .choice > span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
 .choice b { color: var(--text); font-size: 14px; }
@@ -69,7 +69,7 @@
 .exact-tools input { flex: 1; min-width: 0; }
 .exact-fold .exact-list { max-height: 420px; overflow-y: auto; }
 .exact-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.exact-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.exact-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .exact-list code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .inline-form { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-end; }
 .set-row.wide .inline-form { justify-content: flex-start; }
@@ -91,7 +91,7 @@
 }
 @media (max-width: 640px) {
   .set-nav { display: block; }
-  .set-nav-select { display: block; width: 100%; font: 600 15px var(--sans); color: var(--text); padding: 9px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); }
+  .set-nav-select { display: block; width: 100%; font: 600 15px var(--sans); color: var(--text); padding: 9px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
   .set-nav .set-group { display: none; }
 }
 

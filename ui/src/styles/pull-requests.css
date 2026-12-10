@@ -3,11 +3,11 @@
 .dialog.pr-dialog { width: min(760px, calc(100vw - 32px)); display: grid; gap: 10px; }
 .pr-dialog h2 { margin: 0; }
 .pr-dialog .field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.pr-dialog .field input, .pr-dialog .field textarea { padding: 8px 9px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
+.pr-dialog .field input, .pr-dialog .field textarea { padding: 8px 9px; border: 1px solid var(--field); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
 .pr-dialog textarea.pr-body { font: 13px/1.5 var(--sans); min-height: 280px; resize: vertical; }
 .pr-dialog .dialog-actions { margin-top: 4px; }
 
-.findings { margin: 10px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.findings { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
 .findings.none { padding: 10px 12px; color: var(--muted); font-size: 14px; }
 .findings-head { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); font-size: 14px; }
 .findings ul { list-style: none; margin: 0; padding: 0; }
@@ -32,7 +32,7 @@
 
 /* The queue of decisions waiting to start (its own name: .waiting alone also marks crew rows and members). */
 .waiting-list { display: grid; gap: 6px; padding: 8px clamp(16px, 3vw, 32px) 0; }
-.waiting-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 13px; }
+.waiting-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: 13px; }
 .waiting-row.held { border: 2px solid var(--bad); padding: 7px 9px; }
 .waiting-row > .icon { width: 15px; height: 15px; color: var(--muted); flex: none; }
 .waiting-what { display: grid; min-width: 0; flex: 1; }
@@ -42,8 +42,8 @@
 /* A conversation's review findings not yet dealt with, kept over the message box (feed/FindingsDock.tsx).
    Folds to its header line, like the status stack under it. As wide as the message box, with its gutters
    (composer.css) and its cap (attachments.css). */
-.findings-dock { box-sizing: border-box; width: min(1100px, calc(100% - 2 * clamp(16px, 3vw, 32px))); margin: 0 auto 4px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); font-size: 13px; box-shadow: var(--shadow-lg); }
-.dock-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 10px; background: none; font: 500 13px/1.4 var(--sans); color: var(--muted); text-align: left; cursor: pointer; }
+.findings-dock { box-sizing: border-box; width: min(1100px, calc(100% - 2 * clamp(16px, 3vw, 32px))); margin: 0 auto 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); font-size: 13px; box-shadow: var(--shadow-lg); }
+.dock-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-md); background: none; font: 500 13px/1.4 var(--sans); color: var(--muted); text-align: left; cursor: pointer; }
 .dock-head > b { flex: none; color: var(--text); font-weight: 600; }
 .dock-head > .icon { width: 14px; height: 14px; flex: none; }
 .dock-head > .pill { flex: none; }
@@ -53,7 +53,7 @@
 .dock-body { display: grid; gap: 6px; max-height: min(40vh, 320px); overflow: auto; padding: 0 10px 8px; }
 .dock-group ul { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .dock-who { padding: 4px 0 2px; color: var(--muted); font-size: 12px; }
-.dock-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.dock-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px; border-radius: var(--radius-xs); cursor: pointer; }
 .dock-row:hover { background: var(--surface-2); }
 .dock-row > input { flex: none; margin: 0; }
 .dock-row > .pill { flex: none; }
@@ -65,8 +65,8 @@
 
 /* What's going on in this conversation, above the message box (StatusStack.tsx): the plan, the
    quests out, what's queued. Folds to its header line. */
-.status-stack { margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); font-size: 13px; box-shadow: var(--shadow-lg); }
-.stack-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 10px; background: none; font: 500 13px/1.4 var(--sans); color: var(--muted); text-align: left; cursor: pointer; }
+.status-stack { margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); font-size: 13px; box-shadow: var(--shadow-lg); }
+.stack-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-md); background: none; font: 500 13px/1.4 var(--sans); color: var(--muted); text-align: left; cursor: pointer; }
 .stack-head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack-head > .icon { width: 14px; height: 14px; flex: none; }
 .stack-head:hover { color: var(--text); }
@@ -86,7 +86,7 @@
 .stack-quests small { flex: none; color: var(--accent-deep); }
 .stack-queue { border-top: 1px solid var(--border); padding-top: 8px; }
 .stack-body > .stack-queue:first-child { border-top: 0; padding-top: 0; }
-.stack-queued { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.stack-queued { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
 .stack-queued.held { border: 2px solid var(--bad); padding: 5px 7px; }
 .stack-n { flex: none; min-width: 1.4em; color: var(--faint); font-variant-numeric: tabular-nums; }
 .stack-said { display: grid; flex: 1; min-width: 0; }
@@ -94,25 +94,25 @@
 .stack-said small { color: var(--muted); }
 .stack-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; flex: none; }
 .stack-edit { display: grid; gap: 6px; flex: 1; min-width: 0; }
-.stack-edit textarea { width: 100%; resize: vertical; padding: 6px 8px; border: 2px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--text); font: 14px/1.45 var(--sans); }
+.stack-edit textarea { width: 100%; resize: vertical; padding: 6px 8px; border: 2px solid var(--field); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: 14px/1.45 var(--sans); }
 .stack-edit textarea:focus { outline: none; border-color: var(--accent); }
 .stack-edit .stack-actions { justify-content: flex-end; }
 .stack-queued > .form-error { flex-basis: 100%; }
 /* Queue | Steer: what Enter does while a run works. */
 
-.chronicle select { padding: 3px 6px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 13px; }
+.chronicle select { padding: 3px 6px; border: 1px solid var(--field); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font-size: 13px; }
 .chronicle .proj-edit-actions { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 .jira-write { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .jira-write-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
-.jira-moment { display: grid; gap: 6px; align-content: start; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.jira-moment { display: grid; gap: 6px; align-content: start; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 
 .skill-import .card { display: grid; gap: 10px; }
 .skill-import details > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .skill-import pre.raw { max-height: 260px; overflow: auto; }
 .skill-files { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 13px; }
 .skill-files li { display: flex; justify-content: space-between; gap: 12px; }
-.skill-scripts { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px 10px; display: grid; gap: 8px; margin: 0; }
+.skill-scripts { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px 10px; display: grid; gap: 8px; margin: 0; }
 .skill-scripts legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
 .skill-script { display: grid; gap: 4px; }
 .skill-script code { font-size: 12px; overflow-wrap: anywhere; }
@@ -122,13 +122,13 @@
 .dialog.skill-editor { width: min(1040px, calc(100vw - 32px)); height: min(860px, calc(100dvh - 48px)); display: flex; flex-direction: column; overflow: hidden; }
 .skill-editor-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
 .skill-editor-files { display: flex; flex-direction: column; gap: 1px; padding: 8px; border-right: 1px solid var(--border); overflow-y: auto; background: var(--surface); }
-.skill-editor-file { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 8px; border: 2px solid transparent; border-radius: 6px; background: none; color: var(--text); font: 13px var(--mono); text-align: left; }
+.skill-editor-file { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 8px; border: 2px solid transparent; border-radius: var(--radius-xs); background: none; color: var(--text); font: 13px var(--mono); text-align: left; }
 .skill-editor-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-editor-file small { color: var(--faint); flex: none; font-family: var(--sans); }
 .skill-editor-file:hover:not(:disabled) { background: var(--surface-2); }
 .skill-editor-file.on { border-color: var(--accent); }
 .skill-editor-file:disabled { color: var(--faint); }
-.skill-editor-files input { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--field); border-radius: 6px; background: var(--bg); color: var(--text); font: 13px var(--mono); min-width: 0; }
+.skill-editor-files input { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--field); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 13px var(--mono); min-width: 0; }
 .skill-editor-add { margin-top: 6px; text-align: left; padding: 4px 8px; font-size: 13px; }
 .skill-editor-text { width: 100%; height: 100%; border: 0; outline: 0; resize: none; padding: 14px 16px; background: var(--bg); color: var(--text); font: 13px/1.6 var(--mono); tab-size: 2; }
 .skill-editor > .form-error { margin: 0; padding: 8px 16px; border-top: 1px solid var(--border); }

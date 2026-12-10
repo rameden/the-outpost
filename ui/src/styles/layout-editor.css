@@ -5,9 +5,9 @@
 .layout-head > div { margin-right: auto; }
 .layout-head h2 { margin: 0 0 2px; }
 .layout-head p { margin: 0; font-size: 13px; color: var(--muted); }
-.layout-map { display: flex; padding: 3px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg); overflow: hidden; }
+.layout-map { display: flex; padding: 3px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg); overflow: hidden; }
 .layout-map .zone-line { background: var(--border-strong); }
-.map-zone { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 30px; margin: 3px; padding: 4px 8px; border: 2px solid transparent; border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; overflow: hidden; }
+.map-zone { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 30px; margin: 3px; padding: 4px 8px; border: 2px solid transparent; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; overflow: hidden; }
 .map-zone > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-zone > .icon { width: 14px; height: 14px; flex: none; color: var(--muted); }
 .map-zone:hover { border-color: var(--border-strong); }
@@ -24,7 +24,7 @@
 .map-zone.drop-above::after { bottom: 50%; }
 .map-zone.drop-below::after { top: 50%; }
 .map-zone > * { pointer-events: none; } /* so the zone itself is what's dragged over, not its label */
-.map-chip { display: inline-flex; align-items: center; gap: 5px; margin: 0 6px 0 2px; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font-weight: 600; cursor: grab; vertical-align: middle; }
+.map-chip { display: inline-flex; align-items: center; gap: 5px; margin: 0 6px 0 2px; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); font-weight: 600; cursor: grab; vertical-align: middle; }
 .map-chip > .icon { width: 13px; height: 13px; color: var(--muted); }
 .layout-zone { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; margin-top: 14px; }
 .layout-add { grid-column: 1 / -1; }
