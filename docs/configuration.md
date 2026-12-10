@@ -33,8 +33,8 @@ Everything in `camp/` is local to you and gitignored. The main files:
 | `camp/mcp.json` | MCP connectors, local or remote (copy `mcp.example.json`), and which agents may use each. A header's secret is put in the secret store with `npm run mcp:secret -- <name>` |
 | `camp/mcp-auth.json` · `camp/mcp-pins.json` | What a signed-in MCP server granted and when it runs out (the tokens themselves are in the secret store); a hash of each MCP tool as you accepted it. Both off limits to the crew |
 | `camp/links.json` | Linked folders, their access, their check commands and hooks, whether their language servers are on, and which hook files you trusted |
-| `camp/rules.json` · `camp/rule-evidence.jsonl` · `camp/rule-health.jsonl` · `camp/reports/rules/` | The rules in force; what the rule engine has seen for and against each; whether each run's rules held; the weekly Rules report |
-| `camp/sides.jsonl` · `camp/queue.json` | Side questions (`/btw`) and their answers; what's queued or running, so it comes back after a restart |
+| `camp/rules.json` · `camp/rule-evidence.jsonl` · `camp/rule-health.jsonl` · `camp/reports/rules/` | The rules in force; what the rule engine learns from (corrections, ratings with a note, notes kept); how each rule fared in the runs it was given to; the weekly Rules report |
+| `camp/sides.jsonl` · `camp/queue.json` | Side questions (`/btw`) and their answers; requests waiting their turn and the runs that were going, so a restart loses neither |
 | `camp/cache/code/` | What each file in a linked folder defines and uses, for the code map and the `symbols` tools. A cache: delete it at any time |
 | `camp/conversations.json` · `camp/projects/<id>/` | Projects and conversation filing; each project's survey, notes and chronicle |
 | `camp/agents/<id>/` | Each agent's memory, sessions, and outputs |
