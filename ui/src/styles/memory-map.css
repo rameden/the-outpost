@@ -73,7 +73,7 @@
 .con-title h2 { margin: 0; font: 600 20px/1.2 var(--display); }
 .con-title p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 .con-tools { flex: none; display: flex; gap: 6px; }
-.con-tool { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 17px; line-height: 1; cursor: pointer; }
+.con-tool { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 17px; line-height: 1; cursor: pointer; }
 .con-tool.worded { grid-auto-flow: column; gap: 6px; width: auto; padding: 0 11px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .con-tool:hover { background: var(--surface-2); border-color: var(--muted); }
 .con-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100% - 40px)); margin: 0; display: grid; gap: 8px; justify-items: center; text-align: center; font-size: 14px; color: var(--muted); }
@@ -88,12 +88,12 @@
 /* The runs that used memory, down the left side: pick one or a few and only their lines stay lit. */
 .con-tool[aria-pressed="true"] { border: 2px solid var(--accent); }
 .con-tool.worded[aria-pressed="true"] { padding: 0 10px; }
-.con-runs { position: absolute; top: 60px; left: 14px; bottom: 14px; width: 264px; max-width: calc(100% - 28px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow-lg); }
+.con-runs { position: absolute; top: 60px; left: 14px; bottom: 14px; width: 264px; max-width: calc(100% - 28px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
 .con-runs > header { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--border); }
 .con-runs > header h3 { flex: 1; margin: 0; font-size: 14px; font-weight: 600; }
 .con-runs-says { margin: 0; padding: 10px 14px 4px; font-size: 12px; line-height: 1.45; color: var(--faint); }
 .con-runs-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 4px; align-content: start; margin: 0; padding: 8px; list-style: none; }
-.con-run { display: grid; gap: 3px; width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer; }
+.con-run { display: grid; gap: 3px; width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer; }
 .con-run:hover { border-color: var(--border-strong); background: var(--surface-2); }
 .con-run[aria-pressed="true"] { border: 2px solid var(--accent); padding: 6px 9px; }
 .con-run b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -104,14 +104,14 @@
 .constellation.isolating .con-star.dim { opacity: .14; }
 .constellation.isolating .con-edge.dim { opacity: .18; }
 .constellation.isolating .con-place.dim { opacity: .45; }
-.con-panel { position: absolute; top: 60px; right: 14px; bottom: 14px; width: 372px; max-width: calc(100% - 28px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow-lg); }
+.con-panel { position: absolute; top: 60px; right: 14px; bottom: 14px; width: 372px; max-width: calc(100% - 28px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
 .con-panel > header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
 .con-panel > header h3 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .con-emoji { margin-right: 7px; }
 .con-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--c-other)); }
 .con-panel-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 12px; align-content: start; padding: 14px 16px; }
 .con-text { margin: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
-.con-pinned { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 18px; color: var(--muted); vertical-align: 2px; }
+.con-pinned { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); font-size: 11px; font-weight: 600; line-height: 18px; color: var(--muted); vertical-align: 2px; }
 .con-pinned svg { width: 11px; height: 11px; }
 .con-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
 .con-facts dt { color: var(--faint); }
@@ -124,14 +124,14 @@
 .con-history li:last-child { border-bottom: 0; }
 .con-history time, .con-history small { font-size: 12px; color: var(--faint); }
 .con-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.con-list button { display: grid; gap: 2px; width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.con-list button { display: grid; gap: 2px; width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .con-list button:hover { border-color: var(--border-strong); background: var(--surface-2); }
 .con-list small { font-size: 11px; color: var(--faint); }
 .con-list small:empty { display: none; }
-.con-merge { display: grid; gap: 8px; justify-items: start; margin: 0; padding: 10px 12px; border: 2px solid var(--accent); border-radius: 10px; font-size: 13px; }
+.con-merge { display: grid; gap: 8px; justify-items: start; margin: 0; padding: 10px 12px; border: 2px solid var(--accent); border-radius: var(--radius-md); font-size: 13px; }
 .con-merge p { margin: 0; }
 .con-merge .con-list { width: 100%; max-height: 260px; overflow-y: auto; }
-.con-draft { box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; }
+.con-draft { box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); overflow-wrap: anywhere; }
 .con-error { margin: 0; font-size: 13px; color: var(--bad); }
 .con-panel > footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
 .con-panel > footer .btn.danger { margin-left: auto; }

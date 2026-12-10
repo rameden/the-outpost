@@ -4,7 +4,7 @@
 .composer { padding: 4px clamp(16px, 3vw, 32px) 16px; background: linear-gradient(to top, var(--bg) 28px, transparent 64px); }
 .composer form { display: flex; gap: 10px; align-items: flex-end; }
 /* The main input: one box with a solid 2px border. The text on top, one row of controls under it. */
-.composer > .composer-box { flex-direction: column; align-items: stretch; gap: 0; border: 2px solid var(--field); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-lg); transition: border-color .12s; }
+.composer > .composer-box { flex-direction: column; align-items: stretch; gap: 0; border: 2px solid var(--field); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); transition: border-color .12s; }
 .composer > .composer-box:focus-within { border-color: var(--accent); }
 /* The message box: an editable block that styles markdown as you type (MessageInput.tsx). It
    grows with the message up to a point, then scrolls. */
@@ -16,14 +16,14 @@
 .mi-line { display: block; }
 .mi-dim { color: var(--faint); }
 .mi-hide { display: none; } /* a marker that has taken effect: still in the text, out of sight */
-.mi-code { padding: 1px 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); font-size: .88em; }
+.mi-code { padding: 1px 4px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--surface-2); font-size: .88em; }
 /* A code block: its lines of code, boxed. The ``` lines that open and close it are out of sight
    unless the cursor is on one (.on), so the box's top and bottom edges go on whichever line is
    outermost of the ones showing. */
 .mi-pre { position: relative; padding: 0 11px; border: solid var(--border); border-width: 0 1px; background: var(--surface-2); font: .88em/1.5 var(--mono); tab-size: 2; }
 .mi-fence:not(.on) { display: none; }
-.mi-pre-top:not(.mi-fence), .mi-pre-top.on, .mi-fence.mi-pre-top:not(.on) + .mi-pre { margin-top: 3px; padding-top: 5px; border-top-width: 1px; border-top-left-radius: 8px; border-top-right-radius: 8px; }
-.mi-pre-end:not(.mi-fence), .mi-pre-end.on, .mi-pre:has(+ .mi-fence.mi-pre-end:not(.on)) { margin-bottom: 3px; padding-bottom: 5px; border-bottom-width: 1px; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }
+.mi-pre-top:not(.mi-fence), .mi-pre-top.on, .mi-fence.mi-pre-top:not(.on) + .mi-pre { margin-top: 3px; padding-top: 5px; border-top-width: 1px; border-top-left-radius: var(--radius-sm); border-top-right-radius: var(--radius-sm); }
+.mi-pre-end:not(.mi-fence), .mi-pre-end.on, .mi-pre:has(+ .mi-fence.mi-pre-end:not(.on)) { margin-bottom: 3px; padding-bottom: 5px; border-bottom-width: 1px; border-bottom-left-radius: var(--radius-sm); border-bottom-right-radius: var(--radius-sm); }
 .mi-pre[data-lang]::after { content: attr(data-lang); position: absolute; top: 3px; right: 9px; font-size: .85em; color: var(--faint); pointer-events: none; }
 .mi-fence.mi-pre-top.on + .mi-pre[data-lang]::after { content: none; } /* the opening line is showing, and says it */
 .mi-h { font-weight: 700; }
@@ -47,13 +47,13 @@
 /* Send and its hint, from the right. The group is one line tall and clips what doesn't fit, so a
    hint with no room wraps under Send and out of sight. (The padding is room for Send's focus ring.) */
 .composer-end { flex: none; margin-left: auto; display: flex; align-items: center; }
-.composer-end > .btn.primary { flex: none; height: 32px; padding: 0 16px; border-radius: 8px; box-shadow: none; }
+.composer-end > .btn.primary { flex: none; height: 32px; padding: 0 16px; border-radius: var(--radius-sm); box-shadow: none; }
 /* While a run works: Send (to the run) and a menu beside it for Queue. */
 .composer-bar { position: relative; }
 .send-split { flex: none; display: inline-flex; }
 .send-split > .btn.primary { height: 32px; box-shadow: none; }
-.send-split > .btn.primary:first-child { padding: 0 14px 0 16px; border-radius: 8px 0 0 8px; }
-.send-split > .btn.primary.send-more { width: 26px; padding: 0; display: inline-grid; place-items: center; border-radius: 0 8px 8px 0; border-left-color: color-mix(in srgb, var(--accent-ink) 35%, var(--accent)); }
+.send-split > .btn.primary:first-child { padding: 0 14px 0 16px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.send-split > .btn.primary.send-more { width: 26px; padding: 0; display: inline-grid; place-items: center; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-left-color: color-mix(in srgb, var(--accent-ink) 35%, var(--accent)); }
 .send-split > .btn.primary.send-more svg { width: 14px; height: 14px; }
 /* While a run works, the same button is Stop: red, with its menu beside it. */
 .send-split.stop > .btn.primary { background: var(--bad); border-color: var(--bad); color: #fff; }
@@ -65,7 +65,7 @@
 .send-menu .mention-item > svg { width: 14px; height: 14px; flex: none; margin-left: auto; color: var(--accent); }
 .send-menu .mention-item:focus-visible { outline: none; } /* the highlight shows where you are */
 .popover.send-menu { position: absolute; bottom: calc(100% + 2px); right: 8px; left: auto; width: min(280px, 80vw); padding: 6px; z-index: 30; display: grid; }
-.hint { border: 0; background: none; border-radius: 6px; padding: 4px 7px; color: var(--muted); font-size: 13px; }
+.hint { border: 0; background: none; border-radius: var(--radius-xs); padding: 4px 7px; color: var(--muted); font-size: 13px; }
 .hint:hover { color: var(--text); background: var(--surface-2); }
 .form-error { color: var(--bad); font-size: 13px; margin-top: 6px; }
 .paste-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
@@ -75,7 +75,7 @@
    it for each of context and limits. Amber from 80%, red from 95%: the number and its bar, nothing else. */
 .composer-meter { position: relative; flex: 0 1 auto; margin-left: auto; min-width: 0; display: inline-flex; }
 .composer-meter + .composer-end { margin-left: 4px; }
-.meter-btn { display: inline-flex; align-items: center; gap: 12px; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.meter-btn { display: inline-flex; align-items: center; gap: 12px; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .meter-btn:hover, .meter-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
 .meter-fig { display: inline-grid; gap: 2px; min-width: 0; }
 .meter-fig > span { overflow: hidden; text-overflow: ellipsis; }

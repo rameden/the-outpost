@@ -27,7 +27,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .empty-feed { margin: auto; text-align: center; max-width: 440px; color: var(--muted); padding: 40px 0; }
 .empty-feed h2 { font: 600 22px/1.3 var(--display); color: var(--text); margin: 8px 0 6px; }
 .examples { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
-.example { text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 14px; transition: border-color .12s, color .12s, box-shadow .12s; }
+.example { text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font-size: 14px; transition: border-color .12s, color .12s, box-shadow .12s; }
 .example:hover { border-color: var(--border-strong); color: var(--text); box-shadow: var(--shadow); }
 
 /* A run is one exchange: what you asked, as a message on the right, and the crew's answer under it
@@ -45,8 +45,8 @@ button.jump-latest:hover { background: var(--surface-2); }
 .ask-meta .icon { width: 12px; height: 12px; }
 .ask-meta .ask-edit { font-size: 12px; color: var(--muted); }
 /* Changing an earlier message to send it again (EditAsk.tsx). */
-.ask-editor { display: grid; gap: 8px; width: min(100%, 640px); padding: 10px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); font-size: 13px; }
-.ask-editor textarea { width: 100%; resize: vertical; padding: 8px 10px; border: 2px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--text); font: 15px/1.5 var(--sans); }
+.ask-editor { display: grid; gap: 8px; width: min(100%, 640px); padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); font-size: 13px; }
+.ask-editor textarea { width: 100%; resize: vertical; padding: 8px 10px; border: 2px solid var(--field); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: 15px/1.5 var(--sans); }
 .ask-editor textarea:focus { outline: none; border-color: var(--accent); }
 .ask-editor-note { margin: 0; color: var(--muted); }
 .ask-editor-files { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
@@ -54,7 +54,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .ask-editor-files label { display: flex; gap: 6px; align-items: center; color: var(--text); }
 .ask-editor-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .exp-ask .exp-atts { padding: 0; border: 0; justify-content: flex-end; }
-.exp-reply { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.exp-reply { border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); overflow: hidden; }
 /* The roster area, in two halves: the crew on the left, who's running on the right (one row per
    quest that's out, or a line saying nobody is). The halves start the same width and keep the
    widths you give them (--crew-share, set by the line between them: Crew.tsx), whether or not
@@ -107,7 +107,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .co-head b { color: var(--text); font-weight: 600; }
 .crew-out ul { flex: 1; min-width: 0; list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
 /* Columns that don't depend on a row's own text, so who / brief / doing / time line up down the list. --co-who is set to the longest name out. */
-.co-row { --c: var(--c-other); display: grid; grid-template-columns: var(--co-who, 11ch) minmax(0, 1.4fr) minmax(0, 1fr) 8ch; gap: 12px; align-items: center; width: 100%; padding: 3px 8px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 13px; color: var(--text); cursor: pointer; }
+.co-row { --c: var(--c-other); display: grid; grid-template-columns: var(--co-who, 11ch) minmax(0, 1.4fr) minmax(0, 1fr) 8ch; gap: 12px; align-items: center; width: 100%; padding: 3px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font-size: 13px; color: var(--text); cursor: pointer; }
 .co-row:hover { background: var(--surface-2); }
 .co-who { font-weight: 600; color: color-mix(in srgb, var(--c) 60%, var(--text)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .co-brief, .co-doing { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -119,12 +119,12 @@ button.jump-latest:hover { background: var(--surface-2); }
 @media (max-width: 760px) { .crew-area, .crew-area:is(.fold-crew, .fold-out) { grid-template-columns: minmax(0, 1fr); } .crew-line, .half-hide { display: none; } .zone-rail.half-rail { flex-direction: row; width: 100%; border: 0; } .crew-out { flex-direction: column; padding: 2px 16px 8px; } .co-row { grid-template-columns: var(--co-who, 11ch) minmax(0, 1fr) 8ch; } .co-doing { display: none; } }
 @container (max-width: 760px) { .crew-area, .crew-area:is(.fold-crew, .fold-out) { grid-template-columns: minmax(0, 1fr); } .crew-line, .half-hide { display: none; } .zone-rail.half-rail { flex-direction: row; width: 100%; border: 0; } .crew-out { flex-direction: column; padding: 2px 16px 8px; } .co-row { grid-template-columns: var(--co-who, 11ch) minmax(0, 1fr) 8ch; } .co-doing { display: none; } }
 /* The approved plan as a live list. */
-.plan-list { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 8px 6px 6px; }
+.plan-list { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); padding: 8px 6px 6px; }
 .plan-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 0 8px 4px; font-size: 13px; color: var(--muted); }
 .plan-head b { color: var(--text); font: 600 14px var(--display); }
 /* The plan is a list or a trail (the trail map's own ground, drawn in the card), and the map opens full screen from here. */
 .plan-views { display: inline-flex; gap: 4px; margin-left: auto; }
-.plan-view { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: 600 12px var(--sans); cursor: pointer; }
+.plan-view { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: 600 12px var(--sans); cursor: pointer; }
 .plan-view:hover { background: var(--surface-2); }
 .plan-view[aria-pressed="true"] { padding: 2px 9px; border: 2px solid var(--accent); color: var(--accent-deep); }
 .plan-view .icon { width: 13px; height: 13px; }
@@ -134,7 +134,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .plan-list i { font-style: normal; }
 .plan-list > .trail-loose { position: static; padding: 8px 10px 2px; background: none; }
 .plan-list ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-.plan-step > * { display: grid; grid-template-columns: 16px 18px minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; width: 100%; padding: 5px 8px; border: 0; border-radius: 8px; background: none; text-align: left; font: inherit; font-size: 14px; color: var(--text); }
+.plan-step > * { display: grid; grid-template-columns: 16px 18px minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font: inherit; font-size: 14px; color: var(--text); }
 .plan-step > button { cursor: pointer; }
 .plan-step > button:hover { background: var(--surface-2); }
 .plan-mark { text-align: center; font-weight: 700; color: var(--faint); }
@@ -147,7 +147,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .plan-who { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .ask-written > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .ask-written > .ask-body { margin-top: 8px; }
-.quest-step, .co-step { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.quest-step, .co-step { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); }
 .co-step { margin-right: 6px; }
 /* A quest's own worktree: its branch and what became of it. A plain square-cornered box, so the state colour is a straight edge. */
 .quest-tree { flex: none; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/1.2 var(--sans); padding: 2px 6px; border: 1px solid var(--border); border-radius: 0; color: var(--muted); }
@@ -158,7 +158,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 @media (max-width: 760px) { .plan-step > * { grid-template-columns: 16px 18px minmax(0, 1fr) auto; } .plan-who { display: none; } }
 /* The brief is the one part of a quest's head that gives way: it takes what room the name, chips and pill leave, and cuts short with an ellipsis. */
 .quest-brief { flex: 1 1 12em; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.member-count { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 5px; border-radius: 999px; background: var(--c); color: var(--bg); }
+.member-count { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 5px; border-radius: var(--radius-pill); background: var(--c); color: var(--bg); }
 .exp-body:empty { display: none; }
 .exp-reply > :first-child { border-top: 0; }
 .exp-wait { color: var(--faint); font-size: 14px; }
@@ -174,7 +174,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .exp-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
 .exp-foot { padding: 6px 12px; background: var(--surface-2); border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
 
-.badge { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-deep); margin-top: 1px; }
+.badge { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent-deep); margin-top: 1px; }
 .badge.direct { background: var(--info-soft); color: var(--info); }
 .badge.job { background: var(--good-soft); color: var(--good); }
 
@@ -193,13 +193,13 @@ button.jump-latest:hover { background: var(--surface-2); }
 .md ul, .md ol { padding-left: 1.3em; }
 .md h1, .md h2, .md h3, .md h4 { font-family: var(--display); margin: .8em 0 .35em; line-height: 1.3; }
 .md h1 { font-size: 1.3em; } .md h2 { font-size: 1.15em; } .md h3, .md h4 { font-size: 1.02em; }
-.md code { background: var(--surface-2); padding: 1px 5px; border-radius: 6px; }
-.md pre { background: var(--surface-2); padding: 10px 12px; border-radius: 8px; overflow: auto; }
+.md code { background: var(--surface-2); padding: 1px 5px; border-radius: var(--radius-xs); }
+.md pre { background: var(--surface-2); padding: 10px 12px; border-radius: var(--radius-sm); overflow: auto; }
 .md pre code { background: none; padding: 0; }
 /* A code block's copy button sits in its top corner: shown on hover, and when Tab reaches it. */
 .md .code-block { position: relative; }
 .md .code-block > pre { margin: 0; }
-.md .code-copy { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 6px; background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity .12s, background .12s, color .12s; }
+.md .code-copy { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: var(--radius-xs); background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity .12s, background .12s, color .12s; }
 .code-copy > .icon { width: 14px; height: 14px; }
 .md .code-block:hover > .code-copy, .md .code-copy:focus-visible, .md .code-copy[aria-label="Copied"] { opacity: 1; }
 .md .code-copy:hover { background: var(--surface-2); color: var(--text); }
@@ -213,15 +213,15 @@ button.jump-latest:hover { background: var(--surface-2); }
 /* A reply drawn as it comes in (the crew drawer): the same as a finished one, with the caret after its last block. */
 .md.live > :last-child::after, .md.live:empty::after { content: "▍"; color: var(--faint); animation: caret 1s steps(1) infinite; }
 @media (prefers-reduced-motion: reduce) { .md.streaming::after, .md.live > :last-child::after, .md.live:empty::after { animation: none; } }
-.spend-card { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 12px; margin-bottom: 14px; }
+.spend-card { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); padding: 12px; margin-bottom: 14px; }
 .spend-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .spend-row div { display: flex; flex-direction: column; }
 .spend-row b { font: 600 18px/1.2 var(--display); }
 .spend-row span { font-size: 12px; color: var(--faint); }
 .budget-form { display: flex; gap: 6px; align-items: center; margin-top: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
-.budget-form input { width: 90px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
+.budget-form input { width: 90px; padding: 5px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); }
 .tool-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-.tool-chips code { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color: var(--muted); }
+.tool-chips code { font-size: 12px; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--muted); }
 .tool-chips code.write { background: var(--accent-soft); color: var(--accent-deep); }
 .tool-chips code.held { background: var(--bad-soft); color: var(--bad); } /* an MCP tool held back until you accept it */
 .mcp-changes { margin-top: 8px; }
@@ -263,18 +263,18 @@ button.jump-latest:hover { background: var(--surface-2); }
 /* A file the crew wrote: a card under the message, set in from the avatars like the tool lines. */
 .artifact {
   display: flex; align-items: center; gap: 12px; margin-left: 40px; width: min(440px, calc(100% - 40px));
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface);
   font: inherit; color: var(--text); text-align: left; cursor: pointer;
   transition: border-color .12s ease, background-color .12s ease;
 }
 .artifact:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
-.artifact:focus-visible { border-radius: 10px; }
+.artifact:focus-visible { border-radius: var(--radius-md); }
 /* A picture the crew made (a screenshot): shown in the card, over its name. */
 .artifact.art-shot { flex-direction: column; align-items: stretch; gap: 8px; width: min(560px, calc(100% - 40px)); padding: 8px; }
-.art-shot img { display: block; align-self: flex-start; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); }
+.art-shot img { display: block; align-self: flex-start; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: var(--radius-xs); border: 1px solid var(--border); background: var(--surface-2); }
 .art-shot .art-text { padding: 0 4px 2px; }
 .art-icon {
-  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px;
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm);
   color: var(--fk, var(--muted)); background: color-mix(in srgb, var(--fk, var(--muted)) 14%, var(--surface));
 }
 .art-icon .icon { width: 20px; height: 20px; }
@@ -282,10 +282,10 @@ button.jump-latest:hover { background: var(--surface-2); }
 .art-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-where { font-family: var(--mono); font-size: 12px; color: var(--faint); }
-.art-open { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.art-open { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .artifact:hover .art-open { color: var(--text); border-color: var(--border-strong); }
 
-.quest { --c: var(--c-other); border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: 10px; background: var(--bg); }
+.quest { --c: var(--c-other); border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: var(--radius-md); background: var(--bg); }
 /* The head wraps: a quest working in several repositories has a worktree chip for each, and the ones that don't fit go to the next line rather than past the card's edge. */
 .quest-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
 .quest-who { flex: none; white-space: nowrap; }
@@ -295,12 +295,12 @@ button.jump-latest:hover { background: var(--surface-2); }
 .quest-body { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
 .quest-body:empty { display: none; }
 
-.pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .pill.live { background: var(--accent-soft); color: var(--accent-deep); }
 .pill.done { background: var(--good-soft); color: var(--good); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 
-.sys { align-self: center; font-size: 13px; color: var(--muted); padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
+.sys { align-self: center; font-size: 13px; color: var(--muted); padding: 4px 12px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface); }
 
 /* A crew member's background processes under its quest (ProcChips.tsx): command, :port, Output, Stop. */
 .proc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }

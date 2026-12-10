@@ -42,7 +42,7 @@
 .fv-list-pane { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface); }
 .fv-filter { margin: 10px 10px 4px; }
 .fv-kinds { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 10px 8px; border-bottom: 1px solid var(--border); }
-.fv-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 9px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--muted); font: 600 12px var(--sans); }
+.fv-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); font: 600 12px var(--sans); }
 .fv-chip:hover { color: var(--text); }
 .fv-chip .ch-mark { width: 12px; height: 12px; }
 .fv-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
@@ -61,7 +61,7 @@
 .fv-dir .fv-name { font-weight: 600; }
 .fv-gone { text-decoration: line-through; color: var(--muted); }
 .fv-open .fv-counts { margin-left: auto; }
-.fv-badge { flex: none; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font: 600 11px/18px var(--sans); }
+.fv-badge { flex: none; padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); font: 600 11px/18px var(--sans); }
 .fv-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 13px; border-top: 1px solid var(--border); }
 .fv-picked { margin-right: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 

@@ -25,19 +25,19 @@
 .dialog.term-locked { width: min(500px, calc(100vw - 32px)); } /* three answers, each on one line */
 .term-locked .dialog-actions { flex-wrap: wrap; }
 .term-locked .dialog-actions .btn { white-space: nowrap; }
-.term-would { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-would { margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Quick actions: your own commands as chips, between the tabs and the + (Settings → Terminal). */
 .term-actions { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; max-width: 100%; overflow-x: auto; padding-left: 8px; }
-.term-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); font: 600 11px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.term-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 600 11px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
 .term-chip > .icon { width: 11px; height: 11px; color: var(--muted); }
 .term-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
 .term-chip:active { transform: translateY(1px); }
 .term-chip.live { border-color: var(--good); }
 .term-chip.live > .icon { color: var(--good); }
 .term-chip.quiet { border-style: dashed; color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; font-family: var(--sans); font-size: 12px; }
-.term-action { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 14px 12px; margin: 0 0 12px; min-width: 0; }
+.term-action { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 14px 14px 12px; margin: 0 0 12px; min-width: 0; }
 .term-action .field { margin-bottom: 10px; }
-.term-action textarea { font: 13px/1.5 var(--mono); color: var(--text); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); resize: vertical; width: 100%; }
+.term-action textarea { font: 13px/1.5 var(--mono); color: var(--text); padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); resize: vertical; width: 100%; }
 .ta-top { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: flex-end; }
 .ta-top .field { flex: 1 1 200px; min-width: 0; }
 .ta-top .ta-name { flex: 0 1 170px; }
