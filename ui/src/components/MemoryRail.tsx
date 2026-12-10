@@ -11,6 +11,7 @@ import { cClass, cx } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { Icon } from "./bits.tsx";
 import { AvatarCostume } from "./Costume.tsx";
+import { CrewPicture } from "./CrewPicture.tsx";
 import { AutoChanges } from "../settings/AutoChanges.tsx";
 import { MemoryLines } from "../settings/MemoryLines.tsx";
 
@@ -46,7 +47,7 @@ export function MemoryRail({ S, member, onPick, refresh, onOpenInbox }: {
   const at = (where: string) => places.find((p) => p.where === where);
   const crew: Entry[] = (S.characters ?? []).map((c) => ({
     key: c.id, where: `agent:${c.id}`, name: c.name, colour: cClass(c.name), m: at(`agent:${c.id}`),
-    avatar: <>{c.emoji}<AvatarCostume name={c.name} /></>,
+    avatar: <><CrewPicture id={c.id} emoji={c.emoji} /><AvatarCostume name={c.name} /></>,
   }));
   const about = at("about");
   const you: Entry[] = about ? [{ key: "you", where: "about", name: "About you", avatar: <span className="mem-rail-you">You</span>, m: about }] : [];

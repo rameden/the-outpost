@@ -7,7 +7,7 @@ import { memo, useContext, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
-import { autoName, cClass, clock, cx, emojiNow, handlesNow, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
+import { autoName, cClass, clock, crewId, cx, emojiNow, handlesNow, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { Markdown } from "../components/Markdown.tsx";
@@ -32,6 +32,7 @@ import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
 import type { ExpNode, FeedNode, QuestNode, QuestTree } from "./reducer.ts";
+import { CrewPicture } from "../components/CrewPicture.tsx";
 import { Log } from "./log/Log.tsx";
 import { LogRow } from "./log/LogRow.tsx";
 
@@ -56,7 +57,7 @@ function MsgView({ node }: { node: Extract<FeedNode, { kind: "msg" }> }) {
   const adhd = mine && restyled.adhd;
   return (
     <div className={cx("msg", cClass(node.who))}>
-      <div className="avatar" aria-hidden="true">{emojiNow(node.who, node.emoji)}</div>
+      <div className="avatar" aria-hidden="true"><CrewPicture id={crewId(node.who)} emoji={emojiNow(node.who, node.emoji)} /></div>
       <div style={{ minWidth: 0 }}>
         <div className="msg-who">{nameNow(node.who)}{adhd && <AdhdBadge rewritten={other !== null} />}</div>
         {/* Text arriving as it's written is shown plain, then formatted once it's whole. */}

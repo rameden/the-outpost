@@ -48,15 +48,11 @@
 :root[data-look="ledger"] .chip.chip-status.busy:hover { background: var(--surface-2); }
 
 /* ---------- Crew bar ---------- */
-/* A crew member's picture is their emoji in a thin ring of their colour, the same size slim or
-   opened up, with no fill and no pulse round it: who is working is said by the border and the word. */
+/* A crew member's picture is their mark (or their emoji, with no drawing) in a thin ring of their
+   colour, the same size slim or opened up, with no fill and no pulse round it: who is working is
+   said by the border and the word. */
 :root[data-look="ledger"] .crew .member .avatar { width: 22px; height: 22px; font-size: 12px; background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
 :root[data-look="ledger"] .crew .member .avatar::after { content: none; }
-/* The picture itself is the mark Orbit draws on their planet (Crew.tsx), as a line in their
-   colour; the Quartermaster, Orbit's sun, is a dot. Anyone without a mark keeps their emoji. */
-:root[data-look="ledger"] .avatar-mark { width: 13px; height: 13px; overflow: visible; }
-:root[data-look="ledger"] .avatar-mark * { fill: none; stroke: var(--c); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-:root[data-look="ledger"] .avatar-mark .avatar-sun { fill: var(--c); stroke: none; }
 :root[data-look="ledger"] .co-who .avatar-mark { width: 12px; height: 12px; vertical-align: -1px; }
 /* Whoever is working has a solid 2px border in their colour all the way round; whoever is waiting
    on you has it in the accent. Nothing changes size between states: the slim row keeps a clear 2px

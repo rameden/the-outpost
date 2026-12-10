@@ -3,6 +3,7 @@
 // say something to an expedition or stop it, and send them something new (Act.tsx). Below that,
 // what they carry: each skill and connector, which is what their satellites are.
 
+import { markOf } from "../components/CrewPicture.tsx";
 import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { Icon } from "../components/bits.tsx";
 import type { CrewStatus, QuestOut } from "../feed/reducer.ts";
@@ -94,7 +95,7 @@ export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clo
   return (
     <aside className={cx("orb-panel", cClass(body.name), `st-${st.status}`)} aria-label={`What ${body.name} is doing`}>
       <header>
-        <span className="orb-p-face" aria-hidden="true">{body.emoji ?? body.name.slice(0, 1)}</span>
+        <span className="orb-p-face" aria-hidden="true">{markOf(body.id) ? <svg className="orb-p-mark" viewBox="0 0 24 24">{markOf(body.id)}</svg> : body.emoji ?? body.name.slice(0, 1)}</span>
         <div><h3>{body.name}</h3>{body.role && <p>{body.role}</p>}</div>
         <button type="button" className="orb-tool" aria-label="Back to the whole system" title="Back to the whole system (Esc)" onClick={onBack}><Icon name="x" /></button>
       </header>

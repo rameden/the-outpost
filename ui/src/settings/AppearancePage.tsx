@@ -12,13 +12,15 @@ import type { CampState } from "../types/camp.ts";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Icon } from "../components/bits.tsx";
+import { CrewPicture } from "../components/CrewPicture.tsx";
 import { Row } from "./Row.tsx";
 import { LookCard, LookGroup, LookNow, LookSheet } from "./LookSheet.tsx";
 
 const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard"] as const; // in the order the crew is listed
 
-// A pack's card shows its six by their icons and names.
-const crewArt = (p: PackLine) => <span className="look-crew">{PACK_CREW.map((id) => <span key={id}>{p.crew[id]?.emoji}</span>)}</span>;
+// A pack's card shows its six by their pictures and names: the marks drawn for that pack, each in its
+// member's colour, or the pack's emoji when it's one of yours.
+const crewArt = (p: PackLine) => <span className="look-crew">{PACK_CREW.map((id) => <span key={id} className={`c-${id}`}><CrewPicture id={id} emoji={p.crew[id]?.emoji} pack={p.id} /></span>)}</span>;
 const crewNames = (p: PackLine) => PACK_CREW.map((id) => p.crew[id]?.name).filter(Boolean).join(", ");
 // The packs in three groups: the everyday ones, the ones that go with a decoration, and yours.
 const groupPacks = (packs: PackLine[]) => [
