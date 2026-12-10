@@ -14,7 +14,7 @@ export function DefaultProjectHint({ project, onSet }: { project: { id: string; 
   if (off.includes(project.id)) return null;
   const dismiss = () => { const next = [...off, project.id]; storeSet(KEY, JSON.stringify(next)); setOff(next); };
   return (
-    <div className="waiting-list" role="group" aria-label="Suggestion">
+    <div className="waiting-list default-hint-list" role="group" aria-label="Suggestion">
       <div className="waiting-row default-hint">
         <Icon name="folder" />
         <span className="waiting-what">Most of your conversations are in <b>{project.name}</b>. Start new chats there by default?</span>
