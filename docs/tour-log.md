@@ -4,6 +4,25 @@ When the Tour (`docs/index.html`) and the Promo page (`docs/landing.html`) were 
 
 Each entry: the date (month first), the PR that made the update, the commit on `main` it covers up to (`Covered through`), the PRs it took in, and the ones it looked at and left out.
 
+## 12/10/2026 — #pending
+
+- Covered through: `f96332c4d4d9029677e2e8ed607904523374cb6c` (the merge of #542)
+- Took in:
+  - Tour, a Connectors card beside Bug reports: remote MCP servers with a header or an OAuth sign-in, resources and prompts in the message box, held-back tools, confidential projects, sign-in never during a run (#421, #534, #535, #536, #541).
+  - Tour, a Rules card under Memory: rules ahead of the notes, the night's engine that drafts, merges, rewords and retires them, each rule's health, the weekly report (#376, #378, #379, #380, #382, #383, #384, #385, #388, #391, #394, #396, #398, #399, #401, #403).
+  - Tour, Memory card: tidies and rewrites as a diff (#501, #502), duplicates by meaning and updates that replace (#381, #389, #393), notes that read like instructions held (#400, #402, #413, #505), By member's rail and the Wiki tab (#404, #407, #408). The Archived fold (#386) was already there.
+  - Tour, a Code & hooks card under Tickets: the code map, `symbols` and `find_references`, language servers and the Warden's errors (#426, #435, #438, #442, #445, #448, #451); a folder's hooks, a repository's own and Claude Code's once trusted (#424, #429, #434, #441, #444, #454). The Claude Code settings FAQ says so too.
+  - Tour, mission control: `/btw` (#542), the next step as the reply (#504), the context and limits meter (#539), big files by path and long pastes as files (#540), a few words in the / menu (#377), whoever you name is sent (#499), the Files view (#494), the findings dock (#496, #497, #500, #503), background processes (#419, #431, #433, #437, #453, #491), Auto-rate (#506).
+  - Tour, Projects card: draft pull requests and the default branch never pushed (#418), a switch per folder in the ticket wizard (#374). Router card: the Quartermaster routed for its own job (#498).
+  - Tour, While you're away: a job in the same conversation each run (#537); runs a restart cut off are picked up (#538).
+  - Tour, Outposts: the machine's tag (#522), `npm run stop` (#366), the desktop app's Find, right-click menu, crash recovery and Dock icon (#416, #417, #508), remote mode's menu item and restart (#516, #533), the chart keeping outposts running and the box's panel with `--kiosk` (#509, #519, #520, #523, #526). Orbit: a moon can be clicked (#410).
+  - Tour, rules: Loosening stays here (#411); credentials out of memory writes (#397); a connector's sign-in in the secret store, and its changed tools waiting for Accept.
+  - Tour, decorations: what each hangs under the top bar (#463), the Retro Arcade's falling blocks (#371), new scenes on a 5 to 10 minute clock (#464, #466, #468, #488, #490, #372), Piles along the bottom (#489), Whiteout's looks per decoration (#358–#363).
+  - Tour and Promo: Windows is gone from the system lines and the app notes, which #460 had missed.
+  - Promo: connectors in the kit's intro; rules, runs picked up after a restart, the code map and hooks, and a box at home, each as a line in an existing card.
+- Left out: already on the pages (#387, #390, #422, #460, #462, #467, #510, #521, #531); too small to say, or a change to how something already described looks (#365, #367, #368, #373, #375, #420, #443, #461, #492, #495, #511, #512, #513, #514, #517, #518, #529, #532); internal, tests, or fixes to what the pages already claim (#357, #364, #369, #370, #392, #395, #405, #406, #409, #412, #414, #415, #423, #425, #427, #428, #430, #432, #436, #439, #440, #446, #447, #449, #450, #452, #455, #456, #457, #458, #459, #465, #493, #507, #515, #524, #525, #527, #528, #530).
+- Not brought up to date: `docs/how-it-works.md`, `docs/configuration.md` and the README say nothing yet of `/btw`, hooks, language servers, rules or background processes.
+
 ## 12/04/2026 — #356
 
 - Covered through: `f39936b6a00f403a72bbf5d99b1264c82840207e` (the merge of #355)
