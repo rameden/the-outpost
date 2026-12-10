@@ -38,7 +38,7 @@ import os from "node:os";
 import { join, resolve } from "node:path";
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, shell, type MenuItemConstructorOptions } from "electron";
 import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
-import { hubTokenIn } from "../quitting.ts";
+import { CHART_KEY_FILE, chartKeyIn, chartLinkIn } from "../quitting.ts";
 import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, refreshedLine, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
 import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
@@ -63,20 +63,16 @@ const systemctl = (verb: Verb, ids: string[]) => run("systemctl", systemctlArgs(
 
 // --- Reading ---------------------------------------------------------------------------------
 
-let token: string | null = null;
+// The chart is asked with its key, read from this checkout's file each time (desktop/quitting.ts):
+// the panel runs as you, on the chart's own machine. None until the chart has started once.
+const chartKey = () => { try { return chartKeyIn(readFileSync(join(HERE, ...CHART_KEY_FILE), "utf8")); } catch { return null; } };
 
 async function chartFetch(path: string, init: RequestInit = {}): Promise<Response | null> {
   try {
-    if (!token) token = hubTokenIn(await (await fetch(`${CHART}/`, { signal: AbortSignal.timeout(2_000) })).text());
-    if (!token) return null;
-    const ask = () => fetch(`${CHART}${path}`, { ...init, headers: { ...init.headers, "x-hub-token": token ?? "", "content-type": "application/json" }, signal: AbortSignal.timeout(path === "/api/update" && init.method === "POST" ? 15 * 60_000 : 10_000) });
-    let res = await ask();
-    if (res.status === 401) { // the chart started again since: its page has a new token
-      token = hubTokenIn(await (await fetch(`${CHART}/`, { signal: AbortSignal.timeout(2_000) })).text());
-      res = await ask();
-    }
-    return res;
-  } catch { token = null; return null; }
+    const key = chartKey();
+    if (!key) return null;
+    return await fetch(`${CHART}${path}`, { ...init, headers: { ...init.headers, "x-hub-token": key, "content-type": "application/json" }, signal: AbortSignal.timeout(path === "/api/update" && init.method === "POST" ? 15 * 60_000 : 10_000) });
+  } catch { return null; }
 }
 
 async function readUnits() {
@@ -411,7 +407,8 @@ async function act(a: Action, asked = false) {
       await act(q.action, true);
       return;
     }
-    case "open-chart": void shell.openExternal(`${CHART}/`); return;
+    // Signed in, with a one-time link asked of the chart: the browser it opens in may never have been handed one.
+    case "open-chart": void chartFetch("/api/login/link", { method: "POST", body: "{}" }).then(async (r) => shell.openExternal(chartLinkIn(r?.ok ? await r.json().catch(() => null) : null, PORT) ?? `${CHART}/`)); return;
     case "show-log": {
       const chart = state.units.find((u) => u.role === "chart");
       const file = chart ? logFileIn((await run("systemctl", ["--user", "cat", chart.id])).out) : null;

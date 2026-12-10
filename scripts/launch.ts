@@ -5,7 +5,7 @@
 // it, then Launch: the outpost's own server is started here, and the page goes to it, signed in.
 //
 //   npm start               the chart, opened in your browser
-//   npm start -- --no-open  just print its address
+//   npm start -- --no-open  just print its address (in a terminal, as a one-time sign-in link)
 //   npm start -- --dev      outposts start with the page reloading as you edit (like npm run ui)
 //   npm start -- --prod     outposts start from the production build, dist/server.js under plain
 //                           node (npm run prod builds it, then runs this)
@@ -20,15 +20,20 @@
 // The chart keeps no outpost's key. To get you in, it passes on the one-time sign-in link the
 // outpost's own server prints (src/services/outposts/hub.service.ts). For one started elsewhere it
 // reads that outpost's key just long enough to ask it for a one-time link, as npm run outpost -- link
-// does, and neither keeps the key nor sends it to the page. From this machine, only its own page can
-// ask it for anything: each launch has a token, written into the page as it's served.
+// does, and neither keeps the key nor sends it to the page.
 //
-// From another machine (in LAN mode, CAMP_LAN=1 as for an outpost) the page carries no token, and
-// everything it asks takes the chart's own key (camp/.chart-key), which a one-time sign-in link sets
-// in the browser (npm start -- --link). An outpost it sends you into is at its port on the name you
-// came in on. A request a proxy passed on is turned away. See hub.service.ts.
+// Everything asked of it takes the chart's own key (camp/.chart-key), from this machine as from any
+// other: the page is served with nothing in it, so a command that can reach this machine's ports
+// (as one the crew runs in the macOS sandbox can) gets nothing to ask with. A browser gets the key
+// by a one-time sign-in link: this command opens the chart with one, the desktop app asks for one
+// with the key it reads from the checkout, and for any other browser (one that opens the plain
+// address without having signed in, or one on another machine in LAN mode, CAMP_LAN=1 as for an
+// outpost) there's --link. What runs here as you (--restart, scripts/keep/keep.sh, the panel) reads
+// the key from its file. An outpost it sends you into is at its port on the name you came in on. A
+// request a proxy passed on is turned away. See hub.service.ts.
 //
-//   npm start -- --link     a one-time sign-in link for the running chart, for another machine
+//   npm start -- --link     a one-time sign-in link for the running chart: for a browser here that
+//                           hasn't signed in, and (in LAN mode) for another machine
 //
 // Updates: the page's Updates panel asks here how far this checkout is behind what's been merged,
 // and moves it forward (src/services/outposts/update.service.ts). What's running keeps its code
@@ -50,12 +55,12 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { createConnection } from "node:net";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDoor } from "../src/services/outposts/doors.service.ts";
-import { hubTokenIn, stopsIn } from "../desktop/quitting.ts";
-import { HUB_PORT, atAddress, chartKey, hubAccess, hubHostOk, hubLanSettings, hubPage, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn, type HubRoute } from "../src/services/outposts/hub.service.ts";
+import { stopsIn } from "../desktop/quitting.ts";
+import { HUB_PORT, atAddress, chartId, chartKey, hubAccess, hubHostOk, hubLanSettings, hubPage, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn, type HubRoute } from "../src/services/outposts/hub.service.ts";
 import { addressOf } from "../src/services/outposts/access.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { campFile } from "../src/config/paths.ts";
@@ -108,14 +113,11 @@ export function startHub({
   lan = hubLanSettings(root), reachable = answersAt, remember = false,
 } = {}) {
   const access = hubAccess(lan);
-  const token = randomBytes(24).toString("hex");
   // This start's own mark, on every answer: a page waiting through a restart knows it's back when it changes.
   const boot = randomBytes(6).toString("hex");
-  // The key for a browser elsewhere: read (or made) when it's first needed, so a chart that's never
-  // reached from another machine never makes one.
+  // The chart's key, which everything asked of it takes: read (or made) as it starts to listen.
   let kept: string | null = null;
-  const key = () => (kept ??= chartKey(keyFile));
-  const keyIfAny = () => (kept ??= chartKey(keyFile, false));
+  const key = () => (kept ??= chartKey(keyFile)!);
   const codes = new Map<string, number>(); // one-time sign-in codes → when each lapses
   const newCode = () => {
     const code = randomBytes(16).toString("hex");
@@ -252,12 +254,11 @@ export function startHub({
       if (!hubHostOk(req.headers.host, port, access.names)) return send(res, 403, { error: "Bad host" });
       const route = hubRoute(req, port);
       if (route.via === "proxy") return send(res, 403, { error: "The star chart isn't served through a proxy: open it on its machine, in the desktop app, or in LAN mode." });
-      const here = route.via === "here";
       const linkHow = "npm start -- --link";
       const path = new URL(req.url ?? "/", "http://x").pathname;
       if (req.method === "GET" && path === "/") {
-        // (Served elsewhere, it has no token in it: it signs in with the chart's key.)
-        const page = hubPage(UI_DIST, here ? token : "");
+        // The same page for everyone, with nothing to ask the chart with in it: only which chart this is.
+        const page = hubPage(UI_DIST, chartId(key()));
         if (!page) return send(res, 503, UI_NOT_BUILT, "text/plain; charset=utf-8");
         res.setHeader("content-security-policy", UI_CSP);
         return send(res, 200, page, "text/html; charset=utf-8");
@@ -268,19 +269,15 @@ export function startHub({
         res.writeHead(200, { "content-type": asset.type, "cache-control": ASSET_CACHE, vary: "accept-encoding", ...(asset.encoding ? { "content-encoding": asset.encoding } : {}), "x-content-type-options": "nosniff" });
         return res.end(asset.body);
       }
-      // A sign-in code for the chart's key: once. { code } → { key }. (Only for a browser elsewhere: here the page has its token.)
+      // A sign-in code for the chart's key: once. { code } → { key }.
       if (req.method === "POST" && path === "/api/login") {
         const code = String((await readJson(req)).code ?? "");
         if (!takeCode(code)) return send(res, 401, { error: `That sign-in link has been used or has lapsed. Make a new one on the chart's machine: ${linkHow}` });
         return send(res, 200, { key: key() });
       }
-      // From here: this launch's token (the page's) or the key (npm start -- --link). From elsewhere: the key alone.
-      const given = req.headers["x-hub-token"];
-      const chartsKey = keyIfAny();
-      const authed = (here && sameSecret(given, token)) || (!!chartsKey && sameSecret(given, chartsKey));
-      if (!authed) return send(res, 401, here
-        ? { error: "This page is from an earlier launch. Reload it." }
-        : { error: `Sign in to the star chart with a link made on its machine: ${linkHow}`, signIn: true });
+      // Everything else takes the key, from this machine too: being here is no reason to answer
+      // (hub.service.ts). signIn: the page then asks for a sign-in link.
+      if (!sameSecret(req.headers["x-hub-token"], key())) return send(res, 401, { error: `Sign in to the star chart with a link made on its machine: ${linkHow}`, signIn: true });
       if (req.method === "GET" && path === "/api/outposts") return send(res, 200, await chart(route));
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
@@ -293,12 +290,11 @@ export function startHub({
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });
       const body = await readJson(req);
       const pick = () => outposts().find((o) => idOf(o) === String(body.id ?? ""));
-      // { } → { link, minutes }: a one-time sign-in link for a browser elsewhere, at the address it was
+      // { } → { link, minutes }: a one-time sign-in link for another browser, at the address it was
       // asked through (a name on the network), else this machine's (npm start -- --link puts the
       // address for elsewhere in front of it).
       if (path === "/api/login/link") {
         const origin = route.via === "lan" ? addressOf(route.name, port) : `http://localhost:${port}/`;
-        key(); // (made now, if it's the first time)
         return send(res, 200, { link: `${origin}#k=${newCode()}`, minutes: SIGN_IN_MINUTES });
       }
       if (path === "/api/releases/refresh") { await writeReleaseNotesNow(); return send(res, 200, readReleases()); }
@@ -360,8 +356,9 @@ export function startHub({
     s.listen(on, at, () => { s.off("error", fail); done((s.address() as { port: number }).port); });
   });
   const listen = async () => {
-    // Reachable from elsewhere, the key is there from the start, for npm start -- --link to ask with.
-    if (access.lan) key();
+    // The key is there from the start: for whatever asks from here by reading its file (the desktop
+    // app, npm start -- --link and --restart, keep.sh, the panel).
+    key();
     // Port 0 takes a free one from the system (the tests do, so two never land on the same port):
     // what it got is the port from then on, for the host check and the outposts it starts.
     port = await listenOn(servers[0], access.listen, port);
@@ -384,43 +381,79 @@ export function startHub({
     if (names.length) log(`Started again: ${names.join(", ")}.`);
     return names;
   };
-  return { listen, close, bringBack, token, key, access };
+  // A one-time sign-in link for a browser on this machine, handed by whoever started the chart to
+  // the browser it opens: nothing that only reaches the port can ask for one.
+  const linkHere = () => `http://localhost:${port}/#k=${newCode()}`;
+  return { listen, close, bringBack, key, signInLink: linkHere, access };
 }
 
-function openInBrowser(url: string) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
-  try { spawn(cmd, args as string[], { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch { /* the address is printed too */ }
+// AppleScript's text, quoted.
+const quoted = (s: string) => `"${s.replace(/[\\"]/g, "\\$&")}"`;
+
+// Open the chart in the browser, signed in: the link has a one-time code in it. On macOS it's
+// handed over as a script osascript reads from its input, not as an argument: what a command is
+// run with can be read by other commands on this machine, a sandboxed one included, and the code
+// would let the first to use it in. If that fails, `open` with the plain address, which signs in
+// by itself in a browser that has before and says how in one that hasn't. On Linux xdg-open takes
+// it as an argument: a sandboxed command there has a network of its own and can't reach the chart.
+export function openInBrowser(link: string, platform = process.platform, run: typeof spawn = spawn) {
+  const plainly = (cmd: string, url: string) => {
+    try { run(cmd, [url], { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch { /* the address is printed too */ }
+  };
+  if (platform !== "darwin") return plainly("xdg-open", link);
+  const plain = link.replace(/#.*$/, "");
+  try {
+    const child = run("osascript", ["-"], { stdio: ["pipe", "ignore", "ignore"] });
+    let fellBack = false;
+    const fallBack = () => { if (!fellBack) { fellBack = true; plainly("open", plain); } };
+    child.on("error", fallBack);
+    child.on("exit", (code) => { if (code) fallBack(); });
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(`open location ${quoted(link)}\n`);
+    child.unref();
+  } catch { plainly("open", plain); }
 }
 
-// npm start -- --link: a one-time sign-in link for another machine, asked of the chart that's running
-// here with its key, at each address it's reached by from elsewhere. Good once, for ten minutes.
+// The key of the chart running from this checkout, read from its file (yours to read; nothing the
+// crew runs can). The chart makes it as it starts, so none means it hasn't been started since it
+// began to ask for one.
+const NO_KEY = "The star chart has no key yet: it makes one as it starts. Stop it and start it again (npm start, or its job: scripts/keep/keep.sh restart with ANYWAY=1).";
+function keyHere(): string {
+  const key = chartKey(KEY_FILE(ROOT), false);
+  if (!key) throw new Error(NO_KEY);
+  return key;
+}
+
+// npm start -- --link: a one-time sign-in link, asked of the chart that's running here with its
+// key: for a browser on this machine, and in LAN mode at each address it's reached by from
+// elsewhere. Good once, for ten minutes.
 async function printLink(port: number) {
-  let key = "";
-  try { key = readFileSync(KEY_FILE(ROOT), "utf8").trim(); } catch { /* none yet */ }
+  const key = keyHere();
   const access = hubAccess(hubLanSettings(ROOT));
-  if (!access.lan) throw new Error("The star chart is for this machine alone: turn on LAN mode (CAMP_LAN=1 in .env, or HUB_LAN=1) and start it again.");
-  if (!key) throw new Error("The star chart has no key yet: it makes one when it starts in LAN mode. Start it again.");
   let r: Response;
   try { r = await fetch(`http://127.0.0.1:${port}/api/login/link`, { method: "POST", headers: { "x-hub-token": key, "content-type": "application/json" }, body: "{}" }); }
   catch { throw new Error(`The star chart isn't running on port ${port}: start it with npm start.`); }
   const j = (await r.json().catch(() => ({}))) as { link?: string; error?: string };
   if (!r.ok || !j.link) throw new Error(j.error ?? `The star chart answered ${r.status}.`);
-  const at = access.names.map((n) => addressOf(n, port));
-  console.log(`Sign in to the star chart from another machine (once, within ten minutes), at whichever address that machine reaches:`);
+  const at = access.lan ? access.names.map((n) => addressOf(n, port)) : [];
+  console.log("Sign in to the star chart (one browser, once, within ten minutes). On this machine, or pasted into the desktop app's window on a machine that reaches this one through a tunnel:");
+  console.log(`   ${j.link}`);
+  if (at.length) console.log("From another machine on the network, at whichever address it reaches:");
   for (const a of at) console.log(`   ${atAddress(j.link, a)}`);
 }
 
-// npm start -- --restart: asked on the chart's machine (over SSH, say), the way its page asks:
-// with the token its page carries for this machine. A run going in one of its outposts would be
-// cut off, so that waits for --anyway.
+// npm start -- --restart: asked on the chart's machine (over SSH, say), the way its page asks,
+// with the chart's key read from its file. A run going in one of its outposts would be cut off, so
+// that waits for --anyway.
 async function askRestart(port: number, anyway: boolean) {
   const at = `http://127.0.0.1:${port}/`;
-  let token: string | null = null;
-  try { token = hubTokenIn(await (await fetch(at)).text()); }
+  const key = keyHere();
+  const ask = (path: string, post = false) => fetch(`${at}${path}`, { method: post ? "POST" : "GET", headers: { "x-hub-token": key, "content-type": "application/json" }, ...(post ? { body: "{}" } : {}) });
+  let asked: Response;
+  try { asked = await ask("api/quitting"); }
   catch { throw new Error(`The star chart isn't running on port ${port}: start it with npm start.`); }
-  if (!token) throw new Error("The star chart's page isn't built, so there's nothing to ask it with. Start it again by hand.");
-  const ask = (path: string, post = false) => fetch(`${at}${path}`, { method: post ? "POST" : "GET", headers: { "x-hub-token": token, "content-type": "application/json" }, ...(post ? { body: "{}" } : {}) });
-  const stops = stopsIn(await (await ask("api/quitting")).json().catch(() => null));
+  if (asked.status === 401) throw new Error(`The star chart on port ${port} doesn't take this checkout's key: it was started before it asked for one, or from another checkout. Stop it where it runs and start it again.`);
+  const stops = stopsIn(await asked.json().catch(() => null));
   const runs = stops.reduce((n, x) => n + x.runs, 0);
   if (runs && !anyway) throw new Error(`${runs} run${runs === 1 ? " is" : "s are"} going (${stops.filter((x) => x.runs).map((x) => x.name).join(", ")}), and restarting now would cut ${runs === 1 ? "it" : "them"} off. Wait, or: npm start -- --restart --anyway`);
   const r = await ask("api/restart", true);
@@ -454,13 +487,19 @@ async function main(args: string[]) {
   }
   // Where it is, for the outposts it didn't start (HUB_PORT may be anything): their crews' browsers are kept out of it.
   openDoor({ port, what: "chart" });
-  console.log(`🔭 The star chart is up: ${url}${mode === "prod" ? " (outposts run the production build)" : ""}`);
+  // Not opened for you, in a terminal: the address printed is a sign-in link, for you to open.
+  // Anywhere else what's printed is a log (a job's, the desktop app's), and a code would sit in it.
+  const opens = !args.includes("--no-open");
+  const said = !opens && process.stdout.isTTY ? hub.signInLink() : url;
+  console.log(`🔭 The star chart is up: ${said}${mode === "prod" ? " (outposts run the production build)" : ""}`);
+  if (said !== url) console.log("   That link signs one browser in, once. After that, the plain address opens by itself there.");
   console.log("   Pick an outpost there to launch it. Ctrl-C here stops the chart and the outposts it started.");
+  if (said === url) console.log("   A browser that hasn't signed in to it is told how: npm start -- --link");
   if (hub.access.lan) {
     const names = hub.access.names.map((n) => addressOf(n, port));
     console.log(`   ⚠️  LAN mode: other machines on this network can reach it${names.length ? ` (${names.join(", ")})` : ", but this machine has no network address just now"}. Sign in there with a link from: npm start -- --link`);
   }
-  if (!args.includes("--no-open")) openInBrowser(url);
+  if (opens) openInBrowser(hub.signInLink());
   // The chart holds the outposts it started, so one stray error (a socket that reset) is said and
   // it carries on, as an outpost's own server does (src/server.ts), instead of taking them all down.
   process.on("uncaughtException", (err) => console.error("💥 Unexpected error (the star chart keeps running):", err));

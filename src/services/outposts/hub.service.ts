@@ -9,10 +9,16 @@
 // reads that outpost's key just long enough to ask it for a one-time link (as npm run outpost --
 // link does), and neither keeps the key nor sends it to the page.
 //
-// From another machine: from this machine the chart is keyless, as it always was. A request from
-// anywhere else needs the chart's own key: kept in camp/.chart-key, and set in a browser by a
-// one-time sign-in link (npm start -- --link), as an outpost's is. The desktop app's remote mode
-// reaches it through an SSH tunnel, which arrives from this machine, so to the chart it's here.
+// Who it answers: whoever has the chart's own key, kept in camp/.chart-key, and nobody else, from
+// this machine as from any other. The page it serves has nothing in it, and a request with no key
+// gets the page, its files and the trade of a one-time sign-in code for the key, no more. A
+// browser gets the key by a one-time sign-in link, as an outpost's does: `npm start` opens the
+// chart with one, the desktop app asks for one with the key it reads from its checkout, and
+// `npm start -- --link` prints one for any other browser. A command the crew runs can reach this
+// machine's ports on macOS (sandbox.service.ts), so "from this machine" is no reason to answer:
+// what keeps one out is that it can't read the key (the file is off limits to the crew's tools
+// and hidden from the sandbox, in every outpost). The desktop app's remote mode reaches another
+// machine's chart through an SSH tunnel, and signs in there with a link pasted into the page.
 //
 // LAN mode, as an outpost has it (access.service.ts): CAMP_LAN=1, with CAMP_HOST and CAMP_NAMES,
 // from the environment or this checkout's .env (only those, so nothing else of Mae's settings
@@ -23,7 +29,7 @@
 // It isn't served through a proxy: a request a proxy passed on (its forwarding headers) is refused.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
@@ -92,7 +98,7 @@ export function hubFromHere(req: Pick<http.IncomingMessage, "headers" | "socket"
 // the browser (outpostAddress): what goes after the # (the one-time code) is kept.
 export const atAddress = (link: string, origin: string) => origin + link.replace(/^[^#]*/, "");
 
-// The chart's own key, for when it's reached through a proxy: kept in `file` (yours alone to read,
+// The chart's own key, which everything asked of it takes: kept in `file` (yours alone to read,
 // and off limits to the crew's tools, as camp/.token is), made the first time it's asked for.
 // null when there's none yet and `make` is false.
 export function chartKey(file: string, make = true): string | null {
@@ -154,9 +160,14 @@ export function runsGoing(dir: string): number {
   return loadQueue(join(dir, QUEUE_PATH)).running.length;
 }
 
-// The page, with this launch's token in it (or none, for a page served through a proxy: it signs in
-// with the chart's key instead). null when ui/dist hasn't been built.
-export function hubPage(dist: string, token: string): string | null {
+// Which chart a page is looking at, for the page to keep each chart's key apart: the desktop app
+// sees this machine's chart and (in remote mode) another machine's at the same address. It's made
+// from the key and says nothing of it: a few characters of a hash.
+export const chartId = (key: string): string => createHash("sha256").update(`star-chart:${key}`).digest("hex").slice(0, 12);
+
+// The page, the same for everyone: nothing in it lets anyone ask the chart for anything. All it
+// carries is which chart this is (chartId). null when ui/dist hasn't been built.
+export function hubPage(dist: string, id: string): string | null {
   const file = join(dist, "hub.html");
-  return existsSync(file) ? readFileSync(file, "utf8").replace("__HUB_TOKEN__", token) : null;
+  return existsSync(file) ? readFileSync(file, "utf8").replace("__CHART_ID__", id) : null;
 }

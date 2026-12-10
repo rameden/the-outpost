@@ -9,3 +9,6 @@ import "../styles/index.css";
 startThemes();
 // (A sign-in link's code is traded for the chart's key first, so the page's first asks carry it.)
 void signInChart().then(() => createRoot(document.getElementById("root")!).render(<StrictMode><Hub /></StrictMode>));
+// A sign-in link pasted into this tab's address bar only changes what follows the #: take it, and
+// open the page again with the key it brought.
+window.addEventListener("hashchange", () => { if (location.hash.includes("k=")) void signInChart().then(() => location.reload()); });

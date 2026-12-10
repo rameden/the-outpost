@@ -8,7 +8,7 @@ Out of the box an outpost listens on `127.0.0.1`, and only the machine it runs o
 
 By default only the machine the outpost runs on can reach it. Put `CAMP_LAN=1` in `.env` and start it with `npm run ui:serve`: it prints the address your other machines use (for example `http://winbox:4747/`) and a sign-in link for it. It's plain HTTP, so it's for a home network you trust: never an office or shared network, and never a port forwarded to the internet. The terminal pane only opens on the outpost's own machine (it's a shell there), and so does the browser (it reaches what that machine can), and from another machine you paste a folder's path instead of using the folder dialog. What lets the crew do more is also changed only there: from another machine you can lower the approval level and tighten the shell rules, but not raise or loosen them (an approval card's "Always allow commands like this" included: from there it runs the command once and keeps nothing), turn on the approval reviewer or self-editing, or set the Anthropic key. Linking Google Calendar, and turning Slack on, giving it a new token or adding someone to its list, are done there too; turning Slack off or taking someone off works from anywhere you're signed in. Each browser signs in once with a one-time link: the outpost's terminal prints one (only a terminal: under launchd or systemd, where the output goes to a file, it prints the plain address), `npm run outpost -- link <name>` makes one, or make one under Settings → Devices & uploads → Other devices.
 
-The star chart (`npm start`) has LAN mode too, so another machine at home can open it (`http://winbox:4700/`), see every outpost and enter one. It follows `CAMP_LAN`, `CAMP_HOST` and `CAMP_NAMES` in this checkout's `.env` (or the shell); `HUB_LAN=1` or `HUB_LAN=0` decides for the chart alone. From another machine the chart asks for a key of its own, since it can start outposts and sign you in to them: `npm start -- --link`, run on its machine while it's up, prints a one-time sign-in link. Enter takes you to the outpost's port on the name you came in on. The outposts the chart starts get LAN mode too; one started elsewhere without it can't be reached from the network, and the chart says so.
+The star chart (`npm start`) has LAN mode too, so another machine at home can open it (`http://winbox:4700/`), see every outpost and enter one. It follows `CAMP_LAN`, `CAMP_HOST` and `CAMP_NAMES` in this checkout's `.env` (or the shell); `HUB_LAN=1` or `HUB_LAN=0` decides for the chart alone. The chart asks for a key of its own, since it can start outposts and sign you in to them, and it asks every browser, on its own machine too: being on the machine isn't enough, because a command the crew runs can reach its port. `npm start` opens it signed in and so does the desktop app; any other browser signs in once with a one-time link, which `npm start -- --link`, run on the chart's machine while it's up, prints for that machine and for each name it has on the network. Enter takes you to the outpost's port on the name you came in on. The outposts the chart starts get LAN mode too; one started elsewhere without it can't be reached from the network, and the chart says so.
 
 ## On a machine of its own
 
@@ -22,7 +22,7 @@ On a Linux box with a screen (an always-on machine at home), `npm run panel:inst
 
 ## From your laptop, at home or away
 
-The desktop app's remote mode (Outpost → Star Chart on Another Machine) opens that machine's star chart and outposts in its windows, through an SSH tunnel the app runs itself while it's open. Through the tunnel the chart and its outposts see requests from their own machine, so nothing is opened to the network, and each outpost still asks for its own key.
+The desktop app's remote mode (Outpost → Star Chart on Another Machine) opens that machine's star chart and outposts in its windows, through an SSH tunnel the app runs itself while it's open. Through the tunnel the chart and its outposts see requests from their own machine, so nothing is opened to the network, and the chart and each outpost still ask for their own keys.
 
 1. Give the box an alias in `~/.ssh/config` whose `LocalForward` lines carry the chart's port and each outpost's:
 
@@ -41,6 +41,8 @@ The desktop app's remote mode (Outpost → Star Chart on Another Machine) opens 
 3. Name the alias in `remote.json` in the app's own folder (`~/Library/Application Support/Outpost/` on a Mac): `{ "remote": true, "machine": "Outpost box", "tunnel": "outpost-box" }`. The menu item turns `remote` on and off; `machine` (the name the waiting window shows) and `tunnel` are written by hand.
 
 In remote mode the app never starts a chart of its own, since one would take the port the tunnel needs: stop this machine's own chart first (`npm run stop`, which quits the app too). Until the box's chart answers, a window says it's waiting and, when ssh fails, why. A tunnel that drops is started again, a little later each time.
+
+The first time, the chart's window asks to be signed in: run `npm start -- --link` in the checkout on the box, and paste the `http://localhost:4700/#k=…` link it prints into the field in that window. The app keeps the box's key from then on, apart from this machine's own chart's, so turning remote mode off and on doesn't ask again.
 
 ### Away from home
 

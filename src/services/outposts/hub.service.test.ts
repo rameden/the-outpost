@@ -7,8 +7,11 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { atAddress, chartAddress, chartKey, hubHostOk, hubLanEnv, hubPage, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn } from "./hub.service.ts";
-import { startHub } from "../../../scripts/launch.ts";
+import { atAddress, chartAddress, chartId, chartKey, hubHostOk, hubLanEnv, hubPage, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn } from "./hub.service.ts";
+import { openInBrowser, startHub } from "../../../scripts/launch.ts";
+
+// A key file of the test's own: a chart makes its key as it starts, and the checkout's isn't a test's to make or read.
+const tempKey = () => join(mkdtempSync(join(tmpdir(), "outpost-hub-key-")), ".chart-key");
 
 test("the chart answers only to its own address on this machine", () => {
   assert.equal(hubHostOk("127.0.0.1:4700", 4700), true);
@@ -109,33 +112,143 @@ test("the runs going in an outpost are counted from the queue it keeps, and none
   assert.equal(runsGoing(dir), 0);
 });
 
-test("the page carries this launch's token, and is null before a build", () => {
+test("the page says which chart it is and nothing more, and is null before a build", () => {
   const dist = mkdtempSync(join(tmpdir(), "outpost-hub-dist-"));
   assert.equal(hubPage(dist, "abc"), null);
-  writeFileSync(join(dist, "hub.html"), '<meta name="hub-token" content="__HUB_TOKEN__">');
-  assert.equal(hubPage(dist, "abc"), '<meta name="hub-token" content="abc">');
+  writeFileSync(join(dist, "hub.html"), '<meta name="chart-id" content="__CHART_ID__">');
+  assert.equal(hubPage(dist, "abc"), '<meta name="chart-id" content="abc">');
+  // Which chart: the same for the same key, different for another, and nothing of the key in it.
+  const key = randomBytes(24).toString("hex");
+  assert.match(chartId(key), /^[0-9a-f]{12}$/);
+  assert.equal(chartId(key), chartId(key));
+  assert.notEqual(chartId(key), chartId(randomBytes(24).toString("hex")));
+  assert.ok(!key.includes(chartId(key)));
 });
 
-test("the chart's server turns away other hosts and requests without its token", async () => {
-  const hub = startHub({ port: 0, log: () => {} });
+// Everything the chart answers besides its page, the page's files and the trade of a sign-in code.
+const KEYED: [method: "GET" | "POST", path: string][] = [
+  ["GET", "/api/outposts"], ["GET", "/api/releases"], ["GET", "/api/update"], ["GET", "/api/update?fresh=1"], ["GET", "/api/quitting"],
+  ["POST", "/api/login/link"], ["POST", "/api/releases/refresh"], ["POST", "/api/update"], ["POST", "/api/restart"],
+  ["POST", "/api/launch"], ["POST", "/api/stop"], ["POST", "/api/new"], ["POST", "/api/anything-else"], ["GET", "/api/anything-else"],
+];
+
+test("from this machine, a request with no key gets a page with nothing to ask with, and is refused everywhere else", async () => {
+  const keyFile = tempKey();
+  let restarted = 0;
+  const hub = startHub({ port: 0, log: () => {}, keyFile, lan: {}, restart: () => { restarted++; } });
   const url = await hub.listen();
   try {
-    assert.equal((await fetch(`${url}api/outposts`)).status, 401);
-    assert.equal((await fetch(`${url}api/launch`, { method: "POST", body: "{}" })).status, 401);
-    const list = await fetch(`${url}api/outposts`, { headers: { "x-hub-token": hub.token } });
+    const key = hub.key();
+    assert.equal(chartKey(keyFile, false), key); // made as it starts, for what reads it from the file
+    assert.equal(statSync(keyFile).mode & 0o777, 0o600);
+
+    // The page, at either of this machine's names for it: no key in it, and no run of characters long enough to be one.
+    for (const host of [`127.0.0.1:${new URL(url).port}`, `localhost:${new URL(url).port}`]) {
+      const page = await call(url, "/", { host });
+      if (page.status === 503) continue; // (the page isn't built here: nothing is served at all)
+      assert.equal(page.status, 200);
+      assert.ok(!page.text.includes(key));
+      assert.doesNotMatch(page.text, /hub-token|__CHART_ID__/);
+      const id = /<meta name="chart-id" content="([^"]*)">/.exec(page.text)?.[1];
+      assert.equal(id, chartId(key));
+      assert.deepEqual(page.text.match(/\b[0-9a-f]{32,}\b/g) ?? [], [], "nothing in the page that could be a key or a sign-in code");
+      // What the page does carry opens nothing.
+      assert.equal((await call(url, "/api/outposts", { host, headers: { "x-hub-token": id! } })).status, 401);
+    }
+
+    // Every route: no key, an empty one, one of the right shape, the key cut short and run long.
+    for (const given of [undefined, "", "0".repeat(48), key.slice(0, 47), `${key}0`]) {
+      for (const [method, path] of KEYED) {
+        const r = await call(url, path, { method, headers: given === undefined ? {} : { "x-hub-token": given }, ...(method === "POST" ? { body: { id: "_here", name: "Made by nobody" } } : {}) });
+        assert.equal(r.status, 401, `${method} ${path} with ${given === undefined ? "no key" : JSON.stringify(given)}`);
+        assert.equal(r.json.signIn, true);
+        assert.match(r.json.error, /npm start -- --link/);
+        assert.ok(!JSON.stringify(r.json).includes(key));
+      }
+    }
+    assert.equal(restarted, 0);
+
+    // The one thing asked without the key: a sign-in code traded for it. A guess gets nothing.
+    for (const code of ["", "0".repeat(32), chartId(key)]) {
+      const r = await call(url, "/api/login", { body: { code } });
+      assert.equal(r.status, 401);
+      assert.equal(r.json.key, undefined);
+    }
+
+    // With the key: answered, as its page is once it has signed in.
+    const list = await call(url, "/api/outposts", { headers: { "x-hub-token": key } });
     assert.equal(list.status, 200);
-    const { outposts } = await list.json() as { outposts: { id: string; here: boolean }[] };
-    assert.equal(outposts[0].id, "_here");
-    assert.equal(outposts[0].here, true);
-    assert.equal((await fetch(`${url}api/quitting`)).status, 401);
-    const stops = await fetch(`${url}api/quitting`, { headers: { "x-hub-token": hub.token } });
-    assert.deepEqual(await stops.json(), { stops: [] }); // it has started none, so stopping it stops none
-    assert.equal((await fetch(`${url}api/releases`)).status, 401);
-    const notes = await fetch(`${url}api/releases`, { headers: { "x-hub-token": hub.token } });
+    assert.equal(list.json.outposts[0].id, "_here");
+    assert.equal(list.json.outposts[0].here, true);
+    assert.deepEqual((await call(url, "/api/quitting", { headers: { "x-hub-token": key } })).json, { stops: [] }); // it has started none, so stopping it stops none
+    const notes = await call(url, "/api/releases", { headers: { "x-hub-token": key } });
     assert.equal(notes.status, 200); // the release notes drawer's, read from this checkout's camp/
-    assert.ok(Array.isArray(((await notes.json()) as { releases: unknown[] }).releases));
-    const gone = await fetch(`${url}api/launch`, { method: "POST", headers: { "x-hub-token": hub.token, "content-type": "application/json" }, body: JSON.stringify({ id: "no-such-outpost" }) });
-    assert.equal(gone.status, 404);
+    assert.ok(Array.isArray(notes.json.releases));
+    assert.equal((await call(url, "/api/launch", { headers: { "x-hub-token": key }, body: { id: "no-such-outpost" } })).status, 404);
+  } finally { await hub.close(); }
+});
+
+test("the browser the chart opens is signed in by a one-time link, which works once", async () => {
+  const hub = startHub({ port: 0, log: () => {}, keyFile: tempKey(), lan: {} });
+  const url = await hub.listen();
+  try {
+    const ofThisChart = new RegExp(`^http://localhost:${new URL(url).port}/#k=[0-9a-f]{32}$`);
+    const link = hub.signInLink();
+    assert.match(link, ofThisChart);
+    const code = link.split("#k=")[1];
+    const first = await call(url, "/api/login", { body: { code } });
+    assert.equal(first.status, 200);
+    assert.equal(first.json.key, hub.key());
+    const again = await call(url, "/api/login", { body: { code } });
+    assert.equal(again.status, 401);
+    assert.match(again.json.error, /has been used or has lapsed/);
+    assert.notEqual(hub.signInLink(), link); // a new one each time it's asked
+    // npm start -- --link, asked here with the key read from its file: a link for this machine.
+    const made = await call(url, "/api/login/link", { headers: { "x-hub-token": hub.key() }, body: {} });
+    assert.match(made.json.link, ofThisChart);
+  } finally { await hub.close(); }
+});
+
+test("the sign-in link goes to the browser where no other command can read it", () => {
+  const link = "http://localhost:4700/#k=0123456789abcdef0123456789abcdef";
+  type Ran = { cmd: string; args: string[]; typed: string; fail: (code: number) => void };
+  const fake = () => {
+    const ran: Ran[] = [];
+    const run = ((cmd: string, args: string[]) => {
+      const on: Record<string, (x?: unknown) => void> = {};
+      const r: Ran = { cmd, args, typed: "", fail: (code) => on.exit?.(code) };
+      ran.push(r);
+      const child = { on: (what: string, fn: (x?: unknown) => void) => { on[what] = fn; return child; }, unref: () => {}, stdin: { on: () => {}, end: (text: string) => { r.typed += text; } } };
+      return child;
+    }) as unknown as Parameters<typeof openInBrowser>[2];
+    return { ran, run };
+  };
+  // macOS: the link is in what osascript reads, never in what a command is run with.
+  const mac = fake();
+  openInBrowser(link, "darwin", mac.run);
+  assert.deepEqual([mac.ran[0].cmd, mac.ran[0].args], ["osascript", ["-"]]);
+  assert.equal(mac.ran[0].typed, `open location "${link}"\n`);
+  assert.equal(mac.ran.length, 1);
+  // If that fails, the plain address: no code, and the page says how to sign in.
+  mac.ran[0].fail(1);
+  assert.deepEqual([mac.ran[1].cmd, mac.ran[1].args], ["open", ["http://localhost:4700/"]]);
+  mac.ran[0].fail(1);
+  assert.equal(mac.ran.length, 2, "once");
+  // Linux: a sandboxed command there can't reach the chart, so the link goes as it is.
+  const linux = fake();
+  openInBrowser(link, "linux", linux.run);
+  assert.deepEqual([linux.ran[0].cmd, linux.ran[0].args], ["xdg-open", [link]]);
+});
+
+test("the chart's server turns away other hosts", async () => {
+  const hub = startHub({ port: 0, log: () => {}, keyFile: tempKey(), lan: {} });
+  const url = await hub.listen();
+  try {
+    const port = new URL(url).port;
+    for (const host of [`evil.example:${port}`, `localhost:${Number(port) + 1}`, "localhost"]) {
+      assert.equal((await call(url, "/", { host })).status, 403, host);
+      assert.equal((await call(url, "/api/outposts", { host, headers: { "x-hub-token": hub.key() } })).status, 403, host);
+    }
   } finally { await hub.close(); }
 });
 
@@ -168,10 +281,10 @@ test("an outpost started elsewhere is launched with a link asked of it, else its
   place("keyless", keyless.port);                                  // never started, so no key yet
   const before = process.env.OUTPOSTS_DIR;
   process.env.OUTPOSTS_DIR = home;
-  const hub = startHub({ port: 0, log: () => {} });
+  const hub = startHub({ port: 0, log: () => {}, keyFile: tempKey() });
   const url = await hub.listen();
   const launch = async (id: string) => {
-    const r = await fetch(`${url}api/launch`, { method: "POST", headers: { "x-hub-token": hub.token, "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    const r = await fetch(`${url}api/launch`, { method: "POST", headers: { "x-hub-token": hub.key(), "content-type": "application/json" }, body: JSON.stringify({ id }) });
     assert.equal(r.status, 200);
     return ((await r.json()) as { url: string }).url;
   };
@@ -189,20 +302,20 @@ test("an outpost started elsewhere is launched with a link asked of it, else its
 test("the chart restarts only when something will start it again, and answers before it goes", async () => {
   const ask = (url: string, token: string, path: string) => fetch(`${url}${path}`, { method: "POST", headers: { "x-hub-token": token, "content-type": "application/json" }, body: "{}" });
   const againFile = join(mkdtempSync(join(tmpdir(), "outpost-hub-again-")), ".chart-again.json");
-  const terminal = startHub({ port: 0, log: () => {}, againFile });
+  const terminal = startHub({ port: 0, log: () => {}, againFile, keyFile: tempKey() });
   const url = await terminal.listen();
   try {
-    const r = await ask(url, terminal.token, "api/restart");
+    const r = await ask(url, terminal.key(), "api/restart");
     assert.equal(r.status, 409);
     assert.match(((await r.json()) as { error: string }).error, /npm start again/);
   } finally { await terminal.close(); }
 
   let restarted = 0;
   assert.equal(existsSync(againFile), false); // refused: nothing noted
-  const app = startHub({ port: 0, log: () => {}, restart: () => { restarted++; }, againFile });
+  const app = startHub({ port: 0, log: () => {}, restart: () => { restarted++; }, againFile, keyFile: tempKey() });
   const appUrl = await app.listen();
   try {
-    const r = await ask(appUrl, app.token, "api/restart");
+    const r = await ask(appUrl, app.key(), "api/restart");
     assert.equal(r.status, 200);
     // It says which start it is, as every answer does, so a page waiting on it knows when it's back.
     const { boot } = (await r.json()) as { boot: string };
@@ -211,7 +324,7 @@ test("the chart restarts only when something will start it again, and answers be
     await new Promise((done) => setImmediate(done));
     assert.equal(restarted, 1);
     assert.deepEqual(JSON.parse(readFileSync(againFile, "utf8")), { ids: [] }); // none of its own going
-    const s = await fetch(`${appUrl}api/update`, { headers: { "x-hub-token": app.token } });
+    const s = await fetch(`${appUrl}api/update`, { headers: { "x-hub-token": app.key() } });
     assert.equal(((await s.json()) as { canRestart: boolean }).canRestart, true);
   } finally { await app.close(); }
 });
@@ -225,7 +338,7 @@ test("back from a restart, the chart starts again the outposts it had going, onc
   writeFileSync(againFile, JSON.stringify({ ids: ["away", "gone-since", 7] }));
   const before = process.env.OUTPOSTS_DIR;
   process.env.OUTPOSTS_DIR = home;
-  const hub = startHub({ port: 0, log: () => {}, againFile });
+  const hub = startHub({ port: 0, log: () => {}, againFile, keyFile: tempKey() });
   try {
     await hub.listen();
     assert.deepEqual(await hub.bringBack(), ["Away"]); // one no longer on the chart, and junk, are passed over
@@ -247,7 +360,7 @@ test("kept as a job, the chart keeps its note of the outposts going, so they com
   writeFileSync(againFile, JSON.stringify({ ids: ["away", "gone-since"] }));
   const before = process.env.OUTPOSTS_DIR;
   process.env.OUTPOSTS_DIR = home;
-  const hub = startHub({ port: 0, log: () => {}, againFile, remember: true });
+  const hub = startHub({ port: 0, log: () => {}, againFile, remember: true, keyFile: tempKey() });
   try {
     await hub.listen();
     assert.deepEqual(await hub.bringBack(), ["Away"]);
@@ -280,21 +393,19 @@ test("a request a proxy passed on is turned away, even addressed to this machine
   const hub = startHub({ port: 0, log: () => {}, keyFile, lan: {} });
   const url = await hub.listen();
   try {
-    const chartsKey = hub.key()!;
-    for (const token of [hub.token, chartsKey]) {
-      for (const [path, body] of [["/api/outposts", undefined], ["/api/launch", { id: "_here" }], ["/api/login/link", {}]] as const) {
-        const r = await call(url, path, { headers: { ...PROXIED, "x-hub-token": token }, body });
-        assert.equal(r.status, 403, path);
-        assert.match(r.json.error, /isn't served through a proxy/);
-      }
+    const chartsKey = hub.key();
+    for (const [path, body] of [["/api/outposts", undefined], ["/api/launch", { id: "_here" }], ["/api/login/link", {}]] as const) {
+      const r = await call(url, path, { headers: { ...PROXIED, "x-hub-token": chartsKey }, body });
+      assert.equal(r.status, 403, path);
+      assert.match(r.json.error, /isn't served through a proxy/);
     }
     assert.equal((await call(url, "/", { headers: PROXIED })).status, 403);
-    // From this machine, as ever: keyless, with this launch's token.
-    assert.equal((await call(url, "/api/outposts", { headers: { "x-hub-token": hub.token } })).status, 200);
+    // From this machine, not through a proxy: answered, with the key.
+    assert.equal((await call(url, "/api/outposts", { headers: { "x-hub-token": chartsKey } })).status, 200);
   } finally { await hub.close(); }
 });
 
-test("in LAN mode, the chart wants its own key from another machine, and Enter goes to the outpost's port on the name it came in on", async () => {
+test("in LAN mode, the chart wants the same key from another machine, and Enter goes to the outpost's port on the name it came in on", async () => {
   const home = mkdtempSync(join(tmpdir(), "outpost-hub-lan-"));
   const key = randomBytes(24).toString("hex");
   const work = await fakeOutpost(key, (p) => `http://localhost:${p}/#k=0123abcd`);
@@ -317,21 +428,21 @@ test("in LAN mode, the chart wants its own key from another machine, and Enter g
 
     assert.equal((await call(url, "/api/outposts", { host: `rebound.example:${port}` })).status, 403);
     const page = await call(url, "/", lan);
-    assert.ok(!page.text.includes(hub.token));
-    for (const headers of [{}, { "x-hub-token": hub.token }] as Record<string, string>[]) {
+    assert.ok(!page.text.includes(chartsKey));
+    for (const headers of [{}, { "x-hub-token": "0".repeat(48) }] as Record<string, string>[]) {
       const r = await call(url, "/api/outposts", { ...lan, headers });
       assert.equal(r.status, 401);
       assert.match(r.json.error, /npm start -- --link/);
     }
     // npm start -- --link asks here, with the key; a browser on the network signs in with the code.
-    const made = await call(url, "/api/login/link", { headers: { "x-hub-token": chartsKey! }, body: {} });
+    const made = await call(url, "/api/login/link", { headers: { "x-hub-token": chartsKey }, body: {} });
     const code = made.json.link.split("#k=")[1];
     const login = await call(url, "/api/login", { ...lan, body: { code } });
     assert.equal(login.json.key, chartsKey);
-    const asked = await call(url, "/api/login/link", { ...lan, headers: { "x-hub-token": chartsKey! }, body: {} });
+    const asked = await call(url, "/api/login/link", { ...lan, headers: { "x-hub-token": chartsKey }, body: {} });
     assert.match(asked.json.link, new RegExp(`^http://nuc\\.test:${port}/#k=[0-9a-f]{32}$`));
 
-    const withKey = { ...lan, headers: { "x-hub-token": chartsKey! } };
+    const withKey = { ...lan, headers: { "x-hub-token": chartsKey } };
     const list = await call(url, "/api/outposts", withKey);
     assert.equal(list.json.outposts.find((o: { id: string }) => o.id === "work").address, `http://nuc.test:${work.port}/`);
     const enter = await call(url, "/api/launch", { ...withKey, body: { id: "work" } });
@@ -342,8 +453,8 @@ test("in LAN mode, the chart wants its own key from another machine, and Enter g
     const shut = await call(url, "/api/launch", { ...withKey, body: { id: "work" } });
     assert.equal(shut.status, 409);
     assert.match(shut.json.error, /isn't reachable from the network/);
-    // This machine, as ever.
-    const enterHere = await call(url, "/api/launch", { headers: { "x-hub-token": hub.token }, body: { id: "work" } });
+    // From this machine, with the same key: the outpost at localhost.
+    const enterHere = await call(url, "/api/launch", { headers: { "x-hub-token": chartsKey }, body: { id: "work" } });
     assert.equal(enterHere.json.url, `http://localhost:${work.port}/#k=0123abcd`);
   } finally {
     await hub.close();

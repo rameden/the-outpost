@@ -36,7 +36,7 @@ import { StarLoop } from "../starloop/StarLoop.tsx";
 import { CHART_NIGHT, SOONER, STAR_DOT, markPlace } from "../starloop/starloop.ts";
 import { motionOK } from "../utils/motion.ts";
 import { arrivingAt, onScreen } from "../starloop/arriving.ts";
-import { chartToken, forgetChartKey } from "./key.ts";
+import { chartToken, forgetChartKey, signInWith } from "./key.ts";
 
 export type HubOutpost = {
   id: string; name: string; port: number; dir: string;
@@ -58,8 +58,9 @@ export const tourOf = (outposts: HubOutpost[] | null, host = location.hostname) 
 // An outpost's address as the panel shows it: the one this page has for it.
 const addressOf = (o: HubOutpost) => (o.address ? o.address.replace(/^https?:\/\/|\/$/g, "") : o.address === null ? "none from here" : `localhost:${o.port}`);
 
-// The chart won't answer this page until it signs in: from another machine, with no key or one
-// that's no longer good.
+// The chart won't answer this page until it signs in: it has no key, or one that's no longer good
+// (a browser that opened the plain address without ever having been handed a sign-in link, here
+// or on another machine; the desktop app looking at another machine's chart for the first time).
 export class SignInNeeded extends Error {}
 
 async function ask<T>(path: string, body?: object): Promise<T> {
@@ -124,6 +125,9 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const [error, setError] = useState("");
   const [lost, setLost] = useState(false); // the chart's server isn't answering
   const [locked, setLocked] = useState(""); // it answers, but this page has to sign in first: what to do
+  const [pasted, setPasted] = useState(""); // a sign-in link pasted into that notice
+  const [signingIn, setSigningIn] = useState(false);
+  const [refused, setRefused] = useState(""); // why the pasted link didn't sign it in
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState("");
   const [newAbout, setNewAbout] = useState("");
@@ -137,6 +141,16 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
     try { setOutposts((await ask<{ outposts: HubOutpost[] }>("/api/outposts")).outposts); setLost(false); setLocked(""); }
     catch (e) { if (e instanceof SignInNeeded) setLocked(e.message); else setLost(true); }
   }, []);
+
+  // A sign-in link pasted into the notice: traded for the key (key.ts), then the chart is read again.
+  const signIn = async () => {
+    setSigningIn(true); setRefused("");
+    const no = await signInWith(pasted);
+    setSigningIn(false);
+    if (no) return setRefused(no);
+    setPasted("");
+    await load();
+  };
 
   useEffect(() => {
     void load();
@@ -321,9 +335,18 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
       </header>
 
       {locked ? (
-        <div className="con-empty" role="alert">
-          <b>Sign in to the star chart</b>
-          <p>{locked}</p>
+        <div className="con-empty hub-signin">
+          <div role="alert">
+            <b>Sign in to the star chart</b>
+            {/* (The command in what the server says is kept on one line.) */}
+            <p>{locked.split(/(npm start -- --link)/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>
+          </div>
+          <form className="hub-new" onSubmit={(e) => { e.preventDefault(); void signIn(); }}>
+            <label htmlFor="hub-signin-link">Or paste the link it prints here</label>
+            <input id="hub-signin-link" value={pasted} onChange={(e) => { setPasted(e.target.value); setRefused(""); }} placeholder="http://localhost:4700/#k=…" autoComplete="off" autoCapitalize="off" spellCheck={false} />
+            {refused && <p className="con-error" role="alert">{refused}</p>}
+            <button type="submit" className="btn small primary" disabled={!pasted.trim() || signingIn}>{signingIn ? "Signing in…" : "Sign in"}</button>
+          </form>
         </div>
       ) : lost ? (
         <div className="con-empty" role="alert">
