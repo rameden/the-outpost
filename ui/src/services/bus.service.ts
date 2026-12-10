@@ -61,6 +61,9 @@ export const CREW_BROWSING = "camp:crew-browsing";
 // View → Browser in the desktop app's menu (desktop/menu.ts, BROWSER_EVENT, fired by its preload): as /browser.
 export const MENU_BROWSER = "outpost:menu-browser";
 
+// A side thread changed (a side question was asked, answered or added to its conversation): the Side panel reads it again.
+export const SIDE_CHANGED = "camp:side-changed";
+
 // Something happened in the camp that a decoration's visitor may drop by about (a Moment,
 // visitors/visit.ts), as its detail. Said by camp.service.ts as
 // events arrive, never for old ones played back.

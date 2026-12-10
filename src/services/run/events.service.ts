@@ -2,7 +2,7 @@
 // the terminal prints it (attachConsole) and mission control streams it to the browser.
 
 import { EventEmitter } from "node:events";
-import { currentExpeditionId } from "./context.service.js";
+import { currentExpeditionId, inSideRun } from "./context.service.js";
 import { dateTime } from "../../shared/dates.js";
 import { appCommit } from "../outposts/version.service.js";
 import { campFile } from "../../config/paths.js";
@@ -57,7 +57,7 @@ export type CampEventBody =
   // ended. port: the one it serves on, or the PORT it was handed. end: how it ended, in a few words.
   | { type: "process"; id: string; state: "started" | "ready" | "exited"; command: string; who: string; questId?: string; port?: number; exitCode?: number | null; end?: string }
   | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string }
-  | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" };
+  | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" | "side" };
 
 export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you. browser: clicking and typing on a site (browser.tool.ts)
 // expeditionId: which expedition an event belongs to (several can run at once). Added by emit().
@@ -70,6 +70,9 @@ let seq = 0;
 export function continueSeqFrom(n: number) { seq = Math.max(seq, n); }
 
 export function emit(body: CampEventBody & { expeditionId?: string }) {
+  // A side question's run isn't part of the conversation: its steps and its answer are kept with
+  // its side thread (side.service.ts), and nothing of it goes to the feed, the page or the phone.
+  if (inSideRun()) return;
   const expeditionId = body.expeditionId ?? currentExpeditionId();
   const commit = body.type === "expedition_start" && !body.commit ? appCommit() : undefined;
   const event = { ...body, ...(commit ? { commit } : {}), ...(expeditionId ? { expeditionId } : {}), time: new Date().toISOString(), seq: ++seq } as CampEvent;

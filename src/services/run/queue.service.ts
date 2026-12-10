@@ -108,7 +108,7 @@ export function drain() {
     resumeTimer = setTimeout(drain, Math.min(paused - Date.now() + 1000, 2_000_000_000));
     resumeTimer.unref();
   }
-  while (!paused && !isPaused() && running.size < parallelLimit()) {
+  while (!paused && !isPaused() && running.size + beside.size < parallelLimit()) {
     const at = queue.findIndex(ready);
     if (at < 0) break;
     const w = queue.splice(at, 1)[0];
@@ -126,6 +126,28 @@ export function drain() {
   }
   keepQueue();
   emit({ type: "changed", what: "queue" });
+}
+
+// ---------- A side question (side.service.ts) ----------
+// It starts at once: it doesn't wait behind the conversation it asks about, or in the queue at all.
+// While it runs it takes one of the parallel places, so work that's waiting sees one fewer free.
+// It's kept apart from the runs: it isn't a turn of any conversation, the page doesn't list it as
+// work under way, and a restart has nothing of it to pick up. Stop reaches it by its id.
+const beside = new Map<string, AbortController>();
+export const besideWork = (): ReadonlySet<string> => new Set(beside.keys());
+export function startBeside(run: (signal: AbortSignal, id: string) => Promise<unknown>, id: string = randomUUID()): string {
+  const controller = new AbortController();
+  beside.set(id, controller);
+  void run(controller.signal, id)
+    .catch((err: any) => failed("side question", err, { expedition: id }))
+    .finally(() => { beside.delete(id); drain(); });
+  return id;
+}
+export function stopBeside(id: string): boolean {
+  const c = beside.get(id);
+  if (!c || c.signal.aborted) return false;
+  c.abort();
+  return true;
 }
 
 // A chained request waits for the run it follows (chains.service.ts).
@@ -250,6 +272,7 @@ export function stopWork(id?: string): string[] {
     stopped.push(w.label);
     declineAsksOf(w.id);
   }
+  for (const side of beside.keys()) if (!id || side === id) stopBeside(side); // (not named in what was stopped: it's no run of a conversation's)
   if (stopped.length) { keepQueue(); emit({ type: "changed", what: "queue" }); }
   return stopped;
 }

@@ -22,6 +22,7 @@ type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; sig
   model?: string;       // the model you picked for this conversation: whoever you're talking to answers on it (the quests they send keep their own)
   thread?: string;      // the conversation this run is part of (its first run's id): a task that's picked up again keeps it
   replyTo?: string;     // the run this one replies to, if any: the only run whose unfinished work it may pick up (oplog.service.ts)
+  side?: boolean;       // a side question's run (side.service.ts): it reads the conversation and says nothing in the feed
   depth?: number };     // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
 
 const store = new AsyncLocalStorage<RunContext>();
@@ -57,9 +58,11 @@ export const leftOutHere = () => store.getStore()?.without ?? [];
 export const conversationModel = () => store.getStore()?.model;
 export const currentThread = () => store.getStore()?.thread;
 export const currentReplyTo = () => store.getStore()?.replyTo;
+// A side question's run: what it does stays out of the feed (events.service.ts).
+export const inSideRun = () => store.getStore()?.side ?? false;
 
 export type ExpeditionOpts = { id?: string; budget?: number; signal?: AbortSignal; unattended?: boolean;
-  workspaces?: Record<string, Workspace>; steering?: Steering; project?: string; scope?: string[]; without?: string[]; model?: string; thread?: string; replyTo?: string };
+  workspaces?: Record<string, Workspace>; steering?: Steering; project?: string; scope?: string[]; without?: string[]; model?: string; thread?: string; replyTo?: string; side?: boolean };
 
 export const newSteering = (): Steering => ({ messages: [], waiters: new Set() });
 export function steer(s: Steering, text: string) {
@@ -70,7 +73,7 @@ export function steer(s: Steering, text: string) {
 // A new expedition: fresh tally, optional budget in dollars, stop signal, and unattended mode.
 export function withExpedition<T>(opts: ExpeditionOpts, fn: () => Promise<T>): Promise<T> {
   return store.run({ ledger: { spent: 0, budget: opts.budget }, expeditionId: opts.id, signal: opts.signal, unattended: opts.unattended,
-    workspaces: opts.workspaces, steering: opts.steering, project: opts.project, scope: opts.scope, without: opts.without, model: opts.model, thread: opts.thread, replyTo: opts.replyTo }, fn);
+    workspaces: opts.workspaces, steering: opts.steering, project: opts.project, scope: opts.scope, without: opts.without, model: opts.model, thread: opts.thread, replyTo: opts.replyTo, ...(opts.side ? { side: true } : {}) }, fn);
 }
 
 // A quest inside the current expedition (same tally, stop signal, and mode; its own id).

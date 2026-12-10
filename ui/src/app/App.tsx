@@ -25,6 +25,8 @@ import { Presence } from "../components/Presence.tsx";
 import { hear, MENU_BROWSER } from "../services/bus.service.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
 import { FindingsDock } from "../feed/FindingsDock.tsx";
+import { SidePanel } from "../feed/Side.tsx";
+import { useSideOpen } from "../feed/side.ts";
 import { Palette } from "../components/Palette.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
@@ -201,6 +203,9 @@ export function App({ store }: { store: FeedStore }) {
   // Everything that needs you, wherever it is (needs.ts). Having a conversation open marks what's in it as seen.
   const activity = useFeed(store, activityOf);
   const convRunning = !!(conversation && activity[conversation.id]?.running);
+  // The Side panel belongs to the conversation it was opened on: it shows there and nowhere else.
+  const sideOpen = useSideOpen();
+  const sideHere = sideOpen && sideOpen.thread === thread && !page && !missing ? sideOpen : null;
   const { worktrees, mergedPaths, stepLooks, stepChanged, worktreeStep } = useWorktrees(S, conversation, convRunning);
   const { needs, inbox, onSeenAll } = useNeeds(S, conversation, thread, activity, asks.length);
   const { goToNeed, nextDecision, openQuest } = useJumps({ S, store, view, setView, asks });
@@ -366,7 +371,7 @@ export function App({ store }: { store: FeedStore }) {
                 </ZoneBoundary>
               );
               case "chat": return (
-                <main className="mission">
+                <main className={sideHere ? "mission side-open" : "mission"}>
                   {/* Going somewhere else gives it another go: the trouble may be one conversation's. */}
                   <ZoneBoundary name={page ? "This page" : "This conversation"} resetKey={draftKey}>
                   {page === "project" && S && project ? (
@@ -413,6 +418,8 @@ export function App({ store }: { store: FeedStore }) {
                         onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} projectPick={projectPick} />
                     </ZoneBoundary>
                   </Dock>
+                  {/* Questions asked on the side of this conversation, beside it (feed/Side.tsx). */}
+                  {sideHere && <ZoneBoundary name="Side"><SidePanel open={sideHere} live={convRunning ? liveRun : undefined} /></ZoneBoundary>}
                 </main>
               );
               case "files": return state === "collapsed"
