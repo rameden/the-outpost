@@ -14,7 +14,7 @@ const SAID_MS = 4000; // how long "Attached …" stays
 
 type Options = {
   front: BrowserTab | null;
-  onAttach?: (shot: BrowserScreenshot) => void; // hands a saved picture to the message box
+  onAttach?: (shot: BrowserScreenshot) => void | Promise<void>; // hands a saved picture to the message box (from a window of its own, once the outpost's page has it)
   setProblem: (problem: string) => void;
   fail: (e: unknown) => void;
 };
@@ -30,7 +30,7 @@ export function useScreenshot({ front, onAttach, setProblem, fail }: Options) {
     setProblem(""); setSaid(""); setShooting(true);
     try {
       const shot = await screenshot(front.id, full);
-      onAttach(shot);
+      await onAttach(shot);
       setSaid(`Attached ${full ? "the whole page" : "the visible area"} to your message${shot.cut ? " (the page is too long for one picture, so it stops partway)" : ""}.`);
     } catch (e) { fail(e); }
     finally { setShooting(false); }

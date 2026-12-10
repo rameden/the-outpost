@@ -15,6 +15,7 @@ import { Dock } from "../components/Dock.tsx";
 import { History, HistoryRail } from "../components/History.tsx";
 import { TerminalRail } from "../components/TerminalRail.tsx";
 import { BrowserStage } from "../browser/BrowserStage.tsx";
+import { useBrowserShots } from "../browser/popout.ts";
 import { FilesPanel, FilesRail } from "../components/Files.tsx";
 import { NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
@@ -179,7 +180,7 @@ export function App({ store }: { store: FeedStore }) {
   // they sit in, and focus mode (useFileRoots.ts, usePanels.ts).
   const { fileRoots, hasFiles, setAttached } = useFileRoots(S, project, conversation);
   const panels = usePanels(hasFiles);
-  const { toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, leaveBrowserForHistory, browserOpen, toggleBrowser, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, drawnAs, frameLeast, hasNotes, focused, toggleFocus } = panels;
+  const { toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, leaveBrowserForHistory, browserOpen, browserOut, toggleBrowser, popOutBrowser, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, drawnAs, frameLeast, hasNotes, focused, toggleFocus } = panels;
   const running = useFeed(store, runningCount);
   const onMention = useCallback((path: string) => composer.current?.mention(path), []);
 
@@ -328,6 +329,9 @@ export function App({ store }: { store: FeedStore }) {
   const onInsertNote = useCallback((text: string) => composer.current?.insert(text), []);
   const onAttachNote = useCallback((note: Note) => composer.current?.attachFiles([noteFile(note)]), []);
   const onAttachShot = useCallback((shot: Uploaded) => composer.current?.attachUploaded(shot), []);
+  // The camera of the browser in its own window (browser/popout.ts): its pictures come here, to the
+  // message box, when there is one on the page.
+  useBrowserShots(useCallback((shot) => { const box = composer.current; box?.attachUploaded(shot); return !!box; }, []));
   // The project the Notes panel works for (a ticket is written from its code; ideas are suggested for it): none, outside one.
   const notesProject = useMemo(() => (project && project.id !== "general" ? { id: project.id, name: project.name } : undefined), [project?.id, project?.name]); // eslint-disable-line react-hooks/exhaustive-deps
   const onPickToNote = useCallback((text: string, fresh: boolean) => act.current.noteIt(text, fresh), []);
@@ -353,7 +357,7 @@ export function App({ store }: { store: FeedStore }) {
         <ConnectionLoop conn={conn} />
         <ZoneBoundary name="The top bar">
           <Header S={S} store={store} conn={conn} stale={stale} refresh={refresh} onOpenSettings={openSettings} onOpenActivity={openActivity} onRate={openRate} focused={focused} onToggleFocus={onToggleFocus}
-            onOpenLayout={openLayout} browser={browserOpen} onBrowser={toggleBrowser} inbox={inbox} barnstorm={barnstorm} onBarnstorm={barnstormIs.toggle} whiteout={whiteout} onWhiteout={whiteoutIs.toggle} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
+            onOpenLayout={openLayout} browser={browserOpen} browserOut={browserOut} onBrowser={toggleBrowser} inbox={inbox} barnstorm={barnstorm} onBarnstorm={barnstormIs.toggle} whiteout={whiteout} onWhiteout={whiteoutIs.toggle} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
         </ZoneBoundary>
         {/* The layout, and beside it the browser's stage while the browser is open (browser/BrowserStage.tsx). */}
         <div className={browserOpen ? "stage-row staged" : "stage-row"}>
@@ -457,7 +461,7 @@ export function App({ store }: { store: FeedStore }) {
         </LayoutFrame>
         {browserOpen && (
           <BrowserStage onClose={toggleBrowser} least={frameLeast}>
-            <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} onAttach={page ? undefined : onAttachShot} project={project?.id} /></Suspense></ZoneBoundary>
+            <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} onPopOut={popOutBrowser} onAttach={page ? undefined : onAttachShot} project={project?.id} /></Suspense></ZoneBoundary>
           </BrowserStage>
         )}
         </div>

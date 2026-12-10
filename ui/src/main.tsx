@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { signIn } from "./services/api.service.ts";
 import { arriving, DRAWN } from "./starloop/arriving.ts";
@@ -9,9 +9,13 @@ import { SignIn } from "./components/SignIn.tsx";
 import { App } from "./app/App.tsx";
 import { PageBoundary } from "./components/ErrorBoundary.tsx";
 import { createFeedStore } from "./feed/store.ts";
+import { placeAt } from "./utils/address.ts";
 import { installErrorReporting } from "./services/report-error.service.ts";
 import { loadHighlighter } from "./utils/code.ts";
 import "./styles/index.css";
+
+// Loaded only by the window that shows it.
+const BrowserWindow = lazy(() => import("./browser/BrowserWindow.tsx").then((m) => ({ default: m.BrowserWindow })));
 
 // Your saved light/dark choice and palette, before anything is drawn; and from then on, whatever
 // another tab changes (Settings in another window, or the tour's own switches).
@@ -37,7 +41,9 @@ const store = createFeedStore();
 const HIGHLIGHTER_AFTER_MS = 3000;
 const DRAWN_LATEST_MS = 2500; // an arriving page whose state is slow to come is let in anyway, and fills in as it comes
 const root = createRoot(document.getElementById("root")!);
-const show = (signedIn: boolean) => root.render(<StrictMode><PageBoundary>{signedIn ? <App store={store} /> : <SignIn />}</PageBoundary></StrictMode>);
+// /browser is the browser alone, in a window of its own (browser/BrowserWindow.tsx): not the outpost's page.
+const alone = !!placeAt(location.pathname)?.browser;
+const show = (signedIn: boolean) => root.render(<StrictMode><PageBoundary>{!signedIn ? <SignIn /> : alone ? <Suspense fallback={null}><BrowserWindow /></Suspense> : <App store={store} />}</PageBoundary></StrictMode>);
 void signIn().then((signedIn) => {
   show(signedIn);
   // The mark bursts once the page has the camp's state and has drawn it (two frames on), so what it
