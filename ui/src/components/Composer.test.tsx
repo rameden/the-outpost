@@ -351,10 +351,10 @@ test("a run's clear next step is offered in the empty box: Tab takes it, Esc wav
   const ev = (e: object, seq: number) => store.apply({ seq, time: "2026-12-07T09:00:00Z", ...e } as never);
   act(() => {
     ev({ type: "expedition_start", id: "x1", task: "Find the leak", source: "user", thread: "t1" }, 1);
-    ev({ type: "text", who: "quartermaster", emoji: "🧭", text: "Found it.\n\n**Next step:** apply the patch, then tell me to send the Security Chief.", expeditionId: "x1" }, 2);
+    ev({ type: "text", who: "quartermaster", emoji: "🧭", text: "Found it.\n\n**Next step:** say the word and I'll send the Security Chief.", expeditionId: "x1" }, 2);
     ev({ type: "expedition_end", id: "x1", status: "done", seconds: 3, changed: 0, workspaces: {} }, 3);
   });
-  await waitFor(() => expect(box().dataset.placeholder).toBe("Apply the patch, then send the Security Chief."));
+  await waitFor(() => expect(box().dataset.placeholder).toBe("Send the Security Chief."));
   expect(box().dataset.hint).toBe("Tab");
   // Something typed: the box is yours, and Tab does what it always did.
   act(() => ref.current!.setText("x"));
@@ -362,7 +362,7 @@ test("a run's clear next step is offered in the empty box: Tab takes it, Esc wav
   expect(box().textContent).toBe("x");
   act(() => ref.current!.setText(""));
   fireEvent.keyDown(box(), { key: "Tab" });
-  await waitFor(() => expect(box().textContent).toBe("Apply the patch, then send the Security Chief."));
+  await waitFor(() => expect(box().textContent).toBe("Send the Security Chief."));
   act(() => ref.current!.setText(""));
   fireEvent.keyDown(box(), { key: "Escape" });
   await waitFor(() => expect(box().dataset.hint).toBeUndefined());
