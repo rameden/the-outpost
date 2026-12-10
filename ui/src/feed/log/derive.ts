@@ -1,4 +1,4 @@
-// What the Ledger log works out from the feed's own items, with nothing drawn: how a row stands,
+// What the log works out from the feed's own items, with nothing drawn: how a row stands,
 // the word for a tool call, the files a run wrote, the steps nobody has been sent on yet, and a
 // waiting plan's text as numbered rows. Only what the feed already holds: no counts or results the
 // server doesn't send.

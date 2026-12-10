@@ -24,7 +24,7 @@ function send(store: ReturnType<typeof createFeedStore>, ...bodies: object[]) {
   });
 }
 
-test("the approved plan is a live list: each step's state and who has it, and a step takes you to its quest", () => {
+test("the approved plan is the log: its head counts the steps done, each step sent is a row of its quest, and those not sent yet wait at the foot", () => {
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   const smith = { who: "Artificer", emoji: "🔨", depth: 1 };
@@ -36,22 +36,17 @@ test("the approved plan is a live list: each step's state and who has it, and a 
     { type: "dispatch", ...smith, questId: "q1", expeditionId: "exp-pl", brief: "Backend", step: 1 },
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-pl", brief: "Studio UI", step: 2 },
     { type: "return", ...smith, status: "done", questId: "q1", expeditionId: "exp-pl" });
-  const list = screen.getByRole("group", { name: "The plan, step by step" });
-  expect([...list.querySelectorAll(".plan-head > b, .plan-head > b + span")].map((x) => x.textContent)).toEqual(["Plan", "1 of 3 done · 1 out"]);
-  const rows = within(list).getAllByRole("listitem").map((li) => [...li.firstElementChild!.children].map((c) => c.textContent).join(" | "));
-  expect(rows).toEqual(["✓ | 1 | Backend | 🔨 Artificer | Done", "● | 2 | Studio UI | 🔨 Artificer | Out", "○ | 3 | I read the diffs | Not started"]);
+  const head = screen.getByRole("group", { name: "The plan, step by step" });
+  expect(head.querySelector(".lg-meta")!.textContent).toBe("plan · 1 of 3 done · 1 out");
+  const rows = [...head.closest(".lg")!.querySelectorAll(".lg-row")].map((r) => [r.querySelector(".lg-who")!.textContent, r.querySelector(".lg-what")!.firstChild!.textContent, r.querySelector(".quest-step")!.textContent, r.querySelector(".lg-status")!.textContent].join(" | "));
+  expect(rows).toEqual(["Artificer | Backend | Step 1 | done", "Artificer | Studio UI | Step 2 | working", " | I read the diffs | Step 3 | queued"]);
+  expect(head.closest(".lg")!.querySelector(".lg > .lg-row .lg-time")!.textContent).toBe("next"); // the step nobody has been sent on
   // The plan's own card keeps its wording a click away, not twice on the page.
   const card = document.getElementById("ask-pl-1")!;
   expect(card.querySelector("details.ask-written summary")!.textContent).toBe("The plan as it was written");
   expect(card.querySelector(":scope > .ask-body")).toBeNull();
-  // Each quest's block says which step it is, and a step with a quest leads there.
-  expect([...document.querySelectorAll(".quest-step")].map((x) => x.textContent)).toEqual(["Step 1", "Step 2"]);
-  const seen = vi.fn();
-  (document.querySelectorAll(".quest")[1] as HTMLElement).scrollIntoView = seen;
-  const steps = within(within(list).getByRole("list"));
-  fireEvent.click(steps.getAllByRole("button")[1]);
-  expect(seen).toHaveBeenCalled();
-  expect(steps.getAllByRole("button").length).toBe(2); // the Quartermaster's own step has nowhere to go
+  // Each quest's row says which step it is.
+  expect([...document.querySelectorAll(".quest-step")].map((x) => x.textContent)).toEqual(["Step 1", "Step 2", "Step 3"]);
 });
 
 // A plan with steps that wait for others, part-way through: 1 done, 2 out, and a quest sent on no step.
@@ -65,19 +60,23 @@ function planOnTheTrail(id = "exp-tr") {
     { type: "return", ...scout, status: "done", questId: "q1", expeditionId: id },
     { type: "dispatch", ...smith, questId: "q2", expeditionId: id, brief: "Backend", step: 2 },
     { type: "dispatch", ...scout, questId: "q3", expeditionId: id, brief: "Check the kiosk browsers" });
-  const card = screen.getByRole("group", { name: "The plan, step by step" });
-  const [asList, asTrail] = within(within(card).getByRole("group", { name: "How the plan is shown" })).getAllByRole("button");
-  return { card, asList, asTrail };
+  // The head and the card are different pieces of the page, so each switch finds them again.
+  const where = () => screen.getByRole("group", { name: "The plan, step by step" });
+  const buttons = () => within(within(where()).getByRole("group", { name: "How the plan is shown" })).getAllByRole("button");
+  return { card: where, asList: () => buttons()[0], asTrail: () => buttons()[1] };
 }
+const logRows = () => document.querySelectorAll(".lg-row");
 
-test("the plan's card shows its steps as a list or as a trail: waypoints, what waits for what, who's out, and the quests off the trail", () => {
-  const { card, asList, asTrail } = planOnTheTrail();
-  expect([asList.textContent, asList.getAttribute("aria-pressed"), asTrail.textContent, asTrail.getAttribute("aria-pressed")]).toEqual(["List", "true", "Trail", "false"]);
-  expect(within(within(card).getByRole("list")).getAllByRole("listitem")).toHaveLength(4);
-  expect(within(card).queryByRole("group", { name: "The plan as a trail" })).toBeNull();
+test("the plan shows its steps as the log or as a trail: waypoints, what waits for what, who's out, and the quests off the trail", () => {
+  const { asList, asTrail } = planOnTheTrail();
+  expect([asList().textContent, asList().getAttribute("aria-pressed"), asTrail().textContent, asTrail().getAttribute("aria-pressed")]).toEqual(["List", "true", "Trail", "false"]);
+  // As a list, the steps are the log's rows: Read the code, Backend, the quest sent on no step, then step 3 and 4 still to come.
+  expect([...logRows()].map((r) => r.querySelector(".lg-what")!.firstChild!.textContent)).toEqual(["Read the code", "Backend", "Check the kiosk browsers", "Page", "I read the diffs"]);
+  expect(screen.queryByRole("group", { name: "The plan as a trail" })).toBeNull();
 
-  fireEvent.click(asTrail);
-  expect([asList.getAttribute("aria-pressed"), asTrail.getAttribute("aria-pressed")]).toEqual(["false", "true"]);
+  fireEvent.click(asTrail());
+  const card = screen.getByRole("group", { name: "The plan, step by step" });
+  expect([asList().getAttribute("aria-pressed"), asTrail().getAttribute("aria-pressed")]).toEqual(["false", "true"]);
   expect([...card.querySelectorAll(".plan-head > b, .plan-head > b + span")].map((x) => x.textContent)).toEqual(["Plan", "1 of 4 done · 1 out"]); // the count stays over either
   const trail = within(card).getByRole("group", { name: "The plan as a trail" });
   expect(trail.tabIndex).toBe(0); // a trail wider than the card is scrolled from the keyboard too
@@ -92,7 +91,7 @@ test("the plan's card shows its steps as a list or as a trail: waypoints, what w
   expect(within(trail).getByText("Nobody sent yet", { selector: '[data-n="3"] *' })).toBeTruthy();
 
   // Whoever is on a step takes you to their quest, further down the conversation.
-  const quests = [...document.querySelectorAll<HTMLElement>(".quest")];
+  const quests = [...document.querySelectorAll<HTMLElement>(".lg-step[id^=quest-]")];
   const seen = quests.map((q) => (q.scrollIntoView = vi.fn()));
   fireEvent.click(within(trail).getByRole("button", { name: /^Artificer, out now: go to this/ }));
   expect(seen.map((f) => f.mock.calls.length)).toEqual([0, 1, 0]);
@@ -102,28 +101,28 @@ test("the plan's card shows its steps as a list or as a trail: waypoints, what w
   fireEvent.click(within(loose).getByRole("button", { name: /^Scout, out now: go to this/ }));
   expect(seen.map((f) => f.mock.calls.length)).toEqual([0, 1, 1]);
 
-  fireEvent.click(asList);
-  expect(within(card).queryByRole("group", { name: "The plan as a trail" })).toBeNull();
-  expect(within(within(card).getByRole("list")).getAllByRole("listitem")).toHaveLength(4);
+  fireEvent.click(asList());
+  expect(screen.queryByRole("group", { name: "The plan as a trail" })).toBeNull();
+  expect(logRows()).toHaveLength(5);
 });
 
 test("list or trail is remembered, and Full screen on the card opens the trail map on that card's plan", () => {
   const first = planOnTheTrail();
-  fireEvent.click(first.asTrail);
+  fireEvent.click(first.asTrail());
   expect(localStorage.getItem("camp-plan-view")).toBe("trail");
   cleanup();
   const { card, asList, asTrail } = planOnTheTrail("exp-again");
-  expect(asTrail.getAttribute("aria-pressed")).toBe("true");
-  expect(within(card).getByRole("group", { name: "The plan as a trail" })).toBeTruthy();
+  expect(asTrail().getAttribute("aria-pressed")).toBe("true");
+  expect(within(card()).getByRole("group", { name: "The plan as a trail" })).toBeTruthy();
 
   const heard: unknown[] = [];
   const on = (ev: Event) => heard.push((ev as CustomEvent).detail);
   window.addEventListener("camp:ask", on);
-  const full = within(card).getByRole("button", { name: "Open the trail map, full screen" });
-  expect(full.textContent).toBe("Full screen");
-  fireEvent.click(full);
-  fireEvent.click(asList);
-  fireEvent.click(full); // from the list too
+  const full = () => within(card()).getByRole("button", { name: "Open the trail map, full screen" });
+  expect(full().textContent).toBe("Full screen");
+  fireEvent.click(full());
+  fireEvent.click(asList());
+  fireEvent.click(full()); // from the log's head too
   window.removeEventListener("camp:ask", on);
   expect(heard).toEqual([{ do: "command", name: "trail", arg: "exp-again" }, { do: "command", name: "trail", arg: "exp-again" }]);
   expect(localStorage.getItem("camp-plan-view")).toBe("list");

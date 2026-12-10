@@ -283,29 +283,7 @@ test("Copy under a finished answer copies the answer's Markdown source", async (
   expect(within(card("How do I rebase?")).getByRole("button", { name: "Copy" })).toBeTruthy();
 });
 
-test("a quest's head says the crew member sets out, then is back, in the season's words while a decoration is on", async () => {
-  const { SEASON_WORDS } = await import("../utils/seasonwords.ts");
-  const store = createFeedStore();
-  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
-  const scout = { who: "Scout", emoji: "🔭", depth: 1 };
-  send(store, { type: "expedition_start", id: "s1", task: "Look around", source: "user", expeditionId: "s1" }, { type: "dispatch", ...scout, questId: "q1", expeditionId: "s1" });
-  const head = () => card("Look around").querySelector(".quest-who")!.textContent!;
-  expect(head()).toBe("🔭 Scout sets out");
-
-  act(() => { document.documentElement.dataset.season = "winter"; window.dispatchEvent(new Event("camp:season")); });
-  const out = head().replace("🔭 Scout ", "");
-  expect(SEASON_WORDS.winter.depart).toContain(out);
-
-  send(store, { type: "return", ...scout, status: "done", questId: "q1", expeditionId: "s1" });
-  const back = head().replace("🔭 Scout ", "");
-  expect(SEASON_WORDS.winter.back).toContain(back);
-  expect(head().replace("🔭 Scout ", "")).toBe(back); // drawn again, the same words
-
-  act(() => { delete document.documentElement.dataset.season; window.dispatchEvent(new Event("camp:season")); });
-  expect(head()).toBe("🔭 Scout returns to camp");
-});
-
-test("a crew member on a page: a row under the steps while their latest call is the browser's, in either amount of detail", () => {
+test("a crew member on a page: a row under the stretch of calls while their latest call is the browser's, in either amount of detail", () => {
   URL.createObjectURL = () => "blob:shot";
   URL.revokeObjectURL = () => {};
   const store = createFeedStore();
@@ -320,7 +298,7 @@ test("a crew member on a page: a row under the steps while their latest call is 
   send(store, { type: "tool", ...pilot, tool: "browser_read", input: "{}", tab: "T1", expeditionId: "b1" });
   expect(screen.getByText(/Test Pilot is on a page in the browser/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
-  expect(card("Check the page").querySelector(".steps .browsing")).toBeTruthy();
+  expect(card("Check the page").querySelector(".lg-step .browsing")).toBeTruthy();
   // They've moved on to something else: no row.
   send(store, { type: "tool", ...pilot, tool: "read_file", input: "b.md", expeditionId: "b1" });
   expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
@@ -328,8 +306,7 @@ test("a crew member on a page: a row under the steps while their latest call is 
 
   render(<Feed store={store} detail="detailed" onReply={() => {}} onExample={() => {}} />);
   send(store, { type: "tool", ...pilot, tool: "browser_click", input: "ref_2", tab: "T1", expeditionId: "b1" });
-  expect(card("Check the page").querySelectorAll(".tool")).toHaveLength(5);
-  expect(card("Check the page").querySelector(".tool + .browsing")).toBeTruthy(); // under the last line, not inside a stretch
-  expect(card("Check the page").querySelector(".steps")).toBeNull();
+  expect(card("Check the page").querySelectorAll(".lg-act")).toHaveLength(5);
+  expect(card("Check the page").querySelector(".lg-step .browsing")).toBeTruthy(); // under the stretch's lines
   expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
 });

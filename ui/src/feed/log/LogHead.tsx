@@ -1,5 +1,5 @@
 // The line over the log's rows: its name and, once a plan is approved, how far along the plan is
-// ("plan · 1 of 3 done"). The approved plan has no box of its own in this look: its steps are the
+// ("plan · 1 of 3 done"). The approved plan has no box of its own as a list: its steps are the
 // log's rows, and this line is where it's counted. children: the plan's own controls (List or
 // Trail, Full screen), which PlanList.tsx hands over.
 

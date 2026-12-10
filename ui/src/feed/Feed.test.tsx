@@ -143,9 +143,10 @@ test("an approval card answers with its id and closes when the camp confirms", a
 
   send(store, { type: "answered", id: "ask-1", answer: "y" });
   expect(a.queryByRole("button", { name: "Run command" })).toBeNull();
-  // Answered, it's behind-the-scenes work: folded into the condensed line until you open it.
+  // Answered, it's behind-the-scenes work: a row of the log that says how many were approved,
+  // open while it's the newest thing in a run that's going, and closed once the run moves on.
   expect(a.getByText("1 approved")).toBeTruthy();
-  fireEvent.click(a.getByRole("button", { name: /Approvals/ }));
+  expect(a.getByRole("button", { name: /1 approved/ }).getAttribute("aria-expanded")).toBe("true");
   expect(a.getByText("✓ Command allowed")).toBeTruthy();
 });
 
@@ -170,7 +171,6 @@ test("a command's card offers a pattern you can change before it's kept, or the 
   expect(posts).toEqual([{ path: "/api/answer", body: { id: "ask-2", answer: "like:pnpm exec jest src/*" } }]);
 
   send(store, { type: "answered", id: "ask-2", answer: "like:pnpm exec jest src/*" });
-  fireEvent.click(a.getByRole("button", { name: /Approvals/ }));
   expect(a.getByText("✓ Allowed, and won't ask again for commands like pnpm exec jest src/*")).toBeTruthy();
 });
 
@@ -182,7 +182,7 @@ test("a command with no safe pattern to offer (or an emptied one) only offers th
   expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
 });
 
-test("condensed (the default) folds tool calls into one line that opens to every call; detailed shows them all", () => {
+test("condensed (the default) folds a stretch of tool calls into one row that opens to every call; detailed shows them all", () => {
   const calls = (store: ReturnType<typeof createFeedStore>) => send(store,
     { type: "expedition_start", id: "exp-c", task: "Dig in", source: "user" },
     { type: "tool", ...qm, tool: "read_file", input: '{"path":"a.ts"}', expeditionId: "exp-c" },
@@ -193,11 +193,14 @@ test("condensed (the default) folds tool calls into one line that opens to every
   const store = createFeedStore();
   const { unmount } = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   calls(store);
+  // Still the newest thing in a run that's going: open, on what it's doing now.
   const head = screen.getByRole("button", { name: /Read 2 files, 1 search, ran 1 command/ });
+  expect(head.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText('{"command":"ls"}').closest(".lg-act")?.classList.contains("now")).toBe(true);
+  // The run moves on to its reply: the stretch folds into its row until you open it.
+  send(store, { type: "text", ...qm, text: "Found it", expeditionId: "exp-c" });
   expect(head.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText('{"path":"a.ts"}')).toBeNull();
-  // Still running: the line says what it's on now.
-  expect(screen.getByText('bash {"command":"ls"}')).toBeTruthy();
   fireEvent.click(head);
   expect(screen.getByText('{"path":"a.ts"}')).toBeTruthy();
   unmount();
@@ -205,7 +208,8 @@ test("condensed (the default) folds tool calls into one line that opens to every
   const shown = createFeedStore();
   render(<Feed store={shown} onReply={() => {}} onExample={() => {}} detail="detailed" />);
   calls(shown);
-  expect(screen.queryByRole("button", { name: /Read 2 files/ })).toBeNull();
+  send(shown, { type: "text", ...qm, text: "Found it", expeditionId: "exp-c" });
+  expect(screen.getByRole("button", { name: /Read 2 files/ }).getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText('{"path":"b.ts"}')).toBeTruthy();
 });
 
@@ -242,20 +246,20 @@ test("what you said to a run shows in it, and Resume and a worktree's Commit eac
   expect(within(card("Write the changelog")).queryByRole("button", { name: "Resume" })).toBeNull(); // still running
 });
 
-test("each quest's own block says what it's for, so two by the same crew member can be told apart", () => {
+test("each quest's own row says what it's for, so two by the same crew member can be told apart", () => {
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   const smith = { who: "Artificer", emoji: "🔨", depth: 1 };
   send(store, { type: "expedition_start", id: "exp-p", task: "Share a whole thread", source: "user" },
     { type: "dispatch", ...smith, questId: "q1", expeditionId: "exp-p", brief: "Backend: thread links" },
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-p", brief: "Studio UI: Share in the menu" });
-  const blocks = [...document.querySelectorAll(".quest")];
-  expect(blocks.map((b) => b.querySelector(".quest-brief")?.textContent)).toEqual(["Backend: thread links", "Studio UI: Share in the menu"]);
+  const blocks = [...document.querySelectorAll(".lg-step")];
+  expect(blocks.map((b) => b.querySelector(".lg-what")?.textContent)).toEqual(["Backend: thread links", "Studio UI: Share in the menu"]);
   expect(blocks.every((b) => /^quest-q\d+$/.test(b.id))).toBe(true); // the crew bar's rows lead here
   expect(document.querySelector(".whos-out")).toBeNull();            // nothing floats over the answer
 });
 
-test("a file the crew wrote shows as a card in place of its tool line, and opens in the viewer", () => {
+test("a file the crew wrote is a row of the run's Result box in place of its tool line, and opens in the viewer", () => {
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   const scribe = { who: "Scribe", emoji: "✒️", depth: 0 };
@@ -265,11 +269,12 @@ test("a file the crew wrote shows as a card in place of its tool line, and opens
     { type: "tool", ...scribe, tool: "write_file", input: JSON.stringify({ path, content: "# Notes" }), expeditionId: "exp-f" },
     { type: "file", ...scribe, path, change: "created", bytes: 2300, expeditionId: "exp-f" },
   );
-  const art = screen.getByRole("button", { name: "Open release-notes.md, created by Scribe" });
-  expect(art.textContent).toContain("release-notes.md");
-  expect(art.querySelector(".art-meta")?.textContent).toBe("Created · Markdown · 2 KB · camp/agents/scribe/outputs");
-  expect(art.className).toContain("fk-doc");
-  expect(screen.queryByText("write_file")).toBeNull(); // the card stands in for the call
+  const result = within(screen.getByRole("group", { name: "Result" }));
+  const art = result.getByRole("button", { name: "Open release-notes.md, created by Scribe" });
+  expect(art.textContent).toBe("Read"); // a note opens to be read
+  expect(result.getByTitle(path).textContent).toBe(path);
+  expect(art.parentElement?.querySelector(".lg-meta")?.textContent).toBe("Created · Markdown · 2 KB");
+  expect(screen.queryByText("write_file")).toBeNull(); // the row stands in for the call
 
   const heard: unknown[] = [];
   const on = (ev: Event) => heard.push((ev as CustomEvent).detail);
@@ -441,6 +446,6 @@ test("a quest's worktree chip names the branch, or the repository when it works 
     { type: "dispatch", ...smith, questId: "q1", expeditionId: "exp-w", brief: "One repo" },
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-w", brief: "Three repos" },
     tree("q1", "web"), tree("q2", "web"), tree("q2", "api"), tree("q2", "docs"));
-  const chips = [...document.querySelectorAll(".quest")].map((q) => [...q.querySelectorAll(".quest-tree code")].map((c) => c.textContent));
+  const chips = [...document.querySelectorAll(".lg-step")].map((q) => [...q.querySelectorAll(".quest-tree code")].map((c) => c.textContent));
   expect(chips).toEqual([["outpost/quest-q1"], ["links/web", "links/api", "links/docs"]]);
 });

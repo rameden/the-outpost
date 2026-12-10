@@ -1,0 +1,96 @@
+/* The conversation as a log (feed/log/): how a run is drawn, in every look. Hairlines in the
+   border colour, mono for meta text, and every colour a token, so palettes and packs carry
+   through. Corners come from the radius tokens, so the log is rounded like the rest of the page
+   and squared under the Ledger switch (ledger.css sets those tokens, and keeps what only that
+   look changes: the approval box on the surface, the browsing row's corners). */
+
+/* The log: a head, then one aligned row per step. --lg-who is the width of the longest name in
+   it (ledger/Log.tsx), so the who column fits whatever the pack calls the crew. */
+.lg { display: flex; flex-direction: column; min-width: 0; }
+.lg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.lg-cap { font: 600 11px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.lg-meta { font: 12px/1.5 var(--mono); color: var(--faint); }
+.lg-head > .lg-meta { margin-left: auto; white-space: nowrap; }
+/* The plan's own controls, in the head: List or Trail, and the trail map. */
+.lg-head > .plan-views { margin-left: 0; }
+.lg-head .plan-view { font: 12px var(--mono); }
+/* The plan as a trail keeps its box; the rows under it start with a line of their own. */
+.lg > .plan-list { margin-bottom: 8px; }
+
+.lg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; width: 100%; min-height: 44px; margin: 0; padding: 4px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: 14px/1.5 var(--sans); text-align: left; }
+button.lg-row { cursor: pointer; }
+button.lg-row:hover { background: var(--surface-2); }
+button.lg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lg-time { flex: none; width: 64px; font: 12px var(--mono); color: var(--faint); white-space: nowrap; }
+.lg-who { flex: none; width: var(--lg-who, 12ch); font-weight: 600; color: var(--c, var(--c-other)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-what { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.lg-status { flex: none; font: 12px var(--mono); color: var(--faint); white-space: nowrap; }
+.lg-took { flex: none; width: 56px; text-align: right; font: 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
+.lg-mark { flex: none; display: flex; width: 14px; height: 14px; color: var(--faint); }
+/* How a row stands: said in the status cell, and carried by colour as well. */
+.lg-row:is(.done, .past, .queued) .lg-what { color: var(--muted); }
+.lg-row:is(.working, .waiting) :is(.lg-status, .lg-took, .lg-mark) { color: var(--accent); }
+.lg-row.done .lg-mark { color: var(--good); }
+.lg-row:is(.failed, .stopped) :is(.lg-status, .lg-mark) { color: var(--bad); }
+.lg-row.total { min-height: 36px; border-bottom: 0; }
+.lg-row.total .lg-what { font: 12px var(--mono); color: var(--faint); }
+.lg-row.total .lg-took { color: var(--text); }
+/* The chips a row keeps from the feed: which step of the plan, a helper, where it works. */
+.lg-what > :is(.quest-step, .quest-tree, .steps-tag) { display: inline-block; margin-left: 8px; vertical-align: baseline; }
+.lg-what > .quest-step { font: 11px/1.4 var(--mono); }
+
+/* A step that opens: the row loses its own line, and the step carries it under what it did.
+   What it did starts under the who column (the time cell and the gap after it). */
+.lg-step { border-bottom: 1px solid var(--border); min-width: 0; }
+.lg-step > .lg-row { border-bottom: 0; }
+.lg-step.open { padding-bottom: 10px; }
+.lg-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-left: min(76px, 12%); }
+.lg-step > .proc-chips { margin: 0 0 8px; padding-left: min(76px, 12%); }
+/* The feed's own lines, drawn inside a step, start where the step's lines do. */
+.lg-body :is(.notice, .tool, .sys) { padding-left: 0; }
+.lg-body .artifact { margin-left: 0; }
+/* A step that's on a page in the browser: the feed's own browsing row, under its lines. */
+.lg-body .browsing { margin-left: 0; width: min(520px, 100%); }
+
+/* What a step did: one mono line per action (verb, what, when). */
+.lg-acts { display: flex; flex-direction: column; gap: 6px; min-width: 0; font: 12px/1.5 var(--mono); color: var(--muted); }
+.lg-body > .lg-acts + .lg-acts { margin-top: -2px; } /* a file's line sits among the calls around it */
+.lg-act { display: flex; gap: 2px 12px; min-width: 0; }
+.lg-verb { flex: none; width: 60px; color: var(--faint); }
+.lg-act-what { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-tail { flex: none; color: var(--faint); white-space: nowrap; }
+.lg-act.now .lg-verb { color: var(--accent); }
+.lg-act.now .lg-act-what { color: var(--text); }
+button.lg-more { align-items: center; min-height: 28px; margin: 0; padding: 0; border: 0; background: none; color: var(--faint); font: inherit; text-align: left; cursor: pointer; }
+button.lg-more .lg-act-what { flex: none; text-decoration: underline; text-underline-offset: 3px; }
+button.lg-more:hover .lg-act-what { color: var(--text); }
+button.lg-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.lg-act-file { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.lg-act-file:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+button.lg-act-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lg-act-other { min-width: 0; font-family: var(--sans); }
+
+/* What the run wrote: a box with a row per file. */
+.lg-result { padding: 4px 20px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.lg-result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 0 8px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.lg-result-head b { font-weight: 600; }
+.lg-file { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.lg-result > :last-child { border-bottom: 0; }
+.lg-file-icon { flex: none; display: flex; color: var(--muted); }
+.lg-file-icon .icon { width: 14px; height: 14px; }
+.lg-file-path { flex: 1 1 240px; min-width: 0; font: 12px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.lg-open { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; color: var(--text); font: 600 13px var(--sans); cursor: pointer; }
+.lg-open:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.lg-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A picture keeps the feed's card. */
+.lg-result-shot { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.lg-result-shot .artifact { margin-left: 0; }
+
+/* A plan that's waiting for your answer: its numbered lines are rows in the approval's box. */
+.lg-plan { min-width: 0; }
+.lg-plan ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.lg-plan-row { display: flex; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.lg-plan-n { flex: none; width: 28px; font: 12px var(--mono); color: var(--faint); }
+.lg-plan-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.lg-plan-more { font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+.lg-plan-note { margin: 0; padding: 8px 0; font-size: 14px; color: var(--muted); white-space: pre-wrap; }
