@@ -54,7 +54,7 @@
 .stats-weeks th, .stats-weeks td { text-align: right; font-variant-numeric: tabular-nums; }
 .stats-weeks th:first-child { text-align: left; }
 .stats-weeks thead th { font-size: 12px; font-weight: 600; color: var(--faint); }
-.unasked-control { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.unasked-control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .unasked-control .switch { margin-right: 0; }
 .unasked-control input[type="time"] { width: auto; flex: none; }
 .unasked-page .set-label p { margin: 4px 0 0; }

@@ -15,19 +15,23 @@
 .set-nav-item[aria-current="page"] > .icon { color: var(--accent); }
 .set-nav-item .count { margin-left: auto; }
 .set-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 32px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 12px 0 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .crumbs { font-size: 14px; color: var(--muted); }
 .crumbs span { margin: 0 6px; color: var(--faint); }
 .crumbs b { color: var(--text); }
-.set-body { flex: 1; overflow: auto; padding: 22px 32px 48px; max-width: 920px; width: 100%; }
-.set-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 320px); gap: 8px 28px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--border); }
-.set-row.wide { grid-template-columns: 1fr; }
+.set-body { flex: 1; overflow: auto; padding: 4px 28px 40px; max-width: 920px; width: 100%; }
+/* A setting is a row between hairlines: its name and what it does on the left, its control on the
+   right, both starting at the top, and every control starting at the same place across. Where the
+   two don't fit beside each other (a narrow window) the control goes under the name. */
+.set-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 32px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+.set-label { flex: 1 1 240px; min-width: 0; }
 .set-label b { font-size: 14px; font-weight: 600; }
 .set-label p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
 .set-label p.help-short { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .help-more { margin-top: 2px; font-size: 13px; }
-.set-control { display: flex; justify-content: flex-end; min-width: 0; }
-.set-row.wide .set-control { justify-content: stretch; display: block; }
+.set-control { flex: 1 1 320px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* A wide control (a box to write in, a list, a card) fills its side of the row. */
+.set-row.wide .set-control { display: block; }
 .set-control select, .set-control input:not([type="checkbox"]):not([type="radio"]), .list-edit textarea {
   font: 14px var(--sans); color: var(--text); padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); min-width: 0;
 }
@@ -44,6 +48,9 @@
 .set-note { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
 .set-sub { font: 600 15px var(--display); margin: 24px 0 2px; }
 /* Settings → Crew uses the Memory page's rail (tabs.css), a little narrower to leave the form room. */
+/* Beside that rail a row has less room: its two sides give way sooner before the control goes under the name. */
+.set-crew .set-label { flex-basis: 180px; }
+.set-crew .set-control { flex-basis: 240px; }
 @media (min-width: 981px) { .mem-crew.set-crew { grid-template-columns: 200px minmax(0, 1fr); gap: 24px; } }
 /* The dialog is narrower than the Memory page, so the rail turns into a row of avatars sooner. */
 @media (max-width: 980px) {
@@ -71,8 +78,7 @@
 .exact-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .exact-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .exact-list code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.inline-form { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-end; }
-.set-row.wide .inline-form { justify-content: flex-start; }
+.inline-form { display: flex; align-items: center; gap: 6px; width: 100%; }
 .inline-form input[type="number"] { width: 110px; }
 .checks { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
 .skill-owner + .skill-owner { margin-top: 12px; }
@@ -85,9 +91,8 @@
   .set-group { display: flex; gap: 4px; }
   .set-group + .set-group { margin-top: 0; }
   .set-nav-item { width: auto; white-space: nowrap; }
-  .set-head, .set-body { padding-left: 16px; padding-right: 16px; }
-  .set-row { grid-template-columns: 1fr; }
-  .set-control { justify-content: flex-start; }
+  .set-head { padding-left: 16px; padding-right: 8px; }
+  .set-body { padding-left: 16px; padding-right: 16px; }
 }
 @media (max-width: 640px) {
   .set-nav { display: block; }

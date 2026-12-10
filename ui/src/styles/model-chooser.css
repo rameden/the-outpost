@@ -6,7 +6,6 @@
 .model-select-btn:disabled { color: var(--muted); cursor: default; }
 .set-control > .model-select { width: min(340px, 100%); }
 .model-select-panel { position: absolute; top: calc(100% + 4px); left: 0; z-index: 45; width: min(380px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-menu, var(--shadow-lg)); padding: 6px; }
-.set-control .model-select-panel { left: auto; right: 0; }
 .model-select-panel.inline { position: static; width: auto; box-shadow: none; border: 0; padding: 0; background: none; }
 .model-select-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); }
 .model-select-search > .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
