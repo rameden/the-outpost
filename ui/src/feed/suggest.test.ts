@@ -20,6 +20,20 @@ test("a closing offer to do one thing becomes a yes", () => {
   expect(suggestReply(ending("Shall I send PR #12 for review?"))).toBe("Yes, send PR #12 for review.");
 });
 
+test("asked for a word back, the reply is that word alone", () => {
+  // The answer that started this: the whole sentence was offered, when all it wanted back was "go".
+  expect(suggestReply(ending(`**Next step:** say "go" and I'll plan the merge, the Mira swap and the tag-update check.`))).toBe("go");
+  expect(suggestReply(ending("Next step: reply `yes` and I'll open the PR."))).toBe("yes");
+  expect(suggestReply(ending("Next step: just say go and I'll start."))).toBe("go");
+  expect(suggestReply(ending("If that looks right, say “ship it” and I'll merge."))).toBe("ship it");
+  expect(suggestReply(ending("The plan is above. Respond with 'proceed' to run it."))).toBe("proceed");
+  // "say the word" asks for no word in particular: the step is still the reply.
+  expect(suggestReply(ending("Next step: say the word and I'll open the PR."))).toBe("Open the PR.");
+  // Two words to pick from is a choice.
+  expect(suggestReply(ending(`Next step: say "merge" or "close".`))).toBeNull();
+  expect(suggestReply(ending("Reply yes or no."))).toBeNull();
+});
+
 test("no clear way on offers nothing", () => {
   expect(suggestReply("Done: the cache is fixed.")).toBeNull();
   expect(suggestReply(ending("Next step: merge it or close it."))).toBeNull();                 // a choice
