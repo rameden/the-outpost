@@ -1,0 +1,5 @@
+/* Ledger: the cleaner look being tried out, behind Settings → Appearance → "Ledger look".
+   The switch sets data-look="ledger" on <html> (stores/themes.store.ts). Every rule in this file
+   is scoped under :root[data-look="ledger"], so with the switch off nothing here applies and the
+   page looks as it always has. It is imported last in index.css so its rules win over the
+   sections they restyle. */
