@@ -6,9 +6,12 @@
 // (desktop/dockicon.ts). And it passes on View → Browser as a plain event on the page's window
 // (desktop/menu.ts, BROWSER_EVENT). And in remote mode it marks an outpost's page as another
 // machine's (data-off-world on its root), so the header can say where it runs (remote.ts,
-// OFF_WORLD_CHANNEL). It gives the page nothing else.
+// OFF_WORLD_CHANNEL). And it gives an outpost's page on this machine one thing to call:
+// outpostDesktop.pathForFile, where a file or folder it was handed (dropped, or picked) is on disk,
+// so a big one is attached where it is and not copied (ui/src/services/desktop.service.ts). It
+// gives the page nothing else.
 
-import { ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { darkTokens, LOOK_CHANNEL } from "./dockicon.ts";
 import { BROWSER_EVENT, PAGE_CHANNEL } from "./menu.ts";
 import { OFF_WORLD_CHANNEL } from "./remote.ts";
@@ -45,6 +48,14 @@ const look = () => {
 // opened in a window of its own.
 const local = ["localhost", "127.0.0.1"].includes(location.hostname);
 const away = local && ipcRenderer.sendSync(OFF_WORLD_CHANNEL) === true;
+
+// Not in remote mode: the outpost is on another machine, where this one's paths mean nothing.
+// Only a file the page already holds has a path to give, and "" is the answer for any other.
+if (local && !away) {
+  contextBridge.exposeInMainWorld("outpostDesktop", {
+    pathForFile: (file: File): string => { try { return webUtils.getPathForFile(file); } catch { return ""; } },
+  });
+}
 
 document.addEventListener("DOMContentLoaded", () => {
   if (away) document.documentElement.setAttribute("data-off-world", "1");

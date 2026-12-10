@@ -24,7 +24,9 @@ import { ChatModel } from "./ChatModel.tsx";
 import { ProjectPick } from "./ProjectPick.tsx";
 import { tell } from "./StatusLine.tsx";
 import { goalStanding, ownLine, parseTyped } from "../utils/goal.ts";
-import { isZip, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
+import { attachInPlace, droppedFolders, folderPath, inPlacePath, isZip, MAX_ZIP, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
+import { pathOf } from "../services/desktop.service.ts";
+import { isLongPaste, pastedFile, pasteSize } from "../utils/longpaste.ts";
 import { noteFile } from "../stores/notes.store.ts";
 import { isOutpostKey } from "../stores/tickets.store.ts";
 import { useDismiss } from "../hooks/usePopover.ts";
@@ -101,6 +103,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const [text, setText] = useState("");
   const [pending, setPending] = useState<PendingAttachment[]>([]);
   const [error, setError] = useState("");
+  const [pasted, setPasted] = useState<{ key: number; text: string } | null>(null); // a long paste that went in as a file, while it can still be taken back
   const [menu, setMenu] = useState<MenuView | null>(null);
   const [workAlone, setWorkAlone] = useState(false); // the Folders panel opened from its label in the bar: by itself, without the + menu
   const [mention, setMention] = useState<Mention | null>(null);
@@ -231,15 +234,26 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   async function addFiles(files: File[]) {
     setError("");
     for (const f of files) {
-      if (isZip(f)) { await addZip(f); continue; } // a zip goes in as the folder it holds
+      const own = inPlacePath(f); // the desktop app, and a big file: attached where it is, not copied
+      if (isZip(f) && !(own && f.size > MAX_ZIP)) { await addZip(f); continue; } // a zip goes in as the folder it holds
+      if (own) { await addInPlace(own, f.name, "file"); continue; }
       const key = add({ kind: "file", name: f.name, status: "uploading", image: (f.type || "").startsWith("image/") });
       try { const r = await uploadFile(f); update(key, { path: r.path, name: r.name, status: "ready" }); }
       catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
     }
   }
 
+  // A file or folder attached by its own path (the desktop app knows it): the camp reads it where it is.
+  async function addInPlace(path: string, name: string, kind: "file" | "folder") {
+    const key = add({ kind, name, status: "uploading" });
+    try { const r = await attachInPlace(path); update(key, { kind: r.kind, path: r.path, name: r.name, status: "ready" }); }
+    catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
+  }
+
   async function addFolder(fileList: FileList) {
     setError("");
+    const own = fileList[0] ? folderPath(fileList[0]) : "";
+    if (own) return addInPlace(own, fileList[0].webkitRelativePath.split("/")[0], "folder");
     const files = [...fileList].filter((f) => !/(^|\/)(node_modules|\.git)(\/|$)|(^|\/)\.DS_Store$/.test(f.webkitRelativePath));
     if (!files.length) return;
     if (files.length > MAX_FOLDER_FILES) return setError(`That folder has ${files.length} files. Attach a folder with up to ${MAX_FOLDER_FILES}.`);
@@ -311,8 +325,28 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     }
   }
 
+  // Text too long for the box goes in as a file, with an Undo by the box that puts it in the
+  // message after all. If it can't be saved, it's pasted as it would have been.
+  async function addPaste(long: string) {
+    setError("");
+    const file = pastedFile(long);
+    const key = add({ kind: "file", name: file.name, status: "uploading" });
+    setPasted({ key, text: long });
+    try { const r = await uploadFile(file); update(key, { path: r.path, name: r.name, status: "ready" }); }
+    catch { keepPasteInline({ key, text: long }); }
+  }
+  function keepPasteInline(p: { key: number; text: string }) {
+    setPending((list) => list.filter((a) => a.key !== p.key));
+    setPasted(null);
+    focus();
+    input.current?.insert(p.text);
+  }
+  const pastedNow = pasted && pending.some((a) => a.key === pasted.key) ? pasted : null;
+
   function onPaste(ev: ClipboardEvent<HTMLElement>) {
     const files = [...(ev.clipboardData?.files ?? [])];
+    const long = files.length ? "" : ev.clipboardData?.getData("text/plain") ?? "";
+    if (isLongPaste(long)) { ev.preventDefault(); void addPaste(long); return; }
     if (!files.length) return;
     ev.preventDefault();
     void addFiles(files.map((f) => (f.name && f.name !== "image.png" ? f : new File([f], `pasted-${Date.now()}.${f.type.split("/")[1] || "png"}`, { type: f.type }))));
@@ -326,7 +360,11 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   function onDrop(ev: DragEvent) {
     ev.preventDefault();
     setDragging(false);
-    const files = [...ev.dataTransfer.files].filter((f) => f.type || f.size > 0); // dropped folders show up empty; use Folder… for those (a .zip goes in as its folder)
+    // In the desktop app a dropped folder goes in where it is. In a browser it shows up empty: use Folder… for those (a .zip goes in as its folder).
+    const folders = droppedFolders(ev.dataTransfer);
+    const files = [...ev.dataTransfer.files].filter((f) => (f.type || f.size > 0) && !folders.some((d) => d.path === pathOf(f)));
+    if (folders.length) setError("");
+    for (const d of folders) void addInPlace(d.path, d.name, "folder");
     if (files.length) void addFiles(files);
   }
 
@@ -794,6 +832,12 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           )}
         </div>
       </form>
+      {pastedNow && (
+        <div className="paste-note" role="status">
+          That was a lot to paste ({pasteSize(pastedNow.text)}), so it's attached as a file.{" "}
+          <button type="button" className="linkish" onClick={() => keepPasteInline(pastedNow)}>Undo</button>
+        </div>
+      )}
       {error && <div className="form-error">{error}</div>}
       <input type="file" multiple hidden ref={pickFiles} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
       <input type="file" multiple hidden ref={pickFolder} {...{ webkitdirectory: "" }} onChange={(ev) => { if (ev.target.files) void addFolder(ev.target.files); ev.target.value = ""; }} />

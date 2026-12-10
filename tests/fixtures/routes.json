@@ -254,6 +254,7 @@
   {"method":"POST","path":"/api/unrated/skip","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/upload","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
   {"method":"POST","path":"/api/upload","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/upload/path","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/upload/zip","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/uploads/clear","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/uploads/keep","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
