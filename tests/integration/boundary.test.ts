@@ -10,6 +10,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 
 const camp = realpathSync.native(enterSandbox("boundary"));
@@ -526,9 +527,42 @@ test("connectors: a tool called query isn't offered as read-only, and the server
   assert.ok(asked === 1 && !existsSync(dropped));
   // What the server process was started with: its own "env", and none of the camp's secrets.
   const showEnv = (await mcpToolsFor("scout")).find((t: any) => t.def.name.endsWith("__show_env"))!;
-  const seen = JSON.parse(String(await showEnv.run!({})));
+  // (A result comes between tags, marked as data from the server: the JSON is what's inside them.)
+  const seen = JSON.parse(String(await showEnv.run!({})).match(/<(connector-\w+)>\n([\s\S]*)\n<\/\1>$/)![2]);
   assert.deepEqual(Object.keys(seen).sort(), ["BOUNDARY_PLAIN", "CONNECTOR_TOKEN"]);
   assert.equal(seen.CONNECTOR_TOKEN, "handed-over");
+});
+
+test("connectors: a remote server is read-only by default too, and its writes ask first or aren't run", async () => {
+  const { startHttpMcp } = await import(pathToFileURL(join(REPO, "tests/fixtures/http-mcp-server.mjs")).href);
+  const things = await startHttpMcp({ tokens: ["Bearer boundary-key-0011223344"] });
+  try {
+    const server = { url: things.url, headers: { Authorization: "Bearer boundary-key-0011223344" } };
+    writeFileSync("camp/mcp.json", JSON.stringify({ servers: {
+      far: { ...server, agents: ["scout"] },
+      farwrite: { ...server, agents: ["artificer"], allowWrite: true },
+    } }));
+    const names = async (agent: string) => (await mcpToolsFor(agent)).map((t: any) => t.def.name.replace(/^mcp__\w+?__/, ""));
+    assert.deepEqual(await names("scout"), ["list_things", "read_page", "get_whoami"]);
+    assert.deepEqual(await names("quartermaster"), []);
+    const status = (await connectorStatus()).find((s) => s.name === "farwrite")!;
+    assert.deepEqual([status.kind, status.tools.filter((t) => t.write).map((t) => t.name)], ["remote", ["delete_thing"]]);
+    const del = (await mcpToolsFor("artificer")).find((t: any) => t.def.name.endsWith("__delete_thing"))!;
+    assert.match((del.def as any).description, /makes changes: the user approves each call/);
+    let asked = 0;
+    setAsker(async () => { asked++; return "n"; });
+    assert.match(String(await del.run!({ name: "alpha" })), /declined/);
+    assert.deepEqual([asked, things.seen.deleted], [1, []]);
+    // With nobody here to ask, it isn't run, and nobody is asked.
+    assert.match(String(await withExpedition({ id: "job", unattended: true } as any, () => del.run!({ name: "alpha" }))), /nobody is here to approve it/);
+    assert.deepEqual([asked, things.seen.deleted], [1, []]);
+    setAsker(async () => { asked++; return "y"; });
+    assert.match(String(await del.run!({ name: "alpha" })), /deleted alpha/);
+    assert.deepEqual([asked, things.seen.deleted], [2, ["alpha"]]);
+  } finally {
+    await closeConnectors();
+    await things.close();
+  }
 });
 
 // ---------- 8. The proxy ----------
