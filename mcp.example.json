@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to camp/mcp.json (local, gitignored) and edit. Each server is an MCP server the camp starts and talks to over stdio. 'agents' lists who may use it. Tools are read-only unless allowWrite is true, and then every write call asks you first. A tool counts as read-only when the server marks it so, or its name starts with get/list/search/read/find/describe/lookup/view/show/count; for one that only reads but isn't named or marked that way (a database's 'query', say), list it under 'readTools'. A server gets none of the camp's own secrets from your environment: give it the token it needs under 'env'.",
+  "_comment": "Copy to camp/mcp.json (local, gitignored) and edit. Each server is an MCP server: a local one the camp starts and talks to over stdio ('command'), or a remote one it reaches over the network ('url': https, or http on this machine only; 'transport' is 'auto', 'http' or 'sse', and auto tries Streamable HTTP then SSE). A remote server's 'headers' carry what lets the camp in: a value as it is, or { \"secret\": \"<name>\" } for one kept in this outpost's secret store with: npm run mcp:secret -- <name>. 'agents' lists who may use it. Tools are read-only unless allowWrite is true, and then every write call asks you first. A tool counts as read-only when the server marks it so, or its name starts with get/list/search/read/find/describe/lookup/view/show/count; for one that only reads but isn't named or marked that way (a database's 'query', say), list it under 'readTools'. A server gets none of the camp's own secrets from your environment: give it the token it needs under 'env'.",
   "servers": {
     "github": {
       "description": "Read issues, PRs, and code on GitHub",
@@ -7,6 +7,12 @@
       "args": ["-y", "@modelcontextprotocol/server-github"],
       "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "put-a-read-only-token-here" },
       "agents": ["scout", "artificer"]
+    },
+    "tracker": {
+      "description": "A remote server, signed in to with an API key kept in the secret store",
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": { "secret": "mcp.tracker" }, "X-Workspace": "your-workspace-id" },
+      "agents": ["scout"]
     },
     "notes": {
       "description": "A folder of notes the Scribe can read",

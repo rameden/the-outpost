@@ -237,17 +237,19 @@ export function Connectors({ S, refresh }: Panel) {
       <SlackConnection S={S} refresh={refresh} />
       <div className="wiki-group" style={{ marginTop: 18 }}>
         <h4>MCP connectors</h4>
-        <p>Servers from camp/mcp.json. Read-only unless a server allows writes, and then each write asks you first.</p>
+        <p>Servers from camp/mcp.json: local ones the {w("camp")} starts, and remote ones it reaches over the network. Read-only unless a server allows writes, and then each write asks you first.</p>
       </div>
       {!S.connectors.length ? <Empty title="No connectors yet">Copy mcp.example.json (in the app's folder) to camp/mcp.json inside this outpost's folder, fill in a server (GitHub, a notes folder…) and list which {w("crew")} members may use it. A new server shows up here on the next refresh and is used on the {w("crew")}'s next run. If you change one that's already connected, press Reconnect on it.</Empty> : (
         <ul className="list">
           {S.connectors.map((c) => {
             const ok = c.state === "connected";
+            const remote = c.kind === "remote";
             const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => `${x.emoji} ${x.name}`).join(", ") || "nobody yet";
             return (
               <li className="card" key={c.name}>
-                <div className="card-top"><span className="who"><Icon name="plug" /> {c.name}</span><span className={cx("pill", ok ? "done" : c.state === "error" && "bad")}>{ok ? "Connected" : c.state === "error" ? "Error" : "Not started"}</span></div>
+                <div className="card-top"><span className="who"><Icon name="plug" /> {c.name} <span className="pill" title={remote ? `A server the ${w("camp")} reaches over the network` : `A server the ${w("camp")} starts on this machine`}>{remote ? "Remote" : "Local"}</span></span><span className={cx("pill", ok ? "done" : c.state === "error" && "bad")}>{ok ? "Connected" : c.state === "error" ? "Error" : "Not started"}</span></div>
                 {c.description && <div className="meta">{c.description}</div>}
+                {remote && c.host && <div className="meta">At <code>{c.host}</code></div>}
                 <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
                 {c.error && <div className="clamp open" style={{ color: "var(--bad)" }}>{c.error}</div>}
                 <div className="tool-chips">{c.tools.map((t) => <code key={t.name} className={t.write ? "write" : ""} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</code>)}</div>
