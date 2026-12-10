@@ -856,7 +856,7 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
           </g>
         ))}
         {sats.map((k, j) => (
-          <g key={j} className={cx("orb-sat", `kit-${k.kind}`, k.state === "error" && "bad", picked === k.id && "on")} ref={(el) => { satEls[j] = el; }}>
+          <g key={j} className={cx("orb-sat", `kit-${k.kind}`, (k.state === "error" || k.state === "signin") && "bad", picked === k.id && "on")} ref={(el) => { satEls[j] = el; }}>
             <rect x="-3" y="-3" width="6" height="6" />
             {(picked === k.id || over === `sat:${j}`) && <text x="9" y="4">{short(k.name, 32)}</text>}
           </g>

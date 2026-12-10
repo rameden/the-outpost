@@ -17,6 +17,17 @@ export const HERE = `http://localhost:${PORT}/`;
 // The address to use from another machine (LAN mode): the first name this machine goes by.
 export const fromElsewhere = () => (ACCESS.names.length ? addressOf(ACCESS.names[0], PORT) : null);
 
+// Where a sign-in elsewhere (Google's, an MCP server's) sends the browser back: `path` on this
+// outpost's own port, on the name the page is open at (so the browser keeps the page's key), or
+// 127.0.0.1. Only ever this machine.
+export function redirectFor(origin: unknown, path: string, port: number = PORT): string {
+  try {
+    const u = new URL(String(origin ?? ""));
+    if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1") && Number(u.port) === port) return `${u.origin}${path}`;
+  } catch { /* not an address: the default below */ }
+  return `http://127.0.0.1:${port}${path}`;
+}
+
 export function hostOk(req: http.IncomingMessage) {
   return hostAllowed(req.headers.host, PORT, ACCESS);
 }

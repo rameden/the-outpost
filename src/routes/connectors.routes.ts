@@ -1,8 +1,9 @@
-// Connectors: Google Calendar (with the address Google sends you back to), Jira, Linear, Figma, Slack and MCP servers.
+// Connectors: Google Calendar (with the address Google sends you back to), Jira, Linear, Figma, Slack and MCP servers
+// (with the address a remote one's sign-in sends you back to).
 
 import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
-import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
+import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor as calendarRedirect, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
 import { connectJira, disconnectJira, pulledTickets, saveJiraFilter } from "../services/integrations/jira.service.js";
 import { checkLinear, connectLinear, disconnectLinear, linearTeams, pulledIssues, saveLinearFilter } from "../services/integrations/linear.service.js";
 import { uploadSaver, type TicketTracker } from "../services/integrations/tracker.service.js";
@@ -10,9 +11,10 @@ import { TRACKERS, trackerNamed } from "../services/integrations/trackers.servic
 import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
 import { reconnect as reconnectMcp } from "../services/integrations/mcp.service.js";
+import { CALLBACK_PATH as MCP_CALLBACK, McpAuthError, finishSignIn as finishMcpSignIn, signOut as signOutMcp, startSignIn as startMcpSignIn } from "../services/integrations/mcpauth.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
-import { PORT, fromHere } from "../services/outposts/here.service.js";
+import { PORT, fromHere, redirectFor } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 
 // What Jira, Google Calendar and Slack's services throw: something you can put right is a 400,
@@ -22,6 +24,12 @@ const jiraFault = trackerFault(trackerNamed("jira")), linearFault = trackerFault
 const figmaFault = (e: unknown) => (e instanceof FigmaError && e.fixable ? 400 : 502);
 const calendarFault = (e: unknown) => (e instanceof CalendarError && e.fixable ? 400 : 502);
 const slackFault = (e: unknown) => (e instanceof SlackSetupError ? e.status : 500);
+const mcpFault = (e: unknown) => (e instanceof McpAuthError ? e.status : 502);
+
+// The page a sign-in elsewhere brings the browser back to: what happened, and the way back.
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const cameBack = (title: string, line: string) =>
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><body style="font:15px system-ui;max-width:32em;margin:15vh auto;padding:0 16px"><h1 style="font-size:20px">${esc(title)}</h1><p>${esc(line)}</p><p><a href="/">Back to the ${esc(word("camp"))}</a></p>`;
 
 // What every tracker's page asks the same way (/api/jira/…, /api/linear/…). What differs (linking
 // it, and its filter) is in the list below, by hand.
@@ -61,8 +69,22 @@ export const connectorsRoutes: Route[] = [
     let title = "Google Calendar is linked", line = "You can close this tab and go back to Settings → Connectors.";
     try { const st = await finishCalendarLink(url.searchParams); if (st.email) line = `Linked as ${st.email}. ${line}`; }
     catch (e: any) { title = "Google Calendar wasn't linked"; line = e instanceof CalendarError ? e.message : "Something went wrong talking to Google."; }
-    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-    return send(res, 200, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><body style="font:15px system-ui;max-width:32em;margin:15vh auto;padding:0 16px"><h1 style="font-size:20px">${esc(title)}</h1><p>${esc(line)}</p><p><a href="/">Back to the ${esc(word("camp"))}</a></p>`, "text/html; charset=utf-8");
+    return send(res, 200, cameBack(title, line), "text/html; charset=utf-8");
+  }, { public: true }),
+
+  // A remote MCP server's authorization server sends the browser back here after you sign in
+  // (mcpauth.service.ts). Let in the same way as Google's: by the sign-in's own one-time state,
+  // and only on this machine. Signed in, the server is connected again, which tells the page.
+  get(MCP_CALLBACK, async ({ req, res, url }) => {
+    if (!fromHere(req)) return send(res, 403, `An MCP server is signed in to from a browser on the ${word("camp")}'s own machine.`, "text/plain; charset=utf-8");
+    let title = "Signed in", line = "You can close this tab and go back to Settings → Connectors.";
+    try {
+      const { name } = await finishMcpSignIn(url.searchParams);
+      title = `Signed in to ${name}`;
+      const st = await reconnectMcp(name);
+      if (st && st.state !== "connected") line = `It didn't connect, though: ${st.error ?? "see its card in Settings → Connectors"}`;
+    } catch (e: any) { title = "Not signed in"; line = e instanceof McpAuthError ? e.message : "Something went wrong finishing the sign-in."; }
+    return send(res, 200, cameBack(title, line), "text/html; charset=utf-8");
   }, { public: true }),
 
   // Your Google Calendar's week, for Home (?from= the week's first day, as the page counts it).
@@ -87,7 +109,7 @@ export const connectorsRoutes: Route[] = [
   post("/api/gcal", whole, async ({ req, res, body }) => {
     if (body.disconnect) return send(res, 200, await unlinkCalendar());
     if (!fromHere(req)) throw refuse(400, `Google sends you back to the ${word("camp")}'s own machine after you sign in, so link Google Calendar from a browser there.`);
-    return send(res, 200, startCalendarLink(body, redirectFor(body.origin, PORT)));
+    return send(res, 200, startCalendarLink(body, calendarRedirect(body.origin, PORT)));
   }, { fails: calendarFault }),
 
   // Pick the calendars Home's week shows ({ ids }, or { ids: null } to follow Google Calendar's ticks again).
@@ -119,4 +141,21 @@ export const connectorsRoutes: Route[] = [
     if (!st) throw refuse(404, `There's no MCP server called "${body.name}" in camp/mcp.json.`);
     return send(res, 200, st);
   }),
+
+  // Sign in to a remote MCP server that uses OAuth ({ name, origin }): gives back the address of
+  // its sign-in page for the page to open, which comes back to GET /oauth/mcp. Only from this
+  // machine, where that address leads.
+  post("/api/mcp/signin", { name: text, origin: sent }, async ({ req, res, body }) => {
+    if (!fromHere(req)) throw refuse(400, `The server sends you back to the ${word("camp")}'s own machine after you sign in, so sign in from a browser there.`);
+    return send(res, 200, await startMcpSignIn(body.name, redirectFor(body.origin, MCP_CALLBACK)));
+  }, { fails: mcpFault }),
+
+  // Sign out of one ({ name }): its tokens are revoked where the server can, and deleted here.
+  // Gives back its status, which now asks for a sign-in.
+  post("/api/mcp/signout", { name: text }, async ({ res, body }) => {
+    await signOutMcp(body.name);
+    const st = await reconnectMcp(body.name);
+    if (!st) throw refuse(404, `There's no MCP server called "${body.name}" in camp/mcp.json.`);
+    return send(res, 200, st);
+  }, { fails: mcpFault }),
 ];
