@@ -255,11 +255,12 @@ test("with no decoration on, nobody wears a costume", () => {
   expect(container.querySelector(".costume")).toBeNull();
 });
 
-// The Ledger look lays the bar out as its drawings have it. The look everyone knows is what every test above checks.
+// The bar is laid out the same in both looks: only its type follows the look (styles/ledger.css).
 const ledger = () => act(() => setLook("ledger"));
+const LOOKS: [string, () => void][] = [["the look everyone knows", () => {}], ["Ledger", ledger]];
 
-test("under Ledger the slim row is opened up by the rail under the roster, as in the look everyone knows", () => {
-  ledger();
+test.each(LOOKS)("in %s the slim row is opened up by the rail under the roster", (_look, wear) => {
+  wear();
   const { container, bar } = show();
   expect(container.querySelector(".crew-head, .crew-add-card")).toBeNull();
   expect(container.querySelector(".crew-half")!.firstElementChild).toBe(bar()); // nothing beside the row before the crew
@@ -273,8 +274,8 @@ test("under Ledger the slim row is opened up by the rail under the roster, as in
   expect(localStorage.getItem("camp-crew")).toBe("cards");
 });
 
-test("under Ledger the cards have a line over them with the tally, the + as a card after the last one, and the rail under them", () => {
-  ledger();
+test.each(LOOKS)("in %s the cards have a line over them with the tally, the + as a card after the last one, and the rail under them", (_look, wear) => {
+  wear();
   localStorage.setItem("camp-crew", "cards");
   const { container, bar, store, onAdd } = show();
   expect(container.querySelector(".crew-half")!.className).toBe("crew-half opened");
@@ -301,8 +302,8 @@ test("under Ledger the cards have a line over them with the tally, the + as a ca
   expect(screen.getByRole("button", { name: "Show more about the crew" }).className).toBe("zone-rail crew-rail");
 });
 
-test("under Ledger, with the crew folded away, the rail under the roster still brings it back", () => {
-  ledger();
+test.each(LOOKS)("in %s, with the crew folded away, the rail under the roster still brings it back", (_look, wear) => {
+  wear();
   const { container } = show();
   fireEvent.click(screen.getByRole("button", { name: "Hide the crew" }));
   expect(container.querySelector(".crew")).toBeNull();
