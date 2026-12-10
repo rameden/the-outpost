@@ -77,8 +77,8 @@ const ELSEWHERE_WORDS = 3;           // and with this many words in common, sinc
 // By meaning (meaning.service.ts), against the notes in that place, the note about you and the rules
 // that apply there. Measured on a real camp: the same lesson reworded scored 0.59 to 0.70, unrelated
 // lines in one file 0.52 or below, and every pair from 0.72 up was one a person would merge.
-const MEANS_SAME = 0.72;             // and up: already kept (or covered by a rule), so dropped
-const MEANS_FOLD = 0.58;             // up to MEANS_SAME: close enough to be an update to that note (a fold)
+export const MEANS_SAME = 0.72;             // and up: already kept (or covered by a rule), so dropped
+export const MEANS_FOLD = 0.58;             // up to MEANS_SAME: close enough to be an update to that note (a fold)
 export const MERGE_MIN = 2, MERGE_MAX = 6; // lines one merge takes
 
 // ---------- The places ----------
