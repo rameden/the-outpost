@@ -390,10 +390,16 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   // it follows up is with, else the lead. Their connectors' resources are in the attach menu, and
   // their prompts in the / menu.
   const lead = S?.characters[0]?.id;
+  const crew = (id?: string) => (id ? S?.characters.find((c) => c.id === id || handleOf(c) === id)?.id : undefined);
   const toWhom = (said: string) => {
     const at = said.trim().match(/^@(\w+)/)?.[1]?.toLowerCase();
-    const crew = (id?: string) => (id ? S?.characters.find((c) => c.id === id || handleOf(c) === id)?.id : undefined);
     return crew(at) || crew(followed?.agent) || lead || "quartermaster";
+  };
+  // "@scout " at the start of a message, when that's one of the crew: how much of the message it
+  // takes up (0 when there's none). One of their connectors' prompts can follow it (@scout /server:prompt …).
+  const addressed = (said: string) => {
+    const m = said.match(/^\s*@(\w+)\s+/);
+    return m && crew(m[1].toLowerCase()) ? m[0].length : 0;
   };
   const target = toWhom(text);
   // The project the message is for (a follow-up's is its conversation's): a confidential one leaves
@@ -452,11 +458,14 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     clearTimeout(mentionTimer.current);
     // A message that starts with / is a command for the page: offer the ones that fit.
     const typed = el ? el.value.slice(0, el.selectionStart) : "";
-    if (el && /^\/[a-z0-9_:-]*$/.test(typed) && el.value === typed) {
-      if (typed === "/") void loadConnectorContext(target, forProject); // a connector's prompts are / entries too: asked for again as the menu opens
-      const items = pageCommands().filter((c) => c.name.startsWith(typed.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
+    // After a crew member's @name it's one of their connectors' prompts alone: the page's own commands aren't said to anyone.
+    const leadIn = addressed(typed);
+    const slash = typed.slice(leadIn);
+    if (el && /^\/[a-z0-9_:-]*$/.test(slash) && el.value === typed) {
+      if (slash === "/") void loadConnectorContext(target, forProject); // a connector's prompts are / entries too: asked for again as the menu opens
+      const items = pageCommands().filter((c) => (!leadIn || c.prompt) && c.name.startsWith(slash.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
       closeMenu();
-      return setMention(items.length ? { items, index: 0, start: 0 } : null);
+      return setMention(items.length ? { items, index: 0, start: leadIn } : null);
     }
     if (!el || !t) return setMention(null);
     closeMenu();
@@ -579,7 +588,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     if (!message && !attachments.length && !resources.length) return null;
     setError("");
     // /new, /focus, /good…: for the page itself, not the crew.
-    const command = attachments.length || resources.length || given !== undefined || ownLine(message) ? null : parseCommand(message);
+    // After a crew member's @name, only a connector's prompt is one (@scout /server:prompt …): anything else is said to them as it is.
+    const to = given === undefined ? message.slice(0, addressed(message)) : "";
+    const asked = attachments.length || resources.length || given !== undefined || ownLine(message) ? null : parseCommand(message.slice(to.length));
+    const command = asked && (!to || pageCommand(asked.name)?.prompt) ? asked : null;
     // A connector's prompt (/server:prompt …): its arguments read as a command's are, and none it
     // needs left out; then it goes as a message whose attachment is the prompt, filled in by its server.
     const joined = command && pageCommand(command.name)?.prompt ? findCommand(command.name, "ui") : undefined;
@@ -588,7 +600,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       const read = promptValues(joined, command!.arg);
       if ("problem" in read) { setError(read.problem); return null; }
       prompt = { server: joined.prompt.server, name: joined.prompt.prompt, values: read.values };
-      message = `Run the ${prompt.server} prompt /${joined.name}, attached.`;
+      message = `${to}Run the ${prompt.server} prompt /${joined.name}, attached.`;
       now = false; // it has an attachment, so it isn't said into a run that's going
     } else if (command) {
       say({ do: "command", name: command.name, arg: command.arg || undefined });
