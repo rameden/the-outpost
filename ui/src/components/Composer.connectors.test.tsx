@@ -18,6 +18,7 @@ const RESOURCES = [
   { server: "things", uri: "things://logo", name: "logo", mimeType: "image/png" },
 ];
 const PROMPTS = [{ server: "things", name: "summarize", description: "Summarize a thing", arguments: [{ name: "topic", required: true }, { name: "style", required: false }] }];
+const SCRIBES = [{ server: "wiki", name: "digest", description: "Digest a page", arguments: [{ name: "page", required: true }] }];
 const json = (v: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } }));
 
 beforeEach(() => {
@@ -28,7 +29,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     asked.push({ url, body });
-    if (url.startsWith("/api/mcp/context")) return json(/agent=quartermaster(&|$)/.test(url) ? { resources: RESOURCES, prompts: PROMPTS } : { resources: [], prompts: [] });
+    if (url.startsWith("/api/mcp/context")) return json(/agent=quartermaster(&|$)/.test(url) ? { resources: RESOURCES, prompts: PROMPTS } : /agent=scribe(&|$)/.test(url) ? { resources: [], prompts: SCRIBES } : { resources: [], prompts: [] });
     if (url === "/api/mcp/resource") {
       if (body.uri === "things://logo") return json({ error: `"logo" from things isn't text (it's image/png), and only text can go with a message.` }, 400);
       return json({ path: "/camp/uploads/b1/things-Readme.md", name: "things-Readme.md", size: 10, batch: "b1", image: false, cut: false });
@@ -40,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetConnectorContext(); });
 
-const S = { characters: [{ id: "quartermaster", name: "Quartermaster", emoji: "🧭", role: "lead" }, { id: "scout", name: "Scout", emoji: "🔭", role: "scout" }],
+const S = { characters: [{ id: "quartermaster", name: "Quartermaster", emoji: "🧭", role: "lead" }, { id: "scout", name: "Scout", emoji: "🔭", role: "scout" }, { id: "scribe", name: "Scribe", emoji: "🪶", role: "scribe" }],
   links: [], running: [], queued: [], parallel: 3, pausedUntil: null, runtime: "api", providers: [],
   history: { projects: [{ id: "general", name: "General" }], conversations: [] } } as unknown as CampState;
 
@@ -114,6 +115,37 @@ test("a prompt missing a required argument isn't sent: the box says how to use i
   await waitFor(() => expect(container.textContent).toContain("Usage: /things:summarize <topic> [style=…] (it needs topic)"));
   expect(asked.some((a) => a.url === "/api/mcp/prompt")).toBe(false);
   expect(sends()).toHaveLength(0);
+});
+
+test("a crew member's own connector prompt follows their @name, and goes to them", async () => {
+  const { write, submit } = setup();
+  write("@scribe /wiki:digest home");
+  await waitFor(() => expect(pageCommands().some((c) => c.name === "wiki:digest")).toBe(true));
+  submit();
+  await waitFor(() => expect(sends()).toHaveLength(1));
+  expect(asked.find((a) => a.url === "/api/mcp/prompt")?.body).toMatchObject({ agent: "scribe", server: "wiki", name: "digest", args: { page: "home" } });
+  expect(sends()[0].text).toBe("@scribe Run the wiki prompt /wiki:digest, attached.");
+});
+
+test("after an @name the / list is their connectors' prompts alone", async () => {
+  const { write } = setup();
+  write("@scribe /");
+  await waitFor(() => expect(pageCommands().some((c) => c.name === "wiki:digest")).toBe(true));
+  Element.prototype.scrollIntoView ??= () => {}; // not in jsdom: the list scrolls its first entry into view
+  const box = screen.getByRole("textbox");
+  act(() => { box.focus(); getSelection()!.selectAllChildren(box); getSelection()!.collapseToEnd(); }); // the cursor after what was typed
+  fireEvent.click(box);
+  const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
+  expect(options).toHaveLength(1);
+  expect(options[0]).toContain("/wiki:digest <page>");
+});
+
+test("a page command after an @name is said to them as it is", async () => {
+  const { write, submit } = setup();
+  write("@scout /new");
+  submit();
+  await waitFor(() => expect(sends()).toHaveLength(1));
+  expect(sends()[0].text).toBe("@scout /new");
 });
 
 test("in a project, the connectors are asked for that project's, and a resource is read for it", async () => {
