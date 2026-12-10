@@ -115,10 +115,11 @@ export function crewSetup(spec: AgentSpec): string {
   const runsOn = choice.kind === "auto"
     ? `${autoLabel(choice.preference)} (picks the model and effort run by run)`
     : `${modelName(model)}, ${effort ? `${effort} effort` : "the model's default effort"}`;
-  const webOff = getProject(currentProjectId())?.settings?.web === "off";
+  const web = getProject(currentProjectId())?.settings?.web;
+  const webOff = web === "off";
   const tools = spec.tools.map((t) => ("name" in t.def ? t.def.name : "")).filter((n) => n && !(webOff && (n === "web_search" || n === "web_fetch")));
   const skills = skillNames(spec.skillDirs);
-  const connectors = connectorsFor(spec.id);
+  const connectors = connectorsFor(spec.id, web); // (a confidential project leaves remote ones out)
   return [
     `runs on ${runsOn}`,
     `${resolveTurns(spec)} turns per run`,
@@ -379,6 +380,7 @@ export async function runAgent(
   const project = getProject(currentProjectId());
   const inProject = !!project && project.id !== "general";
   const webOff = project?.settings?.web === "off";
+  // (MCP connectors too: a confidential project leaves remote ones out, mcp.service.ts allowedIn.)
   const isWeb = (t: Tool) => "name" in t.def && (t.def.name === "web_search" || t.def.name === "web_fetch");
   // A task in a conversation can be picked up again (after a dropped connection, a crash, a switch
   // of model): what its tools changed is journaled so it's never done twice (oplog.service.ts).
@@ -393,7 +395,7 @@ export async function runAgent(
     notice(`🔁 ${spec.name} used its ${maxTurns} turns and is carrying on, ${carried} of ${extensions}.`);
     return carryOnNote(carried, extensions, maxTurns);
   };
-  const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id))]
+  const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id, project?.settings?.web))]
     .map((t) => announcingFiles(t, spec.id, me))
     .map((t) => noticingSkills(t, skillsRead))
     .map((t) => hooked(t, me, spec.id)) // a linked folder's hooks: inside the journal, so a reused result doesn't run them again

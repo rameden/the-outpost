@@ -11,6 +11,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { stripInvisible } from "../../utils/injection.js";
 import { fixable } from "../../utils/errors.js";
 import { w } from "../crew/words.service.js";
+import { getProject } from "../projects/conversations.service.js";
 import { connectorData, serversGiven, type GivenServer } from "./mcp.service.js";
 
 const LIST_MS = 5_000;        // how long a server has to list what it has
@@ -33,10 +34,11 @@ export function shown(text: unknown, max: number): string {
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 }
 
-// The servers a crew member's resources and prompts come from: the ones camp/mcp.json gives them.
-// (M4's filter by project goes here, the one place both lists and both reads ask.)
-export function contextServers(agentId: string): GivenServer[] {
-  return serversGiven(agentId);
+// The servers a crew member's resources and prompts come from: the ones camp/mcp.json gives them,
+// less the remote ones a confidential project doesn't use (allowedIn in mcp.service.ts). `project`
+// is the one the message is for. The one place both lists and both reads ask.
+export function contextServers(agentId: string, project?: string): GivenServer[] {
+  return serversGiven(agentId, getProject(project)?.settings?.web);
 }
 
 // A server's client, if it has `what` (its capabilities say so); null if not, or if it's down.
@@ -62,8 +64,8 @@ async function pages<T>(next: (cursor?: string) => Promise<{ items: T[]; nextCur
 }
 
 // One server's list, or nothing when it fails: a server that's down doesn't stop the others.
-async function fromEach<T>(agentId: string, what: "resources" | "prompts", list: (s: GivenServer, c: Client) => Promise<T[]>): Promise<T[]> {
-  const each = await Promise.all(contextServers(agentId).map(async (s) => {
+async function fromEach<T>(agentId: string, project: string | undefined, what: "resources" | "prompts", list: (s: GivenServer, c: Client) => Promise<T[]>): Promise<T[]> {
+  const each = await Promise.all(contextServers(agentId, project).map(async (s) => {
     const c = await clientWith(s, what);
     if (!c) return [];
     try { return await list(s, c); } catch { return []; }
@@ -98,12 +100,12 @@ async function promptsOf(s: GivenServer, c: Client): Promise<ContextPrompt[]> {
   }));
 }
 
-export const listResources = (agentId: string) => fromEach(agentId, "resources", resourcesOf);
-export const listPrompts = (agentId: string) => fromEach(agentId, "prompts", promptsOf);
+export const listResources = (agentId: string, project?: string) => fromEach(agentId, project, "resources", resourcesOf);
+export const listPrompts = (agentId: string, project?: string) => fromEach(agentId, project, "prompts", promptsOf);
 
 // One of the crew member's servers that has `what`, by name; a fixable error when it isn't one.
-async function serverFor(agentId: string, server: string, what: "resources" | "prompts"): Promise<{ s: GivenServer; c: Client }> {
-  const s = contextServers(agentId).find((x) => x.server === server);
+async function serverFor(agentId: string, project: string | undefined, server: string, what: "resources" | "prompts"): Promise<{ s: GivenServer; c: Client }> {
+  const s = contextServers(agentId, project).find((x) => x.server === server);
   if (!s) throw fixable(`There's no connector called "${server}" for that ${w("crew")} member.`);
   let c: Client;
   try { c = await s.client(); } catch (e: any) { throw new Error(`${server} isn't connected: ${e?.message ?? e}`); }
@@ -116,8 +118,8 @@ export type ReadResource = { text: string; name: string; cut: boolean };
 // connectorData's tags, cut at RESOURCE_MAX_CHARS with a note saying so. Only one the server lists
 // (so the page can't ask a server for whatever address it likes), and only text: a binary one is
 // refused with a line saying so.
-export async function readResource(agentId: string, server: string, uri: string): Promise<ReadResource> {
-  const { s, c } = await serverFor(agentId, server, "resources");
+export async function readResource(agentId: string, server: string, uri: string, project?: string): Promise<ReadResource> {
+  const { s, c } = await serverFor(agentId, project, server, "resources");
   const listed = (await resourcesOf(s, c)).find((r) => r.uri === uri);
   if (!listed) throw fixable(`${server} doesn't list that resource any more.`);
   const r = await c.readResource({ uri }, { timeout: READ_MS });
@@ -153,8 +155,8 @@ export function promptArguments(p: Pick<ContextPrompt, "name" | "arguments">, gi
 type PromptMessage = { role?: string; content?: { type?: string; text?: unknown; resource?: { text?: unknown; uri?: unknown } } };
 // A prompt, filled in, for the crew: its messages, as the server wrote them, between connectorData's
 // tags. A prompt whose required arguments are missing isn't asked for at all.
-export async function getPrompt(agentId: string, server: string, name: string, given: Record<string, unknown>): Promise<{ text: string; name: string }> {
-  const { s, c } = await serverFor(agentId, server, "prompts");
+export async function getPrompt(agentId: string, server: string, name: string, given: Record<string, unknown>, project?: string): Promise<{ text: string; name: string }> {
+  const { s, c } = await serverFor(agentId, project, server, "prompts");
   const p = (await promptsOf(s, c)).find((x) => x.name === name);
   if (!p) throw fixable(`${server} has no prompt called "${name}".`);
   const args = promptArguments(p, given);

@@ -50,6 +50,7 @@ test("Slack: disconnected, and tokens or members that aren't Slack's", async () 
 test("MCP: reconnecting a server that isn't in camp/mcp.json", async () => {
   await pins(s, [
     ["POST", "/api/mcp/reconnect", { name: "nope" }, 404, ["error"]],
+    ["POST", "/api/mcp/accept", { name: "nope" }, 404, ["error"]],
     ["POST", "/api/mcp/reconnect", {}, 404, ["error"]],
     ["POST", "/api/mcp/signin", { name: "nope" }, 404, ["error"]],
     ["POST", "/api/mcp/signout", { name: "nope" }, 404, ["error"]],

@@ -26,10 +26,23 @@ const PRIVATE = new BlockList();
 for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
   ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3]] as const) PRIVATE.addSubnet(net, bits, "ipv4");
 PRIVATE.addAddress("168.63.129.16", "ipv4"); // (Azure's metadata address, which sits in public space)
-for (const [net, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) PRIVATE.addSubnet(net, bits, "ipv6");
+// (The local-use NAT64 range, 64:ff9b:1::/48, is a network's own: where it puts the IPv4 address
+// inside varies, so all of it counts as private.)
+for (const [net, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8], ["64:ff9b:1::", 48]] as const) PRIVATE.addSubnet(net, bits, "ipv6");
+// The well-known NAT64 range, 64:ff9b::/96, carries an IPv4 address in its last 32 bits: 64:ff9b::a9fe:a9fe
+// is 169.254.169.254 reached the long way round. It's judged by that address, so a network that
+// reaches the IPv4 internet this way (DNS64) still reaches public servers.
+const NAT64 = /^64:ff9b:0:0:0:0:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
 
 // ip: an address as ipOf writes it.
-export const isPrivateAddress = (ip: string): boolean => PRIVATE.check(ip, ip.includes(":") ? "ipv6" : "ipv4");
+export const isPrivateAddress = (ip: string): boolean => {
+  const nat = ip.match(NAT64);
+  if (nat) {
+    const [hi, lo] = [parseInt(nat[1], 16), parseInt(nat[2], 16)];
+    return isPrivateAddress([hi >> 8, hi & 255, lo >> 8, lo & 255].join("."));
+  }
+  return PRIVATE.check(ip, ip.includes(":") ? "ipv6" : "ipv4");
+};
 
 const bare = (hostname: string) => hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
 // This machine, by name or address. (Plain http is allowed to these and nowhere else.)
