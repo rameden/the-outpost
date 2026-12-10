@@ -183,7 +183,7 @@ test("a picture that comes out of blocking bigger than can be shown isn't handed
   saveReport({ ...report, id: "br-gr0wcut0" }, new Map([["1.jpg", stored]]));
   keepCut("br-gr0wcut0", { boxes: { "1.jpg": [{ x: 0, y: 0, w: 8, h: 8 }] } });
   const said = await run("bug_report", { action: "shot", id: "br-gr0wcut0", step: 1 });
-  assert.match(String(said), /^The picture for step 1 of br-gr0wcut0, with the parts the user blocked out, is too big to show you here \(9\.8 MB\)\. The user can see it in the Browser panel\.$/);
+  assert.match(String(said), /^The picture for step 1 of br-gr0wcut0, with the parts the user blocked out, is too big to show you here \(9\.8 MB\)\. The user can see it in the browser\.$/);
   // Asked again, it's the same answer, without writing the picture again.
   const t = performance.now();
   assert.equal(await run("bug_report", { action: "shot", id: "br-gr0wcut0", step: 1 }), said);

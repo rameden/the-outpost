@@ -1,7 +1,7 @@
 // A bug report: what you did on a page in the in-app browser while Record was on, kept so it can
 // be read back, turned into a ticket and replayed.
 //
-// The Browser panel's Record button starts one on the front tab (services/browser/recorder.service.ts):
+// The browser's Record button starts one on the front tab (services/browser/recorder.service.ts):
 // each thing you do becomes a step with a locator for what it was done to, a picture is taken after
 // each, and the tab's console and requests are kept alongside. Stopping saves it with the outpost's
 // data (stores/bugreports.store.ts: camp/bugreports/<id>/, a report.json and its pictures).

@@ -5,7 +5,7 @@
 // reads it: the ticket's text (when one works on it, or it's attached to a message), and the report
 // itself through the crew's bug_report tools (its text, a picture when one is asked for, and a
 // Playwright test written from it), which the ticket points them to. A cut is chosen before a
-// ticket is drafted (the Browser panel's ReportLeaving) and kept with the report by default (its
+// ticket is drafted (the browser's ReportLeaving) and kept with the report by default (its
 // cuts.json), so the crew's reading leaves out the same; not kept, it's only the ticket's.
 //
 // A cut only takes away: requests by their place in the report's list, or only what they sent and

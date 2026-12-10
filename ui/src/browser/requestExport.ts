@@ -264,7 +264,7 @@ const queryOf = (url: string): HarPair[] => {
   try { return [...new URL(url).searchParams].map(([name, value]) => ({ name, value })); } catch { return []; }
 };
 
-const NOT_KEPT = "The outpost doesn't keep answers' bodies: open the request in the browser panel to see this one, while Chrome still has it.";
+const NOT_KEPT = "The outpost doesn't keep answers' bodies: open the request in the browser to see this one, while Chrome still has it.";
 
 function entryOf(d: BrowserRequestDetails, keep: boolean): HarEntry {
   const body = bodyOf(d, keep, true);

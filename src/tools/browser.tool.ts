@@ -140,7 +140,7 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
 
   return [
     tool("browser_open",
-      "Open a page in your own tab of the outpost's browser, which the user can watch in the Browser panel (and take over). " +
+      "Open a page in your own tab of the outpost's browser. The user is shown it in the conversation, and can open the browser to watch (and take over). " +
       "Use it to check a change in a running app (http://localhost:5173) or to look at a site. Waits up to 10 seconds for the page to load. " +
       "Then read it with browser_read before taking a screenshot. Your tab has cookies of its own: nothing the user is signed in to is signed in here. " +
       "The outpost's own pages (this outpost's, the star chart's, other outposts') can't be opened.",

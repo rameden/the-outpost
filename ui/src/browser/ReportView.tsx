@@ -1,4 +1,4 @@
-// One bug report, in the Browser panel in place of the page: its steps as a timeline, each with
+// One bug report, in the browser in place of the page: its steps as a timeline, each with
 // the picture taken after it, and the console and the requests the recording kept, with what
 // failed marked and placed after the step it followed.
 //

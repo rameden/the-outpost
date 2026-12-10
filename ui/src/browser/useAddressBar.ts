@@ -1,4 +1,4 @@
-// The Browser panel's address bar: what it shows and what you've typed, the suggestions under it
+// The browser's address bar: what it shows and what you've typed, the suggestions under it
 // (suggestions.ts), going to an address, and the star that bookmarks the page you're on.
 //
 // The address bar shows the front tab's address, until you type in it; what you typed stays until

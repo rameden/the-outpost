@@ -1,4 +1,4 @@
-// What the Browser panel shows with no page open: a sky of drifting stars (drift.ts) with the
+// What the browser shows with no page open: a sky of drifting stars (drift.ts) with the
 // Outpost mark in the middle, its amber outpost circling it, then where to go from here. Under the
 // words, a few places to go straight back to: the dev servers this outpost has up, the page you were
 // last on in this project and your recent addresses (suggestions.ts), best first. With reduced

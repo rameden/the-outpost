@@ -1,4 +1,4 @@
-// The Browser panel's toolbar: back, forward and reload, the address bar with its star and
+// The browser's toolbar: back, forward and reload, the address bar with its star and
 // suggestions (useAddressBar.ts), the size menu (ViewportMenu.tsx), the … menu that holds the bug
 // report buttons, copying the page's text (useCopyText.ts) and the developer tools' (folded into it
 // where the panel is narrow: styles/browser.css), the camera (useScreenshot.ts) and "open in your

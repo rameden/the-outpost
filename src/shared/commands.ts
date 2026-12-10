@@ -66,12 +66,12 @@ export const COMMAND_REGISTRY = [
   { name: "folders", brief: "Settings → Folders", description: "Open Settings → Folders", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
 
   // ---- Panes: the page's zones
-  { name: "focus", brief: "Close the side panes", description: "Close the workspace, files, notes, terminal and browser (again brings them back)", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "focus", brief: "Close the side panes", description: "Close the workspace, files, notes and terminal (again brings them back). The browser stays as it is", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "files", brief: "Show or hide files", description: "Show or hide the files", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "terminal", brief: "Show or hide the terminal", description: "Show or hide the terminal", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "history", brief: "Show or hide the workspace", description: "Show or hide the workspace", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "notes", brief: "Show or hide notes", description: "Show or hide your notes", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
-  { name: "browser", brief: "Show or hide the browser", description: "Show or hide the browser: a web page beside the conversation, such as a local preview", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "browser", brief: "Open or close the browser", description: "Open the browser on the right of the page, beside the conversation, for a web page such as a local preview (again closes it). While it is in a window of its own, brings that window forward", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "note", args: "[text]", brief: "Jot down a note", description: "Jot down a new note", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "layout", brief: "Arrange the page", description: "Arrange the page's zones", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
 

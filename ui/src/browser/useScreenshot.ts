@@ -1,4 +1,4 @@
-// The Browser panel's camera: a picture of the front tab (the visible area, or the whole page from
+// The browser's camera: a picture of the front tab (the visible area, or the whole page from
 // its menu or with Shift held), attached to the message box. Nothing is sent: it waits there like
 // any file.
 //

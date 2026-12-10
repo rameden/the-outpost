@@ -673,7 +673,7 @@ function setMenus() {
   const outposts = [...outpostWins.values()].filter((w) => !w.isDestroyed()).map((w) => ({ name: w.getTitle() || "Outpost", show: () => show(w) }));
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront, find: findInFront, remote: { on: remote.on, toggle: toggleRemote } })));
 }
-// View → Browser: the outpost window in front shows or hides its Browser section (as /browser
+// View → Browser: the outpost window in front opens or closes its browser (as /browser
 // does there). With the star chart in front, or no window, there's none to do it in.
 function browserInFront() {
   const win = BrowserWindow.getFocusedWindow();

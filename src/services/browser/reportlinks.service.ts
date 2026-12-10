@@ -1,5 +1,5 @@
 // Upload links: how a bug report gets in from someone who has no key to this outpost. You make
-// one in the Browser panel ("Ask for a bug report") and send it to them; they paste it into the
+// one in the browser ("Ask for a bug report") and send it to them; they paste it into the
 // recorder extension, which posts the report's archive to POST /api/report-inbox with the link's
 // token. That route is the one thing here answered without the key, so what lets a request
 // through it is kept as narrow as it can be, and all of it is here (claimReportLink, which the

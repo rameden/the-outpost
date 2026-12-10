@@ -15,7 +15,7 @@ export type MenuDoes = {
   chart: () => void;                              // show the star chart's window, opening it if it was closed
   outposts: { name: string; show: () => void }[]; // the outposts' windows that are open (listed where the system doesn't list them itself)
   log: () => void;                                // open the app's log (desktop/log.ts)
-  browser: () => void;                            // show or hide the Browser section of the outpost window in front
+  browser: () => void;                            // open or close the browser of the outpost window in front
   find: (how: "open" | "next" | "previous") => void; // find in the page in front (desktop/find.ts)
   remote: { on: boolean; toggle: () => void };    // the star chart is on another machine, through a tunnel (desktop/remote.ts)
 };

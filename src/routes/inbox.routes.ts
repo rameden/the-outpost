@@ -1,5 +1,5 @@
 // The one route a person with no key can use: sending in a single bug report, with an upload link
-// you made for them in the Browser panel (services/browser/reportlinks.service.ts).
+// you made for them in the browser (services/browser/reportlinks.service.ts).
 //
 // It is let in by the link alone (byLink: the route's rule, which runs before anything of the
 // request is read, and refuses it or holds the link for this upload). The link is used up once
@@ -27,7 +27,7 @@ export const inboxRoutes: Route[] = [
     } catch (e) { settleReportLink(link.id, false, link.claim); throw e; }
     settleReportLink(link.id, true, link.claim);
     emit({ type: "changed", what: "reports" });
-    emit({ type: "notice", who: "Browser", emoji: "🐞", depth: 0, text: `A bug report came in through the upload link${link.name ? ` ${JSON.stringify(link.name)}` : ""}. It's with the bug reports in the Browser panel, marked as sent in.` });
+    emit({ type: "notice", who: "Browser", emoji: "🐞", depth: 0, text: `A bug report came in through the upload link${link.name ? ` ${JSON.stringify(link.name)}` : ""}. It's with the bug reports in the browser, marked as sent in.` });
     return send(res, 200, { ok: true });
   }, { byLink: claimReportLink, raw: true, bodyLimit: MAX_REPORT_ARCHIVE, fails: fixableOr(500) }),
 ];

@@ -4,6 +4,15 @@ When the Tour (`docs/index.html`) and the Promo page (`docs/landing.html`) were 
 
 Each entry: the date (month first), the PR that made the update, the commit on `main` it covers up to (`Covered through`), the PRs it took in, and the ones it looked at and left out.
 
+## 12/10/2026 — #557
+
+- Covered through: `f96332c4d4d9029677e2e8ed607904523374cb6c` (unchanged: this one took in the browser's move only, and the rest merged since is still to be looked at)
+- Took in: the browser as a view you call for, written with the last of that work and stacked on it: #550 (merged: a crew member's browsing is said in the conversation with a small live picture, Open the browser and Take over, and nothing opens by itself), #551 and #555 (covered from their branch before they merged: the browser on a stage over the right side of the page, opened from the header, `/browser` or View → Browser, and "Move to its own window").
+  - Tour: the browser's card, which no longer says "beside the conversation" or "the Browser section"; the Bug reports card says "the browser".
+  - Promo: the kit's lede says the browser is opened, not always there.
+  - Reference: `docs/how-it-works.md` (the browser's opening paragraph and "The crew uses it too"), `docs/commands.md` (`/browser`, `/focus`).
+- Left out: nothing looked at. Merged since `f96332c4` and waiting for the next update: #543, #546, #547, #548, #549, #552, #553, #554, #556.
+
 ## 12/10/2026 — #545
 
 - Covered through: `f96332c4d4d9029677e2e8ed607904523374cb6c` (unchanged from #544: this one took in no pull requests)

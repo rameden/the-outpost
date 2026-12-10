@@ -1,6 +1,6 @@
 # Outpost Recorder, the bug-report extension
 
-The Browser panel's Record button, for someone who isn't at the outpost: a teammate records a bug in their own Chrome, and the report comes back as a file to import or through a one-time upload link. It makes the same version-1 report (`src/shared/bugreport.ts`) the in-app recorder does, from the same code: the page-side script is `RECORDER_SCRIPT` as it is, and the steps, masking and redaction are `src/shared/reportbuild.ts`, built into the extension.
+The browser's Record button, for someone who isn't at the outpost: a teammate records a bug in their own Chrome, and the report comes back as a file to import or through a one-time upload link. It makes the same version-1 report (`src/shared/bugreport.ts`) the in-app recorder does, from the same code: the page-side script is `RECORDER_SCRIPT` as it is, and the steps, masking and redaction are `src/shared/reportbuild.ts`, built into the extension.
 
 ## Build it and hand it over
 
@@ -18,7 +18,7 @@ That builds it and makes `extension/recorder/outpost-recorder-<version>.zip`, wi
 
 ## Getting a report back
 
-- **A file.** The teammate presses "Save as a file" and sends you the `.zip`. In the Browser panel's reports menu, choose **Import a report…**. No network is involved.
+- **A file.** The teammate presses "Save as a file" and sends you the `.zip`. In the browser's reports menu, choose **Import a report…**. No network is involved.
 - **A link.** In the same menu, choose **Ask for a bug report…**, give the address the teammate reaches your outpost at, and send them the link. They paste it into the extension and press Send. The link takes one report, lasts a day, and opens nothing else (`POST /api/report-inbox`, `src/services/browser/reportlinks.service.ts`).
 
   A teammate outside your network needs a way to reach the address you give. If something in front of the outpost asks for a password first, an upload can't get through it: the extension says so, and a file is the way.

@@ -42,8 +42,8 @@ export function Uploads({ S, refresh }: { S: CampState; refresh: () => void }) {
         <button type="button" className="btn small" disabled={!n || busy} onClick={() => { setSaid(""); setAsking(true); }}>{n ? `Delete ${n} unused now…` : "Nothing unused to delete"}</button>
         {said && <span className="meta" role="status"> {said}</span>}
       </Row>
-      <Row label="Bug reports" wide help={<>Reports recorded in the Browser panel, or sent in to it, are kept in <code>camp/bugreports</code>. {REPORT_KEEPING}</>}>
-        <span className="meta">Kept {MAX_REPORT_DAYS} days, with room for {MAX_REPORTS} reports or {MAX_REPORT_BYTES / 1024 / 1024 / 1024} GB. Delete one sooner from the Browser panel's reports.</span>
+      <Row label="Bug reports" wide help={<>Reports recorded in the browser, or sent in to it, are kept in <code>camp/bugreports</code>. {REPORT_KEEPING}</>}>
+        <span className="meta">Kept {MAX_REPORT_DAYS} days, with room for {MAX_REPORTS} reports or {MAX_REPORT_BYTES / 1024 / 1024 / 1024} GB. Delete one sooner from the browser's reports.</span>
       </Row>
       {asking && u && (
         <Confirm title="Delete unused uploads?" action={`Delete ${n} ${n === 1 ? "file" : "files"}`} danger busy={busy} onConfirm={clear} onCancel={() => setAsking(false)}>

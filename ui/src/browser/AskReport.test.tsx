@@ -1,4 +1,4 @@
-// Reports from someone else, in the Browser panel: asking for one (an upload link made, shown once,
+// Reports from someone else, in the browser: asking for one (an upload link made, shown once,
 // taken back) and what an opened report says about where it came from.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
