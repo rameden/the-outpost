@@ -4,7 +4,7 @@ When the Tour (`docs/index.html`) and the Promo page (`docs/landing.html`) were 
 
 Each entry: the date (month first), the PR that made the update, the commit on `main` it covers up to (`Covered through`), the PRs it took in, and the ones it looked at and left out.
 
-## 12/10/2026 — #pending
+## 12/10/2026 — #544
 
 - Covered through: `f96332c4d4d9029677e2e8ed607904523374cb6c` (the merge of #542)
 - Took in:
