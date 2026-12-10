@@ -1,0 +1,85 @@
+// A quest as one row of the Ledger log: its cells, the cells it leaves empty, and when it's open.
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { clock } from "../../utils/format.ts";
+import { Detail } from "../context/Detail.tsx";
+import type { FeedDetail } from "../condense.ts";
+import type { FeedNode, QuestNode } from "../reducer.ts";
+import { LogRow } from "./LogRow.tsx";
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-10T21:55:00.000Z")); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+const quest = (over: Partial<QuestNode> = {}): QuestNode => ({ kind: "quest", id: "q7", who: "Scout", emoji: "🔭", status: null, nodes: [], brief: "Survey four harnesses", started: "2026-12-10T21:54:00.000Z", ...over });
+const cells = (row: HTMLElement) => ["lg-time", "lg-who", "lg-what", "lg-status", "lg-took"].map((c) => row.querySelector(`.${c}`)!.textContent);
+const show = (q: QuestNode, detail: FeedDetail = "condensed") => render(<Detail.Provider value={detail}><LogRow quest={q}><p>what it did</p></LogRow></Detail.Provider>);
+const row = () => screen.getByRole("button");
+
+test("a quest that's back is a row of its cells: when it left, who, what for, a tick said as \"done\", and how long it took", () => {
+  show(quest({ status: "done", ended: "2026-12-10T21:56:10.000Z", step: 2 }));
+  expect(cells(row())).toEqual([clock("2026-12-10T21:54:00.000Z"), "Scout", "Survey four harnessesStep 2", "done", "2m 10s"]);
+  expect(row().querySelector(".lg-status .sr-only")).toBeTruthy(); // the word is for screen readers: the tick shows it
+  expect(row().querySelector(".lg-mark svg")).toBeTruthy();
+  expect(row().className).toContain("done");
+  expect(row().closest(".lg-step")!.id).toBe("quest-q7"); // where the plan's trail and the roster jump to
+});
+
+test("a row with no times leaves those cells empty and keeps every cell, so it still lines up", () => {
+  show(quest({ status: "done", started: undefined }));
+  expect(cells(row())).toEqual(["", "Scout", "Survey four harnesses", "done", ""]);
+  expect(row().querySelectorAll(".lg-time, .lg-who, .lg-what, .lg-status, .lg-took, .lg-mark")).toHaveLength(6);
+  cleanup();
+  show(quest({ status: "done" })); // it set out, but when it came back wasn't kept
+  expect(cells(row())).toEqual([clock("2026-12-10T21:54:00.000Z"), "Scout", "Survey four harnesses", "done", ""]);
+});
+
+test("a quest that's out says working and counts up from when it set out, without being read out on every tick", () => {
+  show(quest());
+  expect(cells(row()).slice(3)).toEqual(["working", "1m 00s"]);
+  act(() => { vi.advanceTimersByTime(3000); });
+  expect(cells(row())[4]).toBe("1m 03s");
+  expect(document.querySelector("[aria-live], [role=status], [role=timer]")).toBeNull();
+});
+
+test("a quest that failed or was stopped says so in words, and one waiting on your answer says waiting", () => {
+  show(quest({ status: "out_of_turns", ended: "2026-12-10T21:54:30.000Z" }));
+  expect(cells(row()).slice(3)).toEqual(["out of turns", "30s"]);
+  expect(row().className).toContain("failed");
+  cleanup();
+  show(quest({ status: "stopped" }));
+  expect(cells(row())[3]).toBe("stopped");
+  cleanup();
+  const ask: FeedNode = { kind: "ask", id: "a1", askId: "x", askKind: "shell", title: "", body: "rm -rf build", who: "Scout", outcome: null };
+  show(quest({ nodes: [ask] }));
+  expect(cells(row())[3]).toBe("waiting");
+  expect(row().getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(row()); // it stays open while it needs you
+  expect(screen.getByText("what it did")).toBeTruthy();
+});
+
+test("condensed, only a quest that's out is open; detailed opens every one; a click is yours to override either", () => {
+  show(quest({ status: "done" }));
+  expect(row().getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("what it did")).toBeNull();
+  fireEvent.click(row());
+  expect(row().getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("what it did")).toBeTruthy();
+  cleanup();
+
+  show(quest());
+  expect(row().getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(row());
+  expect(screen.queryByText("what it did")).toBeNull();
+  cleanup();
+
+  show(quest({ status: "done" }), "detailed");
+  expect(row().getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("what it did")).toBeTruthy();
+});
+
+test("where it works, a helper, and its background processes stay with the row", () => {
+  render(<LogRow quest={quest({ status: "done", helper: true })} trees={<span>links/web merged back</span>} procs={<div>npm run dev</div>}><p>what it did</p></LogRow>);
+  expect(row().querySelector(".lg-what")!.textContent).toBe("Survey four harnessesHelperlinks/web merged back");
+  expect(screen.getByText("npm run dev")).toBeTruthy(); // in sight though the row is closed
+  expect(screen.queryByText("what it did")).toBeNull();
+});

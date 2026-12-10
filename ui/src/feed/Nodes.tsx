@@ -16,7 +16,7 @@ import { CopyButton } from "../components/CopyButton.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { w } from "../utils/words.ts";
 import { goingWord } from "../utils/seasonwords.ts";
-import { useSeason } from "../stores/themes.store.ts";
+import { useLook, useSeason } from "../stores/themes.store.ts";
 import { AskCard } from "./AskCard.tsx";
 import { FileCard } from "./FileCard.tsx";
 import { Changes } from "./Changes.tsx";
@@ -37,6 +37,8 @@ import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
 import { condense, summarize, type StepsNode } from "./condense.ts";
 import type { ExpNode, FeedNode, QuestNode, QuestTree } from "./reducer.ts";
+import { Log } from "./ledger/Log.tsx";
+import { LogRow } from "./ledger/LogRow.tsx";
 
 export type OnReply = (expId: string, task: string) => void;
 
@@ -47,6 +49,9 @@ export type OnReply = (expId: string, task: string) => void;
 // going, so the newest stretch says what it's doing right now.
 export const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => {
   const detail = useContext(Detail);
+  // The Ledger look reads the same items as a log (ledger/Log.tsx), and hands back to NodeView whatever it has no form of its own for.
+  const { ledger } = useLook();
+  if (ledger) return <Log nodes={nodes} live={live} view={(n) => <NodeView node={n} onReply={onReply} />} />;
   const shown = condense(nodes);
   if (detail === "detailed") {
     // Every line is shown; a stretch that ends on a page in the browser still gets its picture, under its last line.
@@ -148,6 +153,13 @@ function TreeChip({ tree, several }: { tree: QuestTree; several: boolean }) {
 function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
   const ok = quest.status === "done";
   const season = useSeason();
+  const { ledger } = useLook();
+  // In the Ledger look a quest is a row of the log, which opens to the same items (ledger/LogRow.tsx).
+  if (ledger) return (
+    <LogRow quest={quest} trees={quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)} procs={quest.procs && <ProcChips procs={quest.procs} />}>
+      <Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} />
+    </LogRow>
+  );
   return (
     <section className={cx("quest", cClass(quest.who))} id={`quest-${quest.id}`}>
       <div className="quest-head">
