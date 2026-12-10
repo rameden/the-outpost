@@ -74,6 +74,8 @@
 :root[data-look="ledger"] .hist-row.selected { border-left-color: transparent; border-radius: var(--radius-sm); }
 :root[data-look="ledger"] :is(.hist-row, .hist-nav-row, .hist-nav-item, .hist-project-head).selected { background: none; outline: 2px solid var(--accent); outline-offset: -2px; }
 :root[data-look="ledger"] :is(.hist-row, .hist-nav-row, .hist-nav-item, .hist-project-head).selected:hover { background: var(--surface-2); }
+/* A row that is itself a button keeps a focus ring apart from the line that marks it. */
+:root[data-look="ledger"] .hist-nav-item.selected:focus-visible { outline-offset: 2px; }
 
 /* ---------- Message box ---------- */
 /* A hairline box. With the cursor in it the border is 2px of accent; the padding gives back the
@@ -91,3 +93,49 @@
 :root[data-look="ledger"] .zone-rail:hover { background: var(--surface-2); }
 :root[data-look="ledger"] .zone-rail.open:hover:has(.rail-tools button:hover) { background: var(--bg); }
 :root[data-look="ledger"] .changes-rail-row { background: var(--bg); }
+
+/* ---------- Panels: Notes, Terminal, Files ---------- */
+/* A panel's name in its header is a label like the one on its rail. */
+:root[data-look="ledger"] .pane-label { font-family: var(--mono); }
+/* Notes. New note is outlined (Send is the page's one filled button); a note is a hairline box
+   that doesn't lift when the pointer is over it. */
+:root[data-look="ledger"] .notes-top > .btn.primary { background: none; border-color: var(--border-strong); color: var(--text); filter: none; }
+:root[data-look="ledger"] .notes-top > .btn.primary:hover { border-color: var(--accent); background: none; }
+:root[data-look="ledger"] .note-card { background: none; }
+:root[data-look="ledger"] .note-card:hover { transform: none; }
+/* A formatting button that is on: a 2px line round it, no tint. */
+:root[data-look="ledger"] .note-bar .hist-icon.on { background: none; outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-look="ledger"] .note-bar .hist-icon.on:focus-visible { outline-offset: 2px; }
+/* Terminal: on the page's colour, like the rail it folds to. Its tabs are mono, and the one
+   showing is underlined, not filled. */
+:root[data-look="ledger"] .pane-head.term-head { background: var(--bg); }
+:root[data-look="ledger"] .pane-head.term-head.closable:hover:not(:has(button:not(.pane-label):hover, [role="tab"]:hover)) { background: var(--surface-2); }
+:root[data-look="ledger"] :is(.term-tab > button[role="tab"], .term-group) { font-family: var(--mono); }
+:root[data-look="ledger"] :is(.term-tab, .term-group).selected { background: none; }
+/* Files: names in mono (the folder at the top keeps its own type), and the git marks in one
+   column down the right, each centred in the same 14px. */
+:root[data-look="ledger"] .ft-open { font-family: var(--mono); font-size: 12px; }
+:root[data-look="ledger"] .ft-root > .ft-open { font-family: var(--sans); font-size: 13px; }
+:root[data-look="ledger"] .ft-mark { width: 14px; padding-left: 0; text-align: center; }
+:root[data-look="ledger"] :is(.ch-path, .changes-sum) { font-family: var(--mono); font-size: 12px; }
+
+/* ---------- Settings ---------- */
+/* The page you're on: a solid 2px line all the way round, in place of the strip down its left. */
+:root[data-look="ledger"] .set-nav-item[aria-current="page"] { background: none; border-left-color: transparent; border-radius: var(--radius-sm); outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-look="ledger"] .set-nav-item[aria-current="page"]:hover { background: var(--surface-2); }
+:root[data-look="ledger"] .set-nav-item[aria-current="page"]:focus-visible { outline-offset: 2px; }
+/* What's chosen: a 2px border (the 1px edge and a 1px line inside it, so nothing changes size), no tint. */
+:root[data-look="ledger"] .choice.on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--accent); }
+:root[data-look="ledger"] .seg-btn[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--c); }
+:root[data-look="ledger"] .fv-chip[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* ---------- The crew member's drawer ---------- */
+/* It comes in from the edge behind a 2px line, where its shadow was. */
+:root[data-look="ledger"] .drawer { border-left-width: 2px; }
+:root[data-look="ledger"] .dh-meta { font-family: var(--mono); font-size: 12px; }
+/* About: each row's name is a label. */
+:root[data-look="ledger"] .about-row > span:first-child { font: 600 11px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+/* The figures at the top of About (and wherever else they're used): hairline cells with the number in mono. */
+:root[data-look="ledger"] .stat { background: none; }
+:root[data-look="ledger"] .stat > b { font-family: var(--mono); }
+:root[data-look="ledger"] .stat > span { font: 600 11px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
