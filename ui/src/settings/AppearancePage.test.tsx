@@ -62,7 +62,7 @@ test("Appearance has a theme pack row above the colours: it says the crew is ren
   expect(row.textContent).toMatch(/and for the crew too/);
   // The six are shown by the marks drawn for the pack, one each.
   expect(row.querySelectorAll(".look-now .look-crew svg.avatar-mark").length).toBe(6);
-  expect(row.querySelector(".look-now")?.textContent).toBe("GuildQuartermaster, Scout, Artificer, Scribe, Warden, Test PilotChange");
+  expect(row.querySelector(".look-now")?.textContent).toBe("GuildQuartermaster, Scout, Artificer, Scribe, Warden, WizardChange");
   // The sheet: the everyday packs, then the ones that bring a decoration, then a place for yours.
   const sheet = open("theme pack");
   expect(within(sheet).getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(["Everyday", "With a decoration", "Your own"]);

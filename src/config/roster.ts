@@ -194,7 +194,7 @@ export const ROSTER: Record<string, AgentSpec> = {
     codeMap: "changed", // ranked from the files the branch changes as well as the task
   }),
   wizard: adventurer("wizard", PILOT_PERSONA, {
-    tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Test Pilot"), ...procToolsFor("wizard"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
+    tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Wizard"), ...procToolsFor("wizard"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
     skillDirs: ["skills/shared", "skills/wizard"],
     model: "claude-opus-5-5", // the hardest work: the strongest model by default (Auto, or the card, can change it)
     maxTurns: 80,

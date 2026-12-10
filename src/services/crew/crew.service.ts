@@ -97,12 +97,12 @@ export const CREW: Record<string, Identity> = {
     notFor: "fixing what you find (the Artificer), writing the pull request's description (the Scribe), open-ended research (the Scout), planning (the Quartermaster)",
     aliases: ["reviewer", "review", "gatekeeper"],
   },
-  // The handle is the one they had as the Wizard, someone you added, so their memory and history
-  // stay filed where they were.
+  // The handle is the one they had as someone you added, so their memory and history stay filed
+  // where they were. The Guild called them the Test Pilot for a while; the Starship still does.
   wizard: {
     id: "wizard",
-    name: "Test Pilot",
-    emoji: "🛸",
+    name: "Wizard",
+    emoji: "🪄",
     role: "Takes the hardest {quests}: the bug nobody can reproduce, the migration with no clean path, the problem nobody has mapped yet.",
     personality: "Steady under pressure and quick to try things. Gets something working end to end first, then makes it sound, and is honest about every corner cut.",
     handles: "the hardest problems in code: bugs nobody can reproduce, migrations and changes with no clean path, unmapped problems, spikes and prototypes that prove an approach works end to end",
@@ -122,7 +122,7 @@ export const isBuiltIn = (id: string) => (BUILT_IN as readonly string[]).include
 // so "@scout" still finds the Navigator, and history written under one pack reads under another.
 const GUILD: Record<string, Identity> = structuredClone(CREW);
 let pack: Pack = packById(undefined);
-let renamed = new Map<string, string>(); // a Guild name → what that crew member is called now (only those that changed)
+let renamed = new Map<string, string>(); // a Guild name, now or before → what that crew member is called now (only those that changed)
 let WAS = /$^/g;                          // those Guild names, as whole words
 function watchNames() {
   const names = [...renamed.keys()].map((n) => n.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"));
@@ -135,7 +135,7 @@ const OWN = new Map<string, Identity>();
 export const ownOf = (id: string): Identity | undefined => OWN.get(id);
 
 // Text the camp wrote with the Guild's names in it (a persona, a rule), with the names in use
-// now. With the Guild pack on this is the text itself, untouched.
+// now. With the Guild pack on, only a name the Guild had before is changed.
 export function inPack(text: string): string {
   return renamed.size ? text.replace(WAS, (name) => renamed.get(name) ?? name) : text;
 }
@@ -156,7 +156,9 @@ function dress() {
     const w = pack.crew[id];
     return [id, yours.has(w.name.toLowerCase()) || yours.has(oneWord(w.name)) ? GUILD[id] : w];
   }));
-  renamed = new Map(BUILT_IN.filter((id) => worn[id].name !== GUILD[id].name).map((id) => [GUILD[id].name, worn[id].name]));
+  // What the Guild calls them, and what it called them before (history has both), where they're called something else now.
+  renamed = new Map(BUILT_IN.flatMap((id) => [GUILD[id].name, ...(PACKS[0].crew[id].was ?? []).filter((n) => !yours.has(n.toLowerCase()))]
+    .filter((n) => n !== worn[id].name).map((n): [string, string] => [n, worn[id].name])));
   watchNames();
   for (const id of BUILT_IN) {
     const g = GUILD[id], name = worn[id].name;
@@ -458,7 +460,7 @@ export function identityBlock(id: CrewId): string {
   const team = Object.values(CREW)
     .map((c) => `- ${c.emoji} ${c.name}${c.id === id ? " (you)" : ""}: ${c.role}`)
     .join("\n");
-  // Under another pack, old notes and history still say the Guild's names.
+  // Old notes and history still say the Guild's names, the ones it has and the ones it had.
   const once = renamed.size
     ? `\n(Older notes and history use the ${pack.words.crew}'s earlier names: ${[...renamed].map(([was, now]) => `the ${was} is the ${now}`).join(", ")}. Same ${pack.words.crew} members; use the names above.)`
     : "";

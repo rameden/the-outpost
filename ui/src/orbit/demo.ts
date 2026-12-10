@@ -5,7 +5,7 @@
 //
 // It plays expeditions one after another, round and round, and each goes in stages, the way real
 // work does: the Scout goes out alone to find things out; once they've reported, the Artificer is
-// sent on two quests at once and the Test Pilot on a third; when those are in, the Warden reviews; and
+// sent on two quests at once and the Wizard on a third; when those are in, the Warden reviews; and
 // last the Scribe writes it up. Nobody leaves before the stage before them is home. On the way
 // they use tools and write (a word at a time, as a real reply arrives), and one of them stops to
 // ask for your OK and is given it. Nothing is random: the same crew sees the same show, which is
@@ -71,7 +71,7 @@ export const DEMO_CREW = [
   guildMember("artificer", "Artificer", "🔨", () => "Builds and changes things"),
   guildMember("scribe", "Scribe", "🪶", () => "Writes it up"),
   guildMember("warden", "Warden", "🛡️", () => "Reviews and checks"),
-  guildMember("wizard", "Test Pilot", "🛸", () => "Takes the most challenging work"),
+  guildMember("wizard", "Wizard", "🪄", () => "Takes the most challenging work"),
 ];
 
 // Whose part each is. A crew without one of these has someone else stand in (see castFor).

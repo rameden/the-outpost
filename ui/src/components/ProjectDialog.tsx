@@ -206,7 +206,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
           </label>
           <label className="field">Code map
             <select value={codeMap} onChange={(ev) => setCodeMap(ev.target.value as typeof codeMap)}>
-              <option value="">On: the {nameNow("Artificer")}, {nameNow("Warden")} and {nameNow("Test Pilot")} start with a map of the code that bears on the task</option>
+              <option value="">On: the {nameNow("Artificer")}, {nameNow("Warden")} and {nameNow("Wizard")} start with a map of the code that bears on the task</option>
               <option value="off">Off here</option>
             </select>
             <span className="field-hint">About 1,500 tokens per run, drawn from the linked folders' last commit.</span>
