@@ -16,6 +16,8 @@ import { stepState, type PlanNode } from "./reducer.ts";
 import { STEP_MARK, STEP_SAYS, stepPill } from "./steps.ts";
 import { Loose, looseOf, tally, TrailGround } from "../trail/Ground.tsx";
 import { w } from "../utils/words.ts";
+import { useLook } from "../stores/themes.store.ts";
+import { LogHead } from "./ledger/LogHead.tsx";
 
 type PlanView = "list" | "trail";
 const PLAN_VIEW = "camp-plan-view";
@@ -30,16 +32,24 @@ export function PlanList({ plan }: { plan: PlanNode }) {
   const states = plan.steps.map((s) => stepState(s, plan.ended));
   // Quests sent without a step are listed under the trail of the run's newest plan (an earlier one didn't know of them).
   const loose = useMemo(() => (run && view === "trail" && run.nodes.findLast((n) => n.kind === "plan")?.id === plan.id ? looseOf(run.nodes, plan) : []), [run, view, plan]);
+  const { ledger } = useLook();
+  const views = (
+    <>
+      <span className="plan-views" role="group" aria-label="How the plan is shown">
+        <button type="button" className="plan-view" aria-pressed={view === "list"} title="The steps as a list" onClick={() => show("list")}>List</button>
+        <button type="button" className="plan-view" aria-pressed={view === "trail"} title="The steps as a trail: what waits for what" onClick={() => show("trail")}>Trail</button>
+      </span>
+      <button type="button" className="plan-view plan-full" aria-label="Open the trail map, full screen" title="The trail map, over the whole page: this plan, the others, the whole map and the replay"
+        onClick={() => say({ do: "command", name: "trail", arg: run?.expId })}><Icon name="focus" /><span>Full screen</span></button>
+    </>
+  );
+  // In the Ledger look the list is the log itself: the plan folds into the line over its rows (ledger/LogHead.tsx). The trail is as it was.
+  if (ledger && view === "list") return <LogHead label="The plan, step by step" meta={`plan · ${tally(states)}`}>{views}</LogHead>;
   return (
     <div className="plan-list" role="group" aria-label="The plan, step by step">
       <div className="plan-head">
         <b>Plan</b><span>{tally(states)}</span>
-        <span className="plan-views" role="group" aria-label="How the plan is shown">
-          <button type="button" className="plan-view" aria-pressed={view === "list"} title="The steps as a list" onClick={() => show("list")}>List</button>
-          <button type="button" className="plan-view" aria-pressed={view === "trail"} title="The steps as a trail: what waits for what" onClick={() => show("trail")}>Trail</button>
-        </span>
-        <button type="button" className="plan-view plan-full" aria-label="Open the trail map, full screen" title="The trail map, over the whole page: this plan, the others, the whole map and the replay"
-          onClick={() => say({ do: "command", name: "trail", arg: run?.expId })}><Icon name="focus" /><span>Full screen</span></button>
+        {views}
       </div>
       {view === "trail" ? (
         <>

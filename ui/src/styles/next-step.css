@@ -41,7 +41,7 @@
 .payoff .payoff-cost { text-align: right; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; padding-right: 0; width: 1%; }
 
 .skill-always { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
-.skill-always-who { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.skill-always-who { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border: 1px solid var(--border); border-radius: var(--radius-pill); font-size: 13px; color: var(--muted); cursor: pointer; }
 .skill-always-who input { accent-color: var(--accent); width: 13px; height: 13px; margin: 0; }
 .skill-always-who.on { border: 2px solid var(--accent); padding: 1px 8px 1px 6px; color: var(--text); }
 

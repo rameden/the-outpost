@@ -20,5 +20,13 @@
   },
   "isolation": {
     "rate": 1
+  },
+  "stale": {
+    "plain": 1,
+    "premise": 0.5
+  },
+  "near": {
+    "apart": 1,
+    "reworded": 1
   }
 }

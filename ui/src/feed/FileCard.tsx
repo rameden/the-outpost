@@ -15,7 +15,7 @@ import { isMarkdown } from "../components/FileViewer.tsx";
 import type { FileNode } from "./reducer.ts";
 
 // What the card calls a file: "Markdown", "TypeScript"… or, for a name we don't know, its extension.
-function typeOf(name: string): string {
+export function typeOf(name: string): string {
   if (isImage(name)) return "Image";
   const lang = languageOf(name);
   if (lang) return lang.name;

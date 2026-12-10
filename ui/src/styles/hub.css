@@ -26,7 +26,7 @@
 .hub code { font: 12px var(--mono); color: var(--text); }
 .hub-new { display: grid; gap: 6px; }
 .hub-new label { font-size: 13px; font-weight: 600; }
-.hub-new input, .hub-new textarea { min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 15px/1.4 var(--sans); }
+.hub-new input, .hub-new textarea { min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: 15px/1.4 var(--sans); }
 .hub-new textarea { resize: vertical; font-size: 14px; }
 .hub-new label:not(:first-child) { margin-top: 8px; }
 .hub-new label .con-quiet { font-weight: 400; }
@@ -42,7 +42,7 @@
 .hub-about a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 /* In an outpost's panel: what that outpost is for, in its own words. */
 .hub-purpose { font-size: 14px; color: var(--muted); white-space: pre-line; }
-.hub-next { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: color-mix(in srgb, var(--surface) 86%, transparent); }
+.hub-next { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface) 86%, transparent); }
 .hub-next b { color: var(--text); font-weight: 600; }
 .hub-next .btn { margin-top: 4px; }
 @media (max-width: 760px) { .hub.has-panel .hub-about > p:first-child { display: none; } }
@@ -64,7 +64,7 @@
 .hub-notes-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 14px 16px 20px; font-size: 14px; }
 .hub-notes .hist-icon.checking { color: var(--text); }
 .hub-notes .hist-icon.checking .icon, .hub-notes-checking .icon { animation: notes-turn 1s linear infinite; }
-.hub-notes-checking { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; color: var(--muted); }
+.hub-notes-checking { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; color: var(--muted); }
 .hub-notes-checking .icon { width: 15px; height: 15px; flex: none; }
 @keyframes notes-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .hub-notes .hist-icon.checking .icon, .hub-notes-checking .icon { animation: none; } }

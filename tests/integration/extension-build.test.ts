@@ -21,6 +21,16 @@ test("the game's styles come out of Mae's stylesheet in two parts: the page's, a
   assert.ok(!overlay.includes("[data-barnstorm") && !overlay.includes("::highlight") && !overlay.includes(".icon-btn"));
 });
 
+test("the Ledger look's stylesheets stay in the app: none of their rules is lifted into the extension", () => {
+  // They are imported after the game's styles (so there is something to leave out), and restyle only the app's page.
+  const index = readFileSync(join(REPO, "ui", "src", "styles", "index.css"), "utf8");
+  assert.ok(index.indexOf('@import "./ledger.css";') > index.indexOf('@import "./barnstorm.css";'));
+  assert.ok(readFileSync(join(REPO, "ui", "src", "styles", "ledger.css"), "utf8").includes('[data-look="ledger"]'));
+  const sheet = stylesheet();
+  const { page, overlay } = gameStyles(sheet);
+  for (const part of [sheet, page, overlay]) assert.ok(!part.includes('[data-look="ledger"]'));
+});
+
 test("a stylesheet that's been rearranged stops the build, and doesn't make a broken extension", () => {
   assert.throws(() => gameStyles("body { margin: 0; }"), /Couldn't find the game's styles/);
   const mark = "/* ---------- Barnstorm, the easter egg (ui/src/egg) ---------- */";
