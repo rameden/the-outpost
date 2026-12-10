@@ -42,8 +42,40 @@ test("a new job: a cron line, a zone, a script with its exit code, and another j
   await waitFor(() => expect(done).toHaveBeenCalled());
   expect(asked).toEqual([{ url: "/api/jobs", body: { action: "save", job: {
     name: "review-queue", schedule: "*/15 9-17 * * 1-5", timezone: "Europe/London", task: "Say which pull requests need me.", script: "gh pr list --json title",
-    noAgent: false, skipExit: "3", contextFrom: ["fetch-prs"], watch: ["camp/wiki", "links/web/CHANGELOG.md"],
+    noAgent: false, skipExit: "3", conversation: "each", contextFrom: ["fetch-prs"], watch: ["camp/wiki", "links/web/CHANGELOG.md"],
   } } }]);
+});
+
+test("Runs in: a new conversation each run unless you pick the same one, and a job with no model has neither", async () => {
+  const asked = camp();
+  const done = vi.fn();
+  render(<JobForm S={S()} done={done} />);
+  const runsIn = () => screen.queryByRole("combobox", { name: /Runs in/ }) as HTMLSelectElement | null;
+  expect(runsIn()!.value).toBe("each");
+  expect([...runsIn()!.options].map((o) => o.textContent)).toEqual(["New conversation each run", "Same conversation each run"]);
+  type("job-name", "research-log");
+  type("job-schedule", "daily 08:00");
+  type("job-task", "Carry the research on.");
+  fireEvent.change(runsIn()!, { target: { value: "same" } });
+  screen.getByText(/Every run is a reply in one conversation/);
+  fireEvent.click(screen.getByRole("button", { name: "Add job" }));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(asked[0]!.body.job).toMatchObject({ name: "research-log", conversation: "same" });
+
+  // Only its script: there's no model to have a conversation with, so the choice goes and "each" is sent.
+  type("job-script", "date");
+  fireEvent.click(field("job-no-agent"));
+  expect(runsIn()).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add job" }));
+  await waitFor(() => expect(asked.length).toBe(2));
+  expect(asked[1]!.body.job).toMatchObject({ noAgent: true, conversation: "each" });
+});
+
+test("editing a job that keeps one conversation shows it picked", () => {
+  camp();
+  const job = row({ conversation: "same", thread: "run-1" });
+  render(<JobForm S={S([job])} job={job} done={vi.fn()} />);
+  expect((screen.getByRole("combobox", { name: /Runs in/ }) as HTMLSelectElement).value).toBe("same");
 });
 
 test("editing a job: its fields are filled in, its name is fixed, and it can't start from its own report", async () => {

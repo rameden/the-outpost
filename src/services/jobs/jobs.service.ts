@@ -49,7 +49,15 @@ export type Job = {
   noAgent?: boolean;    // the script is the whole job: what it prints is the report, and no model is called
   skipExit?: number;    // the exit code by which the script says "nothing to do this time" (1-255)
   contextFrom?: string[]; // other jobs whose latest report is given to this one's run
+  // Where its runs happen. "each" (and a job with nothing here): every run is a conversation of its
+  // own, off the list, and what carries over is lastReport. "same": every run is a reply in one
+  // conversation, so what carries over is that conversation, and you can read it and answer in it.
+  conversation?: "each" | "same";
+  thread?: string;      // with "same": the conversation it continues, set by its first run (scheduler.service.ts)
 };
+
+// Whether a job's runs go on in one conversation. A job that is only its script has no model, so no conversation.
+export const sameConversation = (job: Pick<Job, "conversation" | "noAgent">) => job.conversation === "same" && !job.noAgent;
 
 export type Schedule =
   | { kind: "every"; ms: number }
@@ -194,7 +202,7 @@ export function approveScript(name: string, script?: string) {
 // The fields a job may carry beyond its name, schedule and task, read from whatever was sent (the
 // schedule_job tool, mission control's form, or the file by hand, where no_agent and context_from
 // are as welcome as noAgent and contextFrom). Anything unusable is an error in words, not a guess.
-export type JobExtras = Pick<Job, "timezone" | "script" | "noAgent" | "skipExit" | "contextFrom">;
+export type JobExtras = Pick<Job, "timezone" | "script" | "noAgent" | "skipExit" | "contextFrom" | "conversation">;
 export function jobExtras(input: Record<string, unknown>, name: string, known: string[]): JobExtras | { error: string } {
   const out: JobExtras = {};
   const zone = input.timezone ?? input.tz;
@@ -213,7 +221,12 @@ export function jobExtras(input: Record<string, unknown>, name: string, known: s
   const missing = names.filter((n) => !known.includes(n));
   if (missing.length) return { error: `No job named ${missing.map((n) => `"${n}"`).join(", ")} to take output from.` };
   if (names.length) out.contextFrom = names;
+  // "each" is what a job without the field does, so only "same" is written down.
+  const where = input.conversation;
+  if (where !== undefined && where !== null && where !== "" && where !== "each" && where !== "same") return { error: "A job runs in 'each' (a new conversation each run) or 'same' (the same conversation each run)." };
+  if (where === "same") out.conversation = "same";
   if (out.noAgent && !out.script) return { error: "A job with no agent needs a script: the script is the whole job." };
+  if (out.noAgent && out.conversation) return { error: "A job with no agent has no conversation to continue: leave it at a new conversation each run." };
   if (out.skipExit !== undefined && !out.script) return { error: "An exit code to skip on only means something with a script." };
   if (out.timezone !== undefined && !validTimeZone(out.timezone)) return { error: `Unknown time zone '${out.timezone}'. Use a name like 'Europe/London' or 'America/New_York'.` };
   return out;
@@ -255,7 +268,8 @@ export function describeJobs(jobs = loadJobs()): string {
       const watch = j.watch?.length ? `, skipped while ${j.watch.join(", ")} unchanged` : "";
       const script = j.script ? `, ${j.noAgent ? "script only" : "script first"}${scriptApproved(j) ? "" : " (not approved yet, so it won't run)"}` : "";
       const context = j.contextFrom?.length ? `, given the latest from ${j.contextFrom.join(", ")}` : "";
-      return `- ${j.name} (${j.schedule}${j.timezone ? ` ${j.timezone}` : ""}, ${state}, ${last}${cost ? `, ${cost}` : ""}${watch}${script}${context}): ${j.task}`;
+      const where = sameConversation(j) ? ", every run in the same conversation" : "";
+      return `- ${j.name} (${j.schedule}${j.timezone ? ` ${j.timezone}` : ""}, ${state}, ${last}${cost ? `, ${cost}` : ""}${watch}${script}${context}${where}): ${j.task}`;
     })
     .join("\n");
 }
@@ -318,7 +332,8 @@ function jobCost(input: { model?: unknown; effort?: unknown; maxTurns?: unknown 
 
 // A job saved by you, from mission control's form: a new one, or an edit, which keeps what the
 // job has learned (when it last ran, what it last said). Your saving it is your say-so for its
-// script. What isn't on the form (model, effort, turns) stays as the job had it.
+// script. What isn't on the form (model, effort, turns) stays as the job had it, and so does the
+// conversation it continues, while it's still set to continue one.
 export function saveJobByHand(input: Record<string, unknown>): { job: Job } | { error: string } {
   const name = String(input.name ?? "").trim();
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) return { error: `Job names are lower-case words joined by dashes, like "morning-digest" (got '${name}').` };
@@ -339,6 +354,7 @@ export function saveJobByHand(input: Record<string, unknown>): { job: Job } | { 
     ...(was?.project ? { project: was.project } : typeof input.project === "string" && input.project && input.project !== "general" ? { project: input.project } : {}),
     ...jobCost({ model: input.model ?? was?.model, effort: input.effort ?? was?.effort, maxTurns: input.maxTurns ?? was?.maxTurns }),
     ...jobWatch(watch), ...extras,
+    ...(extras.conversation === "same" && was?.thread ? { thread: was.thread } : {}),
   };
   approveScript(name, job.script);
   saveJobs(was ? jobs.map((j) => (j.name === name ? job : j)) : [...jobs, job]);
@@ -351,7 +367,9 @@ export const scheduleJob: Tool = {
     description:
       say("Schedule {an expedition} to run on its own, on time, while the user's outpost is running. ") +
       "Each run starts fresh with only `task` to go on, so make it self-contained: what " +
-      "to check or produce, where to save it, and what counts as worth reporting. Runs cannot " +
+      "to check or produce, where to save it, and what counts as worth reporting (with " +
+      "`conversation: 'same'` its runs are replies in one conversation instead, and each has the " +
+      "earlier ones to go on). Runs cannot " +
       "use the shell. The user confirms every new job. Schedules: 'every 30m', 'every 2h', " +
       "'daily 08:00', 'weekdays 08:00', or a standard 5-field cron line ('*/15 9-17 * * 1-5'); at " +
       "most every 5 minutes, in local time unless `timezone` says otherwise. A job may have a " +
@@ -373,6 +391,7 @@ export const scheduleJob: Tool = {
         no_agent: { type: "boolean", description: "Optional, with script: the script is the whole job. Its output is the report, word for word, and no model is called." },
         skip_exit: { type: "number", description: "Optional, with script: the exit code (1-255) by which the script says there's nothing to do this time." },
         context_from: { type: "array", items: { type: "string" }, description: "Optional: names of other jobs whose latest report this job's run is given (a digest job reading what a collector job found, say)." },
+        conversation: { type: "string", enum: ["each", "same"], description: "Optional: where its runs happen. 'each' (the default): a new conversation each run, with only its last report carried over. 'same': every run is a reply in one conversation the user can open and answer in, so a run has the earlier runs to build on. Use 'same' for work that goes on from run to run (a log, a long piece of work done a step at a time); not with no_agent." },
       },
       required: ["name", "schedule", "task"],
     },
@@ -399,6 +418,7 @@ export const scheduleJob: Tool = {
         extras.script && `${extras.noAgent ? "Runs this command each time, and reports what it prints (no model is called)" : "Runs this command first, each time, and adds what it prints to the task"}:\n\n    ${extras.script.replace(/\n/g, "\n    ")}` +
           (extras.skipExit !== undefined ? `\n\nExit code ${extras.skipExit} from it means nothing to do.` : ""),
         extras.contextFrom && `Given the latest report from: ${extras.contextFrom.join(", ")}`,
+        extras.conversation === "same" && "Every run is a reply in the same conversation, which you can open from the job.",
       ].filter(Boolean).join("\n\n"),
     });
     if (ok.toLowerCase() !== "y") return "The user declined this job.";
