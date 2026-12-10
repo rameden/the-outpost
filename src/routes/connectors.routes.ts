@@ -10,11 +10,11 @@ import { uploadSaver, type TicketTracker } from "../services/integrations/tracke
 import { TRACKERS, trackerNamed } from "../services/integrations/trackers.service.js";
 import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
-import { acceptTools as acceptMcpTools, reconnect as reconnectMcp } from "../services/integrations/mcp.service.js";
+import { acceptTools as acceptMcpTools, reconnect as reconnectMcp, toolChanges as mcpToolChanges } from "../services/integrations/mcp.service.js";
 import { CALLBACK_PATH as MCP_CALLBACK, McpAuthError, finishSignIn as finishMcpSignIn, signOut as signOutMcp, startSignIn as startMcpSignIn } from "../services/integrations/mcpauth.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
-import { PORT, fromHere, redirectFor } from "../services/outposts/here.service.js";
+import { PORT, fromHere, onlyHere, redirectFor } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 
 // What Jira, Google Calendar and Slack's services throw: something you can put right is a 400,
@@ -142,10 +142,25 @@ export const connectorsRoutes: Route[] = [
     return send(res, 200, st);
   }),
 
-  // The changed tools of an MCP server, accepted ({ name }): what it lists now is what's kept
-  // (mcppins.service.ts), and the crew is offered them. Gives back its status.
-  post("/api/mcp/accept", { name: text }, async ({ res, body }) => {
-    const st = await acceptMcpTools(body.name);
+  // What changed in an MCP server's held tools (?name=): each as it was when you accepted it and as
+  // it is now, for the look before you accept. The server's own text, which the page shows as text.
+  get("/api/mcp/changes", async ({ res, url }) => {
+    const name = url.searchParams.get("name") ?? "";
+    const changes = await mcpToolChanges(name);
+    if (!changes) throw refuse(404, `There's no MCP server called "${name.slice(0, 80)}" in camp/mcp.json.`);
+    return send(res, 200, { name, changes });
+  }),
+
+  // Some of an MCP server's changed tools, accepted ({ name, tools: [{ name, hash }] }, each with the
+  // hash you were shown): as they are now, they're what's kept (mcppins.service.ts), and the crew is
+  // offered them; one that changed again since stays held. Gives back its status. Only on this
+  // machine: what a tool says, and whether it asks before each call, is what the crew acts on, so a
+  // key that has left the machine can't widen it.
+  post("/api/mcp/accept", { name: text, tools: sent }, async ({ req, res, body }) => {
+    if (!fromHere(req)) throw refuse(403, onlyHere("A connector's changed tools are accepted", "From here you can see what changed."));
+    const picks = Array.isArray(body.tools) ? body.tools.filter((t): t is { name: string; hash: string } => typeof t?.name === "string" && typeof t?.hash === "string") : [];
+    if (!picks.length || picks.length !== (body.tools as unknown[]).length) throw refuse(400, "Say which tools to accept: { name, hash } for each, as GET /api/mcp/changes gave them.");
+    const st = await acceptMcpTools(body.name, picks);
     if (!st) throw refuse(404, `There's no MCP server called "${body.name}" in camp/mcp.json.`);
     return send(res, 200, st);
   }),

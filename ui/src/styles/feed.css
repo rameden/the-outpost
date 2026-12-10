@@ -275,3 +275,11 @@ button.jump-latest:hover { background: var(--surface-2); }
 .proc-chip.exited code { color: var(--muted); }
 .proc-chip .proc-port { font: 600 11px var(--mono); color: var(--accent); }
 .proc-chip .linkish { flex: none; font-size: 11px; }
+/* The look before you accept an MCP server's changed tools (panels/ToolChanges.tsx). */
+.dialog.mcp-review { width: min(920px, calc(100vw - 32px)); }
+.mcp-review > .file-body { padding: 14px 18px; background: var(--surface); display: grid; gap: 14px; align-content: start; }
+.mcp-tool { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.mcp-tool-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mcp-tool-head code { font-size: 13px; }
+.mcp-part .file-body { max-height: 320px; }
+.mcp-text { margin: 0; padding: 8px 12px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }

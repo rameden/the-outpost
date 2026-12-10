@@ -253,6 +253,15 @@ test("an MCP server's sign-in: started, and come back to, only on the camp's mac
   assert.equal(here.status, 200);
   assert.match(await here.text(), /Not signed in/);
   assert.equal((await call("away", "/api/mcp/signout", { name: "tracker" })).status, 404);
-  // Accepting a server's changed tools needs the key, from anywhere it's sent from (no such server here).
-  assert.equal((await call("away", "/api/mcp/accept", { name: "tracker" })).status, 404);
+});
+
+test("an MCP server's changed tools: accepted only on the camp's machine", async () => {
+  // Refused before the server's entry is looked for, and before what's sent is read.
+  const pick = { name: "tracker", tools: [{ name: "read_page", hash: "0".repeat(64) }] };
+  const away = await call("away", "/api/mcp/accept", pick);
+  assert.equal(away.status, 403, JSON.stringify(away.json));
+  assert.match(away.json.error, ONLY_HERE);
+  // Here it gets past the guard: no such server in this camp.
+  assert.equal((await call("here", "/api/mcp/accept", pick)).status, 404);
+  assert.equal((await call("here", "/api/mcp/accept", { name: "tracker" })).status, 400, "which tools, by hash");
 });

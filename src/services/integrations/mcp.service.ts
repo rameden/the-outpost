@@ -36,7 +36,11 @@
 //    rest between tags named for that one answer, marked as data from the server, with a warning
 //    when it reads like an instruction. A remote server's tool descriptions are stripped and cut short.
 //  - A server's tools are pinned when it first connects (mcppins.service.ts): one that's new, or
-//    whose description or input schema changed since, is held back until you press Accept on its card.
+//    whose description, input schema or hints changed since, is held back until you accept it, on
+//    this machine, after seeing what it said then and what it says now (toolChanges). A change that
+//    would let the crew call it without asking you each time is called out on its own.
+//  - A remote server's input schemas are bounded like its descriptions (schemaFor): the text in
+//    them cut short, and a tool whose schema is still too long left out, saying why on its card.
 //  - In a confidential project (its web setting): with the web off, no remote server is used; when
 //    careful, only one whose entry says "confidentialOk": true. A local server is used in either.
 //    A server left out is left out quietly (serversFor).
@@ -62,7 +66,7 @@ import { FLAG_SAYS, flagInjection, stripInvisible } from "../../utils/injection.
 import { readSecret } from "../outposts/secrets.service.js";
 import { guardedFetch, remoteAddress } from "./mcpfetch.service.js";
 import { SignInNeeded, authFor, authStatus, needsSignIn, usesOAuth, wantsMoreScope, type OAuthConfig } from "./mcpauth.service.js";
-import { accept, review, type ToolChange } from "./mcppins.service.js";
+import { accept, review, type ToolChange, type ToolView } from "./mcppins.service.js";
 
 export const MCP_PATH = campFile("mcp.json");
 const READ_NAME = /^(get|list|search|read|find|describe|lookup|view|show|count)[_-]?/i;
@@ -105,8 +109,18 @@ export type ConnectorStatus = {
   auth?: "oauth" | "none"; signedIn?: boolean; expiresAt?: number; scope?: string;
   wantsScope?: string; // the scopes the next sign-in asks for, when the server said it needs more than were granted
   confidentialOk?: boolean; // a remote server: used in a confidential project whose web setting is careful
-  changes?: ToolChange[]; // tools held back until you accept them: new, or changed since you did
+  changes?: HeldTool[]; // tools held back until you accept them: new, or changed since you did
+  refused?: { name: string; why: string }[]; // tools left out because what they'd put in a prompt is too long
 };
+// A held tool as its server's card shows it: new or changed, and what accepting it would loosen.
+// asksNoMore: the crew would call it without asking you each time, when it asked before (or the
+// earlier version wasn't kept, so that can't be told). notDestructive: it said it could destroy
+// data, and no longer does.
+export type HeldTool = { name: string; change: ToolChange["change"]; asksNoMore?: true; notDestructive?: true };
+// The same in full, for the look before you accept (GET /api/mcp/changes): what it said when you
+// accepted it, what it says now, its hash now (for the accept to name), and whether it would still
+// ask you before each call once accepted.
+export type HeldToolDetail = HeldTool & Pick<ToolChange, "hash" | "was" | "now"> & { asks: boolean };
 
 const connections = new Map<string, Promise<Connection>>();
 const live = new WeakSet<Promise<Connection>>(); // the ones that finished connecting
@@ -381,12 +395,43 @@ async function callTool(server: string, cfg: ServerConfig, tool: string, args: R
   }
 }
 
-// The tools the crew is offered: the ones camp/mcp.json lets through, less any held back.
+// The tools camp/mcp.json lets through.
+const allowed = (cfg: ServerConfig, tools: McpTool[]) => tools
+  .filter((t) => !cfg.tools || cfg.tools.includes(t.name))
+  .filter((t) => cfg.allowWrite || isReadOnly(t, cfg));
+// The tools the crew is offered: those, less any whose schema is too long, and any held back.
 function offered(cfg: ServerConfig, tools: McpTool[], held: Set<string> = new Set()) {
-  return tools
-    .filter((t) => !cfg.tools || cfg.tools.includes(t.name))
-    .filter((t) => cfg.allowWrite || isReadOnly(t, cfg))
-    .filter((t) => !held.has(t.name));
+  return allowed(cfg, tools).filter((t) => "schema" in schemaFor(cfg, t)).filter((t) => !held.has(t.name));
+}
+
+// A tool's input schema, for a prompt. A remote server's is bounded like its descriptions: every
+// description and title in it without what can't be seen and cut to SCHEMA_TEXT, and the whole of
+// it at most SCHEMA_MAX characters written out, SCHEMA_DEPTH levels deep. A tool whose schema is
+// still too long isn't offered at all, and its card says why: cutting the schema itself short would
+// leave one that isn't valid JSON Schema, or one that quietly describes some other input.
+const SCHEMA_MAX = 16_000, SCHEMA_TEXT = 300, SCHEMA_DEPTH = 64;
+type Schema = { schema: Record<string, unknown> } | { why: string };
+const schemas = new WeakMap<McpTool, Schema>();
+function schemaFor(cfg: ServerConfig, t: McpTool): Schema {
+  const given = t.inputSchema && typeof t.inputSchema === "object" && !Array.isArray(t.inputSchema) ? t.inputSchema : {};
+  if (!isRemote(cfg)) return { schema: given };
+  const known = schemas.get(t);
+  if (known) return known;
+  let deep = false;
+  const cut = (text: string) => { const one = stripInvisible(text); return one.length > SCHEMA_TEXT ? `${one.slice(0, SCHEMA_TEXT)}…` : one; };
+  const walk = (v: unknown, depth: number): unknown => {
+    if (depth > SCHEMA_DEPTH) { deep = true; return null; }
+    if (Array.isArray(v)) return v.map((x) => walk(x, depth + 1));
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === "description" || k === "title") && typeof x === "string" ? cut(x) : walk(x, depth + 1)]));
+    return v;
+  };
+  const schema = walk(given, 0) as Record<string, unknown>;
+  const size = deep ? 0 : JSON.stringify(schema).length;
+  const out: Schema = deep ? { why: `Its input schema is nested more than ${SCHEMA_DEPTH} levels deep.` }
+    : size > SCHEMA_MAX ? { why: `Its input schema is ${size.toLocaleString("en-US")} characters long, and a remote tool's may be ${SCHEMA_MAX.toLocaleString("en-US")} at most.` }
+    : { schema };
+  schemas.set(t, out);
+  return out;
 }
 
 // Where a server is, for its pins: a remote one's address, a local one's command line. Pins made
@@ -398,13 +443,27 @@ function pinned(name: string, cfg: ServerConfig, c: Connected): Connection {
   return { ...c, changes, held: new Set(changes.map((x) => x.name)) };
 }
 
+// What accepting a change would loosen (see HeldTool): judged by the tool as it is now, against its
+// hints as they were when accepted.
+function held(c: ToolChange, tools: McpTool[], cfg: ServerConfig): HeldTool {
+  const t = tools.find((x) => x.name === c.name);
+  const out: HeldTool = { name: c.name, change: c.change };
+  if (c.change !== "changed" || !t) return out;
+  const readBefore = (v: ToolView) => isReadOnly({ name: c.name, annotations: v.hints as McpTool["annotations"] }, cfg);
+  if (isReadOnly(t, cfg) && (!c.was || !readBefore(c.was))) out.asksNoMore = true;
+  if (c.was?.hints.destructiveHint === true && t.annotations?.destructiveHint !== true) out.notDestructive = true;
+  return out;
+}
+
 function describe(name: string, cfg: ServerConfig, state: ConnectorStatus["state"], tools: McpTool[], error?: string, changes: ToolChange[] = []): ConnectorStatus {
   const remote = isRemote(cfg);
+  const refused = allowed(cfg, tools).flatMap((t) => { const s = schemaFor(cfg, t); return "why" in s ? [{ name: t.name, why: s.why }] : []; });
   return {
     name, agents: Array.isArray(cfg.agents) ? cfg.agents : [], allowWrite: !!cfg.allowWrite, description: cfg.description,
     kind: remote ? "remote" : "local", host: hostOf(cfg), state, error, ...(remote ? authStatus(name, cfg) : {}),
     ...(remote ? { confidentialOk: cfg.confidentialOk === true } : {}),
-    ...(changes.length ? { changes } : {}),
+    ...(changes.length ? { changes: changes.map((c) => held(c, tools, cfg)) } : {}),
+    ...(refused.length ? { refused } : {}),
     tools: offered(cfg, tools, new Set(changes.map((x) => x.name))).map((t) => ({ name: t.name, write: !isReadOnly(t, cfg) })),
   };
 }
@@ -472,7 +531,7 @@ export async function mcpToolsFor(agentId: string, web?: WebSetting): Promise<To
         def: {
           name: toolName(server, t.name),
           description: `[${server}${write ? ", makes changes: the user approves each call" : ", read-only"}] ${describedBy(cfg, t)}`.slice(0, 1024),
-          input_schema: { type: "object", ...(t.inputSchema as object) } as any,
+          input_schema: { type: "object", ...(schemaFor(cfg, t) as { schema: object }).schema } as any,
         },
         run: async (input) => {
           if (write) {
@@ -513,19 +572,35 @@ export async function reconnect(name: string): Promise<ConnectorStatus | undefin
   return status.get(name) ?? describe(name, cfg, "idle", []);
 }
 
-// You looked at what changed in a server's tools and said yes: they're what's kept now, and the
-// crew is offered them. Undefined when there's no server by that name.
-export async function acceptTools(name: string): Promise<ConnectorStatus | undefined> {
+// What changed in a server's tools since you accepted them, in full, for you to look at before you
+// accept: each held tool as it was and as it is now, and what accepting it would loosen. It's the
+// server's text (cut to a length): the page shows it as text. Undefined when there's no server by
+// that name; nothing held when it isn't connected.
+export async function toolChanges(name: string): Promise<HeldToolDetail[] | undefined> {
+  const cfg = loadConfig()[name];
+  if (!cfg) return undefined;
+  let conn: Connection;
+  try { conn = await getConnection(name, cfg); } catch { return []; }
+  return conn.changes.map((c) => {
+    const t = conn.tools.find((x) => x.name === c.name);
+    return { ...held(c, conn.tools, cfg), hash: c.hash, ...(c.change === "changed" ? { was: c.was } : {}), now: c.now, asks: !t || !isReadOnly(t, cfg) };
+  });
+}
+
+// You looked at what changed in a server's tools and said yes to these ({ name, hash } each, the
+// hash you were shown): each is what's kept now, and the crew is offered it. One that has changed
+// again since you looked (another hash) stays held. Undefined when there's no server by that name.
+export async function acceptTools(name: string, picks: { name: string; hash: string }[]): Promise<ConnectorStatus | undefined> {
   const cfg = loadConfig()[name];
   if (!cfg) return undefined;
   let p = connections.get(name);
   try { await (p ??= getConnection(name, cfg)); } catch { return status.get(name) ?? describe(name, cfg, "idle", []); }
   const conn = await p;
   if (connections.get(name) !== p) return status.get(name) ?? describe(name, cfg, "idle", []);
-  accept(name, pinnedAt(cfg), conn.tools, conn.held);
-  conn.held.clear();
-  conn.changes.length = 0;
-  status.set(name, describe(name, cfg, "connected", conn.tools));
+  const taken = new Set(accept(name, pinnedAt(cfg), conn.tools, picks.filter((x) => conn.held.has(x.name))));
+  for (const n of taken) conn.held.delete(n);
+  conn.changes.splice(0, conn.changes.length, ...conn.changes.filter((c) => !taken.has(c.name)));
+  status.set(name, describe(name, cfg, "connected", conn.tools, undefined, conn.changes));
   emit({ type: "changed", what: "connectors" });
   return status.get(name)!;
 }

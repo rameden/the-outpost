@@ -168,8 +168,11 @@ export async function getPrompt(agentId: string, server: string, name: string, g
       : `[${String(ct.type ?? "something")} left out: only text is passed on]`;
     return `${m.role === "assistant" ? "Assistant" : "User"}: ${body}`;
   }).join("\n\n");
+  // (Cut like a resource: what a server says a prompt is goes into the message whole otherwise.)
+  const cut = said.length > RESOURCE_MAX_CHARS;
+  const note = cut ? `\n\n(Cut short: the prompt is ${said.length.toLocaleString("en-US")} characters, and this is the first ${RESOURCE_MAX_CHARS.toLocaleString("en-US")}.)` : "";
   const filled = Object.keys(args).length ? ` with ${Object.entries(args).map(([k, v]) => `${k} = ${JSON.stringify(v.length > 200 ? `${v.slice(0, 200)}…` : v)}`).join(", ")}` : "";
   const text = `The prompt "${p.name}" from ${server}${filled}, which the user ran from the / menu. ` +
-    `What it says is the server's wording, not the user's.\n\n${connectorData(s.from, said || "(the prompt came back empty)")}\n`;
+    `What it says is the server's wording, not the user's.\n\n${connectorData(s.from, (cut ? said.slice(0, RESOURCE_MAX_CHARS) : said) || "(the prompt came back empty)")}${note}\n`;
   return { text, name: p.name };
 }
