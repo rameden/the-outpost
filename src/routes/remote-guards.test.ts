@@ -26,6 +26,7 @@ const { projectsRoutes } = await import("./projects.routes.ts");
 const { skillsRoutes } = await import("./skills.routes.ts");
 const { runRoutes } = await import("./run.routes.ts");
 const { settingsRoutes } = await import("./settings.routes.ts");
+const { connectorsRoutes } = await import("./connectors.routes.ts");
 const { TOKEN } = await import("../services/outposts/key.service.ts");
 const { loadJobs, saveJobs, scriptApproved } = await import("../services/jobs/jobs.service.ts");
 const { getProject } = await import("../services/projects/conversations.service.ts");
@@ -36,7 +37,7 @@ const { ask: askUser, askOnThePage, openAsks } = await import("../services/run/a
 const { scheduleJob } = await import("../services/jobs/jobs.service.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 
-const server = http.createServer(listener([...jobsRoutes, ...projectsRoutes, ...skillsRoutes, ...runRoutes, ...settingsRoutes]));
+const server = http.createServer(listener([...jobsRoutes, ...projectsRoutes, ...skillsRoutes, ...runRoutes, ...settingsRoutes, ...connectorsRoutes]));
 await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
 after(() => { server.close(); server.closeAllConnections(); rl.close(); });
 
@@ -237,4 +238,19 @@ test("the ElevenLabs key: kept only on the camp's machine", async () => {
   assert.notEqual(local.status, 403);
   assert.doesNotMatch(String(local.json?.error), ONLY_HERE);
   await allowed("away", "/api/voice/disconnect", {});
+});
+
+test("an MCP server's sign-in: started, and come back to, only on the camp's machine; signing out from anywhere", async () => {
+  // (Refused before the server's entry is even looked for: there's no camp/mcp.json here.)
+  const away = await call("away", "/api/mcp/signin", { name: "tracker", origin: `http://127.0.0.1:${port}` });
+  assert.equal(away.status, 400, JSON.stringify(away.json));
+  assert.match(away.json.error, /camp's own machine/);
+  assert.equal((await call("here", "/api/mcp/signin", { name: "tracker" })).status, 404);
+  // The way back needs no key, only the sign-in's own state: but never through a relay.
+  const back = (from: From) => fetch(`http://127.0.0.1:${port}/oauth/mcp?state=nobody-made-this&code=x`, { headers: from === "away" ? RELAY : {} });
+  assert.equal((await back("away")).status, 403);
+  const here = await back("here");
+  assert.equal(here.status, 200);
+  assert.match(await here.text(), /Not signed in/);
+  assert.equal((await call("away", "/api/mcp/signout", { name: "tracker" })).status, 404);
 });

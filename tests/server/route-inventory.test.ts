@@ -36,7 +36,7 @@ test("what the list says about the key and this machine holds together", () => {
   // (src/routes/inbox.routes.ts). It's nothing else at once, and nothing under the browser's own routes.
   assert.deepEqual(fixture.filter((r) => r.byLink).map((r) => `${r.method} ${r.path} ${r.match}`), ["POST /api/report-inbox exact"]);
   for (const r of fixture.filter((x) => x.byLink)) assert.ok(!r.public && !r.keyInAddress && !r.thisMachineOnly, `${r.path}: let in by a link and by nothing else`);
-  // Only these answer without the key: the page and its files, the sign-in, Google's way back, the tour.
+  // Only these answer without the key: the page and its files, the sign-in, Google's way back and an MCP server's, the tour.
   assert.deepEqual(fixture.filter((r) => r.public && r.match !== "segment").map((r) => `${r.method} ${r.path}`),
-    ["GET /", "POST /api/login", "GET /assets/", "GET /oauth/google", "GET /splash"]);
+    ["GET /", "POST /api/login", "GET /assets/", "GET /oauth/google", "GET /oauth/mcp", "GET /splash"]);
 });

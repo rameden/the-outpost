@@ -76,6 +76,11 @@ test("the public routes answer without a key, each for itself", async () => {
   assert.equal(back.status, 200);
   assert.match(back.type, /^text\/html/);
   assert.match(back.text, /wasn't linked/);
+  // An MCP server's way back, the same: nothing to finish, so a page that says nobody was signed in.
+  const mcp = await s.get("/oauth/mcp", null);
+  assert.equal(mcp.status, 200);
+  assert.match(mcp.type, /^text\/html/);
+  assert.match(mcp.text, /Not signed in/);
 });
 
 test("signing in needs no key: a good code gets one, a used or wrong one its own 401", async () => {

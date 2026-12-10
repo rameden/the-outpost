@@ -228,6 +228,26 @@ export function Connectors({ S, refresh }: Panel) {
     try { await api("/api/mcp/reconnect", { name }); refresh(); } catch (e) { complain(errorText(e)); }
     finally { setReconnecting(null); }
   }
+  // Sign in to a remote server that uses OAuth: its own sign-in page opens in a new tab, and comes
+  // back to this outpost (GET /oauth/mcp), which connects the server and refreshes this page. Or sign out.
+  const [signing, setSigning] = useState<string | null>(null);
+  async function signIn(name: string) {
+    setSigning(name);
+    // (Opened before the request, while the click still allows it; pointed at the sign-in page after.)
+    const tab = window.open("", "_blank");
+    try {
+      const { url } = await api<{ url: string }>("/api/mcp/signin", { name, origin: window.location.origin });
+      if (!tab) { window.location.href = url; return; } // no new tab allowed: sign in here, and the server brings you back
+      tab.opener = null;
+      tab.location.href = url;
+    } catch (e) { tab?.close(); complain(errorText(e)); }
+    finally { setSigning(null); }
+  }
+  async function signOut(name: string) {
+    setSigning(name);
+    try { await api("/api/mcp/signout", { name }); refresh(); } catch (e) { complain(errorText(e)); }
+    finally { setSigning(null); }
+  }
   return (
     <>
       <JiraConnection S={S} refresh={refresh} />
@@ -244,18 +264,27 @@ export function Connectors({ S, refresh }: Panel) {
           {S.connectors.map((c) => {
             const ok = c.state === "connected";
             const remote = c.kind === "remote";
+            const oauth = remote && c.auth === "oauth";
+            const wantsSignIn = c.state === "signin";
             const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => `${x.emoji} ${x.name}`).join(", ") || "nobody yet";
             return (
               <li className="card" key={c.name}>
-                <div className="card-top"><span className="who"><Icon name="plug" /> {c.name} <span className="pill" title={remote ? `A server the ${w("camp")} reaches over the network` : `A server the ${w("camp")} starts on this machine`}>{remote ? "Remote" : "Local"}</span></span><span className={cx("pill", ok ? "done" : c.state === "error" && "bad")}>{ok ? "Connected" : c.state === "error" ? "Error" : "Not started"}</span></div>
+                <div className="card-top"><span className="who"><Icon name="plug" /> {c.name} <span className="pill" title={remote ? `A server the ${w("camp")} reaches over the network` : `A server the ${w("camp")} starts on this machine`}>{remote ? "Remote" : "Local"}</span></span><span className={cx("pill", ok ? "done" : (c.state === "error" || wantsSignIn) && "bad")}>{ok ? "Connected" : wantsSignIn ? "Sign in needed" : c.state === "error" ? "Error" : "Not started"}</span></div>
                 {c.description && <div className="meta">{c.description}</div>}
                 {remote && c.host && <div className="meta">At <code>{c.host}</code></div>}
                 <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
-                {c.error && <div className="clamp open" style={{ color: "var(--bad)" }}>{c.error}</div>}
+                {oauth && <div className="meta">Signs you in with OAuth · {c.signedIn ? "signed in" : "not signed in"}{c.signedIn && c.scope ? <> · allowed: <code>{c.scope}</code></> : null}</div>}
+                {wantsSignIn
+                  ? <div className="meta" role="status">{c.signedIn ? "The sign-in has run out and couldn't be renewed." : "You haven't signed in to it yet."} Until you sign in, the {w("crew")} works without its tools. Signing in happens in a browser on the {w("camp")}'s own machine.</div>
+                  : c.error && <div className="clamp open" style={{ color: "var(--bad)" }}>{c.error}</div>}
                 <div className="tool-chips">{c.tools.map((t) => <code key={t.name} className={t.write ? "write" : ""} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</code>)}</div>
                 <div className="card-actions">
                   <button type="button" className="btn small" disabled={reconnecting === c.name} onClick={() => reconnect(c.name)}
                     title="Start this server again, with its entry in camp/mcp.json as it is now">{reconnecting === c.name ? "Reconnecting…" : "Reconnect"}</button>
+                  {oauth && (!c.signedIn || wantsSignIn) && <button type="button" className="btn small primary" disabled={signing === c.name} onClick={() => signIn(c.name)}
+                    title="Opens the server's own sign-in page in a new tab">{c.signedIn ? "Sign in again" : "Sign in"}</button>}
+                  {oauth && c.signedIn && <button type="button" className="btn small" disabled={signing === c.name} onClick={() => signOut(c.name)}
+                    title="Deletes this server's tokens from this outpost, and revokes them where the server can">Sign out</button>}
                 </div>
               </li>
             );
