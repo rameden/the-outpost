@@ -88,7 +88,7 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "terminal" ? <TerminalActions S={S} refresh={refresh} />
             : section === "models" ? <ModelsPage S={S} refresh={refresh} />
             : section === "voice" ? <VoicePage S={S} refresh={refresh} />
-            : section === "phone" ? <Phone key={S.settings.phone.topic} S={S} refresh={refresh} />
+            : section === "phone" ? <Phone key={`${S.settings.phone.topicSet}:${S.settings.phone.server}:${S.settings.phone.on}`} S={S} refresh={refresh} />
             : section === "automatic" ? <AutomaticPage S={S} refresh={refresh} onOpenSection={(s) => onOpenActivity?.(s === "jobs" ? "jobs" : "inbox")} />
             : section === "memory" ? <MemoryPage S={S} refresh={refresh} />
             : section === "skills" ? <><SkillProposals S={S} onOpenInbox={onOpenActivity && (() => onOpenActivity("inbox"))} /><LearningSettings S={S} refresh={refresh} /><SkillImport S={S} refresh={refresh} /><InstalledSkills S={S} refresh={refresh} /><ArchivedSkills S={S} refresh={refresh} /></>
