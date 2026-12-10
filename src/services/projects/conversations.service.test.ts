@@ -261,3 +261,31 @@ test("folders within a project: filing a conversation, renaming, and taking a fo
   assert.ok(c.moveConversation("f1", p.id));
   assert.equal(of("f1"), undefined);
 });
+
+test("a conversation carries how full its context was at the end of its latest run, from the quest log", async () => {
+  const { logQuest } = await import("../../stores/questlog.store.ts");
+  const ran = (run: string, kind: "expedition" | "quest", model: string, lastInput?: number) =>
+    logQuest(kind, "Quartermaster", "t", new Date(), { text: "", status: "done", turns: 3, model, usage: { input: 900_000, output: 10, cacheRead: 0, cacheWrite: 0 }, ...(lastInput ? { lastInput } : {}) }, undefined, undefined, run);
+  const of = (id: string) => c.history().conversations.find((x) => x.id === id)?.context;
+  // The lead's own line is the one read: a crew member's dispatch in the same run isn't the conversation's context.
+  ran("cx1", "quest", "claude-haiku-4-5", 150_000);
+  ran("cx1", "expedition", "claude-fable-5-2", 340_000);
+  turn("cx1", "cx1", "First", "Done.");
+  assert.deepEqual(of("cx1"), { tokens: 340_000, model: "claude-fable-5-2", window: 1_000_000 });
+  // A run still going, or one whose log line has no figure (a runner's), leaves the last one known.
+  turn("cx1", "cx2", "Second", "", "running");
+  ran("cx3", "expedition", "codex:gpt-5");
+  turn("cx1", "cx3", "Third", "Done.");
+  assert.deepEqual(of("cx1"), { tokens: 340_000, model: "claude-fable-5-2", window: 1_000_000 });
+  // A model whose window isn't known: the tokens alone.
+  ran("cx4", "expedition", "deepseek:deepseek-chat", 42_000);
+  turn("cx1", "cx4", "Fourth", "Done.");
+  assert.deepEqual(of("cx1"), { tokens: 42_000, model: "deepseek:deepseek-chat" });
+  // A direct chat's own run is logged as the crew member's, the last line of its run.
+  ran("cx5", "quest", "claude-haiku-4-5", 100_000);
+  turn("cx5", "cx5", "Look this up", "Found.", "done", { agent: "scout", direct: true });
+  assert.deepEqual(of("cx5"), { tokens: 100_000, model: "claude-haiku-4-5", window: 200_000 });
+  // Nothing logged: nothing claimed.
+  turn("cx6", "cx6", "Hello", "Hi.");
+  assert.equal(of("cx6"), undefined);
+});

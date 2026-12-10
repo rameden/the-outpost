@@ -28,6 +28,10 @@ function flag(key: string, fallback = true) {
 // Today's cost (or, on the subscription, its estimate at API prices) in the top bar's status menu.
 export const showCost = flag("camp-show-cost");
 
+// The meter at the message box's edge (components/ComposerMeter.tsx): how full the conversation's
+// context is, and your plan's tightest limit. Off until you turn it on.
+export const showMeter = flag("camp-show-meter", false);
+
 // A number from min to max, `fallback` until you choose another.
 function level(key: string, min: number, max: number, fallback: number) {
   const get = () => { const kept = storeGet(key); const n = kept ? Number(kept) : NaN; return Number.isInteger(n) && n >= min && n <= max ? n : fallback; };

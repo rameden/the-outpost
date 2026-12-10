@@ -23,6 +23,8 @@ import { emit } from "../run/events.service.js";
 import { feedEventsOf } from "../../stores/feed.store.js";
 import { loadLinks, LINKS_PATH } from "./links.service.js";
 import { allTurns, copyTurns, foldersOf, THREADS_PATH, type Turn } from "../../stores/threads.store.js";
+import { allQuests, type QuestEntry } from "../../stores/questlog.store.js";
+import { contextWindow } from "../../providers/windows.provider.js";
 import { undoCheckpoint } from "../run/checkpoints.service.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { fileStamp } from "../../utils/helpers.js";
@@ -78,6 +80,9 @@ export type Conversation = {
   linear?: string;       // the Linear issue it's working on (its identifier), the same way
   ticket?: string;       // the Outpost ticket it's working on (tickets.service.ts), if it was started from one
   model?: string;        // the model you picked for it, as of its latest run (none: whoever it's with uses their own)
+  // How full its context was at the end of its latest run: what that run's last model request read
+  // in, the model it ran on, and that model's window (none: not a model whose window is known).
+  context?: { tokens: number; model: string; window?: number };
   via?: string;          // the chat app it was started from ("slack": a Slack thread, gateway.service.ts), if not the page or terminal
   links?: string[];      // linked folders attached to it along the way, beyond its project's own
   without?: string[];    // folders it's without: left out when it started, or taken out since (the crew sees nothing of them here)
@@ -146,11 +151,32 @@ function folders(turns: Turn[]): Pick<Conversation, "links" | "workspaces" | "wi
   };
 }
 
+// How full a conversation's context was when its latest run ended, from the quest log: the line of
+// whoever the conversation is with (the lead's own, or in a direct chat the crew member's, which
+// is the last one its run logged). Runs from before the log kept this have none, so the newest
+// that has it is the one used.
+function contextReader(): (turns: Turn[]) => Conversation["context"] {
+  const leads = new Map<string, QuestEntry>(), sent = new Map<string, QuestEntry>();
+  for (const q of allQuests()) if (q.expedition && q.contextTokens) (q.kind === "quest" ? sent : leads).set(q.expedition, q);
+  return (turns) => {
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const t = turns[i];
+      if (t.aside) continue;
+      const q = leads.get(t.expedition) ?? (t.direct ? sent.get(t.expedition) : undefined);
+      if (!q?.contextTokens) continue;
+      const window = contextWindow(q.model);
+      return { tokens: q.contextTokens, model: q.model, ...(window ? { window } : {}) };
+    }
+    return undefined;
+  };
+}
+
 export function history(): History {
   const s = withLinkProjects(load());
   const known = new Set(s.projects.map((p) => p.id));
   const byThread = new Map<string, Turn[]>();
   for (const t of allTurns()) byThread.set(t.thread, [...(byThread.get(t.thread) ?? []), t]);
+  const contextAt = contextReader();
   const conversations: Conversation[] = [];
   for (const [id, turns] of byThread) {
     const meta = s.meta[id] ?? {};
@@ -167,11 +193,12 @@ export function history(): History {
     // Unfiled, but it used exactly one project's folder: offer to move it there.
     const used = new Set(turns.flatMap((t) => [...(t.links ?? []), ...Object.keys(t.workspaces ?? {})]));
     const owners = project === GENERAL ? s.projects.filter((p) => p.links?.some((l) => used.has(l))) : [];
+    const context = contextAt(turns);
     conversations.push({
       id, title: meta.title || titleOf(first.task), project, ...(category ? { category } : {}), ...(owners.length === 1 ? { suggest: owners[0].id } : {}),
       created: first.time, updated: last.time, agent: own.agent, direct: own.direct, ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}), ...(own.model ? { model: own.model } : {}),
       expeditions: turns.map((t) => t.expedition), status: last.status,
-      ...folders(turns), ...(meta.via ? { via: meta.via } : {}),
+      ...folders(turns), ...(meta.via ? { via: meta.via } : {}), ...(context ? { context } : {}),
     });
   }
   conversations.sort((a, b) => b.updated.localeCompare(a.updated));
