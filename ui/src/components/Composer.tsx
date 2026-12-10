@@ -4,12 +4,14 @@
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
 import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
-import { COMMANDS, parseCommand, say, type Sent } from "../services/bus.service.ts";
+import { pageCommand, pageCommands, parseCommand, say, type Sent } from "../services/bus.service.ts";
+import { findCommand, isJoined, promptValues } from "../../../src/shared/commands.ts";
+import { loadConnectorContext, useConnectorContext } from "../stores/connectorContext.store.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import type { FeedState } from "../feed/reducer.ts";
 import { suggestReply } from "../feed/suggest.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
-import type { CampState, Link, PendingAttachment, SendResult, TicketAttached, TicketRef, Uploaded } from "../types/camp.ts";
+import type { CampState, ContextResource, Link, PendingAttachment, SendResult, TicketAttached, TicketRef, Uploaded } from "../types/camp.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
 import { WorkIn } from "./WorkIn.tsx";
@@ -344,6 +346,27 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const followedProject = followed && followed.project !== "general" ? S?.history.projects.find((p) => p.id === followed.project) : undefined;
   const there = followed && [...(followedProject?.links ?? []), ...(followed.links ?? []), ...Object.keys(followed.workspaces ?? {})].filter((l) => !followed.without?.includes(l));
   const notUsed = optIn && followsUp ? (there ? everyFolder.filter((l) => !there.includes(l)) : undefined) : context?.without;
+
+  // Who the message goes to: the crew member it starts with (@scout …), else who the conversation
+  // it follows up is with, else the lead. Their connectors' resources are in the attach menu, and
+  // their prompts in the / menu.
+  const lead = S?.characters[0]?.id;
+  const toWhom = (said: string) => {
+    const at = said.trim().match(/^@(\w+)/)?.[1]?.toLowerCase();
+    const crew = (id?: string) => (id ? S?.characters.find((c) => c.id === id || handleOf(c) === id)?.id : undefined);
+    return crew(at) || crew(followed?.agent) || lead || "quartermaster";
+  };
+  const target = toWhom(text);
+  const connectorContext = useConnectorContext();
+  useEffect(() => { if (S) void loadConnectorContext(target); }, [target, !!S, menu === "main"]); // eslint-disable-line react-hooks/exhaustive-deps
+  const resourcesHere = connectorContext.agent === target ? connectorContext.resources : [];
+  // One picked: it waits in the message as a chip, and is read when the message is sent.
+  const attachResource = (r: ContextResource) => {
+    setError("");
+    if (pendingNow.current.some((a) => a.resource?.server === r.server && a.resource.uri === r.uri)) return;
+    add({ kind: "resource", name: r.name, status: "ready", resource: { server: r.server, uri: r.uri } });
+  };
+
   const working = context?.working ?? (optIn && followed?.workspaces ? Object.fromEntries(Object.entries(followed.workspaces).map(([l, w]) => [l, w.branch])) : undefined);
   // What goes with the next message: your pick, or (on a new chat you haven't touched) the model you used last.
   const chatModelNow = chatModel !== undefined ? chatModel : !followsUp ? storeGet("camp-chat-model") ?? undefined : undefined;
@@ -387,8 +410,9 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     clearTimeout(mentionTimer.current);
     // A message that starts with / is a command for the page: offer the ones that fit.
     const typed = el ? el.value.slice(0, el.selectionStart) : "";
-    if (el && /^\/[a-z]*$/.test(typed) && el.value === typed) {
-      const items = COMMANDS.filter((c) => c.name.startsWith(typed.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
+    if (el && /^\/[a-z0-9_:-]*$/.test(typed) && el.value === typed) {
+      if (typed === "/") void loadConnectorContext(target); // a connector's prompts are / entries too: asked for again as the menu opens
+      const items = pageCommands().filter((c) => c.name.startsWith(typed.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
       closeMenu();
       return setMention(items.length ? { items, index: 0, start: 0 } : null);
     }
@@ -504,14 +528,27 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       } catch (e) { setError(errorText(e)); }
       return null;
     }
-    const message = typed ? typed.goal : said;
+    let message = typed ? typed.goal : said;
     if (typed) now = false; // a goal is a turn of its own, judged when it ends: it isn't said into a run that's going
-    const attachments = given !== undefined ? [] : pending.filter((a) => a.status === "ready").map(({ kind, name, path, url }) => ({ kind, name, path, url }));
-    if (!message && !attachments.length) return null;
+    const ready = given !== undefined ? [] : pending.filter((a) => a.status === "ready");
+    const attachments = ready.filter((a) => !a.resource).map(({ kind, name, path, url }) => ({ kind, name, path, url }));
+    // A connector's resources, read when the message goes (below), each into a file with its uploads.
+    const resources = ready.flatMap((a) => (a.resource ? [{ ...a.resource, name: a.name }] : []));
+    if (!message && !attachments.length && !resources.length) return null;
     setError("");
     // /new, /focus, /good…: for the page itself, not the crew.
-    const command = attachments.length || given !== undefined || ownLine(message) ? null : parseCommand(message);
-    if (command) {
+    const command = attachments.length || resources.length || given !== undefined || ownLine(message) ? null : parseCommand(message);
+    // A connector's prompt (/server:prompt …): its arguments read as a command's are, and none it
+    // needs left out; then it goes as a message whose attachment is the prompt, filled in by its server.
+    const joined = command && pageCommand(command.name)?.prompt ? findCommand(command.name, "ui") : undefined;
+    let prompt: { server: string; name: string; values: Record<string, string> } | null = null;
+    if (joined && isJoined(joined)) {
+      const read = promptValues(joined, command!.arg);
+      if ("problem" in read) { setError(read.problem); return null; }
+      prompt = { server: joined.prompt.server, name: joined.prompt.prompt, values: read.values };
+      message = `Run the ${prompt.server} prompt /${joined.name}, attached.`;
+      now = false; // it has an attachment, so it isn't said into a run that's going
+    } else if (command) {
       say({ do: "command", name: command.name, arg: command.arg || undefined });
       setText("");
       setMention(null);
@@ -522,7 +559,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const run = given === undefined ? live : context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null;
     // Send now: say it to the run while it works.
     if (run && now) {
-      if (attachments.length) { setError(`${cap(an("expedition"))} that's working can't take attachments. Queue the message instead, and it goes once the ${w("expedition")} has finished.`); return null; }
+      if (attachments.length || resources.length) { setError(`${cap(an("expedition"))} that's working can't take attachments. Queue the message instead, and it goes once the ${w("expedition")} has finished.`); return null; }
       sendingNow.current = true;
       setSending(true);
       let refused = false;
@@ -551,6 +588,23 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     sendingNow.current = true;
     setSending(true);
     try {
+      // Read now, as it's sent: each resource, and the prompt, as a file with this message's uploads.
+      // One that can't be (a binary resource, a server that's down) stops the send and says why.
+      const agent = toWhom(message);
+      for (const res of resources) {
+        try {
+          const got = await api<Uploaded & { batch: string; cut: boolean }>("/api/mcp/resource", { agent, server: res.server, uri: res.uri, batch: batch.current });
+          batch.current = got.batch;
+          attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
+        } catch (e) { setError(`${res.name} (${res.server}): ${errorText(e)}`); return null; }
+      }
+      if (prompt) {
+        try {
+          const got = await api<Uploaded & { batch: string }>("/api/mcp/prompt", { agent, server: prompt.server, name: prompt.name, args: prompt.values, batch: batch.current });
+          batch.current = got.batch;
+          attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
+        } catch (e) { setError(errorText(e)); return null; }
+      }
       const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
         ...(typed ? { goal: typed.maxRounds ? { maxRounds: typed.maxRounds } : true } : {}),
         ...(optIn && !followedProject && chatModelNow !== undefined ? { model: chatModelNow } : {}),
@@ -662,7 +716,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           onPick={pick}
           onPaste={() => { closeMenu(); void pasteFromClipboard(); }}
           onUrl={(url) => { addUrl(url); closeMenu(); focus(); }}
-          onNote={(note) => { void addFiles([noteFile(note)]); closeMenu(); focus(); }} />
+          onNote={(note) => { void addFiles([noteFile(note)]); closeMenu(); focus(); }}
+          resources={resourcesHere} onResource={(r) => { attachResource(r); closeMenu(); focus(); }} />
       )}
       <form className="composer-box" onSubmit={(ev) => void submit(ev, !!live && steer && !/^@\w+/.test(text.trim()))}>
         <MessageInput ref={input} placeholder={offered ?? (live ? (steer ? `Steer: the ${w("crew")} reads it on their next step…` : "Queue a message for when they're done…") : context?.placeholder ?? `Ask the ${leadName()}…`)} hint={offered ? "Tab" : undefined} label={`Request for the ${w("camp")}`} value={text}

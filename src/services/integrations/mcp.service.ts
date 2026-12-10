@@ -164,6 +164,14 @@ function headersOf(cfg: RemoteConfig): Record<string, string> {
 export const connectorsFor = (agentId: string): string[] =>
   Object.entries(loadConfig()).filter(([, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId)).map(([server]) => server);
 
+// The same servers, for their resources and prompts (mcpcontext.service.ts): where what each says
+// comes from (as connectorData names it), whether it's reached over the network, and its client,
+// connected only when asked for.
+export type GivenServer = { server: string; from: string; remote: boolean; client: () => Promise<Client> };
+export const serversGiven = (agentId: string): GivenServer[] =>
+  Object.entries(loadConfig()).filter(([, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId))
+    .map(([server, cfg]) => ({ server, from: hostOf(cfg) ?? server, remote: isRemote(cfg), client: async () => (await getConnection(server, cfg)).client }));
+
 export function isReadOnly(t: Pick<McpTool, "name" | "annotations">, cfg: Pick<ServerConfig, "readTools"> = {}): boolean {
   if (Array.isArray(cfg.readTools) && cfg.readTools.includes(t.name)) return true;
   const a = t.annotations;

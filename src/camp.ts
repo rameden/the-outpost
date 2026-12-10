@@ -1,7 +1,7 @@
 // The camp: talk to the Quartermaster, or straight to one adventurer.
 // Run: npm run cli          (scheduled jobs run in mission control, or with nothing open after npm run watch:install)
 
-import { rl } from "./tools/tools.tool.js";
+import { displayPath, rl } from "./tools/tools.tool.js";
 import { onInterrupt } from "./services/run/terminal.service.js";
 import { CREW, CREW_IDS, activePack, findCrew } from "./services/crew/crew.service.js";
 import { say, w } from "./services/crew/words.service.js";
@@ -33,7 +33,9 @@ import { history, fileConversation, getProject } from "./services/projects/conve
 import { giveFeedback } from "./services/memory/feedback.service.js";
 import { checkpointDiff, undoCheckpoint } from "./services/run/checkpoints.service.js";
 import { pausedUntil, pauseMessage } from "./stores/limits.store.js";
-import { dispatch, helpText, type Handlers } from "./shared/commands.js";
+import { dispatch, helpText, joinCommands, promptCommand, type Handlers, type JoinedCommand } from "./shared/commands.js";
+import { getPrompt, listPrompts } from "./services/integrations/mcpcontext.service.js";
+import { saveUpload } from "./services/run/attachments.service.js";
 
 // The last expedition or direct chat in this terminal, for /reply, /diff, and /undo.
 let lastId: string | undefined;
@@ -287,10 +289,29 @@ function rate(rating: "up" | "down", note: string) {
   }
 }
 
-// A line typed at the prompt: a /command (the registry's), else a request.
+// The Quartermaster's connectors' prompts, as /server:prompt commands (a line goes to him unless it
+// starts with @someone). Asked for again after each line, without waiting: a server's list can change.
+async function joinPrompts() {
+  try { joinCommands("connectors", (await listPrompts("quartermaster")).map(promptCommand)); } catch { /* none, then */ }
+}
+
+// One of them typed: filled in by its server and sent to the Quartermaster as an attached file,
+// between connectorData's tags (mcpcontext.service.ts).
+async function runPrompt(c: JoinedCommand, values: Record<string, string>) {
+  try {
+    const p = await getPrompt("quartermaster", c.prompt.server, c.prompt.prompt, values);
+    const saved = saveUpload({ name: `${c.prompt.server}-${p.name}-prompt.md`, data: Buffer.from(p.text).toString("base64") });
+    return send(`Run the ${c.prompt.server} prompt /${c.name}, attached: @${displayPath(saved.path)}`);
+  } catch (e: any) {
+    console.log(e?.message ?? e);
+  }
+}
+
+// A line typed at the prompt: a /command (the registry's, or a connector's prompt), else a request.
 async function handle(input: string) {
   const cmd = input.trim();
-  const done = await dispatch(cmd, "cli", CLI, { fill: say });
+  const done = await dispatch(cmd, "cli", CLI, { fill: say, prompt: runPrompt });
+  void joinPrompts();
   if (done.ran === "refused") return console.log(done.message);
   if (done.ran === "none") return send(cmd);
 }
@@ -381,6 +402,7 @@ async function stoppable<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T
 async function main() {
   console.log(`${sign()}  ${w("ready")}. Type a request for the ${CREW.quartermaster.name}, or /help.`);
   await describeRuntime();
+  await joinPrompts();
   announcePending();
   const firstTask = process.argv.slice(2).join(" ");
   let task = firstTask || (await rl.question(`\n${CREW.quartermaster.emoji} What's the ${w("expedition")}? `));

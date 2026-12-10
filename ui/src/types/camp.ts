@@ -6,6 +6,7 @@ export type { CampState, AgentDetail } from "../../../src/services/outposts/camp
 export type { CalendarWeek, WeekEvent, WeekCalendars } from "../../../src/services/integrations/gcal.service.ts";
 export type { ModelInfo } from "../../../src/providers/models.provider.ts";
 export type { Link } from "../../../src/services/projects/links.service.ts";
+export type { ContextPrompt, ContextResource } from "../../../src/services/integrations/mcpcontext.service.ts";
 export type { Note } from "../../../src/stores/notes.store.ts";
 export type { OutpostTicket, TicketDraft, TicketFrom, TicketPriority, TicketStatus } from "../../../src/services/projects/tickets.service.ts";
 export type { PickResult } from "../../../src/services/projects/picker.service.ts";
@@ -76,7 +77,8 @@ export type Transcript = { messages?: { role: string; content: string | Transcri
 
 // Something attached to a message: waiting in the composer, or shown on an expedition.
 export type Attached = { kind: string; name: string; path?: string; url?: string; count?: number; image?: boolean };
-export type PendingAttachment = Attached & { key: number; status: "uploading" | "ready" | "error" };
+// resource: one of a connector's, read only when the message is sent (Composer.tsx).
+export type PendingAttachment = Attached & { key: number; status: "uploading" | "ready" | "error"; resource?: { server: string; uri: string } };
 
 import type { chroniclePage } from "../../../src/services/reports/reports.service.ts";
 export type ChroniclePage = NonNullable<ReturnType<typeof chroniclePage>>;
