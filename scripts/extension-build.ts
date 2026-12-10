@@ -27,11 +27,15 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXT = join(ROOT, "extension"), OUT = join(EXT, "dist");
 
 // ---------- The game's styles, out of the app's stylesheet ----------
-// the app's stylesheet, whole: its files (ui/src/styles) one after another, in the order index.css
-// imports them, which is the order the build puts them in.
+// the app's stylesheet: its files (ui/src/styles) one after another, in the order index.css
+// imports them, which is the order the build puts them in. The Ledger look's files (ledger.css,
+// ledger-orbit.css…) are left out: index.css pulls them in last, after the game's, so they would
+// ride along with it, and they restyle the app's own page, which the extension never draws.
+const LEDGER = /^ledger(-[a-z-]+)?\.css$/;
 export function stylesheet(dir = join(ROOT, "ui", "src", "styles")): string {
   const index = readFileSync(join(dir, "index.css"), "utf8");
-  return [...index.matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => readFileSync(join(dir, file), "utf8")).join("");
+  const files = [...index.matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => file).filter((file) => !LEDGER.test(file));
+  return files.map((file) => readFileSync(join(dir, file), "utf8")).join("");
 }
 
 // Everything from the game's heading on is the game's: barnstorm.css, then games.css (the bar and
