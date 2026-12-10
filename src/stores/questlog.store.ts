@@ -33,6 +33,7 @@ export type QuestEntry = {
   turns: number;
   seconds: number;
   usage: AgentResult["usage"];
+  contextTokens?: number;                // what its last model request read in (input + cache read + cache write): how full its context was at the end
   session?: string;                      // that run's full transcript (camp/agents/<id>/sessions/…)
   runtime?: "api" | "claude-code" | RunnerId; // API key, your Claude subscription through Claude Code, or a runner on its own sign-in (no dollar cost)
   costUsd?: number;                      // Claude Code's own figure at API prices (subscription runs)
@@ -81,6 +82,7 @@ export function logQuest(
     turns: result.turns,
     seconds: Math.round((Date.now() - started.getTime()) / 1000),
     usage: result.usage,
+    ...(result.lastInput ? { contextTokens: result.lastInput } : {}),
     ...(result.session ? { session: result.session } : {}),
     ...(result.runtime ? { runtime: result.runtime } : {}),
     ...(result.costUsd != null ? { costUsd: result.costUsd } : {}),

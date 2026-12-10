@@ -13,6 +13,7 @@ export type Ask =
   | { do: "send"; text: string; sent?: (how: Sent) => void } // send this for you, past the message box: to the working run now, else as a reply
   | { do: "open-conversation"; id: string }                 // go to a conversation (a memory line's origin, say)
   | { do: "command"; name: string; arg?: string }           // /new, /focus, /good…
+  | { do: "open-activity"; tab: "usage" }                   // show a tab of Activity (the message box's meter links to Usage)
   | { do: "note"; text: string; fresh?: boolean }           // keep this in a note: the one that's open, or (fresh) a new one
   | { do: "tell"; text: string; error?: boolean; inFeed?: boolean };          // a line back to you, shown by the message box (StatusLine); inFeed: All runs shows it too
 

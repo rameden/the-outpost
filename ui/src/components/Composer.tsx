@@ -7,6 +7,7 @@ import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } fro
 import { pageCommand, pageCommands, parseCommand, say, type Sent } from "../services/bus.service.ts";
 import { findCommand, isJoined, promptValues } from "../../../src/shared/commands.ts";
 import { loadConnectorContext, useConnectorContext } from "../stores/connectorContext.store.ts";
+import { ComposerMeter } from "./ComposerMeter.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import type { FeedState } from "../feed/reducer.ts";
 import { suggestReply } from "../feed/suggest.ts";
@@ -758,6 +759,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
               )}
             </span>
           )}
+          {/* How full the conversation's context is and your plan's limit, if you've turned it on (Settings → Appearance). */}
+          <ComposerMeter S={S} conversation={followed} />
           {/* Send, at the right end of the row. While a run works the same button is a red Stop, and its
               menu picks what Enter does (Queue or Steer), sending what you've typed that way if there is any. */}
           <span className="composer-end">
