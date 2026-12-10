@@ -22,6 +22,7 @@ import { FileCard } from "./FileCard.tsx";
 import { Changes } from "./Changes.tsx";
 import { WorkspaceBox } from "./Workspaces.tsx";
 import { AsideButton } from "./Aside.tsx";
+import { AskOnSide, SideNotes } from "./Side.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { PlanList } from "./PlanList.tsx";
 import { ProcChips } from "./ProcChips.tsx";
@@ -260,6 +261,8 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
         {end && rated && feedback.below}
         {end && rated && evalForm.below}
       </div>
+      {exp.thread && <SideNotes thread={exp.thread} after={exp.expId} />}
+      {!end && exp.thread && exp.source !== "job" && <AskOnSide thread={exp.thread} />}
       {!end && !stopInBox && <RunFoot job={exp.source === "job"} stop={stop !== "gone" && (
         <button type="button" className="stop-btn" aria-label={stop === "stopping" ? "Stopping…" : "Stop"}
           title={stop === "stopping" ? "Stopping…" : `Stop this ${w("expedition")} and every ${w("quest")} in it`} disabled={stop === "stopping"} onClick={stopIt}>

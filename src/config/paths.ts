@@ -61,7 +61,7 @@ export const CAMP_FILES = [
   // the outpost and you
   "outpost.json", "settings.json", "about-you.md", "about-you.archive.md", ".token", ".chart-key", ".chart-again.json", ".env.secrets.json", "PAUSE",
   // the conversation and its runs
-  "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "queue.json", "goals.json", "errors.jsonl",
+  "feed.jsonl", "threads.jsonl", "sides.jsonl", "quest-log.jsonl", "conversations.json", "queue.json", "goals.json", "errors.jsonl",
   "limits.json", "adhd-versions.json", "notes.json", "notes-restored.json", "tickets.json", "ideas-passed.json",
   // memory, recall and rules
   "memory-log.jsonl", "memory-near.jsonl", "memory-auto.json", "memory-proposals.json", "memory-dismissed.json",

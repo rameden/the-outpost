@@ -1,6 +1,6 @@
 // The page's connection to the camp: the panels' state (/api/state) and the live event stream.
 
-import { CREW_BROWSING, PROCS_CHANGED, RUN_DONE, RUN_ENDED, sayMoment, type RunEnded } from "./bus.service.ts";
+import { CREW_BROWSING, PROCS_CHANGED, RUN_DONE, RUN_ENDED, sayMoment, type RunEnded, SIDE_CHANGED } from "./bus.service.ts";
 import { ASK_NOTIFY_TITLES } from "../feed/asks.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { spaced } from "../utils/format.ts";
@@ -41,6 +41,8 @@ export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: b
   if (e.type === "feedback" && !opts.replaying) opts.refresh();
   // The camp changed a note itself (a ticket it was writing is done): the Notes panel reads them again.
   if (e.type === "changed" && e.what === "notes") void loadNotes();
+  // A side question was asked or answered (in this tab or another): the Side panel reads its thread again.
+  if (e.type === "changed" && e.what === "side") window.dispatchEvent(new Event(SIDE_CHANGED));
   // Outpost tickets changed (filed by the crew, or moved along as their work started or merged).
   if (e.type === "changed" && e.what === "tickets") void loadTickets();
 }

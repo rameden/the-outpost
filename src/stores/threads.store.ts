@@ -50,6 +50,47 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   parked?: { text: string; ask: string; aside?: string };
   started?: string };
 
+// ---------- Side questions (services/run/side.service.ts) ----------
+// A question asked on the side of a conversation, and its answer. They're kept with the
+// conversation but in a file of their own (camp/sides.jsonl), not on its runs' lines: a run writes
+// its line again when it ends, from what it knew when it started, and would drop anything put on
+// it meanwhile. It also keeps them out of everything that reads threads.jsonl to learn from (the
+// search index, memory, signals). The last line for a side turn is the one that counts.
+// about: the run that was going when it was asked. added: when you put its answer into the
+// conversation, as a note the next turn reads (threadFor); after: the conversation's latest run
+// then, which the page shows the note under.
+export type SideTurn = { id: string; thread: string; time: string; question: string; answer: string;
+  status: "running" | "done" | "error" | "stopped"; about?: string; model?: string; added?: string; after?: string };
+export const SIDES_PATH = campFile("sides.jsonl");
+let sideCache: { key: string; byThread: Map<string, SideTurn[]> } | null = null;
+function allSides(): Map<string, SideTurn[]> {
+  if (!existsSync(SIDES_PATH)) return new Map();
+  const st = statSync(SIDES_PATH);
+  const key = `${st.mtimeMs}:${st.size}`;
+  if (sideCache?.key === key) return sideCache.byThread;
+  const last = new Map<string, SideTurn>();
+  for (const s of readJsonl<SideTurn>(SIDES_PATH)) if (s && typeof s.id === "string" && typeof s.thread === "string") last.set(s.id, last.has(s.id) ? { ...s, time: last.get(s.id)!.time } : s);
+  const byThread = new Map<string, SideTurn[]>();
+  for (const s of last.values()) byThread.set(s.thread, [...(byThread.get(s.thread) ?? []), s]);
+  sideCache = { key, byThread };
+  return byThread;
+}
+// A conversation's side thread, oldest first.
+export const sideTurns = (thread: string): SideTurn[] => allSides().get(thread) ?? [];
+export function recordSide(s: Omit<SideTurn, "time"> & { time?: string }): SideTurn {
+  const row: SideTurn = { ...s, time: s.time ?? new Date().toISOString() };
+  appendLine(SIDES_PATH, JSON.stringify(row));
+  sideCache = null;
+  return row;
+}
+// A side turn read back when the camp starts is one a restart cut off: nothing is answering it.
+export const sideStatus = (s: SideTurn, going: (id: string) => boolean): SideTurn["status"] => (s.status === "running" && !going(s.id) ? "stopped" : s.status);
+// A side answer you added to the conversation, as the next turn reads it.
+const sideNote = (s: SideTurn) => {
+  const when = new Date(s.added!).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return `### ${when}\nThe user asked a question on the side (nobody in this conversation saw it asked):\n${s.question.trim()}\n\nA small model answered, and the user added its answer to this conversation as a note:\n${shortened(s.answer, 4000)}`;
+};
+
 let cache: { key: string; turns: Turn[]; byExpedition: Map<string, Turn> } | null = null;
 function stampKey(): string | null {
   if (!existsSync(THREADS_PATH)) return null;
@@ -191,7 +232,18 @@ export function threadFor(replyTo: string | undefined, stillRunning: (expedition
   const blocks: string[] = [];
   let used = 0;
   let behind = 0; // how many exchanges back from the newest
-  for (const t of [...mine].reverse()) { // newest first, until the room runs out
+  // Side answers you added to the conversation are part of it from then on, each where it was added.
+  const notes = sideTurns(hit.thread).filter((s) => s.added && s.answer.trim());
+  const pieces: (Turn | SideTurn)[] = [...mine, ...notes].sort((a, b) => new Date("expedition" in a ? a.time : a.added!).getTime() - new Date("expedition" in b ? b.time : b.added!).getTime());
+  let kept = 0; // how many of the runs made it in
+  for (const t of pieces.reverse()) { // newest first, until the room runs out
+    if (!("expedition" in t)) {
+      const note = sideNote(t);
+      if (blocks.length && used + note.length > MAX_HISTORY_CHARS) break;
+      blocks.unshift(note);
+      used += note.length;
+      continue;
+    }
     const answer = behind++ < WHOLE_EXCHANGES ? t.reply.trim() : shortened(t.reply);
     const when = new Date(t.time).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     const cutOff = t.status === "running";
@@ -204,8 +256,9 @@ export function threadFor(replyTo: string | undefined, stillRunning: (expedition
     if (blocks.length && used + block.length > MAX_HISTORY_CHARS) break;
     blocks.unshift(block.slice(0, MAX_HISTORY_CHARS));
     used += block.length;
+    kept++;
   }
-  const dropped = mine.length - blocks.length;
+  const dropped = mine.length - kept;
   const last = [...mine].reverse().find((t) => !t.aside) ?? mine[mine.length - 1];
   const jira = mine.find((t) => t.jira)?.jira;
   const linear = mine.find((t) => t.linear)?.linear;
