@@ -98,3 +98,84 @@ test("file tools never write git's own data, even in a folder linked with edit a
   }
   assert.ok(!blocked("links/site/.gitignore") && !blocked("links/site/.github/workflows/ci.yml"), "files that only start with .git are fine");
 });
+
+// Audit S3: git takes any unique start of a long option's name, so a list of refused names let
+// "blame --conte=<file>" (--contents) through, and it printed any file on the machine. Flags are
+// now a list per subcommand, written out in full.
+const { refusedArgs } = await import("./git.tool.ts");
+const { allowedGitFlags } = await import("../services/run/gitflags.service.ts");
+const outsideFile = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-gitout-"))), "secret.txt");
+writeFileSync(outsideFile, "OUTSIDE-SECRET-42\n");
+
+test("abbreviated flags are refused, and never reach git", async () => {
+  const bypasses: [string, string[]][] = [
+    ["blame", [`--conte=${outsideFile}`, "src/canvas.tsx"]], ["blame", ["--content", outsideFile, "src/canvas.tsx"]],
+    ["blame", [`--ignore-revs-fi=${outsideFile}`, "src/canvas.tsx"]], ["blame", ["--contents", outsideFile, "src/canvas.tsx"]],
+    ["blame", ["-S", outsideFile, "src/canvas.tsx"]], ["blame", ["--textconv", "src/canvas.tsx"]],
+    ["diff", ["--no-ind", outsideFile, "src/canvas.tsx"]], ["diff", ["--no-index", outsideFile, "src/canvas.tsx"]],
+    ["diff", ["--ext"]], ["diff", ["--outp=x"]], ["diff", [`-O${outsideFile}`]], ["log", ["--show-sig"]],
+    ["status", ["--verb"]], ["status", ["-sv"]], ["status", ["-v"]], ["status", ["--ignore-sub=none"]], ["show", ["--submod=diff"]],
+  ];
+  for (const [sub, args] of bypasses) {
+    assert.ok(refusedArgs(sub as any, args), `${sub} ${args.join(" ")} is refused`);
+    const out = await run({ subcommand: sub, args, in: "links/site" });
+    assert.doesNotMatch(out, /OUTSIDE-SECRET|^diff --git|^[0-9a-f^]{6,} /m, `${sub} ${args.join(" ")}: ${out.slice(0, 200)}`);
+  }
+  assert.match(refusedArgs("blame", ["--conte=/x", "a.ts"])!, /--conte isn't available here/, "names the flag and why");
+  assert.match(refusedArgs("status", ["-sv"])!, /status -v isn't available.*Use diff/);
+  assert.match(refusedArgs("log", ["--onel"])!, /--onel isn't one of the flags git log takes.*--oneline/, "says what to use");
+});
+
+test("a flag's value that names a path stays in the repository and away from secrets", () => {
+  for (const [sub, args] of [
+    ["log", ["-L", "1,5:../outside.ts"]], ["log", ["-L1,5:/etc/hosts"]], ["log", ["-L", "1,5:.env"]], ["log", ["-L", ":main:keys/id_rsa"]],
+    ["diff", ["--relative=../x"]], ["diff", ["--relative=camp"]], ["diff", ["--relative=.ssh"]],
+    ["log", ["--author", "/etc/passwd"]], ["log", ["-n", "x"]], ["log", ["--format=%G?"]], ["log", ["--pretty=format:%GS"]],
+    ["log", ["--pretty=myalias"]], ["diff", ["--", "../outside"]], ["blame", ["--", ".env"]],
+  ] as [string, string[]][]) {
+    assert.ok(refusedArgs(sub as any, args), `${sub} ${args.join(" ")} is refused`);
+  }
+});
+
+test("the flags the crew uses still work", async () => {
+  const fine: [string, string[]][] = [
+    ["diff", ["--stat"]], ["diff", ["--numstat", "HEAD~1"]], ["diff", ["--shortstat"]], ["diff", ["--name-only", "HEAD~1", "HEAD"]],
+    ["diff", ["--name-status"]], ["diff", ["-U5"]], ["diff", ["-U", "--cached"]], ["diff", ["--staged", "-w", "-M"]], ["diff", ["-M50%", "-C"]],
+    ["diff", ["--relative=src"]], ["diff", ["-p", "main...HEAD", "--", "src/canvas.tsx"]], ["diff", ["--word-diff"]],
+    ["log", ["--oneline", "-n", "10"]], ["log", ["-n5"]], ["log", ["--max-count=3"]], ["log", ["--max-count", "3"]], ["log", ["-1"]],
+    ["log", ["-p", "--", "src/canvas.tsx"]], ["log", ["--patch"]], ["log", ["--graph", "--all", "--oneline"]],
+    ["log", ["--since=2.weeks", "--until", "now"]], ["log", ["--after", "2020-01-01", "--before=2100-01-01"]],
+    ["log", ["--author", "t", "--grep=canvas", "-i"]], ["log", ["-S", "onCloseCanvas"]], ["log", ["-GonClose"]],
+    ["log", ["--format=%h %s"]], ["log", ["--pretty=oneline"]], ["log", ["--pretty"]],
+    ["log", ["--reverse", "--merges"]], ["log", ["--no-merges", "--first-parent", "--stat"]], ["log", ["--date=iso", "--decorate"]],
+    ["show", ["--stat", "HEAD"]], ["show", ["--name-only", "HEAD"]], ["show", ["-s", "--format=%an", "HEAD"]],
+    ["status", ["--porcelain"]], ["status", ["--porcelain=v2"]], ["status", ["--short", "--branch"]], ["status", ["-s"]], ["status", ["-b"]],
+    ["status", ["-sb"]], ["status", ["--untracked-files=all"]], ["status", ["-uno"]],
+    ["blame", ["-L", "1,2", "src/canvas.tsx"]], ["blame", ["-L1,2", "-w", "-C", "-M", "-e", "src/canvas.tsx"]],
+    ["blame", ["--date=short", "src/canvas.tsx"]], ["blame", ["--porcelain", "HEAD", "--", "src/canvas.tsx"]], ["blame", ["-we", "src/canvas.tsx"]],
+  ];
+  // These pass the check, but git refuses them here, as it did before: --follow wants exactly one path and
+  // log -L none, and the secret excludes are paths.
+  assert.equal(refusedArgs("log", ["--follow", "--", "src/canvas.tsx"]), null);
+  assert.equal(refusedArgs("log", ["-L", "1,2:src/canvas.tsx"]), null);
+  for (const [sub, args] of fine) {
+    assert.equal(refusedArgs(sub as any, args), null, `${sub} ${args.join(" ")} is allowed`);
+    const out = await run({ subcommand: sub, args, in: "links/site" });
+    assert.doesNotMatch(out, /^git failed/, `${sub} ${args.join(" ")}: ${out.slice(0, 200)}`);
+  }
+});
+
+test("no allowed flag is the start of one that's refused", () => {
+  // git would read such a flag as the refused one. --ignore-rev (blame) and --text (diff) are options of
+  // their own, and an exact name wins.
+  const exact = ["--ignore-rev", "--text"];
+  const refused = ["--output", "--no-index", "--ext-diff", "--textconv", "--contents", "--ignore-revs-file", "--orderfile", "--show-signature",
+    "--ignore-submodules", "--submodule", "--verbose", "--open-files-in-pager", "--exec", "--upload-pack", "--git-dir", "--work-tree"];
+  for (const sub of ["status", "diff", "log", "show", "blame"] as const) {
+    for (const flag of allowedGitFlags(sub)) {
+      assert.ok(!refused.includes(flag), `${sub} ${flag} is on the list`);
+      if (exact.includes(flag)) continue;
+      assert.ok(!refused.some((r) => r.startsWith(flag) && flag.startsWith("--")), `${sub} ${flag} abbreviates a refused flag`);
+    }
+  }
+});
