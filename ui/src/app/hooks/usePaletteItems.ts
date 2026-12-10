@@ -43,7 +43,7 @@ export function usePaletteItems({ palette, S, inbox, tickets, act, setSettings, 
   // A connector's prompts: the ones of whoever the message box is talking to (the lead, until it says).
   const context = useConnectorContext();
   const lead = S?.characters[0]?.id;
-  useEffect(() => { if (palette) { void loadNotes(); void loadTickets(); const who = connectorContextNow().agent ?? lead; if (who) void loadConnectorContext(who); } }, [!!palette]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (palette) { void loadNotes(); void loadTickets(); const now = connectorContextNow(), who = now.agent ?? lead; if (who) void loadConnectorContext(who, now.project); } }, [!!palette]); // eslint-disable-line react-hooks/exhaustive-deps
   const notes = useNotes();
   return useMemo<PaletteItem[]>(() => !palette || !S ? [] : [
     // help is the palette itself (with "/"), find is typing here, and good/bad need a note's words.

@@ -35,6 +35,13 @@
 //    they're handed over that way (connectorData): characters nobody can see taken out, and the
 //    rest between tags named for that one answer, marked as data from the server, with a warning
 //    when it reads like an instruction. A remote server's tool descriptions are stripped and cut short.
+//  - A server's tools are pinned when it first connects (mcppins.service.ts): one that's new, or
+//    whose description or input schema changed since, is held back until you press Accept on its card.
+//  - In a confidential project (its web setting): with the web off, no remote server is used; when
+//    careful, only one whose entry says "confidentialOk": true. A local server is used in either.
+//    A server left out is left out quietly (serversFor).
+//  - A server you sign in to that answers 403 insufficient_scope wants more than you granted: its
+//    status becomes "signin" until you sign in again, which then asks for both (mcpauth.service.ts).
 
 import { existsSync, readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -54,7 +61,8 @@ import { registerSecret } from "../../utils/redact.js";
 import { FLAG_SAYS, flagInjection, stripInvisible } from "../../utils/injection.js";
 import { readSecret } from "../outposts/secrets.service.js";
 import { guardedFetch, remoteAddress } from "./mcpfetch.service.js";
-import { SignInNeeded, authFor, authStatus, needsSignIn, usesOAuth, type OAuthConfig } from "./mcpauth.service.js";
+import { SignInNeeded, authFor, authStatus, needsSignIn, usesOAuth, wantsMoreScope, type OAuthConfig } from "./mcpauth.service.js";
+import { accept, review, type ToolChange } from "./mcppins.service.js";
 
 export const MCP_PATH = campFile("mcp.json");
 const READ_NAME = /^(get|list|search|read|find|describe|lookup|view|show|count)[_-]?/i;
@@ -66,6 +74,7 @@ type SharedConfig = {
   tools?: string[];           // optional: only these tool names
   readTools?: string[];       // optional: tool names you vouch for as read-only (offered and run without asking)
   description?: string;
+  confidentialOk?: boolean;   // a remote server you trust with a confidential project's work (one whose web setting is "careful")
 };
 // A server the camp starts.
 type LocalConfig = SharedConfig & { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
@@ -84,7 +93,8 @@ function hostOf(cfg: ServerConfig): string | undefined {
 }
 
 type McpTool = { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } };
-type Connection = { client: Client; tools: McpTool[] };
+// held: the tools that changed since you accepted them (mcppins.service.ts), kept from the crew.
+type Connection = { client: Client; tools: McpTool[]; changes: ToolChange[]; held: Set<string> };
 export type ConnectorStatus = {
   name: string; agents: string[]; allowWrite: boolean; description?: string;
   kind: "local" | "remote"; host?: string; // host: where a remote server is reached
@@ -93,6 +103,9 @@ export type ConnectorStatus = {
   // A remote server: how the camp is let in ("oauth": you sign in; "none": its headers, or nothing),
   // and for one you sign in to, whether you have, when the token runs out (ms) and the scopes granted.
   auth?: "oauth" | "none"; signedIn?: boolean; expiresAt?: number; scope?: string;
+  wantsScope?: string; // the scopes the next sign-in asks for, when the server said it needs more than were granted
+  confidentialOk?: boolean; // a remote server: used in a confidential project whose web setting is careful
+  changes?: ToolChange[]; // tools held back until you accept them: new, or changed since you did
 };
 
 const connections = new Map<string, Promise<Connection>>();
@@ -158,18 +171,34 @@ function headersOf(cfg: RemoteConfig): Record<string, string> {
   return out;
 }
 
+// A project's web setting ("careful" or "off" for a confidential one; anything else isn't).
+export type WebSetting = string | undefined;
+// Is a server used in a project with this web setting? A local server always is: it runs here.
+// A remote one sends what the crew asks it to another site, so with the web off it isn't, and
+// when careful only if its entry says you trust it with that ("confidentialOk": true).
+export function allowedIn(cfg: Pick<ServerConfig, "confidentialOk"> & { url?: unknown }, web: WebSetting): boolean {
+  if (typeof cfg.url !== "string") return true;
+  if (web === "off") return false;
+  if (web === "careful") return cfg.confidentialOk === true;
+  return true;
+}
+// The servers a crew member is given (camp/mcp.json's "agents") that are used in a project with
+// this web setting. Every list of a crew member's servers comes from here.
+function serversFor(agentId: string, web: WebSetting): [string, ServerConfig][] {
+  return Object.entries(loadConfig()).filter(([, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId) && allowedIn(cfg, web));
+}
+
 // See the rules at the top: your "readTools", then the server's own annotations, then the name.
 // The connectors (camp/mcp.json) a crew member is given, by server name. Read from the config
 // alone, so asking connects to nothing.
-export const connectorsFor = (agentId: string): string[] =>
-  Object.entries(loadConfig()).filter(([, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId)).map(([server]) => server);
+export const connectorsFor = (agentId: string, web?: WebSetting): string[] => serversFor(agentId, web).map(([server]) => server);
 
 // The same servers, for their resources and prompts (mcpcontext.service.ts): where what each says
 // comes from (as connectorData names it), whether it's reached over the network, and its client,
 // connected only when asked for.
 export type GivenServer = { server: string; from: string; remote: boolean; client: () => Promise<Client> };
-export const serversGiven = (agentId: string): GivenServer[] =>
-  Object.entries(loadConfig()).filter(([, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId))
+export const serversGiven = (agentId: string, web?: WebSetting): GivenServer[] =>
+  serversFor(agentId, web)
     .map(([server, cfg]) => ({ server, from: hostOf(cfg) ?? server, remote: isRemote(cfg), client: async () => (await getConnection(server, cfg)).client }));
 
 export function isReadOnly(t: Pick<McpTool, "name" | "annotations">, cfg: Pick<ServerConfig, "readTools"> = {}): boolean {
@@ -181,7 +210,8 @@ export function isReadOnly(t: Pick<McpTool, "name" | "annotations">, cfg: Pick<S
 }
 
 type Watch = { closed: () => void; error: (e: Error) => void };
-async function connect(name: string, cfg: ServerConfig, watch: Watch): Promise<Connection> {
+type Connected = Pick<Connection, "client" | "tools">;
+async function connect(name: string, cfg: ServerConfig, watch: Watch): Promise<Connected> {
   const local = typeof (cfg as LocalConfig).command === "string" && !!(cfg as LocalConfig).command;
   if (isRemote(cfg)) {
     if (local) throw new Error(`It has both a "command" and a "url". Give it one: a command for a server the camp starts, a url for one it reaches over the network.`);
@@ -200,7 +230,7 @@ async function connect(name: string, cfg: ServerConfig, watch: Watch): Promise<C
 }
 
 // A client on a transport, with the server's tools. A transport that doesn't get that far is closed.
-async function attach(transport: Transport, watch: Watch): Promise<Connection> {
+async function attach(transport: Transport, watch: Watch): Promise<Connected> {
   const client = new Client({ name: "outpost", version: "1.0.0" });
   try {
     await client.connect(transport);
@@ -219,7 +249,7 @@ async function attach(transport: Transport, watch: Watch): Promise<Connection> {
 // tried, and SSE when the server answers the first message with 404 or 405, which is how a server
 // that only speaks the older transport answers.
 const TRANSPORTS = new Set(["auto", "http", "sse"]);
-async function connectRemote(name: string, cfg: RemoteConfig, watch: Watch): Promise<Connection> {
+async function connectRemote(name: string, cfg: RemoteConfig, watch: Watch): Promise<Connected> {
   const at = remoteAddress(cfg.url);
   if ("problem" in at) throw new Error(`It can't be reached: ${at.problem}.`);
   const want = cfg.transport ?? "auto";
@@ -228,10 +258,12 @@ async function connectRemote(name: string, cfg: RemoteConfig, watch: Watch): Pro
   // and its headers by way of the fetch, which keeps them from the authorization server (the
   // SDK would send requestInit's along with every sign-in request).
   const oauth = usesOAuth(cfg) ? authFor(name, cfg, at.url) : null;
+  // It asked for more than you granted: nothing it does is tried until you've signed in again.
+  if (oauth && wantsMoreScope(name, at.url.href)) throw new SignInNeeded(SCOPE_MORE);
   const options = () => (oauth
     ? { fetch: oauth.fetch(headersOf(cfg)), authProvider: oauth.provider }
     : { fetch: guardedFetch(at.url), requestInit: { headers: headersOf(cfg) } });
-  const refused = (e: unknown) => (oauth && needsSignIn(e) ? new SignInNeeded() : refusedSignIn(e) ?? e);
+  const refused = (e: unknown) => (oauth && signInAgain(name, cfg, e) ? new SignInNeeded(wantsMoreScope(name, at.url.href) ? SCOPE_MORE : undefined) : refusedSignIn(e) ?? e);
   if (want !== "sse") {
     try {
       return await attach(new StreamableHTTPClientTransport(at.url, options()), watch);
@@ -246,6 +278,21 @@ async function connectRemote(name: string, cfg: RemoteConfig, watch: Watch): Pro
     throw refused(e);
   }
 }
+// Does this failure mean you have to sign in to the server again? Its sign-in ran out and couldn't
+// be renewed, or it answered 403 insufficient_scope (the fetch noted what it asked for).
+const SCOPE_MORE = "It needs more access than you granted: press Sign in on its card in Settings → Connectors to grant it.";
+function signInAgain(name: string, cfg: ServerConfig, e: unknown): boolean {
+  if (!isRemote(cfg) || !usesOAuth(cfg)) return false;
+  if (needsSignIn(e)) return true;
+  const code = (e as { code?: unknown } | null)?.code;
+  const at = remoteAddress(cfg.url);
+  return (code === 403 || /\b403\b/.test(String((e as Error)?.message ?? ""))) && "url" in at && wantsMoreScope(name, at.url.href);
+}
+const signInWhy = (name: string, cfg: ServerConfig) => {
+  const at = isRemote(cfg) ? remoteAddress(cfg.url) : null;
+  return at && "url" in at && wantsMoreScope(name, at.url.href) ? SCOPE_MORE : new SignInNeeded().message;
+};
+
 // A server that didn't let the camp in, in plain words (the SDK's are the server's own page).
 function refusedSignIn(e: unknown): Error | null {
   const code = (e as { code?: unknown })?.code;
@@ -262,11 +309,11 @@ function getConnection(name: string, cfg: ServerConfig): Promise<Connection> {
       closed: () => lost(name, mine, STOPPED),
       // Not every error is the end (a stray line on a server's stdout is one): a ping decides.
       error: () => void healthCheck(name, mine),
-    });
+    }).then((c) => pinned(name, cfg, c));
     p = mine;
     connections.set(name, p);
     p.then(
-      (c) => { live.add(mine); status.set(name, describe(name, cfg, "connected", c.tools)); },
+      (c) => { live.add(mine); status.set(name, describe(name, cfg, "connected", c.tools, undefined, c.changes)); },
       (e) => {
         if (connections.get(name) === mine) connections.delete(name); // retry next time
         status.set(name, describe(name, cfg, e instanceof SignInNeeded ? "signin" : "error", [], e.message));
@@ -299,7 +346,7 @@ async function healthCheck(name: string, p: Promise<Connection>): Promise<void> 
     await (await p).client.ping({ timeout: PING_MS });
   } catch (e: any) {
     const cfg = loadConfig()[name];
-    if (cfg && isRemote(cfg) && usesOAuth(cfg) && needsSignIn(e)) return lost(name, p, new SignInNeeded().message, "signin");
+    if (cfg && signInAgain(name, cfg, e)) return lost(name, p, signInWhy(name, cfg), "signin");
     lost(name, p, `The server stopped answering (${e?.message ?? e}). It starts again on the next call, or press Reconnect.`);
   } finally {
     checking.delete(p);
@@ -321,9 +368,9 @@ async function callTool(server: string, cfg: ServerConfig, tool: string, args: R
   } catch (e) {
     // The server stopped letting the camp in, and the sign-in couldn't be renewed: it's let go,
     // and waits for you to sign in again. Nobody is asked from here.
-    if (isRemote(cfg) && usesOAuth(cfg) && needsSignIn(e)) {
-      lost(server, p, new SignInNeeded().message, "signin");
-      throw new Error(`${server} needs signing in to again, which only the user can do (Settings → Connectors). Carry on without it.`);
+    if (signInAgain(server, cfg, e)) {
+      lost(server, p, signInWhy(server, cfg), "signin");
+      throw new Error(`${server} needs signing in to again${signInWhy(server, cfg) === SCOPE_MORE ? " to grant it more access" : ""}, which only the user can do (Settings → Connectors). Carry on without it.`);
     }
     if (!connectionGone(e)) throw e;
     lost(server, p, STOPPED);
@@ -334,17 +381,31 @@ async function callTool(server: string, cfg: ServerConfig, tool: string, args: R
   }
 }
 
-function offered(cfg: ServerConfig, tools: McpTool[]) {
+// The tools the crew is offered: the ones camp/mcp.json lets through, less any held back.
+function offered(cfg: ServerConfig, tools: McpTool[], held: Set<string> = new Set()) {
   return tools
     .filter((t) => !cfg.tools || cfg.tools.includes(t.name))
-    .filter((t) => cfg.allowWrite || isReadOnly(t, cfg));
+    .filter((t) => cfg.allowWrite || isReadOnly(t, cfg))
+    .filter((t) => !held.has(t.name));
 }
 
-function describe(name: string, cfg: ServerConfig, state: ConnectorStatus["state"], tools: McpTool[], error?: string): ConnectorStatus {
+// Where a server is, for its pins: a remote one's address, a local one's command line. Pins made
+// for somewhere else don't count (you changed the entry: it's a server you've just added).
+const pinnedAt = (cfg: ServerConfig) => (isRemote(cfg) ? cfg.url : JSON.stringify([(cfg as LocalConfig).command, ...((cfg as LocalConfig).args ?? [])]));
+// A connection, with its tools checked against the ones you accepted (mcppins.service.ts).
+function pinned(name: string, cfg: ServerConfig, c: Connected): Connection {
+  const changes = review(name, pinnedAt(cfg), c.tools, (t) => offered(cfg, [t as McpTool]).length > 0);
+  return { ...c, changes, held: new Set(changes.map((x) => x.name)) };
+}
+
+function describe(name: string, cfg: ServerConfig, state: ConnectorStatus["state"], tools: McpTool[], error?: string, changes: ToolChange[] = []): ConnectorStatus {
+  const remote = isRemote(cfg);
   return {
     name, agents: Array.isArray(cfg.agents) ? cfg.agents : [], allowWrite: !!cfg.allowWrite, description: cfg.description,
-    kind: isRemote(cfg) ? "remote" : "local", host: hostOf(cfg), state, error, ...(isRemote(cfg) ? authStatus(name, cfg) : {}),
-    tools: offered(cfg, tools).map((t) => ({ name: t.name, write: !isReadOnly(t, cfg) })),
+    kind: remote ? "remote" : "local", host: hostOf(cfg), state, error, ...(remote ? authStatus(name, cfg) : {}),
+    ...(remote ? { confidentialOk: cfg.confidentialOk === true } : {}),
+    ...(changes.length ? { changes } : {}),
+    tools: offered(cfg, tools, new Set(changes.map((x) => x.name))).map((t) => ({ name: t.name, write: !isReadOnly(t, cfg) })),
   };
 }
 
@@ -394,12 +455,10 @@ function describedBy(cfg: ServerConfig, t: McpTool): string {
   return isRemote(cfg) && text.length > REMOTE_DESCRIPTION ? `${text.slice(0, REMOTE_DESCRIPTION)}…` : text;
 }
 
-// The MCP tools this agent may use, ready to hand to the agent loop.
-export async function mcpToolsFor(agentId: string): Promise<Tool[]> {
-  const config = loadConfig();
+// The MCP tools this agent may use in a project with this web setting, ready to hand to the agent loop.
+export async function mcpToolsFor(agentId: string, web?: WebSetting): Promise<Tool[]> {
   const out: Tool[] = [];
-  for (const [server, cfg] of Object.entries(config)) {
-    if (!Array.isArray(cfg.agents) || !cfg.agents.includes(agentId)) continue;
+  for (const [server, cfg] of serversFor(agentId, web)) {
     const from = hostOf(cfg) ?? server;
     let conn: Connection;
     try {
@@ -407,7 +466,7 @@ export async function mcpToolsFor(agentId: string): Promise<Tool[]> {
     } catch {
       continue; // shown as an error in mission control's Connectors tab
     }
-    for (const t of offered(cfg, conn.tools)) {
+    for (const t of offered(cfg, conn.tools, conn.held)) {
       const write = !isReadOnly(t, cfg);
       out.push({
         def: {
@@ -452,6 +511,23 @@ export async function reconnect(name: string): Promise<ConnectorStatus | undefin
   if (old) await old.then((c) => c.client.close()).catch(() => { /* already gone */ });
   await getConnection(name, cfg).catch(() => { /* shown in its status */ });
   return status.get(name) ?? describe(name, cfg, "idle", []);
+}
+
+// You looked at what changed in a server's tools and said yes: they're what's kept now, and the
+// crew is offered them. Undefined when there's no server by that name.
+export async function acceptTools(name: string): Promise<ConnectorStatus | undefined> {
+  const cfg = loadConfig()[name];
+  if (!cfg) return undefined;
+  let p = connections.get(name);
+  try { await (p ??= getConnection(name, cfg)); } catch { return status.get(name) ?? describe(name, cfg, "idle", []); }
+  const conn = await p;
+  if (connections.get(name) !== p) return status.get(name) ?? describe(name, cfg, "idle", []);
+  accept(name, pinnedAt(cfg), conn.tools, conn.held);
+  conn.held.clear();
+  conn.changes.length = 0;
+  status.set(name, describe(name, cfg, "connected", conn.tools));
+  emit({ type: "changed", what: "connectors" });
+  return status.get(name)!;
 }
 
 export async function closeConnectors() {

@@ -23,6 +23,12 @@
 //  - A run never opens a browser and never registers a client. When a server answers 401, the
 //    refresh token is tried, if there is one; when that fails the server needs signing in to
 //    (SignInNeeded), and mcp.service.ts leaves its tools out.
+//  - A server that answers 403 insufficient_scope wants more than was granted. The SDK tries
+//    again with a refreshed token, which can't widen what was granted, so the fetch notes the
+//    scopes it asked for (Kept.wanted: those and the ones granted already), the server's status
+//    becomes `signin`, and the next Sign in asks for all of them. Nobody is asked during a run.
+//  - The authorization server's metadata has to name, as its `issuer`, the address it was looked
+//    up at (RFC 8414 section 3.3; the SDK doesn't check): metadata that names anyone else is refused.
 //  - Sign-in requests (discovery, registration, tokens, revocation) go through the server's
 //    guarded fetch (mcpfetch.service.ts), so they can't be pointed at a private address either.
 //    The authorization server is often another site: the server's own "headers" (an API key) are
@@ -75,6 +81,7 @@ type Kept = {
   issuer?: string;                  // the authorization server, as discovery reached it
   discovery?: OAuthDiscoveryState;  // what discovery found (the endpoints, the resource)
   scope?: string;                   // the scopes granted
+  wanted?: string;                  // the scopes the server said it needs (403 insufficient_scope), with those granted: what the next sign-in asks for
   expiresAt?: number;               // when the access token runs out (ms)
   signedIn?: boolean;
   signedInAt?: number;
@@ -163,6 +170,11 @@ function givenClient(cfg: AuthConfig): { client_id: string; client_secret?: stri
   return { client_id: id.trim(), ...(secret ? { client_secret: secret } : {}) };
 }
 const scopeOf = (cfg: AuthConfig): string | undefined => (typeof cfg.oauth?.scope === "string" && cfg.oauth.scope.trim() ? cfg.oauth.scope.trim() : undefined);
+// Scopes, each once, in the order first met ("read", "read write" → "read write").
+function scopes(...lists: (string | undefined)[]): string | undefined {
+  const all = [...new Set(lists.flatMap((l) => (l ?? "").split(/\s+/)).filter(Boolean))];
+  return all.length ? all.join(" ") : undefined;
+}
 
 // ---------- The provider the SDK works through ----------
 // run: a connection made for the crew, where nothing may be asked of anyone. start: you pressed
@@ -234,6 +246,8 @@ class SignIn implements OAuthClientProvider {
     if (tokens.refresh_token) put(this.name, "refresh", tokens.refresh_token);
     const issuer = (tokens as { issuer?: string }).issuer ?? was?.discovery?.authorizationServerUrl ?? was?.issuer;
     keep(this.name, this.url, {
+      // (A new sign-in asked for what was wanted; if it was granted less, the server says so again.)
+      ...(this.mode === "finish" ? { wanted: undefined } : {}),
       issuer, signedIn: true, signedInAt: this.mode === "finish" || !was?.signedInAt ? Date.now() : was.signedInAt,
       // (A token answer that names no scopes granted what was asked for.)
       scope: tokens.scope ?? (this.mode === "finish" ? this.requested : was?.scope),
@@ -263,6 +277,11 @@ class SignIn implements OAuthClientProvider {
   saveDiscoveryState(state: OAuthDiscoveryState) {
     signInAddress("its authorization server", state.authorizationServerUrl);
     const meta = state.authorizationServerMetadata as Record<string, unknown> | undefined;
+    // RFC 8414 section 3.3: the metadata names the address it was looked up at as its issuer.
+    // Metadata that names another was put there by someone else (or for someone else).
+    if (meta && !sameIssuer(meta.issuer, state.authorizationServerUrl)) {
+      throw new McpAuthError(`Its authorization server's metadata says it's ${said(meta.issuer, 120) || "nobody"}, not ${said(state.authorizationServerUrl, 120)}, where it was looked up, so it wasn't used.`, 502);
+    }
     for (const key of ENDPOINTS) if (meta?.[key] !== undefined) signInAddress(key, meta[key]);
     keep(this.name, this.url, { discovery: state, issuer: state.authorizationServerUrl });
   }
@@ -283,6 +302,14 @@ class SignIn implements OAuthClientProvider {
   }
 }
 
+// Two authorization server addresses that are the same one: as parsed, with or without a final "/"
+// (the SDK writes the one it looked up with a "/", and metadata usually names it without).
+function sameIssuer(a: unknown, b: unknown): boolean {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const norm = (x: string) => { try { return new URL(x).href.replace(/\/$/, ""); } catch { return x.replace(/\/$/, ""); } };
+  return norm(a) === norm(b);
+}
+
 // ---------- For a connection (mcp.service.ts) ----------
 // Is this one of the requests a sign-in makes (discovery, registration, tokens, revocation)?
 function signInRequest(name: string, home: string, url: URL): boolean {
@@ -301,8 +328,36 @@ function signInRequest(name: string, home: string, url: URL): boolean {
 // token it was given wins over a header written by hand).
 export function authFor(name: string, cfg: AuthConfig, home: URL): { provider: OAuthClientProvider; fetch: (headers: Record<string, string>) => FetchLike } {
   const provider = new SignIn(name, cfg, home.href, "run", redirectFor(undefined, CALLBACK_PATH));
-  return { provider, fetch: (headers) => serverFetch(guardedFetch(home), name, home, headers) };
+  return { provider, fetch: (headers) => scopeWatch(serverFetch(guardedFetch(home), name, home, headers), name, home) };
 }
+
+// The scope a 403's WWW-Authenticate asks for, when its error is insufficient_scope ("" when it
+// names none); null when that isn't what it says.
+export function insufficientScope(header: string | null): string | null {
+  if (!header || !/\berror\s*=\s*"?insufficient_scope"?/i.test(header)) return null;
+  return header.match(/\bscope\s*=\s*"([^"]*)"/i)?.[1] ?? header.match(/\bscope\s*=\s*([^\s,]+)/i)?.[1] ?? "";
+}
+// The server's own answers, watched for one saying it needs more than was granted.
+function scopeWatch(base: FetchLike, name: string, home: URL): FetchLike {
+  return async (input, init) => {
+    const res = await base(input, init);
+    if (res.status === 403) {
+      const url = new URL(String(input));
+      const asked = url.origin === home.origin && !signInRequest(name, home.href, url) ? insufficientScope(res.headers.get("www-authenticate")) : null;
+      if (asked !== null) wantScope(name, home.href, asked);
+    }
+    return res;
+  };
+}
+// Note that the server wants `asked` as well as what was granted (and anything it wanted before).
+function wantScope(name: string, url: string, asked: string) {
+  const k = kept(name, url);
+  if (!k?.signedIn) return;
+  const cfg = entry(name);
+  keep(name, url, { wanted: scopes(k.scope, k.wanted, asked) ?? scopes(cfg ? scopeOf(cfg) : undefined) ?? "" });
+}
+// Has the server said it needs more than was granted, since you last signed in?
+export const wantsMoreScope = (name: string, url: string): boolean => typeof kept(name, url)?.wanted === "string";
 export function serverFetch(base: FetchLike, name: string, home: URL, headers: Record<string, string>): FetchLike {
   return (input, init) => {
     const url = new URL(String(input));
@@ -314,11 +369,14 @@ export function serverFetch(base: FetchLike, name: string, home: URL, headers: R
 }
 
 // For a server's card: how it signs in, and whether the camp is signed in to it.
-export function authStatus(name: string, cfg: AuthConfig): { auth: "oauth" | "none"; signedIn?: boolean; expiresAt?: number; scope?: string } {
+export function authStatus(name: string, cfg: AuthConfig): { auth: "oauth" | "none"; signedIn?: boolean; expiresAt?: number; scope?: string; wantsScope?: string } {
   if (!usesOAuth(cfg)) return { auth: "none" };
   const at = remoteAddress(cfg.url);
   const k = "url" in at ? kept(name, at.url.href) : undefined;
-  return { auth: "oauth", signedIn: !!k?.signedIn, ...(k?.signedIn && k.expiresAt ? { expiresAt: k.expiresAt } : {}), ...(k?.signedIn && k.scope ? { scope: k.scope } : {}) };
+  return {
+    auth: "oauth", signedIn: !!k?.signedIn, ...(k?.signedIn && k.expiresAt ? { expiresAt: k.expiresAt } : {}), ...(k?.signedIn && k.scope ? { scope: k.scope } : {}),
+    ...(typeof k?.wanted === "string" ? { wantsScope: scopes(scopeOf(cfg), k.wanted) ?? "" } : {}),
+  };
 }
 
 // ---------- Signing in, by hand ----------
@@ -353,6 +411,8 @@ const because = (e: unknown) => (e instanceof McpAuthError ? e : new McpAuthErro
 // the camp was signed in with is let go first, so this always ends with you at the server's own page.
 export async function startSignIn(name: string, redirect: string): Promise<{ url: string }> {
   const { cfg, home } = oauthServer(name);
+  // What camp/mcp.json asks for, and what the server said it needs on top of what was granted.
+  const scope = scopes(scopeOf(cfg), kept(name, home.href)?.wanted);
   prune();
   for (const [state, p] of pending) if (p.name === name) pending.delete(state); // one sign-in to a server at a time
   drop(name, "refresh");
@@ -361,7 +421,7 @@ export async function startSignIn(name: string, redirect: string): Promise<{ url
   const state = randomBytes(24).toString("base64url");
   const provider = new SignIn(name, cfg, home.href, "start", redirect, state);
   try {
-    await auth(provider, { serverUrl: home, scope: scopeOf(cfg), fetchFn: guardedFetch(home) });
+    await auth(provider, { serverUrl: home, scope, fetchFn: guardedFetch(home) });
   } catch (e) { throw because(e); }
   if (!provider.authorizationUrl || !provider.verifier) throw new McpAuthError("The server gave no address to sign in at.", 502);
   pending.set(state, { name, url: home.href, redirect, verifier: provider.verifier, requested: provider.requested, at: Date.now() });

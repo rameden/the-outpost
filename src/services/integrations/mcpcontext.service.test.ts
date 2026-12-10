@@ -22,10 +22,17 @@ writeFileSync("camp/mcp.json", JSON.stringify({
     broken: { command: "definitely-not-a-real-command-xyz", agents: ["warden"] },
     locked: { url: locked.url, auth: "oauth", agents: ["warden"] },
     elsewhere: { url: things.url, agents: ["pilot"] },
+    // For confidential projects: the same server, trusted with them, for the scribe.
+    trusted: { url: things.url, agents: ["scribe"], confidentialOk: true },
+    outward: { url: things.url, agents: ["scribe"] },
   },
 }));
 const { listResources, listPrompts, readResource, getPrompt, RESOURCE_MAX_CHARS } = await import("./mcpcontext.service.ts");
 const { closeConnectors } = await import("./mcp.service.ts");
+const { addProject, updateProject } = await import("../projects/conversations.service.ts");
+const careful = addProject("Careful work").id, off = addProject("Offline work").id, open = addProject("Open work").id;
+updateProject(careful, { settings: { web: "careful" } });
+updateProject(off, { settings: { web: "off" } });
 const { rl } = await import("../../tools/tools.tool.ts");
 after(async () => { await closeConnectors(); rl.close(); await things.close(); await bare.close(); await locked.close(); await auth.close(); });
 
@@ -95,4 +102,17 @@ test("a prompt missing a required argument isn't sent", async () => {
   await assert.rejects(getPrompt("warden", "things", "summarize", { style: "briefly" }), (e: any) => e.fixable && /needs "topic"/.test(e.message));
   await assert.rejects(getPrompt("warden", "things", "summarize", { topic: "x", mood: "y" }), (e: any) => e.fixable && /doesn't take "mood"/.test(e.message));
   assert.equal(things.seen.prompts.length, before);
+});
+
+test("a confidential project: no remote server's resources or prompts with the web off, only a trusted one's when careful", async () => {
+  const from = async (project?: string) => [...new Set([...(await listResources("scribe", project)), ...(await listPrompts("scribe", project))].map((x) => x.server))];
+  assert.deepEqual(await from(), ["trusted", "outward"]);
+  assert.deepEqual(await from(open), ["trusted", "outward"]);
+  assert.deepEqual(await from(careful), ["trusted"]);
+  assert.deepEqual(await from(off), []);
+  // Reading one is refused the same way: the server isn't one of theirs there.
+  await assert.rejects(readResource("scribe", "outward", "things://readme", careful), /no connector called "outward"/);
+  await assert.rejects(getPrompt("scribe", "trusted", "summarize", { topic: "x" }, off), /no connector called "trusted"/);
+  assert.match((await readResource("scribe", "trusted", "things://readme", careful)).text, /The readme/);
+  assert.match((await getPrompt("scribe", "trusted", "summarize", { topic: "x" }, careful)).text, /Summarize x/);
 });
