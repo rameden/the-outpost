@@ -46,7 +46,7 @@ import { externalOrigin } from "../../stores/evidence.store.js";
 import { NOTES_MAX, addProjectNote, projectNotes, setProjectNotes } from "../projects/projects.service.js";
 import { memoryCare, memoryAuto } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
-import { THREADS_PATH, allTurns } from "../../stores/threads.store.js";
+import { THREADS_PATH, allTurns, turnOf } from "../../stores/threads.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { redact } from "../../utils/redact.js";
 import { FLAG_SAYS, flagCategories, flagInjection, stripInvisible, type InjectionFlag } from "../../utils/injection.js";
@@ -909,7 +909,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
   const near = o.near ?? likenessTo;
   const ask: Ask = o.ask ?? ((s, p, max = 400) => askSmall(s, p, max));
   const gone = dismissed();
-  const thread = run ? allTurns().find((t) => t.expedition === run)?.thread : undefined;
+  const thread = run ? turnOf(run)?.thread : undefined;
   const title = thread ? history().conversations.find((c) => c.id === thread)?.title : undefined;
   const added: Proposal[] = [];
   const drops: { where: Where; text: string; like: string; rule: boolean; flag?: InjectionFlag }[] = [];

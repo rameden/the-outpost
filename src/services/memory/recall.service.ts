@@ -34,7 +34,7 @@ import { readAbout, type Where } from "../../stores/memlog.store.js";
 import { readArchive, rowOf } from "../../stores/notearchive.store.js";
 import { logRecalls } from "../../stores/recalllog.store.js";
 import { projectNotes } from "../projects/projects.service.js";
-import { allTurns } from "../../stores/threads.store.js";
+import { allTurns, turnOf } from "../../stores/threads.store.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { wikiBodies } from "./wiki.service.js";
 import { fuseRanks, RRF_K, stem } from "./memfit.service.js";
@@ -155,7 +155,7 @@ function scopeOf(id: CrewId, where: Source[], withCurrent = false): { scope: Sco
   // Your own sessions: the ones recorded in this project; sessions with no project stay in general only.
   if (where.includes("sessions")) scope.sessions = { owner: id, projects: project === GENERAL ? ["", GENERAL] : [project] };
   if (where.includes("conversations")) {
-    const here = withCurrent ? undefined : allTurns().find((t) => t.expedition === currentExpeditionId())?.thread; // this conversation is already in front of you
+    const here = withCurrent ? undefined : turnOf(currentExpeditionId())?.thread; // this conversation is already in front of you
     for (const c of history().conversations) if (c.project === project && c.id !== here) titles.set(c.id, c.title);
     scope.threads = [...titles.keys()];
   }

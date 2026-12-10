@@ -22,7 +22,7 @@ import type { CampEvent } from "../run/events.service.js";
 import { emit } from "../run/events.service.js";
 import { feedEventsOf } from "../../stores/feed.store.js";
 import { loadLinks, LINKS_PATH } from "./links.service.js";
-import { allTurns, copyTurns, foldersOf, THREADS_PATH, type Turn } from "../../stores/threads.store.js";
+import { allTurns, copyTurns, foldersOf, THREADS_PATH, type Turn, turnOf, turnsByThread, turnsOf } from "../../stores/threads.store.js";
 import { allQuests, type QuestEntry } from "../../stores/questlog.store.js";
 import { contextWindow } from "../../providers/windows.provider.js";
 import { undoCheckpoint } from "../run/checkpoints.service.js";
@@ -140,7 +140,7 @@ export function titleOf(task: string): string {
 
 // The folders a conversation has in play beyond its project's: what was attached, and where its
 // latest run that used a worktree worked (for the Files flyout).
-function folders(turns: Turn[]): Pick<Conversation, "links" | "workspaces" | "without"> {
+function folders(turns: readonly Turn[]): Pick<Conversation, "links" | "workspaces" | "without"> {
   // Left out (when it started, or part-way), and not brought back since by attaching or mentioning it.
   const { links, without } = foldersOf(turns);
   const ws = [...turns].reverse().find((t) => t.workspaces && Object.keys(t.workspaces).length)?.workspaces;
@@ -155,10 +155,20 @@ function folders(turns: Turn[]): Pick<Conversation, "links" | "workspaces" | "wi
 // whoever the conversation is with (the lead's own, or in a direct chat the crew member's, which
 // is the last one its run logged). Runs from before the log kept this have none, so the newest
 // that has it is the one used.
-function contextReader(): (turns: Turn[]) => Conversation["context"] {
-  const leads = new Map<string, QuestEntry>(), sent = new Map<string, QuestEntry>();
-  for (const q of allQuests()) if (q.expedition && q.contextTokens) (q.kind === "quest" ? sent : leads).set(q.expedition, q);
-  return (turns) => {
+// The quest log's lines that say how full a run's context was, by run: made once for each version
+// of the log (allQuests() hands back the same list until the log changes).
+const NO_LINES = { leads: new Map<string, QuestEntry>(), sent: new Map<string, QuestEntry>() };
+const contextLines = new WeakMap<readonly QuestEntry[], { leads: Map<string, QuestEntry>; sent: Map<string, QuestEntry> }>();
+function contextReader(): (turns: readonly Turn[]) => Conversation["context"] {
+  const quests = allQuests();
+  let lines = quests.length ? contextLines.get(quests) : NO_LINES;
+  if (!lines) {
+    lines = { leads: new Map(), sent: new Map() };
+    for (const q of quests) if (q.expedition && q.contextTokens) (q.kind === "quest" ? lines.sent : lines.leads).set(q.expedition, q);
+    contextLines.set(quests, lines);
+  }
+  const { leads, sent } = lines;
+  const read = (turns: readonly Turn[]): Conversation["context"] => {
     for (let i = turns.length - 1; i >= 0; i--) {
       const t = turns[i];
       if (t.aside) continue;
@@ -169,36 +179,67 @@ function contextReader(): (turns: Turn[]) => Conversation["context"] {
     }
     return undefined;
   };
+  // Kept with each conversation's runs, for as long as both they and the log are the same.
+  return (turns) => {
+    const known = contextOf.get(turns);
+    if (known?.lines === lines) return known.context && { ...known.context };
+    const context = read(turns);
+    contextOf.set(turns, { lines: lines!, context });
+    return context && { ...context };
+  };
 }
+const contextOf = new WeakMap<readonly Turn[], { lines: object; context: Conversation["context"] }>();
+
+// What a conversation's own runs say about it, whatever it's filed under: worked out once for
+// each version of its runs (the store hands back the same list until one of them changes), so
+// listing every conversation doesn't go through every run again. Handed out as copies.
+type Gist = { first: Turn; last: Turn; own: Turn; title: string; jira?: string; linear?: string; ticket?: string; used: Set<string>;
+  folders: Pick<Conversation, "links" | "workspaces" | "without">; expeditions: string[] };
+const gists = new WeakMap<readonly Turn[], Gist>();
+function gistOf(turns: readonly Turn[]): Gist {
+  let g = gists.get(turns);
+  if (g) return g;
+  const last = turns[turns.length - 1];
+  g = {
+    first: turns[0], last, title: titleOf(turns[0].task),
+    // Who it's with: an aside (a second opinion, a review) doesn't take the conversation over.
+    own: [...turns].reverse().find((t) => !t.aside) ?? last,
+    jira: turns.find((t) => t.jira)?.jira,
+    linear: turns.find((t) => t.linear)?.linear,
+    ticket: turns.find((t) => t.ticket)?.ticket,
+    used: new Set(turns.flatMap((t) => [...(t.links ?? []), ...Object.keys(t.workspaces ?? {})])),
+    folders: folders(turns),
+    expeditions: turns.map((t) => t.expedition),
+  };
+  gists.set(turns, g);
+  return g;
+}
+const copyFolders = ({ links, without, workspaces }: Gist["folders"]): Gist["folders"] => ({
+  ...(links ? { links: [...links] } : {}),
+  ...(without ? { without: [...without] } : {}),
+  ...(workspaces ? { workspaces: Object.fromEntries(Object.entries(workspaces).map(([l, w]) => [l, { ...w }])) } : {}),
+});
 
 export function history(): History {
   const s = withLinkProjects(load());
   const known = new Set(s.projects.map((p) => p.id));
-  const byThread = new Map<string, Turn[]>();
-  for (const t of allTurns()) byThread.set(t.thread, [...(byThread.get(t.thread) ?? []), t]);
   const contextAt = contextReader();
   const conversations: Conversation[] = [];
-  for (const [id, turns] of byThread) {
+  for (const [id, turns] of turnsByThread()) {
     const meta = s.meta[id] ?? {};
     if (meta.removed) continue;
-    const first = turns[0], last = turns[turns.length - 1];
-    // Who it's with: an aside (a second opinion, a review) doesn't take the conversation over.
-    const own = [...turns].reverse().find((t) => !t.aside) ?? last;
-    const jira = turns.find((t) => t.jira)?.jira;
-    const linear = turns.find((t) => t.linear)?.linear;
-    const ticket = turns.find((t) => t.ticket)?.ticket;
+    const { first, last, own, title, jira, linear, ticket, used, expeditions, folders: inPlay } = gistOf(turns);
     const project = meta.project && known.has(meta.project) ? meta.project : GENERAL;
     // A folder that's gone (or belongs to another project) leaves it loose in its project.
     const category = meta.category && s.projects.find((p) => p.id === project)?.categories?.some((c) => c.id === meta.category) ? meta.category : undefined;
     // Unfiled, but it used exactly one project's folder: offer to move it there.
-    const used = new Set(turns.flatMap((t) => [...(t.links ?? []), ...Object.keys(t.workspaces ?? {})]));
     const owners = project === GENERAL ? s.projects.filter((p) => p.links?.some((l) => used.has(l))) : [];
     const context = contextAt(turns);
     conversations.push({
-      id, title: meta.title || titleOf(first.task), project, ...(category ? { category } : {}), ...(owners.length === 1 ? { suggest: owners[0].id } : {}),
+      id, title: meta.title || title, project, ...(category ? { category } : {}), ...(owners.length === 1 ? { suggest: owners[0].id } : {}),
       created: first.time, updated: last.time, agent: own.agent, direct: own.direct, ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}), ...(own.model ? { model: own.model } : {}),
-      expeditions: turns.map((t) => t.expedition), status: last.status,
-      ...folders(turns), ...(meta.via ? { via: meta.via } : {}), ...(context ? { context } : {}),
+      expeditions: [...expeditions], status: last.status,
+      ...copyFolders(inPlay), ...(meta.via ? { via: meta.via } : {}), ...(context ? { context } : {}),
     });
   }
   conversations.sort((a, b) => b.updated.localeCompare(a.updated));
@@ -401,7 +442,7 @@ export function removeCategory(project: string, id: string): boolean {
 export function fileInCategory(thread: string, category: unknown): boolean {
   const s = load();
   const id = typeof category === "string" ? category : "";
-  if (!allTurns().some((t) => t.thread === thread)) return false;
+  if (!turnsOf(thread).length) return false;
   const project = s.meta[thread]?.project && s.projects.some((p) => p.id === s.meta[thread]?.project) ? s.meta[thread]!.project! : GENERAL;
   if (id && !s.projects.find((p) => p.id === project)?.categories?.some((c) => c.id === id)) return false;
   s.meta[thread] = { ...(s.meta[thread] ?? {}), category: id || undefined };
@@ -472,7 +513,7 @@ function searchIndexed(q: string, listed: Conversation[], limit: number): { id: 
 // asked and the final answer.
 // feedbackOf: looks up a run's rating (passed in by the server: feedback.service.ts builds on this file).
 export function conversationEvents(thread: string, feedbackOf?: (expedition: string) => { rating: "up" | "down"; note?: string; kept?: string } | undefined): CampEvent[] {
-  const turns = allTurns().filter((t) => t.thread === thread);
+  const turns = turnsOf(thread);
   if (!turns.length) return [];
   const byRun = new Map<string, CampEvent[]>();
   for (const e of feedEventsOf(turns.map((t) => t.expedition))) {
@@ -508,11 +549,11 @@ export function conversationEvents(thread: string, feedbackOf?: (expedition: str
 // newest first, so the files are as they were right after the run you picked.
 export type Fork = { thread: string; expedition: string; restored: string[]; skipped: string[] };
 export function forkConversation(expedition: string, opts: { rewind?: boolean; running?: (expedition: string) => boolean } = {}): Fork | { error: string } {
-  const turns = allTurns();
-  const hit = turns.find((t) => t.expedition === expedition);
-  if (!hit) return { error: "There's no record of that run." };
+  const run = turnOf(expedition);
+  if (!run) return { error: "There's no record of that run." };
+  const mine = turnsOf(run.thread);
+  const hit = mine.find((t) => t.expedition === expedition) ?? run;
   if (hit.status === "running") return { error: "That run hasn't finished yet." };
-  const mine = turns.filter((t) => t.thread === hit.thread);
   const upTo = mine.slice(0, mine.indexOf(hit) + 1);
   const later = mine.slice(mine.indexOf(hit) + 1);
   if (opts.rewind && later.some((t) => t.status === "running" || opts.running?.(t.expedition))) return { error: "A later run in this conversation is still going. Stop it first." };

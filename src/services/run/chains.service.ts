@@ -7,14 +7,14 @@
 // didn't land is your call ("Start it anyway"), not the camp's.
 
 import { CREW } from "../crew/crew.service.js";
-import { allTurns, shortened, type Turn } from "../../stores/threads.store.js";
+import { shortened, type Turn, turnOf } from "../../stores/threads.store.js";
 
 export type Chained = { after?: string; held?: string };
 
 // Whether a queued piece of work may start now. `inFlight`: is that run running or queued?
 // `endedAs`: how a finished run ended, from the record (undefined if there's no record of it).
 // Sets `held` on the work when what it waited on didn't finish cleanly.
-export function chainReady(w: Chained, inFlight: (id: string) => boolean, endedAs: (id: string) => string | undefined = (id) => allTurns().find((t) => t.expedition === id)?.status): boolean {
+export function chainReady(w: Chained, inFlight: (id: string) => boolean, endedAs: (id: string) => string | undefined = (id) => turnOf(id)?.status): boolean {
   if (!w.after) return true;
   if (w.held || inFlight(w.after)) return false;
   const ended = endedAs(w.after);

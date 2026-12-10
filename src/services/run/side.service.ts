@@ -19,7 +19,7 @@ import { besideWork, inFlight, startBeside, stopBeside } from "./queue.service.j
 import { webSearch, readFileFor } from "../../tools/tools.tool.js";
 import { findReferencesFor, grepFor, outlineFor, symbolsFor } from "../../tools/codetools.tool.js";
 import { gitFor } from "../../tools/git.tool.js";
-import { allTurns, recordSide, sideStatus, sideTurns, threadFor, type SideTurn } from "../../stores/threads.store.js";
+import { allTurns, recordSide, sideStatus, sideTurns, threadFor, type SideTurn, turnsOf } from "../../stores/threads.store.js";
 import { liveTranscripts } from "../../stores/runstore.store.js";
 import { projectOf } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
@@ -95,7 +95,7 @@ export function sayingNow(run: string): string {
 
 // Everything a side question is told, beyond the question: the conversation, the work that's going, and the side thread so far.
 export function sideContext(thread: string, before: SideTurn[] = sideTurns(thread)): { system: string; ctx: NonNullable<ReturnType<typeof threadFor>> } | null {
-  const last = allTurns().filter((t) => t.thread === thread).at(-1);
+  const last = turnsOf(thread).at(-1);
   const ctx = last ? threadFor(last.expedition, inFlight, SIDE) : null;
   if (!ctx) return null;
   const live = liveTranscripts(thread).map((s) => `### @${s.agent}, ${s.turn} ${s.turn === 1 ? "step" : "steps"} in\n${transcriptText(s.messages)}`).filter((t) => t.includes("\n"));
@@ -131,7 +131,7 @@ export const sideThread = (thread: string): SideTurn[] => sideTurns(thread).map(
 export function askSide(thread: string, asked: string): SideTurn {
   const question = asked.trim().slice(0, MAX_QUESTION);
   if (!question) throw refuse(400, "Ask something: /btw and your question.");
-  const turns = allTurns().filter((t) => t.thread === thread);
+  const turns = turnsOf(thread);
   if (!turns.length) throw refuse(404, "There's no conversation here to ask about yet. Send a message first.");
   if (isPaused()) throw refuse(409, "Everything is paused, side questions too. /resume to carry on.");
   if (pausedUntil()) throw refuse(409, "Your usage limit is used up for now, so a side question can't be answered until it resets.");
@@ -166,7 +166,7 @@ export function addSideToConversation(thread: string, id: string): SideTurn {
   if (!s) throw refuse(404, "That side question can't be found any more.");
   if (s.status !== "done" || !s.answer.trim()) throw refuse(409, "There's no finished answer to add yet.");
   if (s.added) return s;
-  const latest = allTurns().filter((t) => t.thread === thread).at(-1);
+  const latest = turnsOf(thread).at(-1);
   const added = recordSide({ ...s, added: new Date().toISOString(), ...(latest ? { after: latest.expedition } : {}) });
   changed();
   return added;

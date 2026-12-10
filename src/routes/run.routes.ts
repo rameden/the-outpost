@@ -11,7 +11,7 @@ import { pause, pauseState, resume } from "../stores/pause.store.js";
 import { clearGoal, goalFor, resumeGoal, setGoal } from "../services/run/goals.service.js";
 import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { resumeNow } from "../stores/limits.store.js";
-import { allTurns, setPlanAside } from "../stores/threads.store.js";
+import { setPlanAside, turnOf, turnsOf } from "../stores/threads.store.js";
 import { autoRateUnrated, giveFeedback, skipRating, unratedList } from "../services/memory/feedback.service.js";
 import { adhdVersion } from "../services/run/adhdversion.service.js";
 import { recordSignal, sendsFindingsBack, signalText } from "../stores/signals.store.js";
@@ -106,7 +106,7 @@ export const runRoutes: Route[] = [
   post("/api/goal", { thread: text, action: sent, goal: optionalText, maxRounds: sent }, ({ res, body }) => {
     const thread = body.thread;
     if (body.action === "clear") { clearGoal(thread); return send(res, 200, { ok: true, goal: null }); }
-    if (!allTurns().some((t) => t.thread === thread)) throw refuse(404, "That conversation can't be found.");
+    if (!turnsOf(thread).length) throw refuse(404, "That conversation can't be found.");
     if (body.action === "set") {
       const goal = (body.goal ?? "").trim();
       if (!goal) throw refuse(400, "Say what the goal is.");
@@ -165,7 +165,7 @@ export const runRoutes: Route[] = [
     const going = [...runningWork().values()].filter((w) => (!body.id || w.id === String(body.id)) && w.controller && !w.controller.signal.aborted);
     const stopped = stopWork(body.id ? String(body.id) : undefined);
     for (const w of going) {
-      const began = Date.parse(allTurns().find((t) => t.expedition === w.id)?.time ?? "");
+      const began = Date.parse(turnOf(w.id)?.time ?? "");
       recordSignal("stopped", { label: w.label, ...(Number.isFinite(began) ? { secondsIn: Math.max(0, Math.round((Date.now() - began) / 1000)) } : {}), ...(body.id ? {} : { all: true }) }, aboutWork(w));
     }
     if (!stopped.length) throw refuse(409, "Nothing is running");

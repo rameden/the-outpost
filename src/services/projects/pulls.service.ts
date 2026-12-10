@@ -230,7 +230,7 @@ async function look(w: { conversation: string; link: string; path: string }, bef
 // rather than the edits left behind. Found among your pull requests (camp/pulls.json, below): an
 // open one in the same repository whose conversation is this one. Once adopted, it's followed by
 // its address until the worktree's own branch gets one.
-function adopted(conversation: string, link: string, was?: PrState, turns?: Turn[]): string | undefined {
+function adopted(conversation: string, link: string, was?: PrState, turns?: readonly Turn[]): string | undefined {
   if (was?.elsewhere) return was.url;
   return pulls().pulls.find((p) => p.state === "OPEN" && p.link === link && conversationOf(p, turns)?.thread === conversation)?.url;
 }
@@ -244,7 +244,7 @@ export async function checkPullRequests(now = Date.now()): Promise<PrState[]> {
   try {
     const before = loadWatch();
     const next: Record<string, PrState> = {};
-    let turns: Turn[] | undefined; // read once, and only if a worktree needs it
+    let turns: readonly Turn[] | undefined; // read once, and only if a worktree needs it
     for (const c of history().conversations) {
       const recent = now - new Date(c.updated).getTime() < RECENT_MS;
       for (const [link, ws] of Object.entries(c.workspaces ?? {})) {
@@ -513,7 +513,7 @@ export function feedbackText(p: Pull): string {
 // The conversation that worked on a pull request, if there is one: it mentions the pull
 // request's address, or it's working on the ticket the branch or title is named for. The latest
 // one wins. expedition: its last run (what a follow-up replies to).
-export function conversationOf(p: Pick<Pull, "url" | "branch" | "title">, turns: Turn[] = allTurns()): { thread: string; expedition: string } | undefined {
+export function conversationOf(p: Pick<Pull, "url" | "branch" | "title">, turns: readonly Turn[] = allTurns()): { thread: string; expedition: string } | undefined {
   const known = new Set(history().conversations.map((c) => c.id));
   const address = new RegExp(`${p.url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)`);
   const names = `${p.branch} ${p.title}`.toLowerCase();
