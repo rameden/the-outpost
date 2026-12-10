@@ -70,12 +70,12 @@ function GithubButton({ gh }: { gh: ReturnType<typeof useGithub> }) {
 }
 
 // How busy the camp is, as the one status chip in the bar; open, it holds what's set once and
-// seldom looked at: what runs the crew, the GitHub account, and today's spend, each with its switch, and how many runs are still to rate.
+// seldom looked at: what runs the crew, the GitHub account, the way back to the star chart, and today's spend, each with its switch, and how many runs are still to rate.
 // (A problem with any of them shows in the bar by itself: see the Header.)
-function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, running, questsOut, queued }: {
+function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, chart, running, questsOut, queued }: {
   S: CampState | null; refresh: () => void; onOpenSettings?: (section?: SettingsSection) => void; onOpenActivity?: (tab: ActivityTab) => void;
   onRate?: () => void; unrated: number; // runs from the last two weeks with no thumb yet, and the way to the page that lists them
-  gh: ReturnType<typeof useGithub>; running: number; questsOut: number; queued: number;
+  gh: ReturnType<typeof useGithub>; chart: string | null; running: number; questsOut: number; queued: number;
 }) {
   const { open, setOpen, box } = usePopover();
   const rt = useRuntime(S, refresh);
@@ -103,6 +103,12 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, running, 
               {GH_MARK}<span><b>{gh.name}</b><small>{gh.signedOut ? "Pushes and pull requests are refused. Sign in with gh auth login" : "This outpost's GitHub account"}</small></span>
             </div>
           ))}
+          {/* The way back to the star chart: only where the chart answers (see chart in the Header). */}
+          {chart && (
+            <a role="menuitem" className="top-item" href={chart} title="Back to the star chart, to pick another outpost. This one keeps running.">
+              <Icon name="hub" /><span><b>Outposts</b><small>Back to the star chart. This one keeps running</small></span>
+            </a>
+          )}
           {costShown && (
             <button type="button" role="menuitem" className="top-item" onClick={shut(() => onOpenActivity?.("usage"))}
               title={rt.sub ? "Today's usage at API prices: an estimate, not a charge (you're on your Claude subscription)" : `Spend today on the API (the whole ${w("crew")})`}>
@@ -123,7 +129,7 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, running, 
 }
 
 // A menu under an icon in the bar: rows with an icon and a name, and a tick on what's on. Two of
-// them use it. ···  holds the page's occasional switches: focus, how it's laid out, light or dark,
+// them use it. ···  holds the page's occasional switches: the browser, focus, how it's laid out, light or dark,
 // and notifications. (The files and notes are /files and /notes.) Views holds the camp's
 // full-screen views: Orbit, the trail map and the constellation. (The trail map also opens from a plan card, or
 // /trail; the constellation is Memory → Map put over the page, or /constellation.) Barnstorm and Whiteout, the games, are the last rows of ···.
@@ -178,8 +184,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   // conversation; again brings back the ones it closed.
   focused?: boolean; onToggleFocus?: () => void;
   onOpenLayout?: () => void;
-  // The browser, on its stage beside the layout (browser/BrowserStage.tsx): open or not, and the button that turns it.
-  // browserOut: it's in a window of its own (browser/popout.ts), and the button brings that window forward.
+  // The browser, on its stage beside the layout (browser/BrowserStage.tsx): open or not, and the ··· row that turns it.
+  // browserOut: it's in a window of its own (browser/popout.ts), and the row brings that window forward.
   browser?: boolean; browserOut?: boolean; onBrowser?: () => void;
   // The Views menu's three. Each is left out of the menu when it has no way to be opened.
   orbit?: boolean; onOrbit?: () => void; // the crew at work as a solar system, full screen (orbit/Orbit.tsx)
@@ -285,20 +291,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         {/* Whatever is being read aloud, wherever it was started: its controls sit here while it reads. */}
         <ReadingPlayer />
         {/* With the icons, so it sits as close to them as they do to each other. */}
-        <StatusMenu S={S} refresh={refresh} onOpenSettings={onOpenSettings} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} running={running} questsOut={questsOut} queued={queued} />
-        {/* The browser's way in, always in sight: it opens on its stage beside the conversation, and never by itself. */}
-        {onBrowser && (
-          <button className={cx("icon-btn", browser && "on", browserOut && "out")} type="button" aria-label={browserOut ? "Browser: in its own window" : "Browser"} aria-pressed={!!browser} onClick={onBrowser}
-            title={browserOut ? "In its own window. Click to bring it forward." : browser ? "Close the browser (Esc). Its tabs stay open." : "Browser: open it beside the conversation (/browser)"}>
-            <Icon name="globe" />{browserOut && <span>In its own window</span>}
-          </button>
-        )}
-        {/* The way back to the star chart, beside the views: only where the chart answers (see chart above). */}
-        {chart && (
-          <a className="icon-btn" href={chart} aria-label="Outposts" title="Outposts: back to the star chart, to pick another outpost. This one keeps running.">
-            <Icon name="hub" />
-          </a>
-        )}
+        <StatusMenu S={S} refresh={refresh} onOpenSettings={onOpenSettings} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} chart={chart} running={running} questsOut={questsOut} queued={queued} />
         {/* The full-screen views are in Views; the page's occasional switches, and the game, are behind ···. */}
         <ToolMenu name="Views" icon="views"
           title="Views: Orbit, the trail map and the constellation, each full screen"
@@ -315,11 +308,15 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         <ToolMenu name="More" icon="more" className="top-more" waiting={barnstorm === "paused" || whiteout === "paused"}
           title={barnstorm === "paused" ? "More: Barnstorm is paused, and here to come back to"
             : whiteout === "paused" ? "More: Whiteout is paused, and here to come back to"
-            : "More: focus, layout, light or dark, notifications, About, Promo, Barnstorm and Whiteout"}
+            : "More: the browser, focus, layout, light or dark, notifications, About, Promo, Barnstorm and Whiteout"}
           // Outpost is still in beta: said once, quietly, at the foot of the menu with About and Promo,
           // so the header keeps to what changes (the machine an outpost runs on, what needs you).
           foot={<><span className="beta-tag">Beta</span> Things may change or break</>} groups={[
           [
+            // The browser: it opens on its stage beside the conversation (or /browser), and never by itself.
+            onBrowser && { label: browserOut ? "Browser: in its own window" : browser ? "Close the browser" : "Browser", icon: "globe", checked: !!browser || !!browserOut, onClick: onBrowser,
+              says: browserOut ? "Bring its window forward" : browser ? "Its tabs stay open" : "Open it beside the conversation",
+              title: browserOut ? "In its own window. Click to bring it forward." : browser ? "Close the browser (Esc). Its tabs stay open." : "Browser: open it beside the conversation (/browser)" },
             onToggleFocus && { label: "Focus mode", icon: "focus", checked: !!focused, wide: true, onClick: onToggleFocus,
               title: focused ? "Leave focus: bring back the panels it closed" : "Focus: close the workspace, files, notes and terminal, leaving the conversation" },
             onOpenLayout && { label: "Arrange the layout", icon: "layout", wide: true, onClick: onOpenLayout, title: "Layout: arrange the page's zones and what each shows" },
@@ -328,7 +325,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
               title: Notification.permission === "denied" ? "Notifications are blocked for this page in your browser's settings"
                 : notificationsOn() ? `On: you're pinged when the ${w("camp")} needs a decision. Click to turn off.` : `Get pinged when the ${w("camp")} needs a decision` },
           ],
-          // The ways out of this page (the star chart has its own button, beside Views): About, the tour (docs/index.html, served at /splash); and Promo, the public landing page
+          // The ways out of this page (the star chart is in the status menu): About, the tour (docs/index.html, served at /splash); and Promo, the public landing page
           // (docs/landing.html, at outpostmae.app). Both in their own tab so nothing here is interrupted.
           [
             { label: "About", icon: "book", href: "/splash", newTab: true, says: "A one-page tour, in a new tab", title: "About Outpost: a one-page tour (opens in a new tab)" },
