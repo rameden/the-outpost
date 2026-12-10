@@ -71,6 +71,8 @@ import { useBrowser } from "./useBrowser.ts";
 import { useBugReports } from "./useBugReports.ts";
 import { useCopyText } from "./useCopyText.ts";
 import { useScreenshot } from "./useScreenshot.ts";
+// The panel's own rules, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/browser-panel.css";
 
 export { shownUrl, tabLabel };
 

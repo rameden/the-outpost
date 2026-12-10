@@ -2,7 +2,7 @@
 // the crew, conversations, projects, Activity's tabs, Settings' sections, tickets, notes and memories.
 
 import { useEffect, useMemo } from "react";
-import { activityTabs } from "../../components/ActivityPage.tsx";
+import { activityTabs } from "../../components/activityTabs.ts";
 import type { IconName } from "../../components/bits.tsx";
 import type { PaletteItem } from "../../components/Palette.tsx";
 import { memoryKey, type View } from "../../feed/conversation.ts";

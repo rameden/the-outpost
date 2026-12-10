@@ -76,6 +76,9 @@ import { Panel, type Body } from "./Panel.tsx";
 import { useNow } from "./hooks/useNow.ts";
 import { reelOf, type Reel } from "./replay.ts";
 import { Timeline, type Time } from "./Timeline.tsx";
+// What only Orbit draws, out of the page's first stylesheet (styles/index.css says why), and Ledger's look for it after.
+import "../styles/orbit-view.css";
+import "../styles/ledger-orbit-view.css";
 import {
   PLANET_R, STARS, SUN_R, angleAt, clampZoom, closeZoom, ease, fitZoom, hit, linesFor, orbitOf, placeAt, reachOf, toScreen, withinReach, wrap, zoomAbout,
   type Camera, type Point, type Spot,

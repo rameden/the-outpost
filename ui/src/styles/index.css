@@ -4,7 +4,11 @@
    files in this order too.
    A decoration's scene brings its own when it's loaded (scenes/Ground.tsx: scenes.css; Winter's pack:
    snow-igloo, snow-mounds, snow-contest, snow-cocoa; New Year's: newyear, newyear-stage,
-   newyear-party, newyear-contest), after all of these; nothing here overrides them. */
+   newyear-party, newyear-contest), after all of these; nothing here overrides them. So do three
+   full-screen views and panels, each its own part of a file here: Orbit (orbit/Orbit.tsx: orbit-view.css,
+   then ledger-orbit-view.css), the trail map (trail/Trail.tsx: trail-view.css) and the browser panel
+   (browser/BrowserPanel.tsx: browser-panel.css). Theirs come after all of these too, so a rule in them
+   must not tie with a later rule here on the same element. */
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./palettes.css";

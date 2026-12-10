@@ -52,6 +52,8 @@ import { Loose, QUEST_SAYS, questState, runsOf, statesOf, stepSays, tally, Trail
 import { DISC, MOON, moonsOf, ringsOf } from "./rings.ts";
 
 import { w } from "../utils/words.ts";
+// The full-screen map's own rules, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/trail-view.css";
 export { plansOf, type Trailhead } from "./Ground.tsx";
 
 const brief = (task: string) => task.replace(/\s+/g, " ").slice(0, 60);

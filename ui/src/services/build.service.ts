@@ -49,11 +49,16 @@ export function reloadOnce(reload: () => void = () => page.reload(), now = Date.
 
 // React.lazy for a view that's fetched when first opened. If the fetch fails because the build
 // changed under the page, reload (once) to get the new files; otherwise the failure shows as it did.
+// preload() fetches it ahead of being opened (App.tsx does, a moment after the page is drawn), so the
+// first click on it doesn't wait; a preload that fails is forgotten, and opening it asks again.
 export function lazyView<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
-  return lazy(() => load().catch((e) => {
+  let loading: Promise<{ default: T }> | null = null;
+  const once = () => (loading ??= load().catch((e) => { loading = null; throw e; }));
+  const View = lazy(() => once().catch((e) => {
     if (reloadOnce()) return new Promise<never>(() => {}); // the page is going away: show nothing meanwhile
     throw e;
   }));
+  return Object.assign(View, { preload: () => { once().catch(() => { /* asked for again when it's opened */ }); } });
 }
 
 // The browser's own word that a script chunk couldn't be fetched (Vite fires it, for imports it preloads).

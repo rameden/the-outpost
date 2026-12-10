@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { InboxCount } from "../utils/inbox.ts";
 import type { CampState } from "../types/camp.ts";
-import { ActivityPage, activityTabs } from "./ActivityPage.tsx";
+import { ActivityPage } from "./ActivityPage.tsx";
+import { activityTabs } from "./activityTabs.ts";
 import { forgetPulls } from "../panels/PullRequests.tsx";
 
 const posts: { path: string; body: unknown }[] = [];
@@ -44,11 +45,11 @@ function show(tab: "usage" | "stats" | "unasked" | "jobs" | "inbox" | "pulls", S
   return { setTab, refresh, onOpenSettings, setView, onSeenAll };
 }
 
-test("Usage shows a request and its result with their formatting, not the marks that make it", () => {
+test("Usage shows a request and its result with their formatting, not the marks that make it", async () => {
   const quest = { time: "2026-11-16T08:00:00Z", character: "Scout", status: "done", cost: 0.1, seconds: 12, turns: 2, model: "claude-opus-5-5",
     usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0 }, task: "## Look\n- read **the nav** and `src/nav.ts`", result: "Found *two* things" };
   show("usage", camp({ quests: [quest] }));
-  const asked = screen.getByText("Asked").parentElement!;
+  const asked = (await screen.findByText("Asked")).parentElement!; // (Usage is fetched apart from the page)
   expect(asked.textContent).toBe("Asked Look\nread the nav and src/nav.ts");
   expect(asked.querySelector("strong")?.textContent).toBe("the nav");
   expect(asked.querySelector("code")?.textContent).toBe("src/nav.ts");
