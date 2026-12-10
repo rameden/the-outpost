@@ -44,6 +44,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # Each backend test fails after two minutes unless it sets a timeout of its own, and a file's
+      # process ends once its tests have, so a hung test fails by name instead of running into the
+      # job's limit. (On Node 22 the runner puts that limit on each file instead of each test.)
       - name: Tests
         run: npm test
 
@@ -54,7 +57,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
           sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
-          OUTPOST_EXPECT_BWRAP=1 npx tsx --test --test-reporter=spec tests/integration/bg-sandbox.test.ts
+          OUTPOST_EXPECT_BWRAP=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit tests/integration/bg-sandbox.test.ts
 
   # The bench bundle (scripts/headless-build.ts) in a task's container, on a Node image and on a
   # bare Debian: one task run with --bench against a stand-in model (bench/smoke/), never a real
