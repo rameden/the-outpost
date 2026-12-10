@@ -362,7 +362,10 @@ test("its class names are its own: the page's styles for other things by the sam
   const used = new Set([view, ...view.querySelectorAll("*")].flatMap((el) => [...el.classList]));
   expect(used.size).toBeGreaterThan(40);
   expect([...used].some((c) => c.startsWith("orb-l-"))).toBe(true);
-  const elsewhere = css.slice(0, css.indexOf("/* ---------- Orbit:")) + css.slice(css.indexOf("/* ---------- Barnstorm"));
+  // (The Ledger look's rules for these panels are meant to land on them: they are Orbit's own, kept in a file of theirs.)
+  const ledger = readFileSync(join(STYLES, "ledger-orbit.css"), "utf8");
+  expect(css).toContain(ledger);
+  const elsewhere = css.slice(0, css.indexOf("/* ---------- Orbit:")) + css.slice(css.indexOf("/* ---------- Barnstorm")).replace(ledger, "");
   const taken = [...used].filter((name) => !/^c-/.test(name) && name !== "icon" // (the crew's colours and the icons are meant to be shared)
     && new RegExp(`(^|[\\s,>+~])\\.${name.replace(/[^\w-]/g, "\\$&")}(?![\\w-])`, "m").test(elsewhere));
   expect(taken).toEqual([]);
