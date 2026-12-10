@@ -65,7 +65,7 @@ const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, 
 const { addLink, removeLink } = await import("../../src/services/projects/links.service.ts");
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
 const { setShellLists } = await import("../../src/services/outposts/settings.service.ts");
-const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS } = await import("../../src/services/run/sandbox.service.ts");
+const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS, KEY_FILES } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
 const explorer = await import("../../src/services/projects/explorer.service.ts");
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
@@ -372,6 +372,35 @@ test("the sandbox profile: git's config and hooks can't be written in any reposi
   const has = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
   assert.ok(has("--ro-bind", join(armed, ".git", "config"), join(armed, ".git", "config")) && has("--ro-bind", join(armed, ".git", "hooks"), join(armed, ".git", "hooks")));
   assert.ok(has("--ro-bind", "/dev/null", join(site, ".env")));
+});
+
+test("the sandbox profile: no outpost's key and not the star chart's can be read, wherever the outpost is, nor what the desktop app's pages keep", () => {
+  const profile = sandboxProfile({ writable: ["/work/project"] });
+  const line = profile.split("\n").find((l) => l.startsWith("(deny file-read*")) ?? "";
+  // The rule's pattern, read the way sandbox-exec reads it (the same syntax as JavaScript's here).
+  assert.ok(line.includes(`(regex #"${KEY_FILES}")`), line);
+  const hidden = new RegExp(KEY_FILES);
+  for (const yes of ["/Users/me/Outposts/work/camp/.token", "/Users/me/code/outpost/camp/.chart-key", "/Users/me/Outposts/work/camp/.token.damaged-2026-12-10", "/srv/op/camp/.chart-key.tmp-123-ab12"]) assert.match(yes, hidden, yes);
+  for (const no of ["/Users/me/Outposts/work/camp/crew.json", "/Users/me/Outposts/work/camp/.tokens", "/Users/me/project/.token", "/Users/me/camp/.token/notes.md", "/Users/me/basecamp/.token"]) assert.doesNotMatch(no, hidden, no);
+  // The desktop app's storage, where each page keeps its key; its log, beside it, isn't hidden.
+  for (const kept of ["Local Storage", "Session Storage", "IndexedDB", "Cookies"]) assert.ok(line.includes(`Outpost/${kept}"`) || line.includes(`Outpost\\${kept}"`), kept);
+  assert.doesNotMatch(line, /Application Support[\\/]+Outpost"\)/);
+});
+
+test("live: a sandboxed command can't read another outpost's key or the star chart's, and still reads what's beside them", { skip: !live }, async () => {
+  const other = join(probe, "other-outpost");
+  mkdirSync(join(other, "camp"), { recursive: true });
+  writeFileSync(join(other, "camp", ".token"), "an-outposts-key");
+  writeFileSync(join(other, "camp", ".chart-key"), "the-charts-key");
+  writeFileSync(join(other, "camp", "outpost.json"), '{"name":"Other"}');
+  const proj = newRepo(join(probe, "reader"));
+  const sandbox = sandboxPlanFor(proj);
+  for (const name of [".token", ".chart-key"]) {
+    const out = await runShell(`cat ${JSON.stringify(join(other, "camp", name))}`, { cwd: proj, sandbox });
+    assert.match(out, /Operation not permitted/, name);
+    assert.doesNotMatch(out, /an-outposts-key|the-charts-key/, name);
+  }
+  assert.equal(await runShell(`cat ${JSON.stringify(join(other, "camp", "outpost.json"))}`, { cwd: proj, sandbox }), '{"name":"Other"}');
 });
 
 test("Linux: the desktop's message bus and keyring are covered over, so a sandboxed command can't ask the credential store for a token", () => {

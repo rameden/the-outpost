@@ -8,12 +8,20 @@
 // An outpost the chart would stop, and how many runs are going in it.
 export type Stop = { name: string; runs: number };
 
-// The token the chart's page carries for its own requests (ui/hub.html, <meta name="hub-token">),
-// read from the page as served. The app asks the chart the way its page does, so the chart needs
-// no other way in. Null when the page has none (it isn't the chart's, or was served unfilled).
-export function hubTokenIn(html: string): string | null {
-  const m = /<meta\s+name="hub-token"\s+content="([0-9a-zA-Z_-]+)"/.exec(html);
-  return m ? m[1] : null;
+// The chart's key, as its file holds it (camp/.chart-key in the checkout: CHART_KEY_FILE, under the
+// checkout's folder). Everything asked of the chart takes it (scripts/launch.ts), and the app reads
+// it from the checkout it runs, as anything you run yourself can. Null when the text isn't one.
+export const CHART_KEY_FILE = ["camp", ".chart-key"] as const;
+export function chartKeyIn(text: string): string | null {
+  const key = text.trim();
+  return /^[0-9a-f]{48}$/.test(key) ? key : null;
+}
+
+// The one-time sign-in link in what the chart answered when asked for one (POST /api/login/link),
+// if it's for the chart at this port on this machine: the address the app's chart window loads.
+export function chartLinkIn(raw: unknown, port: number): string | null {
+  const link = (raw as { link?: unknown } | null)?.link;
+  return typeof link === "string" && new RegExp(`^http://localhost:${port}/#k=[0-9a-f]{16,64}$`).test(link) ? link : null;
 }
 
 // What the chart answered, kept only where it's what was asked for.

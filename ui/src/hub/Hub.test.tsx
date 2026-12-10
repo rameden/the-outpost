@@ -150,7 +150,36 @@ describe("the star chart page", () => {
     expect(screen.getByText(about)).toBeTruthy();
   });
 
-  it("in LAN mode, asks to be signed in when the chart wants its key, and forgets a key it no longer takes", async () => {
+  it("signs in with a link pasted into the notice, and then shows the chart", async () => {
+    const code = "0123456789abcdef0123456789abcdef";
+    let signedIn = false;
+    const calls = serve([outpost({ name: "Mae" })], {
+      "/api/outposts": () => (signedIn ? { json: { outposts: [outpost({ name: "Mae" })] } } : { status: 401, json: { error: "Sign in to the star chart with a link made on its machine: npm start -- --link", signIn: true } }),
+      "/api/login": (body) => (body.code === code ? ((signedIn = true), { json: { key: "the-key" } }) : { status: 401, json: { error: "That sign-in link has been used or has lapsed." } }),
+    });
+    render(<Hub />);
+    const field = await screen.findByLabelText("Or paste the link it prints here");
+    const button = screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    // Not a link: said, and nothing asked of the server.
+    fireEvent.change(field, { target: { value: "npm start -- --link" } });
+    fireEvent.click(button);
+    expect(await screen.findByText(/isn't a sign-in link/)).toBeTruthy();
+    expect(calls.some((c) => c.path === "/api/login")).toBe(false);
+    // One that's been used: what the server says.
+    fireEvent.change(field, { target: { value: "http://localhost:4700/#k=ffffffffffffffffffffffffffffffff" } });
+    fireEvent.click(button);
+    expect(await screen.findByText("That sign-in link has been used or has lapsed.")).toBeTruthy();
+    // A good one: the notice goes and the chart is read.
+    fireEvent.change(field, { target: { value: `http://localhost:4700/#k=${code}` } });
+    fireEvent.click(button);
+    expect(await screen.findByRole("region", { name: "About The Outpost" })).toBeTruthy();
+    expect(screen.queryByText("Sign in to the star chart")).toBeNull();
+    expect(calls.filter((c) => c.path === "/api/login").map((c) => c.body.code)).toEqual(["ffffffffffffffffffffffffffffffff", code]);
+    (await import("./key.ts")).forgetChartKey();
+  });
+
+  it("asks to be signed in when the chart wants its key, and forgets a key it no longer takes", async () => {
     localStorage.setItem("chart-key", "old");
     serve([outpost({})], { "/api/outposts": () => ({ status: 401, json: { error: "Sign in to the star chart with a link made on its machine: npm start -- --link", signIn: true } }) });
     render(<Hub />);

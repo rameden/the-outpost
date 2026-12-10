@@ -1,13 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hubTokenIn, quitWarning, stopsIn } from "./quitting.ts";
+import { CHART_KEY_FILE, chartKeyIn, chartLinkIn, quitWarning, stopsIn } from "./quitting.ts";
 
-test("hubTokenIn: the token the chart's page carries, and none from any other page", () => {
-  assert.equal(hubTokenIn(`<head><meta charset="utf-8">\n<meta name="hub-token" content="a1B2-c3_d4"></head>`), "a1B2-c3_d4");
-  assert.equal(hubTokenIn(`<meta name="hub-token" content="__HUB_TOKEN__">`), "__HUB_TOKEN__"); // unfilled: the chart turns it away, and the app quits without asking
-  assert.equal(hubTokenIn(`<meta name="hub-token" content="">`), null);
-  assert.equal(hubTokenIn(`<meta name="outpost" content="Mae">`), null);
-  assert.equal(hubTokenIn(""), null);
+test("chartKeyIn: the chart's key as its file holds it, and nothing that isn't one", () => {
+  const key = "0123456789abcdef".repeat(3);
+  assert.equal(chartKeyIn(`${key}\n`), key);
+  assert.equal(chartKeyIn(key), key);
+  assert.equal(chartKeyIn(key.slice(1)), null);
+  assert.equal(chartKeyIn(`${key}0`), null);
+  assert.equal(chartKeyIn(key.toUpperCase()), null);
+  assert.equal(chartKeyIn(`${key}\nx-other: header`), null); // (it goes into a request's header)
+  assert.equal(chartKeyIn(""), null);
+  assert.deepEqual([...CHART_KEY_FILE], ["camp", ".chart-key"]);
+});
+
+test("chartLinkIn: the sign-in link the chart answered with, only when it's for the chart on this machine", () => {
+  const code = "0123456789abcdef0123456789abcdef";
+  assert.equal(chartLinkIn({ link: `http://localhost:4700/#k=${code}`, minutes: 10 }, 4700), `http://localhost:4700/#k=${code}`);
+  assert.equal(chartLinkIn({ link: `http://localhost:4701/#k=${code}` }, 4700), null);
+  assert.equal(chartLinkIn({ link: `http://nuc.local:4700/#k=${code}` }, 4700), null);
+  assert.equal(chartLinkIn({ link: `http://localhost:4700/#k=${code}&x=1` }, 4700), null);
+  assert.equal(chartLinkIn({ link: `http://localhost:4700/elsewhere#k=${code}` }, 4700), null);
+  assert.equal(chartLinkIn({ link: "http://localhost:4700/" }, 4700), null);
+  assert.equal(chartLinkIn({ error: "Sign in" }, 4700), null);
+  assert.equal(chartLinkIn(null, 4700), null);
 });
 
 test("stopsIn: what the chart answered, without what isn't an outpost and its runs", () => {

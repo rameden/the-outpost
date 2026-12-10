@@ -31,6 +31,13 @@
 .hub-new label:not(:first-child) { margin-top: 8px; }
 .hub-new label .con-quiet { font-weight: 400; }
 .hub-new input:focus-visible, .hub-new textarea:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
+/* The notice a page that isn't signed in shows, with a field to paste a sign-in link into. */
+.hub-signin { width: min(460px, calc(100% - 40px)); padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.hub-signin > div { display: grid; gap: 8px; justify-items: center; }
+.hub-signin code { white-space: nowrap; }
+.hub-signin .hub-new { width: 100%; margin-top: 8px; justify-items: stretch; text-align: left; }
+.hub-signin .hub-new input { font: 13px/1.4 var(--mono); }
+.hub-signin .hub-new .btn { justify-self: start; margin-top: 4px; }
 .hub-new input::placeholder, .hub-new textarea::placeholder { color: var(--faint); }
 .hub :is(button, [tabindex]):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .hub .hub-body:focus-visible { outline: none; } /* its ring says so */

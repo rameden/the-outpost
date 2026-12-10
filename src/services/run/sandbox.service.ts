@@ -39,12 +39,18 @@
 // Nor (on macOS) does it keep a command from connecting to mission control's port: localhost is
 // open so test servers work, and sandbox-exec can't reliably carve one port out of that. What
 // keeps a command from driving the camp is the access token, which it can't read (camp/.token is
-// hidden from the sandbox and from the file tools). On Linux the sandbox has its own localhost.
+// hidden from the sandbox and from the file tools). The same goes for every other way to a key on
+// this machine, since the command can connect to those ports too: another outpost's camp/.token
+// and the star chart's camp/.chart-key wherever those folders are (KEY_FILES below), the desktop
+// app's storage, where its pages keep their keys, and your browsers'. The star chart answers
+// nothing without its key for the same reason (services/outposts/hub.service.ts). On Linux the
+// sandbox has its own localhost.
 
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
+import { CAMP } from "../../config/paths.js";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 export type SandboxKind = "seatbelt" | "bwrap";
@@ -81,10 +87,21 @@ const PRIVATE_HOME = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".netrc", ".
   "Library/Application Support/Arc", "Library/Application Support/Vivaldi", "Library/Application Support/Firefox", "Library/Application Support/com.operasoftware.Opera",
   "Library/Safari", "Library/Cookies", "Library/Containers/com.apple.Safari",
   ".mozilla", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".config/microsoft-edge",
+  // The desktop app's pages keep their keys in its storage as a browser's do, every outpost's and
+  // the star chart's: those folders of its own (Electron's, named for the app). Its log and what
+  // it notes of its windows, beside them, stay readable.
+  ...["Library/Application Support/Outpost", ".config/Outpost"].flatMap((app) => ["Local Storage", "Session Storage", "IndexedDB", "Cookies"].map((kept) => `${app}/${kept}`)),
   // What you've typed at a prompt, which now and then includes a pasted key.
   ".zsh_history", ".bash_history", ".zsh_sessions"];
 // The same, as full paths: what is never attached by its path either (attachments.service.ts).
 export const privateHome = () => PRIVATE_HOME.map((p) => join(HOME, p));
+
+// An outpost's key and the star chart's, in any outpost's folder on this machine (and their
+// set-aside and half-written forms): with one, a command that can reach localhost could drive that
+// outpost, or have the chart sign it in to any of them. A plan hides the private files of the
+// outpost the command runs in (sandboxUnreadable in tools.tool.ts); these are hidden in the rest
+// too, by name, since on macOS a command can read anywhere it isn't told not to.
+export const KEY_FILES = `/${CAMP}/\\.(token|chart-key)(\\.[^/]*)?$`;
 
 export type SandboxPlan = {
   writable: string[];      // folders the command may write in (real paths)
@@ -216,8 +233,8 @@ export function sandboxProfile(plan: SandboxPlan): string {
     `(deny file-write* (require-all (regex #"${GIT_RUNS}") ${TEMP_DIRS.map((t) => `(require-not (subpath ${q(t)}))`).join(" ")}))`,
     // Nor a linked folder's hook settings (wherever it is, temp folders included).
     hookSettingsRules(plan),
-    // Reads: not your credentials, and not .env files anywhere.
-    `(deny file-read* ${sub([...PRIVATE_HOME.map((p) => join(HOME, p)), ...(plan.unreadable ?? [])])} (regex #"/\\.env[^/]*$"))`,
+    // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.
+    `(deny file-read* ${sub([...PRIVATE_HOME.map((p) => join(HOME, p)), ...(plan.unreadable ?? [])])} (regex #"/\\.env[^/]*$") (regex #"${KEY_FILES}"))`,
   ].filter(Boolean).join("\n");
 }
 

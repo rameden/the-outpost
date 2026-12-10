@@ -55,7 +55,7 @@ import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
 import { sayingNow, startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
-import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
+import { CHART_KEY_FILE, chartKeyIn, chartLinkIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
 import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
 import { loginPath } from "./shellpath.ts";
@@ -487,7 +487,9 @@ function openChart() {
     chartWin?.setTitle(offWorldTitle(title));
   });
   chartWin.on("closed", () => { chartWin = null; });
-  void chartWin.loadURL(chartUrl);
+  // Signed in as it opens, with a one-time link asked of the chart (chartSignIn).
+  const win = chartWin;
+  void chartSignIn().then((link) => { if (!win.isDestroyed()) void win.loadURL(link ?? chartUrl); });
 }
 
 // `shown`: called once the window is on screen (at once, for one already open).
@@ -865,16 +867,37 @@ async function startChart(): Promise<string> {
   });
 }
 
-// What quitting would stop, as the chart tells it, asked the way its own page asks: the token the
-// page carries, then /api/quitting with it (scripts/launch.ts). A chart that doesn't answer, or
-// takes long, or is an older one without the route, is no reason to hold a quit up: nothing to warn of.
+// The key of the chart this checkout runs, read from its file (desktop/quitting.ts): what the app
+// asks its chart with. None when that chart has never started.
+function chartKeyHere(): string | null {
+  try { return chartKeyIn(readFileSync(join(ROOT, ...CHART_KEY_FILE), "utf8")); } catch { return null; }
+}
+
+// A one-time sign-in link for the chart's window, asked of the chart with its key: its page comes
+// with nothing to ask with, and a window has no other way to be handed a link. Never asked of
+// another machine's chart (remote mode): this checkout's key isn't that chart's, and isn't sent to
+// it. That window signs in with a link pasted into the page, once. Null when there's none to be
+// had (no key yet, a chart from another checkout, no answer): the plain address then, which a
+// window that has signed in before opens by itself.
+async function chartSignIn(): Promise<string | null> {
+  if (fromAfar) return null;
+  const key = chartKeyHere();
+  if (!key) return null;
+  try {
+    const res = await fetch(`http://127.0.0.1:${HUB}/api/login/link`, { method: "POST", headers: { "x-hub-token": key, "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(ASK_WAIT) });
+    return res.ok ? chartLinkIn(await res.json(), HUB) : null;
+  } catch { return null; }
+}
+
+// What quitting would stop, as the chart tells it, asked the way its own page asks: with the
+// chart's key (scripts/launch.ts). A chart that doesn't answer, or takes long, or is an older one
+// without the route, is no reason to hold a quit up: nothing to warn of. (Only ever asked of the
+// chart the app started.)
 async function stops(): Promise<Stop[]> {
   try {
-    const cut = AbortSignal.timeout(ASK_WAIT);
-    const at = `http://127.0.0.1:${HUB}/`;
-    const token = hubTokenIn(await (await fetch(at, { signal: cut })).text());
-    if (!token) return [];
-    const res = await fetch(`${at}api/quitting`, { headers: { "x-hub-token": token }, signal: cut });
+    const key = chartKeyHere();
+    if (!key) return [];
+    const res = await fetch(`http://127.0.0.1:${HUB}/api/quitting`, { headers: { "x-hub-token": key }, signal: AbortSignal.timeout(ASK_WAIT) });
     return res.ok ? stopsIn(await res.json()) : [];
   } catch { return []; }
 }
