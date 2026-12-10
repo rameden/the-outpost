@@ -25,6 +25,10 @@
 // Decorations (seasons.ts) are a fourth, and only for looks: snow, lights, a tint on the orb. Kept
 // in this browser as "camp-season": nothing for off, "auto" to follow the calendar, or one by
 // name. Whichever is on shows as data-season, on top of any pack and any colours.
+//
+// A look is a fifth: how the page is laid out and drawn, not its colours. Kept in this browser as
+// "camp-look": nothing for the look everyone knows, or "ledger" for the cleaner one being tried
+// out (Settings → Appearance). Ledger shows as data-look="ledger", and styles/ledger.css keys on it.
 
 import { useSyncExternalStore } from "react";
 import { storeGet, storeRemove, storeSet } from "../services/api.service.ts";
@@ -76,14 +80,19 @@ const onSeason = (fn: () => void) => { window.addEventListener(SEASON_CHANGED, f
 // The decoration on the page, for whatever draws it (App loads components/Decor.tsx only when there is one).
 export const useSeason = () => useSyncExternalStore(onSeason, () => (document.documentElement.dataset.season as SeasonId | undefined) ?? null);
 
-// The look as Settings shows it: the side showing, and each side's colours. The same object until
-// one of them changes, as useSyncExternalStore needs.
-export type Look = { side: Side; light: PaletteId; dark: PaletteId };
+// The look: the Ledger switch. Anything kept but "ledger" is the look everyone knows.
+export const LOOK_KEY = "camp-look";
+export type LayoutLook = "" | "ledger";
+export const layoutNow = (): LayoutLook => (storeGet(LOOK_KEY) === "ledger" ? "ledger" : "");
+
+// The look as Settings shows it: the side showing, each side's colours, and whether Ledger is on.
+// The same object until one of them changes, as useSyncExternalStore needs.
+export type Look = { side: Side; light: PaletteId; dark: PaletteId; ledger: boolean };
 const LOOK_CHANGED = "camp:look";
-let look: Look = { side: "light", light: "camp", dark: "camp" };
+let look: Look = { side: "light", light: "camp", dark: "camp", ledger: false };
 function lookNow(): Look {
-  const side = sideNow(), light = paletteFor("light"), dark = paletteFor("dark");
-  if (side !== look.side || light !== look.light || dark !== look.dark) look = { side, light, dark };
+  const side = sideNow(), light = paletteFor("light"), dark = paletteFor("dark"), ledger = layoutNow() === "ledger";
+  if (side !== look.side || light !== look.light || dark !== look.dark || ledger !== look.ledger) look = { side, light, dark, ledger };
   return look;
 }
 const onLook = (fn: () => void) => { window.addEventListener(LOOK_CHANGED, fn); return () => window.removeEventListener(LOOK_CHANGED, fn); };
@@ -97,6 +106,7 @@ function show(mode: Mode) {
   if (pack) root.dataset.pack = pack; else delete root.dataset.pack;
   if (isMode(mode)) root.dataset.theme = mode; else delete root.dataset.theme;
   if (palette !== "camp") root.dataset.palette = palette; else delete root.dataset.palette;
+  if (layoutNow() === "ledger") root.dataset.look = "ledger"; else delete root.dataset.look;
   window.dispatchEvent(new Event(LOOK_CHANGED));
   const season = seasonNow();
   if (season === (root.dataset.season ?? null)) return;
@@ -125,6 +135,11 @@ export function setPalette(palette: PaletteId, side: Side = sideNow()) {
   const kept = (p: PaletteId) => (p === "camp" ? "" : p);
   if (side === "light" && storeGet(DARK_PALETTE_KEY) === null) storeSet(DARK_PALETTE_KEY, kept(paletteFor("dark")));
   storeSet(side === "dark" ? DARK_PALETTE_KEY : PALETTE_KEY, kept(palette));
+  fade(() => show(modeNow()));
+}
+// The Ledger switch: on, or back to the look everyone knows ("" is kept for off, like the others).
+export function setLook(choice: LayoutLook) {
+  storeSet(LOOK_KEY, choice === "ledger" ? "ledger" : "");
   fade(() => show(modeNow()));
 }
 export function setSeason(choice: SeasonChoice) {
@@ -168,7 +183,7 @@ export function toggleMode() {
 // As the page opens: what was chosen last time, before anything is drawn. And from then on,
 // whatever another tab changes, and (matching the system) the system going light or dark, which
 // brings that side's colours.
-const KEYS = [MODE_KEY, PALETTE_KEY, DARK_PALETTE_KEY, PACK_KEY, SEASON_KEY];
+const KEYS = [MODE_KEY, PALETTE_KEY, DARK_PALETTE_KEY, PACK_KEY, SEASON_KEY, LOOK_KEY];
 export function startThemes() {
   packKept();
   show(modeNow());

@@ -274,3 +274,21 @@ test("colours are picked for the mode showing: a sun and a moon mark what light 
   expect(rowOf("Colours").querySelector(".look-now")?.textContent).toBe("HarborCool paper and deep blue.Change");
   delete document.documentElement.dataset.theme; delete document.documentElement.dataset.palette; localStorage.clear();
 });
+
+test("Appearance has a Ledger look switch, off by default, that puts data-look on the page and takes it off", () => {
+  localStorage.clear();
+  delete document.documentElement.dataset.look;
+  show("appearance");
+  const row = rowOf("Ledger look");
+  expect(row.textContent).toMatch(/A cleaner layout we are trying out\. Off is the look you know\./);
+  const box = within(row as HTMLElement).getByRole("checkbox", { name: "Ledger look" }) as HTMLInputElement;
+  expect([box.checked, row.querySelector(".switch")?.textContent?.trim()]).toEqual([false, "Off"]);
+  expect(document.documentElement.dataset.look).toBeUndefined();
+  fireEvent.click(box);
+  expect([box.checked, row.querySelector(".switch")?.textContent?.trim()]).toEqual([true, "On"]);
+  expect([document.documentElement.dataset.look, localStorage.getItem("camp-look")]).toEqual(["ledger", "ledger"]);
+  fireEvent.click(box);
+  expect(box.checked).toBe(false);
+  expect([document.documentElement.dataset.look, localStorage.getItem("camp-look")]).toEqual([undefined, ""]);
+  expect(posts).toEqual([]); // the camp is never told: it's this browser's own
+});

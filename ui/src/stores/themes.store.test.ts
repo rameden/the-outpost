@@ -1,6 +1,6 @@
 // Light or dark, and which colours: two choices, kept in this browser and shared with the tour.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DARK_PALETTE_KEY, MODE_KEY, PACK_KEY, PALETTE_KEY, PALETTES, SEASON_KEY, modeNow, packNow, paletteFor, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, sideNow, startThemes, toggleMode, choosePack, wearPack } from "./themes.store.ts";
+import { DARK_PALETTE_KEY, LOOK_KEY, MODE_KEY, PACK_KEY, PALETTE_KEY, PALETTES, SEASON_KEY, modeNow, packNow, paletteFor, paletteNow, layoutNow, seasonChoice, seasonNow, setLook, setMode, setPalette, setSeason, sideNow, startThemes, toggleMode, choosePack, wearPack } from "./themes.store.ts";
 
 const root = document.documentElement;
 beforeEach(() => { localStorage.clear(); wearPack(undefined); localStorage.clear(); delete root.dataset.theme; delete root.dataset.palette; });
@@ -214,4 +214,24 @@ test("a decoration chosen in another tab shows here, and a value nobody knows is
   localStorage.setItem(SEASON_KEY, "easter");
   window.dispatchEvent(new StorageEvent("storage", { key: SEASON_KEY, newValue: "easter" }));
   expect([root.dataset.season, seasonChoice()]).toEqual([undefined, ""]);
+});
+
+test("the Ledger look is off unless kept as \"ledger\": the switch sets and clears data-look and the kept value, and other tabs follow", () => {
+  delete root.dataset.look;
+  // Nothing kept, or a value this page doesn't know, is the look everyone knows.
+  expect(layoutNow()).toBe("");
+  localStorage.setItem(LOOK_KEY, "neon");
+  startThemes();
+  expect([layoutNow(), root.dataset.look]).toEqual(["", undefined]);
+  setLook("ledger");
+  expect([localStorage.getItem(LOOK_KEY), root.dataset.look, layoutNow()]).toEqual(["ledger", "ledger", "ledger"]);
+  setLook("");
+  expect([localStorage.getItem(LOOK_KEY), root.dataset.look, layoutNow()]).toEqual(["", undefined, ""]);
+  // Another tab turns it on: this page follows, and its colours are left as they were.
+  localStorage.setItem(LOOK_KEY, "ledger");
+  window.dispatchEvent(new StorageEvent("storage", { key: LOOK_KEY, newValue: "ledger" }));
+  expect([root.dataset.look, root.dataset.palette]).toEqual(["ledger", undefined]);
+  localStorage.setItem(LOOK_KEY, "");
+  window.dispatchEvent(new StorageEvent("storage", { key: LOOK_KEY, newValue: "" }));
+  expect(root.dataset.look).toBeUndefined();
 });
