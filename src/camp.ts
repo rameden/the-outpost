@@ -290,16 +290,17 @@ function rate(rating: "up" | "down", note: string) {
 }
 
 // The Quartermaster's connectors' prompts, as /server:prompt commands (a line goes to him unless it
-// starts with @someone). Asked for again after each line, without waiting: a server's list can change.
+// starts with @someone). Asked for again after each line, without waiting: a server's list can change,
+// and so can the project (a confidential one leaves remote servers out).
 async function joinPrompts() {
-  try { joinCommands("connectors", (await listPrompts("quartermaster")).map(promptCommand)); } catch { /* none, then */ }
+  try { joinCommands("connectors", (await listPrompts("quartermaster", inProject)).map(promptCommand)); } catch { /* none, then */ }
 }
 
 // One of them typed: filled in by its server and sent to the Quartermaster as an attached file,
 // between connectorData's tags (mcpcontext.service.ts).
 async function runPrompt(c: JoinedCommand, values: Record<string, string>) {
   try {
-    const p = await getPrompt("quartermaster", c.prompt.server, c.prompt.prompt, values);
+    const p = await getPrompt("quartermaster", c.prompt.server, c.prompt.prompt, values, inProject);
     const saved = saveUpload({ name: `${c.prompt.server}-${p.name}-prompt.md`, data: Buffer.from(p.text).toString("base64") });
     return send(`Run the ${c.prompt.server} prompt /${c.name}, attached: @${displayPath(saved.path)}`);
   } catch (e: any) {

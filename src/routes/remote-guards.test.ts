@@ -253,4 +253,6 @@ test("an MCP server's sign-in: started, and come back to, only on the camp's mac
   assert.equal(here.status, 200);
   assert.match(await here.text(), /Not signed in/);
   assert.equal((await call("away", "/api/mcp/signout", { name: "tracker" })).status, 404);
+  // Accepting a server's changed tools needs the key, from anywhere it's sent from (no such server here).
+  assert.equal((await call("away", "/api/mcp/accept", { name: "tracker" })).status, 404);
 });

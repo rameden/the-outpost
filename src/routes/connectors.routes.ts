@@ -10,7 +10,7 @@ import { uploadSaver, type TicketTracker } from "../services/integrations/tracke
 import { TRACKERS, trackerNamed } from "../services/integrations/trackers.service.js";
 import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
-import { reconnect as reconnectMcp } from "../services/integrations/mcp.service.js";
+import { acceptTools as acceptMcpTools, reconnect as reconnectMcp } from "../services/integrations/mcp.service.js";
 import { CALLBACK_PATH as MCP_CALLBACK, McpAuthError, finishSignIn as finishMcpSignIn, signOut as signOutMcp, startSignIn as startMcpSignIn } from "../services/integrations/mcpauth.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
@@ -138,6 +138,14 @@ export const connectorsRoutes: Route[] = [
   // entry, or when it's stuck. Gives back its status, connected or with the error.
   post("/api/mcp/reconnect", { name: text }, async ({ res, body }) => {
     const st = await reconnectMcp(body.name);
+    if (!st) throw refuse(404, `There's no MCP server called "${body.name}" in camp/mcp.json.`);
+    return send(res, 200, st);
+  }),
+
+  // The changed tools of an MCP server, accepted ({ name }): what it lists now is what's kept
+  // (mcppins.service.ts), and the crew is offered them. Gives back its status.
+  post("/api/mcp/accept", { name: text }, async ({ res, body }) => {
+    const st = await acceptMcpTools(body.name);
     if (!st) throw refuse(404, `There's no MCP server called "${body.name}" in camp/mcp.json.`);
     return send(res, 200, st);
   }),

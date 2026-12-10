@@ -20,7 +20,7 @@ import { pullRequestRepos, unlinkedPullRequests } from "../../tools/prtool.tool.
 import { trackerTools } from "../integrations/trackers.service.js";
 import { calendarTool } from "../integrations/gcal.service.js";
 import { ticketsTool } from "../projects/tickets.service.js";
-import { requestDisplay, viewFileFor, type Attachment, type RequestContent } from "./attachments.service.js";
+import { outsidePaths, requestDisplay, viewFileFor, type Attachment, type RequestContent } from "./attachments.service.js";
 import { ask } from "./ask.service.js";
 import { emit } from "./events.service.js";
 import { campHooksFor } from "./hooks.service.js";
@@ -857,7 +857,7 @@ export async function runExpedition(
   if (kept) recordTurn({ ...turn, reply: "", status: "running" });
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined }, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, outside: outsidePaths(opts.attached) }, async () => {
       // A worktree the camp just made gets its setup (installs…) before anyone works in it.
       const setup = await setUpWorkspaces(workspaces, { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji });
       // A held plan being started: its steps go out as the list to fill in, as on approval.
@@ -1006,7 +1006,7 @@ export async function runChat(
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: "user", chat: true, attachments: opts.attached, ...(thread ? { replyTo: opts.replyTo } : {}), thread: turn.thread });
   recordTurn({ ...turn, reply: "", status: "running" });
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined }, () =>
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, outside: outsidePaths(opts.attached) }, () =>
       sessionStart(!thread, spec).then((opening) =>
         runAgent(spec, task, { plain: true, source: "direct", extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined })));
     logQuest("expedition", spec.name, shown, started, result, undefined, where.project, id);
@@ -1058,7 +1058,7 @@ export async function runDirect(
     ? note + task
     : task.map((b, i) => (b.type === "text" && i === task.length - 1 ? { ...b, text: note + b.text } : b));
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined }, () => withQuest(questId, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, outside: outsidePaths(attached) }, () => withQuest(questId, async () => {
       // One writer at a time in a linked folder, here too: another conversation may be working in it.
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
       const folders = foldersToLock(spec);

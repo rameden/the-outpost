@@ -68,4 +68,23 @@
 .hint { border: 0; background: none; border-radius: 6px; padding: 4px 7px; color: var(--muted); font-size: 13px; }
 .hint:hover { color: var(--text); background: var(--surface-2); }
 .form-error { color: var(--bad); font-size: 13px; margin-top: 6px; }
+.paste-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.paste-note .linkish { font-size: inherit; }
+
+/* The meter at the message box's edge (ComposerMeter.tsx): a figure and a plain straight bar under
+   it for each of context and limits. Amber from 80%, red from 95%: the number and its bar, nothing else. */
+.composer-meter { position: relative; flex: 0 1 auto; margin-left: auto; min-width: 0; display: inline-flex; }
+.composer-meter + .composer-end { margin-left: 4px; }
+.meter-btn { display: inline-flex; align-items: center; gap: 12px; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.meter-btn:hover, .meter-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+.meter-fig { display: inline-grid; gap: 2px; min-width: 0; }
+.meter-fig > span { overflow: hidden; text-overflow: ellipsis; }
+.meter-bar { display: block; height: 2px; background: var(--border-strong); }
+.meter-bar > i { display: block; height: 100%; background: var(--muted); }
+.meter-fig.warn, .meter-line.warn { color: var(--accent); }
+.meter-fig.full, .meter-line.full { color: var(--bad); }
+.meter-fig.warn .meter-bar > i { background: var(--accent); }
+.meter-fig.full .meter-bar > i { background: var(--bad); }
+.popover.meter-tip { bottom: 100%; left: auto; right: 0; width: min(340px, 86vw); padding: 10px 12px; z-index: 30; display: grid; gap: 6px; justify-items: start; font-size: 13px; color: var(--text); }
+.meter-line { margin: 0; }
 

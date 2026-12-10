@@ -7,6 +7,7 @@ import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } fro
 import { pageCommand, pageCommands, parseCommand, say, type Sent } from "../services/bus.service.ts";
 import { findCommand, isJoined, promptValues } from "../../../src/shared/commands.ts";
 import { loadConnectorContext, useConnectorContext } from "../stores/connectorContext.store.ts";
+import { ComposerMeter } from "./ComposerMeter.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import type { FeedState } from "../feed/reducer.ts";
 import { suggestReply } from "../feed/suggest.ts";
@@ -24,7 +25,9 @@ import { ChatModel } from "./ChatModel.tsx";
 import { ProjectPick } from "./ProjectPick.tsx";
 import { tell } from "./StatusLine.tsx";
 import { goalStanding, ownLine, parseTyped } from "../utils/goal.ts";
-import { isZip, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
+import { attachInPlace, droppedFolders, folderPath, inPlacePath, isZip, MAX_ZIP, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
+import { pathOf } from "../services/desktop.service.ts";
+import { isLongPaste, pastedFile, pasteSize } from "../utils/longpaste.ts";
 import { noteFile } from "../stores/notes.store.ts";
 import { isOutpostKey } from "../stores/tickets.store.ts";
 import { useDismiss } from "../hooks/usePopover.ts";
@@ -101,6 +104,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const [text, setText] = useState("");
   const [pending, setPending] = useState<PendingAttachment[]>([]);
   const [error, setError] = useState("");
+  const [pasted, setPasted] = useState<{ key: number; text: string } | null>(null); // a long paste that went in as a file, while it can still be taken back
   const [menu, setMenu] = useState<MenuView | null>(null);
   const [workAlone, setWorkAlone] = useState(false); // the Folders panel opened from its label in the bar: by itself, without the + menu
   const [mention, setMention] = useState<Mention | null>(null);
@@ -231,15 +235,26 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   async function addFiles(files: File[]) {
     setError("");
     for (const f of files) {
-      if (isZip(f)) { await addZip(f); continue; } // a zip goes in as the folder it holds
+      const own = inPlacePath(f); // the desktop app, and a big file: attached where it is, not copied
+      if (isZip(f) && !(own && f.size > MAX_ZIP)) { await addZip(f); continue; } // a zip goes in as the folder it holds
+      if (own) { await addInPlace(own, f.name, "file"); continue; }
       const key = add({ kind: "file", name: f.name, status: "uploading", image: (f.type || "").startsWith("image/") });
       try { const r = await uploadFile(f); update(key, { path: r.path, name: r.name, status: "ready" }); }
       catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
     }
   }
 
+  // A file or folder attached by its own path (the desktop app knows it): the camp reads it where it is.
+  async function addInPlace(path: string, name: string, kind: "file" | "folder") {
+    const key = add({ kind, name, status: "uploading" });
+    try { const r = await attachInPlace(path); update(key, { kind: r.kind, path: r.path, name: r.name, status: "ready" }); }
+    catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
+  }
+
   async function addFolder(fileList: FileList) {
     setError("");
+    const own = fileList[0] ? folderPath(fileList[0]) : "";
+    if (own) return addInPlace(own, fileList[0].webkitRelativePath.split("/")[0], "folder");
     const files = [...fileList].filter((f) => !/(^|\/)(node_modules|\.git)(\/|$)|(^|\/)\.DS_Store$/.test(f.webkitRelativePath));
     if (!files.length) return;
     if (files.length > MAX_FOLDER_FILES) return setError(`That folder has ${files.length} files. Attach a folder with up to ${MAX_FOLDER_FILES}.`);
@@ -311,8 +326,28 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     }
   }
 
+  // Text too long for the box goes in as a file, with an Undo by the box that puts it in the
+  // message after all. If it can't be saved, it's pasted as it would have been.
+  async function addPaste(long: string) {
+    setError("");
+    const file = pastedFile(long);
+    const key = add({ kind: "file", name: file.name, status: "uploading" });
+    setPasted({ key, text: long });
+    try { const r = await uploadFile(file); update(key, { path: r.path, name: r.name, status: "ready" }); }
+    catch { keepPasteInline({ key, text: long }); }
+  }
+  function keepPasteInline(p: { key: number; text: string }) {
+    setPending((list) => list.filter((a) => a.key !== p.key));
+    setPasted(null);
+    focus();
+    input.current?.insert(p.text);
+  }
+  const pastedNow = pasted && pending.some((a) => a.key === pasted.key) ? pasted : null;
+
   function onPaste(ev: ClipboardEvent<HTMLElement>) {
     const files = [...(ev.clipboardData?.files ?? [])];
+    const long = files.length ? "" : ev.clipboardData?.getData("text/plain") ?? "";
+    if (isLongPaste(long)) { ev.preventDefault(); void addPaste(long); return; }
     if (!files.length) return;
     ev.preventDefault();
     void addFiles(files.map((f) => (f.name && f.name !== "image.png" ? f : new File([f], `pasted-${Date.now()}.${f.type.split("/")[1] || "png"}`, { type: f.type }))));
@@ -326,7 +361,11 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   function onDrop(ev: DragEvent) {
     ev.preventDefault();
     setDragging(false);
-    const files = [...ev.dataTransfer.files].filter((f) => f.type || f.size > 0); // dropped folders show up empty; use Folder… for those (a .zip goes in as its folder)
+    // In the desktop app a dropped folder goes in where it is. In a browser it shows up empty: use Folder… for those (a .zip goes in as its folder).
+    const folders = droppedFolders(ev.dataTransfer);
+    const files = [...ev.dataTransfer.files].filter((f) => (f.type || f.size > 0) && !folders.some((d) => d.path === pathOf(f)));
+    if (folders.length) setError("");
+    for (const d of folders) void addInPlace(d.path, d.name, "folder");
     if (files.length) void addFiles(files);
   }
 
@@ -357,8 +396,11 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     return crew(at) || crew(followed?.agent) || lead || "quartermaster";
   };
   const target = toWhom(text);
+  // The project the message is for (a follow-up's is its conversation's): a confidential one leaves
+  // remote connectors' resources and prompts out.
+  const forProject = (followed ? followed.project : context?.project) || undefined;
   const connectorContext = useConnectorContext();
-  useEffect(() => { if (S) void loadConnectorContext(target); }, [target, !!S, menu === "main"]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (S) void loadConnectorContext(target, forProject); }, [target, forProject, !!S, menu === "main"]); // eslint-disable-line react-hooks/exhaustive-deps
   const resourcesHere = connectorContext.agent === target ? connectorContext.resources : [];
   // One picked: it waits in the message as a chip, and is read when the message is sent.
   const attachResource = (r: ContextResource) => {
@@ -411,7 +453,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     // A message that starts with / is a command for the page: offer the ones that fit.
     const typed = el ? el.value.slice(0, el.selectionStart) : "";
     if (el && /^\/[a-z0-9_:-]*$/.test(typed) && el.value === typed) {
-      if (typed === "/") void loadConnectorContext(target); // a connector's prompts are / entries too: asked for again as the menu opens
+      if (typed === "/") void loadConnectorContext(target, forProject); // a connector's prompts are / entries too: asked for again as the menu opens
       const items = pageCommands().filter((c) => c.name.startsWith(typed.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
       closeMenu();
       return setMention(items.length ? { items, index: 0, start: 0 } : null);
@@ -593,14 +635,14 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       const agent = toWhom(message);
       for (const res of resources) {
         try {
-          const got = await api<Uploaded & { batch: string; cut: boolean }>("/api/mcp/resource", { agent, server: res.server, uri: res.uri, batch: batch.current });
+          const got = await api<Uploaded & { batch: string; cut: boolean }>("/api/mcp/resource", { agent, server: res.server, uri: res.uri, project: forProject, batch: batch.current });
           batch.current = got.batch;
           attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
         } catch (e) { setError(`${res.name} (${res.server}): ${errorText(e)}`); return null; }
       }
       if (prompt) {
         try {
-          const got = await api<Uploaded & { batch: string }>("/api/mcp/prompt", { agent, server: prompt.server, name: prompt.name, args: prompt.values, batch: batch.current });
+          const got = await api<Uploaded & { batch: string }>("/api/mcp/prompt", { agent, server: prompt.server, name: prompt.name, args: prompt.values, project: forProject, batch: batch.current });
           batch.current = got.batch;
           attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
         } catch (e) { setError(errorText(e)); return null; }
@@ -758,6 +800,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
               )}
             </span>
           )}
+          {/* How full the conversation's context is and your plan's limit, if you've turned it on (Settings → Appearance). */}
+          <ComposerMeter S={S} conversation={followed} />
           {/* Send, at the right end of the row. While a run works the same button is a red Stop, and its
               menu picks what Enter does (Queue or Steer), sending what you've typed that way if there is any. */}
           <span className="composer-end">
@@ -791,6 +835,12 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           )}
         </div>
       </form>
+      {pastedNow && (
+        <div className="paste-note" role="status">
+          That was a lot to paste ({pasteSize(pastedNow.text)}), so it's attached as a file.{" "}
+          <button type="button" className="linkish" onClick={() => keepPasteInline(pastedNow)}>Undo</button>
+        </div>
+      )}
       {error && <div className="form-error">{error}</div>}
       <input type="file" multiple hidden ref={pickFiles} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
       <input type="file" multiple hidden ref={pickFolder} {...{ webkitdirectory: "" }} onChange={(ev) => { if (ev.target.files) void addFolder(ev.target.files); ev.target.value = ""; }} />

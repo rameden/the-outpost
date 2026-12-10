@@ -243,6 +243,13 @@ export function Connectors({ S, refresh }: Panel) {
     } catch (e) { tab?.close(); complain(errorText(e)); }
     finally { setSigning(null); }
   }
+  // Take a server's changed tools as they are now: the crew is offered them again.
+  const [accepting, setAccepting] = useState<string | null>(null);
+  async function accept(name: string) {
+    setAccepting(name);
+    try { await api("/api/mcp/accept", { name }); refresh(); } catch (e) { complain(errorText(e)); }
+    finally { setAccepting(null); }
+  }
   async function signOut(name: string) {
     setSigning(name);
     try { await api("/api/mcp/signout", { name }); refresh(); } catch (e) { complain(errorText(e)); }
@@ -273,14 +280,25 @@ export function Connectors({ S, refresh }: Panel) {
                 {c.description && <div className="meta">{c.description}</div>}
                 {remote && c.host && <div className="meta">At <code>{c.host}</code></div>}
                 <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
+                {remote && <div className="meta">{c.confidentialOk
+                  ? <>Used in confidential projects set to careful (<code>"confidentialOk": true</code>), not in ones with the web off.</>
+                  : <>Not used in confidential projects: what the {w("crew")} sends it leaves this machine. Add <code>"confidentialOk": true</code> to its entry to allow it in ones set to careful.</>}</div>}
                 {oauth && <div className="meta">Signs you in with OAuth · {c.signedIn ? "signed in" : "not signed in"}{c.signedIn && c.scope ? <> · allowed: <code>{c.scope}</code></> : null}</div>}
                 {wantsSignIn
-                  ? <div className="meta" role="status">{c.signedIn ? "The sign-in has run out and couldn't be renewed." : "You haven't signed in to it yet."} Until you sign in, the {w("crew")} works without its tools. Signing in happens in a browser on the {w("camp")}'s own machine.</div>
+                  ? <div className="meta" role="status">{c.wantsScope !== undefined ? <>It needs more access than you granted{c.wantsScope ? <>: signing in again asks for <code>{c.wantsScope}</code></> : null}.</> : c.signedIn ? "The sign-in has run out and couldn't be renewed." : "You haven't signed in to it yet."} Until you sign in, the {w("crew")} works without its tools. Signing in happens in a browser on the {w("camp")}'s own machine.</div>
                   : c.error && <div className="clamp open" style={{ color: "var(--bad)" }}>{c.error}</div>}
+                {!!c.changes?.length && (
+                  <div className="mcp-changes" role="status">
+                    <div className="meta">Its tools changed since you accepted them. Until you accept, the {w("crew")} works without {c.changes.length === 1 ? "this one" : "these"}:</div>
+                    <div className="tool-chips">{c.changes.map((t) => <code key={t.name} className="held" title={t.change === "new" ? "A tool it didn't have before" : "Its description or input changed"}>{t.name} · {t.change === "new" ? "new" : "changed"}</code>)}</div>
+                  </div>
+                )}
                 <div className="tool-chips">{c.tools.map((t) => <code key={t.name} className={t.write ? "write" : ""} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</code>)}</div>
                 <div className="card-actions">
                   <button type="button" className="btn small" disabled={reconnecting === c.name} onClick={() => reconnect(c.name)}
                     title="Start this server again, with its entry in camp/mcp.json as it is now">{reconnecting === c.name ? "Reconnecting…" : "Reconnect"}</button>
+                  {!!c.changes?.length && <button type="button" className="btn small primary" disabled={accepting === c.name} onClick={() => accept(c.name)}
+                    title={`Offer these tools to the ${w("crew")} as the server describes them now`}>{accepting === c.name ? "Accepting…" : "Accept"}</button>}
                   {oauth && (!c.signedIn || wantsSignIn) && <button type="button" className="btn small primary" disabled={signing === c.name} onClick={() => signIn(c.name)}
                     title="Opens the server's own sign-in page in a new tab">{c.signedIn ? "Sign in again" : "Sign in"}</button>}
                   {oauth && c.signedIn && <button type="button" className="btn small" disabled={signing === c.name} onClick={() => signOut(c.name)}

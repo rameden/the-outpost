@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { api } from "../services/api.service.ts";
-import { decorAmbient, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, decorPiles, garland, showMeter, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
 import { GarlandIcon } from "../components/GarlandIcon.tsx";
 import { PALETTES, choosePack, modeNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, useLook, type Look, type Mode, type PaletteId, type SeasonChoice, type Side } from "../stores/themes.store.ts";
@@ -132,6 +132,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
   // A pack of your own: the dialog that makes or changes one. The page wears what comes back (App
   // does, when the camp's state changes); the colours shown here follow it.
   const [packDialog, setPackDialog] = useState<{ pack: PackLine | null } | null>(null);
+  const meterShown = showMeter.use();
   const closePack = useCallback(() => setPackDialog(null), []);
   return (
     <>
@@ -198,6 +199,9 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
       )}
       <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, something hung under the top bar (the little pictures down each card choose what), a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. How much of it shows, whether anything piles up along the bottom, and its visitors are under Change. If your system asks for less motion, nothing moves.</>}>
         <LookNow art={decorNow.art} name={decorNow.name} about={decorAbout} change="Change decorations" onChange={() => setSheet("decor")} />
+      </Row>
+      <Row label="Show context and limits in the message box" help={`A small meter at the message box's edge: how full this conversation's context was at the end of its last run, and ${S.runtime === "claude-code" ? "how much of your plan's tightest limit is used, with when it resets" : "the latest run's spend against the budget, when one is set"}. It turns amber at 80% and red at 95%; hover it for both in full and a link to Usage. Remembered in this browser.`}>
+        <label className="switch"><input type="checkbox" checked={meterShown} aria-label="Show context and limits in the message box" onChange={(ev) => showMeter.set(ev.target.checked)} /> {meterShown ? "Shown" : "Hidden"}</label>
       </Row>
       {sheet === "decor" && (
         <LookSheet title="Decorations" onClose={closeSheet}>

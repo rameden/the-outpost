@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { homedir } from "node:os";
 import { CAMP_ROOT, displayPath, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { steerNote, wrapUpNote } from "../../utils/run-notes.js";
+import { inputSize } from "../../utils/usage.js";
 import { wikiIndex } from "../memory/wiki.service.js";
 import { emit } from "./events.service.js";
 import { identityBlock, mentionedCrewAll, type CrewId } from "../crew/crew.service.js";
@@ -115,10 +116,11 @@ export function crewSetup(spec: AgentSpec): string {
   const runsOn = choice.kind === "auto"
     ? `${autoLabel(choice.preference)} (picks the model and effort run by run)`
     : `${modelName(model)}, ${effort ? `${effort} effort` : "the model's default effort"}`;
-  const webOff = getProject(currentProjectId())?.settings?.web === "off";
+  const web = getProject(currentProjectId())?.settings?.web;
+  const webOff = web === "off";
   const tools = spec.tools.map((t) => ("name" in t.def ? t.def.name : "")).filter((n) => n && !(webOff && (n === "web_search" || n === "web_fetch")));
   const skills = skillNames(spec.skillDirs);
-  const connectors = connectorsFor(spec.id);
+  const connectors = connectorsFor(spec.id, web); // (a confidential project leaves remote ones out)
   return [
     `runs on ${runsOn}`,
     `${resolveTurns(spec)} turns per run`,
@@ -194,6 +196,9 @@ export type AgentResult = {
   status: "done" | "refused" | "cut_off" | "out_of_turns" | "over_budget" | "stopped" | "error";
   turns: number;
   usage: Usage;
+  // What its last model request read in (input + cache read + cache write): how full its context
+  // was when it ended, where usage is every request added up. None for a runner, which doesn't say.
+  lastInput?: number;
   model: string;
   effort?: Effort;
   session?: string;    // where this run's full transcript was saved
@@ -379,6 +384,7 @@ export async function runAgent(
   const project = getProject(currentProjectId());
   const inProject = !!project && project.id !== "general";
   const webOff = project?.settings?.web === "off";
+  // (MCP connectors too: a confidential project leaves remote ones out, mcp.service.ts allowedIn.)
   const isWeb = (t: Tool) => "name" in t.def && (t.def.name === "web_search" || t.def.name === "web_fetch");
   // A task in a conversation can be picked up again (after a dropped connection, a crash, a switch
   // of model): what its tools changed is journaled so it's never done twice (oplog.service.ts).
@@ -393,7 +399,7 @@ export async function runAgent(
     notice(`🔁 ${spec.name} used its ${maxTurns} turns and is carrying on, ${carried} of ${extensions}.`);
     return carryOnNote(carried, extensions, maxTurns);
   };
-  const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id))]
+  const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id, project?.settings?.web))]
     .map((t) => announcingFiles(t, spec.id, me))
     .map((t) => noticingSkills(t, skillsRead))
     .map((t) => hooked(t, me, spec.id)) // a linked folder's hooks: inside the journal, so a reused result doesn't run them again
@@ -429,6 +435,7 @@ export async function runAgent(
   const sentTo = (m: string) => trace.sent(m, () => ({ fixed, steady, moving: movingFor(m), tools: defsFor(m) }));
   const ccReplies = new Map<string, { model?: string; stop?: string | null; usage: Usage }>(); // on the subscription: each reply's tokens, for the trace
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let lastIn = 0;         // what the last request to the API read in (on the subscription: ccReplies' last)
   let lastText = "";
   let cutoffs = 0;
   let stopChecks = 0;
@@ -438,7 +445,9 @@ export async function runAgent(
   let reviewAtEnd = () => {}; // the learning review, once a run has finished well (set below, with the reviewers)
   const finish = (status: AgentResult["status"], note = ""): AgentResult => {
     // (After a fallback the tokens were used at two models' rates: the cost worked out reply by reply is the right one.)
-    const result: AgentResult = { text: lastText + note, status, turns: turn, usage, model, effort, ...(fellBack || router ? { costUsd: spentHere } : {}),
+    const lastReply = [...ccReplies.values()].at(-1);
+    const lastInput = lastReply ? inputSize(lastReply.usage) : lastIn;
+    const result: AgentResult = { text: lastText + note, status, turns: turn, usage, ...(lastInput ? { lastInput } : {}), model, effort, ...(fellBack || router ? { costUsd: spentHere } : {}),
       ...(router ? { route: { choice: autoMode(router.mode), steps: router.steps, use: [...router.use.values()] } } : {}) };
     // Every conversation lands in this agent's own session history, so the next one can build on it.
     const asked = requestText(task).replace(/^\(Sent directly by the user[^)]*\)\s*/, "");
@@ -922,6 +931,7 @@ export async function runAgent(
       usage.output += turnUsage.output;
       usage.cacheRead += turnUsage.cacheRead;
       usage.cacheWrite += turnUsage.cacheWrite;
+      lastIn = inputSize(turnUsage);
       const cost = replyCost(model, turnUsage, resp.usage.iterations);
       spentHere += cost;
       trace.turn({ turn, model, ...(effort ? { effort } : {}), stop: resp.stop_reason, usage: turnUsage, costUsd: cost, ms: Date.now() - askedAt, ...sentTo(model),

@@ -230,6 +230,7 @@ export function App({ store }: { store: FeedStore }) {
   act.current = { command, openPath, toggleFocus, goToNeed, noteIt };
   useEffect(() => hear((ask) => {
     if (ask.do === "command") act.current.command(ask.name, ask.arg);
+    else if (ask.do === "open-activity") { setSettings(null); setView({ kind: "activity", tab: ask.tab }); }
     else if (ask.do === "open-file") { setSettings(null); void act.current.openPath(ask.path, ask.line); } // (Settings steps aside: the file opens over the page)
     else if (ask.do === "open-conversation") { setSettings(null); setView({ kind: "conversation", id: ask.id }); }
     else if (ask.do === "note") act.current.noteIt(ask.text, ask.fresh);

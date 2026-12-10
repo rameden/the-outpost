@@ -12,6 +12,8 @@
 //   sendsIss: false   the metadata doesn't promise an `iss` on the way back
 //   iss: "omit" | "<some issuer>"   leave `iss` off the way back, or name someone else
 //   accessSize: n     how long an access token is
+//   metaIssuer: "<url>"   the issuer its metadata names, when it isn't its own address
+// as.granted is a Map of each access token to the scopes it was granted (give it to startHttpMcp's oauth too).
 //   clients: { id: secret }   clients registered in advance (a secret of "" is a public client)
 import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
@@ -24,8 +26,9 @@ export async function startOAuth(given = {}) {
   const codes = new Map();   // code → { client_id, redirect_uri, challenge, scope, resource }
   const refresh = new Map(); // refresh token → { client_id, scope }
   const valid = new Set();
+  const granted = new Map(); // access token → its scopes
   const make = (n = 32) => randomBytes(n).toString("base64url");
-  const access = () => { const t = make(Math.ceil(options.accessSize * 0.75)).slice(0, options.accessSize); valid.add(t); return t; };
+  const access = (scope) => { const t = make(Math.ceil(options.accessSize * 0.75)).slice(0, options.accessSize); valid.add(t); if (scope) granted.set(t, scope); return t; };
   const json = (res, status, body) => res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
   const clientOf = (id) => clients.get(id) ?? (id in options.clients ? { secret: options.clients[id], redirect_uris: null } : undefined);
   // The client a request to /token or /revoke is from, by Basic or by the form: null when it's wrong.
@@ -47,7 +50,7 @@ export async function startOAuth(given = {}) {
 
       if (at.pathname === "/.well-known/oauth-authorization-server") {
         return json(res, 200, {
-          issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
+          issuer: options.metaIssuer ?? issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
           ...(options.register ? { registration_endpoint: `${issuer}/register` } : {}),
           ...(options.revoke ? { revocation_endpoint: `${issuer}/revoke` } : {}),
           response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"],
@@ -88,7 +91,7 @@ export async function startOAuth(given = {}) {
           if (!c || !proved || c.client_id !== id || c.redirect_uri !== form.get("redirect_uri")) return json(res, 400, { error: "invalid_grant" });
           const again = make();
           refresh.set(again, { client_id: id, scope: c.scope });
-          return json(res, 200, { access_token: access(), token_type: "Bearer", expires_in: 3600, refresh_token: again, ...(c.scope ? { scope: c.scope } : {}) });
+          return json(res, 200, { access_token: access(c.scope), token_type: "Bearer", expires_in: 3600, refresh_token: again, ...(c.scope ? { scope: c.scope } : {}) });
         }
         if (form.get("grant_type") === "refresh_token") {
           const r = refresh.get(form.get("refresh_token"));
@@ -96,7 +99,7 @@ export async function startOAuth(given = {}) {
           refresh.delete(form.get("refresh_token"));
           const again = make();
           refresh.set(again, r);
-          return json(res, 200, { access_token: access(), token_type: "Bearer", expires_in: 3600, refresh_token: again, ...(r.scope ? { scope: r.scope } : {}) });
+          return json(res, 200, { access_token: access(r.scope), token_type: "Bearer", expires_in: 3600, refresh_token: again, ...(r.scope ? { scope: r.scope } : {}) });
         }
         return json(res, 400, { error: "unsupported_grant_type" });
       }
@@ -116,7 +119,7 @@ export async function startOAuth(given = {}) {
   await new Promise((ok, no) => { http.once("error", no); http.listen(0, "127.0.0.1", ok); });
   const issuer = `http://127.0.0.1:${http.address().port}`;
   return {
-    issuer, origin: issuer, options, seen, valid, refresh,
+    issuer, origin: issuer, options, seen, valid, refresh, granted,
     close: () => new Promise((ok) => { http.closeAllConnections?.(); http.close(() => ok()); }),
   };
 }

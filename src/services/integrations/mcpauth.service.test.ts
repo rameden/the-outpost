@@ -26,6 +26,10 @@ const open = await startOAuth();
 const strict = await startOAuth({ register: false, sendsIss: false, clients: { "outpost-given": "cs_given_7f6e5d4c3b2a1908" } });
 const things = await startHttpMcp({ oauth: { issuer: open.issuer, valid: open.valid } });
 const vault = await startHttpMcp({ oauth: { issuer: strict.issuer, valid: strict.valid } });
+// One whose get_whoami needs the "admin" scope; and an authorization server whose metadata names someone else.
+const scoped = await startHttpMcp({ oauth: { issuer: open.issuer, valid: open.valid, granted: open.granted, needs: { get_whoami: "admin" } } });
+const forged = await startOAuth({ metaIssuer: "https://login.example.com" });
+const forgedMcp = await startHttpMcp({ oauth: { issuer: forged.issuer, valid: forged.valid } });
 const API_KEY = "sk_workspace_0a1b2c3d4e5f6071";
 writeFileSync("camp/mcp.json", JSON.stringify({
   servers: {
@@ -34,6 +38,8 @@ writeFileSync("camp/mcp.json", JSON.stringify({
     picky: { url: things.url, auth: "oauth", agents: ["nobody"] },
     given: { url: vault.url, oauth: { clientId: "outpost-given", clientSecret: "cs_given_7f6e5d4c3b2a1908", scope: "read notes" }, agents: ["warden"] },
     keyed: { url: things.url, headers: { Authorization: "Bearer not-a-token-of-theirs" }, agents: ["nobody"] },
+    scoped: { url: scoped.url, auth: "oauth", oauth: { scope: "read" }, agents: ["artificer"] },
+    forged: { url: forgedMcp.url, auth: "oauth", agents: ["nobody"] },
   },
 }));
 
@@ -50,7 +56,7 @@ const { rl } = await import("../../tools/tools.tool.ts");
 
 const server = http.createServer(listener(connectorsRoutes));
 await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
-after(async () => { await closeConnectors(); server.close(); server.closeAllConnections(); rl.close(); for (const s of [open, strict, things, vault]) await s.close(); });
+after(async () => { await closeConnectors(); server.close(); server.closeAllConnections(); rl.close(); for (const s of [open, strict, things, vault, scoped, forged, forgedMcp]) await s.close(); });
 
 // Nobody is ever asked anything by a sign-in: every question put to the user is counted.
 let asked = 0;
@@ -278,6 +284,43 @@ test("when the refresh fails too, in the middle of a run: the server wants a sig
   assert.match((await signIn("tracker")).page, /Signed in to tracker/);
   assert.equal(open.seen.register.length, registered);
   assert.equal((await statusOf("tracker")).state, "connected");
+});
+
+test("a 403 insufficient_scope: the server wants a sign-in for more, nobody is asked, and the next sign-in asks for both", async () => {
+  const first = await post("/api/mcp/signin", { name: "scoped", origin: HERE });
+  assert.equal(new URL(first.json.url).searchParams.get("scope"), "read");
+  await browser(first.json.url);
+  assert.equal((await statusOf("scoped")).scope, "read");
+  // A tool that needs no more works; the one that needs "admin" is refused, and the SDK's retry on a refreshed token can't help.
+  assert.match(await call("artificer", "mcp__scoped__list_things"), /alpha/);
+  const tools = await mcpToolsFor("artificer");
+  await assert.rejects(Promise.resolve(tools.find((t: any) => t.def.name === "mcp__scoped__get_whoami")!.run!({})), /signing in to again to grant it more access/);
+  const st = await statusOf("scoped");
+  assert.equal(st.state, "signin");
+  assert.equal(st.wantsScope, "read admin");
+  assert.match(st.error ?? "", /more access than you granted/);
+  assert.deepEqual(await names("artificer"), [], "until you sign in again, none of its tools");
+  assert.equal(asked, 0);
+  // Sign in again: it asks for what was granted and what the server wanted, and then it works.
+  const again = await post("/api/mcp/signin", { name: "scoped", origin: HERE });
+  assert.equal(new URL(again.json.url).searchParams.get("scope"), "read admin");
+  await browser(again.json.url);
+  const after = await statusOf("scoped");
+  assert.equal(after.state, "connected");
+  assert.equal(after.scope, "read admin");
+  assert.equal(after.wantsScope, undefined);
+  assert.match(await call("artificer", "mcp__scoped__get_whoami"), /You sent Bearer/);
+});
+
+test("authorization server metadata that names another issuer than the address it was found at is refused (RFC 8414 3.3)", async () => {
+  const r = await post("/api/mcp/signin", { name: "forged", origin: HERE });
+  assert.equal(r.status, 502, JSON.stringify(r.json));
+  assert.match(r.json.error, /metadata says it's https:\/\/login\.example\.com/);
+  assert.equal(forged.seen.authorize.length + forged.seen.register.length, 0, "nothing was registered or sent to sign in");
+  // Its own address, with or without the final "/", is the same issuer.
+  forged.options.metaIssuer = `${forged.issuer}/`;
+  const ok = await post("/api/mcp/signin", { name: "forged", origin: HERE });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
 });
 
 test("signing out revokes the tokens and deletes everything kept for the server", async () => {

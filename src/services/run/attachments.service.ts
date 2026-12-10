@@ -3,13 +3,15 @@
 // Images and PDFs go to the model as real image/document blocks (it can see them); everything
 // else is listed by path so the crew can open it with read_file or view_file.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, relative, sep } from "node:path";
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "../../tools/tools.tool.js";
 import { CREW } from "../crew/crew.service.js";
-import { loadLinks } from "../projects/links.service.js";
+import { inside, linkRoot, loadLinks, realTarget, SECRET_NAME } from "../projects/links.service.js";
+import { privateHome } from "./sandbox.service.js";
 import { readArchive, type ArchiveLimits } from "../../utils/zip.js";
 import { fixable } from "../../utils/errors.js";
 import { figmaLines } from "../../utils/figmalinks.js";
@@ -46,17 +48,87 @@ export function newBatch() {
   return `${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString("hex")}`;
 }
 
-// Save one uploaded file. relPath keeps a folder's structure (from the browser's folder picker).
-export function saveUpload(u: { name: string; data: string; batch?: string; relPath?: string }) {
+// Where an upload goes: its batch's folder, under a name made of cleaned segments. relPath keeps
+// a folder's structure (from the browser's folder picker).
+function uploadPlace(u: { name: string; batch?: string; relPath?: string }) {
   const batch = u.batch && /^[\w-]{6,40}$/.test(u.batch) ? u.batch : newBatch();
   const segments = String(u.relPath || u.name).split(/[\\/]+/).map(cleanSegment).filter(Boolean);
-  if (segments.length === 0) throw new Error("Bad file name");
+  if (segments.length === 0) throw fixable("Bad file name");
   const path = join(UPLOADS_DIR, batch, ...segments);
   mkdirSync(dirname(path), { recursive: true });
+  return { path, name: segments[segments.length - 1], batch };
+}
+
+// Save one uploaded file, sent whole (a ticket's text, a screenshot the camp took).
+export function saveUpload(u: { name: string; data: string; batch?: string; relPath?: string }) {
+  const { path, name, batch } = uploadPlace(u);
   const bytes = Buffer.from(u.data, "base64");
   writeFileSync(path, bytes);
-  return { path, name: segments[segments.length - 1], size: bytes.length, batch, image: !!imageType(path) };
+  return { path, name, size: bytes.length, batch, image: !!imageType(path) };
 }
+
+// Save one uploaded file as it arrives (the page's uploads: the request's body is the file), so
+// it's never held whole in memory. It's written beside its place and moved there once it's all
+// in: a file over the limit, or cut off half-way, leaves nothing behind.
+export const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
+export const tooBigToUpload = (limit = MAX_UPLOAD_BYTES) =>
+  Object.assign(fixable(`That file is over ${kb(limit)}, which is the most the page can send. Mention it by its path with @ (if it's in the outpost's folder or a linked one), or drop it on the desktop app, which reads it where it is.`), { tooBig: true });
+export async function saveUploadStream(body: AsyncIterable<Buffer>, u: { name: string; batch?: string; relPath?: string }, limit = MAX_UPLOAD_BYTES): Promise<ReturnType<typeof saveUpload>> {
+  const { path, name, batch } = uploadPlace(u);
+  const part = `${path}.${randomBytes(4).toString("hex")}.part`;
+  const out = createWriteStream(part);
+  const failed = new Promise<never>((_, no) => out.once("error", no));
+  failed.catch(() => {}); // heard below, or not at all
+  let size = 0;
+  try {
+    for await (const chunk of body) {
+      size += chunk.length;
+      if (size > limit) throw tooBigToUpload(limit);
+      if (!out.write(chunk)) await Promise.race([once(out, "drain"), failed]);
+    }
+    await Promise.race([new Promise<void>((ok) => out.end(ok)), failed]);
+    renameSync(part, path);
+  } catch (e) {
+    out.destroy();
+    rmSync(part, { force: true });
+    throw e;
+  }
+  return { path, name, size, batch, image: !!imageType(path) };
+}
+
+// ---------- Files where they are ----------
+// A file or folder outside the outpost's folder and its linked ones, attached by its own path
+// (the desktop app does this for a big file or a folder: nothing is copied). The camp has to be
+// able to read it, and it can't be a secret or one of your credential folders. What comes back is
+// where it really is (symlinks followed): the run it's sent with may read exactly that, a folder's
+// files included, and nothing beside it (tools.tool.ts, campPath).
+export function outsideFile(path: string): { path: string; name: string; kind: "file" | "folder"; size?: number } {
+  if (!isAbsolute(path)) throw fixable("That isn't a full path.");
+  let real: string;
+  try { real = realpathSync.native(resolve(path)); } catch { throw fixable(`${path} isn't there.`); }
+  if (real.split(sep).some((seg) => SECRET_NAME.test(seg)) || privateHome().some((p) => real === p || real.startsWith(p + sep))) throw fixable(`${path} looks like a secret (keys, .env, credentials), so it isn't attached.`);
+  // The outpost's own folder and the linked ones keep their own rules (campPath): what those turn
+  // down isn't let in this way.
+  if ([CAMP_ROOT, ...loadLinks().map(linkRoot)].some((root) => inside(real, realTarget(root)))) throw fixable(`${path} is off limits.`);
+  const stat = statSync(real);
+  if (!stat.isFile() && !stat.isDirectory()) throw fixable(`${path} isn't a file or a folder.`);
+  try { accessSync(real, stat.isDirectory() ? constants.R_OK | constants.X_OK : constants.R_OK); } catch { throw fixable(`${path} can't be read from here.`); }
+  return { path: real, name: basename(real), kind: stat.isDirectory() ? "folder" : "file", ...(stat.isFile() ? { size: stat.size } : {}) };
+}
+
+// A path to attach where it is: one inside the outpost's folder or a linked one goes by the name
+// the crew knows it by, under those rules; any other is an outside file.
+export function attachInPlace(path: string): ReturnType<typeof outsideFile> {
+  if (!isAbsolute(path)) throw fixable("That isn't a full path.");
+  let abs: string | undefined;
+  try { abs = campPath(path, "read"); } catch { /* outside, or off limits there */ }
+  if (abs === undefined || !existsSync(abs)) return outsideFile(path);
+  const stat = statSync(abs);
+  return { path: displayPath(abs), name: basename(abs), kind: stat.isDirectory() ? "folder" : "file", ...(stat.isFile() ? { size: stat.size } : {}) };
+}
+
+// The outside files among what a request has attached: what its run may read (context.service.ts).
+export const outsidePaths = (attached: Attachment[] = []) => attached.flatMap((a) => (a.path && isAbsolute(a.path) ? [a.path] : []));
 
 // A folder sent as a .zip: unpacked into the message's upload folder, as if picked with Folder….
 // The archive is read entry by entry (zip.ts), never by an unzip program, and every path is
@@ -152,8 +224,7 @@ export function findFileRefs(text: string): Attachment[] {
 // (a linked repo with hundreds of files) get an overview, so the prompt stays small and the agent
 // explores with list_dir, glob, and grep.
 const LIST_ALL_UP_TO = 40;
-function describeFolder(path: string): string {
-  const root = campPath(path, "read");
+function describeFolder(root: string): string {
   const shown = displayPath(root);
   const files: string[] = [];
   let total = 0;
@@ -211,7 +282,7 @@ export function buildRequest(text: string, attachments: Attachment[] = []): { co
   const lines: string[] = [];
   const attached: Attachment[] = [];
 
-  for (const a of unique) {
+  for (let a of unique) {
     if (a.kind === "url") {
       if (!a.url || !/^https?:\/\//i.test(a.url)) continue;
       // A Figma link is a design to open with the figma tool, and a Linear issue's link an issue to
@@ -223,11 +294,17 @@ export function buildRequest(text: string, attachments: Attachment[] = []): { co
     }
     if (!a.path) continue;
     let abs: string;
-    try { abs = campPath(a.path, "read"); } catch { continue; }
+    try { abs = campPath(a.path, "read"); }
+    catch {
+      // Not in the outpost's folder or a linked one: a file attached by its own path, if it's one
+      // of the attachments (never a path that was only typed) and the camp may read it.
+      if (!attachments.includes(a) || !isAbsolute(a.path)) continue;
+      try { abs = outsideFile(a.path).path; a = { ...a, path: abs }; } catch { continue; }
+    }
     if (!existsSync(abs)) continue;
     attached.push(a);
     if (a.kind === "folder" || statSync(abs).isDirectory()) {
-      lines.push(describeFolder(a.path));
+      lines.push(describeFolder(abs));
       continue;
     }
     const size = statSync(abs).size;
