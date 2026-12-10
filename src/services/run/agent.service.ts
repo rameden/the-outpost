@@ -578,7 +578,8 @@ export async function runAgent(
     restored.messages.forEach((m, i) => { if (restored.authors?.[i]) authorOf.set(m, restored.authors[i]!); });
     for (const m of messages) if (m.role === "assistant" && Array.isArray(m.content)) for (const b of m.content as any[]) if (b?.type === "tool_use") usedIds.add(String(b.id));
   }
-  // Saved after every message added, so what's on disk is never more than a turn behind.
+  // Saved after every message added (written in the background: what's on disk may be a save or two
+  // behind, which the journal covers, as runstore.store.ts says).
   // Once the outpost is closing nothing more is saved: what's on disk is the run as it stood when
   // it was cut off, which is what gets picked up. (Saved after that, it would hold "aborted" as the
   // result of a call that was under way, and the same call made again would no longer be known to
@@ -1092,8 +1093,8 @@ export async function runAgent(
   // The run is over on its own terms: its journal and transcript are closed, and nothing of it is
   // continued. Except when what stopped it was the outpost closing (a restart, an update): then
   // both are left as a crash would leave them, so a reply after the restart carries on from here
-  // and doesn't make the same change twice. Nothing is written now (see saveRun): both files are
-  // already there if the process goes this instant.
+  // and doesn't make the same change twice. Nothing is written now (see saveRun): the journal is
+  // already there if the process goes this instant, and the transcript's last saves are written as it exits.
   const close = (r: AgentResult) => {
     crewDone(spec.id); // (they're no longer using the browser, and nothing waits to be given back to them)
     if (r.status === "stopped" && campClosing()) { journal?.abandon(); store?.abandon(); return; }
