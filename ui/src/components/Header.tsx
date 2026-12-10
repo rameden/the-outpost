@@ -315,7 +315,6 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
           [
             // The browser: it opens on its stage beside the conversation (or /browser), and never by itself.
             onBrowser && { label: browserOut ? "Browser: in its own window" : browser ? "Close the browser" : "Browser", icon: "globe", checked: !!browser || !!browserOut, onClick: onBrowser,
-              says: browserOut ? "Bring its window forward" : browser ? "Its tabs stay open" : "Open it beside the conversation",
               title: browserOut ? "In its own window. Click to bring it forward." : browser ? "Close the browser (Esc). Its tabs stay open." : "Browser: open it beside the conversation (/browser)" },
             onToggleFocus && { label: "Focus mode", icon: "focus", checked: !!focused, wide: true, onClick: onToggleFocus,
               title: focused ? "Leave focus: bring back the panels it closed" : "Focus: close the workspace, files, notes and terminal, leaving the conversation" },

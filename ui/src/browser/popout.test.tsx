@@ -209,7 +209,6 @@ test("the ··· menu's browser row says where the browser is", async () => {
   render(<Header S={null} store={createFeedStore()} conn="live" refresh={() => {}} browser={false} browserOut onBrowser={onBrowser} />);
   act(() => screen.getByRole("button", { name: "More" }).click());
   const row = screen.getByRole("menuitemcheckbox", { name: "Browser: in its own window" });
-  expect(row.textContent).toContain("Bring its window forward");
   expect(row.getAttribute("aria-checked")).toBe("true");
   act(() => row.click());
   expect(onBrowser).toHaveBeenCalled();
