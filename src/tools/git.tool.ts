@@ -6,9 +6,11 @@
 //
 // It never asks for approval, so it's narrow on purpose:
 //   - git runs directly (no shell), only these five subcommands, never a pager or an editor
-//   - flags that run programs or read files outside the repository are refused
-//     (--ext-diff, --textconv, --no-index, --output, blame --contents, -O<file>…), and the
-//     repository's own config can't switch them back on. That config may have been written by a
+//   - only the flags on each subcommand's list are taken, written out in full
+//     (gitflags.service.ts): git would read "blame --conte=<file>" as --contents and print any file,
+//     so abbreviations aren't, and neither is anything that runs programs or reads files outside
+//     the repository (--ext-diff, --textconv, --no-index, --output, -O<file>…). The repository's
+//     own config can't switch those back on. That config may have been written by a
 //     sandboxed command, and this git runs outside the sandbox, so everything in it that names a
 //     program is overridden: external diff, textconv, fsmonitor, hooks, clean/smudge filters
 //     (see gitSafeEnv in sandbox.service.ts). A submodule's working tree isn't examined, because git
@@ -23,6 +25,7 @@ import { campPath, type Tool } from "./tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { currentSignal } from "../services/run/context.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
+import { refusedGitArgs } from "../services/run/gitflags.service.js";
 import { w } from "../services/crew/words.service.js";
 import { CAMP } from "../config/paths.js";
 
@@ -32,11 +35,6 @@ type Sub = (typeof GIT_SUBCOMMANDS)[number];
 const TIMEOUT_MS = 30_000;
 const MAX_BYTES = 4_000_000;
 
-// Flags that run another program, read a file from outside the repository, or write a file.
-const REFUSED_FLAG = /^(--output|--no-index|--ext-diff|--textconv|--contents|--ignore-revs-file|-O|--orderfile|--exec|--upload-pack|--open-files-in-pager|--show-signature|--git-dir|--work-tree|--config-env|--paginate|--ignore-submodules|--submodule)/;
-// "status -v" prints a diff, and that diff applies the repository's textconv programs.
-const STATUS_VERBOSE = /^(--verbose|-[a-zA-Z]*v)/;
-
 // Left out of every diff, log, status, and show: the secret names the file tools refuse.
 const SECRET_EXCLUDES = [
   "**/.env*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/id_ecdsa*", "**/.netrc", "**/.npmrc", "**/.pypirc",
@@ -44,18 +42,20 @@ const SECRET_EXCLUDES = [
   `${CAMP}/**`, // the camp's own records: agents' memory and sessions, your settings (gitignored, but just in case)
 ].map((g) => `:(exclude,glob,icase)${g}`);
 
-// Why an argument isn't allowed, or null when it's fine.
-export function refusedArg(arg: string, sub?: string): string | null {
-  if (sub === "status" && STATUS_VERBOSE.test(arg)) return `status ${arg} isn't available here (its diff can run programs). Use diff for what changed.`;
-  if (REFUSED_FLAG.test(arg)) return `${arg.split("=")[0]} isn't available here (it can run programs or read files outside the repository).`;
-  if (/%G/.test(arg)) return "Signature checks (%G… formats) aren't available here.";
-  if (arg.startsWith("-")) return null;
-  // A path, a revision, or rev:path. Stay inside the repository and away from secrets.
+// Why a revision, a path or rev:path (or a flag's value that names one) isn't allowed, or null
+// when it's fine: it stays inside the repository and away from secrets.
+function refusedPath(arg: string): string | null {
   const path = arg.includes(":") ? arg.slice(arg.indexOf(":") + 1) : arg;
   if (path.startsWith("/") || path.startsWith("~") || /(^|\/)\.\.(\/|$)/.test(path)) return `${arg} points outside the repository.`;
   if (path.split("/").some((seg) => SECRET_NAME.test(seg))) return `${arg} looks like a secret (keys, .env, credentials) and is off limits.`;
   if (/^camp(\/|$)/.test(path)) return `${arg} is the ${w("camp")}'s private record, not part of the project's history.`;
   return null;
+}
+
+// Why these arguments aren't allowed, or null when they're fine: only the flags on the
+// subcommand's list (gitflags.service.ts), written out in full, and paths that stay in bounds.
+export function refusedArgs(sub: Sub, args: string[]): string | null {
+  return refusedGitArgs(sub, args, refusedPath);
 }
 
 // The command line for one request: fixed safety settings, the subcommand, its flags, and the
@@ -115,10 +115,8 @@ export function gitFor(self: string): Tool {
       if (!GIT_SUBCOMMANDS.includes(subcommand)) return `Only ${GIT_SUBCOMMANDS.join(", ")} are available (git is read-only here).`;
       if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) return "args must be a list of strings, one flag, revision, or path each.";
       if (args.length > 40) return "That's too many arguments; narrow it down.";
-      for (const a of args) {
-        const why = refusedArg(a, subcommand);
-        if (why) return why;
-      }
+      const why = refusedArgs(subcommand, args);
+      if (why) return why;
       const dir = campPath(String(where), "read", self);
       if (!statSync(dir).isDirectory()) return `${where} is a file. Put the repository folder in "in" and the file in args.`;
       // status, diff and blame read working files through the repository's clean filters: switch those off.

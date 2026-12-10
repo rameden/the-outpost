@@ -26,6 +26,7 @@ import { homedir } from "node:os";
 import { shellSettings, approvalLevel, skillCommands, type ApprovalLevel } from "../outposts/settings.service.js";
 import { currentProjectId } from "./context.service.js";
 import { getProject } from "../projects/conversations.service.js";
+import { refusedGitArgs, type GitSub } from "./gitflags.service.js";
 
 // How shell commands are approved for the run that's asking: its project's own level if it set
 // one, else the camp's. ("ask": everything waits for you. "safe": simple read-only commands
@@ -119,6 +120,16 @@ function gitBranchOnlyLists(args: string[]): boolean {
     return false;
   }
   return true;
+}
+
+// git status, diff, log, show and blame run without asking only with the flags the crew's git tool
+// takes, written out in full (gitflags.service.ts): git reads "--conte=<file>" as blame's
+// --contents, and "diff --no-index" compares any two files. The paths are checked word by word above.
+const READ_GIT = new Set<string>(["status", "diff", "log", "show", "blame"]);
+function gitFlagsOk(words: string[]): boolean {
+  if (words[0] !== "git" || !READ_GIT.has(words[1])) return true;
+  const args = words.slice(2).map((w) => w.replace(/^['"]|['"]$/g, ""));
+  return refusedGitArgs(words[1] as GitSub, args, () => null) === null;
 }
 
 // ---------- Commands made of several parts ----------
@@ -240,7 +251,7 @@ function simpleApproval(cmd: string, yours: string[]): "builtin" | "yours" | nul
     if (/(^|[/:])camp\/agents(\/|$)/.test(bare) || /[*?[]/.test(bare)) return null; // private workspaces; globs
   }
   const matches = matcher(cmd);
-  if (DEFAULT_ALLOW.some(matches) && (!matches("git branch") || gitBranchOnlyLists(words.slice(2)))) return "builtin";
+  if (DEFAULT_ALLOW.some(matches) && (!matches("git branch") || gitBranchOnlyLists(words.slice(2))) && gitFlagsOk(words)) return "builtin";
   return yours.some(matches) ? "yours" : null;
 }
 

@@ -57,3 +57,14 @@ test("shell: everything else still asks", () => {
   ];
   for (const cmd of risky) assert.ok(!isAutoApproved(cmd), cmd);
 });
+
+test("shell: git runs without asking only with flags written out in full (audit S3)", () => {
+  for (const cmd of [
+    "git blame --conte=package.json README.md", "git blame --contents package.json README.md", "git blame '--conte=x' README.md",
+    "git diff --no-index camp/slack.json package.json", "git diff --no-ind a b", "git status --verb", "git status -sv",
+    "git blame --ignore-revs-fi=x README.md", "git log --show-sig", "git log --format=%G?",
+  ]) assert.ok(!isAutoApproved(cmd), cmd);
+  for (const cmd of ["git status -sb", "git diff --stat HEAD~1", "git log --oneline -n 10 --author=me", "git show --name-only HEAD", "git blame -L 10,20 -w src/a.ts"]) {
+    assert.ok(isAutoApproved(cmd), cmd);
+  }
+});
