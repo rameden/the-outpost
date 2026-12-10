@@ -210,6 +210,8 @@
   {"method":"POST","path":"/api/send","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/shell","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/shell-reviewer","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
+  {"method":"GET","path":"/api/side","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/side","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/skills","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/skills/always","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/skills/curate","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
