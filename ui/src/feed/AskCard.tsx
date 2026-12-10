@@ -5,6 +5,7 @@
 
 import { memo, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { OPEN_BROWSER } from "../services/bus.service.ts";
 import { cx, shown, when } from "../utils/format.ts";
 import { ASK_LABELS, LIKE, REPLACE_LATER, REPLACE_START, START_LATER, askOutcome, heldAnswer } from "./asks.ts";
 import type { AskNode } from "./reducer.ts";
@@ -97,7 +98,11 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
         </>
       ) : (
         <>
-          <div className="ask-note">{ASK_LABELS[kind]?.note ?? ""}</div>
+          <div className="ask-note">
+            {ASK_LABELS[kind]?.note ?? ""}
+            {/* The page they're asking about: the card never opens the browser by itself, so it has the way to it. */}
+            {kind === "browser" && <> <button type="button" className="linkish" onClick={() => window.dispatchEvent(new Event(OPEN_BROWSER))}>Open the browser</button></>}
+          </div>
           <div className="ask-row">
             {kind === "plan" && choosing ? (
               <>

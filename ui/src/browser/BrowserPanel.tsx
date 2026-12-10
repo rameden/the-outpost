@@ -1,9 +1,10 @@
-// The Browser panel: a real page beside the conversation, for looking at what you're building
-// (a local preview, say) without leaving the outpost.
+// The browser: a real page in the outpost, for looking at what you're building (a local preview,
+// say) without leaving it. It's drawn on the stage (BrowserStage.tsx), or in a window of its own
+// (BrowserWindow.tsx).
 //
-// The outpost's server runs one headless Chrome, and this panel shows its tabs: a tab strip (+
+// The outpost's server runs one headless Chrome, and this shows its tabs: a tab strip (+
 // for a new one), back, forward and reload, an address bar, and the front tab's page as a stream
-// of pictures you can click and type into (BrowserView.tsx). Hiding the panel stops the pictures,
+// of pictures you can click and type into (BrowserView.tsx). Closing it stops the pictures,
 // not the tabs. Where no Chrome can be found it says why, and how to point the outpost at one.
 //
 // The camera attaches a picture of the page to the message box (onAttach): the visible area, or

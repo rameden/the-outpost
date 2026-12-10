@@ -1,6 +1,6 @@
 // The in-app browser: the tabs of the outpost's one headless Chrome, and the pages that watch them.
 //
-// The Browser panel beside the conversation shows a tab as a stream of JPEG frames (Chrome's
+// The browser in the outpost's page shows a tab as a stream of JPEG frames (Chrome's
 // screencast) and sends your clicks and keys back; this is what sits between them. It keeps the
 // tabs' addresses, titles and loading state current from Chrome's own events, keeps each tab's
 // last 200 console lines and 300 requests (devtools.service.ts, for the panel's Console and

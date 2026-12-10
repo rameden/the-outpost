@@ -36,7 +36,7 @@ export const PRIORITIES = ["low", "medium", "high"] as const;
 export type TicketPriority = (typeof PRIORITIES)[number];
 // from: what it was made from. note: one of your notes (its id); plan: a plan in a conversation
 // (the conversation's id); conversation: asked for in one (by the crew's tool).
-// report: a bug report recorded in the Browser panel (its id, br-…: bugreports.store.ts).
+// report: a bug report recorded in the browser (its id, br-…: bugreports.store.ts).
 export type TicketFrom = { kind: "note" | "plan" | "conversation" | "report"; id: string; title: string };
 export type OutpostTicket = {
   key: string; title: string; criteria: string[]; description: string; status: TicketStatus; labels: string[];

@@ -1,4 +1,4 @@
-// Who has the page, above the Browser panel's view, when it isn't simply you: a crew member using
+// Who has the page, above the browser's view, when it isn't simply you: a crew member using
 // it (Take over makes it yours, and their browser tools wait), or you, having taken it from them
 // (Give back hands it over again). A crew member busy in a tab other than the one showing gets a
 // Show button to bring their tab to the front. A crew member's tab showing between their calls (or

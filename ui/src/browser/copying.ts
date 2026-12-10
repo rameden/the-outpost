@@ -1,4 +1,4 @@
-// Getting things out of the Browser panel: onto the clipboard (as the rest of the page copies, with
+// Getting things out of the browser: onto the clipboard (as the rest of the page copies, with
 // navigator.clipboard), or into a file the page downloads.
 
 // What's said when the clipboard says no: a page that isn't in front, a browser that asks first and

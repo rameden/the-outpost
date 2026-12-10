@@ -1,4 +1,4 @@
-// The Browser panel against a stand-in server (the /api/browser routes, src/shared/browser.ts):
+// The browser against a stand-in server (the /api/browser routes, src/shared/browser.ts):
 // the address bar goes places and shows what the server says no to, tabs switch and close, the
 // stream is for the front tab, a click lands at the right place on the page, and a computer
 // with no Chrome is told how to point at one.

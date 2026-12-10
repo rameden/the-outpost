@@ -1,4 +1,4 @@
-// A bug report arriving from outside: a file handed over and imported in the Browser panel, or
+// A bug report arriving from outside: a file handed over and imported in the browser, or
 // one sent through an upload link (reportlinks.service.ts). Either way it was made on someone
 // else's machine (by the recorder extension, extension/recorder, if it's honest), and none of it
 // is trusted:

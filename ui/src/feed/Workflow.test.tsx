@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetScribeDrafts } from "../stores/scribedrafts.store.ts";
-import { hear, type Ask } from "../services/bus.service.ts";
+import { hear, OPEN_BROWSER, type Ask } from "../services/bus.service.ts";
 import { setCrewColors } from "../utils/format.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import type { CampState } from "../types/camp.ts";
@@ -427,6 +427,22 @@ test("ticked findings can be put in the message box as a request to post them; n
   expect(text).not.toMatch(/must fix|should fix/); // severity labels are ours, not for the author
   expect(calls).toEqual([]);
   expect(postRequest([])).toMatch(/^Post these findings/);
+});
+
+test("a crew member asking to click on a site: the card has a way to open the browser, and doesn't open it by itself", () => {
+  const ask = { kind: "ask" as const, id: "n1", askId: "ask_8", askKind: "browser" as const, who: "Test Pilot", outcome: null,
+    title: "🌐 The Test Pilot wants to click and type on example.com:", body: "Click \"Sign up\"\n\nOn https://example.com/" };
+  const opened = vi.fn();
+  window.addEventListener(OPEN_BROWSER, opened);
+  render(<AskCard ask={ask} />);
+  expect(opened).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Open the browser" }));
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(calls).toEqual([]); // opening it answers nothing
+  window.removeEventListener(OPEN_BROWSER, opened);
+  cleanup();
+  render(<AskCard ask={{ ...ask, askId: "ask_7", askKind: "shell" as const }} />);
+  expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
 });
 
 test("a review to post waits on a card with its exact text: post it as you, don't, or say what to change", async () => {

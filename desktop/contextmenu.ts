@@ -6,7 +6,7 @@
 // right-click (its "context-menu" event), and opens nothing when the template is empty.
 //
 // A page that wants a menu of its own still has it: one that calls preventDefault on its
-// contextmenu event (the bookmarks bar, the Browser section's picture) never gets here.
+// contextmenu event (the bookmarks bar, the browser's picture) never gets here.
 
 import type { MenuItemConstructorOptions } from "electron";
 

@@ -120,7 +120,7 @@ export function ticketDraftOf(report: BugReport): BugTicketDraft {
         "It can be read with `bug_report` and replayed with `bug_report_replay` (which asks first)." +
         (outside.via === "file" && outside.name ? `\n\nThe file was named:\n\n${fence(outside.name)}` : "") +
         (report.title ? `\n\nIts own title:\n\n${fence(report.title)}` : "")
-      : `Bug report \`${report.id}\`, recorded ${date(report.created)} in the Browser panel. It can be read with \`bug_report\` and replayed with \`bug_report_replay\`.`,
+      : `Bug report \`${report.id}\`, recorded ${date(report.created)} in the browser. It can be read with \`bug_report\` and replayed with \`bug_report_replay\`.`,
     `## Steps to reproduce\n${listed ? said(listed) : "_Nothing was done on the page while recording._"}`,
     `## Expected\n${report.expected ? said(report.expected) : "_Not said in the report._"}`,
     `## Actual\n${actual ? said(actual) : "_Not said in the report._"}`,

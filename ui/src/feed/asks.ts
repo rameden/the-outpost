@@ -9,7 +9,7 @@ export const ASK_LABELS: Record<AskKind, { note: string; yes?: string; done?: st
   shell: { note: "This runs on your machine.", yes: "Run command", done: "✓ Command allowed" },
   job: { get note() { return `It runs on schedule while ${w("hq")} is open.`; }, yes: "Schedule it", done: "✓ Job scheduled" },
   tool: { get note() { return `This connector tool makes changes outside the ${w("camp")}.`; }, yes: "Allow", done: "✓ Allowed" },
-  browser: { note: "This is a site on the web, not one on your machine. You can watch it in the Browser section, and take over there.", yes: "Allow on this site", done: "✓ Allowed on this site for this task" },
+  browser: { note: "This is a site on the web, not one on your machine. You can watch it in the browser, and take over there.", yes: "Allow on this site", done: "✓ Allowed on this site for this task" },
   question: { get note() { return `The ${leadName()} is waiting for your answer before planning.`; } },
   describe: { note: "This replaces the pull request's description on GitHub, under your name, with exactly what's written here. Nothing else about the pull request changes.", yes: "Update as me", done: "✓ Updated as you" },
   post: { note: "This goes on GitHub under your name, exactly as written here, where everyone on the pull request can read it. It is a comment only: it doesn't approve or block.", yes: "Post as me", done: "✓ Posted as you" },

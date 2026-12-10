@@ -1,4 +1,4 @@
-// The Test Pilot's bug report tools: read a report the user recorded in the Browser panel, replay
+// The Test Pilot's bug report tools: read a report the user recorded in the browser, replay
 // its steps in their own tab to see where behaviour diverges, and get a Playwright test of it.
 //
 // A report is what a page said and did, and the user's notes on it: it reaches the crew marked as
@@ -142,7 +142,7 @@ export function bugReportFor(self: string): Tool[] {
 
   return [
     tool("bug_report",
-      "Bug reports the user recorded in the Browser panel, or was sent by someone else (those say so): their steps on a page with a locator for each thing clicked or typed into, the console and the requests, and their notes. " +
+      "Bug reports the user recorded in the browser, or was sent by someone else (those say so): their steps on a page with a locator for each thing clicked or typed into, the console and the requests, and their notes. " +
       "{action: \"list\"} lists them; {action: \"read\", id} gives one in full (steps, what failed, what the user said happened and expected); " +
       "{action: \"shot\", id, step} shows the picture taken after a step (step \"end\" for the page as they left it). Read one before replaying it.",
       { action: { type: "string", enum: ["list", "read", "shot"] }, id: ID, step: { type: ["number", "string"], description: "For shot: the step's number, or \"end\"." } }, ["action"],
@@ -150,7 +150,7 @@ export function bugReportFor(self: string): Tool[] {
         if (action === "list") {
           const all = listReports();
           return all.length ? reportsAsData(all.slice(0, 50).map((r) => `- ${r.id} (${dateTime(r.created)}): ${r.title} — ${r.steps} steps on ${r.url}${r.failed ? `, ${r.failed} failed request${r.failed === 1 ? "" : "s"}` : ""}${r.errors ? `, ${r.errors} console error${r.errors === 1 ? "" : "s"}` : ""}${r.from ? ` (not recorded here: ${r.from === "link" ? "sent in through a link" : "imported from a file"})` : ""}`).join("\n"))
-            : "No bug reports have been recorded yet. The user records one with the Record button in the Browser panel.";
+            : "No bug reports have been recorded yet. The user records one with the Record button in the browser.";
         }
         const r = report(id);
         if (action === "shot") {
@@ -163,12 +163,12 @@ export function bugReportFor(self: string): Tool[] {
           // Shown only within what a model takes: a picture bigger than that (one that came in a file can be) is said to be there, not shown.
           // (Judged by what it says of itself before anything is decoded, so blocking parts out never starts on one that's too big.)
           const size = cleanJpeg(kept);
-          if (kept.length > SHOW_BYTES || (size && (size.width > SHOW_SIDE || size.height > SHOW_SIDE))) return `The picture for step ${String(step)} of ${r.id} is too big to show you here${size ? ` (${size.width}×${size.height})` : ""}. The user can see it in the Browser panel.`;
+          if (kept.length > SHOW_BYTES || (size && (size.width > SHOW_SIDE || size.height > SHOW_SIDE))) return `The picture for step ${String(step)} of ${r.id} is too big to show you here${size ? ` (${size.width}×${size.height})` : ""}. The user can see it in the browser.`;
           let data: Buffer | number | null = kept;
           try { data = cut ? blockedShot(r.id, name, cut, kept) : kept; } catch (e) { if (e instanceof JpegUnsupported) return `The picture for step ${String(step)} of ${r.id} has parts the user blocked out, and it can't be shown here with them blocked out.`; throw e; }
           if (!data) return `There's no picture for step ${String(step)} of ${r.id}.`;
           // (Blocking parts out writes the picture again, and that can come out bigger than it was.)
-          if (typeof data === "number") return `The picture for step ${String(step)} of ${r.id}, with the parts the user blocked out, is too big to show you here (${(data / 1024 / 1024).toFixed(1)} MB). The user can see it in the Browser panel.`;
+          if (typeof data === "number") return `The picture for step ${String(step)} of ${r.id}, with the parts the user blocked out, is too big to show you here (${(data / 1024 / 1024).toFixed(1)} MB). The user can see it in the browser.`;
           // (Which step it is, in the report's own words: a page's and a sender's, so marked as the rest is, with the picture inside the same marks.)
           return reportPictureAsData(r.id, step === "end" ? `The picture is of the page as it was left (${r.end.url}).` : `The picture was taken after step ${s?.n ?? Math.round(Number(step))}: ${s ? stepLine(s) : ""}`, data, !!r.from);
         }

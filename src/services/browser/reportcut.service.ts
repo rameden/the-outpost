@@ -135,7 +135,7 @@ export function crewCopy(report: BugReport): { report: BugReport; cut?: ReportCu
   if (kept === undefined) return { report };
   if (kept === "broken") {
     const cut = allOut(report);
-    return { report: applyCut(report, cut), cut, said: `What the user chose to leave out of ${report.id} can't be read, so everything that could be left out (requests, console lines, typed text, notes, what they said, pictures) is withheld until they draft a ticket from it again in the Browser panel.` };
+    return { report: applyCut(report, cut), cut, said: `What the user chose to leave out of ${report.id} can't be read, so everything that could be left out (requests, console lines, typed text, notes, what they said, pictures) is withheld until they draft a ticket from it again in the browser.` };
   }
   return { report: applyCut(report, kept), cut: kept };
 }

@@ -1,5 +1,5 @@
 // The in-app browser's bookmarks (camp/browser/bookmarks.json): the outpost's, not one window's,
-// so every window and device that opens the Browser panel sees the same ones.
+// so every window and device that opens the browser sees the same ones.
 //
 // A flat list, in the order you put them in: no folders. Only web pages are kept (http and https),
 // each address once. The browser's state carries the list (browser.service.ts), which is how a

@@ -1,4 +1,4 @@
-// Bug reports in the Browser panel, against a stand-in server: the bar while recording (a note,
+// Bug reports in the browser, against a stand-in server: the bar while recording (a note,
 // the mark, stopping into a saved report or a discarded one) and a report opened to read (its
 // steps and pictures, what failed, and a ticket drafted from it into the ticket's own form).
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";

@@ -92,7 +92,7 @@ export function OutpostTicketDialog({ S, onAttach, onStart, onOpenConversation }
                 {t.from && (
                   <div className="meta ticket-from">
                     {t.from.kind === "note" ? <>Made from your note <b>{t.from.title || "Untitled"}</b></>
-                      : t.from.kind === "report" ? <>Made from the bug report <b>{t.from.title || "Untitled"}</b> (<code>{t.from.id}</code>, in the Browser panel's reports)</>
+                      : t.from.kind === "report" ? <>Made from the bug report <b>{t.from.title || "Untitled"}</b> (<code>{t.from.id}</code>, in the browser's reports)</>
                       : <>Made from {t.from.kind === "plan" ? "a plan in" : "the conversation"} <button type="button" className="linkish" onClick={() => { closeTicket(); onOpenConversation(t.from!.id); }}>{t.from.title || "a conversation"}</button></>}
                   </div>
                 )}

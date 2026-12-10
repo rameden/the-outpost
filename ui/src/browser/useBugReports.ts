@@ -1,4 +1,4 @@
-// The Browser panel's bug reports (src/shared/bugreport.ts): recording the front tab, the last five
+// The browser's bug reports (src/shared/bugreport.ts): recording the front tab, the last five
 // minutes made a report after the fact (look-back), a report someone else sent (a file, or a link
 // to send one through), the list of those made, and the one being looked at.
 
