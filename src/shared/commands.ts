@@ -19,7 +19,7 @@ export type Surface = "cli" | "ui" | "gateway";
 // While a run is going: "dispatch" runs it anyway; "reject" says to wait (it would change what the
 // run is working on, or asks you something in the middle of it).
 export type BusyPolicy = "dispatch" | "reject";
-export type Category = "Requests" | "Getting about" | "Panes" | "Records" | "Folders & work" | "Models & spend" | "Info";
+export type Category = "Requests" | "Getting about" | "Panes" | "Records" | "Folders & work" | "Models & spend" | "Connectors" | "Info";
 
 // What's different about a command on one surface.
 type Variant = { args?: string; description?: string; hidden?: boolean };
@@ -109,7 +109,7 @@ export type CommandName<S extends Surface = Surface> = Registered extends infer 
   : never;
 
 const ALL: readonly CommandDef[] = COMMAND_REGISTRY;
-export const CATEGORIES: readonly Category[] = ["Requests", "Getting about", "Panes", "Records", "Folders & work", "Models & spend", "Info"];
+export const CATEGORIES: readonly Category[] = ["Requests", "Getting about", "Panes", "Records", "Folders & work", "Models & spend", "Connectors", "Info"];
 
 // A command as one surface has it: its args, description and hiddenness there.
 export type SurfaceCommand = { name: string; aliases: readonly string[]; args?: string; brief?: string; description: string; category: Category; busy: BusyPolicy; hidden: boolean };
@@ -118,16 +118,72 @@ export function onSurface(def: CommandDef, surface: Surface): SurfaceCommand {
   return { name: def.name, aliases: def.aliases ?? [], args: v.args ?? def.args, brief: def.brief, description: v.description ?? def.description, category: def.category, busy: def.busy, hidden: v.hidden ?? def.hidden ?? false };
 }
 
-// The commands on a surface, in the registry's order. Hidden ones only when asked for.
+// The commands on a surface, in the registry's order, then the ones joined since (below). Hidden ones only when asked for.
 export function commandsOn(surface: Surface, opts: { hidden?: boolean } = {}): SurfaceCommand[] {
-  return ALL.filter((d) => d.surfaces.includes(surface)).map((d) => onSurface(d, surface)).filter((c) => opts.hidden || !c.hidden);
+  return [...ALL.filter((d) => d.surfaces.includes(surface)).map((d) => onSurface(d, surface)), ...joinedOn(surface)].filter((c) => opts.hidden || !c.hidden);
 }
 
 // A name or an alias ("projects", "Quit") → that command on the surface; undefined if it isn't one there.
 export function findCommand(name: string, surface: Surface): SurfaceCommand | undefined {
   const n = name.toLowerCase();
   const def = ALL.find((d) => d.surfaces.includes(surface) && (d.name === n || (d.aliases ?? []).includes(n)));
-  return def && onSurface(def, surface);
+  return def ? onSurface(def, surface) : joinedOn(surface).find((c) => c.name === n);
+}
+
+// ---------- Commands that join while the camp runs ----------
+// A connector's prompts (src/services/integrations/mcpcontext.service.ts) are / entries too:
+// /<server>:<prompt>, with the prompt's arguments as its args. Each surface asks for the ones of the
+// crew member it's talking to and joins them here (the page in ui/src/stores/connectorContext.store.ts,
+// the terminal in camp.ts), so /help, the / menu and the palette list them with the rest. A set
+// joined from a source replaces what that source joined before. Not on a chat gateway.
+export type JoinedPrompt = { server: string; prompt: string; arguments: readonly { name: string; required: boolean; description?: string }[] };
+export type JoinedCommand = SurfaceCommand & { prompt: JoinedPrompt };
+const joined = new Map<string, JoinedCommand[]>();
+const joinedOn = (surface: Surface): JoinedCommand[] => (surface === "gateway" ? [] : [...joined.values()].flat());
+export const isJoined = (c: SurfaceCommand): c is JoinedCommand => "prompt" in c && !!(c as JoinedCommand).prompt;
+export function joinCommands(source: string, list: JoinedCommand[]): void {
+  if (list.length) joined.set(source, list);
+  else joined.delete(source);
+}
+
+// A part of a name: letters, digits, - and _ (a server's prompt can be called anything).
+const part = (s: string) => s.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "x";
+// A server's prompt as a command. Its description is the server's, already made safe to show.
+export function promptCommand(p: { server: string; name: string; description?: string; arguments: JoinedPrompt["arguments"] }): JoinedCommand {
+  const required = p.arguments.some((a) => a.required); // then the optional ones go by name
+  const args = p.arguments.map((a) => (a.required ? `<${part(a.name)}>` : required ? `[${part(a.name)}=…]` : `[${part(a.name)}]`)).join(" ");
+  const description = p.description || `A prompt from ${p.server}`;
+  return {
+    name: `${part(p.server)}:${part(p.name)}`, aliases: [], ...(args ? { args } : {}),
+    brief: description.length > 60 ? `${description.slice(0, 59)}…` : description,
+    description: `${description} (a prompt from the ${p.server} connector)`, category: "Connectors", busy: "dispatch", hidden: false,
+    prompt: { server: p.server, prompt: p.name, arguments: p.arguments },
+  };
+}
+
+// What was typed after a prompt's command, as its arguments: in order, a "quoted value" as one, a
+// name=value by name, and the last one taking whatever's left over. A required one missing → the
+// usage line instead (the prompt isn't asked for).
+export function promptValues(c: JoinedCommand, arg: string): { values: Record<string, string> } | { problem: string } {
+  const want = c.prompt.arguments;
+  const values: Record<string, string> = {};
+  const loose: string[] = [];
+  for (const m of arg.matchAll(/([^\s="]+)="([^"]*)"|"([^"]*)"|(\S+)/g)) {
+    const named = m[1] ? [m[0], m[1], m[2]] : m[4]?.match(/^([^=\s]+)=(.*)$/);
+    const to = named && want.find((a) => a.name === named[1] || part(a.name) === named[1].toLowerCase());
+    if (to) values[to.name] = named[2];
+    else loose.push(m[3] ?? m[4] ?? m[0]);
+  }
+  // (Typed in order, they fill the required ones, the optional ones going by name; a prompt with
+  // nothing required takes them all in order.)
+  const unnamed = want.filter((a) => !(a.name in values));
+  const open = want.some((a) => a.required) ? unnamed.filter((a) => a.required) : unnamed;
+  open.forEach((a, i) => {
+    const v = i === open.length - 1 ? loose.slice(i).join(" ") : loose[i];
+    if (v) values[a.name] = v;
+  });
+  const missing = want.filter((a) => a.required && !values[a.name]);
+  return missing.length ? { problem: `Usage: /${c.name} ${c.args ?? ""}`.trim() + ` (it needs ${missing.map((a) => a.name).join(" and ")})` } : { values };
 }
 
 // What was typed, read as a command: "/good  nice work" → { name: "good", arg: "nice work" }.
@@ -135,7 +191,7 @@ export function findCommand(name: string, surface: Surface): SurfaceCommand | un
 // command on this surface → { unknown }, with the nearest one to suggest when there's a close one.
 export type Parsed = { command: SurfaceCommand; arg: string } | { unknown: string; suggest?: string };
 export function parseSlash(text: string, surface: Surface): Parsed | null {
-  const m = text.trim().match(/^\/([A-Za-z][\w-]*)(?:\s+([\s\S]*))?$/);
+  const m = text.trim().match(/^\/([A-Za-z][\w-]*(?::[\w-]+)?)(?:\s+([\s\S]*))?$/);
   if (!m) return null;
   const command = findCommand(m[1], surface);
   if (command) return { command, arg: (m[2] ?? "").trim() };
@@ -197,11 +253,19 @@ export function helpText(surface: Surface, fill: (text: string) => string = (t) 
 // (send it on as a request). Otherwise the command's handler ran, or what was wrong was told.
 export type Handlers<S extends Surface, Ctx = void> = { [K in CommandName<S>]: (arg: string, ctx: Ctx) => unknown };
 export type Dispatched = { ran: "none" } | { ran: "command"; name: string; result: unknown } | { ran: "refused"; message: string };
-export async function dispatch<S extends Surface, Ctx = void>(text: string, surface: S, handlers: Handlers<S, Ctx>, opts: { busy?: boolean; fill?: (t: string) => string; ctx?: Ctx } = {}): Promise<Dispatched> {
+// A connector's prompt (a joined command) goes to opts.prompt, with its arguments read and checked.
+export async function dispatch<S extends Surface, Ctx = void>(text: string, surface: S, handlers: Handlers<S, Ctx>,
+  opts: { busy?: boolean; fill?: (t: string) => string; ctx?: Ctx; prompt?: (c: JoinedCommand, values: Record<string, string>, ctx: Ctx) => unknown } = {}): Promise<Dispatched> {
   const parsed = parseSlash(text, surface);
   if (!parsed) return { ran: "none" };
   if ("unknown" in parsed) return { ran: "refused", message: `There's no /${parsed.unknown}.${parsed.suggest ? ` Did you mean /${parsed.suggest}?` : ""} Type /help for the list.` };
   const { command, arg } = parsed;
+  if (isJoined(command)) {
+    if (!opts.prompt) return { ran: "refused", message: `/${command.name} isn't something this can do yet.` };
+    const read = promptValues(command, arg);
+    if ("problem" in read) return { ran: "refused", message: read.problem };
+    return { ran: "command", name: command.name, result: await opts.prompt(command, read.values, opts.ctx as Ctx) };
+  }
   const problem = busyProblem(command, !!opts.busy, opts.fill) ?? usageProblem(command, arg);
   if (problem) return { ran: "refused", message: problem };
   const run = (handlers as Record<string, (arg: string, ctx: Ctx) => unknown>)[command.name];

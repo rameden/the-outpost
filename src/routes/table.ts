@@ -16,6 +16,7 @@ import { projectsRoutes } from "./projects.routes.js";
 import { filesRoutes } from "./files.routes.js";
 import { skillsRoutes } from "./skills.routes.js";
 import { connectorsRoutes } from "./connectors.routes.js";
+import { mcpcontextRoutes } from "./mcpcontext.routes.js";
 import { ticketsRoutes } from "./tickets.routes.js";
 import { reportsRoutes } from "./reports.routes.js";
 import { jobsRoutes } from "./jobs.routes.js";
@@ -38,6 +39,7 @@ export const ROUTES: Route[] = [
   ...filesRoutes,
   ...skillsRoutes,
   ...connectorsRoutes,
+  ...mcpcontextRoutes,
   ...ticketsRoutes,
   ...reportsRoutes,
   ...jobsRoutes,

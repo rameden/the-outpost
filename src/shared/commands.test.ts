@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  COMMAND_REGISTRY, CATEGORIES, busyProblem, commandsOn, dispatch, findCommand, helpText, parseSlash, usageProblem,
-  type CommandName, type Handlers,
+  COMMAND_REGISTRY, CATEGORIES, busyProblem, commandsOn, dispatch, findCommand, helpText, joinCommands, parseSlash, promptCommand, promptValues, usageProblem,
+  type CommandName, type Handlers, type JoinedCommand,
 } from "./commands.ts";
 
 test("every command is well formed, and no name or alias is taken twice", () => {
@@ -117,3 +117,45 @@ test("the terminal has a handler for each of its commands, and its /help comes f
 function pick(p: ReturnType<typeof parseSlash>) {
   return p && "command" in p ? { name: p.command.name, arg: p.arg } : p;
 }
+
+test("a connector's prompts join the list as /server:prompt, on the terminal and the page but not a gateway", async () => {
+  const summarize = promptCommand({ server: "Things", name: "summarize", description: "Summarize a thing", arguments: [{ name: "topic", required: true }, { name: "style", required: false }] });
+  assert.equal(summarize.name, "things:summarize");
+  assert.equal(summarize.args, "<topic> [style=…]");
+  joinCommands("connectors", [summarize]);
+  try {
+    assert.ok(commandsOn("ui").some((c) => c.name === "things:summarize"));
+    assert.ok(commandsOn("cli").some((c) => c.name === "things:summarize"));
+    assert.ok(!commandsOn("gateway").some((c) => c.name === "things:summarize"));
+    assert.match(helpText("cli"), /Connectors:\n {2}\/things:summarize <topic> \[style=…\]/);
+    assert.deepEqual(pick(parseSlash("/Things:Summarize  the week", "ui")), { name: "things:summarize", arg: "the week" });
+    // Dispatched to the surface's prompt handler, with its arguments read; a missing required one isn't.
+    const ran: unknown[] = [];
+    const prompt = (c: JoinedCommand, values: Record<string, string>) => ran.push([c.prompt.server, c.prompt.prompt, values]);
+    const handlers = {} as Handlers<"cli">;
+    assert.deepEqual(await dispatch("/things:summarize the week", "cli", handlers, { prompt }), { ran: "command", name: "things:summarize", result: 1 });
+    assert.deepEqual(ran, [["Things", "summarize", { topic: "the week" }]]);
+    const refused = await dispatch("/things:summarize", "cli", handlers, { prompt });
+    assert.deepEqual(refused, { ran: "refused", message: "Usage: /things:summarize <topic> [style=…] (it needs topic)" });
+    assert.equal(ran.length, 1);
+    // A set joined again replaces the last; an empty one takes them away.
+    joinCommands("connectors", []);
+    assert.equal(findCommand("things:summarize", "ui"), undefined);
+  } finally { joinCommands("connectors", []); }
+});
+
+test("a prompt's arguments: the required ones in order, the last taking the rest, optional ones by name", () => {
+  const c = promptCommand({ server: "s", name: "p", arguments: [{ name: "topic", required: true }, { name: "style", required: false }] });
+  assert.deepEqual(promptValues(c, "rope"), { values: { topic: "rope" } });
+  assert.deepEqual(promptValues(c, "style=terse rope and knots"), { values: { style: "terse", topic: "rope and knots" } });
+  assert.deepEqual(promptValues(c, 'style="very brief" rope'), { values: { topic: "rope", style: "very brief" } });
+  assert.ok("problem" in promptValues(c, "style=terse"));
+  const two = promptCommand({ server: "s", name: "two", arguments: [{ name: "a", required: true }, { name: "b", required: true }] });
+  assert.deepEqual(promptValues(two, '"the week" very briefly'), { values: { a: "the week", b: "very briefly" } });
+  const loose = promptCommand({ server: "s", name: "loose", arguments: [{ name: "a", required: false }, { name: "b", required: false }] });
+  assert.equal(loose.args, "[a] [b]");
+  assert.deepEqual(promptValues(loose, "x y z"), { values: { a: "x", b: "y z" } });
+  const one = promptCommand({ server: "s", name: "q", arguments: [{ name: "text", required: true }] });
+  assert.deepEqual(promptValues(one, "all of this"), { values: { text: "all of this" } });
+  assert.equal(promptCommand({ server: "s", name: "none", arguments: [] }).args, undefined);
+});

@@ -56,6 +56,15 @@ test("MCP: reconnecting a server that isn't in camp/mcp.json", async () => {
   ]);
 });
 
+test("MCP: resources and prompts for a crew member with no servers, and a read or a prompt from none", async () => {
+  await pins(s, [
+    ["GET", "/api/mcp/context?agent=warden", null, 200, ["prompts", "resources"]],
+    ["GET", "/api/mcp/context", null, 200, ["prompts", "resources"]],
+    ["POST", "/api/mcp/resource", { agent: "warden", server: "nope", uri: "things://readme" }, 400, ["error"]],
+    ["POST", "/api/mcp/prompt", { agent: "warden", server: "nope", name: "summarize", args: { topic: "x" } }, 400, ["error"]],
+  ]);
+});
+
 test("other providers: a key turned down, the local switches, the model guide", async () => {
   await pins(s, [
     ["POST", "/api/providers/connect", { id: "nope" }, 400, ["error"]],
