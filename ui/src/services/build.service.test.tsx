@@ -1,5 +1,6 @@
 // Telling a page left open across a rebuild: the camp's build against the page's own, and one
 // reload (never a loop) when a view's file has gone.
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { noteServerBuild, page, pageBuild, reloadOnce, resetNewVersion, lazyView } from "./build.service.ts";
 
@@ -51,4 +52,38 @@ test("a view whose file can't be fetched asks for one reload, and the failure sh
   expect(reload).toHaveBeenCalledTimes(1);
   spy.mockRestore();
   reload.mockRestore();
+});
+
+test("a view fetched when it's opened shows its fallback until it comes, then itself; one fetched ahead (preload) is fetched once", async () => {
+  const { act, cleanup, render, screen } = await import("@testing-library/react");
+  const { Suspense } = await import("react");
+  let arrive = (_: { default: () => ReactElement }) => {};
+  const load = vi.fn(() => new Promise<{ default: () => ReactElement }>((done) => { arrive = done; }));
+  const Late = lazyView(load);
+  render(<Suspense fallback={<p>Loading the page…</p>}><Late /></Suspense>);
+  expect(screen.getByText("Loading the page…")).toBeTruthy();
+  expect(screen.queryByText("The page")).toBeNull();
+  await act(async () => arrive({ default: () => <h2>The page</h2> }));
+  expect(await screen.findByText("The page")).toBeTruthy();
+  expect(screen.queryByText("Loading the page…")).toBeNull();
+  cleanup();
+
+  // Fetched ahead: asked for once, however often it's preloaded or opened, and drawn in the first frame once it's here.
+  const ahead = vi.fn(async () => ({ default: () => <h2>Ahead</h2> }));
+  const Early = lazyView(ahead);
+  Early.preload(); Early.preload();
+  await act(async () => { await Promise.resolve(); });
+  render(<Suspense fallback={<p>Loading…</p>}><Early /></Suspense>);
+  expect(await screen.findByText("Ahead")).toBeTruthy();
+  expect(ahead).toHaveBeenCalledTimes(1);
+  cleanup();
+
+  // A preload that fails is forgotten: opening the view asks again.
+  let tries = 0;
+  const Flaky = lazyView(async () => { if (++tries === 1) throw new TypeError("offline"); return { default: () => <h2>Back</h2> }; });
+  Flaky.preload();
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  render(<Suspense fallback={<p>Loading…</p>}><Flaky /></Suspense>);
+  expect(await screen.findByText("Back")).toBeTruthy();
+  expect(tries).toBe(2);
 });

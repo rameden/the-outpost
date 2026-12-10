@@ -11,9 +11,14 @@ import type { CampEvent, CampState } from "../types/camp.ts";
 import { FLIGHT_MS, Orbit, PING_MS, RING_MS } from "./Orbit.tsx";
 import { SUN_R, orbitOf } from "./scene.ts";
 
-// The whole stylesheet: its files in the order styles/index.css imports them.
+// The whole stylesheet: its files in the order styles/index.css imports them, then Orbit's own two, which
+// come with the view (Orbit.tsx) after all of those.
 const STYLES = join(__dirname, "..", "styles");
-const css = [...readFileSync(join(STYLES, "index.css"), "utf8").matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => readFileSync(join(STYLES, file), "utf8")).join("");
+const sheet = (file: string) => readFileSync(join(STYLES, file), "utf8");
+const first = [...sheet("index.css").matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => file);
+const css = [...first, "orbit-view.css", "ledger-orbit-view.css"].map(sheet).join("");
+// Orbit's own rules: what it shares with the other skies (orbit.css), and what only it draws.
+const own = sheet("orbit.css") + sheet("orbit-view.css");
 const characters = [
   { id: "quartermaster", name: "Quartermaster", emoji: "🧭", role: "Plans and dispatches", model: "claude-sonnet-5-5", effort: "high" },
   { id: "scout", name: "Scout", emoji: "🏹", role: "Finds things out", model: "claude-sonnet-5-5", effort: "medium" },
@@ -331,7 +336,6 @@ test("it sits over the page and under what opens over the page, and never bends 
   const z = (rule: string) => Number(css.match(new RegExp(`${rule} \\{[^}]*z-index: (\\d+)`))![1]);
   expect(Number(css.match(/\.orbit \{[\s\S]*?z-index: (\d+)/)![1])).toBeLessThan(z("\\.drawer-backdrop"));
   expect(Number(css.match(/\.orbit \{[\s\S]*?z-index: (\d+)/)![1])).toBeGreaterThan(40); // (a narrow screen's panels)
-  const own = css.slice(css.indexOf("/* ---------- Orbit:"), css.indexOf("/* ---------- Barnstorm"));
   expect(own).not.toMatch(/border-radius: (?!0\b)/);
   expect(own).not.toMatch(/box-shadow/);
   // Each of the crew's colour is their class's (--c), set earlier in the sheet: a rule here that set --c would take it from them.
@@ -363,9 +367,10 @@ test("its class names are its own: the page's styles for other things by the sam
   expect(used.size).toBeGreaterThan(40);
   expect([...used].some((c) => c.startsWith("orb-l-"))).toBe(true);
   // (The Ledger look's rules for these panels are meant to land on them: they are Orbit's own, kept in a file of theirs.)
-  const ledger = readFileSync(join(STYLES, "ledger-orbit.css"), "utf8");
-  expect(css).toContain(ledger);
-  const elsewhere = css.slice(0, css.indexOf("/* ---------- Orbit:")) + css.slice(css.indexOf("/* ---------- Barnstorm")).replace(ledger, "");
+  const ledger = ["ledger-orbit.css", "ledger-orbit-view.css"].map(sheet);
+  for (const part of ledger) expect(css).toContain(part);
+  // (and the other views' own sheets, which aren't in the first stylesheet either)
+  const elsewhere = [...first.filter((file) => file !== "orbit.css" && file !== "ledger-orbit.css"), "trail-view.css", "browser-panel.css"].map(sheet).join("");
   const taken = [...used].filter((name) => !/^c-/.test(name) && name !== "icon" // (the crew's colours and the icons are meant to be shared)
     && new RegExp(`(^|[\\s,>+~])\\.${name.replace(/[^\w-]/g, "\\$&")}(?![\\w-])`, "m").test(elsewhere));
   expect(taken).toEqual([]);
@@ -379,7 +384,6 @@ test("everything in the sky moves off the one clock: the planets go round, and t
   expect(turned()).not.toBe(before);
   expect(container.querySelector(".orb-sun-dial")!.getAttribute("transform")).not.toBe(dial);
   // (An animation of the stylesheet's runs a frame apart from what's moved from here, and shakes against it once the camera follows a planet.)
-  const own = css.slice(css.indexOf("/* ---------- Orbit:"), css.indexOf("/* ---------- Barnstorm"));
   const inSky = own.split("\n").filter((l) => /^\.orb-(sky|grid|rim|ticks|ring|drift|tone|tail|g\d|corona|sun|ping|lit|halo|disc|planet|mark|emoji|busy|moon|comet|land|blip)\b/.test(l));
   expect(inSky.length).toBeGreaterThan(15);
   for (const rule of inSky) expect(rule).not.toMatch(/animation|transition/);

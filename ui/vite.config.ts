@@ -30,10 +30,12 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     // No inline code or styles: the page's Content-Security-Policy allows only files the camp
-    // server itself serves. The script is the page's main one plus a few loaded when first opened
-    // (the terminal, Orbit, Settings, the game, a decoration: see App.tsx); those are fetched by the
+    // server itself serves. The script is the page's main one plus those loaded when first opened
+    // or a moment after the page is drawn (the terminal, Orbit, Settings, the pages other than Today
+    // and a conversation, an agent's page, the dialogs, the game, a decoration: see App.tsx); those are fetched by the
     // script itself, as built files that need no key, so the policy allows them as it is. So are
-    // the stylesheets that come with some of them (a decoration's scene, the terminal's xterm.css):
+    // the stylesheets that come with some of them (a decoration's scene, the terminal's xterm.css,
+    // Orbit's, the trail map's and the browser panel's own: styles/index.css):
     // the script adds each as a <link> to its file, and waits for it before drawing what it styles.
     // Module preload without its polyfill (the polyfill is an inline script, which the policy
     // refuses): the page names the files its main script needs, so the browser fetches them
@@ -59,9 +61,10 @@ export default defineConfig({
     cssCodeSplit: true,
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
-    // The main script is about 630 KB (the page itself: React, highlight.js and xterm are scripts
-    // of their own), 142 KB as it's sent. Vite warns when a script passes this, so the build says
-    // when the page has grown by a tenth.
+    // The main script is about 490 KB (the page's first screen: React, highlight.js and xterm are
+    // scripts of their own, and so is each view that isn't on that screen), 155 KB as it's sent. Vite
+    // warns when a script passes this. It was about 630 KB when the limit was set; a page that comes
+    // back up to it has taken in something the first screen doesn't show.
     chunkSizeWarningLimit: 650,
   },
   server: {

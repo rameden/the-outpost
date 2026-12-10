@@ -1,0 +1,371 @@
+/* ---------- The browser panel's own (browser/BrowserPanel.tsx imports this, so it comes with the panel) ----------
+   Its tabs, its bar, the page, the developer tools and bug reports. The stage it stands on beside the
+   layout (browser/BrowserStage.tsx) is styled by browser.css, in the page's first stylesheet. */
+.browser-head { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; padding-right: 6px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.browser-head > .hist-icon { flex: none; }
+.browser-head > .hist-icon > .icon { width: 15px; height: 15px; }
+.browser-head > .hist-icon:hover { background: var(--surface-2); color: var(--text); }
+.browser-head > .hist-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-head > .browser-close { margin-left: 4px; }
+/* The browser alone, in a window of its own (browser/BrowserWindow.tsx): the whole page, no top bar. */
+.browser-window { display: flex; flex-direction: column; height: 100dvh; min-width: 0; background: var(--bg); }
+.browser-window > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
+/* With no tab open, the strip says what this is. */
+.browser-name { flex: 1; display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 12px; color: var(--muted); font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.browser-name > .icon { width: 15px; height: 15px; }
+.browser-tabs { flex: 1; align-self: flex-end; min-width: 0; display: flex; gap: 2px; overflow-x: auto; padding: 4px 8px 0; }
+.browser-tab { display: inline-flex; align-items: center; flex: none; max-width: 200px; border-bottom: 2px solid transparent; }
+.browser-tab.selected { background: var(--surface-2); border-bottom-color: var(--accent); }
+.browser-tab > button[role="tab"] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; border: 0; background: none; padding: 4px 2px 4px 9px; font: 12px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-tab.selected > button[role="tab"] { color: var(--text); }
+.browser-tab > button[role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A tab still loading: a small ring that turns. */
+.browser-tab-busy { flex: none; width: 9px; height: 9px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: browser-spin .8s linear infinite; }
+@keyframes browser-spin { to { transform: rotate(360deg); } }
+.browser-bar .hist-icon > .icon { width: 15px; height: 15px; }
+
+.browser-bar { container: browser-bar / inline-size; position: relative; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.browser-bar .hist-icon:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.browser-bar .hist-icon:disabled { opacity: .4; cursor: default; }
+.browser-bar .hist-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-address { flex: 1; min-width: 0; height: 28px; margin: 0 4px; padding: 0 10px; border: 1px solid var(--field); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 13px var(--mono); }
+.browser-address:focus { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.browser-address[aria-invalid="true"] { border-color: var(--bad); }
+/* Loading: a straight line along the foot of the bar, travelling. */
+.browser-loading { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; }
+.browser-loading::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent); animation: browser-load 1.1s ease-in-out infinite; }
+@keyframes browser-load { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .browser-loading::after { animation: none; left: 0; width: 100%; opacity: .6; }
+  .browser-tab-busy { animation: none; }
+}
+/* Where the bar is narrow, the bug report buttons and the devtools' fold into a … menu: a row of
+   the same buttons, under it. Wide, the menu's box isn't there and they sit in the bar. */
+.browser-more, .browser-more-items { display: contents; }
+.browser-bar .browser-more-toggle { display: none; position: relative; }
+.browser-bar .browser-more-toggle.on { color: var(--accent); }
+@container browser-bar (max-width: 500px) {
+  .browser-more { position: relative; display: inline-flex; align-items: center; }
+  .browser-bar .browser-more-toggle { display: grid; }
+  .browser-more-items { display: none; }
+  .browser-more-items.open { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-menu); }
+}
+/* The camera, and beside it a narrow arrow for its menu (visible area or whole page). */
+.browser-shot { position: relative; display: inline-flex; align-items: center; }
+.browser-bar .browser-shot-more { width: 16px; min-width: 16px; padding: 0; }
+.browser-bar .browser-shot-more > .icon { width: 12px; height: 12px; }
+.popover.browser-shot-menu { top: calc(100% + 4px); bottom: auto; left: auto; right: 0; width: 200px; z-index: 30; display: grid; }
+/* The size and colour scheme menu; its button is marked while the tab isn't simply fitted and as Chrome draws it. */
+.browser-look { position: relative; display: inline-flex; align-items: center; }
+.browser-bar .browser-look .hist-icon.on { color: var(--accent); }
+.popover.browser-look-menu { top: calc(100% + 4px); bottom: auto; left: auto; right: 0; width: 210px; z-index: 30; display: grid; }
+.browser-look-head { padding: 6px 10px 2px; font-size: 11px; color: var(--muted); }
+.browser-look-menu .mention-item[aria-checked="true"] > span { font-weight: 600; }
+.browser-look-menu .mention-item[aria-checked="true"] > span::before { content: "✓ "; }
+.browser-look-menu .mention-item[aria-checked="false"] > span::before { content: "✓ "; visibility: hidden; }
+/* The star: an outline while the page isn't bookmarked, filled solid once it is. */
+.browser-bar .browser-star.on, .browser-bar .browser-star.on:hover:not(:disabled) { color: var(--accent); }
+.browser-bar .browser-star.on > .icon path { fill: currentColor; }
+/* The bookmarks bar, under the toolbar: a strip that scrolls sideways, and each bookmark's menu
+   drawn outside it so the strip doesn't cut it off. */
+.browser-marks { position: relative; flex: none; border-bottom: 1px solid var(--border); background: var(--surface); }
+.browser-marks-list { display: flex; gap: 2px; overflow-x: auto; padding: 3px 8px; scrollbar-width: none; }
+.browser-marks-list::-webkit-scrollbar { display: none; }
+.browser-mark { display: inline-flex; align-items: center; flex: none; max-width: 180px; border-radius: 5px; border-left: 2px solid transparent; border-right: 2px solid transparent; }
+.browser-mark:hover, .browser-mark:focus-within { background: var(--surface-2); }
+.browser-mark.dragging { opacity: .5; }
+.browser-mark.before { border-left-color: var(--accent); border-radius: 0; }
+.browser-mark.after { border-right-color: var(--accent); border-radius: 0; }
+.browser-mark-open { min-width: 0; border: 0; background: none; padding: 3px 2px 3px 8px; font: 12px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.browser-mark:hover .browser-mark-open, .browser-mark-open:focus-visible { color: var(--text); }
+.browser-mark-more { flex: none; display: inline-grid; place-items: center; width: 16px; height: 20px; padding: 0; border: 0; background: none; color: var(--muted); opacity: 0; cursor: pointer; }
+.browser-mark-more > .icon { width: 11px; height: 11px; }
+.browser-mark:hover .browser-mark-more, .browser-mark:focus-within .browser-mark-more, .browser-mark-more[aria-expanded="true"] { opacity: 1; }
+.browser-mark-open:focus-visible, .browser-mark-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-mark-name { width: 150px; height: 22px; margin: 1px 2px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--text); font: 12px var(--sans); }
+.browser-mark-name:focus { outline: none; }
+.popover.browser-mark-menu { top: calc(100% + 2px); bottom: auto; right: auto; width: 180px; z-index: 30; display: grid; }
+.browser-mark-menu .mention-item:disabled { opacity: .45; cursor: default; }
+/* What the address bar suggests: dev servers that are up, this project's last page, recent addresses. */
+.popover.browser-suggestions { top: calc(100% + 2px); bottom: auto; left: 86px; right: 8px; z-index: 30; margin: 0; padding: 4px; list-style: none; display: grid; max-height: 320px; overflow-y: auto; }
+.browser-suggestions .mention-item { display: grid; gap: 1px; cursor: pointer; }
+.browser-suggestions .mention-item small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browser-suggestion-url { font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browser-error { margin: 6px 12px 0; }
+.browser-said { margin: 6px 12px 0; padding: 6px 10px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); font-size: 12px; }
+/* Who has the page, when it isn't simply you: a crew member (Take over), or you, having taken it (Give back). */
+.browser-driver { display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: var(--radius-xs); background: var(--info-soft); color: var(--text); font-size: 12px; }
+.browser-driver > span { flex: 1; min-width: 0; }
+.browser-driver.held, .browser-driver.idle { background: var(--surface-2); }
+/* The page's own dialog (alert, confirm, prompt), to answer here; and a page that crashed. What the page says is its own words, as text. */
+.browser-dialog, .browser-crashed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 12px 0; padding: 6px 6px 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); font-size: 12px; }
+.browser-crashed { border-color: transparent; background: var(--bad-soft); }
+.browser-crashed > span { flex: 1; min-width: 0; }
+.browser-dialog { align-items: baseline; }
+/* (Whose dialog it is wraps and is never cut short: the end of an address is the part that says whose.) */
+.browser-dialog-kind { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.browser-dialog-said { flex: 1 1 200px; min-width: 0; max-height: 7.5em; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser-dialog-text { flex: 1 1 160px; min-width: 120px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 12px var(--sans); }
+.browser-dialog-buttons { display: inline-flex; gap: 6px; margin-left: auto; }
+.browser-view.stopped .browser-frame { opacity: .6; }
+.browser-tab-flag { margin-right: 4px; font-weight: 700; color: var(--bad); }
+.browser-tab-crew { margin-right: 4px; }
+.browser-keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden; pointer-events: none; }
+/* The stream is down: the picture is the last one, not live. */
+.browser-dropped { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font-size: 12px; box-shadow: var(--shadow-menu); pointer-events: none; }
+.browser-view:has(.browser-dropped) .browser-frame { opacity: .6; }
+.browser-frame { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left top; pointer-events: none; }
+.browser-view.fixed .browser-frame { flex: none; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-position: center; }
+.browser-wait { padding: 14px; font-size: 13px; color: var(--muted); }
+
+.browser-off { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px; font-size: 13px; color: var(--muted); }
+.browser-empty b, .browser-off b { color: var(--text); font-size: 14px; }
+.browser-empty p, .browser-off p { margin: 0; max-width: 46ch; line-height: 1.5; }
+.browser-empty code, .browser-off code { font: 12px var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--surface-2); color: var(--text); }
+
+/* No page open (browser/BrowserEmpty.tsx): drifting stars behind the mark, its outpost circling it,
+   and the words and places to go back to under it, all in the middle of the panel. */
+.browser-empty { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px 16px; text-align: center; font-size: 13px; color: var(--muted); }
+.browser-empty-sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.browser-empty-words { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--bg) 80%, transparent); }
+.browser-empty-places { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+.browser-empty-place { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font: 12px var(--mono); cursor: pointer; }
+.browser-empty-place:hover { border-color: var(--accent); }
+.browser-empty-place:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.browser-empty-orbit { position: relative; flex: none; width: clamp(120px, 28vh, 180px); height: auto; aspect-ratio: 1; }
+.browser-empty-orbit .orbit-ring { fill: none; stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 5; }
+.browser-empty-orbit .orbit-specks { fill: var(--faint); transform-origin: 100px 100px; animation: orbit-turn 40s linear infinite reverse; }
+.browser-empty-orbit .orbit-ink { fill: var(--wordmark); }
+.browser-empty-orbit .orbit-arc { fill: none; stroke: var(--wordmark); stroke-width: 8; }
+.browser-empty-orbit .orbit-sun { fill: var(--logo-dot); }
+.browser-empty-orbit .orbit-moon { transform-origin: 100px 100px; animation: orbit-turn 14s linear infinite; }
+.browser-empty-orbit .orbit-trail { fill: none; stroke: var(--logo-dot); stroke-width: 2; stroke-linecap: round; opacity: .55; }
+@keyframes orbit-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .browser-empty-orbit .orbit-specks, .browser-empty-orbit .orbit-moon { animation: none; } }
+@media (max-height: 360px) { .browser-empty-orbit { display: none; } }
+
+.browser-bar .browser-devtools-toggle { position: relative; }
+.browser-bar .browser-devtools-toggle.on { color: var(--accent); }
+.browser-badge { position: absolute; top: 0; right: -2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--bad); color: #fff; font: 600 9px/14px var(--sans); text-align: center; pointer-events: none; }
+
+.browser-devtools { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--border); background: var(--bg); font-size: 12px; }
+.browser-devtools-edge { position: absolute; top: -4px; left: 0; right: 0; height: 7px; cursor: row-resize; z-index: 2; touch-action: none; }
+.browser-devtools-edge:hover, .browser-devtools-edge:focus-visible { outline: none; background: linear-gradient(transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+.browser-devtools-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.browser-devtools-tabs { display: flex; gap: 2px; }
+.browser-devtools-tab { display: inline-flex; align-items: center; gap: 6px; border: 0; border-bottom: 2px solid transparent; background: none; padding: 6px 8px 4px; font: 12px var(--sans); color: var(--muted); cursor: pointer; }
+.browser-devtools-tab.selected { color: var(--text); border-bottom-color: var(--accent); }
+.browser-devtools-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-devtools-count { min-width: 16px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--muted); font-size: 10px; line-height: 16px; text-align: center; }
+.browser-devtools-count.bad { background: var(--bad-soft); color: var(--bad); }
+.browser-devtools-head .hist-icon > .icon { width: 13px; height: 13px; }
+.browser-devtools-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.devtools-console, .devtools-network { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* The bar over each list: clear, the filter, the chips. */
+.devtools-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.devtools-bar::-webkit-scrollbar { display: none; }
+.devtools-bar .hist-icon { width: 22px; height: 22px; }
+.devtools-bar .hist-icon > .icon { width: 13px; height: 13px; }
+.devtools-bar .hist-icon:hover { background: var(--surface-2); color: var(--text); }
+.devtools-filter { flex: 0 1 180px; min-width: 90px; height: 22px; padding: 0 8px; border: 1px solid var(--field); border-radius: 5px; background: var(--bg); color: var(--text); font: 12px var(--sans); }
+.devtools-filter:focus { outline: none; border-color: var(--accent); }
+.devtools-chips { display: flex; gap: 2px; flex: none; }
+.devtools-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: 11px var(--sans); cursor: pointer; white-space: nowrap; }
+.devtools-chip[aria-pressed="true"], .devtools-chip[aria-checked="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.devtools-chip:hover { color: var(--text); }
+.devtools-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.devtools-chip-n { color: var(--muted); font-size: 10px; }
+.devtools-chip.error .devtools-chip-n { color: var(--bad); }
+.devtools-chip.warn .devtools-chip-n { color: var(--dt-warn); }
+.devtools-check { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; cursor: pointer; }
+/* Save HAR, at the bar's far end. */
+.devtools-har { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
+.devtools-bar .btn.small { padding: 2px 8px; font-size: 11px; white-space: nowrap; }
+/* What was just copied or saved, under the bar: nothing to see until there's something to say. */
+.devtools-said { flex: none; padding: 3px 8px; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--border); }
+.devtools-said:empty { padding: 0; border-bottom: 0; }
+.devtools-said.bad { color: var(--bad); }
+.devtools-empty { padding: 10px 12px; color: var(--muted); }
+.devtools-hidden { padding: 4px 12px; color: var(--faint); font-size: 11px; }
+
+/* The console's lines. */
+.devtools-lines { flex: 1; min-height: 0; overflow: auto; font: 12px/1.45 var(--mono); }
+.devtools-line { display: flex; align-items: flex-start; gap: 6px; padding: 2px 8px 2px 6px; border-left: 2px solid transparent; border-bottom: 1px solid var(--border); }
+.devtools-line.error { border-left-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
+.devtools-line.warn { border-left-color: var(--dt-warn); background: var(--dt-warn-soft); color: var(--dt-warn); }
+.devtools-line.debug { color: var(--muted); }
+.devtools-line.input { color: var(--muted); }
+.devtools-mark { flex: none; width: 10px; text-align: center; font-weight: 700; }
+.devtools-repeat { flex: none; min-width: 16px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: 10px/16px var(--sans); text-align: center; }
+.devtools-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.devtools-open { display: inline-flex; align-items: flex-start; gap: 2px; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.devtools-open > .icon { flex: none; width: 12px; height: 12px; margin-top: 2px; }
+.devtools-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.devtools-stack { margin: 2px 0 2px 14px; white-space: pre-wrap; font: inherit; color: var(--muted); }
+.devtools-where { flex: none; display: inline-flex; gap: 8px; color: var(--faint); font: 11px var(--sans); }
+.devtools-line.error .devtools-where, .devtools-line.warn .devtools-where { color: inherit; opacity: .8; }
+.devtools-source { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The line that runs JS in the page. */
+.devtools-prompt { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 3px 8px 3px 8px; border-top: 1px solid var(--border); }
+.devtools-caret { color: var(--accent); font: 700 13px/20px var(--mono); }
+.devtools-prompt textarea { flex: 1; min-width: 0; min-height: 20px; max-height: 120px; resize: none; border: 0; padding: 0; background: none; color: var(--text); font: 12px/20px var(--mono); field-sizing: content; }
+.devtools-prompt textarea:focus { outline: none; }
+.devtools-prompt:focus-within { box-shadow: inset 0 2px 0 var(--accent); }
+.devtools-prompt.locked textarea { cursor: not-allowed; }
+.devtools-problem { margin: 0 8px 4px; }
+
+/* The network's list, and a request's details beside it. */
+.devtools-split { flex: 1; min-height: 0; display: flex; }
+.devtools-requests { flex: 1; min-width: 0; overflow: auto; }
+.devtools-network.picked .devtools-requests { flex: 0 0 34%; max-width: 280px; border-right: 1px solid var(--border); }
+.devtools-network.picked .devtools-table :is(.c-method, .c-type, .c-size, .c-time) { display: none; }
+.devtools-table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px var(--sans); }
+.devtools-table th { position: sticky; top: 0; z-index: 1; padding: 3px 6px; background: var(--surface); border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 500; text-align: left; white-space: nowrap; }
+.devtools-table td { padding: 2px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.devtools-table .c-method { width: 58px; }
+.devtools-table .c-status { width: 70px; }
+.devtools-table .c-type { width: 76px; }
+.devtools-table .c-size, .devtools-table .c-time { width: 64px; text-align: right; }
+.devtools-table .c-name { font-family: var(--mono); }
+.devtools-table tbody tr { cursor: pointer; }
+.devtools-table tbody tr:hover { background: var(--surface-2); }
+.devtools-table tbody tr.selected { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+.devtools-table tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.devtools-table tbody tr.bad td { color: var(--bad); }
+.devtools-table tbody tr.bad td:first-child { box-shadow: inset 2px 0 0 var(--bad); }
+.devtools-table tbody tr.pending td { color: var(--muted); }
+.devtools-foot { flex: none; padding: 2px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+
+.devtools-details { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.devtools-details-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 2px; border-bottom: 1px solid var(--border); }
+.devtools-details-head .hist-icon { width: 22px; height: 22px; }
+.devtools-details-head .hist-icon > .icon { width: 12px; height: 12px; }
+/* Copy as cURL, under a request's tabs. */
+.devtools-copy { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.devtools-copy .btn.small { padding: 2px 8px; font-size: 11px; }
+.devtools-parts { display: flex; gap: 2px; }
+.devtools-part { border: 0; border-bottom: 2px solid transparent; background: none; padding: 5px 7px 3px; color: var(--muted); font: 12px var(--sans); cursor: pointer; }
+.devtools-part.selected { color: var(--text); border-bottom-color: var(--accent); }
+.devtools-part:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.devtools-details-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 10px 10px; }
+.devtools-headers h4 { margin: 8px 0 3px; font: 600 11px var(--sans); color: var(--text); }
+.devtools-headers dl { margin: 0; }
+.devtools-header { display: grid; grid-template-columns: minmax(90px, 30%) 1fr; gap: 8px; padding: 1px 0; }
+.devtools-header dt { color: var(--muted); font: 12px var(--mono); overflow-wrap: anywhere; }
+.devtools-header dd { margin: 0; font: 12px var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.devtools-secret { color: var(--muted); letter-spacing: 1px; }
+.devtools-reveal { margin-left: 6px; border: 0; padding: 0; background: none; color: var(--accent); font: 11px var(--sans); text-decoration: underline; cursor: pointer; }
+.devtools-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 var(--mono); }
+.devtools-note { margin-top: 4px; color: var(--muted); font-size: 11px; }
+.devtools-image { padding: 8px 0; }
+.devtools-image img { max-width: 100%; max-height: 300px; background: repeating-conic-gradient(var(--surface-2) 0 25%, transparent 0 50%) 0 0 / 12px 12px; }
+.devtools-timing table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+.devtools-timing th { width: 130px; padding: 2px 8px 2px 0; text-align: left; color: var(--muted); font-weight: 400; white-space: nowrap; }
+.devtools-timing-bar { padding: 2px 0; }
+.devtools-timing-bar > span { display: block; min-width: 2px; height: 8px; background: var(--accent); }
+.devtools-timing-ms { width: 70px; padding-left: 8px; text-align: right; font-family: var(--mono); }
+.devtools-timing p { margin: 8px 0 0; color: var(--muted); }
+
+/* ---------- Bug reports (browser/RecordBar.tsx, browser/ReportView.tsx) ----------
+   The bar above the page while recording, and a report opened in place of the page: its picture,
+   then Steps, Console and Network. What failed, and the step you marked, carry a solid line down
+   their left edge (square, never bent round a corner). */
+.browser-bar .browser-record-toggle.on { color: var(--bad); }
+.popover.browser-reports-menu { width: 300px; max-height: 320px; overflow-y: auto; }
+.browser-reports-menu .mention-item { display: grid; gap: 1px; text-align: left; }
+.browser-reports-menu .mention-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-reports-from { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+.browser-ask-about { margin: 0; color: var(--muted); }
+.browser-ask-link { display: flex; gap: 6px; }
+.browser-ask-link > input { flex: 1; min-width: 0; font: 12px var(--mono); }
+.browser-ask-waiting { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.browser-ask-waiting > li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.browser-ask-waiting small { color: var(--muted); }
+.browser-report-from { color: var(--text); }
+.browser-record { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: var(--radius-xs); background: var(--bad-soft); color: var(--text); font-size: 12px; }
+.browser-record-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: browser-record-pulse 1.4s ease-in-out infinite; }
+@keyframes browser-record-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .browser-record-dot { animation: none; } }
+.browser-record-said { flex: none; font-weight: 600; }
+.browser-record-note { flex: 1; min-width: 120px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 12px var(--sans); }
+.browser-record-wrong { display: inline-flex; align-items: center; gap: 4px; }
+.browser-record-wrong > .icon { width: 12px; height: 12px; }
+.browser-record.stopping { display: grid; gap: 6px; padding: 10px; background: var(--surface-2); }
+.browser-record.stopping label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); }
+.browser-record.stopping input, .browser-record.stopping textarea { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 13px var(--sans); resize: vertical; }
+.browser-record-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+.browser-report { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; font-size: 12px; }
+.browser-report-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px 0; font-size: 14px; }
+.browser-report-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-report-meta { display: grid; gap: 2px; padding: 4px 12px 0; color: var(--muted); }
+.browser-report-meta code { font: 11px var(--mono); }
+.browser-report-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-report-said { margin: 8px 12px 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
+.browser-report-said dt { color: var(--muted); }
+.browser-report-said dd { margin: 0; white-space: pre-wrap; }
+.browser-report-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 8px 12px 0; }
+.browser-report-shot { flex: none; display: block; margin: 8px 12px 0; max-width: calc(100% - 24px); max-height: 42vh; object-fit: contain; object-position: left top; border: 1px solid var(--border); background: var(--surface-2); }
+.browser-report-tabs { flex: none; margin-top: 8px; padding: 0 8px; border-bottom: 1px solid var(--border); }
+.browser-report-body { flex: 1 0 auto; }
+.browser-report-steps, .browser-report-lines { list-style: none; margin: 0; padding: 4px 0 12px; }
+.browser-report-steps li { border-left: 2px solid transparent; }
+.browser-report-steps li.picked { border-left-color: var(--accent); background: var(--surface-2); }
+.browser-report-steps li.wrong { border-left-color: var(--bad); background: var(--bad-soft); }
+.browser-report-steps li > button, .browser-report-steps li > .browser-report-line { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 4px 12px 4px 10px; border: 0; background: none; color: var(--text); font: 12px var(--sans); text-align: left; }
+.browser-report-steps li > button:disabled { cursor: default; }
+.browser-report-steps li > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-report-steps li.note .browser-report-line { color: var(--muted); font-style: italic; }
+.browser-report-steps li.wrong .browser-report-line { color: var(--bad); font-style: normal; font-weight: 600; }
+.browser-report-n { flex: none; min-width: 18px; color: var(--muted); font: 11px var(--mono); text-align: right; }
+.browser-report-line { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.browser-report-steps small, .browser-report-lines small { flex: none; color: var(--muted); font-size: 10px; }
+.browser-report-lines li { display: grid; gap: 2px; padding: 4px 12px 4px 10px; border-left: 2px solid transparent; border-bottom: 1px solid var(--border); }
+.browser-report-lines li.error { border-left-color: var(--bad); background: var(--bad-soft); }
+.browser-report-lines li.warn { border-left-color: var(--dt-warn); background: var(--dt-warn-soft); }
+.browser-report-lines pre { margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: 11px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser-report-lines details pre { margin: 2px 0 4px; }
+.browser-report-lines details > summary { cursor: pointer; color: var(--muted); }
+/* What leaves this machine (ReportLeaving.tsx): each part of the report with where it goes, and a box drawn on a picture shown as the solid grey the server paints. */
+.browser-leave { display: grid; gap: 10px; padding: 10px 12px 14px; }
+.browser-leave-intro { display: grid; gap: 4px; }
+.browser-leave-intro p { margin: 0; color: var(--muted); line-height: 1.45; }
+.browser-leave-intro code, .browser-leave-list code { font: 11px var(--mono); }
+.browser-leave-part { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); }
+.browser-leave-part h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 12px; }
+.browser-leave-part .browser-report-said { margin: 0; }
+.browser-leave-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.browser-leave-list > li { display: grid; gap: 2px; padding: 3px 0; }
+.browser-leave-list > li.out .browser-report-line { color: var(--faint); text-decoration: line-through; }
+.browser-leave-check { display: flex; align-items: baseline; gap: 8px; min-width: 0; cursor: pointer; }
+.browser-leave-check.sub { padding-left: 22px; color: var(--muted); }
+.browser-leave-check input { flex: none; }
+.browser-leave-check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.browser-leave-where { flex: none; margin-left: auto; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.browser-leave-where.none { color: var(--faint); }
+.browser-leave-hint { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.browser-leave-canvas { position: relative; justify-self: start; max-width: 100%; margin-left: 22px; border: 1px solid var(--border); background: var(--surface-2); cursor: crosshair; touch-action: none; user-select: none; }
+.browser-leave-canvas img { display: block; max-width: 100%; max-height: 36vh; }
+.browser-leave-box { position: absolute; background: #808080; border: 1px solid #5c5c5c; }
+.browser-leave-box.drawing { background: rgba(128, 128, 128, 0.7); border: 1px dashed var(--text); }
+.browser-leave-box .hist-icon { position: absolute; top: 0; right: 0; width: 18px; height: 18px; padding: 2px; background: var(--surface); border-radius: 0; color: var(--text); cursor: pointer; }
+.browser-leave-picture.out .browser-leave-canvas { display: none; }
+.browser-leave-list .struck, .browser-leave-list .struck code { color: var(--faint); text-decoration: line-through; }
+.browser-leave-url { color: var(--muted); font: 11px var(--mono); overflow-wrap: anywhere; }
+.browser-leave-url.sub, .browser-leave-body { margin-left: 22px; }
+.browser-leave-list ol, ol.browser-leave-list { padding: 0; }
+.browser-leave-body > summary { cursor: pointer; color: var(--muted); font-size: 11px; }
+.browser-leave-body > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.browser-leave-body pre { margin: 2px 0 4px; padding: 0; border: 0; background: none; color: var(--text); font: 11px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser-leave-pictools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-left: 22px; }
+.browser-leave-foot { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.browser-leave-foot .browser-report-actions { padding: 0; }
+.browser-leave-keep { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.browser-leave-keep input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The last five minutes (LookbackMenu.tsx): the clock is lit, with a steady dot, while it keeps them. */
+.browser-bar .browser-lookback-toggle { position: relative; }
+.browser-bar .browser-lookback-toggle.on { color: var(--accent); }
+.browser-lookback-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.popover.browser-lookback-menu { width: 260px; }
+.browser-lookback-menu .browser-look-head { white-space: normal; }

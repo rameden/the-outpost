@@ -9,7 +9,9 @@
    crew's colours as the dark themes have them. It sits over the page (and the panels a narrow
    screen lays over it) and under everything that opens over the page, so an agent's page or the
    command palette can be opened from here and sit on top.
-   Nothing here is rounded: a mark on a planet or a panel is a straight 2px line or a square bracket. */
+   Nothing here is rounded: a mark on a planet or a panel is a straight 2px line or a square bracket.
+   This file is the sky and what the star chart, the memory map, the trail's rings, Today's sky and the
+   replay's timeline share with Orbit; what only Orbit draws is in orbit-view.css, loaded with the view. */
 .orbit {
   --o-bg: #05070c; --o-ink: #ece6d9; --o-dim: #98a0b2; --o-faint: #626b7d; --o-line: #262e3e; --o-line-2: #3d485e; --o-panel: #0a0d15; --o-sun: #e6a53a; --o-warn: #f0b24a; --o-bad: #e5604d;
   --c-quartermaster: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-artificer: #e8935f; --c-warden: #8fb0ea; --c-wizard: #d79be0; --c-other: #7cb7c4;
@@ -25,240 +27,40 @@
 .orb-stars.s1 { inset: -640px 0 0 -640px; background-size: 640px 640px; opacity: .8; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cdefs%3E%3CradialGradient id='g0'%3E%3Cstop offset='.55' stop-color='rgb(160,190,240)' stop-opacity='.8'/%3E%3Cstop offset='.6' stop-color='rgb(160,190,240)' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g1'%3E%3Cstop offset='.55' stop-color='rgb(233,228,216)' stop-opacity='.5'/%3E%3Cstop offset='.6' stop-color='rgb(233,228,216)' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='467' cy='577' r='1.5' fill='url(%23g0)'/%3E%3Ccircle cx='524' cy='605' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='528' cy='491' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='461' cy='314' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='555' cy='46' r='1.5' fill='url(%23g0)'/%3E%3Ccircle cx='634' cy='165' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='64' cy='40' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='618' cy='34' r='1.5' fill='url(%23g1)'/%3E%3Ccircle cx='455' cy='609' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='305' cy='515' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='472' cy='288' r='1.5' fill='url(%23g1)'/%3E%3Ccircle cx='264' cy='326' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='34' cy='75' r='1' fill='url(%23g0)'/%3E%3Ccircle cx='114' cy='301' r='1.5' fill='url(%23g1)'/%3E%3Ccircle cx='21' cy='4' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='57' cy='485' r='1.5' fill='url(%23g0)'/%3E%3Ccircle cx='433' cy='78' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='348' cy='93' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='19' cy='423' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='256' cy='107' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='480' cy='502' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='462' cy='525' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='433' cy='396' r='1' fill='url(%23g0)'/%3E%3Ccircle cx='434' cy='221' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='610' cy='315' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='195' cy='407' r='1' fill='url(%23g1)'/%3E%3C/svg%3E"); }
 .orb-stars.s2 { inset: -820px 0 0 -820px; background-size: 820px 820px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='820' height='820'%3E%3Cdefs%3E%3CradialGradient id='g0'%3E%3Cstop offset='.55' stop-color='rgb(233,228,216)' stop-opacity='.9'/%3E%3Cstop offset='.6' stop-color='rgb(233,228,216)' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g1'%3E%3Cstop offset='.55' stop-color='rgb(240,190,110)' stop-opacity='.8'/%3E%3Cstop offset='.6' stop-color='rgb(240,190,110)' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g2'%3E%3Cstop offset='.55' stop-color='rgb(233,228,216)' stop-opacity='.5'/%3E%3Cstop offset='.6' stop-color='rgb(233,228,216)' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g3'%3E%3Cstop offset='.55' stop-color='rgb(160,190,240)' stop-opacity='.8'/%3E%3Cstop offset='.6' stop-color='rgb(160,190,240)' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='802' cy='300' r='1' fill='url(%23g0)'/%3E%3Ccircle cx='610' cy='318' r='2' fill='url(%23g1)'/%3E%3Ccircle cx='546' cy='370' r='1.5' fill='url(%23g2)'/%3E%3Ccircle cx='277' cy='459' r='1' fill='url(%23g2)'/%3E%3Ccircle cx='639' cy='469' r='1' fill='url(%23g0)'/%3E%3Ccircle cx='91' cy='731' r='2' fill='url(%23g1)'/%3E%3Ccircle cx='24' cy='528' r='2' fill='url(%23g3)'/%3E%3Ccircle cx='793' cy='62' r='1.5' fill='url(%23g0)'/%3E%3Ccircle cx='607' cy='381' r='1.5' fill='url(%23g2)'/%3E%3Ccircle cx='756' cy='375' r='1.5' fill='url(%23g3)'/%3E%3Ccircle cx='680' cy='325' r='1' fill='url(%23g1)'/%3E%3Ccircle cx='185' cy='739' r='2' fill='url(%23g1)'/%3E%3Ccircle cx='695' cy='661' r='1.5' fill='url(%23g2)'/%3E%3Ccircle cx='186' cy='550' r='1.5' fill='url(%23g2)'/%3E%3Ccircle cx='600' cy='121' r='1' fill='url(%23g0)'/%3E%3Ccircle cx='440' cy='43' r='1.5' fill='url(%23g3)'/%3E%3Ccircle cx='608' cy='342' r='1' fill='url(%23g3)'/%3E%3Ccircle cx='299' cy='559' r='1.5' fill='url(%23g1)'/%3E%3Ccircle cx='566' cy='227' r='1.5' fill='url(%23g2)'/%3E%3Ccircle cx='113' cy='638' r='1' fill='url(%23g1)'/%3E%3C/svg%3E"); }
 .orb-stars.s3 { inset: -1040px 0 0 -1040px; background-size: 1040px 1040px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1040' height='1040'%3E%3Cdefs%3E%3CradialGradient id='g0'%3E%3Cstop offset='.55' stop-color='rgb(240,190,110)' stop-opacity='.8'/%3E%3Cstop offset='.6' stop-color='rgb(240,190,110)' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g1'%3E%3Cstop offset='.55' stop-color='rgb(233,228,216)' stop-opacity='.9'/%3E%3Cstop offset='.6' stop-color='rgb(233,228,216)' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g2'%3E%3Cstop offset='.55' stop-color='rgb(160,190,240)' stop-opacity='.8'/%3E%3Cstop offset='.6' stop-color='rgb(160,190,240)' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='191' cy='76' r='2' fill='url(%23g0)'/%3E%3Ccircle cx='224' cy='939' r='2' fill='url(%23g0)'/%3E%3Ccircle cx='870' cy='913' r='2' fill='url(%23g1)'/%3E%3Ccircle cx='190' cy='850' r='1.5' fill='url(%23g2)'/%3E%3Ccircle cx='743' cy='889' r='2' fill='url(%23g1)'/%3E%3Ccircle cx='440' cy='857' r='1.5' fill='url(%23g1)'/%3E%3Ccircle cx='19' cy='743' r='1.5' fill='url(%23g1)'/%3E%3Ccircle cx='52' cy='667' r='2' fill='url(%23g1)'/%3E%3Ccircle cx='48' cy='31' r='2' fill='url(%23g2)'/%3E%3Ccircle cx='469' cy='621' r='1.5' fill='url(%23g2)'/%3E%3Ccircle cx='562' cy='420' r='2.5' fill='url(%23g1)'/%3E%3Ccircle cx='440' cy='549' r='1.5' fill='url(%23g0)'/%3E%3C/svg%3E"); }
-.orb-sky, .orb-over, .orb-hd { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* HD (orbit/hd): the sky is drawn on a canvas instead. The flat drawing stays where it is, unseen, to take the pointer. */
-.orb-hd { display: block; }
-.orbit.hd :is(.orb-stars, .orb-sky > g) { display: none; }
-.orbit.hd .orb-label:not(.st-active, .st-waiting) { background: rgba(5, 7, 12, .45); }
 .orb-tool:disabled { opacity: .4; cursor: default; }
-.orb-sky { touch-action: none; cursor: grab; } .orb-sky:active { cursor: grabbing; } .orb-sky.over { cursor: pointer; }
-.orb-over { pointer-events: none; }
-/* The instrument behind the system: bearings, and a rim with its ticks. */
-.orb-grid { fill: none; stroke: var(--o-line); stroke-width: 1; opacity: .5; vector-effect: non-scaling-stroke; }
-.orb-rim { fill: none; stroke: var(--o-line-2); stroke-width: 1; opacity: .6; vector-effect: non-scaling-stroke; }
-.orb-ticks { fill: none; stroke: var(--o-faint); stroke-width: 4; opacity: .7; } .orb-ticks.long { stroke: var(--o-dim); stroke-width: 9; }
-/* The contour lines, as the small drawing has them. */
-.orb-ring { fill: none; stroke: var(--o-line-2); stroke-width: 1; opacity: .85; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.orb-ring.far { opacity: .4; }
-.orb-tone { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 1.6; opacity: 0; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.orb-planet:is(.st-active, .st-waiting) .orb-tone { opacity: .7; } .orb-planet.focused .orb-tone { opacity: .9; }
-.orb-tail { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: .22; }
-.orb-planet:is(.st-active, .st-waiting) .orb-tail { opacity: .5; }
 /* The sun: the Quartermaster. Two dials turn round it (as on the sign-in page's orb, which styles its own dial and core wherever those
    class names appear: these are named apart from them), faster while it's at work; pale while it waits on you. */
 .orb-g0 { stop-color: var(--c, var(--o-sun)); stop-opacity: .55; } .orb-g1 { stop-color: var(--c, var(--o-sun)); stop-opacity: .14; } .orb-g2 { stop-color: var(--c, var(--o-sun)); stop-opacity: 0; }
 .orb-sun-core { fill: var(--o-sun); }
 .orb-sun-dial circle { fill: none; stroke: var(--o-sun); stroke-width: .7; stroke-dasharray: 14 5 2 5; opacity: .75; }
 .orb-sun-dial.inner circle { stroke-dasharray: 2 4.5; opacity: .55; }
-.orb-sun.st-waiting .orb-sun-dial circle { stroke: var(--o-ink); opacity: .9; }
-.orb-ping { fill: none; stroke: var(--o-sun); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.orb-lit { fill: none; stroke: var(--o-sun); stroke-width: 1.7; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 /* A planet: dim at camp, lit while its crew member works, with a dashed ring turning round it and a moon for each quest out. */
 .orb-halo { opacity: .22; }
-.orb-planet.st-active .orb-halo { opacity: 1; } .orb-planet.st-waiting .orb-halo { opacity: .8; }
+.orb-planet.st-active .orb-halo { opacity: 1; }
 .orb-disc { fill: #0b0f18; stroke: var(--c, var(--c-other)); stroke-width: 1.5; }
 .orb-planet:not(.st-active, .st-waiting, .focused) :is(.orb-disc, .orb-mark, .orb-emoji) { opacity: .7; }
 .orb-mark * { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .orb-emoji { font-size: 10.5px; }
-.orb-busy { opacity: 0; }
-.orb-busy circle { fill: none; stroke: var(--c, var(--c-other)); stroke-width: .7; stroke-dasharray: 3.2 2.6; }
-.orb-planet:is(.st-active, .st-waiting) .orb-busy { opacity: .9; }
-.orb-planet.st-waiting .orb-busy circle { stroke: var(--o-warn); stroke-width: 1.1; }
-.orb-moon circle { fill: var(--c, var(--c-other)); } .orb-moon.st-waiting circle { fill: var(--o-warn); }
-.orb-moon.on > circle:first-child { stroke: var(--o-ink); stroke-width: .9; } /* its quest is the one open in the panel */
-/* What crosses the sky (flown and timed by Orbit.tsx): a quest out along the line from the sun to its planet, which rings as it
-   lands; a report home along the same line; a small ring off a planet for a tool call. */
-.orb-comet circle { fill: var(--c, var(--c-other)); }
-.orb-land, .orb-blip { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 1.5; vector-effect: non-scaling-stroke; } .orb-blip { stroke-width: 1; }
-@keyframes orb-blink { 0% { opacity: 1; } 100% { opacity: .25; } }
-/* The marks round what you're looking at (and, fainter, what the pointer is over), and the line from the first to its panel. */
-.orb-reticle { fill: none; stroke: var(--c, var(--o-ink)); stroke-width: 2; } .orb-reticle.hover { stroke: var(--o-dim); stroke-width: 1; }
-.orb-leader { fill: none; stroke: var(--o-line-2); stroke-width: 1; }
-/* The names: the sun's beside it, a planet's on its far side from the sun (Orbit.tsx places them). One that's saying what its crew
-   member is doing has a dark backing, so its words can be read over the lines and whatever passes behind. Their colours, like the
-   cells' and the panel's below, come from the crew's own class (--c): nothing here sets --c, which would override it. */
-.orb-labels { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
-.orb-label { position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 1px; max-width: 236px; padding: 3px 8px 4px; border: 1px solid transparent; white-space: nowrap; text-align: center; will-change: transform; }
-.orb-label:is(.st-active, .st-waiting) { background: rgba(5, 7, 12, .78); border-color: var(--o-line-2); }
-.orb-label b { font-weight: 600; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--o-dim); }
-.orb-label:is(.st-active, .st-waiting, .focused) b { color: var(--c, var(--c-other)); }
-.orb-label span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 12px/1.35 var(--sans); color: var(--o-ink); }
-.orb-label.st-waiting span { color: var(--o-warn); } .orbit[data-far] .orb-label:not(.focused) span { display: none; }
-/* The frame: a bracket in each corner of the screen. */
-.orb-frame i { position: absolute; width: 18px; height: 18px; border: 0 solid var(--o-line-2); pointer-events: none; }
-.orb-frame i:nth-child(1) { top: 10px; left: 10px; border-width: 2px 0 0 2px; } .orb-frame i:nth-child(2) { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
-.orb-frame i:nth-child(3) { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; } .orb-frame i:nth-child(4) { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
 /* Along the top: what this is, the camp's numbers, and the view's own buttons. */
-.orb-top { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; gap: 22px; padding: 20px 26px 0 30px; pointer-events: none; }
-.orb-top > * { pointer-events: auto; }
-.orb-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-.orb-title h2 { margin: 0; font: 700 13px/1 var(--sans); letter-spacing: .32em; text-transform: uppercase; color: var(--o-sun); }
-.orb-title span { color: var(--o-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.orb-read { display: flex; gap: 22px; margin: 0 0 0 auto; }
-.orb-read > div { display: grid; gap: 1px; }
-.orb-read dt, .orb-facts dt { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--o-faint); }
-.orb-read dd { margin: 0; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--o-ink); }
-.orb-read .warn dd { color: var(--o-warn); }
-.orb-alert { padding: 6px 10px; border: 2px solid var(--o-warn); border-radius: 0; background: none; color: var(--o-warn); letter-spacing: .04em; white-space: nowrap; }
-.orb-alert:hover { background: var(--o-warn); color: var(--o-bg); }
-.orb-tools { display: flex; gap: 6px; }
 .orb-tool { width: 30px; height: 30px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--o-line-2); border-radius: 0; background: var(--o-panel); color: var(--o-dim); font-size: 15px; line-height: 1; }
 .orb-tool:hover, .orb-tool[aria-pressed="true"] { color: var(--o-ink); border-color: var(--o-dim); }
 .orb-tool .icon { width: 16px; height: 16px; }
 .orb-tool.worded { width: auto; padding: 0 10px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
 .orb-tool.worded[aria-pressed="true"] { border: 2px solid var(--o-warn); color: var(--o-warn); padding: 0 9px; }
-.orb-title .orb-pretend { color: var(--o-warn); }
-/* Along the bottom: one cell for each of the crew. The one you're looking at is marked with a straight line along its top. */
-.orb-hint { position: absolute; left: 30px; bottom: 92px; margin: 0; font-size: 11px; letter-spacing: .04em; color: var(--o-faint); pointer-events: none; }
-.orb-strip { position: absolute; inset: auto 26px 22px 26px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.orb-cell { flex: 1 1 0; min-width: 132px; max-width: 260px; display: grid; gap: 3px; padding: 8px 11px 9px; border: 1px solid var(--o-line); border-top: 2px solid var(--o-line-2); border-radius: 0; background: var(--o-panel); text-align: left; }
-.orb-cell:hover { border-color: var(--o-line-2); border-top-color: var(--o-dim); }
-.orb-cell.on { border-top-color: var(--c, var(--c-other)); }
-.orb-cell-who { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--o-dim); }
-.orb-cell:is(.st-active, .st-waiting, .on) .orb-cell-who { color: var(--c, var(--c-other)); }
-.orb-cell-who em { font-style: normal; letter-spacing: 0; color: var(--o-ink); }
-.orb-cell-who kbd { margin-left: auto; padding: 0; border: 0; background: none; font: 10px/1 var(--mono); color: var(--o-faint); }
-.orb-dot { flex: none; width: 7px; height: 7px; background: var(--o-line-2); }
-.orb-cell.st-active .orb-dot { background: var(--c, var(--c-other)); animation: orb-blink 1s steps(2, jump-none) infinite; }
-.orb-cell.st-waiting .orb-dot { background: var(--o-warn); animation: orb-blink 1s steps(2, jump-none) infinite; }
-.orb-cell-doing { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.35 var(--sans); color: var(--o-faint); }
-.orb-cell:is(.st-active, .st-waiting) .orb-cell-doing { color: var(--o-ink); } .orb-cell.st-waiting .orb-cell-doing { color: var(--o-warn); }
-/* The panel for the one you're looking at: who they are, and what they're doing as it happens. Its top edge is their colour. */
-.orb-panel { position: absolute; top: 74px; right: 26px; bottom: 100px; width: 354px; display: flex; flex-direction: column; min-height: 0; background: var(--o-panel); border: 1px solid var(--o-line-2); border-top: 2px solid var(--c, var(--c-other)); user-select: text; }
-.orb-panel > header { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--o-line); }
-.orb-p-face { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--c, var(--c-other)); font-size: 19px; }
-.orb-p-mark { width: 22px; height: 22px; overflow: visible; } .orb-p-mark * { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.orb-panel h3 { margin: 0; font: 700 13px/1.2 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--c, var(--c-other)); }
-.orb-panel > header p { margin: 3px 0 0; font: 12px/1.35 var(--sans); color: var(--o-dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.orb-facts { display: grid; gap: 7px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--o-line); }
-.orb-facts > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; align-items: baseline; }
-.orb-facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.orb-state { font: 13px/1.4 var(--sans); } .orb-panel.st-active .orb-state { color: var(--c, var(--c-other)); } .orb-panel.st-waiting .orb-state { color: var(--o-warn); }
-.orb-p-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 14px; scrollbar-width: thin; scrollbar-color: var(--o-line-2) transparent; }
-.orb-panel h4 { margin: 12px 0 8px; font: 600 10px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--o-faint); }
-.orb-work-card { display: grid; gap: 7px; margin: 0 0 10px; padding: 0 0 12px 12px; border-left: 2px solid var(--c, var(--c-other)); }
-.orb-work-card.st-waiting { border-left-color: var(--o-warn); }
-.orb-work-card.on { border: 2px solid var(--c, var(--c-other)); padding: 10px 10px 12px; } /* the one picked by its moon */
-.orb-work-card.on.st-waiting { border-color: var(--o-warn); } .orb-work-card.on.st-stalled { border-style: dashed; }
-.orb-w-head { display: flex; align-items: baseline; gap: 8px; font: 13px/1.4 var(--sans); }
-.orb-w-head span { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.orb-w-head time { flex: none; font: 11px/1.4 var(--sans); font-variant-numeric: tabular-nums; color: var(--o-dim); }
-.orb-step { flex: none; min-width: 18px; padding: 0 4px; border: 1px solid var(--c, var(--c-other)); font: 600 11px/16px var(--sans); font-variant-numeric: tabular-nums; text-align: center; color: var(--c, var(--c-other)); }
-.orb-w-doing { margin: 0; font: 12px/1.4 var(--sans); color: var(--c, var(--c-other)); overflow-wrap: anywhere; }
-.orb-work-card.st-waiting .orb-w-doing { color: var(--o-warn); }
-.orb-log { list-style: none; display: grid; gap: 5px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--o-line); }
-.orb-log li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; align-items: baseline; }
-.orb-log i { font: 10px/1.5 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--o-faint); }
-.orb-log span { font: 12px/1.45 var(--sans); color: var(--o-dim); overflow-wrap: anywhere; }
-.orb-log :is(.orb-l-tool, .orb-l-file) span { font: 11px/1.5 var(--mono); }
-.orb-log li:last-child span { color: var(--o-ink); } .orb-log .orb-l-ask span { color: var(--o-warn); }
-.orb-caret { display: inline-block; width: 6px; height: 12px; margin-left: 3px; vertical-align: -1px; background: var(--c, var(--c-other)); animation: orb-blink .9s steps(2, jump-none) infinite; }
-/* The world maker (orbit/hd/Maker.tsx), in the panel while HD is on: folded away until it's wanted. Each setting is a row: its
-   name, then what's slid, counted or switched. */
-.orb-make { margin: 10px 0 2px; border: 1px solid var(--o-line); }
-.orb-make > summary { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 7px 10px; cursor: pointer; list-style: none; font: 600 10px/1.4 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--o-dim); }
-.orb-make > summary::-webkit-details-marker { display: none; }
-.orb-make > summary::before { content: "+"; color: var(--c, var(--c-other)); } .orb-make[open] > summary::before { content: "−"; }
-.orb-make > summary small { margin-left: auto; font: 11px/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--o-faint); }
-.orb-make[open] > summary { border-bottom: 1px solid var(--o-line); color: var(--o-ink); }
-.orb-make-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 10px 4px; }
-.orb-set { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 26px; padding: 0 10px; font: 11px/1.3 var(--sans); color: var(--o-dim); }
-.orb-set:last-child { padding-bottom: 8px; }
-.orb-set > span:first-child { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--o-faint); }
-.orb-set small { font: 11px/1.3 var(--sans); color: var(--o-faint); }
-.orb-set input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; height: 14px; margin: 0; background: linear-gradient(var(--o-line-2), var(--o-line-2)) center / 100% 2px no-repeat; cursor: pointer; }
-.orb-set input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 7px; height: 14px; border: 0; border-radius: 0; background: var(--c, var(--c-other)); }
-.orb-set input[type="range"]::-moz-range-thumb { width: 7px; height: 14px; border: 0; border-radius: 0; background: var(--c, var(--c-other)); }
-.orb-set input[type="range"]::-moz-range-track { height: 2px; background: var(--o-line-2); }
 /* The sun's own setting, in its panel: how bright it is. */
-.orb-dimmer { margin: 10px 0 2px; border: 1px solid var(--o-line); }
-.orb-dimmer input[type="range"]::-webkit-slider-thumb { background: var(--o-sun); } .orb-dimmer input[type="range"]::-moz-range-thumb { background: var(--o-sun); }
-.orb-dimmer .orb-set { grid-template-columns: auto minmax(0, 1fr) 4ch; padding: 4px 10px; } .orb-dimmer small { text-align: right; }
-.orb-count { display: inline-flex; align-items: center; gap: 8px; } .orb-count b { min-width: 14px; text-align: center; font-weight: 600; color: var(--o-ink); font-variant-numeric: tabular-nums; }
-.orb-step-btn { min-width: 22px; height: 22px; display: inline-grid; place-items: center; padding: 0 6px; border: 1px solid var(--o-line-2); border-radius: 0; background: none; color: var(--o-ink); font: 12px/1 var(--sans); justify-self: start; }
-.orb-step-btn.worded { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--o-dim); }
-.orb-step-btn:hover:not(:disabled) { border-color: var(--c, var(--c-other)); color: var(--c, var(--c-other)); }
-.orb-step-btn:disabled { opacity: .35; cursor: default; }
-.orb-step-btn:is([aria-pressed="true"], [aria-checked="true"]) { border: 2px solid var(--c, var(--c-other)); color: var(--c, var(--c-other)); padding: 0 5px; }
-.orb-sorts { grid-template-columns: 1fr; padding-top: 4px; padding-bottom: 4px; } .orb-sorts { display: flex; flex-wrap: wrap; gap: 4px; }
-.orb-quiet { margin: 14px 0 0; font: 13px/1.5 var(--sans); color: var(--o-dim); }
 .orb-btn { justify-self: start; padding: 5px 10px; border: 1px solid var(--o-line-2); border-radius: 0; background: none; color: var(--o-ink); font: 11px/1.3 var(--sans); letter-spacing: .04em; }
 .orb-btn:hover { border-color: var(--c, var(--c-other)); color: var(--c, var(--c-other)); }
-.orb-panel > footer { display: grid; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--o-line); }
 .orb-btn:disabled { opacity: .45; cursor: default; }
 a.orb-btn { display: inline-block; text-decoration: none; }
 
 /* Acting from here (Act.tsx): a line to type and a button to send it; a word to an expedition, and its Stop. */
-.orb-say { display: grid; gap: 5px; margin: 0; }
-.orb-say-row { display: flex; gap: 6px; }
-.orbit input[type="text"], .orb-asks .ask-row input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--o-line-2); border-radius: 0; background: #0e131d; color: var(--o-ink); font: 12px/1.4 var(--sans); }
+.orbit input[type="text"] { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--o-line-2); border-radius: 0; background: #0e131d; color: var(--o-ink); font: 12px/1.4 var(--sans); }
 .orbit input:focus-visible { outline: 2px solid var(--o-ink); outline-offset: 0; }
 .orbit input::placeholder { color: var(--o-faint); }
-.orb-say-note { margin: 0; font: 11px/1.4 var(--sans); color: var(--o-dim); } .orb-say-note.bad { color: var(--o-bad); }
-.orb-hand { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--o-line); }
-.orb-sure { display: flex; gap: 6px; } .orb-sure .orb-btn { flex: 1; }
-.orb-stop { color: var(--o-bad); } .orb-stop:hover:not(:disabled) { border-color: var(--o-bad); color: var(--o-bad); }
-/* A decision, answered here. The card is the page's own (AskCard.tsx), given this view's colours and its square corners. */
-.orb-asks { margin: 0 0 6px; --accent: var(--o-warn); --accent-ink: var(--o-bg); --accent-soft: rgba(240, 178, 74, .07); --surface: #0e131d; --surface-2: #0e131d; --border: var(--o-line); --border-strong: var(--o-line-2); --field: var(--o-line-2); --text: var(--o-ink); --muted: var(--o-dim); --faint: var(--o-faint); --bad: var(--o-bad); --shadow: none; --shadow-lg: none; }
-.orb-panel .orb-asks h4 { color: var(--o-warn); }
-.orb-asks .ask { margin: 0 0 8px; padding: 10px 12px; border-radius: 0; gap: 8px; font: 13px/1.45 var(--sans); color: var(--o-ink); }
-.orb-asks :is(.ask-body, .ask-plain, .btn) { border-radius: 0; }
-.orb-asks .ask-body { max-height: 220px; overflow-y: auto; font-size: 12px; } .orb-asks .ask-body.cmd { font-size: 11px; }
-.orb-asks .ask-plain { font-size: 12px; } .orb-asks .ask-plain dl > div { grid-template-columns: 84px minmax(0, 1fr); }
-.orb-asks .btn { padding: 5px 10px; font: 600 12px/1.3 var(--sans); color: var(--o-ink); } .orb-asks .btn.primary { color: var(--o-bg); } .orb-asks .btn.danger { color: var(--o-bad); }
-.orb-asks :is(.ask-note, .ask-question) { font-size: 12px; }
-/* A plan's steps, in the panel. (The same steps are the waypoints round the sun.) */
-.orb-plan { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
-.orb-plan li { display: grid; grid-template-columns: 7px minmax(0, 1fr); gap: 8px; align-items: baseline; font: 12px/1.4 var(--sans); color: var(--o-dim); }
-.orb-plan i { width: 7px; height: 7px; border: 1px solid var(--o-line-2); }
-.orb-plan .way-out { color: var(--o-ink); } .orb-plan .way-out i { border-color: var(--o-sun); }
-.orb-plan .way-done i { background: var(--o-sun); border-color: var(--o-sun); }
-.orb-plan .way-failed i { background: var(--o-bad); border-color: var(--o-bad); } .orb-plan .way-stopped i { border-style: dashed; }
-/* What they carry (their satellites), and what's holding at the edge (the ships): lists of things that open. */
-.orb-kit { margin-top: 14px; border-top: 1px solid var(--o-line); }
-.orb-panel h4 small { margin-left: 8px; font: 11px/1 var(--sans); letter-spacing: 0; text-transform: none; }
-:is(.orb-kit, .orb-holding) ul { list-style: none; display: grid; gap: 2px; margin: 0; padding: 0; }
-:is(.orb-kit, .orb-holding) li > button { width: 100%; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 6px; border: 1px solid transparent; border-radius: 0; background: none; color: var(--o-ink); text-align: left; font: 12px/1.3 var(--sans); }
-:is(.orb-kit, .orb-holding) li > button:hover { border-color: var(--o-line-2); }
-:is(.orb-kit, .orb-holding) li.on > button { border: 2px solid var(--o-ink); padding: 4px 5px; }
-:is(.orb-kit, .orb-holding) li span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-:is(.orb-kit, .orb-holding) li em { font: 10px/1.3 var(--sans); font-style: normal; color: var(--o-faint); }
-:is(.orb-kit, .orb-holding) li i { width: 8px; height: 8px; border: 1px solid var(--o-ink); }
-.orb-kit .kit-connector i { background: var(--o-dim); border-color: var(--o-dim); }
-:is(.orb-kit, .orb-holding) li.bad i { background: var(--o-bad); border-color: var(--o-bad); } :is(.orb-kit, .orb-holding) li.bad em { color: var(--o-bad); }
-.orb-holding .ship-job i { transform: rotate(45deg) scale(.82); } .orb-holding .ship-pr i { background: var(--o-ink); } .orb-holding li.held i { border-style: dashed; border-color: var(--o-warn); }
-:is(.orb-kit-about, .orb-holding-about) { display: grid; gap: 6px; justify-items: start; padding: 2px 6px 8px 22px; font: 12px/1.45 var(--sans); color: var(--o-dim); }
-:is(.orb-kit-about, .orb-holding-about) p { margin: 0; overflow-wrap: anywhere; } .orb-kit-about .bad { color: var(--o-bad); }
-.orb-kit-tools { font: 11px/1.5 var(--mono); color: var(--o-faint); }
-.orb-make-told { margin: 0; padding: 0 10px 9px; font: 11px/1.4 var(--sans); color: var(--o-faint); }
-.orb-holding { position: absolute; top: 76px; left: 30px; width: 264px; max-height: 42%; overflow-y: auto; padding: 2px 8px 8px; background: rgba(10, 13, 21, .84); border: 1px solid var(--o-line); scrollbar-width: thin; scrollbar-color: var(--o-line-2) transparent; }
-.orb-holding h4 { margin: 9px 6px 6px; font: 600 10px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--o-faint); }
-
-/* Work that's gone quiet: its ring stops and thins, its words dim, and its card's edge is broken. */
-.orb-planet.st-stalled .orb-busy circle { stroke-dasharray: 1 4.8; }
-.orb-label.st-stalled span, .orb-cell.st-stalled .orb-cell-doing, .orb-work-card.st-stalled .orb-w-doing { color: var(--o-dim); }
-.orb-cell.st-stalled .orb-dot { animation: none; opacity: .45; }
-.orb-work-card.st-stalled { border-left-style: dashed; }
-.orb-facts .warn dd { color: var(--o-warn); }
-/* A moon's rings (it has been out a long while), and the lights of a world that's been built on. */
-.orb-moon circle.orb-moon-ring { fill: none; stroke: var(--c, var(--c-other)); stroke-width: .35; } .orb-moon.st-waiting circle.orb-moon-ring { stroke: var(--o-warn); }
-/* Drawn over the system, in the screen's units: gauges, a plan's waypoints, the ships at the edge and the satellites. */
-.orb-over :is(.orb-gauge, .orb-ways) * { vector-effect: non-scaling-stroke; }
-.orb-gauge-track { fill: none; stroke: var(--o-line-2); stroke-width: 1; }
-.orb-gauge path { fill: none; stroke: var(--c, var(--o-sun)); stroke-width: 2.5; } .orb-gauge.warn path { stroke: var(--o-bad); }
-.orb-ways rect { fill: var(--o-bg); stroke: var(--o-line-2); stroke-width: 1; transform-box: fill-box; transform-origin: center; transform: scale(var(--way, 1)); }
-.orb-ways rect.way-out { stroke: var(--o-sun); stroke-width: 2; } .orb-ways rect.way-done { fill: var(--o-sun); stroke: var(--o-sun); }
-.orb-ways rect.way-failed { fill: var(--o-bad); stroke: var(--o-bad); } .orb-ways rect.way-stopped { stroke-dasharray: 2 2; }
-.orb-ship path { fill: var(--o-bg); stroke: var(--o-ink); stroke-width: 1.5; stroke-linejoin: miter; }
-.orb-ship.ship-job path { stroke: var(--o-dim); } .orb-ship.held path { stroke: var(--o-warn); stroke-dasharray: 3 2; }
-.orb-ship.bad path { fill: var(--o-bad); stroke: var(--o-bad); } .orb-ship.on path { stroke-width: 3; }
-.orb-sat rect { fill: var(--o-bg); stroke: var(--o-ink); stroke-width: 1.2; } .orb-sat.kit-connector rect { fill: var(--o-dim); stroke: var(--o-dim); }
-.orb-sat.bad rect { fill: var(--o-bad); stroke: var(--o-bad); } .orb-sat.on rect { stroke: var(--o-ink); stroke-width: 2.5; }
-:is(.orb-ship, .orb-sat) text { fill: var(--o-ink); font: 11px var(--sans); paint-order: stroke; stroke: var(--o-bg); stroke-width: 4px; }
 
 /* The replay's timeline (Timeline.tsx), along the bottom above the crew. */
 .orb-reel { position: absolute; inset: auto 26px 100px 26px; display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--o-panel); border: 1px solid var(--o-line-2); border-top: 2px solid var(--o-warn); }
-.orbit:has(.orb-reel) .orb-panel { bottom: 160px; } .orbit:has(.orb-reel) .orb-hint { display: none; }
 .orb-reel-line { position: relative; flex: 1; min-width: 0; height: 26px; }
 .orb-reel-line input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 26px; margin: 0; padding: 0; appearance: none; -webkit-appearance: none; background: none; cursor: pointer; }
 .orb-reel-line input::-webkit-slider-runnable-track { height: 2px; background: var(--o-line-2); }
@@ -270,29 +72,16 @@ a.orb-btn { display: inline-block; text-decoration: none; }
 .orb-reel time { min-width: 42px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--o-ink); }
 .orb-reel-speed { display: flex; gap: 4px; }
 /* Ambient: nobody is driving. Who the camera is on is said at the bottom; a decision waiting is a steady line along the top, and a button. */
-.orb-caption { position: absolute; left: 30px; bottom: 28px; display: grid; gap: 9px; justify-items: start; max-width: min(620px, calc(100% - 60px)); }
-.orbit:has(.orb-reel) .orb-caption { bottom: 164px; }
-.orb-caption p { margin: 0; font: 16px/1.4 var(--sans); color: var(--o-ink); }
-.orb-caption b { display: block; margin-bottom: 3px; font: 600 11px/1.3 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--o-dim); }
-.orb-caption small { font-size: 11px; color: var(--o-faint); }
-.orb-need { padding: 7px 12px; border: 2px solid var(--o-warn); border-radius: 0; background: none; color: var(--o-warn); font: 600 12px/1.3 var(--sans); letter-spacing: .04em; }
-.orb-need:hover { background: var(--o-warn); color: var(--o-bg); }
 .orbit.ambient.needs::after { content: ""; position: absolute; inset: 0 0 auto 0; border-top: 2px solid var(--o-warn); pointer-events: none; }
 @media (max-width: 899px) {
   /* A narrow screen: the panel is a sheet over the lower half, and the camp's numbers give their room to the buttons. */
-  .orb-read, .orb-hint, .orb-holding, .orb-reel-speed, .orb-title span:not(.orb-pretend) { display: none; }
-  .orb-reel { inset: auto 12px 84px 12px; } .orbit:has(.orb-reel) .orb-panel { bottom: 140px; } .orb-caption { left: 18px; bottom: 20px; }
-  .orb-title .orb-pretend { position: absolute; top: 112px; left: 18px; right: 14px; }
+  .orb-reel-speed { display: none; }
+  .orb-reel { inset: auto 12px 84px 12px; }
   /* The buttons are wider than a phone: the title takes a line to itself and they wrap beneath it, so Leave is never cut off. */
-  .orb-top { flex-wrap: wrap; gap: 8px; padding: 14px 14px 0 18px; } .orb-title { flex: 1 0 100%; } .orb-tools { flex-wrap: wrap; margin-left: auto; } .orb-alert { position: absolute; top: 112px; left: 18px; }
-  .orb-strip { inset: auto 12px 14px 12px; } .orb-cell { min-width: 118px; }
-  .orb-panel { top: 50%; left: 12px; right: 12px; bottom: 84px; width: auto; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .orbit { animation: fade-in 320ms ease-out; }
   .presence.leaving .orbit { animation: fade-out var(--leave) ease-in forwards; }
-  .orb-panel { animation: orb-panel-in 260ms var(--ease) backwards; }
 }
-@keyframes orb-panel-in { from { opacity: 0; transform: translateX(18px); } }
 @media (prefers-reduced-motion: reduce) { .orbit, .orbit * { animation: none !important; } }
 

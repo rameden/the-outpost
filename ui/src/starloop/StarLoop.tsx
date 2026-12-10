@@ -1,6 +1,6 @@
 // The whole page given over to the star loop while something is starting, with a line saying
 // what: the star chart while an outpost launches (and goes on into it as the mark bursts: `onBurst`) or the app starts again, an outpost's page while
-// it has no server to talk to (ConnectionLoop.tsx, which fetches this apart from the page's main script). It
+// it has no server to talk to (ConnectionLoop.tsx). It
 // wears the page's own theme, read from its tokens.
 
 import { useEffect, useRef } from "react";

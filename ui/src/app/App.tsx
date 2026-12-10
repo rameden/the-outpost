@@ -9,7 +9,7 @@ import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
 import { DRAWN } from "../starloop/arriving.ts";
 import { useCampState } from "../hooks/useCampState.ts";
-import { AgentDrawer, type AgentTab } from "../components/AgentDrawer.tsx";
+import type { AgentTab } from "../components/AgentDrawer.tsx";
 import { Composer, type ComposerHandle } from "../components/Composer.tsx";
 import { Dock } from "../components/Dock.tsx";
 import { History, HistoryRail } from "../components/History.tsx";
@@ -21,7 +21,6 @@ import { NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
 import { appendToNote, newNote, noteFile, notesNow, openNote, titleOf } from "../stores/notes.store.ts";
 import { LayoutFrame } from "../components/Zones.tsx";
-import { LayoutEditor } from "../components/LayoutEditor.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { hear, MENU_BROWSER } from "../services/bus.service.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
@@ -31,22 +30,13 @@ import { useSideOpen } from "../feed/side.ts";
 import { Palette } from "../components/Palette.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
-import { TrackerTicket, type TicketStart } from "../components/JiraPage.tsx";
+import type { TicketStart } from "../components/JiraPage.tsx";
 import type { TicketAt, Tracker } from "../utils/tracker.ts";
-import { OutpostTicketDialog } from "../components/OutpostTicketDialog.tsx";
-import { DraftTicketsDialog } from "../components/DraftTicketsDialog.tsx";
-import { RatePage } from "../components/RatePage.tsx";
 import { closeDrafting, closeTicket as closeOutpostTicket, loadTickets, useTickets } from "../stores/tickets.store.ts";
-import { MemoryHome } from "../components/MemoryHome.tsx";
-import { ActivityPage } from "../components/ActivityPage.tsx";
 import { runningCount } from "../feed/reducer.ts";
-import { ProjectDialog } from "../components/ProjectDialog.tsx";
-import { CrewDialog } from "../components/CrewDialog.tsx";
 import { cx, setCrewColors } from "../utils/format.ts";
 import { wearPack } from "../stores/themes.store.ts";
 import { setWords, w } from "../utils/words.ts";
-import { ProjectPage } from "../components/ProjectPage.tsx";
-import { ProjectsOverview } from "../components/ProjectsOverview.tsx";
 import { Home } from "../components/Home.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import type { History as HistoryData, Project, SendResult } from "../types/camp.ts";
@@ -57,7 +47,6 @@ import { Header } from "../components/Header.tsx";
 import { setErrorView } from "../services/report-error.service.ts";
 import { OverlayBoundary, ZoneBoundary } from "../components/ErrorBoundary.tsx";
 import { StatusLine, tell, complain } from "../components/StatusLine.tsx";
-import { ModelPicker } from "../components/ModelPicker.tsx";
 import { DETAIL_KEY, parseDetail, type FeedDetail } from "../feed/condense.ts";
 import { Waiting } from "../components/Waiting.tsx";
 import { CutOff } from "../components/CutOff.tsx";
@@ -83,7 +72,7 @@ import { useWorktrees } from "./hooks/useWorktrees.tsx";
 import { useGames } from "./hooks/useGames.ts";
 import { lazyView } from "../services/build.service.ts";
 import { useKonami } from "../egg/konami.ts";
-import { ShortcutSheet } from "../components/ShortcutSheet.tsx";
+import { Lines, Skeleton } from "../components/Skeleton.tsx";
 import { matches } from "../config/shortcuts.ts";
 
 // The big pieces that not every visit opens load when they're first opened, each its own script:
@@ -102,6 +91,38 @@ const Whiteout = lazyView(() => import("../whiteout/Whiteout.tsx").then((m) => (
 // What shows while one of those arrives: a quiet word, in the middle of the page (or of its panel).
 function LazyWait({ inline }: { inline?: boolean }) {
   return <div className={cx("lazy-wait", inline && "inline")} role="status">Loading…</div>;
+}
+
+// The pages in the middle other than Today and a conversation, an agent's page, and what opens over
+// the page are scripts of their own too, so the page's first script is only what its first screen
+// shows. Unlike those above, they're all fetched a moment after the page is drawn (WARM_MS), so
+// opening one doesn't wait; one opened sooner shows its heading over grey lines (a page: PageWait)
+// or nothing yet (what opens over the page), for the moment it takes from this machine.
+const ProjectPage = lazyView(() => import("../components/ProjectPage.tsx").then((m) => ({ default: m.ProjectPage })));
+const RatePage = lazyView(() => import("../components/RatePage.tsx").then((m) => ({ default: m.RatePage })));
+const MemoryHome = lazyView(() => import("../components/MemoryHome.tsx").then((m) => ({ default: m.MemoryHome })));
+const ActivityPage = lazyView(() => import("../components/ActivityPage.tsx").then((m) => ({ default: m.ActivityPage })));
+const ProjectsOverview = lazyView(() => import("../components/ProjectsOverview.tsx").then((m) => ({ default: m.ProjectsOverview })));
+const AgentDrawer = lazyView(() => import("../components/AgentDrawer.tsx").then((m) => ({ default: m.AgentDrawer })));
+const LayoutEditor = lazyView(() => import("../components/LayoutEditor.tsx").then((m) => ({ default: m.LayoutEditor })));
+const CrewDialog = lazyView(() => import("../components/CrewDialog.tsx").then((m) => ({ default: m.CrewDialog })));
+const ProjectDialog = lazyView(() => import("../components/ProjectDialog.tsx").then((m) => ({ default: m.ProjectDialog })));
+const TrackerTicket = lazyView(() => import("../components/JiraPage.tsx").then((m) => ({ default: m.TrackerTicket })));
+const OutpostTicketDialog = lazyView(() => import("../components/OutpostTicketDialog.tsx").then((m) => ({ default: m.OutpostTicketDialog })));
+const DraftTicketsDialog = lazyView(() => import("../components/DraftTicketsDialog.tsx").then((m) => ({ default: m.DraftTicketsDialog })));
+const ShortcutSheet = lazyView(() => import("../components/ShortcutSheet.tsx").then((m) => ({ default: m.ShortcutSheet })));
+const ModelPicker = lazyView(() => import("../components/ModelPicker.tsx").then((m) => ({ default: m.ModelPicker })));
+const WARMED = [AgentDrawer, ActivityPage, MemoryHome, ProjectPage, ProjectsOverview, RatePage, ModelPicker, ShortcutSheet,
+  CrewDialog, ProjectDialog, OutpostTicketDialog, DraftTicketsDialog, TrackerTicket, LayoutEditor];
+const WARM_MS = 2000;
+// A page on its way: its heading where the page's own goes, and grey lines under it, so nothing moves when it comes.
+function PageWait({ title }: { title: string }) {
+  return (
+    <div className="feed proj-page">
+      <header className="proj-head"><div><h2>{title}</h2></div></header>
+      <Skeleton label={`Loading ${title}…`}><Lines n={4} /></Skeleton>
+    </div>
+  );
 }
 
 export function App({ store }: { store: FeedStore }) {
@@ -137,6 +158,12 @@ export function App({ store }: { store: FeedStore }) {
   // The first time the camp's state is drawn, say so: a page opened by a launch lets itself in then (main.tsx).
   const loaded = !!S;
   useEffect(() => { if (loaded) window.dispatchEvent(new Event(DRAWN)); }, [loaded]);
+  // Then, once the page has settled, the views it may open next (above).
+  useEffect(() => {
+    if (!loaded) return;
+    const t = setTimeout(() => { for (const v of WARMED) v.preload(); }, WARM_MS);
+    return () => clearTimeout(t);
+  }, [loaded]);
   const thread = view.kind === "conversation" ? view.id : null;
   const past = usePast(thread);
   const liveRun = useFeed(store, (s) => (thread ? latestLiveRun(s.items, thread) : undefined));
@@ -384,18 +411,18 @@ export function App({ store }: { store: FeedStore }) {
                   {/* Going somewhere else gives it another go: the trouble may be one conversation's. */}
                   <ZoneBoundary name={page ? "This page" : "This conversation"} resetKey={draftKey}>
                   {page === "project" && S && project ? (
-                    <ProjectPage key={project.id} S={S} store={store} project={project} setView={setView} refresh={refresh} patch={patch} onEdit={(p) => setDialog({ project: p })} onDelete={deleteProject} />
+                    <Suspense fallback={<PageWait title={project.name} />}><ProjectPage key={project.id} S={S} store={store} project={project} setView={setView} refresh={refresh} patch={patch} onEdit={(p) => setDialog({ project: p })} onDelete={deleteProject} /></Suspense>
                   ) : page === "tickets" && S ? (
                     <Suspense fallback={<LazyWait />}><TicketsPage S={S} onAttach={attachTicket} refresh={refresh} openTicket={paletteTicket} onOpened={() => setPaletteTicket(null)} onStart={(t) => setWizard({ ticket: t })} onKickoff={() => setWizard({})} /></Suspense>
                   ) : page === "rate" && S ? (
-                    <RatePage S={S} onOpenConversation={openConversation} />
+                    <Suspense fallback={<PageWait title="To rate" />}><RatePage S={S} onOpenConversation={openConversation} /></Suspense>
                   ) : page === "memory" && S && view.kind === "memory" ? (
-                    <MemoryHome S={S} tab={view.tab ?? "member"} member={view.member} page={view.page} setView={setView} refresh={refresh} mapFull={mapFull} onMapFull={setMapFull} onOpenConversation={openConversation} onOpenSettings={() => openSettings("memory")} onOpenInbox={openInbox} />
+                    <Suspense fallback={<PageWait title="Memory" />}><MemoryHome S={S} tab={view.tab ?? "member"} member={view.member} page={view.page} setView={setView} refresh={refresh} mapFull={mapFull} onMapFull={setMapFull} onOpenConversation={openConversation} onOpenSettings={() => openSettings("memory")} onOpenInbox={openInbox} /></Suspense>
                   ) : page === "activity" && S && view.kind === "activity" ? (
-                    <ActivityPage S={S} store={store} tab={view.tab ?? "inbox"} setTab={(tab) => setView({ kind: "activity", tab })} refresh={refresh} onOpenSettings={openSettings} setView={setView}
-                      needs={needs} inbox={inbox} onSeenAll={onSeenAll} onStartTicket={(t) => setWizard({ ticket: t })} />
+                    <Suspense fallback={<PageWait title="Activity" />}><ActivityPage S={S} store={store} tab={view.tab ?? "inbox"} setTab={(tab) => setView({ kind: "activity", tab })} refresh={refresh} onOpenSettings={openSettings} setView={setView}
+                      needs={needs} inbox={inbox} onSeenAll={onSeenAll} onStartTicket={(t) => setWizard({ ticket: t })} /></Suspense>
                   ) : page === "projects" && S ? (
-                    <ProjectsOverview S={S} setView={setView} onNew={() => setDialog({ project: null })} />
+                    <Suspense fallback={<PageWait title="Projects" />}><ProjectsOverview S={S} setView={setView} onNew={() => setDialog({ project: null })} /></Suspense>
                   ) : view.kind === "home" && !S ? (
                     // Today's page, before the camp has answered: its heading, and nothing to mislead under it.
                     <><div className="conv-head"><h2>Today</h2></div><div className="feed" /></>
@@ -481,8 +508,8 @@ export function App({ store }: { store: FeedStore }) {
       {/* What opens over the page. One that can't be drawn leaves a small dialog to close, not a blank page. */}
       <Presence>{agentId && (
         <OverlayBoundary key={agentId} name={`This ${w("member")}'s page`} onClose={closeAgent}>
-          <AgentDrawer agentId={agentId} tab={agentTab} setTab={setAgentTab} S={S} store={store} project={project?.id}
-            pickerOpen={!!picker} onOpenPicker={openPicker} onClose={closeAgent} />
+          <Suspense fallback={null}><AgentDrawer agentId={agentId} tab={agentTab} setTab={setAgentTab} S={S} store={store} project={project?.id}
+            pickerOpen={!!picker} onOpenPicker={openPicker} onClose={closeAgent} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       <Presence>{settings && (
@@ -492,35 +519,35 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       <Presence>{layoutEditor && (
         <OverlayBoundary name="The layout editor" onClose={closeLayoutEditor}>
-          <LayoutEditor layout={layout} onChange={setLayout} onClose={closeLayoutEditor} select={layoutEditor.select} />
+          <Suspense fallback={null}><LayoutEditor layout={layout} onChange={setLayout} onClose={closeLayoutEditor} select={layoutEditor.select} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       <Presence>{crewDialog && (
         <OverlayBoundary key={crewDialog.member?.id ?? "new"} name={`The ${w("crew")} dialog`} onClose={closeCrewDialog}>
-          <CrewDialog member={crewDialog.member} onClose={closeCrewDialog} onSaved={() => { setCrewDialog(null); refresh(); }} />
+          <Suspense fallback={null}><CrewDialog member={crewDialog.member} onClose={closeCrewDialog} onSaved={() => { setCrewDialog(null); refresh(); }} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       <Presence>{dialog && (
         <OverlayBoundary key={dialog.project?.id ?? "new"} name="The project dialog" onClose={closeDialog}>
-          <ProjectDialog S={S} project={dialog.project} onClose={closeDialog} onSaved={onProjectSaved} />
+          <Suspense fallback={null}><ProjectDialog S={S} project={dialog.project} onClose={closeDialog} onSaved={onProjectSaved} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       <Presence>{ticketOpen && S && (
         <OverlayBoundary key={`${ticketOpen.tracker}:${ticketOpen.key}`} name="This ticket" onClose={closeTicket}>
-          <TrackerTicket id={ticketOpen.key} tracker={ticketOpen.tracker} summary="" onClose={closeTicket} onOpen={(key) => setTicketOpen({ key, tracker: ticketOpen.tracker })} />
+          <Suspense fallback={null}><TrackerTicket id={ticketOpen.key} tracker={ticketOpen.tracker} summary="" onClose={closeTicket} onOpen={(key) => setTicketOpen({ key, tracker: ticketOpen.tracker })} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       {/* An Outpost ticket, and turning a note or a plan into tickets: opened from the Tickets page, a note, a plan card or a conversation. */}
       <Presence>{tickets.showing && S && (
         <OverlayBoundary key={"key" in tickets.showing ? tickets.showing.key : "new"} name="This ticket" onClose={closeOutpostTicket}>
-          <OutpostTicketDialog S={S} onAttach={attachTicket} onStart={(t) => setWizard({ ticket: t })} onOpenConversation={openConversation} />
+          <Suspense fallback={null}><OutpostTicketDialog S={S} onAttach={attachTicket} onStart={(t) => setWizard({ ticket: t })} onOpenConversation={openConversation} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       <Presence>{tickets.drafting && S && (
         <OverlayBoundary key={tickets.drafting.text.slice(0, 40)} name="Turning it into tickets" onClose={closeDrafting}>
-          <DraftTicketsDialog S={S} ask={tickets.drafting.from || tickets.drafting.kind === "note" || !conversation ? tickets.drafting
+          <Suspense fallback={null}><DraftTicketsDialog S={S} ask={tickets.drafting.from || tickets.drafting.kind === "note" || !conversation ? tickets.drafting
             : { ...tickets.drafting, from: { kind: "plan", id: conversation.id, title: conversation.title }, project: tickets.drafting.project ?? conversation.project }}
-            onFiled={(made) => tell(store, made.length === 1 ? `Filed ${made[0].key}: ${made[0].title}` : `Filed ${made.length} tickets: ${made[0].key} to ${made.at(-1)!.key}`)} />
+            onFiled={(made) => tell(store, made.length === 1 ? `Filed ${made[0].key}: ${made[0].title}` : `Filed ${made.length} tickets: ${made[0].key} to ${made.at(-1)!.key}`)} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       <Presence>{wizard && S && (
@@ -534,7 +561,7 @@ export function App({ store }: { store: FeedStore }) {
           <Palette items={paletteItems} roots={fileRoots} start={palette.start} trackers={{ jira: !!S?.jira?.connected, linear: !!S?.linear?.connected }} onOpenTicket={(t) => { setSettings(null); setView({ kind: "tickets" }); setPaletteTicket(t); }} onOpenFile={openFile} onClose={closePalette} />
         </OverlayBoundary>
       )}</Presence>
-      {keysOpen && <ShortcutSheet onClose={() => setKeysOpen(false)} />}
+      {keysOpen && <Suspense fallback={null}><ShortcutSheet onClose={() => setKeysOpen(false)} /></Suspense>}
       <Presence>{opened && (
         <OverlayBoundary key={`${opened.root.link}|${opened.rel}`} name="This file" onClose={closeOpened}>
           <FileViewer root={opened.root} rel={opened.rel} line={opened.line} onClose={closeOpened} onMention={(p) => { onMention(p); setOpened(null); }} />
@@ -542,7 +569,7 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       {picker && picking && S && (
         <OverlayBoundary key={picker.id} name="The model picker" onClose={closePicker}>
-          <ModelPicker c={picking} runtime={S.runtime} at={picker} onClose={closePicker} onSaved={() => { closePicker(); refresh(); }} />
+          <Suspense fallback={null}><ModelPicker c={picking} runtime={S.runtime} at={picker} onClose={closePicker} onSaved={() => { closePicker(); refresh(); }} /></Suspense>
         </OverlayBoundary>
       )}
       {/* Text selected in the thread: a small bar beside it, to keep it in a note or have it read aloud. */}
