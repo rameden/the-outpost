@@ -49,7 +49,7 @@ import { endOnSignals } from "../../utils/signals.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
-import { crewRefusal, crewRefusalAt, keepOut, toAddress } from "./address.service.js";
+import { crewRefusal, crewRefusalAt, toAddress } from "./address.service.js";
 import { startCrewProxy, type CrewProxy } from "./crewproxy.service.js";
 import { apiLine, bodyOf, describe, exceptionLine, keptLine, logLine, Requests, type BrowserFailedRequest } from "./devtools.service.js";
 export type { BrowserFailedRequest } from "./devtools.service.js";
@@ -153,7 +153,6 @@ const shut = new Set<string>();
 // for, which is how the crew's proxy is given its own (authAsked).
 const EVERY_REQUEST = { patterns: [{ urlPattern: "*", requestStage: "Request" }], handleAuthRequests: true };
 let crewMaking = 0; // crew tabs being made just now (crewOpen): Chrome says they're there before it says whose
-let letIn: (() => void) | null = null; // lets the crew back onto this Chrome's own port (keepOut)
 
 const chromeFound = () => (found ??= findChrome());
 
@@ -333,7 +332,6 @@ async function start(path: string): Promise<Chrome> {
   net("Network.loadingFailed", (r, p) => r.failed(p));
 
   chrome = c;
-  letIn = keepOut(c.port, "the port the browser itself is driven through");
   try {
     userAgent = String((await cdp.send("Browser.getVersion")).userAgent ?? "").replace("HeadlessChrome/", "Chrome/");
     await cdp.send("Browser.setDownloadBehavior", { behavior: "deny" });
@@ -369,7 +367,6 @@ function gone() {
   for (const id of [...unheld.keys()]) notHeld(id);
   working.clear(); // (whoever was at work in it comes back to another Chrome, and holds that)
   crewProxy?.stop(); crewProxy = undefined; // (the next Chrome's crew gets one of its own, with a new password)
-  letIn?.(); letIn = null;
   if (c) stopChrome(c);
   for (const id of tabs.keys()) tapped("closed", id);
   tabs.clear();
