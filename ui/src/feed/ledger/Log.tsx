@@ -16,6 +16,7 @@ import { condense, type Shown, type StepsNode } from "../condense.ts";
 import { RunOf } from "../context/RunOf.tsx";
 import type { FeedNode, PlanNode, QuestNode } from "../reducer.ts";
 import { ActionLines } from "./ActionLines.tsx";
+import { FileLine } from "./FileLine.tsx";
 import { InStep } from "./InStep.tsx";
 import { LogHead } from "./LogHead.tsx";
 import { OwnRow, whoOf } from "./OwnRow.tsx";
@@ -53,12 +54,16 @@ export function Log({ nodes, live, view }: { nodes: FeedNode[]; live?: boolean; 
   const inStep = useContext(InStep);
   const shown = condense(nodes);
   const newest = shown.at(-1);
-  // A run's files are its Result box, so they aren't drawn again where they were written.
-  const drawn = run ? shown.filter((n) => n.kind !== "file") : shown;
-
-  if (inStep) return <>{drawn.map((n) => (
-    <ItemBoundary key={n.id}>{n.kind === "steps" ? <><ActionLines nodes={n.nodes} now={live && n === newest} view={view} />{browsingUnder(n, !!live && n === newest)}</> : view(n)}</ItemBoundary>
+  // Inside a step, a file is the line of the call that wrote it.
+  if (inStep) return <>{shown.map((n) => (
+    <ItemBoundary key={n.id}>
+      {n.kind === "steps" ? <><ActionLines nodes={n.nodes} now={live && n === newest} view={view} />{browsingUnder(n, !!live && n === newest)}</>
+        : n.kind === "file" && run ? <FileLine file={n} /> : view(n)}
+    </ItemBoundary>
   ))}</>;
+
+  // A run's files are its Result box, so at the top of the run they aren't drawn again where they were written.
+  const drawn = run ? shown.filter((n) => n.kind !== "file") : shown;
 
   const top = run?.nodes === nodes; // the top of a run, not the feed's own list of runs
   const blocks = blocksOf(drawn);

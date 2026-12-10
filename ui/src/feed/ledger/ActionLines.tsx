@@ -1,5 +1,5 @@
 // What a step did, one mono line per tool call: the verb (what sort of call it was), what it was
-// called on, and when. The newest line of a step that's still going is marked "now". Condensed
+// called on, and when (said once for the calls made in the same minute). The newest line of a step that's still going is marked "now". Condensed
 // keeps a long stretch to its last few lines, with a line that opens the rest; Detailed shows
 // every one. Anything in the stretch that isn't a tool call (the model being picked, a command
 // you answered) is drawn as the feed draws it today, in its place among the lines.
@@ -12,7 +12,8 @@ import { verbOf } from "./log.ts";
 
 export const KEPT = 5; // how many lines Condensed leaves in sight
 
-function ActionLine({ tool, now }: { tool: ToolNode; now: boolean }) {
+// when: the call's time, where it's worth saying (a line made in the same minute as the one above it leaves it out).
+function ActionLine({ tool, now, when }: { tool: ToolNode; now: boolean; when: string }) {
   const verb = verbOf(tool.tool);
   // A call the camp has no word for says which tool it was.
   const what = verb === "tool" ? `${tool.tool} ${tool.input}`.trim() : tool.input;
@@ -20,7 +21,7 @@ function ActionLine({ tool, now }: { tool: ToolNode; now: boolean }) {
     <div className={cx("lg-act", now && "now")} title={`${tool.tool} ${tool.input}`.trim()}>
       <span className="lg-verb">{verb}</span>
       <span className="lg-act-what">{what}</span>
-      <span className="lg-tail">{now ? "now" : tool.time ? clock(tool.time) : ""}</span>
+      <span className="lg-tail">{now ? "now" : when}</span>
     </div>
   );
 }
@@ -31,6 +32,8 @@ export function ActionLines({ nodes, now, view }: { nodes: FeedNode[]; now?: boo
   const [all, setAll] = useState(false);
   const hidden = detail === "detailed" || all ? 0 : Math.max(0, nodes.length - KEPT);
   const last = nodes.at(-1);
+  const shown = nodes.slice(hidden);
+  const times = shown.map((n) => (n.kind === "tool" && n.time ? clock(n.time) : ""));
   return (
     <div className="lg-acts">
       {hidden > 0 && (
@@ -39,8 +42,8 @@ export function ActionLines({ nodes, now, view }: { nodes: FeedNode[]; now?: boo
           <span className="lg-act-what">{hidden} earlier {plural(hidden, "action")}</span>
         </button>
       )}
-      {nodes.slice(hidden).map((n) => (n.kind === "tool"
-        ? <ActionLine key={n.id} tool={n} now={!!now && n === last} />
+      {shown.map((n, i) => (n.kind === "tool"
+        ? <ActionLine key={n.id} tool={n} now={!!now && n === last} when={times[i] === times.slice(0, i).findLast(Boolean) ? "" : times[i]} />
         : <div key={n.id} className="lg-act-other">{view(n)}</div>))}
     </div>
   );

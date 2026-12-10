@@ -29,6 +29,14 @@ test("each call is a line of verb, what and when; the verb is the sort of call, 
   ]);
 });
 
+test("calls made in the same minute say the time once", () => {
+  render(<ActionLines view={view} nodes={[
+    tool("t1", "read_file", "a.md", "2026-12-10T21:56:05.000Z"), tool("t2", "read_file", "b.md", "2026-12-10T21:56:40.000Z"),
+    tool("t3", "read_file", "c.md"), tool("t4", "read_file", "d.md", "2026-12-10T21:56:59.000Z"), tool("t5", "read_file", "e.md", "2026-12-10T21:57:01.000Z"),
+  ]} />);
+  expect(lines().map((l) => l[2])).toEqual([clock("2026-12-10T21:56:05.000Z"), "", "", "", clock("2026-12-10T21:57:01.000Z")]);
+});
+
 test("the newest line of a step that's still going is marked now", () => {
   render(<ActionLines now view={view} nodes={[tool("t1", "read_file", "a.md", "2026-12-10T21:56:00.000Z"), tool("t2", "write_file", "b.md", "2026-12-10T21:56:20.000Z")]} />);
   expect(lines().map((l) => l[2])).toEqual([clock("2026-12-10T21:56:00.000Z"), "now"]);

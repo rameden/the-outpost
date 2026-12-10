@@ -53,6 +53,7 @@
 
 /* What a step did: one mono line per action (verb, what, when). */
 :root[data-look="ledger"] .lg-acts { display: flex; flex-direction: column; gap: 6px; min-width: 0; font: 12px/1.5 var(--mono); color: var(--muted); }
+:root[data-look="ledger"] .lg-body > .lg-acts + .lg-acts { margin-top: -2px; } /* a file's line sits among the calls around it */
 :root[data-look="ledger"] .lg-act { display: flex; gap: 2px 12px; min-width: 0; }
 :root[data-look="ledger"] .lg-verb { flex: none; width: 60px; color: var(--faint); }
 :root[data-look="ledger"] .lg-act-what { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -63,6 +64,9 @@
 :root[data-look="ledger"] button.lg-more .lg-act-what { flex: none; text-decoration: underline; text-underline-offset: 3px; }
 :root[data-look="ledger"] button.lg-more:hover .lg-act-what { color: var(--text); }
 :root[data-look="ledger"] button.lg-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root[data-look="ledger"] button.lg-act-file { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+:root[data-look="ledger"] button.lg-act-file:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+:root[data-look="ledger"] button.lg-act-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :root[data-look="ledger"] .lg-act-other { min-width: 0; font-family: var(--sans); }
 
 /* What the run wrote: a box with a row per file. */

@@ -146,6 +146,9 @@ test("a file the crew wrote is a row of the Result box, which opens it; the fini
   const row = result.querySelector<HTMLElement>(".lg-file")!;
   expect([...row.querySelectorAll(".lg-file-path, .lg-meta")].map((x) => x.textContent)).toEqual([path, "Created · Markdown · 4 KB"]);
   expect(document.querySelector(".artifact")).toBeNull(); // not the feed's card as well
+  // In the step that wrote it, the file is the line of the call that wrote it, and opens from there too.
+  fireEvent.click(document.querySelector("button.lg-row")!);
+  expect([...document.querySelectorAll(".lg-body .lg-act")].map((l) => l.textContent)).toEqual([`create${path}`, `update${path}`]);
   const heard: unknown[] = [];
   const on = (ev: Event) => heard.push((ev as CustomEvent).detail);
   window.addEventListener("camp:ask", on);
@@ -189,7 +192,7 @@ test("the lead's own calls are a row that opens to them, and whatever else a run
   const own = screen.getByRole("button", { name: /Read 1 file, ran 1 command/ });
   expect(own.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(own);
-  expect([...own.parentElement!.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual([`readdocs/git.md${at(5)}`, `rungit status${at(8)}`]);
+  expect([...own.parentElement!.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual([`readdocs/git.md${at(5)}`, "rungit status"]); // the same minute: said once
 });
 
 test("a step that's on a page in the browser keeps the feed's browsing row under its lines", () => {
