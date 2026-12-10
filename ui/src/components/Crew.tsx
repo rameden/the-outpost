@@ -19,12 +19,15 @@
 // Under the Ledger look the cards are laid out as its drawings have them: a line over them with
 // the label and a tally (how many, and how many are out), and the + as a dashed card after the
 // last one. The rail under the roster opens and folds them, as it does in the look everyone knows.
+// A crew member's picture there is the mark Orbit draws on their planet, in their colour, whatever
+// the theme pack or decoration; anyone Orbit has no mark for keeps their emoji.
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { glide } from "../utils/motion.ts";
 import { Icon } from "./bits.tsx";
 import { AvatarCostume } from "./Costume.tsx";
+import { MARKS } from "./OutpostSystem.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, cx, shortModel, took } from "../utils/format.ts";
 import { w, a as an, cap } from "../utils/words.ts";
@@ -44,7 +47,16 @@ function rememberedShare(): number {
 }
 const rememberedFold = (): Fold => { const v = storeGet("camp-crew-fold"); return v === "crew" || v === "out" ? v : null; };
 
-function QuestsOut({ quests, onOpen, onHide }: { quests: QuestOut[]; onOpen?: (q: QuestOut) => void; onHide: () => void }) {
+// Orbit's picture of a crew member, as a small drawing of its own: the mark on their planet, or for
+// the Quartermaster, who is Orbit's sun, the sun (a dot, inside the ring the picture already has).
+// Nothing for anyone Orbit has no mark for.
+const LEAD = "quartermaster";
+function orbitMark(id: string | undefined): ReactNode {
+  const mark = id === LEAD ? <circle className="avatar-sun" cx="12" cy="12" r="5" /> : id ? MARKS[id] : null;
+  return mark ? <svg className="avatar-mark" viewBox="0 0 24 24" aria-hidden="true">{mark}</svg> : null;
+}
+
+function QuestsOut({ quests, picture, onOpen, onHide }: { quests: QuestOut[]; picture: (q: QuestOut) => ReactNode; onOpen?: (q: QuestOut) => void; onHide: () => void }) {
   // The clock ticks only while someone is out.
   const [now, setNow] = useState(() => Date.now());
   const out = quests.length > 0;
@@ -65,7 +77,7 @@ function QuestsOut({ quests, onOpen, onHide }: { quests: QuestOut[]; onOpen?: (q
         {quests.map((q) => (
           <li key={`${q.expId}|${q.id}`}>
             <button type="button" className={cx("co-row", cClass(q.who), q.waiting && "waiting")} title={`${q.who}: ${q.brief || an("quest")}\nClick to go to it.`} onClick={() => onOpen?.(q)}>
-              <span className="co-who"><span aria-hidden="true">{q.emoji}</span> {q.who}</span>
+              <span className="co-who"><span aria-hidden="true">{picture(q)}</span> {q.who}</span>
               <span className="co-brief">{q.step ? <b className="co-step" title={`Step ${q.step} of the plan`}>{q.step}</b> : null}{q.brief || cap(an("quest"))}</span>
               <span className="co-doing">{q.waiting ? "Waiting for your OK" : q.line}</span>
               <time className="co-time">{outFor(now - q.started)}</time>
@@ -92,6 +104,8 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
   const [slim, setSlim] = useState(() => storeGet("camp-crew") !== "cards");
   const { ledger } = useLook();
   const opened = ledger && !slim; // Ledger's cards: the tally line over them, and the + among them
+  // Ledger's pictures are Orbit's marks; the look everyone knows has the pack's emoji.
+  const pictureOf = (id: string | undefined, emoji: string) => (ledger && orbitMark(id)) || emoji;
   const bar = useRef<HTMLElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [share, setShare] = useState(rememberedShare);
@@ -151,7 +165,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
               : `${several ? `${statusText}${outLines}\n\n` : ""}${c.role}\n${c.personality ?? ""}\nClick to open ${c.name}'s page.`} aria-label={`Open ${c.name}'s page`}
             onClick={() => onOpenAgent(c.id)}
             onKeyDown={(ev) => { if ((ev.key === "Enter" || ev.key === " ") && ev.target === ev.currentTarget) { ev.preventDefault(); onOpenAgent(c.id); } }}>
-            <div className="avatar" aria-hidden="true">{c.emoji}<AvatarCostume name={c.name} /></div>
+            <div className="avatar" aria-hidden="true">{pictureOf(c.id, c.emoji)}<AvatarCostume name={c.name} /></div>
             <div className="member-main">
               <div className="member-name">
                 <span>{c.name}</span>
@@ -188,7 +202,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
         title={`${quests.length ? `${quests.length} out${waiting ? `, ${waiting} ${waiting === 1 ? "needs" : "need"} your OK` : ""}` : `No ${w("quests")} out`}.\n\nShow who's running.`}>
         <Icon name="list" />{quests.length > 0 && <b>{quests.length}</b>}
       </button>
-    ) : <QuestsOut quests={quests} onOpen={onOpenQuest} onHide={() => folded("out")} />}
+    ) : <QuestsOut quests={quests} picture={(q) => pictureOf(S?.characters.find((c) => c.name === q.who)?.id, q.emoji)} onOpen={onOpenQuest} onHide={() => folded("out")} />}
     </div>
     {S && fold === "crew" ? (
       <button type="button" className="zone-rail crew-rail" aria-expanded="false" aria-label={`Show the ${w("crew")}`} title={`Show the ${w("crew")}`} onClick={toggle}>

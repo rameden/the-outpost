@@ -310,3 +310,43 @@ test("under Ledger, with the crew folded away, the rail under the roster still b
   expect(container.querySelector(".crew.slim")).not.toBeNull();
   expect(container.querySelectorAll(".crew-rail").length).toBe(1);
 });
+
+test("under Ledger a crew member's picture is Orbit's mark for them; with the switch off it is the emoji", () => {
+  const { container } = show();
+  const picture = (name: string) => screen.getByRole("button", { name: `Open ${name}'s page` }).querySelector(".avatar")!;
+  expect(picture("Scout").textContent).toBe("🏹");
+  expect(container.querySelector(".avatar-mark")).toBeNull();
+  ledger();
+  // The Scout's mark is the one Orbit draws on their planet: three strokes, no emoji.
+  expect(picture("Scout").textContent).toBe("");
+  expect(picture("Scout").querySelectorAll("svg.avatar-mark > path").length).toBe(3);
+  // The Quartermaster is Orbit's sun: a dot.
+  expect(picture("Quartermaster").textContent).toBe("");
+  expect(picture("Quartermaster").querySelector("svg.avatar-mark > circle.avatar-sun")).not.toBeNull();
+  act(() => setLook(""));
+  expect(picture("Scout").textContent).toBe("🏹");
+  expect(container.querySelector(".avatar-mark")).toBeNull();
+});
+
+test("under Ledger a crew member Orbit has no mark for keeps their emoji", () => {
+  ledger();
+  const mine = { ...S, characters: [...S.characters, { id: "cartographer", name: "Cartographer", emoji: "🗺️", role: "Draws maps", model: "claude-sonnet-5-5", effort: "medium", maxTurns: 20, defaultMaxTurns: 20, custom: true }] } as unknown as CampState;
+  render(<Crew S={mine} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
+  const picture = screen.getByRole("button", { name: "Open Cartographer's page" }).querySelector(".avatar")!;
+  expect(picture.textContent).toBe("🗺️");
+  expect(picture.querySelector(".avatar-mark")).toBeNull();
+});
+
+test("under Ledger the rows of who's running carry the same marks", () => {
+  const store = createFeedStore();
+  let seq = 0;
+  const send = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); vi.advanceTimersByTime(20); });
+  render(<Crew S={S} store={store} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
+  send({ type: "expedition_start", id: "A", task: "One thing", source: "user" },
+    { type: "dispatch", who: "Scout", emoji: "🏹", depth: 1, questId: "q1", expeditionId: "A", brief: "Backend: thread links" });
+  const who = () => screen.getByRole("group", { name: "Quests out now" }).querySelector(".co-who")!;
+  expect(who().textContent).toBe("🏹 Scout");
+  ledger();
+  expect(who().textContent!.trim()).toBe("Scout");
+  expect(who().querySelector("svg.avatar-mark")).not.toBeNull();
+});
