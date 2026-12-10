@@ -304,3 +304,32 @@ test("a quest's head says the crew member sets out, then is back, in the season'
   act(() => { delete document.documentElement.dataset.season; window.dispatchEvent(new Event("camp:season")); });
   expect(head()).toBe("🔭 Scout returns to camp");
 });
+
+test("a crew member on a page: a row under the steps while their latest call is the browser's, in either amount of detail", () => {
+  URL.createObjectURL = () => "blob:shot";
+  URL.revokeObjectURL = () => {};
+  const store = createFeedStore();
+  const pilot = { who: "Test Pilot", emoji: "🧪", depth: 0 };
+  const view = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, { type: "expedition_start", id: "b1", task: "Check the page", source: "user", expeditionId: "b1" },
+    { type: "tool", ...pilot, tool: "read_file", input: "a.md", expeditionId: "b1" });
+  expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
+  // The call that opens their first tab can't say which tab: the row comes with the next one.
+  send(store, { type: "tool", ...pilot, tool: "browser_open", input: "http://localhost:5173", expeditionId: "b1" });
+  expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
+  send(store, { type: "tool", ...pilot, tool: "browser_read", input: "{}", tab: "T1", expeditionId: "b1" });
+  expect(screen.getByText(/Test Pilot is on a page in the browser/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
+  expect(card("Check the page").querySelector(".steps .browsing")).toBeTruthy();
+  // They've moved on to something else: no row.
+  send(store, { type: "tool", ...pilot, tool: "read_file", input: "b.md", expeditionId: "b1" });
+  expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
+  view.unmount();
+
+  render(<Feed store={store} detail="detailed" onReply={() => {}} onExample={() => {}} />);
+  send(store, { type: "tool", ...pilot, tool: "browser_click", input: "ref_2", tab: "T1", expeditionId: "b1" });
+  expect(card("Check the page").querySelectorAll(".tool")).toHaveLength(5);
+  expect(card("Check the page").querySelector(".tool + .browsing")).toBeTruthy(); // under the last line, not inside a stretch
+  expect(card("Check the page").querySelector(".steps")).toBeNull();
+  expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
+});

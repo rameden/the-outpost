@@ -57,8 +57,11 @@ export type RunEnded = { id: string; status: string; text: string };
 // A worktree changed by a click (a commit, a push, a pull request): every place showing it looks again.
 export const REPO_CHANGED = "camp:repo-changed";
 export const sayRepoChanged = (path: string) => window.dispatchEvent(new CustomEvent<{ path: string }>(REPO_CHANGED, { detail: { path } }));
-// A crew member opened a page in the outpost's browser (browser_open): the Browser panel shows itself, if it has a place.
+// A crew member opened a page in the outpost's browser (browser_open): the conversation's row under
+// their step takes a fresh picture (feed/BrowsingRow.tsx). Nothing opens by itself.
 export const CREW_BROWSING = "camp:crew-browsing";
+// "Open the browser", asked from the conversation: the browser shows itself (usePanels).
+export const OPEN_BROWSER = "camp:open-browser";
 // View → Browser in the desktop app's menu (desktop/menu.ts, BROWSER_EVENT, fired by its preload): as /browser.
 export const MENU_BROWSER = "outpost:menu-browser";
 

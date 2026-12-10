@@ -125,6 +125,43 @@ test("a screenshot: the visible area or the whole page, saved with the uploads; 
   b.stopBrowser();
 });
 
+test("a real Chrome: a tab's small picture is a reduced JPEG, kept a moment, and asking for it is not watching the tab", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const tab = await b.openTab(`${at}/tall?h=3000`);
+  await b.resizeTab(tab.id, 960, 600, 2);
+  await until("the tall page", () => b.browserState().tabs.find((t) => t.id === tab.id)?.title === "Tall");
+
+  const thumb = await b.thumbTab(tab.id);
+  assert.ok(thumb.subarray(0, 2).equals(Buffer.from([0xff, 0xd8])), "a JPEG");
+  assert.deepEqual(b.jpegSize(thumb.toString("base64")), { width: 480, height: 300 }, "the visible area, 480 wide whatever the screen's scale");
+  assert.equal(b.browserWatchers(), 0, "nobody is watching");
+  assert.equal(b.casting(tab.id), false, "and the tab isn't cast for it");
+
+  // Kept: asked again at once, it's the same picture; two asked together once it's stale are one new picture.
+  assert.equal(await b.thumbTab(tab.id), thumb);
+  b.thumbsKeptFor(0);
+  const [one, two] = await Promise.all([b.thumbTab(tab.id), b.thumbTab(tab.id)]);
+  assert.equal(one, two);
+  assert.notEqual(one, thumb);
+  b.thumbsKeptFor();
+
+  // A watcher that isn't taking what it's sent holds nothing of a thumbnail's back, and the other way round:
+  // the picture comes while the stream is full, and the watcher is still the only one.
+  const { s, stop } = watch(tab.id);
+  await until("a frame", () => s.of("frame").length > 0);
+  s.full = true;
+  b.thumbsKeptFor(0);
+  assert.ok((await b.thumbTab(tab.id)).length > 0);
+  b.thumbsKeptFor();
+  assert.equal(b.browserWatchers(), 1);
+  stop();
+
+  // The tab's own size is as it was: a picture doesn't change what the page is drawn at.
+  assert.deepEqual(b.pngSize((await b.captureTab(tab.id)).data), { width: 1920, height: 1200 });
+  await b.closeTab(tab.id);
+  await assert.rejects(b.thumbTab(tab.id), /That tab has closed/);
+  b.stopBrowser();
+});
+
 test("the crew: a tab of their own, the driver while they act, taking over and giving back", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const pilot = { id: "wizard", name: "Test Pilot", emoji: "🧪" };
   const mine = await b.openTab(`${at}/`);

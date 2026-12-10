@@ -26,6 +26,7 @@ import { AskOnSide, SideNotes } from "./Side.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { PlanList } from "./PlanList.tsx";
 import { ProcChips } from "./ProcChips.tsx";
+import { BrowsingRow, browsingOf } from "./BrowsingRow.tsx";
 import { Detail } from "./context/Detail.tsx";
 import { RunOf } from "./context/RunOf.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
@@ -46,8 +47,22 @@ export type OnReply = (expId: string, task: string) => void;
 // going, so the newest stretch says what it's doing right now.
 export const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => {
   const detail = useContext(Detail);
-  if (detail === "detailed") return <>{nodes.map((n) => <ItemBoundary key={n.id}><NodeView node={n} onReply={onReply} /></ItemBoundary>)}</>;
   const shown = condense(nodes);
+  if (detail === "detailed") {
+    // Every line is shown; a stretch that ends on a page in the browser still gets its picture, under its last line.
+    const rows = new Map<string, { id: string; tab: string; who: string; running: boolean }>();
+    shown.forEach((s, i) => {
+      const on = s.kind === "steps" ? browsingOf(s.nodes) : null;
+      if (s.kind === "steps" && on) rows.set(s.nodes.at(-1)!.id, { id: s.id, ...on, running: !!live && i === shown.length - 1 });
+    });
+    return <>{nodes.flatMap((n) => {
+      const on = rows.get(n.id);
+      return [
+        <ItemBoundary key={n.id}><NodeView node={n} onReply={onReply} /></ItemBoundary>,
+        ...(on ? [<ItemBoundary key={`browsing-${on.id}`}><BrowsingRow tab={on.tab} who={on.who} running={on.running} /></ItemBoundary>] : []),
+      ];
+    })}</>;
+  }
   return <>{shown.map((n, i) => (
     <ItemBoundary key={n.id}>
       {n.kind === "steps" ? <Steps steps={n} onReply={onReply} now={live && i === shown.length - 1} /> : <NodeView node={n} onReply={onReply} />}
@@ -60,6 +75,7 @@ const Steps = memo(function Steps({ steps, onReply, now }: { steps: StepsNode; o
   const [open, setOpen] = useState(false);
   const sum = summarize(steps.nodes);
   const n = steps.nodes.length;
+  const browsing = browsingOf(steps.nodes);
   return (
     <div className={cx("steps", open && "open", now && "now")}>
       <button type="button" className="steps-head" aria-expanded={open} title={open ? "Hide these steps" : "Show every step"} onClick={() => setOpen((o) => !o)}>
@@ -71,6 +87,7 @@ const Steps = memo(function Steps({ steps, onReply, now }: { steps: StepsNode; o
         {now && !open && sum.last && <code className="steps-last" title={sum.last}>{sum.last}</code>}
       </button>
       {open && <div className="steps-body">{steps.nodes.map((x) => <ItemBoundary key={x.id}><NodeView node={x} onReply={onReply} /></ItemBoundary>)}</div>}
+      {browsing && <BrowsingRow tab={browsing.tab} who={browsing.who} running={!!now} />}
     </div>
   );
 });

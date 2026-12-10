@@ -14,7 +14,8 @@ import { leadName, shown } from "../utils/format.ts";
 export type CrewStatus = { status: "idle" | "active" | "waiting"; line: string };
 
 export type MsgNode = { kind: "msg"; id: string; who: string; emoji: string; text: string; streaming: boolean };
-export type ToolNode = { kind: "tool"; id: string; who: string; tool: string; input: string };
+// tab: a browser_* call's tab in the outpost's browser, when the server said which (BrowsingRow shows it).
+export type ToolNode = { kind: "tool"; id: string; who: string; tool: string; input: string; tab?: string };
 // A file the crew wrote whole: a card that opens it. It takes the place of the write_file line it came from.
 export type FileNode = { kind: "file"; id: string; who: string; path: string; change: "created" | "updated"; bytes: number };
 // kept: the notice as the camp wrote it, with {tokens} for the pack's words (the feed shows it with
@@ -374,7 +375,7 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
     case "text": addText(s, e); break;
     case "tool":
       finishLive(s, (k) => k === liveKey(e)); // the next words after a tool call start a new message
-      place(s, { kind: "tool", id: `t${e.seq}`, who: e.who, tool: e.tool, input: e.input }, e.questId, e.expeditionId);
+      place(s, { kind: "tool", id: `t${e.seq}`, who: e.who, tool: e.tool, input: e.input, ...(e.tab ? { tab: e.tab } : {}) }, e.questId, e.expeditionId);
       setCrew(s, e.who, "active", `Using ${e.tool}`);
       touchQuest(s, e, { line: `Using ${e.tool}` });
       break;
