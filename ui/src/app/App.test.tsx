@@ -194,18 +194,22 @@ test("the browser takes the stage beside the layout: the Workspace folds to its 
   localStorage.setItem("camp-history-open", "1"); localStorage.setItem("camp-notes-open", "1");
   render(<App store={createFeedStore()} />);
   const part = (p: string) => document.querySelector<HTMLElement>(`.zones [data-part="${p}"]`);
-  const button = screen.getByRole("button", { name: "Browser" });
-  expect(button.getAttribute("aria-pressed")).toBe("false");
+  const more = () => fireEvent.click(screen.getByRole("button", { name: "More" })); // the browser is a row of the ··· menu
+  more();
+  const row = screen.getByRole("menuitemcheckbox", { name: "Browser" });
+  expect(row.getAttribute("aria-checked")).toBe("false");
   expect(document.querySelector(".browser-stage")).toBeNull();
   expect(part("browser")).toBeNull(); // it has no zone in the layout
   expect(part("history")!.classList.contains("collapsed")).toBe(false);
   expect(part("notes")!.classList.contains("collapsed")).toBe(false);
 
-  fireEvent.click(button); // the header's button, always in sight
+  fireEvent.click(row);
   const stage = document.querySelector<HTMLElement>(".browser-stage")!;
   expect(stage.parentElement).toBe(document.querySelector(".zones")!.parentElement); // beside the layout, not in it
   expect(stage.style.width).toBe("60%");
-  expect(button.getAttribute("aria-pressed")).toBe("true");
+  more();
+  expect(screen.getByRole("menuitemcheckbox", { name: "Close the browser" }).getAttribute("aria-checked")).toBe("true");
+  more();
   expect(part("history")!.classList.contains("collapsed")).toBe(true);
   expect(part("notes")).toBeNull();
   expect(part("chat")).toBeTruthy();
@@ -225,7 +229,7 @@ test("the browser takes the stage beside the layout: the Workspace folds to its 
   fireEvent.click(await screen.findByRole("button", { name: "Close the browser" }));
   expect(document.querySelector(".browser-stage")).toBeNull();
   // The Workspace's tab, pressed while the browser is open, closes the browser to show the Workspace.
-  fireEvent.click(button);
+  more(); fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Browser" }));
   fireEvent.click(screen.getByRole("button", { name: "Show the workspace" }));
   expect(document.querySelector(".browser-stage")).toBeNull();
   expect(part("history")!.classList.contains("collapsed")).toBe(false);

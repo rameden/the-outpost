@@ -202,14 +202,15 @@ test("with no message box to take it, the camera says so", async () => {
   await said;
 });
 
-test("the header's button says where the browser is", async () => {
+test("the ··· menu's browser row says where the browser is", async () => {
   const { Header } = await import("../components/Header.tsx");
   const { createFeedStore } = await import("../feed/store.ts");
   const onBrowser = vi.fn();
   render(<Header S={null} store={createFeedStore()} conn="live" refresh={() => {}} browser={false} browserOut onBrowser={onBrowser} />);
-  const button = screen.getByRole("button", { name: "Browser: in its own window" });
-  expect(button.textContent).toBe("In its own window");
-  expect(button.getAttribute("aria-pressed")).toBe("false");
-  act(() => button.click());
+  act(() => screen.getByRole("button", { name: "More" }).click());
+  const row = screen.getByRole("menuitemcheckbox", { name: "Browser: in its own window" });
+  expect(row.textContent).toContain("Bring its window forward");
+  expect(row.getAttribute("aria-checked")).toBe("true");
+  act(() => row.click());
   expect(onBrowser).toHaveBeenCalled();
 });

@@ -235,12 +235,8 @@ button.chip.needs:hover { background: var(--accent); color: var(--accent-ink); f
 .dot.live { background: var(--good); }
 .dot.warn { background: var(--bad); }
 .icon-btn { width: 30px; height: 30px; display: inline-grid; place-items: center; padding: 0; border: 0; background: none; border-radius: 8px; color: var(--muted); transition: background .12s, color .12s; }
-a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an icon like its neighbours, not a link */
 .icon-btn:hover { color: var(--text); background: var(--surface-2); }
 .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
-/* The Browser button while the browser is out in a window of its own: it says so, over a solid line. */
-.icon-btn.out { width: auto; grid-auto-flow: column; gap: 6px; padding: 0 8px; border-bottom: 2px solid var(--accent); border-radius: 0; color: var(--text); font: 12px var(--sans); white-space: nowrap; }
-@media (max-width: 860px) { .icon-btn.out > span { display: none; } }
 .icon-btn.egg-paused { color: var(--accent); } /* Barnstorm paused: there's a game to come back to */
 
 /* A decoration's drift (scenes/Ground.tsx): along the bottom of the window, and for some (Winter's
