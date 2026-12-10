@@ -169,7 +169,7 @@ function ToolMenu({ name, title, icon, groups, className, waiting, foot }: {
 // inbox: how many things are waiting on you (inbox.ts). The chip says it and opens Activity → Inbox,
 // the one place they're listed and answered.
 // stale: the panels' last reload failed (useCampState.ts), so what they show may be behind.
-export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, whiteout = "off", onWhiteout, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
+export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, browser, onBrowser, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, whiteout = "off", onWhiteout, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
   onHome?: () => void; // the logo takes you to Today
   inbox?: InboxCount;
   onRate?: () => void; // the status menu's "to rate" row: the To rate page
@@ -178,6 +178,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   // conversation; again brings back the ones it closed.
   focused?: boolean; onToggleFocus?: () => void;
   onOpenLayout?: () => void;
+  // The browser, on its stage beside the layout (browser/BrowserStage.tsx): open or not, and the button that turns it.
+  browser?: boolean; onBrowser?: () => void;
   // The Views menu's three. Each is left out of the menu when it has no way to be opened.
   orbit?: boolean; onOrbit?: () => void; // the crew at work as a solar system, full screen (orbit/Orbit.tsx)
   trail?: boolean; onTrail?: () => void; // the plan as a trail of steps, full screen (trail/Trail.tsx)
@@ -283,6 +285,13 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         <ReadingPlayer />
         {/* With the icons, so it sits as close to them as they do to each other. */}
         <StatusMenu S={S} refresh={refresh} onOpenSettings={onOpenSettings} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} running={running} questsOut={questsOut} queued={queued} />
+        {/* The browser's way in, always in sight: it opens on its stage beside the conversation, and never by itself. */}
+        {onBrowser && (
+          <button className={cx("icon-btn", browser && "on")} type="button" aria-label="Browser" aria-pressed={!!browser} onClick={onBrowser}
+            title={browser ? "Close the browser (Esc). Its tabs stay open." : "Browser: open it beside the conversation (/browser)"}>
+            <Icon name="globe" />
+          </button>
+        )}
         {/* The way back to the star chart, beside the views: only where the chart answers (see chart above). */}
         {chart && (
           <a className="icon-btn" href={chart} aria-label="Outposts" title="Outposts: back to the star chart, to pick another outpost. This one keeps running.">

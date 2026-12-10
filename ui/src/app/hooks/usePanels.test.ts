@@ -116,11 +116,60 @@ test("the layout editor opens and closes", () => {
 
 test("a crew member opening a page doesn't open the browser; \"Open the browser\" in the conversation does", () => {
   const { result } = renderHook(() => usePanels(false));
-  expect(result.current.stateOf("browser")).toBe("collapsed");
+  expect(result.current.browserOpen).toBe(false);
   act(() => { window.dispatchEvent(new Event(CREW_BROWSING)); });
-  expect(result.current.stateOf("browser")).toBe("collapsed");
+  expect(result.current.browserOpen).toBe(false);
   expect(localStorage.getItem("camp-browser-open")).toBeNull();
   act(() => { window.dispatchEvent(new Event(OPEN_BROWSER)); });
-  expect(result.current.stateOf("browser")).toBe("shown");
+  expect(result.current.browserOpen).toBe(true);
   expect(localStorage.getItem("camp-browser-open")).toBe("1");
+});
+
+test("the browser is one switch, remembered: open, closed, or turned over", () => {
+  kept("camp-browser-open", "1");
+  const { result } = renderHook(() => usePanels(false));
+  expect(result.current.browserOpen).toBe(true);
+  act(() => result.current.toggleBrowser());
+  expect(result.current.browserOpen).toBe(false);
+  expect(localStorage.getItem("camp-browser-open")).toBe("0");
+  act(() => result.current.showBrowser(true));
+  expect(localStorage.getItem("camp-browser-open")).toBe("1");
+});
+
+test("while the browser has the stage the Workspace is its tab and Files and Notes aren't drawn; closing it brings each back as it was", () => {
+  kept("camp-history-open", "1"); kept("camp-files-open-pane", "1"); kept("camp-notes-open", "0"); kept("camp-term-open", "1");
+  const { result } = renderHook(() => usePanels(true));
+  const drawn = () => (["history", "files", "notes", "terminal", "chat", "roster"] as const).map((p) => result.current.drawnAs(p));
+  const before = drawn();
+  expect(before).toEqual(["shown", "shown", "collapsed", "shown", "shown", "shown"]);
+  const wide = result.current.frameLeast;
+  act(() => result.current.toggleBrowser());
+  expect(drawn()).toEqual(["collapsed", "hidden", "hidden", "shown", "shown", "shown"]);
+  // Their own switches are as they were, in the page and in what's kept.
+  expect((["history", "files", "notes"] as const).map((p) => result.current.stateOf(p))).toEqual(["shown", "shown", "collapsed"]);
+  expect([localStorage.getItem("camp-history-open"), localStorage.getItem("camp-files-open-pane"), localStorage.getItem("camp-notes-open")]).toEqual(["1", "1", "0"]);
+  // The layout beside the stage needs room for the conversation and the Workspace's tab, no more.
+  expect(result.current.frameLeast).toBe(30 + 280);
+  expect(wide).toBe(160 + 280 + 160 + 30);
+  act(() => result.current.toggleBrowser());
+  expect(drawn()).toEqual(before);
+});
+
+test("the Workspace's tab, pressed while the browser has the stage, closes the browser and opens the Workspace", () => {
+  kept("camp-history-open", "0"); kept("camp-browser-open", "1");
+  const { result } = renderHook(() => usePanels(false));
+  expect(result.current.drawnAs("history")).toBe("collapsed");
+  act(() => result.current.leaveBrowserForHistory());
+  expect(result.current.browserOpen).toBe(false);
+  expect(result.current.drawnAs("history")).toBe("shown");
+  expect([localStorage.getItem("camp-browser-open"), localStorage.getItem("camp-history-open")]).toEqual(["0", "1"]);
+});
+
+test("focus mode leaves the browser alone: it isn't one of the panels", () => {
+  kept("camp-browser-open", "1"); kept("camp-history-open", "1");
+  const { result } = renderHook(() => usePanels(false));
+  act(() => result.current.toggleFocus());
+  expect(result.current.focused).toBe(true);
+  expect(result.current.browserOpen).toBe(true);
+  expect(localStorage.getItem("camp-focus-closed")).toBe("history");
 });

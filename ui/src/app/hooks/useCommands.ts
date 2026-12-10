@@ -15,7 +15,6 @@ import { isSettingsSection } from "../../settings/sections.ts";
 import { newNote } from "../../stores/notes.store.ts";
 import type { Conversation, Project } from "../../types/camp.ts";
 import type { Need } from "../../utils/needs.ts";
-import { withBrowser } from "../../utils/layout.ts";
 import { fillWords } from "../../utils/words.ts";
 import type { Navigation } from "./useNavigation.ts";
 import type { Panels } from "./usePanels.ts";
@@ -45,7 +44,7 @@ export type CommandsFor = {
 
 export function useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard }: CommandsFor) {
   const { setSettings, openSettings, setView, setOrbit, setTrail, setTrailPick, setMapFull, openMap } = nav;
-  const { hasNotes, showNotes, toggleNotes, toggleFiles, toggleTerminal, toggleHistory, toggleFocus, setLayoutEditor, hasBrowser, showBrowser, toggleBrowser, layout, setLayout } = panels;
+  const { hasNotes, showNotes, toggleNotes, toggleFiles, toggleTerminal, toggleHistory, toggleFocus, setLayoutEditor, toggleBrowser } = panels;
 
   // /good and /bad: rate the latest finished answer in this conversation.
   const rate = async (rating: "up" | "down", note?: string) => {
@@ -90,14 +89,6 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
       (e) => tell(store, errorText(e), true));
   };
 
-  // The browser has a zone like Files and Notes; taken out of the layout, it gets one back where the default has it.
-  const browser = () => {
-    if (hasBrowser) return toggleBrowser();
-    const next = withBrowser(layout);
-    if (next === layout) { tell(store, "There's no room for another zone: make one for the browser here."); return setLayoutEditor({}); }
-    setLayout(next);
-    showBrowser(true);
-  };
   const notesZone = () => { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); };
   const commands: Handlers<"ui"> = {
     help: () => setPalette({ start: "/" }),
@@ -111,7 +102,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     terminal: () => toggleTerminal(),
     history: () => toggleHistory(),
     notes: () => { if (hasNotes) toggleNotes(); else notesZone(); },
-    browser: () => browser(),
+    browser: () => toggleBrowser(), // the stage beside the layout (browser/BrowserStage.tsx)
     note: (arg) => { if (arg.trim()) noteIt(arg, true); else { newNote(); if (hasNotes) showNotes(true); } },
     find: (arg) => setPalette({ start: arg }),
     next: () => { if (asks.length || !needs.length) nextDecision(); else goToNeed(needs[0]); },

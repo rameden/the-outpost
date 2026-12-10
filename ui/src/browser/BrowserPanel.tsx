@@ -48,7 +48,7 @@
 
 import { memo, useState, type KeyboardEvent } from "react";
 import type { BrowserEmulation, BrowserScreenshot } from "../../../src/shared/browser.ts";
-import { Drawer, Icon } from "../components/bits.tsx";
+import { Icon } from "../components/bits.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
 import { closeTab, emulate, frontTab, goHistory, moveBookmark, openTab, removeBookmark, renameBookmark } from "../services/browser.service.ts";
 import { modKey, onMac, typingIn } from "../config/shortcuts.ts";
@@ -141,15 +141,13 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
   // A crew member is using the tab that's showing: you watch until you take over.
   const locked = !!front && state?.driver.kind === "crew" && state.driver.tab === front.id;
   return (
-    // Like Notes and Files, the open panel keeps its rail: upright on its inner edge beside other
-    // panels, flat across the top in a stack of them (styles/notes.css). New tab sits on the rail;
-    // the tabs have their own strip above the address.
-    <Drawer icon="globe" label="Browser" onHide={onHide} hideLabel="Hide the browser" hideTitle="Hide the browser. Its tabs stay open."
-      tools={!off && <button type="button" className="hist-icon" aria-label="New tab" title="New tab" onClick={() => void newTab()}><Icon name="plus" /></button>}>
+    // It's on the stage (BrowserStage.tsx), so it has no rail to close to: its head is the strip of
+    // its tabs, with New tab after them and, at the end, the X that closes the browser.
       <section className="browser" aria-label="Browser" onKeyDown={keyed}>
         {/* (Always here, empty until there's something to say: a live region is read when its words change, not when it arrives with them.) */}
         <div className="sr-only browser-announce" role="status" aria-live="polite">{announced}</div>
-        {tabs.length > 0 && (
+        <div className="browser-head">
+          {tabs.length === 0 ? <span className="browser-name"><Icon name="globe" /><span>Browser</span></span> : (
           <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
             {tabs.map((t) => {
               const label = tabLabel(t);
@@ -166,7 +164,10 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
               );
             })}
           </div>
-        )}
+          )}
+          {!off && <button type="button" className="hist-icon" aria-label="New tab" title="New tab" onClick={() => void newTab()}><Icon name="plus" /></button>}
+          <button type="button" className="hist-icon browser-close" aria-label="Close the browser" title="Close the browser (Esc). Its tabs stay open." onClick={onHide}><Icon name="x" /></button>
+        </div>
         {off ? (
           <div className="browser-off" role="status">
             <b>The browser can't start here</b>
@@ -211,6 +212,5 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
           </>
         )}
       </section>
-    </Drawer>
   );
 });
