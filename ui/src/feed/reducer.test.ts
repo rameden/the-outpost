@@ -1,7 +1,7 @@
 // The feed reducer: several expeditions at once, replies streaming in, approvals, and Stop.
 import { describe, expect, test } from "vitest";
 import type { CampEvent } from "../types/camp.ts";
-import { addSysLine, applyEvent, emptyFeed, findNodes, runningCount, stepState, worksInRepo, type ExpNode, type FeedState, type PlanNode } from "./reducer.ts";
+import { addSysLine, applyEvent, closeRuns, emptyFeed, findNodes, runningCount, stepState, worksInRepo, type ExpNode, type FeedState, type PlanNode } from "./reducer.ts";
 
 // Events as the server sends them: numbered in order, a second apart.
 type Body = CampEvent extends infer E ? (E extends CampEvent ? Omit<E, "seq" | "time"> : never) : never;
@@ -525,5 +525,57 @@ describe("closing runs the camp says have finished", () => {
     expect(r.state.lastSeq).toBe(s.lastSeq);
     // The real end arriving later (the camp did have it) is not applied twice.
     expect(closeRuns(r.state, ["A"]).closed).toEqual([]);
+  });
+});
+
+describe("times a log row reads", () => {
+  const at = (seq: number) => new Date(Date.UTC(2026, 0, 1, 9, 0, seq)).toISOString();
+  const quests = (s: FeedState) => findNodes(s.items, "quest");
+  const out: Body[] = [
+    start("A", "Look into it"),
+    { type: "dispatch", ...scout, questId: "q1", expeditionId: "A" },
+    { type: "tool", ...scout, tool: "grep", input: "memory", questId: "q1", expeditionId: "A" },
+  ];
+
+  test("a tool call keeps the time it was made", () => {
+    expect(findNodes(feedOf(out).items, "tool")[0]).toMatchObject({ tool: "grep", time: at(3) });
+  });
+
+  test("a quest that is still out has no end time", () => {
+    const [quest] = quests(feedOf(out));
+    expect(quest).toMatchObject({ status: null, started: at(2) });
+    expect(quest).not.toHaveProperty("ended");
+  });
+
+  test.each(["done", "error", "stopped", "interrupted"])("a quest that comes back %s keeps when it came back", (status) => {
+    const s = feedOf([...out, { type: "return", ...scout, status, questId: "q1", expeditionId: "A" }]);
+    expect(quests(s)[0]).toMatchObject({ status, started: at(2), ended: at(4) });
+  });
+
+  test("a quest still out when its run ends ends with the run, and keeps its status", () => {
+    const s = feedOf([...out, { type: "expedition_end", id: "A", status: "stopped", text: "Stopped." }]);
+    expect(quests(s)[0]).toMatchObject({ status: null, ended: at(4) });
+  });
+
+  test("a quest that came back keeps its own end time when the run ends later", () => {
+    const s = feedOf([...out, { type: "return", ...scout, status: "done", questId: "q1", expeditionId: "A" }, { type: "expedition_end", id: "A", status: "done", text: "" }]);
+    expect(quests(s)[0]).toMatchObject({ status: "done", ended: at(4) });
+  });
+
+  test("a run the page closes on its own ends the quests still out in it", () => {
+    const { state } = closeRuns(feedOf(out), ["A"]);
+    expect(quests(state)[0].ended).toEqual(expect.any(String));
+  });
+
+  test("events kept without a time still reduce, and their nodes simply have none", () => {
+    let s = emptyFeed;
+    const timeless: Body[] = [...out, { type: "return", ...scout, status: "done", questId: "q1", expeditionId: "A" }, { type: "expedition_end", id: "A", status: "done", text: "" }];
+    timeless.forEach((b, i) => { s = applyEvent(s, { ...b, seq: i + 1 } as CampEvent); });
+    const [quest] = quests(s);
+    const [tool] = findNodes(s.items, "tool");
+    expect(tool).toMatchObject({ who: "Scout", tool: "grep", input: "memory" });
+    expect(tool).not.toHaveProperty("time");
+    expect(quest).toMatchObject({ status: "done", nodes: [{ kind: "tool" }] });
+    expect(quest).not.toHaveProperty("ended");
   });
 });
