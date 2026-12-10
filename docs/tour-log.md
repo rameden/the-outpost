@@ -4,6 +4,12 @@ When the Tour (`docs/index.html`) and the Promo page (`docs/landing.html`) were 
 
 Each entry: the date (month first), the PR that made the update, the commit on `main` it covers up to (`Covered through`), the PRs it took in, and the ones it looked at and left out.
 
+## 12/10/2026 — pending
+
+- Covered through: `f39936b6a00f403a72bbf5d99b1264c82840207e` (unchanged: this one took in no pull requests)
+- Not an update: the two pages were cut back to their jobs. The Tour is a walk through Outpost again, in the order how a run goes, the crew, the kit, Orbit, the films, the rules, costs, Outpost and Claude Code, the name, getting started, the FAQ, with each card a short paragraph and a few bullets. The Promo page lost the lists in its crew aside, its kit intro and its setup notes. Both now say macOS and Linux, not Windows.
+- What the Tour no longer says is in `docs/how-it-works.md` and the pages beside it, which the Tour links to.
+
 ## 12/04/2026 — #356
 
 - Covered through: `f39936b6a00f403a72bbf5d99b1264c82840207e` (the merge of #355)

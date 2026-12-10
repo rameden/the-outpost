@@ -51,7 +51,7 @@ To stay up to date, press **Updates** on the star chart: it shows what's been me
 Other ways in:
 
 ```bash
-npm run app                   # the desktop app without installing it: the same windows, started from a terminal (any system)
+npm run app                   # the desktop app without installing it: the same windows, started from a terminal (macOS or Linux)
 npm run cli                   # an outpost in your terminal
 npm run headless -- "…"       # one request, nobody at the keyboard
 npm run outpost -- new Work   # a second outpost, apart from the first

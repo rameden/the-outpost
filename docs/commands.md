@@ -23,6 +23,8 @@ In `npm run cli`, type a request for the Quartermaster, or:
 | `/pause [why]` · `/resume` | Pause everything: no job, trigger, queued or new request starts (what's running finishes) until `/resume` |
 | `/log` · `/jobs` · `/wiki` · `/memory <name>` | Recent quests; scheduled jobs; the wiki index; what a crew member remembers |
 | `/week [last]` | The weekly review: the last seven days of runs counted up with no model used (cost, ratings, what you stopped or corrected, errors, runs worth making into evals); `last` for last week, Monday to Sunday |
+| `/prstudy [weekly \| off]` | Have the Scout read the review comments on the project's merged pull requests and propose the feedback that keeps coming back as notes, for you to approve; `weekly` runs it again every Monday, `off` stops that |
+| `/adhd [on \| off]` | Switch ADHD-style replies on or off: next step first, numbered steps, where things stand, no filler |
 | `/model [name model [effort] \| name auto[:economy\|balanced\|quality] \| name reset]` · `/turns <name> <n \| reset>` | A crew member's model (or Auto), or how many turns one run may take |
 | `/runtime [claude-code \| api]` · `/budget [dollars \| off]` | What runs the crew; a spending cap per expedition |
 | `/help` · `/exit` | Every command; close the terminal |
