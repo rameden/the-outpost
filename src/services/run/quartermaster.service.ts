@@ -821,7 +821,8 @@ export async function runExpedition(
     effort?: AgentSpec["effort"]; // scheduled job override (with jobDefaults)
     maxTurns?: number;   // scheduled job override (with jobDefaults)
     jobDefaults?: boolean; // use JOB_DEFAULTS instead of QM_DEFAULTS (scheduled runs)
-    by?: string;         // what started it, when it wasn't you typing ("trigger:<name>")
+    by?: string;         // what started it, when it wasn't you typing ("trigger:<name>", "job:<name>")
+    inConversation?: boolean; // a scheduled job's run that is a turn of a conversation (its own, or the one replyTo continues): written down and listed like one you sent
     review?: boolean;    // have the changes reviewed before the report (or not) for this run, whatever the project and camp are set to
     approvedPlan?: { text: string; ask: string } } = {} // a plan you approved earlier to start later, being started now
 ): Promise<AgentResult> {
@@ -837,6 +838,8 @@ export async function runExpedition(
   const started = new Date();
   const shown = opts.displayTask ?? requestDisplay(task);
   const thread = threadFor(opts.replyTo, opts.stillRunning); // a follow-up carries the conversation it continues
+  // A scheduled job's run is off the record of conversations, unless the job keeps one (jobs.service.ts).
+  const kept = !opts.job || !!opts.inConversation;
   // A follow-up keeps working where the conversation was working (the same worktree), unless told otherwise.
   const where = placeOf(opts);
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
@@ -849,9 +852,9 @@ export async function runExpedition(
   const named = namedIn(shown);
   if (named) exp.named = { id: named.id, name: named.name };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
-    ...(thread ? { replyTo: opts.replyTo } : {}), ...(opts.job ? {} : { thread: turn.thread }) });
+    ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}) });
   for (const text of restored) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🌿 ${text}` });
-  if (!opts.job) recordTurn({ ...turn, reply: "", status: "running" });
+  if (kept) recordTurn({ ...turn, reply: "", status: "running" });
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
     const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined }, async () => {
@@ -885,13 +888,13 @@ export async function runExpedition(
       return { ...result, text: result.text ? `${result.text}\n\n${added}` : added };
     });
     logQuest(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, result, opts.job, where.project, id);
-    if (!opts.job) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}) });
+    if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}) });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);
-    if (!opts.job) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
+    if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     throw err;
