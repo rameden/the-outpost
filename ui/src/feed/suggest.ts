@@ -22,11 +22,12 @@ const ASKED = new RegExp(`\\b(?:say|reply(?: with)?|respond with|answer|send bac
 export function suggestReply(answer: string): string | null {
   const lines = answer.split("\n").map((l) => l.trim()).filter(Boolean);
   const step = lines.map((l) => l.match(NEXT)?.[1]).findLast(Boolean);
-  // The step is its line's first sentence: what follows is often something else ("Still open from earlier: …?").
   if (step) {
-    const first = plain(step).split(/(?<=[.!])\s+(?=[A-Z])/)[0];
-    const word = asked(first);
-    return word === undefined ? ownWords(first) : word;
+    // A word asked for anywhere on the line wins: "answer the two decisions above. If you say “push”,
+    // I'll push the branch" leads to "push". Otherwise the step is its line's first sentence: what
+    // follows is often something else ("Still open from earlier: …?").
+    const word = asked(plain(step));
+    return word === undefined ? ownWords(plain(step).split(/(?<=[.!])\s+(?=[A-Z])/)[0]) : word;
   }
   // Nothing marked: the answer's last sentence, if it asks for a word back or offers to do one thing.
   const last = plain(lines.at(-1) ?? "").split(/(?<=[.!])\s+/).at(-1) ?? "";
@@ -54,7 +55,7 @@ function ownWords(step: string): string | null {
   let s = step.replace(/[.!]+$/, "").trim();
   if (!s || s.length > MAX || s.includes("?")) return null;
   if (/\bor\b|\beither\b|\bwhether\b/i.test(s)) return null;                       // a choice, not a path
-  if (/^(?:decide|choose|pick|none|nothing|wait|you\b|once you|when you)/i.test(s)) return null; // yours to do, or nothing to do
+  if (/^(?:decide|choose|pick|answer|none|nothing|wait|you\b|once you|when you)/i.test(s)) return null; // yours to do, or nothing to do
   s = s
     .replace(/\b(?:just\s+)?(?:say the word|let me know|give me the go-ahead|say go|say so)(?:\s+and)?\s+I(?:'ll| will)\s+/gi, "")
     .replace(/\b(?:tell|ask) me to\s+/gi, "")

@@ -27,6 +27,8 @@ test("asked for a word back, the reply is that word alone", () => {
   expect(suggestReply(ending("Next step: just say go and I'll start."))).toBe("go");
   expect(suggestReply(ending("If that looks right, say “ship it” and I'll merge."))).toBe("ship it");
   expect(suggestReply(ending("The plan is above. Respond with 'proceed' to run it."))).toBe("proceed");
+  // Further along the step's line still counts: the step itself ("answer the two decisions") is yours to do.
+  expect(suggestReply(ending(`**Next step:** answer the two decisions above. If you say "push", I'll have the Engineer push the branch and the Comms Officer refresh the PR description.`))).toBe("push");
   // "say the word" asks for no word in particular: the step is still the reply.
   expect(suggestReply(ending("Next step: say the word and I'll open the PR."))).toBe("Open the PR.");
   // Two words to pick from is a choice.
@@ -39,6 +41,7 @@ test("no clear way on offers nothing", () => {
   expect(suggestReply(ending("Next step: merge it or close it."))).toBeNull();                 // a choice
   expect(suggestReply(ending("Next step: decide which of the two fixes to keep."))).toBeNull();
   expect(suggestReply(ending("Next step: you review the diff."))).toBeNull();                  // yours to do
+  expect(suggestReply(ending("Next step: answer the two questions above."))).toBeNull();
   expect(suggestReply(ending("Next step: which branch should this go on?"))).toBeNull();
   expect(suggestReply(ending("Want me to fix it now, or leave it for the PR?"))).toBeNull();
   expect(suggestReply(ending("Next steps:\n- Commit\n- Open the PR"))).toBeNull();             // several, not one

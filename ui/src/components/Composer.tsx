@@ -1,7 +1,7 @@
 // Where you write to the camp: the message box, attachments (files, folders, images, links,
 // linked folders), @ mentions of crew and project files, and follow-ups to an earlier expedition.
 
-import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
 import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { pageCommand, pageCommands, parseCommand, say, type Sent } from "../services/bus.service.ts";
@@ -81,12 +81,22 @@ export type SendContext = { replyTo?: string; project?: string; placeholder?: st
 // hidden: on a page that isn't a conversation (Projects, Jira, the wiki) there's no message box.
 // It stays in the page, out of sight, so what's attached or half-written is still there when you're back.
 // (memo: it's drawn again when what it's given changes, not each time the feed gets a word.)
-// The answer of the run a reply follows, once it has finished well ("" when there's none).
-const answerOf = (s: FeedState, run: string | undefined): string => {
+// The reply the run a reply follows leads to, once it has finished well (null when there's none).
+// The camp may say something of its own under the answer ("No automatic checks ran…", the review),
+// so it's the last of the closing messages that leads somewhere, read back to the answer above them.
+const suggestionOf = (s: FeedState, run: string | undefined): string | null => {
   const exp = run ? s.items.findLast((n) => n.kind === "exp" && n.expId === run) : undefined;
-  if (exp?.kind !== "exp" || exp.end?.status !== "done") return "";
-  const msg = exp.nodes.findLast((n) => n.kind === "msg");
-  return msg?.kind === "msg" ? msg.text : "";
+  if (exp?.kind !== "exp" || exp.end?.status !== "done") return null;
+  const at = exp.nodes.findLastIndex((n) => n.kind === "msg");
+  const closing = exp.nodes[at];
+  const who = closing?.kind === "msg" ? closing.who : null;
+  for (let i = at; i >= 0; i--) {
+    const n = exp.nodes[i];
+    if (n.kind !== "msg" || n.who !== who) break;
+    const said = suggestReply(n.text);
+    if (said) return said;
+  }
+  return null;
 };
 
 // The menu on Stop while an expedition works: what Enter does, queue it for later or say it to the crew now.
@@ -143,8 +153,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const [queueOpen, setQueueOpen] = useState(false);
   // What the run you're replying to leads to ("Next step: …"), offered as the empty box's ghost
   // text: Tab takes it into the box (to send or change), Esc waves it off (suggest.ts).
-  const answer = useFeed(store, (s) => answerOf(s, context?.replyTo));
-  const suggested = useMemo(() => (answer ? suggestReply(answer) : null), [answer]);
+  const suggested = useFeed(store, (s) => suggestionOf(s, context?.replyTo));
   const [waved, setWaved] = useState<string | null>(null);
   const queueMenu = useRef<HTMLDivElement>(null);
   const [stopping, setStopping] = useState<string | null>(null);

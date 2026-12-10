@@ -368,3 +368,16 @@ test("a run's clear next step is offered in the empty box: Tab takes it, Esc wav
   await waitFor(() => expect(box().dataset.hint).toBeUndefined());
   expect(box().dataset.placeholder).toBe("Reply in this conversation…");
 });
+
+test("a note the camp puts under the answer doesn't hide the answer's next step", async () => {
+  const { store, container } = setup({ replyTo: "x1", placeholder: "Reply in this conversation…" }, "c:t1");
+  const box = () => container.querySelector(".mi") as HTMLElement;
+  const ev = (e: object, seq: number) => store.apply({ seq, time: "2026-12-07T09:00:00Z", ...e } as never);
+  act(() => {
+    ev({ type: "expedition_start", id: "x1", task: "Swap the tray", source: "user", thread: "t1" }, 1);
+    ev({ type: "text", who: "quartermaster", emoji: "🧭", text: `Two decisions are open.\n\n**Next step:** answer the two decisions above. If you say "push", I'll have the Engineer push the branch.`, expeditionId: "x1" }, 2);
+    ev({ type: "text", who: "quartermaster", emoji: "🧭", text: "No automatic checks ran in links/web: none are set up for that folder.", expeditionId: "x1" }, 3);
+    ev({ type: "expedition_end", id: "x1", status: "done", seconds: 3, changed: 0, workspaces: {} }, 4);
+  });
+  await waitFor(() => expect(box().dataset.placeholder).toBe("push"));
+});
