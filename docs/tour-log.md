@@ -4,7 +4,7 @@ When the Tour (`docs/index.html`) and the Promo page (`docs/landing.html`) were 
 
 Each entry: the date (month first), the PR that made the update, the commit on `main` it covers up to (`Covered through`), the PRs it took in, and the ones it looked at and left out.
 
-## 12/10/2026 — pending
+## 12/10/2026 — #557
 
 - Covered through: `f96332c4d4d9029677e2e8ed607904523374cb6c` (unchanged: this one took in the browser's move only, and the rest merged since is still to be looked at)
 - Took in: the browser as a view you call for, written with the last of that work and stacked on it: #550 (merged: a crew member's browsing is said in the conversation with a small live picture, Open the browser and Take over, and nothing opens by itself), #551 and #555 (not merged yet, covered from their branch: the browser on a stage over the right side of the page, opened from the header, `/browser` or View → Browser, and "Move to its own window").
