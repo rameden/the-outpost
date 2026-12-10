@@ -21,7 +21,7 @@ export const camp = (over: Partial<CampState["settings"]> = {}) => ({
   parallel: 3, budgetUsd: null, runtime: "api", login: null, sandbox: { on: false, available: true },
   settings: {
     approval: "safe", allow: ["npm run build"], exact: ["npm test -- --watch=false"], deny: ["git push*"], askAlways: [], reviewer: false, allowHosts: [], defaultAllow: ["ls", "git status"],
-    questsAtOnce: 4, questsMax: 16, parallelMax: 8, selfEdit: false, campHooks: [],
+    questsAtOnce: 4, questsMax: 16, parallelMax: 8, selfEdit: false, campHooks: [], pickUp: "on",
     phone: { topic: "", server: "", approve: null, on: false }, runtimeLocked: null, outpost: "Home", ...over,
   },
 }) as unknown as CampState;

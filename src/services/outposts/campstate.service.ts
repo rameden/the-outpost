@@ -5,14 +5,14 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
-import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
+import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { ROSTER } from "../../config/roster.js";
 import { PACKS, RETIRED } from "../../shared/packs.js";
 import { RUNNER_NAMES } from "../../shared/runners.js";
 import { openAsks } from "../run/ask.service.js";
-import { queuedWork, runningWork } from "../run/queue.service.js";
+import { cutOffWaiting, queuedWork, runningWork } from "../run/queue.service.js";
 import { QM_DEFAULTS, quartermasterSpec } from "../run/quartermaster.service.js";
 import { resolveTurns } from "../run/agent.service.js";
 import { sandboxAvailable, sandboxKind } from "../run/sandbox.service.js";
@@ -233,6 +233,8 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     finishedLately: expeditionsFinished(all, Date.now() - 14 * 86_400_000),
     running: [...runningWork().values()].map((w) => ({ id: w.id, label: w.label, task: w.task ?? "" })),
     queued: queuedWork().map((w) => ({ id: w.id, label: w.label, task: w.task ?? "", after: w.after ?? null, held: w.held ?? null, ...(w.retext ? { text: w.said ?? "" } : {}) })),
+    // Runs a restart cut off that wait on you to say (queue.service.ts): set to ask, or cut off twice in a row.
+    cutOff: cutOffWaiting(),
     parallel: parallelLimit(),
     sandbox: { on: shellSettings().sandbox === true, available: sandboxAvailable(), kind: sandboxKind() },
     // Everything the Settings page shows that isn't already above.
@@ -260,6 +262,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       reviewOtherProvider: reviewOtherProviderOn(),
       reviewers: none(() => reviewersNow()), // the providers that may be approved to review changes, and whether each is
       prWatch: prWatchOn(),
+      pickUp: pickUpMode(), // a run a restart cut off: picked up by itself, asked about, or left
       termActions: termActions(),
       memoryCare: memoryCare(),
       meaning: meaningStatus(), // finding memory by meaning: the switch, the model and how much is embedded (meaning.service.ts)

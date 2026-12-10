@@ -33,6 +33,13 @@ export function Limits({ S, refresh, onOpenModels }: { S: CampState; refresh: ()
           {range(S.settings.questsMax).map((n) => <option key={n}>{n}</option>)}
         </select>
       </Row>
+      <Row label="Pick up runs a restart cut off" help={`When the ${w("camp")} is restarted (or goes down) with ${an("expedition")} part-way, that ${w("expedition")} can carry on from what it had done once the ${w("camp")} is back: it waits its turn like anything else, and what was queued behind it follows. Ask first shows a card on the page instead. One you had stopped, or that failed, is never picked up, and one that's cut off again within ten minutes of being picked up is left for you.`}>
+        <select aria-label="Pick up runs a restart cut off" value={S.settings.pickUp} onChange={(ev) => tryIt(() => api("/api/pick-up", { mode: ev.target.value }), refresh)}>
+          <option value="on">By itself</option>
+          <option value="ask">Ask first</option>
+          <option value="off">Leave them</option>
+        </select>
+      </Row>
       <Row label="When a check fails" help={`After ${an("quest")} changes files in a linked folder, the ${w("camp")} runs that folder's checks (set on its project page). If one fails, the same ${w("crew")} member is sent back with the failing output to fix what it broke, and the checks run again. Each time is another ${w("quest")}'s worth of usage.`}>
         <select aria-label="When a check fails" value={S.settings.fixAttempts} onChange={(ev) => tryIt(() => api("/api/quest-checks", { fixAttempts: Number(ev.target.value) }), refresh)}>
           <option value={0}>Just report it</option>
