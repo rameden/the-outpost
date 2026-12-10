@@ -113,14 +113,17 @@ const post = async (c: Camp, path: string, body: object) => {
   return { status: r.status, json: await r.json() as any };
 };
 type Queued = { id: string; label: string; task: string; after: string | null; held: string | null; text?: string };
-const state = async (c: Camp) => (await (await fetch(`http://127.0.0.1:${c.port}/api/state`, { headers: { "x-camp-token": c.token } })).json()) as { queued: Queued[]; running: { id: string }[] };
+const state = async (c: Camp) => (await (await fetch(`http://127.0.0.1:${c.port}/api/state`, { headers: { "x-camp-token": c.token } })).json()) as { queued: Queued[]; running: { id: string }[]; cutOff: { id: string; task: string; again: boolean }[] };
 const until = async (ok: () => boolean | Promise<boolean>, ms = 10_000) => { for (const end = Date.now() + ms; Date.now() < end && !(await ok()); ) await new Promise((r) => setTimeout(r, 50)); };
 const asked = (fake: { seen: { body: any }[] }) => fake.seen.map((s) => JSON.stringify(s.body.messages));
 // The first call of each run: the one whose last message is what was asked.
 const firstAsked = <S extends { body: any }>(fake: { seen: S[] }, words: string) =>
   fake.seen.filter((s) => s.body.messages.length === 1 && JSON.stringify(s.body.messages[0]).includes(words));
-const starts = (id: string) => (existsSync(join(camp, "camp", "feed.jsonl")) ? readFileSync(join(camp, "camp", "feed.jsonl"), "utf8") : "")
-  .split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type === "expedition_start" && e.id === id).length;
+const feed = (): any[] => (existsSync(join(camp, "camp", "feed.jsonl")) ? readFileSync(join(camp, "camp", "feed.jsonl"), "utf8") : "")
+  .split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const starts = (id: string) => feed().filter((e) => e.type === "expedition_start" && e.id === id).length;
+const notices = (id: string) => feed().filter((e) => e.type === "notice" && e.expeditionId === id).map((e) => e.text as string);
+const PICK_UP = "Pick up where this left off";
 
 test("requests waiting when the camp stops are there when it starts again: same ones, same order, attachments and all; one can still be taken off", async (t) => {
   const { startFakeApi } = await import("../helpers/fake-api.ts");
@@ -157,13 +160,15 @@ test("requests waiting when the camp stops are there when it starts again: same 
   await stop(c);
 });
 
-test("a request queued behind a run the camp went down under waits, and says so, until that run is resumed; then it goes, once", async (t) => {
+test("set to ask first: a request queued behind a run the camp went down under waits, and says so, until that run is resumed; then it goes, once", async (t) => {
   camp = enterSandbox("queue-restart-cut");
   const { startFakeApi } = await import("../helpers/fake-api.ts");
   let slow = true;
   const fake = await startFakeApi((body) => (slow && JSON.stringify(body.messages).includes("Count every box") ? { text: "Counting…", delayMs: 15_000 } : { text: "All done." }));
   t.after(() => fake.close());
   let c = await start(fake.url);
+  assert.equal((await post(c, "/api/pick-up", { mode: "sometimes" })).status, 400);
+  assert.deepEqual((await post(c, "/api/pick-up", { mode: "ask" })).json, { ok: true, pickUp: "ask" });
   const run = (await post(c, "/api/send", { text: "Count every box in the shed" })).json.id as string;
   await until(() => firstAsked(fake, "Count every box").length > 0);
   const b = (await post(c, "/api/send", { text: "Then label the shelves", replyTo: run, after: run })).json.id as string;
@@ -177,10 +182,12 @@ test("a request queued behind a run the camp went down under waits, and says so,
   assert.equal(held?.held, RESTARTED, "held, for the page to say why");
   await new Promise((r) => setTimeout(r, 500));
   assert.ok(!asked(fake).some((m) => m.includes("Then label the shelves")), "it doesn't start beside, or instead of, the run that was cut off");
-  assert.equal(firstAsked(fake, "Count every box").length, 1, "and the run that was cut off isn't started again by itself");
+  assert.ok(!asked(fake).some((m) => m.includes(PICK_UP)), "and the run that was cut off isn't picked up before you say");
+  assert.deepEqual((await state(c)).cutOff, [{ id: run, task: "Count every box in the shed", again: false }], "it's on a card instead");
 
   const resumed = await post(c, "/api/send", { resume: run });
   assert.equal(resumed.status, 200);
+  assert.deepEqual((await state(c)).cutOff, [], "the card goes with the resume");
   assert.equal((await state(c)).queued.find((q) => q.id === b)?.after ?? resumed.json.id, resumed.json.id, "it waits for the resumed run now");
   await until(() => asked(fake).some((m) => m.includes("Then label the shelves")));
   const seen = asked(fake);
@@ -189,6 +196,76 @@ test("a request queued behind a run the camp went down under waits, and says so,
   assert.ok(pickUp >= 0 && label > pickUp, "after the resumed run");
   await until(async () => (await state(c)).queued.length === 0 && (await state(c)).running.length === 0);
   assert.equal(starts(b), 1, "once");
+  await stop(c);
+});
+
+test("a run the camp closed under is picked up by itself when it starts again, once; cut off again minutes later, it's left for you", async (t) => {
+  camp = enterSandbox("queue-restart-pickup");
+  const { startFakeApi } = await import("../helpers/fake-api.ts");
+  let slow = true;
+  const fake = await startFakeApi(() => (slow ? { text: "Counting…", delayMs: 20_000 } : { text: "All done." }));
+  t.after(() => fake.close());
+  const pickUps = () => asked(fake).filter((m) => m.includes(PICK_UP)).length;
+  let c = await start(fake.url);
+  const run = (await post(c, "/api/send", { text: "Count every box in the shed" })).json.id as string;
+  await until(() => firstAsked(fake, "Count every box").length > 0);
+  const b = (await post(c, "/api/send", { text: "Then label the shelves", replyTo: run, after: run })).json.id as string;
+  await stop(c); // closed, with the run part-way
+  assert.match(c.out(), /What was running is picked up when you start again/);
+
+  // Back up: the run is picked up as a resume, without anyone asking, and what waited behind it follows the new run.
+  c = await start(fake.url);
+  await until(() => pickUps() > 0);
+  assert.equal(pickUps(), 1, "picked up, once");
+  assert.match(c.out(), /1 run the restart cut off is being picked up/);
+  const now = await state(c);
+  assert.equal(now.running.length, 1);
+  const again = now.running[0].id;
+  assert.notEqual(again, run, "as a run of its own");
+  assert.deepEqual(now.queued.map((q) => [q.id, q.after, q.held]), [[b, again, null]], "what was held behind it waits for the new run");
+  assert.deepEqual(now.cutOff, []);
+  await until(() => notices(again).length > 0);
+  assert.match(notices(again)[0], /^Picked up after the restart/, "and its card says so");
+  assert.equal(starts(run), 1, "the run that was cut off isn't itself started again");
+
+  // Down again within minutes (a crash this time): it isn't picked up a second time.
+  await stop(c, "SIGKILL");
+  slow = false;
+  c = await start(fake.url);
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(pickUps(), 1, "not twice");
+  const left = await state(c);
+  assert.deepEqual(left.running, []);
+  assert.deepEqual(left.cutOff, [{ id: again, task: left.cutOff[0]?.task, again: true }], "it's left for you, on a card");
+  assert.ok(notices(again).some((n) => /^Cut off again within minutes of being picked up/.test(n)), "with a note on the run");
+  assert.deepEqual(left.queued.map((q) => [q.id, q.after, q.held]), [[b, again, RESTARTED]]);
+
+  // You pick it up yourself, and everything carries on from there.
+  assert.equal((await post(c, "/api/send", { resume: again })).status, 200);
+  await until(() => asked(fake).some((m) => m.includes("Then label the shelves")));
+  await until(async () => (await state(c)).queued.length === 0 && (await state(c)).running.length === 0);
+  assert.equal(pickUps(), 2);
+  assert.equal(starts(b), 1, "once");
+  assert.deepEqual((await state(c)).cutOff, []);
+  await stop(c);
+});
+
+test("set to leave them: a run the camp went down under stays as it was, with no card", async (t) => {
+  camp = enterSandbox("queue-restart-off");
+  const { startFakeApi } = await import("../helpers/fake-api.ts");
+  let slow = true;
+  const fake = await startFakeApi(() => (slow ? { text: "Counting…", delayMs: 20_000 } : { text: "All done." }));
+  t.after(() => fake.close());
+  let c = await start(fake.url);
+  assert.equal((await post(c, "/api/pick-up", { mode: "off" })).status, 200);
+  await post(c, "/api/send", { text: "Count every box in the shed" });
+  await until(() => firstAsked(fake, "Count every box").length > 0);
+  await stop(c, "SIGKILL");
+  slow = false;
+  c = await start(fake.url);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(fake.seen.length, 1, "nothing new was asked");
+  assert.deepEqual((await state(c)).cutOff, []);
   await stop(c);
 });
 

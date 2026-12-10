@@ -16,7 +16,7 @@
 import http from "node:http";
 import { attachConsole } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage } from "./services/run/ask.service.js";
-import { campRuntime } from "./services/outposts/settings.service.js";
+import { campRuntime, pickUpMode } from "./services/outposts/settings.service.js";
 import { claudeLogin } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { rl } from "./tools/tools.tool.js";
@@ -133,7 +133,7 @@ function shutDown(signal: string) {
   if (closing) process.exit(1); // asked twice: go now
   closing = true;
   const { stopped, waiting } = closeQueue();
-  if (stopped.length || waiting) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${waiting} waiting. ${waiting ? "What's waiting goes back in the queue when you start again. " : ""}Reply "resume" in a conversation to pick its work back up.`);
+  if (stopped.length || waiting) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${waiting} waiting. ${waiting ? "What's waiting goes back in the queue when you start again. " : ""}${stopped.length ? (pickUpMode() === "on" ? "What was running is picked up when you start again." : 'Reply "resume" in a conversation to pick its work back up.') : ""}`);
   stopSlackGateway();
   endStreams();
   endBrowser();

@@ -3,7 +3,7 @@
 // the queue on disk across a restart, stops work, and sends a goal's next round (which goes
 // through the same queue, so the two live in one file). Mission control (server.ts) calls it.
 import { randomUUID } from "node:crypto";
-import { emit } from "./events.service.js";
+import { emit, onEvent } from "./events.service.js";
 import { markCampClosing } from "./oplog.service.js";
 import { stopProcs } from "./procs.service.js";
 import { declineAsksOf } from "./ask.service.js";
@@ -15,7 +15,7 @@ import { buildRequest, type Attachment, type RequestContent } from "./attachment
 import { titleConversation } from "./titles.service.js";
 import { recentEvents } from "./livefeed.service.js";
 import { findCrew } from "../crew/crew.service.js";
-import { parallelLimit } from "../outposts/settings.service.js";
+import { parallelLimit, pickUpMode } from "../outposts/settings.service.js";
 import { projectOf } from "../projects/conversations.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { afterRun } from "../memory/keeping.service.js";
@@ -24,7 +24,7 @@ import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { allQuests } from "../../stores/questlog.store.js";
 import { allTurns, threadFor } from "../../stores/threads.store.js";
-import { followResume, loadQueue, planRestore, saveQueue, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
+import { followResume, loadQueue, planRestore, saveQueue, type PickUp, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
 import { failed } from "../../stores/errlog.store.js";
 import type { JobSlot } from "../jobs/jobs.service.js";
 
@@ -47,7 +47,9 @@ export type Work = { id: string; label: string; run: (signal: AbortSignal, id: s
   task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
   thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.service.ts)
   request?: SentRequest; // a message sent from the page, as asked: what's kept on disk to start it after a restart
-  job?: JobSlot }; // a scheduled job's run: the slot it was handed, given back if the outpost closes or goes down under it
+  job?: JobSlot; // a scheduled job's run: the slot it was handed, given back if the outpost closes or goes down under it
+  // A run the outpost picked up by itself after a restart cut one off (queuefile.store.ts says what each is).
+  resumedFrom?: number; resumedAt?: number; restored?: number };
 const queue: Work[] = [];
 const running = new Map<string, Work>();
 // What's waiting (in order) and what's running, to read: the queue is changed only by the functions here.
@@ -59,7 +61,9 @@ export const runningWork = (): ReadonlyMap<string, Work> => running;
 // back (restoreQueue), and not once the camp is closing, when what's left is what the next start picks up.
 let queueKept = false;
 const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ? { task: w.task } : {}), ...(w.after ? { after: w.after } : {}),
-  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}), ...(w.job ? { job: w.job } : {}) });
+  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}), ...(w.job ? { job: w.job } : {}),
+  ...(w.controller?.signal.aborted ? { stopped: true } : {}), // (the outpost's own closing stops them after this is written)
+  ...(w.resumedFrom ? { resumedFrom: w.resumedFrom, resumedAt: w.resumedAt, ...(w.restored ? { restored: w.restored } : {}) } : {}) });
 export function keepQueue() {
   if (!queueKept) return;
   try { saveQueue({ queued: queue.map(keptAs), running: [...running.values()].map(keptAs) }); }
@@ -114,10 +118,12 @@ export function drain() {
     const w = queue.splice(at, 1)[0];
     w.controller = new AbortController();
     running.set(w.id, w);
+    const said = w.resumedFrom ? sayPickedUp(w) : undefined;
     w.run(w.controller.signal, w.id, w.steering)
       .then((r) => (w.thread ? goalAfter(w, r) : undefined))
       .catch((err: any) => failed(w.label, err, { expedition: w.id }))
       .finally(() => {
+        said?.();
         running.delete(w.id);
         noteEnded(w.id);
         emit({ type: "changed", what: "queue" });
@@ -126,6 +132,19 @@ export function drain() {
   }
   keepQueue();
   emit({ type: "changed", what: "queue" });
+}
+
+// A run the outpost picked up by itself says so on its card, once it has one. It's also when
+// the clock starts for telling a restart that keeps cutting it off (queuefile.store.ts).
+function sayPickedUp(w: Work): () => void {
+  w.resumedAt = Date.now();
+  const off = onEvent((e) => {
+    if (e.type !== "expedition_start" || e.id !== w.id) return;
+    off();
+    emit({ type: "notice", who: "Restart", emoji: "⏪", depth: 0, expeditionId: w.id,
+      text: `Picked up after the restart${w.restored ? ` (⏪ ${w.restored} message${w.restored === 1 ? "" : "s"})` : ""}` });
+  });
+  return off;
 }
 
 // A chained request waits for the run it follows (chains.service.ts).
@@ -204,9 +223,11 @@ export function restoreQueue() {
   const turns = new Map(allTurns().map((t) => [t.expedition, t.status]));
   const began = (id: string) => turns.has(id) || recentEvents().some((e) => e.type === "expedition_start" && e.id === id);
   const plan = planRestore(saved, { began, endedAs: (id) => turns.get(id) });
+  const mode = pickUpMode();
   for (const s of plan.queue) {
     const w: Work = { ...sentWork(s.request!), id: s.id, label: s.label, steering: newSteering(), after: s.after, held: s.held, thread: s.thread };
     if (s.task) w.task = s.task;
+    if (s.resumedFrom) Object.assign(w, { resumedFrom: s.resumedFrom, resumedAt: s.resumedAt, restored: s.restored });
     if (s.request!.plan) startedPlans.add(s.request!.plan.ask); // a plan already on its way isn't started a second time
     queue.push(w);
   }
@@ -221,7 +242,41 @@ export function restoreQueue() {
     if (!s.job) continue;
     try { lostSlot?.(s.job, wasRunning.has(s.id)); } catch (e: any) { failed(s.label, e); }
   }
+  // The runs the restart cut off part-way are picked up as a click on Resume would pick them up
+  // (send.service.ts): each waits its turn like anything else, so not past a pause or a used-up
+  // limit. One that was cut off again minutes after being picked up is left for you instead.
+  for (const c of plan.pickUp) {
+    if (c.again) {
+      leave(c, true);
+      console.log(`   Left for you: ${c.task || c.id} was cut off again soon after it was picked up.`);
+      emit({ type: "notice", who: "Restart", emoji: "⏪", depth: 0, expeditionId: c.id, text: "Cut off again within minutes of being picked up, so it's left for you. Resume it when whatever keeps restarting the {camp} is sorted out." });
+    } else if (mode === "ask") leave(c);
+    else if (mode === "on" && pickUp) {
+      void pickUp(c.id, c.times).then((problem) => { if (problem) throw new Error(problem); })
+        .catch((e: any) => { leave(c); console.error(`💥 picking up ${c.task || c.id}: ${e?.message ?? e}`); });
+    }
+  }
+  const auto = mode === "on" ? plan.pickUp.filter((c) => !c.again).length : 0;
+  if (auto) console.log(`   ${auto} run${auto === 1 ? "" : "s"} the restart cut off ${auto === 1 ? "is" : "are"} being picked up.`);
   drain();
+}
+// Set by what sends a resume (send.service.ts), which this file can't import: resolves to what went wrong, if anything did.
+let pickUp: ((id: string, times: number) => Promise<string | undefined>) | null = null;
+export const onPickUp = (fn: typeof pickUp) => { pickUp = fn; };
+
+// Cut-off runs that wait on you: set to ask first, or cut off twice in a row. The page shows each
+// on a card, until it's resumed or you say to leave it. (Not kept: after another restart the
+// run still has its Resume, as any run does.)
+const waitingOnYou = new Map<string, { id: string; task: string; again: boolean }>();
+function leave(c: PickUp, again = false) {
+  waitingOnYou.set(c.id, { id: c.id, task: c.task ?? "", again });
+  emit({ type: "changed", what: "queue" });
+}
+export const cutOffWaiting = () => [...waitingOnYou.values()];
+export function leaveCutOff(id: string): boolean {
+  const had = waitingOnYou.delete(id);
+  if (had) emit({ type: "changed", what: "queue" });
+  return had;
 }
 // Set by whoever runs scheduled jobs (ticks.service.ts), which this file can't import.
 let lostSlot: ((slot: JobSlot, wasRunning: boolean) => void) | null = null;
@@ -335,6 +390,7 @@ export const busyToMove = (thread: string, runs: string[]) => threadBusy(thread)
 
 // A run the restart cut off has been resumed (as another run): what waited behind it follows the new one.
 export function followResumed(cutOff: string, resumedAs: string) {
+  waitingOnYou.delete(cutOff);
   if (followResume(queue, cutOff, resumedAs)) drain();
 }
 
