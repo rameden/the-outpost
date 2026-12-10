@@ -14,7 +14,7 @@ process.env.ANTHROPIC_BASE_URL = api.url; // must be set before agent.service.ts
 const { runAgent } = await import("./agent.service.ts");
 const { withExpedition } = await import("./context.service.ts");
 const { markCampClosing, OPS_DIR } = await import("./oplog.service.ts");
-const { RUNS_DIR } = await import("../../stores/runstore.store.ts");
+const { RUNS_DIR, flushRuns } = await import("../../stores/runstore.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 const NO_CHROME = "path" in (await import("../browser/chrome.service.ts")).findChrome() ? false : "no Chrome on this machine";
 after(async () => { markCampClosing(false); rl.close(); await api.close(); });
@@ -50,6 +50,7 @@ test("a run stopped by the outpost closing keeps its journal and transcript, and
   assert.equal(r.status, "stopped");
   assert.deepEqual(kinds("t-close"), ["run_start", "started", "done", "started"], "left open, the deploy without an outcome: as a kill would leave it");
   const file = `${RUNS_DIR}/t-close_scribe.json`;
+  flushRuns(); // what the process does as it exits
   assert.ok(existsSync(file), "the transcript is on disk before the process goes");
   assert.equal(JSON.parse(readFileSync(file, "utf8")).run.startsWith("e1:"), true);
 

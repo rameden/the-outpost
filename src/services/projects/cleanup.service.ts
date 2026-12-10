@@ -17,7 +17,7 @@
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { allTurns } from "../../stores/threads.store.js";
-import { RUNS_DIR } from "../../stores/runstore.store.js";
+import { RUNS_DIR, flushRuns } from "../../stores/runstore.store.js";
 import { OPS_DIR } from "../run/oplog.service.js";
 import { CHECKPOINTS_DIR, filesCreatedBy, forgetCheckpoint } from "../run/checkpoints.service.js";
 import { uploadsOnlyIn, type Batch } from "../outposts/uploads.service.js";
@@ -45,6 +45,7 @@ async function mayDelete(abs: string): Promise<boolean> {
 }
 
 function recordFiles(runs: string[]): string[] {
+  flushRuns(); // a transcript still on its way to disk is counted, and isn't written back after it's removed
   const out: string[] = [];
   for (const dir of [RUNS_DIR, OPS_DIR]) {
     let names: string[];

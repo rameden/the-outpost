@@ -17,7 +17,7 @@ const { setRetryWaitsForTests } = await import("../../src/services/run/retry.ser
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { OpJournal } = await import("../../src/services/run/oplog.service.ts");
-const { RunStore, RUNS_DIR, resumeMessages, transcriptText, pruneRuns, RESTORED_NOTE } = await import("../../src/stores/runstore.store.ts");
+const { RunStore, RUNS_DIR, resumeMessages, transcriptText, pruneRuns, RESTORED_NOTE, flushRuns, runsSettled, liveTranscripts } = await import("../../src/stores/runstore.store.ts");
 const { compact, pruneToolResults, tailStart, keptPairs, fallbackSummary, validSummary, SECTIONS, SUMMARY_MARK, CLEARED, SUMMARY_SYSTEM } = await import("../../src/services/run/compaction.service.ts");
 const { spillOutput, pruneSpill, SPILL_DIR } = await import("../../src/stores/spill.store.ts");
 const { campPath, rl } = await import("../../src/tools/tools.tool.ts");
@@ -237,7 +237,7 @@ test("a run is saved every turn and its file is gone when it ends; one that fail
   let ran: string[] = [];
   let savedMidRun: any = null;
   const file = `${RUNS_DIR}/t-save_scribe.json`;
-  const shell = shellTool(({ command }) => { ran.push(command); savedMidRun = JSON.parse(readFileSync(file, "utf8")); return `did ${command}`; });
+  const shell = shellTool(async ({ command }) => { ran.push(command); await runsSettled(); savedMidRun = JSON.parse(readFileSync(file, "utf8")); return `did ${command}`; });
   let turn = 0;
   script = () => [{ tools: [{ name: "bash", input: { command: "gh issue create" } }] }, { text: "All done." }][turn++] ?? { text: "done" };
   const ok = await withExpedition({ id: "e1", thread: "t-save" }, () => runAgent(specWith([shell]) as any, "File the issue", { plain: true }));
@@ -252,6 +252,7 @@ test("a run is saved every turn and its file is gone when it ends; one that fail
   script = () => (turn++ === 0 ? { tools: [{ name: "bash", input: { command: "gh pr create" } }] } : { status: 400 });
   await assert.rejects(withExpedition({ id: "e2", thread: "t-save" }, () => runAgent(specWith([shell]) as any, "Open the pull request, then announce it", { plain: true })));
   assert.deepEqual(ran, ["gh pr create"]);
+  await runsSettled();
   const left = JSON.parse(readFileSync(file, "utf8"));
   assert.deepEqual(left.messages.map((m: any) => m.role), ["user", "assistant", "user"]);
   assert.deepEqual(left.ops.map((o: any) => o[1]), [1], "the journal's count of that call is kept with it");
@@ -300,6 +301,77 @@ test("a call that was under way when the run broke off is re-issued under its ol
   assertWellFormed(first);
   assert.match(first[2].content[0].content, /Interrupted/);
   assert.match(api.seen[1].body.messages.at(-1).content[0].content, /Recorded result reused[\s\S]*release v2 published/);
+});
+
+test("a save is written in the background: compactly, the latest winning, never over a removed file; one still on its way is read from memory", async () => {
+  const file = `${RUNS_DIR}/t-queue_scribe.json`;
+  const msgs: any[] = [{ role: "user", content: "go" }];
+  const first = new RunStore("t-queue", "scribe", "q1:-:scribe:1");
+  for (let i = 0; i < 20; i++) {
+    msgs.push({ role: i % 2 ? "user" : "assistant", content: `m${i}` });
+    first.save({ model: "m", turn: i, messages: msgs.slice(), authorOf: () => undefined, ops: [["bash\nx", i]] });
+  }
+  first.abandon();
+  // Picked up at once, before the writes have finished: what it gets is the latest save.
+  const next = new RunStore("t-queue", "scribe", "q2:-:scribe:1", "q1");
+  assert.equal(next.path, first.path);
+  assert.deepEqual([next.restored?.turn, next.restored?.messages.length, next.restored?.ops], [19, 21, [["bash\nx", 19]]]);
+  await runsSettled();
+  const text = readFileSync(file, "utf8");
+  assert.equal(JSON.parse(text).turn, 19);
+  assert.ok(!text.includes("\n"), "no indentation");
+  assert.deepEqual(readdirSync(RUNS_DIR).filter((f) => f.includes(".tmp-")), []);
+  // Finished while a save is on its way: the file stays gone.
+  next.save({ model: "m", turn: 20, messages: msgs, authorOf: () => undefined, ops: [] });
+  next.finish();
+  await runsSettled();
+  assert.equal(existsSync(file), false);
+  // On exit, whatever is waiting is written there and then.
+  const last = new RunStore("t-queue", "scribe", "q3:-:scribe:1");
+  last.save({ model: "m", turn: 1, messages: msgs, authorOf: () => undefined, ops: [] });
+  flushRuns();
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).run, "q3:-:scribe:1");
+  last.abandon();
+  await runsSettled();
+  // A transcript saved pretty-printed, as before, still loads.
+  writeFileSync(file, JSON.stringify({ v: 1, run: "q4:-:scribe:1", agent: "scribe", model: "m", turn: 3, savedAt: 1, messages: msgs, authors: [], ops: [] }, null, 2) + "\n");
+  const old = new RunStore("t-queue", "scribe", "q5:-:scribe:1", "q4");
+  assert.equal(old.restored?.turn, 3);
+  old.finish();
+});
+
+test("a transcript some saves behind the journal (the last writes lost in a crash) is still safe to pick up: nothing that ran is run again", async () => {
+  const file = `${RUNS_DIR}/t-lag_scribe.json`;
+  const ran: string[] = [];
+  let early = "";
+  const shell = shellTool(async ({ command }) => {
+    ran.push(command);
+    if (command === "git push") { await runsSettled(); early = readFileSync(file, "utf8"); } // the copy that asked for the push, and nothing after
+    return `did ${command}`;
+  });
+  let turn = 0;
+  script = () => [{ tools: [{ name: "bash", input: { command: "git push" } }] }, { tools: [{ name: "bash", input: { command: "gh pr create" } }] }][turn++] ?? { status: 400 };
+  await assert.rejects(withExpedition({ id: "l1", thread: "t-lag" }, () => runAgent(specWith([shell]) as any, "Push, open the pull request, then announce it", { plain: true })));
+  assert.deepEqual(ran, ["git push", "gh pr create"]);
+  await runsSettled();
+  // The crash took every save after the push was asked for: three of them (its result, the
+  // reply asking for the pull request, that one's result). The journal has both calls as done.
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).messages.length, 5);
+  writeFileSync(file, early);
+  assert.deepEqual(JSON.parse(early).messages.map((m: any) => m.role), ["user", "assistant"]);
+
+  // The reply: the model makes the same two calls again (it doesn't know they ran), then the new one.
+  turn = 0; api.seen.length = 0; events.length = 0;
+  script = () => [{ tools: [{ name: "bash", input: { command: "git push" } }] }, { tools: [{ name: "bash", input: { command: "gh pr create" } }] },
+    { tools: [{ name: "bash", input: { command: "gh pr comment --body announced" } }] }, { text: "Announced." }][turn++] ?? { text: "done" };
+  const r = await withExpedition({ id: "l2", thread: "t-lag", replyTo: "l1" }, () => runAgent(specWith([shell]) as any, "carry on", { plain: true }));
+  assert.equal(r.status, "done");
+  assert.deepEqual(ran, ["git push", "gh pr create", "gh pr comment --body announced"], "neither the push nor the pull request was made twice");
+  assert.match(api.seen[0].body.messages[2].content[0].content, /Interrupted/);
+  const reused = api.seen.slice(1, 3).map((s) => s.body.messages.at(-1).content[0].content);
+  assert.match(reused[0], /Recorded result reused[\s\S]*did git push/);
+  assert.match(reused[1], /Recorded result reused[\s\S]*did gh pr create/);
+  assert.equal(existsSync(file), false);
 });
 
 // ---------- In the loop ----------

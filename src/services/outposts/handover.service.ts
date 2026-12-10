@@ -39,7 +39,7 @@ import { goalFor } from "../run/goals.service.js";
 import { outpostsHome, readOutpost, OUTPOST_FILE } from "../../config/outpost.js";
 import { canon as real } from "../../utils/platform.js";
 import { conversationOf, prStates, pulls } from "../projects/pulls.service.js";
-import { RUNS_DIR } from "../../stores/runstore.store.js";
+import { RUNS_DIR, flushRuns } from "../../stores/runstore.store.js";
 import { noteWritten } from "../memory/searchindex.service.js";
 import { allTurns, copyTurns, THREADS_PATH, type Turn } from "../../stores/threads.store.js";
 import { uploadBatches } from "./uploads.service.js";
@@ -153,6 +153,7 @@ function gather(thread: string): Gathered {
     } catch { /* not one we can read */ }
   }
   let runs: string[] = [];
+  flushRuns(); // a transcript still on its way to disk goes with it
   try { runs = readdirSync(RUNS_DIR).filter((n) => n.startsWith(`${thread}_`) && n.endsWith(".json")).map((n) => `${slashed(RUNS_DIR)}/${n}`); } catch { /* none */ }
   const files = [...[...batches].flatMap((b) => filesUnder(`${uploads}/${b}`)), ...pictures, ...runs];
   // Folders that belong to this outpost (a worktree, a linked folder by its name here, an Outpost
@@ -247,6 +248,7 @@ function purge(thread: string, batches = new Set<string>()) {
     const { mine, rest } = ownLines(path, ids, of);
     if (mine.length) writeAtomic(path, joined(rest));
   }
+  flushRuns(); // (nothing still on its way is written back after these go)
   try { for (const n of readdirSync(RUNS_DIR)) if (n.startsWith(`${thread}_`) && n.endsWith(".json")) rmSync(join(RUNS_DIR, n), { force: true }); } catch { /* none */ }
   const raw = lines(THREADS_PATH);
   const kept = raw.filter((l) => { try { return JSON.parse(l).thread !== thread; } catch { return true; } });
