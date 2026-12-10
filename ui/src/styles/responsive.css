@@ -46,6 +46,7 @@
   .exp-ask { max-width: 92%; }
   .composer { padding: 10px 16px 12px; }
   .findings-dock { width: calc(100% - 32px); }
+  .waiting-list.default-hint-list { width: calc(100% - 32px); }
   .tool, .notice { padding-left: 0; }
   .browsing { margin-left: 0; width: 100%; }
 }

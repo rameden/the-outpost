@@ -27,7 +27,11 @@
 .project-menu { display: grid; padding: 6px; }
 .project-menu .mention-item small { margin-left: auto; }
 .project-menu .project-default { border-top: 1px solid var(--border); border-radius: 0; margin-top: 4px; padding-top: 10px; color: var(--muted); }
-.default-hint .waiting-what { flex: 1; min-width: 0; }
+/* The suggestion over the message box: as wide as the box is, and its sentence one run of text (a waiting row's is a grid, a line per part). */
+.waiting-list.default-hint-list { box-sizing: border-box; width: min(1100px, calc(100% - 2 * clamp(16px, 3vw, 32px))); margin: 0 auto 4px; padding: 0; }
+.waiting-row.default-hint { padding: 8px 10px 8px 14px; }
+.default-hint .waiting-what { display: block; flex: 1; min-width: 0; }
+.default-hint > .btn { flex: none; }
 /* Settings → Models */
 .prov { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 12px 14px; margin: 0 0 10px; }
 .prov-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
