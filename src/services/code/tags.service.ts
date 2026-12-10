@@ -20,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { listFiles } from "../projects/search.service.js";
-import { openCodeTags, type CodeTags, type DefQuery, type Found, type PathRange, type StoredTag } from "../../stores/codetags.store.js";
+import { codeTagsPath, openCodeTags, type CodeTags, type DefQuery, type Found, type PathRange, type StoredTag } from "../../stores/codetags.store.js";
 import { engineStamp, langOf, parseWith } from "./treesitter.service.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
 
@@ -123,10 +123,18 @@ function repoIdentity(root: string): string {
   return id;
 }
 
+const hashOf = (root: string) => createHash("sha1").update(repoIdentity(root)).digest("hex").slice(0, 10);
+
 // The index for a linked folder (link: its name; "outpost" for the outpost's own folder).
 export function codeIndex(link: string, root: string): CodeIndex {
-  const hash = createHash("sha1").update(repoIdentity(root)).digest("hex").slice(0, 10);
-  return { link, root, store: openCodeTags(link, hash, engineStamp()) };
+  return { link, root, store: openCodeTags(link, hashOf(root), engineStamp()) };
+}
+/** Where a linked folder's index is kept, without opening (or making) it. The folder must be there: else it's named by its path, not its repository. */
+export const codeIndexFile = (link: string, root: string): string => codeTagsPath(link, hashOf(root));
+/** A folder that's gone: which repository it was in is forgotten (a folder made there again is asked again). */
+export function forgetIdentity(root: string): void {
+  const at = resolve(root);
+  for (const key of [...identities.keys()]) if (resolve(key) === at) identities.delete(key);
 }
 
 export const rangeOf = (scope: Scope): PathRange =>

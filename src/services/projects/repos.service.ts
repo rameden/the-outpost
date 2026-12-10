@@ -313,4 +313,7 @@ export async function removeWorkspace(w: Pick<Workspace, "link" | "path">): Prom
   const link = findLink(w.link)!;
   if (samePath(dir, link.path)) throw new Error("That's the linked folder itself, not a worktree.");
   try { await git(link.path, ["worktree", "remove", dir]); } catch (e) { throw fail(e); }
+  // What the camp keeps about its code goes with it (code/codecache.service.ts; loaded when
+  // needed, since the code services import this folder's modules).
+  await import("../code/codecache.service.js").then((m) => m.forgetCodeRoot(dir)).catch(() => 0);
 }

@@ -11,6 +11,11 @@
 // again while the rest are left alone. A row per path says which SHA it had when last looked at,
 // with its size and time, so a file that hasn't changed isn't even read.
 //
+// Rows are kept by absolute path, so a worktree's rows sit in its repository's file beside the
+// checkout's. When the worktree goes they're dropped (dropRange, from code/codecache.service.ts,
+// which also sweeps what was left by worktrees removed some other way), and the file is vacuumed
+// in a worker thread once enough of it is free (vacuumFile).
+//
 // A file made with another engine (other queries, another grammar) or another layout is started
 // again, as is one that's damaged. Without node:sqlite (Node before 22.13) the same is kept in
 // memory for as long as the server runs.
@@ -19,6 +24,7 @@
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
+import { Worker } from "node:worker_threads";
 import type { DatabaseSync } from "node:sqlite";
 import { campDir } from "../config/paths.js";
 
@@ -41,6 +47,9 @@ export interface CodeTags {
   putBlob(sha: string, lang: string, tags: StoredTag[]): void;
   setFile(path: string, stamp: Stamp): void;
   dropFiles(paths: string[]): void;
+  dropRange(range: PathRange): number; // drops the path rows in range; how many went
+  paths(): Iterable<string>; // every path row, in order (the sweep's look through them)
+  pages(): { bytes: number; free: number }; // the file's size and how much of it is free pages (0 in memory)
   batch<T>(fn: () => T): T;
   prune(): number; // drops tags no path has any more; how many blobs went
   defs(range: PathRange, q: DefQuery): Found;
@@ -50,8 +59,9 @@ export interface CodeTags {
 }
 
 export const codeCacheDir = (): string => campDir("cache", "code");
-export const codeTagsPath = (link: string, hash: string): string =>
-  resolve(codeCacheDir(), `${link.replace(/[^\w.-]+/g, "_").slice(0, 60) || "outpost"}-${hash}.db`);
+/** A link's name as its files spell it. */
+export const codeTagsName = (link: string): string => link.replace(/[^\w.-]+/g, "_").slice(0, 60) || "outpost";
+export const codeTagsPath = (link: string, hash: string): string => resolve(codeCacheDir(), `${codeTagsName(link)}-${hash}.db`);
 
 type Sqlite = { DatabaseSync: new (path: string) => DatabaseSync };
 let sqlite: Sqlite | null | undefined;
@@ -73,6 +83,16 @@ export function resetCodeTags() {
 }
 
 const open = new Map<string, CodeTags>();
+
+/** Whether the tags are kept on disk here (else in memory, for as long as the server runs). */
+export const codeTagsOnDisk = (): boolean => !!driver();
+/** The stores open in this process. */
+export const openCodeTagStores = (): CodeTags[] => [...open.values()];
+/** Closes a file's store, if it's open, so the file can be deleted. */
+export function closeCodeTags(file: string): void {
+  const s = open.get(file);
+  if (s) { s.close(); open.delete(file); }
+}
 
 // The store for one linked folder. engine: a stamp of the parser and queries that made the tags.
 export function openCodeTags(link: string, hash: string, engine: string): CodeTags {
@@ -159,6 +179,16 @@ function sqliteStore(d: Sqlite, file: string, engine: string): CodeTags {
     }),
     setFile: (path, s) => guard(() => { db.prepare("INSERT OR REPLACE INTO files(path, size, mtime, sha) VALUES (?, ?, ?, ?)").run(path, s.size, s.mtime, s.sha); }),
     dropFiles: (paths) => guard(() => { const del = db.prepare("DELETE FROM files WHERE path = ?"); for (const p of paths) del.run(p); }),
+    dropRange: (range) => guard(() => Number(db.prepare(`DELETE FROM files WHERE path BETWEEN ? AND ?`).run(range.lo, range.hi).changes)),
+    paths: () => {
+      const rows = guard(() => db.prepare("SELECT path FROM files ORDER BY path").iterate()) as IterableIterator<any>;
+      return (function* () { for (const r of rows) yield r.path as string; })();
+    },
+    pages: () => guard(() => {
+      const n = (k: string) => Number((db.prepare(`PRAGMA ${k}`).get() as any)?.[k] ?? 0);
+      const size = n("page_size");
+      return { bytes: n("page_count") * size, free: n("freelist_count") * size };
+    }),
     batch: (fn) => {
       if (depth) return fn();
       return guard(() => {
@@ -228,6 +258,9 @@ function memoryStore(): CodeTags {
     putBlob: (sha, _lang, tags) => { blobs.set(sha, tags); },
     setFile: (path, s) => { files.set(path, s); },
     dropFiles: (paths) => { for (const p of paths) files.delete(p); },
+    dropRange: (range) => { let n = 0; for (const p of [...files.keys()]) if (inRange(p, range)) { files.delete(p); n++; } return n; },
+    paths: () => [...files.keys()].sort(),
+    pages: () => ({ bytes: 0, free: 0 }),
     batch: (fn) => fn(),
     prune: () => {
       const used = new Set([...files.values()].map((s) => s.sha));
@@ -254,4 +287,33 @@ function memoryStore(): CodeTags {
     },
     close: () => {},
   };
+}
+
+// ---------- Vacuum ----------
+// Deleted rows leave free pages that later rows reuse, but the file never shrinks by itself. A
+// VACUUM rewrites it, which on a file of a hundred MB or more takes a second or two: so it runs on a
+// connection of its own in a worker thread, and the server goes on answering meanwhile. One that
+// can't get the file (another connection writing for longer than the timeout) just doesn't happen
+// this time. Plain JavaScript, so the worker needs no loader.
+const VACUUM_JS = `
+const { workerData, parentPort } = require("node:worker_threads");
+const { DatabaseSync } = require("node:sqlite");
+let db;
+try {
+  db = new DatabaseSync(workerData.file);
+  db.exec("PRAGMA busy_timeout = 10000; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+  parentPort.postMessage(true);
+} catch (e) { parentPort.postMessage(String((e && e.message) || e)); }
+finally { try { db && db.close(); } catch {} }
+`;
+/** Rewrites a cache file without its free pages, off the main thread. Whether it was done. */
+export function vacuumFile(file: string): Promise<boolean> {
+  return new Promise((done) => {
+    if (!existsSync(file) || !driver()) return done(false);
+    let ok = false, w: Worker;
+    try { w = new Worker(VACUUM_JS, { eval: true, workerData: { file } }); } catch { return done(false); }
+    w.on("message", (m) => { ok = m === true; });
+    w.on("error", () => done(false));
+    w.on("exit", () => done(ok));
+  });
 }
