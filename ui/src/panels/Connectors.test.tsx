@@ -69,3 +69,41 @@ test("Sign in asks for the server's sign-in page and opens it in the tab it made
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/mcp/signin", body: { name: "tracker", origin: window.location.origin } }));
 });
+
+const withChanges = () => ({
+  ...camp(),
+  connectors: [
+    { name: "github", kind: "remote", host: "mcp.example.com", agents: [], allowWrite: false, state: "connected", confidentialOk: false,
+      changes: [{ name: "get_secrets", change: "new" }, { name: "read_page", change: "changed" }], tools: [{ name: "list_issues", write: false }] },
+    { name: "docs", kind: "remote", host: "docs.example.com", agents: [], allowWrite: false, state: "connected", confidentialOk: true, tools: [] },
+    { name: "notes", kind: "local", agents: [], allowWrite: false, state: "connected", tools: [] },
+    { name: "wiki", kind: "remote", host: "wiki.example.com", auth: "oauth", signedIn: true, scope: "read", wantsScope: "read admin", agents: [], allowWrite: false, state: "signin", confidentialOk: false, tools: [] },
+  ],
+}) as unknown as CampState;
+
+test("a remote server says plainly whether it's used in confidential projects; a local one says nothing", () => {
+  show("connectors", withChanges());
+  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  expect(cards[0].textContent).toContain("Not used in confidential projects");
+  expect(cards[1].textContent).toContain("Used in confidential projects set to careful");
+  expect(cards[2].textContent).not.toContain("confidential");
+});
+
+test("tools that changed are flagged and held back, and Accept takes them", async () => {
+  show("connectors", withChanges());
+  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  expect(cards[0].textContent).toContain("Its tools changed since you accepted them");
+  expect(cards[0].textContent).toContain("get_secrets · new");
+  expect(cards[0].textContent).toContain("read_page · changed");
+  const accept = screen.getAllByRole("button", { name: "Accept" });
+  expect(accept).toHaveLength(1);
+  fireEvent.click(accept[0]);
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/mcp/accept", body: { name: "github" } }));
+});
+
+test("a server that wants more access says which scopes signing in again asks for", () => {
+  show("connectors", withChanges());
+  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  expect(cards[3].textContent).toContain("It needs more access than you granted: signing in again asks for read admin.");
+  expect(screen.getAllByRole("button", { name: "Sign in again" })).toHaveLength(1);
+});

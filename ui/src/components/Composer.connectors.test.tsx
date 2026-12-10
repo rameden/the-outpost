@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     asked.push({ url, body });
-    if (url.startsWith("/api/mcp/context")) return json(url.endsWith("agent=quartermaster") ? { resources: RESOURCES, prompts: PROMPTS } : { resources: [], prompts: [] });
+    if (url.startsWith("/api/mcp/context")) return json(/agent=quartermaster(&|$)/.test(url) ? { resources: RESOURCES, prompts: PROMPTS } : { resources: [], prompts: [] });
     if (url === "/api/mcp/resource") {
       if (body.uri === "things://logo") return json({ error: `"logo" from things isn't text (it's image/png), and only text can go with a message.` }, 400);
       return json({ path: "/camp/uploads/b1/things-Readme.md", name: "things-Readme.md", size: 10, batch: "b1", image: false, cut: false });
@@ -44,9 +44,9 @@ const S = { characters: [{ id: "quartermaster", name: "Quartermaster", emoji: "�
   links: [], running: [], queued: [], parallel: 3, pausedUntil: null, runtime: "api", providers: [],
   history: { projects: [{ id: "general", name: "General" }], conversations: [] } } as unknown as CampState;
 
-function setup() {
+function setup(project?: string) {
   const ref = createRef<ComposerHandle>();
-  const view = render(<><StatusLine /><Composer ref={ref} S={S} store={createFeedStore()} refresh={() => {}} patch={() => {}} context={{ placeholder: "Ask…" }} draftKey="new:" /></>);
+  const view = render(<><StatusLine /><Composer ref={ref} S={S} store={createFeedStore()} refresh={() => {}} patch={() => {}} context={{ placeholder: "Ask…", ...(project ? { project } : {}) }} draftKey="new:" /></>);
   const write = (text: string) => act(() => ref.current!.setText(text));
   const submit = () => fireEvent.submit(view.container.querySelector("form.composer-box")!);
   const openMenu = () => fireEvent.click(screen.getByRole("button", { name: /Attach files, images, or links/ }));
@@ -114,4 +114,16 @@ test("a prompt missing a required argument isn't sent: the box says how to use i
   await waitFor(() => expect(container.textContent).toContain("Usage: /things:summarize <topic> [style=…] (it needs topic)"));
   expect(asked.some((a) => a.url === "/api/mcp/prompt")).toBe(false);
   expect(sends()).toHaveLength(0);
+});
+
+test("in a project, the connectors are asked for that project's, and a resource is read for it", async () => {
+  const { write, submit, openMenu } = setup("secret-work");
+  await waitFor(() => expect(asked.some((a) => a.url === "/api/mcp/context?agent=quartermaster&project=secret-work")).toBe(true));
+  openMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: /From a connector/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Readme/ }));
+  write("What does this say?");
+  submit();
+  await waitFor(() => expect(sends()).toHaveLength(1));
+  expect(asked.find((a) => a.url === "/api/mcp/resource")?.body).toMatchObject({ agent: "quartermaster", server: "things", uri: "things://readme", project: "secret-work" });
 });

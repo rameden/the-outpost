@@ -40,6 +40,7 @@ test("secrets are off limits at any depth, and so is the camp's private configur
   assert.ok(!allowed("sub/id_rsa", "read"));
   assert.ok(!allowed("camp/mcp.json", "read"), "connector tokens live here");
   assert.ok(!allowed("camp/mcp-auth.json", "read"), "where each remote connector signs in");
+  assert.ok(!allowed("camp/mcp-pins.json", "read") && !allowed("camp/mcp-pins.json", "write"), "the connector tools you accepted");
   assert.ok(!allowed("camp/settings.json", "read"));
   assert.ok(allowed("notes.txt", "read"));
 });

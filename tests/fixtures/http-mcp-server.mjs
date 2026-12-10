@@ -11,6 +11,10 @@
 // oauth: { issuer, valid }: a server you sign in to instead. It says where (its protected resource
 // metadata names `issuer` as its authorization server: tests/fixtures/oauth-server.mjs), and lets
 // in only a bearer token that is in `valid` (a Set the authorization server adds to) at that moment.
+// With `granted` (the authorization server's Map of token → scopes) and `needs` ({ tool: scope }),
+// calling a tool whose scope the token wasn't granted gets a 403 insufficient_scope naming it.
+// server.tools is its list of tools, for a test to change (a description, a new tool) before the
+// camp connects again.
 // It also has resources (a text one, a long one, a binary one) and a prompt with a required
 // argument, unless started with { bare: true }: then it has tools alone, and says so.
 import { createServer } from "node:http";
@@ -124,6 +128,16 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
       const chunks = [];
       for await (const c of req) chunks.push(c);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
+      const need = oauth?.needs && body?.method === "tools/call" ? oauth.needs[body.params?.name] : undefined;
+      if (need) {
+        const token = /^Bearer (.+)$/.exec(authorization ?? "")?.[1];
+        const has = (oauth.granted?.get(token) ?? "").split(" ");
+        if (!has.includes(need)) {
+          const mine = `http://127.0.0.1:${http.address().port}`;
+          res.writeHead(403, { "content-type": "text/plain", "www-authenticate": `Bearer error="insufficient_scope", scope="${need}", resource_metadata="${mine}/.well-known/oauth-protected-resource/mcp"` }).end("Forbidden");
+          return;
+        }
+      }
       const server = mcp(authorization);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on("close", () => { void transport.close(); void server.close(); });
@@ -136,7 +150,7 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
   await new Promise((ok, no) => { http.once("error", no); http.listen(0, "127.0.0.1", ok); });
   const origin = `http://127.0.0.1:${http.address().port}`;
   return {
-    origin, url: `${origin}/mcp`, seen,
+    origin, url: `${origin}/mcp`, seen, tools,
     close: () => new Promise((ok) => { http.closeAllConnections?.(); http.close(() => ok()); }),
   };
 }

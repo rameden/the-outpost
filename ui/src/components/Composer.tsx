@@ -357,8 +357,11 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     return crew(at) || crew(followed?.agent) || lead || "quartermaster";
   };
   const target = toWhom(text);
+  // The project the message is for (a follow-up's is its conversation's): a confidential one leaves
+  // remote connectors' resources and prompts out.
+  const forProject = (followed ? followed.project : context?.project) || undefined;
   const connectorContext = useConnectorContext();
-  useEffect(() => { if (S) void loadConnectorContext(target); }, [target, !!S, menu === "main"]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (S) void loadConnectorContext(target, forProject); }, [target, forProject, !!S, menu === "main"]); // eslint-disable-line react-hooks/exhaustive-deps
   const resourcesHere = connectorContext.agent === target ? connectorContext.resources : [];
   // One picked: it waits in the message as a chip, and is read when the message is sent.
   const attachResource = (r: ContextResource) => {
@@ -411,7 +414,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     // A message that starts with / is a command for the page: offer the ones that fit.
     const typed = el ? el.value.slice(0, el.selectionStart) : "";
     if (el && /^\/[a-z0-9_:-]*$/.test(typed) && el.value === typed) {
-      if (typed === "/") void loadConnectorContext(target); // a connector's prompts are / entries too: asked for again as the menu opens
+      if (typed === "/") void loadConnectorContext(target, forProject); // a connector's prompts are / entries too: asked for again as the menu opens
       const items = pageCommands().filter((c) => c.name.startsWith(typed.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
       closeMenu();
       return setMention(items.length ? { items, index: 0, start: 0 } : null);
@@ -593,14 +596,14 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       const agent = toWhom(message);
       for (const res of resources) {
         try {
-          const got = await api<Uploaded & { batch: string; cut: boolean }>("/api/mcp/resource", { agent, server: res.server, uri: res.uri, batch: batch.current });
+          const got = await api<Uploaded & { batch: string; cut: boolean }>("/api/mcp/resource", { agent, server: res.server, uri: res.uri, project: forProject, batch: batch.current });
           batch.current = got.batch;
           attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
         } catch (e) { setError(`${res.name} (${res.server}): ${errorText(e)}`); return null; }
       }
       if (prompt) {
         try {
-          const got = await api<Uploaded & { batch: string }>("/api/mcp/prompt", { agent, server: prompt.server, name: prompt.name, args: prompt.values, batch: batch.current });
+          const got = await api<Uploaded & { batch: string }>("/api/mcp/prompt", { agent, server: prompt.server, name: prompt.name, args: prompt.values, project: forProject, batch: batch.current });
           batch.current = got.batch;
           attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
         } catch (e) { setError(errorText(e)); return null; }

@@ -223,6 +223,8 @@ button.jump-latest:hover { background: var(--surface-2); }
 .tool-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .tool-chips code { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color: var(--muted); }
 .tool-chips code.write { background: var(--accent-soft); color: var(--accent-deep); }
+.tool-chips code.held { background: var(--bad-soft); color: var(--bad); } /* an MCP tool held back until you accept it */
+.mcp-changes { margin-top: 8px; }
 /* Condensed feed: a stretch of behind-the-scenes work as one line that opens to every call (feed/condense.ts). */
 .steps { padding-left: 40px; min-width: 0; font-size: 13px; color: var(--muted); }
 .steps-head { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
