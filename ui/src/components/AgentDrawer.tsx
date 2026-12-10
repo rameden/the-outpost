@@ -2,7 +2,7 @@
 // memory (editable), the files they've made, and what they are (tools, skills, stats).
 
 import { costWords } from "../../../src/shared/runners.ts";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { say } from "../services/bus.service.ts";
 import { api, errorText, outputUrl } from "../services/api.service.ts";
 import { liveKey, type CrewStatus } from "../feed/reducer.ts";
@@ -71,11 +71,12 @@ type LiveItem =
   | { kind: "tool"; id: number; tool: string; input: string };
 type Live = { items: LiveItem[]; open: Record<string, number>; next: number };
 type LiveAction = { type: "clear" } | { type: "you"; text: string; note?: string } | { type: "event"; event: CampEvent; briefed: boolean }
-  | { type: "seed"; events: readonly RunEvent[] };
+  | { type: "events"; events: readonly { event: CampEvent; briefed: boolean }[] } | { type: "seed"; events: readonly RunEvent[] };
 const noLive: Live = { items: [], open: {}, next: 1 };
 
 function liveReducer(s: Live, a: LiveAction): Live {
   if (a.type === "clear") return noLive;
+  if (a.type === "events") return a.events.reduce((st, { event, briefed }) => liveReducer(st, { type: "event", event, briefed }), s);
   // Opened partway through a run: replay what it has done so far.
   if (a.type === "seed") return a.events.reduce((st, { event, briefed, you }) =>
     liveReducer(you ? liveReducer(st, { type: "you", text: you }) : st, { type: "event", event, briefed }), noLive);
@@ -107,7 +108,9 @@ function liveReducer(s: Live, a: LiveAction): Live {
   return { items, open, next };
 }
 
-function SessionBubbles({ a, s }: { a: AgentDetail; s: AgentDetail["sessions"][number] }) {
+// Memoised, like each live item below: a reply streaming in redraws only its own bubble, not the
+// whole conversation above it.
+const SessionBubbles = memo(function SessionBubbles({ a, s }: { a: AgentDetail; s: AgentDetail["sessions"][number] }) {
   const steps = useTranscript(a.id, s.file, "How they did it");
   const fromYou = ["user", "direct", "discord"].includes(s.source);
   return (
@@ -124,7 +127,15 @@ function SessionBubbles({ a, s }: { a: AgentDetail; s: AgentDetail["sessions"][n
       </div>
     </>
   );
-}
+});
+
+const LiveBubble = memo(function LiveBubble({ it }: { it: LiveItem }) {
+  return it.kind === "you" ? <div className="bubble you">{it.text}</div>
+    : it.kind === "note" ? <div className="thread-day">{it.text}</div>
+    : it.kind === "brief" ? <div className="bubble brief">{leadEmoji()} The {leadName()} sent them on {an("quest")}…</div>
+    : it.kind === "tool" ? <div className="tool"><b>{it.tool}</b><code>{it.input}</code></div>
+    : <div className="bubble agent"><Markdown text={it.text} className={it.streaming ? "live" : undefined} /></div>;
+});
 
 function Chat({ a, live }: { a: AgentDetail; live: LiveItem[] }) {
   let lastDay = "";
@@ -137,12 +148,7 @@ function Chat({ a, live }: { a: AgentDetail; live: LiveItem[] }) {
         lastDay = day;
         return <Fragment key={s.file}>{header}<SessionBubbles a={a} s={s} /></Fragment>;
       })}
-      {live.map((it) =>
-        it.kind === "you" ? <div key={it.id} className="bubble you">{it.text}</div>
-        : it.kind === "note" ? <div key={it.id} className="thread-day">{it.text}</div>
-        : it.kind === "brief" ? <div key={it.id} className="bubble brief">{leadEmoji()} The {leadName()} sent them on {an("quest")}…</div>
-        : it.kind === "tool" ? <div key={it.id} className="tool"><b>{it.tool}</b><code>{it.input}</code></div>
-        : <div key={it.id} className="bubble agent"><Markdown text={it.text} className={it.streaming ? "live" : undefined} /></div>)}
+      {live.map((it) => <LiveBubble key={it.id} it={it} />)}
     </div>
   );
 }
@@ -253,18 +259,22 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
 
   // Load the page, and reload it (a moment later) when a run of theirs ends or their records change.
   const clearLive = useRef(false);
+  // Their events as they arrive, put on the page together when the feed store next tells React
+  // (once a frame or so), not one redraw for every few words. Clearing or replaying the run drops
+  // what's waiting: those events are either gone with it or in the replay already.
+  const queued = useRef<{ event: CampEvent; briefed: boolean }[]>([]);
   const following = useRef<string | null>(null); // whose live work this page is showing (set once their page has loaded)
   const load = useCallback(async () => {
     try {
       const data = await api<AgentDetail>(`/api/agent?id=${encodeURIComponent(agentId)}`);
       setA(data);
       setError("");
-      if (clearLive.current) { clearLive.current = false; dispatchLive({ type: "clear" }); } // the finished run is in the saved conversation now
+      if (clearLive.current) { clearLive.current = false; queued.current = []; dispatchLive({ type: "clear" }); } // the finished run is in the saved conversation now
       // First load: they may be partway through a run, so show it from the start, and follow it from here.
-      if (following.current !== data.name) { following.current = data.name; dispatchLive({ type: "seed", events: store.runSoFar(data.name) }); }
+      if (following.current !== data.name) { following.current = data.name; queued.current = []; dispatchLive({ type: "seed", events: store.runSoFar(data.name) }); }
     } catch (e) { setError(errorText(e)); }
   }, [agentId, store]);
-  useEffect(() => { setA(null); following.current = null; dispatchLive({ type: "clear" }); void load(); }, [load]);
+  useEffect(() => { setA(null); following.current = null; queued.current = []; dispatchLive({ type: "clear" }); void load(); }, [load]);
 
   const now = useRef({ a, tab });
   now.current = { a, tab };
@@ -281,9 +291,15 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
         if (tab !== "memory") reload(e.what === "log"); // don't reload under an edit in progress
         return;
       }
-      if (mine) dispatchLive({ type: "event", event: e, briefed: store.lastSource() !== "direct" });
+      if (mine) queued.current.push({ event: e, briefed: store.lastSource() !== "direct" });
     });
-    return () => { off(); clearTimeout(timer); };
+    const flush = store.subscribe(() => {
+      if (!queued.current.length) return;
+      const events = queued.current;
+      queued.current = [];
+      dispatchLive({ type: "events", events });
+    });
+    return () => { off(); flush(); clearTimeout(timer); };
   }, [store, load]);
 
 

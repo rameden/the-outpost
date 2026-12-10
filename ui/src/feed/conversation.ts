@@ -81,12 +81,25 @@ const isRun = (n: FeedNode): n is ExpNode => n.kind === "exp";
 
 // The cards to show: a conversation's earlier runs from history, then whatever of it is in the
 // live feed (a run that's in both is shown live, since that copy keeps updating).
+//
+// The live feed is a new list every time anything streams in, in any conversation. A card nothing
+// happened to keeps its identity, though, so when this conversation's cards are the very same ones
+// as last time the very same list is handed back: the page showing it isn't worked out again (and
+// doesn't say "New messages") because a reply is coming in somewhere else.
+const lastCards = new Map<string, { past: FeedNode[]; mine: FeedNode[]; out: FeedNode[] }>();
+const sameCards = (a: FeedNode[], b: FeedNode[]) => a.length === b.length && a.every((n, i) => n === b[i]);
 export function cardsFor(view: View, live: FeedNode[], past: FeedNode[]): FeedNode[] {
   if (view.kind === "all") return live;
   if (view.kind !== "conversation") return NONE;
   const mine = live.filter((n) => isRun(n) && n.thread === view.id);
+  const last = lastCards.get(view.id);
+  if (last && last.past === past && sameCards(last.mine, mine)) return last.out;
   const have = new Set(mine.map((n) => (n as ExpNode).expId));
-  return [...past.filter((n) => isRun(n) && !have.has(n.expId)), ...mine];
+  const out = [...past.filter((n) => isRun(n) && !have.has(n.expId)), ...mine];
+  lastCards.delete(view.id); // kept newest last, and only a few: one per conversation on screen is all that's needed
+  lastCards.set(view.id, { past, mine, out });
+  if (lastCards.size > 8) lastCards.delete(lastCards.keys().next().value!);
+  return out;
 }
 
 // The newest run of a conversation that's in the live feed (what a reply should follow).

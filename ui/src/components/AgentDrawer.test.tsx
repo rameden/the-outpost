@@ -77,9 +77,9 @@ test("a reply with a table is drawn as a table while it comes in and after, with
   expect(live.querySelector("tbody tr")!.classList.contains("md-row-cut")).toBe(true);
   expect(live.textContent).not.toContain("|");
   send({ type: "text_delta", who: "Scout", emoji: "🔭", depth: 0, delta: "ng the code |" });
-  expect(container.querySelector(".md.live tbody tr")!.classList.contains("md-row-cut")).toBe(false);
+  await waitFor(() => expect(container.querySelector(".md.live tbody tr")!.classList.contains("md-row-cut")).toBe(false)); // put on the page with the next frame
   send({ type: "text", who: "Scout", emoji: "🔭", depth: 0, text: "| Who | What |\n|---|---|\n| Scout | Reading the code |" });
-  expect(container.querySelector(".md.live")).toBeNull();
+  await waitFor(() => expect(container.querySelector(".md.live")).toBeNull());
   expect([...container.querySelectorAll(".bubble.agent .md tbody td")].map((td) => td.textContent)).toContain("Reading the code");
 });
 

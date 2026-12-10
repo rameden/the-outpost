@@ -405,6 +405,23 @@ test("scrolled up, Jump to latest appears, says when something new came in, and 
   expect(box.top()).toBe(1500); // following the end again
 });
 
+test("scrolled up in a conversation, a reply streaming in another one doesn't say New messages, and only its own does", () => {
+  const store = createFeedStore();
+  send(store,
+    { type: "expedition_start", id: "m1", task: "Mine", source: "user", thread: "c1" },
+    { type: "text", ...qm, text: "First part.", expeditionId: "m1" },
+    { type: "expedition_start", id: "o1", task: "Theirs", source: "user", thread: "c2" });
+  const { container } = render(<Feed store={store} onReply={() => {}} onExample={() => {}} view={{ kind: "conversation", id: "c1" }} />);
+  const box = scrollable(container.querySelector<HTMLElement>(".feed")!);
+  box.scrollTo(1500);
+  box.scrollTo(400); // up, to read
+  expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
+  for (const word of ["Somewhere ", "else ", "entirely."]) send(store, { type: "text_delta", ...qm, delta: word, expeditionId: "o1" });
+  expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy(); // nothing new here
+  send(store, { type: "text_delta", ...qm, delta: "Here", expeditionId: "m1" });
+  expect(screen.getByRole("button", { name: /New messages|new message/ })).toBeTruthy();
+});
+
 test("Jump to latest eases down, unless you've asked for less motion", () => {
   for (const reduce of [false, true]) {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: reduce && q.includes("reduce"), addEventListener() {}, removeEventListener() {} }));
