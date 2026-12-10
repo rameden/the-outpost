@@ -11,18 +11,23 @@ enterSandbox("mcpcontext");
 const { startHttpMcp, LONG_LENGTH } = await import(pathToFileURL(join(REPO, "tests/fixtures/http-mcp-server.mjs")).href);
 const things = await startHttpMcp();
 const bare = await startHttpMcp({ bare: true });
+// One you sign in to (tests/fixtures/oauth-server.mjs), never signed in here: its status is "signin".
+const { startOAuth } = await import(pathToFileURL(join(REPO, "tests/fixtures/oauth-server.mjs")).href);
+const auth = await startOAuth();
+const locked = await startHttpMcp({ oauth: { issuer: auth.issuer, valid: auth.valid } });
 writeFileSync("camp/mcp.json", JSON.stringify({
   servers: {
     things: { url: things.url, agents: ["warden"] },
     bare: { url: bare.url, agents: ["warden", "scout"] },
     broken: { command: "definitely-not-a-real-command-xyz", agents: ["warden"] },
+    locked: { url: locked.url, auth: "oauth", agents: ["warden"] },
     elsewhere: { url: things.url, agents: ["pilot"] },
   },
 }));
 const { listResources, listPrompts, readResource, getPrompt, RESOURCE_MAX_CHARS } = await import("./mcpcontext.service.ts");
 const { closeConnectors } = await import("./mcp.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
-after(async () => { await closeConnectors(); rl.close(); await things.close(); await bare.close(); });
+after(async () => { await closeConnectors(); rl.close(); await things.close(); await bare.close(); await locked.close(); await auth.close(); });
 
 const tagOf = (text: string) => text.match(/<(connector-[0-9a-f]{16})>/)?.[1];
 
@@ -34,6 +39,9 @@ test("a crew member sees the resources and prompts of the servers they're given,
   assert.deepEqual(prompts.map((p) => `${p.server} ${p.name}`), ["things summarize"]);
   assert.equal(prompts[0].description, "Summarize a thing");
   assert.deepEqual(prompts[0].arguments.map((a) => [a.name, a.required]), [["topic", true], ["style", false]]);
+  // (The broken server and the one waiting for a sign-in list nothing, and hold up no one.)
+  const { connectorStatus } = await import("./mcp.service.ts");
+  assert.equal((await connectorStatus()).find((c) => c.name === "locked")?.state, "signin");
   // The scout has only the server without resources or prompts; the quartermaster has none.
   assert.deepEqual(await listResources("scout"), []);
   assert.deepEqual(await listPrompts("scout"), []);
