@@ -3,7 +3,7 @@ import { api } from "../services/api.service.ts";
 import { decorAmbient, decorPiles, garland, showMeter, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
 import { GarlandIcon } from "../components/GarlandIcon.tsx";
-import { PALETTES, choosePack, modeNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, useLook, type Look, type Mode, type PaletteId, type SeasonChoice, type Side } from "../stores/themes.store.ts";
+import { PALETTES, choosePack, modeNow, seasonChoice, seasonNow, setLook, setMode, setPalette, setSeason, useLook, type Look, type Mode, type PaletteId, type SeasonChoice, type Side } from "../stores/themes.store.ts";
 import { ALL_SEASONS, SEASONS, seasonById, type Effect, type Season, type SeasonId } from "../utils/seasons.ts";
 import { VISIT_PACES } from "../visitors/visit.ts";
 import { shortDate } from "../utils/format.ts";
@@ -202,6 +202,9 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
       </Row>
       <Row label="Show context and limits in the message box" help={`A small meter at the message box's edge: how full this conversation's context was at the end of its last run, and ${S.runtime === "claude-code" ? "how much of your plan's tightest limit is used, with when it resets" : "the latest run's spend against the budget, when one is set"}. It turns amber at 80% and red at 95%; hover it for both in full and a link to Usage. Remembered in this browser.`}>
         <label className="switch"><input type="checkbox" checked={meterShown} aria-label="Show context and limits in the message box" onChange={(ev) => showMeter.set(ev.target.checked)} /> {meterShown ? "Shown" : "Hidden"}</label>
+      </Row>
+      <Row label="Ledger look" help="A cleaner layout we are trying out. Off is the look you know.">
+        <label className="switch"><input type="checkbox" checked={look.ledger} aria-label="Ledger look" onChange={(ev) => setLook(ev.target.checked ? "ledger" : "")} /> {look.ledger ? "On" : "Off"}</label>
       </Row>
       {sheet === "decor" && (
         <LookSheet title="Decorations" onClose={closeSheet}>
