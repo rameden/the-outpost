@@ -18,7 +18,7 @@ export const LEAD = "quartermaster";
 // someone had when it was written, so an old message still finds its colour after a switch.
 const GUILD_NAMES = new Map<string, string>(BUILT_IN.map((id) => [id, id]));
 let knownAs = new Map(GUILD_NAMES);
-const GUILD_CALLED: Record<string, string> = { quartermaster: "Quartermaster", scout: "Scout", scribe: "Scribe", artificer: "Artificer", warden: "Warden", wizard: "Test Pilot" };
+const GUILD_CALLED: Record<string, string> = { quartermaster: "Quartermaster", scout: "Scout", scribe: "Scribe", artificer: "Artificer", warden: "Warden", wizard: "Wizard" };
 let called = new Map<string, Set<string>>();
 // Someone you added that a retired pack name pointed at: each of those names, to their id.
 let addedAs = new Map<string, string>();

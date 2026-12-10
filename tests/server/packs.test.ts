@@ -44,7 +44,8 @@ If someone asks who you are, answer in one line: your name, your role, and a tou
 - 🪶 Scribe: Writing: drafts and edits docs, posts, emails, and READMEs, saved to files.
 - 🔨 Artificer: Development: reads, writes, runs, and tests code; uses the shell with your approval.
 - 🛡️ Warden: Review: reads a pull request or a change as a whole and says what would matter if it shipped.
-- 🛸 Test Pilot: Takes the hardest quests: the bug nobody can reproduce, the migration with no clean path, the problem nobody has mapped yet.
+- 🪄 Wizard: Takes the hardest quests: the bug nobody can reproduce, the migration with no clean path, the problem nobody has mapped yet.
+(Older notes and history use the crew's earlier names: the Test Pilot is the Wizard. Same crew members; use the names above.)
 
 ## Your boundaries
 You handle: finding information, web research, reading and summarizing sources, fact-checking, comparing options.
@@ -57,13 +58,14 @@ test("the Guild pack is the default, and its prompts are byte for byte what they
   assert.equal(settings.packId(), "guild");
   assert.equal(crew.activePack().id, "guild");
   assert.equal(crew.identityBlock("scout"), SCOUT_AS_IT_WAS);
-  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].name), ["Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Test Pilot"]);
-  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].emoji), ["🧭", "🏹", "🪶", "🔨", "🛡️", "🛸"]);
+  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].name), ["Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Wizard"]);
+  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].emoji), ["🧭", "🏹", "🪶", "🔨", "🛡️", "🪄"]);
   assert.match(ROSTER.scout.persona, /briefed by the Quartermaster or messaged directly/);
   assert.match(ROSTER.warden.persona, /fixes are the Artificer's/);
   assert.match(quartermasterSpec().persona, /Scout researches before the Scribe writes about it; the Warden reviews/);
   const text = "The Scout and the Artificer's Warden";
-  assert.equal(crew.inPack(text), text, "nothing is rewritten under the Guild");
+  assert.equal(crew.inPack(text), text, "the Guild's own names are left as they are under the Guild");
+  assert.equal(crew.inPack("The Test Pilot and the Warden"), "The Wizard and the Warden", "a name the Guild had before is the one it has now");
 });
 
 test("Starship renames the six everywhere, prompts included, and leaves ids and everything else alone", () => {
@@ -85,7 +87,7 @@ test("Starship renames the six everywhere, prompts included, and leaves ids and 
   // The old names appear once, in the line that says who they are now.
   const once = me.split("\n").filter((l) => /Quartermaster|Scout|Scribe|Artificer|Warden/.test(l));
   assert.equal(once.length, 1);
-  assert.match(once[0], /earlier names: the Quartermaster is the Commander, the Scout is the Navigator, the Scribe is the Comms Officer, the Artificer is the Engineer, the Warden is the Security Chief\./);
+  assert.match(once[0], /earlier names: the Quartermaster is the Commander, the Scout is the Navigator, the Scribe is the Comms Officer, the Artificer is the Engineer, the Warden is the Security Chief, the Wizard is the Test Pilot\./);
 
   // The roster and the Quartermaster's own prompt follow, without a restart.
   assert.deepEqual([ROSTER.scout.name, ROSTER.scout.emoji, ROSTER.warden.name], ["Navigator", "🔭", "Security Chief"]);
@@ -205,24 +207,24 @@ test("no two crew members share a name or a handle in any pack, and every pack's
   assert.equal(prompts(), asWritten);
 });
 
-test("the Test Pilot is one of the crew: every pack names them, and an old added Test Pilot gives way", () => {
+test("the Wizard is one of the crew: every pack names them, and an old added Wizard gives way", () => {
   crew.setPack("guild");
-  assert.deepEqual([crew.CREW.wizard.name, crew.CREW.wizard.emoji, crew.CREW.wizard.custom], ["Test Pilot", "🛸", undefined]);
+  assert.deepEqual([crew.CREW.wizard.name, crew.CREW.wizard.emoji, crew.CREW.wizard.custom], ["Wizard", "🪄", undefined]);
   assert.match(ROSTER.wizard.persona, /hardest (quests|\{quests\})/);
   assert.equal(ROSTER.wizard.model, "claude-opus-5-5");
   crew.setPack("starship");
   assert.match(crew.identityBlock("wizard"), /^You are the Test Pilot 🛸 of the starship Mae\.$/m);
   assert.match(crew.identityBlock("scout"), /^- 🛸 Test Pilot: Takes the hardest missions/m, "the rest of the crew know them");
   assert.deepEqual(["@wizard", "Wizard", "Test Pilot", "@pilot", "Stringer", "stunt", "Tinkerer", "Powder Monkey", "@monkey"].map((n) => crew.findCrew(n)?.id), Array(9).fill("wizard"));
-  assert.deepEqual(["newsroom", "studio", "lab", "pirate", "guild"].map((id) => { crew.setPack(id); return `${crew.CREW.wizard.emoji} ${crew.CREW.wizard.name}`; }), ["⚡ Stringer", "🤸 Stunt Double", "⚗️ Tinkerer", "🧨 Powder Monkey", "🛸 Test Pilot"]);
-  assert.equal(crew.currentName("Stunt Double"), "Test Pilot");
+  assert.deepEqual(["newsroom", "studio", "lab", "pirate", "guild"].map((id) => { crew.setPack(id); return `${crew.CREW.wizard.emoji} ${crew.CREW.wizard.name}`; }), ["⚡ Stringer", "🤸 Stunt Double", "⚗️ Tinkerer", "🧨 Powder Monkey", "🪄 Wizard"]);
+  assert.equal(crew.currentName("Stunt Double"), "Wizard");
   assert.throws(() => crew.addMember({ name: "Pilot", role: "Flies." }), /already a crew member/);
   assert.throws(() => crew.addMember({ name: "Other", id: "wizard", role: "x" }), /already a crew member/);
 
   // A camp that added them before they were one of the crew: the file's entry goes, the kit is the built-in one.
   writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: [{ id: "wizard", name: "Wizard", emoji: "🧙", role: "Hackathon work.", persona: "You are the Wizard." }, { name: "Cook", role: "Feeds everyone." }] }));
   crew.loadCrew();
-  assert.deepEqual([crew.CREW.wizard.name, crew.CREW.wizard.custom, crew.CREW.cook.name], ["Test Pilot", undefined, "Cook"]);
+  assert.deepEqual([crew.CREW.wizard.name, crew.CREW.wizard.custom, crew.CREW.cook.name], ["Wizard", undefined, "Cook"]);
   assert.match(ROSTER.wizard.persona, /hardest (quests|\{quests\})/);
   assert.deepEqual(JSON.parse(readFileSync(crew.CREW_PATH, "utf8")).crew.map((c: { id: string }) => c.id), ["cook"], "and the file is tidied");
   crew.removeMember("cook");
@@ -270,7 +272,7 @@ test("a pack of your own in camp/packs.json is read at start, after the six the 
   assert.deepEqual(crew.packsLeftOut(), []);
 
   crew.setPack("pirates");
-  assert.deepEqual(crew.BUILT_IN.map((id) => [crew.CREW[id].name, crew.CREW[id].emoji]), [["Captain", "🦜"], ["Lookout", "🔭"], ["Chronicler", "📜"], ["Shipwright", "🪚"], ["Bosun", "⚓"], ["Test Pilot", "🛸"]], "a pack that leaves one out gives them the Guild's name");
+  assert.deepEqual(crew.BUILT_IN.map((id) => [crew.CREW[id].name, crew.CREW[id].emoji]), [["Captain", "🦜"], ["Lookout", "🔭"], ["Chronicler", "📜"], ["Shipwright", "🪚"], ["Bosun", "⚓"], ["Wizard", "🪄"]], "a pack that leaves one out gives them the Guild's name");
   // The prompts use its names and its place, and none of the Guild's.
   assert.match(crew.identityBlock("scout"), /^You are the Lookout 🔭 of the good ship Mae\.$/m);
   assert.match(crew.identityBlock("artificer"), /open-ended research \(the Lookout\), planning \(the Captain\)/);
@@ -471,8 +473,8 @@ test("the page reads the pack from /api/state and sets it with POST /api/pack", 
   assert.deepEqual(before.packs.map((p: any) => p.id), ["guild", "starship", "newsroom", "studio", "lab", "pirate", "winter", "halloween", "newyear", "spring", "autumn", "arcade"]);
   assert.equal(before.characters.find((c: any) => c.id === "scout").name, "Scout");
   const wizard = (s: any) => { const c = s.characters.find((c: any) => c.id === "wizard"); return [c.name, c.emoji, !!c.custom]; };
-  // Someone added as the Wizard before the Test Pilot was one of the crew: the built-in takes their place.
-  assert.deepEqual(wizard(before), ["Test Pilot", "🛸", false]);
+  // Someone added as the Wizard before the Wizard was one of the crew: the built-in takes their place.
+  assert.deepEqual(wizard(before), ["Wizard", "🪄", false]);
 
   const set = await post({ id: "starship" });
   assert.equal(set.status, 200);
@@ -540,12 +542,12 @@ test("POST /api/packs makes, changes and deletes a pack of your own, and it's st
   assert.deepEqual(await c.post("/api/packs", { action: "remove", id: "starship" }).then(([code]) => code), 404);
   assert.equal((await c.state()).packs.length, BUILT_IN_PACKS.length + 1);
 
-  // Put on like any pack: the crew bar's names, and the Test Pilot's too.
+  // Put on like any pack: the crew bar's names, and the Wizard's too.
   assert.deepEqual(await c.post("/api/pack", { id: "pirates" }), [200, { ok: true, pack: "pirates" }]);
   s = await c.state();
   assert.deepEqual([s.pack, names(s)], ["pirates", ["Captain", "Lookout", "Chronicler", "Shipwright", "Bosun"]]);
   const wizard = (st: any) => { const w = st.characters.find((x: any) => x.id === "wizard"); return [w.name, w.emoji]; };
-  assert.deepEqual(wizard(s), ["Sea Witch", "🌊"], "an old pack's extras.wizard is read as its Test Pilot");
+  assert.deepEqual(wizard(s), ["Sea Witch", "🌊"], "an old pack's extras.wizard is read as its Wizard");
 
   // Changed while it's on: renamed at once, and the name it gave before is kept for history.
   assert.deepEqual(await c.post("/api/packs", { action: "update", id: "pirates", pack: { ...pirates({ scout: "Spotter" }), name: "Corsairs" } }), [200, { ok: true, id: "pirates", pack: "pirates" }]);
@@ -565,7 +567,7 @@ test("POST /api/packs makes, changes and deletes a pack of your own, and it's st
   assert.deepEqual(await c.post("/api/packs", { action: "remove", id: "pirates" }), [200, { ok: true, id: "pirates", pack: "guild" }]);
   s = await c.state();
   assert.deepEqual([s.pack, s.packs.map((p: any) => p.id), names(s)], ["guild", BUILT_IN_PACKS, ["Quartermaster", "Scout", "Scribe", "Artificer", "Warden"]]);
-  assert.deepEqual(wizard(s), ["Test Pilot", "🛸"]);
+  assert.deepEqual(wizard(s), ["Wizard", "🪄"]);
   assert.deepEqual([s.packNamesBefore.scout, s.packNamesBefore.quartermaster, s.packNamesBefore.wizard], [["Lookout", "spy", "Spotter"], ["Captain"], ["Sea Witch"]]);
   assert.deepEqual(await c.post("/api/packs", { action: "remove", id: "pirates" }).then(([code]) => code), 404);
   assert.deepEqual(await c.post("/api/pack", { id: "pirates" }).then(([code]) => code !== 200), true);

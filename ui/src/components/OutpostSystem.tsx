@@ -28,21 +28,13 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { cClass } from "../utils/format.ts";
+import { markOf } from "./CrewPicture.tsx";
 import { motionOK } from "../utils/motion.ts";
 
 export type Orbiter = { id: string; name: string; emoji?: string };
 
 // The camp's own four, for when the page doesn't know its crew yet.
 const BUILT_IN: Orbiter[] = [{ id: "scout", name: "Scout" }, { id: "artificer", name: "Artificer" }, { id: "scribe", name: "Scribe" }, { id: "warden", name: "Warden" }];
-// Each one's mark, drawn in a 24-unit box as the films draw them. Anyone else shows their emoji.
-export const MARKS: Record<string, ReactNode> = {
-  scout: <><path d="M7 3.5 C16.5 6.5 16.5 17.5 7 20.5" /><path d="M7 3.5 V20.5" /><path d="M2.5 12 H20.5 M17.5 9 L20.5 12 L17.5 15" /></>,
-  artificer: <g transform="rotate(40 12 12)"><rect x="5.5" y="3.5" width="13" height="6.5" rx="1.5" /><path d="M12 10 V21.5" /></g>,
-  scribe: <><path d="M20 4 C12 4.5 7 9 6 17 C13.5 16.5 19 12 20 4 Z" /><path d="M3.8 20.2 L13 11" /></>,
-  warden: <><path d="M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z" /><path d="M8.8 11.9 L11.2 14.3 L15.4 9.9" /></>,
-  wizard: <><path d="M4 20 L14.5 9.5" /><path d="M17.5 3 V8 M15 5.5 H20" /><path d="M19.5 11.5 V13.5 M18.5 12.5 H20.5" /></>,
-};
-
 // Where things are, in the drawing's own units. The stylesheet has a pace and a reach for each orbit
 // (.sys-o1 to .sys-o7), and a width for each size of system, so seven is as many as it draws.
 export const MOST = 7;
@@ -154,7 +146,7 @@ export function OutpostSystem({ crew = BUILT_IN, className }: { crew?: Orbiter[]
       <circle className="sys-glow" r="30" />
       <circle className="sys-sun" r="13" />
       {planets.map((p, i) => {
-        const r = orbit(i), from = startOf(i), mark = MARKS[p.id];
+        const r = orbit(i), from = startOf(i), mark = markOf(p.id); // their mark under the pack that's on; anyone without one shows their emoji
         return (
           // Where it starts is set here, as an attribute; the turning is the stylesheet's, and it turns
           // the planet and its line as one. The planet's own mark is turned back by as much, so it

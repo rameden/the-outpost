@@ -113,7 +113,9 @@
 .look-text b { font-size: 14px; font-weight: 600; }
 .look-text small, .look-card small { font-size: 12px; color: var(--muted); line-height: 1.4; }
 .look-art { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; font-size: 20px; line-height: 1; }
-.look-crew { display: inline-flex; gap: 1px; font-size: 15px; }
+.look-crew { display: inline-flex; align-items: center; gap: 1px; font-size: 15px; }
+.look-crew > span { display: inline-flex; }
+.look-crew .avatar-mark { width: 15px; height: 15px; margin: 0 2px; }
 .look-swatch { display: block; width: 40px; height: 26px; border-radius: var(--radius-xs); border: 1px solid var(--border-strong); background: linear-gradient(90deg, var(--sw-paper) 0 60%, var(--sw-accent) 60% 100%); }
 .look-swatch.p-camp { --sw-paper: #f5efe4; --sw-accent: #9e5c0c; }
 .look-swatch.p-harbor { --sw-paper: #eef2f7; --sw-accent: #1d62ad; }

@@ -22,7 +22,7 @@ It runs on your Claude subscription (through Claude Code) or an Anthropic API ke
 
 ## Words you'll meet
 
-**Outpost** (capital O) is the app. An **outpost** is one place it runs: a folder with its own crew, memory, settings, key and port, so one for work and one for home know nothing of each other. This checkout is the first outpost, **Mae** (short for **M**y **A**lter **E**go). The **crew** is the set of agents in an outpost: the Quartermaster, who plans and reviews, and the specialists it sends out (Scout, Scribe, Artificer, Warden and Test Pilot, to begin with). A **theme pack** renames the crew and the outpost's own words without changing what anything does: the default pack, Guild, calls a run an *expedition*, a step a *quest* and the page *mission control*, and Starship, Newsroom, Studio, Lab and Pirate each have their own, as do the holiday packs Winter, Halloween and New Year.
+**Outpost** (capital O) is the app. An **outpost** is one place it runs: a folder with its own crew, memory, settings, key and port, so one for work and one for home know nothing of each other. This checkout is the first outpost, **Mae** (short for **M**y **A**lter **E**go). The **crew** is the set of agents in an outpost: the Quartermaster, who plans and reviews, and the specialists it sends out (Scout, Scribe, Artificer, Warden and Wizard, to begin with). A **theme pack** renames the crew and the outpost's own words without changing what anything does: the default pack, Guild, calls a run an *expedition*, a step a *quest* and the page *mission control*, and Starship, Newsroom, Studio, Lab and Pirate each have their own, as do the holiday packs Winter, Halloween and New Year.
 
 ## Install and first run
 

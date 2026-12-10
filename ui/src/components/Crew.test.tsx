@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { Crew } from "./Crew.tsx";
-import { setLook } from "../stores/themes.store.ts";
+import { setLook, wearPack } from "../stores/themes.store.ts";
 
 const S = {
   xp: { Scout: 120 },
@@ -111,7 +111,7 @@ test("under the crew bar, while anyone is out: one row per quest, and a row take
   const tray = screen.getByRole("group", { name: "Quests out now" });
   const rows = () => [...tray.querySelectorAll<HTMLElement>("button.co-row")].map((b) => [...b.children].map((c) => c.textContent!.trim()).join(" | "));
   expect(tray.querySelector(".co-head")!.textContent).toBe("2 out");
-  expect(rows()).toEqual(["🏹 Scout | Backend: thread links | Using grep | 0s", "🏹 Scout | Studio UI: Share in the menu | Setting out | 0s"]);
+  expect(rows()).toEqual(["Scout | Backend: thread links | Using grep | 0s", "Scout | Studio UI: Share in the menu | Setting out | 0s"]);
   // It's the other half of the roster: beside the crew, in the same area.
   expect([...tray.parentElement!.children].map((c) => c.className)).toEqual(["crew-half", "crew-line", "crew-out"]);
   act(() => { vi.advanceTimersByTime(65_000); });
@@ -311,25 +311,38 @@ test("under Ledger, with the crew folded away, the rail under the roster still b
   expect(container.querySelectorAll(".crew-rail").length).toBe(1);
 });
 
-test("under Ledger a crew member's picture is Orbit's mark for them; with the switch off it is the emoji", () => {
+test("a crew member's picture is the mark drawn for them, in either look", () => {
   const { container } = show();
   const picture = (name: string) => screen.getByRole("button", { name: `Open ${name}'s page` }).querySelector(".avatar")!;
-  expect(picture("Scout").textContent).toBe("🏹");
-  expect(container.querySelector(".avatar-mark")).toBeNull();
+  // The Scout's is the bow Orbit draws on their planet: three strokes, no emoji. The Quartermaster's is a compass.
+  const drawn = () => {
+    expect(picture("Scout").textContent).toBe("");
+    expect(picture("Scout").querySelectorAll("svg.avatar-mark > path").length).toBe(3);
+    expect(picture("Quartermaster").textContent).toBe("");
+    expect(picture("Quartermaster").querySelector("svg.avatar-mark > circle")).not.toBeNull();
+    expect(container.querySelector(".avatar-sun")).toBeNull();
+  };
+  drawn();
   ledger();
-  // The Scout's mark is the one Orbit draws on their planet: three strokes, no emoji.
-  expect(picture("Scout").textContent).toBe("");
-  expect(picture("Scout").querySelectorAll("svg.avatar-mark > path").length).toBe(3);
-  // The Quartermaster is Orbit's sun: a dot.
-  expect(picture("Quartermaster").textContent).toBe("");
-  expect(picture("Quartermaster").querySelector("svg.avatar-mark > circle.avatar-sun")).not.toBeNull();
-  act(() => setLook(""));
-  expect(picture("Scout").textContent).toBe("🏹");
-  expect(container.querySelector(".avatar-mark")).toBeNull();
+  drawn();
 });
 
-test("under Ledger a crew member Orbit has no mark for keeps their emoji", () => {
-  ledger();
+test("the marks are the theme pack's own, and a pack of yours keeps its emoji", () => {
+  const picture = () => screen.getByRole("button", { name: "Open Scout's page" }).querySelector(".avatar")!;
+  act(() => wearPack("starship", [{ id: "starship" }]));
+  show();
+  // The Navigator's telescope: a tube on its legs, where the Guild's bow is three strokes.
+  expect(picture().querySelector("svg.avatar-mark > g")).not.toBeNull();
+  expect(picture().querySelectorAll("svg.avatar-mark > path").length).toBe(1);
+  cleanup();
+  act(() => wearPack("kitchen", [{ id: "kitchen" }]));
+  show();
+  expect(picture().textContent).toBe("🏹");
+  expect(picture().querySelector(".avatar-mark")).toBeNull();
+  act(() => wearPack(undefined));
+});
+
+test("a crew member with no drawing keeps their emoji", () => {
   const mine = { ...S, characters: [...S.characters, { id: "cartographer", name: "Cartographer", emoji: "🗺️", role: "Draws maps", model: "claude-sonnet-5-5", effort: "medium", maxTurns: 20, defaultMaxTurns: 20, custom: true }] } as unknown as CampState;
   render(<Crew S={mine} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
   const picture = screen.getByRole("button", { name: "Open Cartographer's page" }).querySelector(".avatar")!;
@@ -337,7 +350,7 @@ test("under Ledger a crew member Orbit has no mark for keeps their emoji", () =>
   expect(picture.querySelector(".avatar-mark")).toBeNull();
 });
 
-test("under Ledger the rows of who's running carry the same marks", () => {
+test("the rows of who's running carry the same marks", () => {
   const store = createFeedStore();
   let seq = 0;
   const send = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); vi.advanceTimersByTime(20); });
@@ -345,8 +358,6 @@ test("under Ledger the rows of who's running carry the same marks", () => {
   send({ type: "expedition_start", id: "A", task: "One thing", source: "user" },
     { type: "dispatch", who: "Scout", emoji: "🏹", depth: 1, questId: "q1", expeditionId: "A", brief: "Backend: thread links" });
   const who = () => screen.getByRole("group", { name: "Quests out now" }).querySelector(".co-who")!;
-  expect(who().textContent).toBe("🏹 Scout");
-  ledger();
   expect(who().textContent!.trim()).toBe("Scout");
   expect(who().querySelector("svg.avatar-mark")).not.toBeNull();
 });

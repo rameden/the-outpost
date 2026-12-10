@@ -19,15 +19,15 @@
 // Under the Ledger look the cards are laid out as its drawings have them: a line over them with
 // the label and a tally (how many, and how many are out), and the + as a dashed card after the
 // last one. The rail under the roster opens and folds them, as it does in the look everyone knows.
-// A crew member's picture there is the mark Orbit draws on their planet, in their colour, whatever
-// the theme pack or decoration; anyone Orbit has no mark for keeps their emoji.
+// In both looks a crew member's picture is the mark drawn for them under the theme pack that's on,
+// in their colour (CrewPicture.tsx); anyone with no drawing keeps their emoji.
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { glide } from "../utils/motion.ts";
 import { Icon } from "./bits.tsx";
 import { AvatarCostume } from "./Costume.tsx";
-import { MARKS } from "./OutpostSystem.tsx";
+import { CrewPicture } from "./CrewPicture.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, cx, shortModel, took } from "../utils/format.ts";
 import { w, a as an, cap } from "../utils/words.ts";
@@ -46,15 +46,6 @@ function rememberedShare(): number {
   return n >= MIN_SHARE && n <= MAX_SHARE ? n : DEFAULT_SHARE;
 }
 const rememberedFold = (): Fold => { const v = storeGet("camp-crew-fold"); return v === "crew" || v === "out" ? v : null; };
-
-// Orbit's picture of a crew member, as a small drawing of its own: the mark on their planet, or for
-// the Quartermaster, who is Orbit's sun, the sun (a dot, inside the ring the picture already has).
-// Nothing for anyone Orbit has no mark for.
-const LEAD = "quartermaster";
-function orbitMark(id: string | undefined): ReactNode {
-  const mark = id === LEAD ? <circle className="avatar-sun" cx="12" cy="12" r="5" /> : id ? MARKS[id] : null;
-  return mark ? <svg className="avatar-mark" viewBox="0 0 24 24" aria-hidden="true">{mark}</svg> : null;
-}
 
 function QuestsOut({ quests, picture, onOpen, onHide }: { quests: QuestOut[]; picture: (q: QuestOut) => ReactNode; onOpen?: (q: QuestOut) => void; onHide: () => void }) {
   // The clock ticks only while someone is out.
@@ -104,8 +95,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
   const [slim, setSlim] = useState(() => storeGet("camp-crew") !== "cards");
   const { ledger } = useLook();
   const opened = ledger && !slim; // Ledger's cards: the tally line over them, and the + among them
-  // Ledger's pictures are Orbit's marks; the look everyone knows has the pack's emoji.
-  const pictureOf = (id: string | undefined, emoji: string) => (ledger && orbitMark(id)) || emoji;
+  const pictureOf = (id: string | undefined, emoji: string) => <CrewPicture id={id} emoji={emoji} />;
   const bar = useRef<HTMLElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [share, setShare] = useState(rememberedShare);

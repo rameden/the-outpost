@@ -49,7 +49,7 @@ export const phrasesFor = (w: { crew: string; quest: string; camp: string }): Pa
 });
 
 // What a pack calls someone. short: other one-word names they answer to (after @). was: what the
-// Guild pack called them before it called them this (the Test Pilot was the Wizard).
+// Guild pack called them before it called them this (the Wizard was the Test Pilot for a while).
 export type PackName = { name: string; emoji: string; short?: string[]; was?: string[] };
 
 export type Pack = {
@@ -80,7 +80,7 @@ export const PACKS: Pack[] = [
       scribe: { name: "Scribe", emoji: "🪶" },
       artificer: { name: "Artificer", emoji: "🔨" },
       warden: { name: "Warden", emoji: "🛡️" },
-      wizard: { name: "Test Pilot", emoji: "🛸", was: ["Wizard"] },
+      wizard: { name: "Wizard", emoji: "🪄", was: ["Test Pilot"] },
     },
     words: {
       crew: "crew", quest: "quest", quests: "quests", camp: "camp", expedition: "expedition",

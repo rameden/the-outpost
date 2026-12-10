@@ -308,11 +308,13 @@ test("a notice and an approval written under one pack read in the pack that's on
   const { PACKS } = await import("../../../src/shared/packs.ts");
   const { setCrewColors } = await import("../utils/format.ts");
   const { setWords } = await import("../utils/words.ts");
+  const { wearPack } = await import("../stores/themes.store.ts");
   const crewOf = (id: string) => Object.entries(PACKS.find((p) => p.id === id)!.crew).map(([cid, c]) => ({ id: cid, name: c.name, emoji: c.emoji, role: "" }));
   const store = createFeedStore();
   const draw = (pack: string) => {
     setCrewColors(crewOf(pack), PACKS);
     setWords(pack, PACKS);
+    wearPack(pack, PACKS);
     cleanup();
     render(<Feed key={pack} store={store} onReply={() => {}} onExample={() => {}} />);
   };
@@ -325,22 +327,23 @@ test("a notice and an approval written under one pack read in the pack that's on
       { type: "ask", id: "ask-q", kind: "question", title: "❓ The Commander asks: which branch?", body: "main or next?", expeditionId: "exp-s" },
       { type: "answered", id: "ask-q", answer: "n", lapsed: true, expeditionId: "exp-s" },
     );
-    const avatars = () => [...document.querySelectorAll(".avatar")].map((a) => a.textContent);
+    // Who spoke is shown by the mark drawn for them under the pack that's on: the Commander's rocket
+    // (a drawing turned on its side, so a group), the Quartermaster's compass (a ring first).
+    const avatars = () => [...document.querySelectorAll(".avatar")].map((a) => a.textContent + (a.querySelector("svg.avatar-mark")?.firstElementChild?.tagName ?? ""));
     expect(screen.getByText("The ship was restarted while this mission was running.")).toBeTruthy();
     expect(screen.getByText("The Commander asks: which branch?")).toBeTruthy();
     expect(screen.getByText("Not answered (the ship was restarted)")).toBeTruthy();
-    expect(avatars()).toContain("🚀");
+    expect(avatars()).toEqual(["g"]);
     draw("guild");
     expect(screen.getByText("The camp was restarted while this quest was running.")).toBeTruthy();
     expect(screen.getByText("The Quartermaster asks: which branch?")).toBeTruthy();
     expect(screen.getByText("Not answered (the camp was restarted)")).toBeTruthy();
     expect(screen.getByText("Quartermaster")).toBeTruthy();
-    expect(avatars()).toContain("🧭");
-    expect(avatars()).not.toContain("🚀");
+    expect(avatars()).toEqual(["circle"]);
     expect(screen.queryByText(/\bship\b|Commander/)).toBeNull();
     // What you were asked is shown as it was written.
     expect(screen.getByText("main or next?")).toBeTruthy();
-  } finally { setWords(undefined); setCrewColors([]); }
+  } finally { setWords(undefined); setCrewColors([]); wearPack(undefined); }
 });
 
 test("a run cut off by a restart says so in the pack's words, from the token or from an older camp's line with the place written in", async () => {

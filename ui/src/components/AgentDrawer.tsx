@@ -12,6 +12,7 @@ import { Markdown } from "./Markdown.tsx";
 import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
 import { Clamp, Empty, Icon } from "./bits.tsx";
+import { CrewPicture } from "./CrewPicture.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { About } from "./About.tsx";
 
@@ -331,7 +332,7 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
   return (
     <Dialog as="aside" className={cx("drawer", cClass(name))} labelledBy="drawerTitle" onClose={onClose}>
         <header className="drawer-head">
-          <div className="avatar" aria-hidden="true">{a?.emoji ?? character?.emoji}</div>
+          <div className="avatar" aria-hidden="true"><CrewPicture id={character?.id ?? a?.id} emoji={a?.emoji ?? character?.emoji} /></div>
           <div style={{ minWidth: 0 }}>
             <h2 id="drawerTitle">{name}</h2>
             <div className="dh-role">{a?.role ?? character?.role}</div>

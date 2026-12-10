@@ -75,46 +75,46 @@ test("a member named mid-message is who the Quartermaster is told to send, and a
   answer = "y";
   await runExpedition("Can we have our @wizard take a look at pull request 42?");
   const qm = api.seen.find((s) => whoAsks(s.body) === "Quartermaster")!;
-  assert.match(systemText(qm.body), /## Who the user asked for\nThe user named Test Pilot in their message: they want Test Pilot on this\./);
+  assert.match(systemText(qm.body), /## Who the user asked for\nThe user named Wizard in their message: they want Wizard on this\./);
   assert.deepEqual(asks.map((a) => a.kind), ["plan"], "one step, but it leaves out who they asked for: held");
-  assert.ok(events.some((e) => e.type === "notice" && /You asked for Test Pilot, and this plan doesn't have them in it, so it waits for your yes\./.test(e.text)));
+  assert.ok(events.some((e) => e.type === "notice" && /You asked for Wizard, and this plan doesn't have them in it, so it waits for your yes\./.test(e.text)));
   assert.ok(!events.some((e) => e.type === "notice" && /started without asking/.test(e.text)));
 });
 
 test("a plan of one step with the named member in it goes ahead without asking", async () => {
   script = (b) => {
     const who = whoAsks(b), res = lastToolResults(b);
-    if (who === "Test") return { text: "REPORT: looked." };
-    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Test Pilot audits pull request 42" } }] };
+    if (who === "Wizard") return { text: "REPORT: looked." };
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Wizard audits pull request 42" } }] };
     if (res.includes("plan of one step")) return { tools: [{ name: "dispatch", input: { adventurer: "wizard", brief: "go" } }] };
     return { text: "Done." };
   };
   await runExpedition("Can we have our @wizard take a look at pull request 42?");
   assert.deepEqual(asks, []);
-  assert.equal(api.seen.filter((s) => s.who === "Test").length, 1);
+  assert.equal(api.seen.filter((s) => s.who === "Wizard").length, 1);
 });
 
 test("the member you named turning it down is put to you, not sent on to whoever they name", async () => {
   const went: string[] = [], told: string[] = [];
   script = (b) => {
     const who = whoAsks(b), res = lastToolResults(b);
-    if (who === "Test") { went.push(who); return { text: "That's the Warden's job." }; }
+    if (who === "Wizard") { went.push(who); return { text: "That's the Warden's job." }; }
     if (who === "Warden") { went.push(who); return { text: "REPORT: reviewed." }; }
-    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Test Pilot audits pull request 42" } }] };
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Wizard audits pull request 42" } }] };
     if (res.includes("plan of one step")) return { tools: [{ name: "dispatch", input: { adventurer: "wizard", brief: "go" } }] };
     if (res.includes("turned this down")) told.push(res);
     return { text: "Done." };
   };
   await runExpedition("Can we have our @wizard take a look at pull request 42?");
-  assert.deepEqual(went, ["Test"], "only the Test Pilot went (whoAsks reads one word)");
-  assert.match(told[0], /The user asked for Test Pilot by name, so don't send it to Warden on your own\. Ask the user \(ask_user\)/);
+  assert.deepEqual(went, ["Wizard"], "only the Wizard went");
+  assert.match(told[0], /The user asked for Wizard by name, so don't send it to Warden on your own\. Ask the user \(ask_user\)/);
 });
 
 test("who a message names, and whether a plan has them in it", () => {
-  assert.deepEqual(namedIn("Can we have our @wizard look at this?"), { id: "wizard", name: "Test Pilot" });
+  assert.deepEqual(namedIn("Can we have our @wizard look at this?"), { id: "wizard", name: "Wizard" });
   assert.equal(namedIn("@quartermaster, what's next?"), undefined, "the planner is nobody in particular");
   assert.equal(namedIn("mail ana@scribe.io about it"), undefined);
-  const pilot = { id: "wizard", name: "Test Pilot" };
+  const pilot = { id: "wizard", name: "Test Pilot" }; // as the Starship has them: a name of two words
   for (const plan of ["1. Test Pilot audits it", "1. @testpilot audits it", "1. wizard audits it", "1. TEST PILOT: audit"]) assert.equal(namesMember(plan, pilot), true, plan);
   for (const plan of ["1. Security Chief audits it", "1. Pilot a prototype", "1. Testpilots audit"]) assert.equal(namesMember(plan, pilot), false, plan);
 });

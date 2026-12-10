@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { About } from "../components/About.tsx";
 import { AvatarCostume } from "../components/Costume.tsx";
+import { CrewPicture } from "../components/CrewPicture.tsx";
 import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { cClass, cx, isAuto } from "../utils/format.ts";
@@ -66,7 +67,7 @@ function RailItem({ c, on, onPick }: { c: Character; on: boolean; onPick: (id: s
   return (
     <button type="button" className={cx("mem-rail-item", cClass(c.name))} aria-current={on ? "true" : undefined}
       aria-label={`${c.name}: ${runs}, ${extra}`} onClick={() => onPick(c.id)}>
-      <span className="avatar" aria-hidden="true">{c.emoji}<AvatarCostume name={c.name} /></span>
+      <span className="avatar" aria-hidden="true"><CrewPicture id={c.id} emoji={c.emoji} /><AvatarCostume name={c.name} /></span>
       <span className="mem-rail-text">
         <b>{c.name}</b>
         <small>{runs}</small>
