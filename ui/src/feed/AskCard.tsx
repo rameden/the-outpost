@@ -13,8 +13,7 @@ import { turnIntoTickets } from "../stores/tickets.store.ts";
 import { complain } from "../components/StatusLine.tsx";
 
 import { w } from "../utils/words.ts";
-import { useLook } from "../stores/themes.store.ts";
-import { PlanRows } from "./ledger/PlanRows.tsx";
+import { PlanRows } from "./log/PlanRows.tsx";
 export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
@@ -25,7 +24,6 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   // "Always allow commands like this": the pattern it would keep, open to change before anything is saved.
   const [pattern, setPattern] = useState<string | null>(null);
   const kind = ask.askKind;
-  const { ledger } = useLook();
   const resolved = ask.outcome !== null;
   // Kept as it was worked out, except "not answered (the camp was restarted)": that names the pack's word, so it's worked out again.
   const outcome = ask.lapsed ? askOutcome(kind, "", true) : ask.outcome;
@@ -81,7 +79,7 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
       )}
       {ask.listed
         ? <details className="ask-written"><summary>The plan as it was written</summary><div className="ask-body">{ask.body}</div></details>
-        : ledger && kind === "plan" ? <PlanRows body={ask.body} /> // the Ledger look reads a plan's numbered lines as rows
+        : kind === "plan" ? <PlanRows body={ask.body} /> // a plan's numbered lines are rows
         : <div className={kind === "shell" || kind === "tool" ? "ask-body cmd" : "ask-body"}>{ask.body}</div>}
       {/* A plan's steps can be tracked as Outpost tickets, approved or not (the app files them under this conversation). */}
       {kind === "plan" && ask.body.trim() && (

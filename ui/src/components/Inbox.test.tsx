@@ -123,9 +123,9 @@ test("decisions come first: each with who asked and where, its card to answer on
   const rows = box.getAllByRole("listitem").filter((li) => li.parentElement!.classList.contains("inbox-asks"));
   expect(rows).toHaveLength(2);
   expect(rows[0].querySelector(".inbox-ask-from .meta")!.textContent).toMatch(/ · Ship the nav$/);
-  expect(within(rows[0]).getByText("1. Scout reads the nav")).toBeTruthy();
+  expect(within(rows[0]).getByText("Scout reads the nav")).toBeTruthy();
   // The one with no conversation has its card all the same, and nowhere to open.
-  expect(within(rows[1]).getByText("1. A plan from a job")).toBeTruthy();
+  expect(within(rows[1]).getByText("A plan from a job")).toBeTruthy();
   expect(within(rows[1]).queryByRole("button", { name: "Open the conversation" })).toBeNull();
   fireEvent.click(within(rows[0]).getByRole("button", { name: "Open the conversation" }));
   expect(setView).toHaveBeenCalledWith({ kind: "conversation", id: "c9" });

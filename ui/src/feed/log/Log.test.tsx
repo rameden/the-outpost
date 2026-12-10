@@ -1,5 +1,4 @@
-// The Ledger look's log, through the feed itself: the switch picks it, and with the switch off
-// the feed draws what it always has.
+// The log, through the feed itself: how a run reads in it, with the Ledger switch off and on alike.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampEvent } from "../../types/camp.ts";
@@ -42,24 +41,25 @@ const approved = (id: string) => [
   { type: "plan", steps: [{ n: 1, text: "Survey four harnesses" }, { n: 2, text: "Write the doc" }, { n: 3, text: "I read it over" }], expeditionId: id, at: 20 },
 ];
 
-test("the switch picks the renderer: off, a quest is the block it always was; on, the same quest is a row of the log; off again, the block is back", () => {
+test("the feed is the log whether the Ledger switch is off or on: the same row, only the frame changes", () => {
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, start("s1"), { type: "dispatch", ...scout, questId: "q1", expeditionId: "s1", brief: "Survey four harnesses", at: 60 },
     { type: "tool", ...scout, tool: "web_search", input: "agent memory", questId: "q1", expeditionId: "s1", at: 70 });
-  const old = () => [document.querySelectorAll("section.quest").length, document.querySelectorAll(".steps").length, document.querySelectorAll(".lg-row").length];
-  expect(old()).toEqual([1, 1, 0]);
-  expect(screen.getByText(/On quest/)).toBeTruthy();
-
+  const shown = () => [document.querySelectorAll("section.quest").length, document.querySelectorAll(".steps").length, document.querySelectorAll(".lg-row").length];
+  const log = () => {
+    expect(shown()).toEqual([0, 0, 1]);
+    expect(rows()).toEqual([[at(60), "Scout", "Survey four harnesses", "working", "10s"]]);
+    expect(screen.getByRole("group", { name: "Quest log" })).toBeTruthy();
+    expect(document.querySelector(".lg-head .lg-cap")!.textContent).toBe("Quest log"); // a run with no plan: the head is the log's name alone
+    expect([...document.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual(["webagent memorynow"]);
+  };
+  log();
   look(true);
-  expect(old()).toEqual([0, 0, 1]);
-  expect(rows()).toEqual([[at(60), "Scout", "Survey four harnesses", "working", "10s"]]);
-  expect(screen.getByRole("group", { name: "Quest log" })).toBeTruthy();
-  expect(document.querySelector(".lg-head .lg-cap")!.textContent).toBe("Quest log"); // a run with no plan: the head is the log's name alone
-  expect([...document.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual(["webagent memorynow"]);
-
+  expect(document.documentElement.dataset.look).toBe("ledger");
+  log();
   look(false);
-  expect(old()).toEqual([1, 1, 0]);
+  log();
 });
 
 test("condensed opens only the step that's out; detailed opens every step", () => {
@@ -72,7 +72,6 @@ test("condensed opens only the step that's out; detailed opens every step", () =
   ];
   const open = () => screen.getAllByRole("button", { name: /Scout|Scribe/ }).map((b) => b.getAttribute("aria-expanded"));
   const lines = () => [...document.querySelectorAll(".lg-act")].map((l) => l.textContent);
-  look(true);
   const store = createFeedStore();
   const first = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, ...events);
@@ -89,7 +88,6 @@ test("condensed opens only the step that's out; detailed opens every step", () =
 });
 
 test("a plan waiting on you stays a box, its numbered lines as rows and its buttons as they were; approved, it folds into the log's head", () => {
-  look(true);
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, start("p1"), ...plan("p1"));
@@ -128,7 +126,6 @@ test("a plan waiting on you stays a box, its numbered lines as rows and its butt
 });
 
 test("a file the crew wrote is a row of the Result box, which opens it; the finished run closes its log with a total", () => {
-  look(true);
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   const path = "camp/agents/scribe/outputs/agent-memory.md";
@@ -167,7 +164,6 @@ test("a file the crew wrote is a row of the Result box, which opens it; the fini
 });
 
 test("the lead's own calls are a row that opens to them, and whatever else a run holds is still there", () => {
-  look(true);
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, start("o1"),
@@ -196,7 +192,6 @@ test("the lead's own calls are a row that opens to them, and whatever else a run
 });
 
 test("a step that's on a page in the browser keeps the feed's browsing row under its lines", () => {
-  look(true);
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, start("b1"), { type: "dispatch", ...scout, questId: "q1", expeditionId: "b1", brief: "Survey four harnesses", at: 60 },

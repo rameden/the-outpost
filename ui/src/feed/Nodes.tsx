@@ -6,7 +6,6 @@
 import { memo, useContext, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
-import { ItemBoundary } from "../components/ErrorBoundary.tsx";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
 import { autoName, cClass, clock, cx, emojiNow, handlesNow, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
@@ -15,8 +14,6 @@ import { Markdown } from "../components/Markdown.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { w } from "../utils/words.ts";
-import { goingWord } from "../utils/seasonwords.ts";
-import { useLook, useSeason } from "../stores/themes.store.ts";
 import { AskCard } from "./AskCard.tsx";
 import { FileCard } from "./FileCard.tsx";
 import { Changes } from "./Changes.tsx";
@@ -26,7 +23,6 @@ import { AskOnSide, SideNotes } from "./Side.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { PlanList } from "./PlanList.tsx";
 import { ProcChips } from "./ProcChips.tsx";
-import { BrowsingRow, browsingOf } from "./BrowsingRow.tsx";
 import { Detail } from "./context/Detail.tsx";
 import { RunOf } from "./context/RunOf.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
@@ -35,67 +31,21 @@ import { AdhdBadge, useAdhdVersion } from "./AdhdVersion.tsx";
 import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
-import { condense, summarize, type StepsNode } from "./condense.ts";
 import type { ExpNode, FeedNode, QuestNode, QuestTree } from "./reducer.ts";
-import { Log } from "./ledger/Log.tsx";
-import { LogRow } from "./ledger/LogRow.tsx";
+import { Log } from "./log/Log.tsx";
+import { LogRow } from "./log/LogRow.tsx";
 
 export type OnReply = (expId: string, task: string) => void;
 
 // Each item is drawn on its own: one that can't be (a reply the page fails to lay out) leaves a
 // line saying so, and everything around it stays.
-// Condensed (the default) folds the behind-the-scenes lines into one per stretch (condense.ts);
-// detailed shows every one (context/Detail.tsx). live: the run or quest these are in is still
-// going, so the newest stretch says what it's doing right now.
-export const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => {
-  const detail = useContext(Detail);
-  // The Ledger look reads the same items as a log (ledger/Log.tsx), and hands back to NodeView whatever it has no form of its own for.
-  const { ledger } = useLook();
-  if (ledger) return <Log nodes={nodes} live={live} view={(n) => <NodeView node={n} onReply={onReply} />} />;
-  const shown = condense(nodes);
-  if (detail === "detailed") {
-    // Every line is shown; a stretch that ends on a page in the browser still gets its picture, under its last line.
-    const rows = new Map<string, { id: string; tab: string; who: string; running: boolean }>();
-    shown.forEach((s, i) => {
-      const on = s.kind === "steps" ? browsingOf(s.nodes) : null;
-      if (s.kind === "steps" && on) rows.set(s.nodes.at(-1)!.id, { id: s.id, ...on, running: !!live && i === shown.length - 1 });
-    });
-    return <>{nodes.flatMap((n) => {
-      const on = rows.get(n.id);
-      return [
-        <ItemBoundary key={n.id}><NodeView node={n} onReply={onReply} /></ItemBoundary>,
-        ...(on ? [<ItemBoundary key={`browsing-${on.id}`}><BrowsingRow tab={on.tab} who={on.who} running={on.running} /></ItemBoundary>] : []),
-      ];
-    })}</>;
-  }
-  return <>{shown.map((n, i) => (
-    <ItemBoundary key={n.id}>
-      {n.kind === "steps" ? <Steps steps={n} onReply={onReply} now={live && i === shown.length - 1} /> : <NodeView node={n} onReply={onReply} />}
-    </ItemBoundary>
-  ))}</>;
-};
-
-// A stretch of behind-the-scenes work as one line, which opens to every call in it.
-const Steps = memo(function Steps({ steps, onReply, now }: { steps: StepsNode; onReply: OnReply; now?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const sum = summarize(steps.nodes);
-  const n = steps.nodes.length;
-  const browsing = browsingOf(steps.nodes);
-  return (
-    <div className={cx("steps", open && "open", now && "now")}>
-      <button type="button" className="steps-head" aria-expanded={open} title={open ? "Hide these steps" : "Show every step"} onClick={() => setOpen((o) => !o)}>
-        <span className="steps-chev" aria-hidden="true">{open ? "▾" : "▸"}</span>
-        <span className="steps-text">{sum.text}</span>
-        {sum.allowed > 0 && <span className="steps-tag">{sum.allowed} approved</span>}
-        {sum.declined > 0 && <span className="steps-tag bad">{sum.declined} declined</span>}
-        <span className="steps-count">{n} {plural(n, "step")}{sum.who.length > 1 ? ` · ${sum.who.map(nameNow).join(", ")}` : ""}</span>
-        {now && !open && sum.last && <code className="steps-last" title={sum.last}>{sum.last}</code>}
-      </button>
-      {open && <div className="steps-body">{steps.nodes.map((x) => <ItemBoundary key={x.id}><NodeView node={x} onReply={onReply} /></ItemBoundary>)}</div>}
-      {browsing && <BrowsingRow tab={browsing.tab} who={browsing.who} running={!!now} />}
-    </div>
-  );
-});
+// The items are read as a log (log/Log.tsx): quests and stretches of behind-the-scenes work are
+// its rows, and whatever the log has no form of its own for comes back to NodeView. Condensed
+// (the default) keeps a row shut unless it's at work; detailed opens every one (context/Detail.tsx).
+// live: the run or quest these are in is still going, so the newest stretch says what it's doing right now.
+export const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => (
+  <Log nodes={nodes} live={live} view={(n) => <NodeView node={n} onReply={onReply} />} />
+);
 
 // A message: what a crew member said. The run's answer may be shown in another version instead:
 // its ADHD one, or the regular one of an answer written ADHD-style (AdhdVersion.tsx).
@@ -136,8 +86,9 @@ const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onR
   }
 });
 
-// A quest's own block in a run: who was sent, what for, which step of the plan, where it works,
-// how it stands, and everything it did (drawn with Nodes, so its own quests nest inside it).
+// A quest in a run: one row of the log (log/LogRow.tsx) that says who was sent, what for, which
+// step of the plan, where it works and how it stands, and opens to everything it did (drawn with
+// Nodes, so its own quests nest inside it).
 
 // Where a quest works when others change the same repository at once, and what became of it.
 const TREE_SAYS = { working: "own worktree", merged: "merged back", kept: "kept on branch", unchanged: "no changes" } as const;
@@ -151,28 +102,10 @@ function TreeChip({ tree, several }: { tree: QuestTree; several: boolean }) {
 }
 
 function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
-  const ok = quest.status === "done";
-  const season = useSeason();
-  const { ledger } = useLook();
-  // In the Ledger look a quest is a row of the log, which opens to the same items (ledger/LogRow.tsx).
-  if (ledger) return (
+  return (
     <LogRow quest={quest} trees={quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)} procs={quest.procs && <ProcChips procs={quest.procs} />}>
       <Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} />
     </LogRow>
-  );
-  return (
-    <section className={cx("quest", cClass(quest.who))} id={`quest-${quest.id}`}>
-      <div className="quest-head">
-        <span className="quest-who">{emojiNow(quest.who, quest.emoji)} {nameNow(quest.who)} {goingWord(season, ok ? "back" : "depart", `${quest.who}@${quest.started ?? quest.id}`)}</span>
-        {quest.step && <span className="quest-step" title={`Step ${quest.step} of the plan`}>Step {quest.step}</span>}
-        {quest.helper && <span className="quest-step" title={`Sent by another ${w("quest")} as its helper`}>Helper</span>}
-        {quest.brief && <span className="quest-brief" title={quest.brief}>{quest.brief}</span>}
-        {quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)}
-        {quest.status === null ? <span className="pill live">On {w("quest")}</span> : <span className={cx("pill", ok ? "done" : "bad")}>{ok ? "Returned" : spaced(quest.status)}</span>}
-      </div>
-      {quest.procs && <ProcChips procs={quest.procs} />}
-      <div className="quest-body"><Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} /></div>
-    </section>
   );
 }
 

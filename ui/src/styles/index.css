@@ -25,6 +25,7 @@
 @import "./dialog.css";
 @import "./files-view.css";
 @import "./feed.css";
+@import "./log.css";
 @import "./approvals.css";
 @import "./composer.css";
 @import "./side.css";
@@ -54,4 +55,3 @@
 @import "./starloop.css";
 @import "./ledger.css";
 @import "./ledger-orbit.css";
-@import "./ledger-log.css";

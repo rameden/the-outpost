@@ -1,4 +1,4 @@
-// A quest as one row of the Ledger log: its cells, the cells it leaves empty, and when it's open.
+// A quest as one row of the log: its cells, the cells it leaves empty, and when it's open.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { clock } from "../../utils/format.ts";

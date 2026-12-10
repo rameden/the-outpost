@@ -118,7 +118,7 @@ button.jump-latest:hover { background: var(--surface-2); }
    zone of a wide one (the roster's zone is a container: styles/layout.css). */
 @media (max-width: 760px) { .crew-area, .crew-area:is(.fold-crew, .fold-out) { grid-template-columns: minmax(0, 1fr); } .crew-line, .half-hide { display: none; } .zone-rail.half-rail { flex-direction: row; width: 100%; border: 0; } .crew-out { flex-direction: column; padding: 2px 16px 8px; } .co-row { grid-template-columns: var(--co-who, 11ch) minmax(0, 1fr) 8ch; } .co-doing { display: none; } }
 @container (max-width: 760px) { .crew-area, .crew-area:is(.fold-crew, .fold-out) { grid-template-columns: minmax(0, 1fr); } .crew-line, .half-hide { display: none; } .zone-rail.half-rail { flex-direction: row; width: 100%; border: 0; } .crew-out { flex-direction: column; padding: 2px 16px 8px; } .co-row { grid-template-columns: var(--co-who, 11ch) minmax(0, 1fr) 8ch; } .co-doing { display: none; } }
-/* The approved plan as a live list. */
+/* The approved plan as a trail, in a card (as a list it is the log's own head and rows: log.css). */
 .plan-list { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); padding: 8px 6px 6px; }
 .plan-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 0 8px 4px; font-size: 13px; color: var(--muted); }
 .plan-head b { color: var(--text); font: 600 14px var(--display); }
@@ -133,20 +133,9 @@ button.jump-latest:hover { background: var(--surface-2); }
 .plan-trail .trail-ground { margin: 0 auto; }
 .plan-list i { font-style: normal; }
 .plan-list > .trail-loose { position: static; padding: 8px 10px 2px; background: none; }
-.plan-list ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-.plan-step > * { display: grid; grid-template-columns: 16px 18px minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font: inherit; font-size: 14px; color: var(--text); }
-.plan-step > button { cursor: pointer; }
-.plan-step > button:hover { background: var(--surface-2); }
-.plan-mark { text-align: center; font-weight: 700; color: var(--faint); }
-.plan-step.out .plan-mark { color: var(--accent); }
-.plan-step.done .plan-mark { color: var(--good); }
-.plan-step.failed .plan-mark, .plan-step.stopped .plan-mark { color: var(--bad); }
-.plan-n { color: var(--faint); font-variant-numeric: tabular-nums; }
-.plan-text { min-width: 0; overflow-wrap: anywhere; }
-.plan-step.done .plan-text, .plan-step.todo .plan-text { color: var(--muted); }
-.plan-who { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .ask-written > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .ask-written > .ask-body { margin-top: 8px; }
+/* Which step of the plan a quest is on (or that it's a helper): a chip on its row of the log, and in the crew bar's list of who's out. */
 .quest-step, .co-step { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); }
 .co-step { margin-right: 6px; }
 /* A quest's own worktree: its branch and what became of it. A plain square-cornered box, so the state colour is a straight edge. */
@@ -155,9 +144,6 @@ button.jump-latest:hover { background: var(--surface-2); }
 .quest-tree.working { border-bottom: 2px solid var(--accent); }
 .quest-tree.merged { border-bottom: 2px solid var(--good); }
 .quest-tree.kept { border-bottom: 2px solid var(--bad); color: var(--text); }
-@media (max-width: 760px) { .plan-step > * { grid-template-columns: 16px 18px minmax(0, 1fr) auto; } .plan-who { display: none; } }
-/* The brief is the one part of a quest's head that gives way: it takes what room the name, chips and pill leave, and cuts short with an ellipsis. */
-.quest-brief { flex: 1 1 12em; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .member-count { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 5px; border-radius: var(--radius-pill); background: var(--c); color: var(--bg); }
 .exp-body:empty { display: none; }
 .exp-reply > :first-child { border-top: 0; }
@@ -225,20 +211,9 @@ button.jump-latest:hover { background: var(--surface-2); }
 .tool-chips code.write { background: var(--accent-soft); color: var(--accent-deep); }
 .tool-chips code.held { background: var(--bad-soft); color: var(--bad); } /* an MCP tool held back until you accept it */
 .mcp-changes { margin-top: 8px; }
-/* Condensed feed: a stretch of behind-the-scenes work as one line that opens to every call (feed/condense.ts). */
-.steps { padding-left: 40px; min-width: 0; font-size: 13px; color: var(--muted); }
-.steps-head { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.steps-head:hover .steps-text { color: var(--text, inherit); text-decoration: underline; text-underline-offset: 3px; }
-.steps-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.steps-chev { flex: none; width: 10px; color: var(--faint); }
-.steps-text { flex: none; }
+/* What a stretch of behind-the-scenes work says of the calls you answered, on its row of the log (feed/log/OwnRow.tsx). */
 .steps-tag { flex: none; font-size: 12px; color: var(--good); }
 .steps-tag.bad { color: var(--bad); }
-.steps-count { flex: none; font-size: 12px; color: var(--faint); }
-.steps-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 12px; color: var(--faint); }
-.steps.now .steps-chev { color: var(--accent); }
-.steps-body { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px 4px; padding-left: 12px; border-left: 1px solid var(--border); }
-.steps-body .tool, .steps-body .notice { padding-left: 0; }
 .detail-switch { margin-left: auto; display: inline-flex; gap: 2px; flex: none; }
 .detail-switch button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 2px 6px; font: 500 12px/1.4 var(--sans); color: var(--muted); cursor: pointer; }
 .detail-switch button[aria-pressed="true"] { color: var(--accent-deep); border-bottom-color: var(--accent); }
@@ -248,7 +223,6 @@ button.jump-latest:hover { background: var(--surface-2); }
 .tool code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--faint); font-size: 12px; }
 /* A crew member on a page: a small picture of their tab under the step, and the ways to it. */
 .browsing { display: flex; align-items: flex-start; gap: 12px; margin: 6px 0 2px 40px; width: min(520px, calc(100% - 40px)); padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
-.steps .browsing { margin-left: 0; width: min(520px, 100%); }
 .browsing-shot { display: block; flex: none; width: 200px; max-width: 45%; height: auto; max-height: 200px; object-fit: cover; object-position: top left; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); }
 .browsing-shot.waiting { aspect-ratio: 16 / 10; }
 .browsing-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
@@ -284,16 +258,6 @@ button.jump-latest:hover { background: var(--surface-2); }
 .art-where { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .art-open { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .artifact:hover .art-open { color: var(--text); border-color: var(--border-strong); }
-
-.quest { --c: var(--c-other); border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: var(--radius-md); background: var(--bg); }
-/* The head wraps: a quest working in several repositories has a worktree chip for each, and the ones that don't fit go to the next line rather than past the card's edge. */
-.quest-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
-.quest-who { flex: none; white-space: nowrap; }
-.quest-head .pill { flex: none; margin-left: auto; }
-/* On a phone the chips wrap and the brief takes a line of its own beneath them. */
-@media (max-width: 760px) { .quest-brief { order: 9; flex-basis: 100%; } }
-.quest-body { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
-.quest-body:empty { display: none; }
 
 .pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .pill.live { background: var(--accent-soft); color: var(--accent-deep); }
