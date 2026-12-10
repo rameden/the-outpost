@@ -21,7 +21,10 @@
 }
 
 /* The shapes that are written out rather than taken from a token. */
-:root[data-look="ledger"] :is(.chip, .icon-btn, .ask-bubble, .browser-mark, .browser-badge, .devtools-filter, .note-pick) { border-radius: var(--radius-sm); }
+/* The header's icon buttons are matched as [class~="icon-btn"], not by the class selector:
+   scripts/extension-build.ts lifts everything after Barnstorm's heading into the extension, this
+   file included, and checks that nothing in it names the top bar's buttons that way. */
+:root[data-look="ledger"] :is(.chip, [class~="icon-btn"], .ask-bubble, .browser-mark, .browser-badge, .devtools-filter, .note-pick) { border-radius: var(--radius-sm); }
 :root[data-look="ledger"] .mi[data-empty][data-hint]::after { border-radius: var(--radius-sm); }
 /* Today's list: its rows' corners sit inside the list's own 1px edge. */
 :root[data-look="ledger"] .home-line:first-child { border-radius: 3px 3px 0 0; }
