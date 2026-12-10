@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { storeGet, storeSet } from "../../services/api.service.ts";
 import type { ZoneState } from "../../components/Zones.tsx";
 import { matches } from "../../config/shortcuts.ts";
-import { CREW_BROWSING } from "../../services/bus.service.ts";
+import { OPEN_BROWSER } from "../../services/bus.service.ts";
 import { focusPlan, loadLayout, PANELS, placed, saveLayout, type Layout, type Panel, type Part } from "../../utils/layout.ts";
 
 // hasFiles: whether a folder is attached where you are (useFileRoots).
@@ -64,14 +64,13 @@ export function usePanels(hasFiles: boolean) {
     : part === "files" ? (!hasFiles ? "hidden" : files ? "shown" : "collapsed") : "shown";
   const hasNotes = placed(layout, "notes");
   const hasBrowser = placed(layout, "browser");
-  // A crew member opening a page shows the browser, where the layout has a place for it, so you can watch.
-  // (Only then: hide it while they work and it stays hidden until they open another page.)
+  // "Open the browser" under a crew member's browsing in the conversation (feed/BrowsingRow.tsx) shows it.
+  // (A crew member opening a page doesn't: nothing opens the browser by itself.)
   useEffect(() => {
-    if (!hasBrowser) return;
     const show = () => showBrowser(true);
-    window.addEventListener(CREW_BROWSING, show);
-    return () => window.removeEventListener(CREW_BROWSING, show);
-  }, [hasBrowser, showBrowser]);
+    window.addEventListener(OPEN_BROWSER, show);
+    return () => window.removeEventListener(OPEN_BROWSER, show);
+  }, [showBrowser]);
 
   // Focus mode: close whichever of those panels are open, leaving the conversation. Leaving
   // focus brings back the ones it closed (remembered, so it survives a reload).

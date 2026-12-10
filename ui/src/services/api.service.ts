@@ -101,6 +101,8 @@ export const termStreamUrl = (id: string) => withToken(`/api/term/stream?id=${en
 // The in-app browser's stream of one tab: its pictures, the tabs, and its console (browser.service.ts).
 // No tab: the stream follows whichever tab is in front, so a panel with none hears of the first.
 export const browserStreamUrl = (tab?: string) => withToken(tab ? `/api/browser/stream?tab=${encodeURIComponent(tab)}` : "/api/browser/stream");
+// A small picture of a tab as it is now, for the conversation's row under a crew member's browsing (BrowsingRow).
+export const browserThumbUrl = (tab: string) => withToken(`/api/browser/thumb?tab=${encodeURIComponent(tab)}`);
 // A place inside a linked folder (root: one of its worktrees), for the Files flyout.
 export const treeQuery = (link: string, root: string | undefined, path: string) =>
   `link=${encodeURIComponent(link)}${root ? `&root=${encodeURIComponent(root)}` : ""}&path=${encodeURIComponent(path)}`;

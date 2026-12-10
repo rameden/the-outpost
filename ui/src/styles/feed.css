@@ -246,6 +246,15 @@ button.jump-latest:hover { background: var(--surface-2); }
 .tool { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); padding-left: 40px; min-width: 0; }
 .tool b { font-family: var(--mono); font-weight: 600; color: var(--muted); flex: none; }
 .tool code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--faint); font-size: 12px; }
+/* A crew member on a page: a small picture of their tab under the step, and the ways to it. */
+.browsing { display: flex; align-items: flex-start; gap: 12px; margin: 6px 0 2px 40px; width: min(520px, calc(100% - 40px)); padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+.steps .browsing { margin-left: 0; width: min(520px, 100%); }
+.browsing-shot { display: block; flex: none; width: 200px; max-width: 45%; height: auto; max-height: 200px; object-fit: cover; object-position: top left; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); }
+.browsing-shot.waiting { aspect-ratio: 16 / 10; }
+.browsing-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
+.browsing-says { font-size: 13px; color: var(--muted); }
+.browsing-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.browsing-actions .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .notice { font-size: 13px; color: var(--muted); padding-left: 40px; font-style: italic; }
 /* Auto's choice of model: plain text, so the model's name reads as a fact rather than an aside. */
 .notice.route { font-style: normal; }

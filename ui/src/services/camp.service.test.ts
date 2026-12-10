@@ -7,6 +7,7 @@ import { CREW_BROWSING } from "./bus.service.ts";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { useCampState } from "../hooks/useCampState.ts";
 import { createFeedStore } from "../feed/store.ts";
+import { findNodes } from "../feed/reducer.ts";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -111,6 +112,21 @@ test("a crew member opening a page in the browser says so to the page, live only
   tool("mcp__camp__browser_open");
   expect(heard).toHaveBeenCalledTimes(2);
   window.removeEventListener(CREW_BROWSING, heard);
+});
+
+test("a browser call's tab is kept on its line in the feed, when the server says which", () => {
+  const store = createFeedStore();
+  const refresh = vi.fn();
+  let seq = 0;
+  const event = (body: object) => ({ ...body, seq: ++seq, time: new Date().toISOString() }) as Parameters<typeof handleEvent>[1];
+  handleEvent(store, event({ type: "expedition_start", id: "r1", task: "Check the page", source: "user", expeditionId: "r1" }), { replaying: false, refresh });
+  const tool = (name: string, tab?: string) =>
+    handleEvent(store, event({ type: "tool", who: "Test Pilot", emoji: "🧪", depth: 1, expeditionId: "r1", tool: name, input: "", ...(tab ? { tab } : {}) }), { replaying: true, refresh });
+  tool("browser_open");
+  tool("browser_read", "TAB1");
+  const lines = findNodes(store.getState().items, "tool");
+  expect(lines.map((t) => t.tab)).toEqual([undefined, "TAB1"]);
+  expect("tab" in lines[0]).toBe(false);
 });
 
 // ---------- The live stream ----------

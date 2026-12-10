@@ -47,6 +47,7 @@
   .composer { padding: 10px 16px 12px; }
   .findings-dock { width: calc(100% - 32px); }
   .tool, .notice, .steps { padding-left: 0; }
+  .browsing { margin-left: 0; width: 100%; }
 }
 /* Narrow: the history (New conversation, Projects, Tickets, the list) is a drawer behind one Menu
    bar, shut until asked (History.tsx), instead of a strip that takes half the screen. */

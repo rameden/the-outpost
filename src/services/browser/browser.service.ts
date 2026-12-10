@@ -85,6 +85,7 @@ type Tab = BrowserTab & {
   console: BrowserConsoleLine[];
   netAt: Map<string, number>; // each request it keeps: the stamp of its last change (feed)
   frame?: BrowserFrame; // the newest one
+  thumb?: { at: number; data?: Buffer; making?: Promise<Buffer> }; // its last small picture (thumbTab), and the one being taken
   casting: boolean;
   castRetry?: NodeJS.Timeout; // a refused screencast start, tried again (castAgain)
   castTries: number;
@@ -1127,6 +1128,37 @@ export async function screenshotTab(id: unknown, { full = false }: { full?: bool
   const { saveUpload } = await import("../run/attachments.service.js");
   const saved = saveUpload({ name, data: shot.data });
   return { ...saved, width: shot.width, height: shot.height, full: shot.full, cut: shot.cut };
+}
+
+// A small picture of a tab, for the conversation's row under a crew member's browsing (BrowsingRow):
+// a JPEG of the visible area about THUMB_WIDTH wide. It's a picture asked for, not a watcher: the
+// tab isn't cast for it and the panel's frames never wait on whoever asked. The last one is kept
+// for THUMB_MS, and two asked for at once are one picture, so several rows (or windows) showing
+// the same tab cost Chrome one screenshot between them.
+const THUMB_WIDTH = 480;
+let THUMB_MS = 1500;
+// For tests: how long a tab's small picture is kept.
+export function thumbsKeptFor(ms = 1500): void { THUMB_MS = ms; }
+export async function thumbTab(id: unknown): Promise<Buffer> {
+  const { t, send } = await sessionOf(id);
+  const kept = t.thumb;
+  if (kept?.making) return kept.making;
+  if (kept?.data && Date.now() - kept.at < THUMB_MS) return kept.data;
+  const making = (async () => {
+    const v = (await send("Page.getLayoutMetrics")).cssVisualViewport ?? { pageX: 0, pageY: 0, clientWidth: t.viewport.width, clientHeight: t.viewport.height };
+    const clip = { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight, scale: Math.min(1, THUMB_WIDTH / Math.max(1, v.clientWidth * t.viewport.scale)) }; // (of device pixels: a clip's scale is on top of the screen's)
+    const shot = await send("Page.captureScreenshot", { format: "jpeg", quality: 60, clip, captureBeyondViewport: true });
+    return Buffer.from(shot.data as string, "base64");
+  })();
+  t.thumb = { ...kept, at: kept?.at ?? 0, making };
+  try {
+    const data = await making;
+    t.thumb = { at: Date.now(), data };
+    return data;
+  } catch (e) {
+    t.thumb = kept?.data ? { at: kept.at, data: kept.data } : undefined;
+    throw e;
+  }
 }
 
 // "localhost-5173 12-02-2026 14.05.33": the page's host (or "page", for one with none) and the

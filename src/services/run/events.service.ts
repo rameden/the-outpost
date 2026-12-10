@@ -27,7 +27,8 @@ export type CampEventBody =
   | { type: "feedback"; id: string; rating: "up" | "down"; note?: string; kept?: string }
   | ({ type: "text"; text: string } & Who)
   | ({ type: "text_delta"; delta: string } & Who) // live streaming; not kept in the replay buffer
-  | ({ type: "tool"; tool: string; input: string } & Who)
+  // tab: for a browser_* tool, the tab of theirs it acts on, when they have one by then (the call that opens their first has none yet).
+  | ({ type: "tool"; tool: string; input: string; tab?: string } & Who)
   // A file it wrote whole (a report, a page, a script): the feed shows it as a card that opens it.
   // path: as the camp shows it (camp/agents/<id>/outputs/…, links/<name>/…). bytes: its size now.
   | ({ type: "file"; path: string; change: "created" | "updated"; bytes: number } & Who)

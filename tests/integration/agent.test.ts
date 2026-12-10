@@ -14,7 +14,7 @@ process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run
 const { runExpedition, runDirect, namedIn } = await import("../../src/services/run/quartermaster.service.ts");
 const { namesMember } = await import("../../src/services/crew/crew.service.ts");
 const { oneStep } = await import("../../src/services/run/plans.service.ts");
-const { preview } = await import("../../src/services/run/agent.service.ts");
+const { preview, toolTab } = await import("../../src/services/run/agent.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { setBudgetUsd, setAgentSettings, setAdhdReplies } = await import("../../src/services/outposts/settings.service.ts");
@@ -639,6 +639,16 @@ test("a shell command is shown as the command, with the outpost's folder left ou
   assert.equal(preview({ command: `ls ${CAMP_ROOT}/camp\nnpm test`, cwd: "links/app" }, "bash"), "ls camp ⏎ npm test  (in links/app)");
   assert.equal(preview({ command: "ls" }, "mcp__camp__bash"), "ls");
   assert.equal(preview({ path: `${CAMP_ROOT}/a.md` }, "read_file"), '{"path":"a.md"}');
+});
+
+test("a browser tool's event says which tab: the crew member's own, once they have one, and no other tool's does", () => {
+  const pages = (id: string) => (id === "pilot" ? { id: "TAB1" } : undefined);
+  assert.deepEqual(toolTab("browser_read", "pilot", pages), { tab: "TAB1" });
+  assert.deepEqual(toolTab("mcp__camp__browser_click", "pilot", pages), { tab: "TAB1" });
+  assert.deepEqual(toolTab("browser_open", "scout", pages), {}, "no tab yet");
+  assert.deepEqual(toolTab("read_file", "pilot", pages), {});
+  assert.deepEqual(toolTab("my_browser_thing", "pilot", pages), {});
+  assert.deepEqual(toolTab("browser_read", "pilot"), {}, "asked of the browser itself, which has no tabs here");
 });
 
 test("a command loses the sleep it begins with, and only that one", () => {

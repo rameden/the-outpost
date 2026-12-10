@@ -28,7 +28,7 @@ export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: b
     window.dispatchEvent(new CustomEvent<RunEnded>(RUN_ENDED, { detail: { id: e.id, status: e.status, text: e.text ?? "" } }));
     if (!opts.replaying && (e.status === "done" || e.status === "error")) sayMoment(e.status === "done" ? "done" : "failed");
   }
-  // (The Claude Code runtime names its tools mcp__camp__browser_open.)
+  // A crew member opened a page: said to the page, for the row under their step. (The Claude Code runtime names its tools mcp__camp__browser_open.)
   if (e.type === "tool" && !opts.replaying && /(^|__)browser_open$/.test(e.tool)) window.dispatchEvent(new Event(CREW_BROWSING));
   // For a decoration's visitors: an expedition set out, or a quest's work was merged back in.
   if (e.type === "expedition_start" && !opts.replaying && !e.chat) sayMoment("start");

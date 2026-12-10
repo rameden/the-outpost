@@ -56,7 +56,7 @@ import { isPassingFailure, pause, retryWaits } from "./retry.service.js";
 import { afterFallback, FALLBACK_BETA, fallsBack } from "./fallback.service.js";
 import { allSkillDirs, alwaysBlock, alwaysOn, fitsBlock, skillIndex, skillNames } from "./skillindex.service.js";
 import { announcingFiles, resultText } from "./filecards.service.js";
-import { crewBegan, crewDone } from "../browser/browser.service.js";
+import { crewBegan, crewDone, crewPage } from "../browser/browser.service.js";
 export type { Effort } from "../outposts/settings.service.js";
 
 const MAX_TOKENS = 32_000; // replies stream, so long ones can't time out; thinking counts against this too
@@ -228,6 +228,15 @@ function noticingSkills(t: Tool, read: Set<string>): Tool {
 
 let runCount = 0;
 
+// A browser_* call's tab, for its "tool" event: the crew member's own, as the browser has it when
+// they call, so the feed's row under their step can show that tab (BrowsingRow). None for any other
+// tool, or before they have a tab (the browser_open that makes their first one).
+// (The Claude Code runtime names its tools mcp__camp__browser_open.)
+export function toolTab(tool: string, crew: string, pageOf: (id: string) => { id: string } | undefined = crewPage): { tab?: string } {
+  const tab = /(^|__)browser_/.test(tool) ? pageOf(crew)?.id : undefined;
+  return tab ? { tab } : {};
+}
+
 // What a tool call looks like in the conversation. A shell command is shown as the command itself
 // (and where it ran), not as JSON; every path loses the outpost's own folder and your home folder.
 export function preview(input: unknown, tool = ""): string {
@@ -289,6 +298,7 @@ export async function runAgent(
     carried?: Carried } = {} // its transcript, kept from one run to the next when it's sent back to the same work
 ): Promise<AgentResult> {
   const me = { who: spec.name, emoji: spec.emoji, depth: opts.depth ?? 0, questId: currentQuestId() };
+  const onTab = (tool: string) => toolTab(tool, spec.id);
   const startedAt = Date.now();
   await claudeModels(); // so effort support is known (cached for 10 minutes). Only Claude's list: other providers' models take no effort level, and asking each of them here would hold up every run's start.
   // A conversation can name its own model (picked beside the message box): whoever you're talking
@@ -806,7 +816,7 @@ export async function runAgent(
           overBudget,
           onDelta: (delta) => emit({ type: "text_delta", ...me, delta }),
           onText: (text) => emit({ type: "text", ...me, text }),
-          onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool) }); cliSteps.push(`${tool} ${preview(input, tool)}`); cli.onTool?.(); },
+          onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool), ...onTab(tool) }); cliSteps.push(`${tool} ${preview(input, tool)}`); cli.onTool?.(); },
           onNotice: (text) => emit({ type: "notice", ...me, text }),
         });
         if (ledger) ledger.spent += r.costUsd - spentLive; // settle up with the CLI's own total (a runner's: what its token counts come to)
@@ -1016,7 +1026,7 @@ export async function runAgent(
       // at once would have you answering out of order. The Claude Code runtime works the same way.
       const uses = live.flatMap((b) => (b.type === "tool_use" ? [b] : []));
       const runOne = async (block: any): Promise<Anthropic.ToolResultBlockParam> => {
-        emit({ type: "tool", ...me, tool: block.name, input: preview(block.input, block.name) });
+        emit({ type: "tool", ...me, tool: block.name, input: preview(block.input, block.name), ...onTab(block.name) });
         const handler = handlers.get(block.name);
         try {
           const out: ToolOutput = handler ? await handler(block.input) : `Unknown tool: ${block.name}`;

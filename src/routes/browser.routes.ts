@@ -4,7 +4,7 @@
 
 import { devServers } from "../services/browser/devservers.service.js";
 import { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark } from "../stores/bookmarks.store.js";
-import { answerDialog, bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, requestsDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver, textTab } from "../services/browser/browser.service.js";
+import { answerDialog, bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, requestsDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver, textTab, thumbTab } from "../services/browser/browser.service.js";
 import { noteRecording, startRecording, stopRecording } from "../services/browser/recorder.service.js";
 import { reportLookback, setLookbackMode } from "../services/browser/lookback.service.js";
 import { cutFor, draftWithCut, isNoCut, keptCutOf, mayReplace } from "../services/browser/reportcut.service.js";
@@ -48,6 +48,13 @@ export const browserRoutes: Route[] = [
   post("/api/browser/dialog", { tab: sent, accept: sent, text: sent }, async ({ res, body }) => send(res, 200, { tab: await answerDialog(body.tab, body.accept, body.text) }), { localOnly: true }),
   // { tab, full? }: a picture of the tab, saved with the uploads, for the message box (BrowserScreenshot).
   post("/api/browser/screenshot", { tab: sent, full: sent }, async ({ res, body }) => send(res, 200, await screenshotTab(body.tab, { full: body.full === true })), { localOnly: true }),
+  // A small picture of a tab (?tab=), for an <img> in the conversation (so the key rides in the address).
+  // Not a watcher of the tab: the panel's frames never wait on it.
+  get("/api/browser/thumb", async ({ res, url }) => {
+    const data = await thumbTab(url.searchParams.get("tab"));
+    res.writeHead(200, { "content-type": "image/jpeg", "content-length": data.length, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    res.end(data);
+  }, { keyInAddress: true, localOnly: true }),
   // The devtools under the page: a request's details (BrowserRequestDetails) and its answer's body
   // (BrowserResponseBody), clearing the console or the requests, and running JS in the page from
   // the Console (BrowserEvaluate). Yours only: the crew's tools never reach these.
