@@ -138,7 +138,7 @@ function makeSubmitPlan(exp: Expedition): Tool {
         exp.planApproved = true;
         exp.parked = undefined;
         stands();
-        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🗺️ One step, so started without asking: ${(steps[0]?.text ?? String(plan).trim()).slice(0, 300)}` });
+        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `🗺️ One step, so started without asking: ${(steps[0]?.text ?? String(plan).trim()).slice(0, 300)}` });
         return "The user approved the plan ahead of time, as they have every plan of one step: nobody was asked. Go ahead and dispatch now.";
       }
       if (skipsNamed) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🗺️ You asked for ${exp.named!.name}, and this plan doesn't have them in it, so it waits for your yes.` });

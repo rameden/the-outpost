@@ -32,7 +32,9 @@ export type CampEventBody =
   // A file it wrote whole (a report, a page, a script): the feed shows it as a card that opens it.
   // path: as the camp shows it (camp/agents/<id>/outputs/…, links/<name>/…). bytes: its size now.
   | ({ type: "file"; path: string; change: "created" | "updated"; bytes: number } & Who)
-  | ({ type: "notice"; text: string } & Who)
+  // opens: the line a run opens with (what a plan of one step started on, without asking): the feed
+  // puts it first in the run, above the steps the lead took before saying it.
+  | ({ type: "notice"; text: string; opens?: true } & Who)
   // Auto chose (or changed, or looked again and kept) the model a crew member is running on, and why.
   | ({ type: "route"; model: string; effort?: string; choice: string; trigger: string; reason: string; switched: boolean } & Who)
   // brief: the quest in a line (how its brief opens), so two quests by the same crew member can be told apart

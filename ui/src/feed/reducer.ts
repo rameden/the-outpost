@@ -22,7 +22,8 @@ export type FileNode = { kind: "file"; id: string; who: string; path: string; ch
 // kept: the notice as the camp wrote it, with {tokens} for the pack's words (the feed shows it with
 // shown(), so it reads in whichever pack is on); text: the same filled in once, for anything that
 // reads it as it is (Orbit).
-export type NoticeNode = { kind: "notice"; id: string; text: string; kept?: string };
+// opens: the line its run opens with, kept first in the run (placeOpening).
+export type NoticeNode = { kind: "notice"; id: string; text: string; kept?: string; opens?: true };
 // Auto chose a model for a crew member, or switched part-way: which, under what preference, and why.
 export type RouteNode = { kind: "route"; id: string; who: string; model: string; effort?: string; choice: string; reason: string; switched: boolean };
 const notice = (id: string, kept: string): NoticeNode => ({ kind: "notice", id, text: shown(kept), kept });
@@ -131,6 +132,21 @@ function place(s: FeedState, node: FeedNode, questId?: string, expeditionId?: st
   if (!exp) { s.items = [...s.items, node]; return; }
   const quest = questId ? exp.quests[questId] : undefined;
   s.items = appendTo(quest?.node ?? exp.node, node)(s.items);
+}
+
+// The line a run opens with goes first in it, above the steps the lead took before saying it
+// (reading up, handing in the plan), so the run reads from what it set out to do. Only a run's
+// first: a later one (a new plan after you steered it) stays where it was said, like any notice.
+// Runs kept before the camp marked that line are known by how it reads.
+const OPENED = /^🗺️ One step, so started without asking: /;
+const opens = (e: EventOf<"notice">) => !e.questId && (!!e.opens || OPENED.test(e.text));
+function placeOpening(s: FeedState, node: NoticeNode, expeditionId?: string) {
+  const exp = expeditionId ? s.open[expeditionId] : undefined;
+  if (!exp) return place(s, node, undefined, expeditionId);
+  s.items = replaceNode(s.items, exp.node, (h) => {
+    if (!isBranch(h)) return h;
+    return h.nodes.some((n) => n.kind === "notice" && n.opens) ? { ...h, nodes: [...h.nodes, node] } : { ...h, nodes: [{ ...node, opens: true }, ...h.nodes] };
+  });
 }
 
 // The card for a written file goes where its write_file line was (the newest of that crew member's
@@ -385,7 +401,10 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
       touchQuest(s, e, { line: `Using ${e.tool}` });
       break;
     case "file": addFile(s, e); break;
-    case "notice": place(s, notice(`n${e.seq}`, e.text), e.questId, e.expeditionId); break;
+    case "notice":
+      if (opens(e)) placeOpening(s, notice(`n${e.seq}`, e.text), e.expeditionId);
+      else place(s, notice(`n${e.seq}`, e.text), e.questId, e.expeditionId);
+      break;
     case "route":
       finishLive(s, (k) => k === liveKey(e)); // a new model's words start a new message
       place(s, { kind: "route", id: `r${e.seq}`, who: e.who, model: e.model, ...(e.effort ? { effort: e.effort } : {}), choice: e.choice, reason: e.reason, switched: e.switched }, e.questId, e.expeditionId);

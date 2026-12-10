@@ -56,7 +56,7 @@ test("a plan of one step goes ahead without asking, and the feed says what start
   assert.equal(r.status, "done");
   assert.deepEqual(asks, [], "nobody was asked");
   assert.equal(api.seen.filter((s) => s.who === "Scout").length, 1, "the Scout went");
-  assert.ok(events.some((e) => e.type === "notice" && /One step, so started without asking: Scout researches/.test(e.text)));
+  assert.ok(events.some((e) => e.type === "notice" && e.opens && /One step, so started without asking: Scout researches/.test(e.text)), "said as the run's opening line");
   // One line of text is one step too; anything longer without numbers is a plan to look at.
   assert.equal(oneStep("Artificer changes the colour."), true);
   assert.equal(oneStep("First the Scout looks.\nThen the Scribe writes."), false);
