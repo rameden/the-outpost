@@ -201,3 +201,18 @@ test("a step that's on a page in the browser keeps the feed's browsing row under
   expect(within(body).getByRole("button", { name: "Open the browser" })).toBeTruthy();
   expect(within(body).getByRole("button", { name: "Take over" })).toBeTruthy();
 });
+
+test("a plan of one step: the line saying what started is above the log, and the lead's steps either side of it are one row", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, start("o1"), { type: "tool", ...qm, tool: "submit_plan", input: "", expeditionId: "o1", at: 5 },
+    { type: "notice", ...qm, opens: true, text: "🗺️ One step, so started without asking: Scout surveys four harnesses", expeditionId: "o1", at: 6 },
+    { type: "tool", ...qm, tool: "edit_file", input: "notes.md", expeditionId: "o1", at: 7 },
+    { type: "dispatch", ...scout, questId: "q1", expeditionId: "o1", brief: "Survey four harnesses", at: 10 });
+  const said = document.querySelector(".notice")!;
+  const log = screen.getByRole("group", { name: "Quest log" });
+  expect(said.textContent).toContain("One step, so started without asking");
+  expect(said.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(document.querySelectorAll(".lg")).toHaveLength(1);
+  expect(rows().map((r) => [r[1], r[2]])).toEqual([["Quartermaster", "1 edit, 1 other step"], ["Scout", "Survey four harnesses"]]);
+});

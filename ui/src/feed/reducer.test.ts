@@ -204,6 +204,28 @@ describe("stop", () => {
 });
 
 describe("the rest of the feed", () => {
+  test("the line a run opens with goes first in it, above the steps taken before it was said", () => {
+    const tool = (name: string) => ({ type: "tool" as const, ...qm, tool: name, input: "", expeditionId: "O" });
+    const s = feedOf([
+      start("O", "Resolve the review threads"),
+      tool("submit_plan"),
+      { type: "notice", ...qm, opens: true, text: "🗺️ One step, so started without asking: Artificer resolves the threads", expeditionId: "O" },
+      tool("edit_file"),
+      { type: "notice", ...qm, text: "A hook ran.", expeditionId: "O" },
+    ]);
+    expect(exp(s, "O").nodes).toMatchObject([
+      { kind: "notice", opens: true, text: "🗺️ One step, so started without asking: Artificer resolves the threads" },
+      { kind: "tool", tool: "submit_plan" }, { kind: "tool", tool: "edit_file" }, { kind: "notice", text: "A hook ran." },
+    ]);
+    // A run kept before the line was marked: known by how it reads.
+    const kept = feedOf([start("K", "Research"), { ...tool("submit_plan"), expeditionId: "K" }, { type: "notice", ...qm, text: "🗺️ One step, so started without asking: Scout researches", expeditionId: "K" }]);
+    expect(kinds(exp(kept, "K").nodes)).toEqual(["notice", "tool"]);
+    // A second one in the same run (a new plan after it was steered) stays where it was said.
+    const again = feedOf([{ type: "notice", ...qm, opens: true, text: "🗺️ One step, so started without asking: Warden checks", expeditionId: "O" }], s);
+    expect(kinds(exp(again, "O").nodes)).toEqual(["notice", "tool", "tool", "notice", "notice"]);
+    expect(exp(again, "O").nodes.at(-1)).toMatchObject({ text: "🗺️ One step, so started without asking: Warden checks" });
+  });
+
   test("Auto's choice of model is a line in the run, and a switch part-way ends the message before it", () => {
     const art = { who: "Artificer", emoji: "🔧", depth: 0 };
     const s = feedOf([
