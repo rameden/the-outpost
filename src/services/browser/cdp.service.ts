@@ -1,7 +1,7 @@
 // A small client for the Chrome DevTools Protocol: the way the server talks to the headless Chrome
 // that the in-app browser runs (chrome.service.ts starts it, browser.service.ts uses this).
 //
-// One WebSocket to Chrome's browser endpoint carries everything: calls to the browser itself, and
+// One connection to Chrome's browser endpoint carries everything: calls to the browser itself, and
 // calls to each tab over a "flat" session (Target.attachToTarget with flatten: true), told apart
 // by the sessionId on each message. A call is a promise for Chrome's answer; events are handed to
 // whoever listens for their method. No call waits for ever: when the socket closes, every call
@@ -10,8 +10,10 @@
 // can hold its tab still for as long as it likes (a dialog left open, a script that never ends),
 // and whatever asked would otherwise wait with it.
 //
-// It uses Node's own WebSocket, so there's no package for it. The socket can be handed in, which
-// is how its test drives it with a fake.
+// The camp's own Chrome is reached over a pipe (pipeSocket: Chrome's file descriptors 3 and 4,
+// --remote-debugging-pipe), so no other process on this machine can connect to it; a Chrome that
+// listens on a port is reached with Node's own WebSocket (connect), so there's no package for
+// either. The socket can be handed in, which is how its test drives it with a fake.
 
 // What this needs of a socket: the parts of the standard WebSocket it uses.
 export interface CdpSocket {
@@ -19,6 +21,45 @@ export interface CdpSocket {
   close(): void;
   addEventListener(type: "message", fn: (ev: { data: unknown }) => void): void;
   addEventListener(type: "close" | "error" | "open", fn: (ev: unknown) => void): void;
+}
+
+// Chrome's end of --remote-debugging-pipe as a socket: what's written to `out` (its fd 3) is a
+// call, what comes from `input` (its fd 4) is an answer or an event, each message ended by a NUL
+// byte. It's open from the start; it closes when either end does, or when Chrome goes.
+export function pipeSocket(out: NodeJS.WritableStream, input: NodeJS.ReadableStream): CdpSocket {
+  const fns = { message: new Set<(ev: any) => void>(), close: new Set<(ev: any) => void>(), error: new Set<(ev: any) => void>(), open: new Set<(ev: any) => void>() };
+  let part: Buffer[] = [];
+  let over = false;
+  const end = (type: "close" | "error") => {
+    if (over) return;
+    over = true;
+    for (const fn of fns[type]) fn({});
+  };
+  input.on("data", (chunk: Buffer | string) => {
+    const b = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    let at = 0;
+    for (let nul = b.indexOf(0); nul !== -1; nul = b.indexOf(0, at)) {
+      part.push(b.subarray(at, nul));
+      const data = Buffer.concat(part).toString("utf8");
+      part = [];
+      at = nul + 1;
+      for (const fn of fns.message) fn({ data });
+    }
+    if (at < b.length) part.push(b.subarray(at));
+  });
+  input.on("end", () => end("close"));
+  input.on("close", () => end("close"));
+  input.on("error", () => end("error"));
+  out.on("error", () => end("error")); // (Chrome gone: the write that found it so)
+  const destroy = (s: NodeJS.ReadableStream | NodeJS.WritableStream) => { try { (s as unknown as { destroy?: () => void }).destroy?.(); } catch { /* already */ } };
+  return {
+    send(data) {
+      if (over) throw new Error("Chrome's connection closed");
+      out.write(data + "\0");
+    },
+    close() { destroy(out); destroy(input); end("close"); },
+    addEventListener(type: "message" | "close" | "error" | "open", fn: (ev: any) => void) { fns[type].add(fn); },
+  };
 }
 
 export type CdpListener = (params: any, sessionId: string | undefined) => void;

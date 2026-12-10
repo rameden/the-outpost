@@ -174,6 +174,18 @@ test("the access token, the feed, the conversations and the checkpoints are priv
   }
 });
 
+test("the in-app browser's profile is private: its cookies, and anything a Chrome there once said about how to reach it", async () => {
+  mkdirSync("camp/browser/profile/Default", { recursive: true });
+  writeFileSync("camp/browser/profile/Default/Cookies", "a signed-in session\n");
+  writeFileSync("camp/browser/profile/DevToolsActivePort", "49333\n/devtools/browser/abc\n");
+  for (const path of ["camp/browser", "camp/browser/profile/Default/Cookies", "camp/browser/profile/DevToolsActivePort", "camp/browser/bookmarks.json"]) {
+    assert.match(why(path, "read"), /off limits/, path);
+    assert.match(why(path, "write"), /off limits/, path);
+  }
+  await assert.rejects(() => readFileFor("scout").run!({ path: "camp/browser/profile/Default/Cookies" }) as Promise<unknown>, /off limits/);
+  for (const plan of [sandboxPlanFor(camp), sandboxPlanFor(camp, "scout"), readOnlyPlanFor(camp)]) assert.ok(plan.unreadable!.includes(join(camp, "camp", "browser")), "and unreadable in the sandbox");
+});
+
 // ---------- 3. The camp's secrets stay out of what it starts ----------
 test("commands the crew runs don't see the camp's API keys and tokens", async () => {
   const env = childEnv({ EXTRA: "1" });

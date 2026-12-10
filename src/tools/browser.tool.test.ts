@@ -358,10 +358,8 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
     assert.match(text(await t.browser_read({})), /Sockets/, "a page isn't turned back for a socket it couldn't open");
     assert.deepEqual([ownSockets, ownSocketSaid, relayed, ownAsked], [0, 0, 0, 0], "no handshake, nothing sent, nothing passed on");
 
-    // The port Chrome itself is driven through lists every tab, the user's too.
-    const devtools = Number(readFileSync(join(camp, "camp", "browser", "profile", "DevToolsActivePort"), "utf8").split("\n")[0]);
-    assert.ok(devtools > 0);
-    assert.match(text(await t.browser_open({ url: `http://127.0.0.1:${devtools}/json/list` })), /is the port the browser itself is driven through\. Your browser is kept out of it/);
+    // Chrome itself is driven over a pipe: there's no port for a tab (or anything else here) to find and open.
+    assert.equal(existsSync(join(camp, "camp", "browser", "profile", "DevToolsActivePort")), false);
     B.stopBrowser();
   } finally { if (was === undefined) delete process.env.CAMP_PORT; else process.env.CAMP_PORT = was; }
 });

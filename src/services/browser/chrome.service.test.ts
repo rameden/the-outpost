@@ -2,7 +2,7 @@
 // wants it leaves the first's alone. The second half runs a real Chrome, skipped where there's none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, uptime } from "node:os";
 import { join } from "node:path";
@@ -26,6 +26,54 @@ test("on Linux Chrome is looked for in the usual places, then wherever PATH has 
   assert.equal(chromeArgs("/p").some((a) => a.includes("no-sandbox")), false, "and it's never started without its sandbox");
 });
 
+test("Chrome is driven over a pipe, never a port: nothing else on this machine can reach it", () => {
+  const args = chromeArgs("/p");
+  assert.ok(args.includes("--remote-debugging-pipe"));
+  assert.deepEqual(args.filter((a) => /^--remote-debugging-(port|address)/.test(a)), []);
+});
+
+// The TCP ports a process and everything it started listen on (lsof), or null where there's no lsof to ask.
+function listening(root: number): string[] | null {
+  const kids = new Map<number, number[]>();
+  for (const line of execFileSync("ps", ["-ax", "-o", "pid=,ppid="], { encoding: "utf8" }).trim().split("\n")) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+    kids.set(ppid, [...(kids.get(ppid) ?? []), pid]);
+  }
+  const tree: number[] = [];
+  for (const todo = [root]; todo.length; ) { const p = todo.pop()!; tree.push(p); todo.push(...(kids.get(p) ?? [])); }
+  try { return execFileSync("lsof", ["-nP", "-a", "-p", tree.join(","), "-iTCP", "-sTCP:LISTEN"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").slice(1); }
+  catch (e) {
+    const err = e as { code?: string; status?: number; stdout?: string };
+    if (err.code === "ENOENT") return null;
+    return err.status === 1 && !String(err.stdout ?? "").trim() ? [] : (() => { throw e; })(); // (1 with nothing said: none)
+  }
+}
+
+test("a real Chrome: it answers over its pipe and listens on no TCP port, and writes no port file", { skip: NO_CHROME, timeout: 120_000 }, async () => {
+  const path = (found as { path: string }).path;
+  const dir = mkdtempSync(join(tmpdir(), "outpost-chrome-pipe-"));
+  const profile = join(dir, "profile");
+  const c = await launchChrome(path, profile);
+  try {
+    assert.match(String((await c.cdp.send("Browser.getVersion")).product), /Chrome|Chromium|Edg/);
+    // (A tab, with a page in it, so whatever Chrome would open for one is open by now.)
+    const { targetId } = await c.cdp.send("Target.createTarget", { url: "about:blank" });
+    assert.ok(targetId);
+    const ports = listening(c.proc.pid!);
+    if (ports) assert.deepEqual(ports, [], "no port, for DevTools or anything else");
+    assert.equal(existsSync(join(profile, "DevToolsActivePort")), false);
+    // A long message (a picture's worth) comes back whole through the pipe.
+    const long = "x".repeat(3_000_000);
+    const { sessionId } = await c.cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    const back = await c.cdp.send("Runtime.evaluate", { expression: `"${long}".length + ":" + "é"`, returnByValue: true }, sessionId);
+    assert.equal(back.result.value, "3000000:é");
+  } finally {
+    stopChrome(c);
+    await new Promise((ok) => c.proc.exitCode !== null || c.proc.signalCode !== null ? ok(null) : c.proc.once("exit", ok));
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
 test("a real Chrome: a second process that wants the profile leaves the first's Chrome alone and says the browser is in use", { skip: NO_CHROME, timeout: 120_000 }, async () => {
   const path = (found as { path: string }).path;
   const dir = mkdtempSync(join(tmpdir(), "outpost-chrome-owner-"));
@@ -44,7 +92,7 @@ test("a real Chrome: a second process that wants the profile leaves the first's 
     assert.equal(first.proc.exitCode, null);
     assert.equal(first.proc.signalCode, null, "the first's Chrome wasn't ended");
     assert.match(String((await first.cdp.send("Browser.getVersion")).product), /Chrome|Chromium|Edg/, "and still answers");
-    assert.ok(existsSync(join(profile, "DevToolsActivePort")), "with its port file where it was");
+    assert.equal(existsSync(join(profile, "DevToolsActivePort")), false, "and has no port for anyone to find");
     assert.equal(JSON.parse(readFileSync(owner, "utf8")).pid, process.pid);
 
     // A file from before this machine last started, or one naming a pid that is something else now, holds nothing.
@@ -106,12 +154,11 @@ test("an owner's file is its writer's only while its writer is that same process
     // Two start at the same moment and both find a dead owner's file: one of them ends up with the
     // file, and the other finds that out before it starts a Chrome. (Here the other's file appears
     // just after ours is made, as it would if they had removed ours as the dead one.)
-    rmSync(join(profile, "DevToolsActivePort"), { force: true }); // (the last Chrome's)
     // (A Chrome it did start is stopped, so this fails rather than waits on it.)
     await assert.rejects(launchChrome(path, profile, 40_000, process.pid, { taken: () => writeFileSync(owner, theirs()) }).then((c) => { c.proc.kill("SIGKILL"); return c; }),
       (e: unknown) => e instanceof BrowserInUse && e.owner === other.pid);
     await new Promise((ok) => setTimeout(ok, 500));
-    assert.equal(existsSync(join(profile, "DevToolsActivePort")), false, "no Chrome was started on their profile");
+    assert.equal(execFileSync("ps", ["-ax", "-o", "command="], { encoding: "utf8" }).includes(`--user-data-dir=${profile}`), false, "no Chrome was started on their profile");
     assert.equal(JSON.parse(readFileSync(owner, "utf8")).token, "theirs", "and their file is left as it is");
   } finally {
     other.kill("SIGKILL");

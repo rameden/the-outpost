@@ -70,8 +70,9 @@ export function isLocalPage(url: string): boolean {
 //   - this outpost's own server (mission control: signed in there, a crew member could approve
 //     its own asks), by its port and by the names a proxy serves it under (CAMP_PROXY_NAMES),
 //   - every other outpost on this machine, and the page a dev server puts in front of one,
-//   - the port a browser is driven through, this outpost's and every other's (it lists every tab,
-//     yours included).
+//   - the port a browser is driven through, should one have a port: an outpost's own Chrome speaks
+//     over a pipe and has none, but one started by an older build of another outpost still may
+//     (it lists every tab, yours included).
 // And the addresses a machine keeps for itself are where a cloud machine serves its own
 // credentials, which no page a crew member is checking lives at: the link-local ones (169.254.…,
 // fe80::…) and the clouds' metadata addresses that sit elsewhere.
@@ -90,7 +91,7 @@ export function isLocalPage(url: string): boolean {
 // proxy's name for this outpost). Addresses are as ipOf writes them.
 export type OffLimits = { ports: Map<number, string>; here: Set<string>; doors?: Map<string, string> };
 
-// Ports that are known only while something runs (Chrome's own), kept out for as long as it does.
+// Ports that are known only while something runs (the crew's proxy), kept out for as long as it does.
 const more = new Map<number, string>();
 let moreChanged = 0;
 export function keepOut(port: number, what: string): () => void {

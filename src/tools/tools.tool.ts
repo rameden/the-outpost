@@ -94,7 +94,10 @@ const PRIVATE_CAMP_FILES = new Set([
 // records above let go of (archive.store.ts); evals/ cases made from real runs (promote.service.ts); reviews/ the
 // weekly count of them all (weekly.service.ts). Each spans every project, a confidential one included.
 // bugreports/ holds what pages said and sent while you recorded (bugreports.store.ts): the crew reads one through bug_report.
-const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports"]);
+// browser/ is the in-app browser's own Chrome profile (chrome.service.ts), with the cookies of whatever
+// you signed in to there, and your bookmarks: the crew use the browser through its tools, and their
+// pictures of it go to their own outputs.
+const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser"]);
 // A private file's other forms are as private as it is: the copy set aside when it couldn't be
 // read (settings.json.damaged-<time>), and the temp file a write goes through (….tmp-<pid>-<x>).
 const privateName = (name: string) => PRIVATE_CAMP_FILES.has(name.replace(/\.(damaged-[\w-]+|tmp-\d+-[a-z0-9]+)$/, ""));

@@ -2,9 +2,11 @@
 //
 // It's the Chrome already installed on this machine (OUTPOST_CHROME names another), started
 // headless with a profile of its own in camp/browser/profile, never yours: none of your sign-ins,
-// history or extensions are in it, and nothing it does reaches your own Chrome. It listens for the
-// DevTools Protocol on a port Chrome picks itself (--remote-debugging-port=0), which it writes to
-// DevToolsActivePort in that profile; we read it there and connect (cdp.service.ts).
+// history or extensions are in it, and nothing it does reaches your own Chrome. It speaks the
+// DevTools Protocol over a pipe to the process that started it (--remote-debugging-pipe: its file
+// descriptors 3 and 4, cdp.service.ts), never on a port: anything that could reach a port (a crew
+// command in its sandbox, a page in another tab, another program here) could drive every tab, with
+// whatever you're signed in to there, from outside the sandbox.
 //
 // browser.service.ts decides when: it starts Chrome when a tab is first opened, starts it again
 // if it has crashed, and stops it when nothing has watched it for a while, and when its own
@@ -22,12 +24,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname, uptime } from "node:os";
 import { dirname, join } from "node:path";
-import { Cdp } from "./cdp.service.js";
+import type { Readable, Writable } from "node:stream";
+import { Cdp, pipeSocket } from "./cdp.service.js";
 import { campOf, outpostDir } from "../../config/paths.js";
 
-// port: the one Chrome listens for the DevTools Protocol on (anything that reaches it can drive every tab).
 // owner: the process the profile was taken for (this one).
-export type Chrome = { proc: ChildProcess; cdp: Cdp; profile: string; port: number; owner: number };
+export type Chrome = { proc: ChildProcess; cdp: Cdp; profile: string; owner: number };
 
 // The usual places for Chrome (or a Chrome-based browser that speaks the same protocol), by system.
 export function chromeCandidates(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
@@ -56,8 +58,7 @@ export const profileDir = (root = outpostDir()) => campOf(root, "browser", "prof
 export function chromeArgs(profile: string): string[] {
   return [
     "--headless=new",
-    "--remote-debugging-port=0",
-    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
     "--no-first-run",
     "--no-default-browser-check",
@@ -204,13 +205,15 @@ export async function launchChrome(path: string, profile = profileDir(), timeout
   mkdirSync(profile, { recursive: true });
   const token = claim(profile, me);
   let l: Launch | undefined;
+  let cdp: Cdp | undefined;
   try {
     seams.taken?.();
     stillOurs(profile, token); // (before anything of the last owner's is touched)
-    const portFile = join(profile, "DevToolsActivePort");
-    rmSync(portFile, { force: true }); // the last Chrome's, if it didn't tidy up
+    // (A Chrome from before the pipe wrote its port here: it says nothing now, and nothing reads it.)
+    rmSync(join(profile, "DevToolsActivePort"), { force: true });
     endLeftover(profile);
-    const proc = spawn(path, chromeArgs(profile), { stdio: ["ignore", "ignore", "pipe"] });
+    // stdin, stdout ignored; stderr kept for what it says if it fails; 3 and 4 the DevTools pipe.
+    const proc = spawn(path, chromeArgs(profile), { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
     const launch: Launch = (l = { proc });
     launching.add(launch);
     // Which Chrome is this owner's, written only over this claim's own file, and read back.
@@ -219,28 +222,24 @@ export async function launchChrome(path: string, profile = profileDir(), timeout
     stillOurs(profile, token);
     let said = "";
     proc.stderr?.on("data", (d) => { said = (said + d).slice(-2000); });
-    const { ws, port } = await new Promise<{ ws: string; port: number }>((resolve, reject) => {
+    const over = new Cdp(pipeSocket(proc.stdio[3] as Writable, proc.stdio[4] as Readable));
+    cdp = over;
+    // Up once it answers. (Its pipe closing first says less than its exit does, which follows: that's what's told.)
+    await new Promise<void>((resolve, reject) => {
       const giveUp = setTimeout(() => reject(new Error("Chrome didn't start in time.")), timeoutMs);
-      const failed = (why: string) => { clearTimeout(giveUp); clearInterval(look); reject(new Error(why)); };
+      const failed = (why: string) => { clearTimeout(giveUp); reject(new Error(why)); };
       launch.fail = failed;
       proc.once("error", (e) => failed(`Chrome couldn't be started: ${e.message}`));
       proc.once("exit", (code) => failed(launch.ended ?? `Chrome stopped as it started (exit ${code}).${said.trim() ? ` It said: ${said.trim().split("\n").slice(-3).join(" ")}` : ""}`));
-      const look = setInterval(() => {
-        let text = "";
-        try { text = readFileSync(portFile, "utf8"); } catch { return; }
-        const [port, path] = text.split("\n").map((l) => l.trim());
-        if (!port || !path) return; // half-written
-        clearTimeout(giveUp); clearInterval(look);
-        resolve({ ws: `ws://127.0.0.1:${port}${path}`, port: Number(port) });
-      }, 50);
+      over.send("Browser.getVersion", {}, undefined, 0).then(() => { clearTimeout(giveUp); resolve(); }, () => { /* its exit, or the time running out, says why */ });
     });
     delete launch.fail;
     proc.removeAllListeners("exit");
     proc.removeAllListeners("error");
-    const cdp = await Cdp.connect(ws);
-    if (launch.ended) { cdp.close(); throw new Error(launch.ended); }
-    return { proc, cdp, profile, port, owner: me };
+    if (launch.ended) throw new Error(launch.ended);
+    return { proc, cdp: over, profile, owner: me };
   } catch (e) {
+    cdp?.close(); // (its pipe's ends, which would otherwise keep this process up)
     try { l?.proc.kill("SIGKILL"); } catch { /* already gone */ }
     l?.proc.stderr?.destroy();
     l?.proc.unref();

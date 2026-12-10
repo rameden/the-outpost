@@ -1,7 +1,8 @@
 // The CDP client against a fake socket: calls and their answers, events, and what closing does.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Cdp, CdpError, type CdpSocket } from "./cdp.service.ts";
+import { PassThrough } from "node:stream";
+import { Cdp, CdpError, pipeSocket, type CdpSocket } from "./cdp.service.ts";
 
 class FakeSocket implements CdpSocket {
   sent: any[] = [];
@@ -118,4 +119,32 @@ test("when a tab's session ends, the calls waiting on that tab fail, and no othe
   await assert.rejects(other, /the page crashed/);
   s.reply({ id: 4, result: { targetInfos: [] } });
   assert.deepEqual(await browser, { targetInfos: [] });
+});
+
+test("over a pipe: each message ends with a NUL, however Chrome's bytes are cut up, and the pipe ending fails what's waiting", async () => {
+  const toChrome = new PassThrough(), fromChrome = new PassThrough();
+  const cdp = new Cdp(pipeSocket(toChrome, fromChrome));
+  const written: Buffer[] = [];
+  toChrome.on("data", (b: Buffer) => written.push(b));
+  const a = cdp.send("Browser.getVersion");
+  const b = cdp.send("Target.getTargets");
+  await new Promise((ok) => setImmediate(ok));
+  const said = Buffer.concat(written).toString("utf8");
+  assert.equal(said, `${JSON.stringify({ id: 1, method: "Browser.getVersion", params: {} })}\0${JSON.stringify({ id: 2, method: "Target.getTargets", params: {} })}\0`);
+  const events: string[] = [];
+  cdp.on("Page.loadEventFired", (p) => events.push(p.at));
+  // Two answers and an event, cut in the middle of a message and of a character (é is two bytes).
+  const bytes = Buffer.from(`{"id":1,"result":{"product":"Chrome é"}}\0{"method":"Page.loadEventFired","params":{"at":"x"}}\0{"id":2,"result":{"targetInfos":[]}}\0`);
+  const cut = bytes.indexOf(Buffer.from("é")) + 1;
+  fromChrome.write(bytes.subarray(0, cut));
+  fromChrome.write(bytes.subarray(cut, cut + 30));
+  fromChrome.write(bytes.subarray(cut + 30));
+  assert.deepEqual(await a, { product: "Chrome é" });
+  assert.deepEqual(await b, { targetInfos: [] });
+  assert.deepEqual(events, ["x"]);
+  const waiting = cdp.send("Page.navigate", { url: "about:blank" });
+  fromChrome.end();
+  await assert.rejects(waiting, (e: unknown) => e instanceof CdpError && /closed/.test(e.message));
+  assert.equal(cdp.closed, true);
+  await assert.rejects(cdp.send("Browser.getVersion"), CdpError);
 });
