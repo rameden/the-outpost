@@ -57,6 +57,7 @@ import { StatusLine, tell, complain } from "../components/StatusLine.tsx";
 import { ModelPicker } from "../components/ModelPicker.tsx";
 import { DETAIL_KEY, parseDetail, type FeedDetail } from "../feed/condense.ts";
 import { Waiting } from "../components/Waiting.tsx";
+import { CutOff } from "../components/CutOff.tsx";
 import { activityOf } from "../feed/conversation.ts";
 import { DefaultProjectHint } from "../components/DefaultProjectHint.tsx";
 import type { Address } from "../utils/address.ts";
@@ -403,6 +404,7 @@ export function App({ store }: { store: FeedStore }) {
                   <Dock>
                     {/* The message box belongs to conversations: the pages (Projects, a project, Jira, the wiki) don't have one. */}
                     {suggestHere && !page && <DefaultProjectHint key={suggestHere.id} project={suggestHere} onSet={(id) => void setDefaultProject(id)} />}
+                    {S && !page && <ZoneBoundary name="Cut off by a restart"><CutOff S={S} refresh={refresh} /></ZoneBoundary>}
                     {S && !page && <ZoneBoundary name="What's waiting"><Waiting S={S} onOpenInbox={openInbox} here={context?.live ?? context?.replyTo} /></ZoneBoundary>}
                     {/* What the page has to say back (nothing to rate, a file it couldn't find, "queued"). All runs shows the ones it records in the feed itself. */}
                     <StatusLine skipFed={inAll} />

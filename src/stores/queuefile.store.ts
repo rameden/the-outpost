@@ -7,8 +7,8 @@
 // are kept too, so that when the camp comes back up it can tell three cases apart:
 //   - a request taken off the queue whose run never got as far as being recorded: it goes back on
 //     the queue, at the front, so it's neither dropped nor run twice;
-//   - a run that was recorded as started: it's on record as cut off, with Resume, and isn't
-//     started again from here;
+//   - a run that was recorded as started: it's on record as cut off, and isn't started again from
+//     here. It's picked up as a resume (send.service.ts): by the outpost itself, or when you say;
 //   - a request queued behind a run that was cut off: it waits ("restarted") until that run is
 //     resumed, or you start it anyway. Everywhere else the queue carries on by itself, in order.
 //
@@ -55,8 +55,14 @@ export type SentRequest = {
 // work (a scheduled job, a goal's next round, a trigger) is kept by its own means, and is listed
 // here only so a run of it that was going counts as cut off. job: a scheduled job's run, with the
 // slot it was handed (jobs.service.ts), which is handed back if the run never finished.
+// stopped: you had stopped this run, and it was still winding down when this was written.
+// resumedFrom: this is a run the outpost picked up by itself after a restart cut one off, and how
+// many times in a row that work has now been picked up. resumedAt: when it last started (or, until
+// it has, when it was put in the queue). restored: how many messages of the cut-off run's
+// transcript were kept, for the feed to say.
 export type SavedWork = { id: string; label: string; task?: string; after?: string; held?: string; thread?: string; request?: SentRequest;
-  job?: { name: string; stamp: string; before?: string } };
+  job?: { name: string; stamp: string; before?: string };
+  stopped?: boolean; resumedFrom?: number; resumedAt?: number; restored?: number };
 export type SavedQueue = { queued: SavedWork[]; running: SavedWork[] };
 
 const EMPTY: SavedQueue = { queued: [], running: [] };
@@ -81,19 +87,35 @@ export const forgetSavedForTests = () => { last = new Map(); };
 // endedAs: how it ended ("done", "stopped", "running" for one the camp went down under…).
 export type RunRecord = { began: (id: string) => boolean; endedAs: (id: string) => string | undefined };
 
+// A run the outpost may pick up by itself. times: how many times in a row its work will then have
+// been picked up. again: it was itself picked up, and cut off within PICKUP_LOOP_MS of starting,
+// so whatever cut it off is likely to do so again: it's left for you.
+export type PickUp = { id: string; task?: string; times: number; again: boolean };
+export const PICKUP_LOOP_MS = 10 * 60_000;
+
 // What to put back on the queue after a restart, in the order it goes. dropped: what can't be
 // brought back (it has no request kept, or its run is already on record), for the terminal to say.
-// cutOff: the runs the restart cut off, which what's queued behind them waits for.
-export function planRestore(saved: SavedQueue, record: RunRecord): { queue: SavedWork[]; dropped: SavedWork[]; cutOff: string[] } {
+// cutOff: the runs the restart cut off, which what's queued behind them waits for. pickUp: the
+// ones of those the restart itself cut off part-way, which can be resumed without asking: not a
+// scheduled job's (the scheduler runs it again), not one you had stopped, and not one that ended
+// some other way (failed, or with something for you) just as the outpost went down.
+export function planRestore(saved: SavedQueue, record: RunRecord, now = Date.now()): { queue: SavedWork[]; dropped: SavedWork[]; cutOff: string[]; pickUp: PickUp[] } {
   const dropped: SavedWork[] = [];
+  const pickUp: PickUp[] = [];
   const cutOff = new Map<string, string>(); // run → its conversation ("" for none)
   const lastCutIn = new Map<string, string>(); // conversation → the latest run in it the restart cut off
   const back: SavedWork[] = [];
   for (const r of saved.running) {
     if (record.began(r.id)) {
-      if (record.endedAs(r.id) === "done") continue; // it finished after all, just as the camp went down
+      const ended = record.endedAs(r.id);
+      if (ended === "done") continue; // it finished after all, just as the camp went down
       cutOff.set(r.id, r.thread ?? "");
       if (r.thread) lastCutIn.set(r.thread, r.id);
+      // ("stopped" is also how a run the outpost closed under is written down, in the moment it has left.)
+      if (!r.job && !r.label.startsWith("job:") && !r.stopped && (ended === "running" || ended === "stopped")) {
+        pickUp.push({ id: r.id, ...(r.task ? { task: r.task } : {}), times: (r.resumedFrom ?? 0) + 1,
+          again: !!r.resumedFrom && typeof r.resumedAt === "number" && now - r.resumedAt < PICKUP_LOOP_MS });
+      }
     } else if (r.request) back.push({ ...r }); // taken off the queue, but it never started: it goes again
     else dropped.push(r);
   }
@@ -115,7 +137,7 @@ export function planRestore(saved: SavedQueue, record: RunRecord): { queue: Save
     const cut = w.thread ? lastCutIn.get(w.thread) : undefined;
     if (cut) { w.after = cut; w.held = RESTARTED; }
   }
-  return { queue: out, dropped, cutOff: [...cutOff.keys()] };
+  return { queue: out, dropped, cutOff: [...cutOff.keys()], pickUp };
 }
 
 // A run the restart cut off is being resumed (as `resumedAs`): what was held behind it waits for

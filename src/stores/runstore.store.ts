@@ -92,6 +92,20 @@ export class RunStore {
   abandon() { this.closed = true; held.delete(this.path); }
 }
 
+// How many messages are kept of a run's work, over every crew member's transcript of it: what a
+// run that picks it up has restored to it.
+export function keptMessages(expedition: string): number {
+  let names: string[];
+  try { names = readdirSync(RUNS_DIR); } catch { return 0; }
+  let n = 0;
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const saved = readJsonFile<SavedRun | null>(`${RUNS_DIR}/${name}`, null);
+    if (valid(saved) && saved.run.startsWith(`${expedition}:`)) n += saved.messages.length;
+  }
+  return n;
+}
+
 const INTERRUPTED = "[Interrupted: this task broke off before a result for this call was recorded. If you still need it, make the call again: anything that already changed something is not done a second time.]";
 // What a run is told when it's sent back to work it finished a moment ago (a failing check, a merge
 // that met someone else's change, findings from a review): its own transcript is above.

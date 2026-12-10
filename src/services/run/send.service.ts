@@ -13,6 +13,7 @@ import { setGoal } from "./goals.service.js";
 import { noteAsked } from "../jobs/nightshift.service.js";
 import { allTurns, latestDirect, threadFor } from "../../stores/threads.store.js";
 import { type SentRequest } from "../../stores/queuefile.store.js";
+import { keptMessages } from "../../stores/runstore.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "../../config/review.js";
 import { buildRequest, type Attachment } from "./attachments.service.js";
 import { advanceTicket, getTicket, OUTPOST_KEY } from "../projects/tickets.service.js";
@@ -23,9 +24,9 @@ import { noteFollowup, recordSignal, sendsFindingsBack } from "../../stores/sign
 import { oneTicket } from "../integrations/trackers.service.js";
 import { writeBackTo } from "../integrations/writeback.service.js";
 import { campHooksFor } from "./hooks.service.js";
-import { isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
+import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
-import { endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, planStarted, queuedWork, runningWork, sentWork, threadBusy } from "./queue.service.js";
+import { endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, threadBusy } from "./queue.service.js";
 
 export interface Answer { status: number; body: unknown }
 const answer = (status: number, body: unknown): Answer => ({ status, body });
@@ -41,14 +42,33 @@ export type Sent = Body<typeof SENT>;
 
 export async function sendMessage(body: Sent): Promise<Answer> {
   noteAsked(); // the night shift waits until you've been quiet a while
+  return body.resume ? resumeCutOff(body.resume, { said: body }) : send(body);
+}
+
+// { resume: <expedition id> }: pick up a run that was cut off or stopped, from what it had done.
+// Resume on the page comes here, and so does the outpost itself for a run a restart cut off
+// (queue.service.ts: restoreQueue), so the two start the same run. said: what was sent with it, if
+// anything was. auto: the outpost is doing it, and how many times in a row that makes for this work.
+export const PICK_UP = "Pick up where this left off and finish the job. Check what's already done before redoing anything.";
+const NOTHING_SAID = fields(SENT)({});
+export async function resumeCutOff(id: string, o: { said?: Sent; auto?: number } = {}): Promise<Answer> {
+  // A run that's still going (or waiting its turn) has nothing to pick up: a second run beside it would only get in its way.
+  if (runningWork().has(id) || queuedWork().some((q) => q.id === id)) return answer(409, { error: "That run is still going, so there's nothing to resume. Reload the page if it isn't showing as running." });
+  // (Without its turn on record there's no conversation to carry on: it would start a new one.)
+  if (o.auto && !allTurns().some((t) => t.expedition === id)) return answer(404, { error: "That run's conversation isn't on record." });
+  const said = o.said ?? NOTHING_SAID;
+  return send({ ...said, resume: id, text: said.text.trim() || PICK_UP }, o.auto);
+}
+onPickUp(async (id, times) => {
+  const a = await resumeCutOff(id, { auto: times });
+  return a.status === 200 ? undefined : String((a.body as { error?: unknown }).error ?? a.status);
+});
+
+async function send(body: Sent, auto?: number): Promise<Answer> {
   let text = body.text.trim();
   const attachments: Attachment[] = Array.isArray(body.attachments) ? body.attachments.slice(0, 30) : [];
-  // { resume: <expedition id> }: pick up a run that was cut off or stopped, from what it had done.
   const resume = body.resume;
-  let carriesOn = body.replyTo; // the run this message follows: a resume or a plan being started says which
-  // A run that's still going (or waiting its turn) has nothing to pick up: a second run beside it would only get in its way.
-  if (resume && (runningWork().has(resume) || queuedWork().some((q) => q.id === resume))) return answer(409, { error: "That run is still going, so there's nothing to resume. Reload the page if it isn't showing as running." });
-  if (resume) { carriesOn = resume; text ||= "Pick up where this left off and finish the job. Check what's already done before redoing anything."; }
+  let carriesOn = resume ?? body.replyTo; // the run this message follows: a resume or a plan being started says which
   // { start: <plan card id> }: start a plan you approved earlier to start later. It carries on
   // the conversation it was planned in, already approved, and goes once.
   let held: { text: string; ask: string } | undefined;
@@ -176,7 +196,7 @@ export async function sendMessage(body: Sent): Promise<Answer> {
     isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
     ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside, ...(hookContext ? { hookContext } : {}),
   };
-  const w = enqueue(sentWork(request, built));
+  const w = enqueue({ ...sentWork(request, built), ...(resume && auto ? { resumedFrom: auto, resumedAt: Date.now(), restored: keptMessages(resume) } : {}) });
   if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
   // Resuming a run the restart cut off: what was queued behind it waits for this run instead.
   if (resume) followResumed(resume, w.id);
@@ -188,7 +208,7 @@ export async function sendMessage(body: Sent): Promise<Answer> {
   // run it's about is the one the conversation is with (someone who stepped in for a turn
   // isn't it). Not while the conversation still has work going or waiting (that's a message
   // sent alongside, not an answer to how it went), and not for starting a plan you'd approved.
-  if (replyTo && thread && !held) {
+  if (replyTo && thread && !held && !auto) {
     const before = allTurns().filter((t) => t.thread === conversation && t.expedition !== w.id);
     const last = [...before].reverse().find((t) => !t.aside) ?? before[before.length - 1];
     const about = { thread: conversation, project: project.id };
