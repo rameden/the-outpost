@@ -11,13 +11,12 @@
 // node_modules/.bin/tsc) is linked in as node_modules/typescript beside the linked folder, outside
 // it: the crew's folder and its git status stay as the case wrote them.
 //
-// The server is started and given the folder before the case begins (warmLsp), as it would be
-// by the crew's first look round the folder in a session already under way: a cold start takes
+// The server is started and given one of the folder's files before the case begins (warmLsp), as it
+// would be by the crew's first look round the folder in a session already under way: a cold start takes
 // longer than the second and a half an edit waits for its errors, and that would measure how fast
 // the machine starts tsserver, not what the errors do for the work.
 
 import { existsSync, mkdirSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
-import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 
 const REPO = join(import.meta.dirname, "..");
@@ -28,9 +27,14 @@ export const evalLspOn = () => process.env.EVAL_LSP === "on";
 /** The repository's typescript-language-server, and the TypeScript 5 with tsserver it should use. */
 export function lspTools(): { server: string; typescript: string } {
   const server = join(REPO, "node_modules", "typescript-language-server", "lib", "cli.mjs");
-  const typescript = dirname(createRequire(join(REPO, "evals", "tsserver", "package.json")).resolve("typescript/package.json"));
+  // Only the nested copy: resolving "typescript" from evals/tsserver would fall through to the
+  // root's TypeScript 7 when the nested folder is missing, as it is in a worktree whose
+  // node_modules was copied in from another checkout (npm ci makes it; a copy of node_modules doesn't).
+  const typescript = join(REPO, "evals", "tsserver", "node_modules", "typescript");
   if (!existsSync(server)) throw new Error("typescript-language-server isn't installed: run npm ci");
-  if (!existsSync(join(typescript, "lib", "tsserver.js"))) throw new Error(`No tsserver in ${typescript}: run npm ci`);
+  if (!existsSync(join(typescript, "lib", "tsserver.js"))) {
+    throw new Error("evals/tsserver/node_modules has no TypeScript 5 (a worktree's copied node_modules leaves it out): run npm ci, or npm install --prefix evals/tsserver --no-package-lock");
+  }
   return { server: realpathSync.native(server), typescript: realpathSync.native(typescript) };
 }
 
@@ -75,8 +79,12 @@ export async function warmLsp(name: string, ms = 30_000): Promise<void> {
   };
   walk(link.path);
   if (!files.length) return;
+  // One file, as a first read would open: the server loads the whole project for it. Opening them
+  // all would leave the server re-checking up to MAX_OPEN files after every change, and in a large
+  // folder its word on an edit would miss its time; the crew's own reads open the files it looks at.
+  files.sort();
   const said: string[] = [];
-  lsp.lspWarm(link, files, (text) => said.push(text));
+  lsp.lspWarm(link, files.slice(0, 1), (text) => said.push(text));
   const by = Date.now() + ms;
   while (!lsp.lspServers().some((s) => s.up && s.root === realpathSync.native(link.path)) && Date.now() < by) await new Promise((r) => setTimeout(r, 25));
   if (!lsp.lspServers().some((s) => s.up)) throw new Error(`--lsp on: the language server for links/${name} didn't start${said.length ? `: ${said.join(" ")}` : ""}`);

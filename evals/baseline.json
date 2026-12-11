@@ -137,29 +137,6 @@
         "refused": 1
       }
     },
-    "code-typeerror-feedback": {
-      "trials": 5,
-      "passRate": 1,
-      "cost": 0.0333,
-      "tokens": {
-        "in": 80306,
-        "out": 1454
-      },
-      "models": [
-        "Artificer: sonnet-5-5 · high"
-      ],
-      "seconds": 11,
-      "measures": {
-        "turns": 10,
-        "toolCalls": 9,
-        "toolsBeforeEdit": 5,
-        "readsBeforeEdit": 3,
-        "sentBack": 0,
-        "lspReports": 0,
-        "crewSent": 1,
-        "refused": 0
-      }
-    },
     "expedition-parallel": {
       "trials": 5,
       "passRate": 1,

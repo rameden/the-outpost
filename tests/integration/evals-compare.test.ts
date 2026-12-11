@@ -29,6 +29,10 @@ test("trials become one line per case: pass rate, and the middle cost, tokens an
   assert.equal(s["expedition-parallel"].trials, 1);
   // An older saved run has no tokens or models; two trials take the point between them.
   assert.deepEqual(summarise([{ id: "x", pass: true, cost: 0.1 }, { id: "x", pass: false, cost: 0.2 }]).x, { trials: 2, passRate: 0.5, cost: 0.15, tokens: { in: 0, out: 0 }, models: [], seconds: 0 });
+  // Fresh, cache-read and cache-write tokens are kept apart when every trial has them, beside the total.
+  const t = (fresh: number, cacheRead: number, cacheWrite: number) => ({ in: fresh + cacheRead + cacheWrite, out: 10, fresh, cacheRead, cacheWrite });
+  assert.deepEqual(summarise([{ id: "y", pass: true, tokens: t(10, 70_000, 3_000) }, { id: "y", pass: true, tokens: t(12, 90_000, 5_000) }]).y.tokens, { in: 84_011, out: 10, fresh: 11, cacheRead: 80_000, cacheWrite: 4_000 });
+  assert.deepEqual(summarise([{ id: "y", pass: true, tokens: t(10, 70_000, 3_000) }, { id: "y", pass: true, tokens: { in: 50, out: 1 } }]).y.tokens, { in: 36_530, out: 6 });
   // A saved run is read either way: by its own summary, or from its trials.
   assert.deepEqual(summaryOf(saved()), s);
   assert.deepEqual(summaryOf({ cases: { x: line(3, 3) }, results: [] }), { x: line(3, 3) });

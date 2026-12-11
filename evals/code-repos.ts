@@ -6,7 +6,9 @@
 //                 another name (roundToCent), and that is where the bug is. Two other `round`s,
 //                 both right, are there to be found by a grep.
 //   DATES_FILES   formatDate(date, locale), called from twelve files, one through an alias.
-//   LEDGER_FILES  TypeScript: parseAmount() and the two files that use it, checked with tsc.
+//   LEDGER_FILES  TypeScript, checked with tsc: the large repo's areas, typed, and parseAmount(),
+//                 shared/money.ts's default export, imported by four files as parseAmount and
+//                 by src/tax/vat.ts as toCents, so that one never names it.
 //   ACCOUNTS      TypeScript: a change to findUser()'s return type, applied, with change.diff
 //                 beside it. Two callers were updated with it; profile.ts wasn't.
 
@@ -158,50 +160,135 @@ export const DATES_FILES: Record<string, string> = {
 export const TSC = join(import.meta.dirname, "..", "node_modules", "typescript", "lib", "tsc.js");
 /** The folder's own check: the repo's tsc, by its full path (the folder has no node_modules of its own). */
 export const TSC_CHECK = `node "${TSC}" -p . --pretty false`;
+export const MONEY = "src/shared/money.ts";
 export const MONEY_ORIGINAL = [
   "/** An amount written as text (\"12.50\") in whole cents (1250). Throws on text that isn't an amount. */",
-  "export function parseAmount(text: string): number {",
+  "export default function parseAmount(text: string): number {",
   "  const n = Number(text.trim());",
   "  if (text.trim() === '' || !Number.isFinite(n)) throw new Error(`Not an amount: ${text}`);",
   "  return Math.round(n * 100);",
   "}",
   "",
 ].join("\n");
-export const LEDGER_FILES: Record<string, string> = {
-  "README.md": "# Ledger\n\nAmounts arrive as text and are kept in whole cents. `node <tsc> -p .` checks the types.\n",
-  "package.json": JSON.stringify({ name: "ledger", private: true, type: "module" }, null, 2) + "\n",
-  "tsconfig.json": JSON.stringify({
-    compilerOptions: { strict: true, noEmit: true, target: "es2022", module: "nodenext", moduleResolution: "nodenext", allowImportingTsExtensions: true, verbatimModuleSyntax: true, types: [], skipLibCheck: true },
-    include: ["src"],
-  }, null, 2) + "\n",
-  "src/money.ts": MONEY_ORIGINAL,
-  "src/cart.ts": [
-    "import { parseAmount } from './money.ts';",
-    "",
-    "export type Line = { price: string; qty: number };",
-    "",
-    "/** One line of a cart, in cents. */",
-    "export function lineTotal(line: Line): number {",
-    "  return parseAmount(line.price) * line.qty;",
-    "}",
-    "",
-    "/** A cart, in cents. */",
-    "export function cartTotal(lines: Line[]): number {",
-    "  return lines.reduce((sum, line) => sum + lineTotal(line), 0);",
-    "}",
-    "",
-  ].join("\n"),
-  "src/receipt.ts": [
-    "import { parseAmount } from './money.ts';",
-    "",
-    "/** A receipt line: \"Tea: 2.50\". */",
-    "export function receiptLine(label: string, price: string): string {",
-    "  const cents = parseAmount(price);",
-    "  return `${label}: ${(cents / 100).toFixed(2)}`;",
-    "}",
-    "",
-  ].join("\n"),
+/** The files that import money.ts as parseAmount, which a search by that name finds, and the line each breaks on. */
+export const NAMED_CALLERS: Record<string, { text: string; breaks: string; fixed: string }> = {
+  "src/cart/cart.ts": {
+    text: [
+      "import parseAmount from '../shared/money.ts';",
+      "",
+      "export type Line = { price: string; qty: number };",
+      "",
+      "/** One line of a cart, in cents. */",
+      "export function lineTotal(line: Line): number {",
+      "  return parseAmount(line.price) * line.qty;",
+      "}",
+      "",
+      "/** A cart, in cents. */",
+      "export function cartTotal(lines: Line[]): number {",
+      "  return lines.reduce((sum, line) => sum + lineTotal(line), 0);",
+      "}",
+      "",
+    ].join("\n"),
+    breaks: "return parseAmount(line.price) * line.qty;", fixed: "return (parseAmount(line.price) ?? 0) * line.qty;",
+  },
+  "src/email/receipt.ts": {
+    text: [
+      "import parseAmount from '../shared/money.ts';",
+      "",
+      "/** A receipt line: \"Tea: 2.50\". */",
+      "export function receiptLine(label: string, price: string): string {",
+      "  const cents = parseAmount(price);",
+      "  return `${label}: ${(cents / 100).toFixed(2)}`;",
+      "}",
+      "",
+    ].join("\n"),
+    breaks: "const cents = parseAmount(price);", fixed: "const cents = parseAmount(price) ?? 0;",
+  },
+  "src/billing/invoice.ts": {
+    text: [
+      "import parseAmount from '../shared/money.ts';",
+      "import { formatMoney } from '../shared/money-format.ts';",
+      "",
+      "export type InvoiceLine = { label: string; price: string; qty: number };",
+      "",
+      "/** What an invoice comes to, as text: \"25.00 EUR\". */",
+      "export function invoiceTotal(lines: InvoiceLine[]): string {",
+      "  return formatMoney(lines.reduce((sum, line) => sum + parseAmount(line.price) * line.qty, 0));",
+      "}",
+      "",
+    ].join("\n"),
+    breaks: "sum + parseAmount(line.price) * line.qty", fixed: "sum + (parseAmount(line.price) ?? 0) * line.qty",
+  },
+  "src/payments/refund.ts": {
+    text: [
+      "import parseAmount from '../shared/money.ts';",
+      "",
+      "/** What goes back on a refund, in cents (a negative amount): the amount paid, less a share kept back. */",
+      "export function refundCents(paid: string, keptShare = 0): number {",
+      "  return -Math.round(parseAmount(paid) * (1 - keptShare));",
+      "}",
+      "",
+    ].join("\n"),
+    breaks: "Math.round(parseAmount(paid) * (1 - keptShare))", fixed: "Math.round((parseAmount(paid) ?? 0) * (1 - keptShare))",
+  },
 };
+/** The caller no name leads to: it takes money.ts's default export under a name of its own. */
+export const VAT = "src/tax/vat.ts";
+export const VAT_ORIGINAL = [
+  "import toCents from '../shared/money.ts';",
+  "",
+  "/** VAT on a price, in whole cents: vatOn(\"10.00\", 0.2) is 200. */",
+  "export function vatOn(price: string, rate: number): number {",
+  "  return Math.round(toCents(price) * rate);",
+  "}",
+  "",
+].join("\n");
+// The rest of the ledger: the large repo's areas and kinds, typed. A third of them show amounts
+// through money-format.ts, so a grep for "money" turns up dozens of files that don't use money.ts.
+const SHOWS_MONEY = new Set(["format", "export", "rules", "model", "mapper"]);
+function typedModule(ai: number, ki: number): string {
+  const area = AREAS[ai], kind = KIND_NAMES[ki];
+  const [first, second] = definedIn(area, kind);
+  const { area: nArea, kind: nKind, name: dep } = dependencyOf(area, kind);
+  const shows = SHOWS_MONEY.has(kind);
+  return [
+    `import { ${dep} } from '../${nArea}/${nKind}.ts';`,
+    ...(shows ? ["import { formatMoney } from '../shared/money-format.ts';"] : []),
+    "",
+    "type Item = Record<string, unknown>;",
+    "",
+    `/** ${KINDS[kind][2]} ${area}: ${KINDS[kind][0]} one. */`,
+    `export function ${first}(input: Item | null): Item | null {`,
+    "  if (input == null) return null;",
+    shows ? `  return { ...input, ${kind}: '${area}', shown: formatMoney(Number(input.cents ?? 0)) };` : `  return { ...input, ${kind}: '${area}' };`,
+    "}",
+    "",
+    `/** ${KINDS[kind][2]} ${area}: ${KINDS[kind][1]} one, after ${dep}. */`,
+    `export function ${second}(input: Item | null): Item | null {`,
+    `  return ${dep}(${first}(input));`,
+    "}",
+    "",
+  ].join("\n");
+}
+/** The ledger, as files: ~300 typed modules, money.ts, the four callers that name parseAmount and vat.ts. */
+export function ledgerRepo(): Record<string, string> {
+  const files: Record<string, string> = {};
+  AREAS.forEach((area, ai) => KIND_NAMES.forEach((kind, ki) => { files[`src/${area}/${kind}.ts`] = typedModule(ai, ki); }));
+  return {
+    ...files,
+    "README.md": "# Ledger\n\nAmounts arrive as text and are kept in whole cents. Twenty areas, one folder each under src/; money is in src/shared. `node <tsc> -p .` checks the types.\n",
+    "package.json": JSON.stringify({ name: "ledger", private: true, type: "module" }, null, 2) + "\n",
+    "tsconfig.json": JSON.stringify({
+      compilerOptions: { strict: true, noEmit: true, target: "es2022", module: "nodenext", moduleResolution: "nodenext", allowImportingTsExtensions: true, verbatimModuleSyntax: true, types: [], skipLibCheck: true },
+      include: ["src"],
+    }, null, 2) + "\n",
+    [MONEY]: MONEY_ORIGINAL,
+    "src/shared/money-format.ts": "/** Whole cents as text with the currency: formatMoney(1250) is \"12.50 EUR\". */\nexport function formatMoney(cents: number, currency = 'EUR'): string {\n  return `${(cents / 100).toFixed(2)} ${currency}`;\n}\n",
+    ...Object.fromEntries(Object.entries(NAMED_CALLERS).map(([f, c]) => [f, c.text])),
+    [VAT]: VAT_ORIGINAL,
+  };
+}
+export const LEDGER_FILES = ledgerRepo();
 
 // ---------- The accounts change, for the Warden ----------
 const REPO_BEFORE = [
