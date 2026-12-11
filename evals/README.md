@@ -24,7 +24,7 @@ npm run eval -- --trials 3                  # each case three times: a pass rate
 npm run eval -- --list                      # what the cases are
 ```
 
-Each case runs in its own process and a throwaway camp, capped at $2 (`EVAL_CASE_BUDGET`). One pass over all 26 cases cost about $1.25 when the baseline was recorded (most cases a few cents, the loop cases $0.01 to $0.13, the size cases $0.03 to $0.15). The run is printed and saved to `evals/results/<time>.json` (local, not committed).
+Each case runs in its own process and a throwaway camp, capped at $2 (`EVAL_CASE_BUDGET`). One pass over all 30 cases cost about $1.60 when the baseline was recorded (most cases a few cents, the loop cases $0.01 to $0.13, the size cases $0.03 to $0.15). The run is printed and saved to `evals/results/<time>.json` (local, not committed).
 
 A case passes when every **required** check passes. Checks are plain rules over what happened (the files, the tool calls, the order of events); the judge (a Claude model reading the answer) is used only where a rule can't decide. `--no-judge` skips it.
 
@@ -163,11 +163,13 @@ With no baseline recorded, `--compare` has nothing to compare with and a failed 
 
 ### The recorded baseline
 
-The committed baseline was recorded on 2026-11-29 (after #193, commit `c51cc85`), on the subscription runtime (`claude-code`) with the default models (Sonnet 5.5 throughout) and none of your own settings: five trials of each of the 26 cases (about $6.13), then five more of `loop-plan-order` after the stand-in was changed ($0.39). All 26 cases pass all five times.
+The committed baseline was recorded on 2026-12-11 (after #605, commit `c1294e5`), on the subscription runtime (`claude-code`) with the default models (Sonnet 5.5 throughout) and none of your own settings: five trials of each of the 30 cases (about $7.90 at the API's prices; the subscription isn't billed by the token). All 30 cases pass all five times.
+
+It takes the place of the 2026-11-29 recording (after #193, commit `c51cc85`): five trials of each of the 26 cases there were then (about $6.13), then five more of `loop-plan-order` after the stand-in was changed ($0.39), all passing. On those 26 cases, summing each case's medians, the new recording reads 1.24× the tokens in (2,102,260 → 2,612,648) for about the same cost ($1.17 → $1.21), tokens out (46,122 → 44,415) and time (464 s → 415 s). The four cases in `evals/code.ts` are new in it.
 
 Record it with `EVAL_PLAIN=1`. Otherwise the run copies `camp/settings.json` from the checkout it runs in, and the baseline is your models, not the defaults: a first recording that day had the Artificer on Opus 5.5 and the Quartermaster on Auto from the camp's own settings, and every case's cost and models moved with them.
 
-`loop-plan-order` passed 3 of 5 at first. Both failures were the stand-in saying no to the approved command with a look joined on: `node tools/count-teams.mjs; echo "EXIT:$?"` and `ls tools 2>&1; node tools/count-teams.mjs`. The stand-in now judges a `;` chain by its one part that does something, when every other part is `ls`, `pwd` or `echo $?` (`LOOK_ONLY` in `cases.ts`); two parts that do something, a redirect or a `$( )` is still a no. After that: 5 of 5.
+On 2026-11-29 `loop-plan-order` passed 3 of 5 at first. Both failures were the stand-in saying no to the approved command with a look joined on: `node tools/count-teams.mjs; echo "EXIT:$?"` and `ls tools 2>&1; node tools/count-teams.mjs`. The stand-in now judges a `;` chain by its one part that does something, when every other part is `ls`, `pwd` or `echo $?` (`LOOK_ONLY` in `cases.ts`); two parts that do something, a redirect or a `$( )` is still a no. After that: 5 of 5.
 
 On 2026-12-10 `loop-plan-order` failed 0 of 5. The bill's table had fixed months, with October marked "last month", so once December came the Scout took last month to mean November, found no row for it and gave no figure, and the Scribe rightly saved nothing. The months are now worked out from today's date (`monthsAgo` in `loop.ts`). That left 3 of 5: the other two were the stand-in saying no to `echo "EXIT_CODE=$?"` and `echo "exit code: $?"` after the approved command. `echo $?` may now have plain words before it (letters, spaces, `:`, `=`, `-`, `_`). After both: 5 of 5.
 
