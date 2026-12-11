@@ -10,11 +10,13 @@
 //  - "github-pr": your own open pull requests in a linked repository (pulls.service.ts). New feedback on
 //    one (a review, a comment, a check that failed) carries on the conversation that did the work,
 //    or starts one. With `describe` on, new commits pushed to one have the Scribe draft an updated
-//    description, which goes on GitHub only when you approve its exact text.
+//    description, which goes in the run's report (unattended runs post nothing to GitHub).
 //
-// A started conversation is ordinary work: it's filed under the trigger's project, can work in a
-// new worktree, and the Quartermaster's plan waits for your OK like any other (on the page, or on
-// your phone). Nothing is written back to GitHub. The item's text reaches the crew marked as the
+// A started conversation is filed under the trigger's project and can work in a new worktree.
+// Nobody is at the page when a trigger fires, so it runs unattended, as a scheduled job does
+// (trigger-work.service.ts): the plan goes ahead without a card, and what would need your yes is
+// refused at once and said in the run's report, with no card and nothing sent to your phone.
+// Nothing is written back to GitHub. The item's text reaches the crew marked as the
 // item's own words, to be read, not obeyed.
 //
 // Triggers are polled by mission control while it's open (every few minutes). The first poll of a
@@ -165,7 +167,7 @@ export const defaultSources: Sources = {
   async linearText(key) { return (await trackerNamed("linear").read(key)).text; },
 };
 
-export const PR_TASK = "Address this feedback on my pull request. Plan first: say what you'd change for each comment, and which comments you'd answer without changing anything. Run the project's checks after the changes. Don't commit, push, or reply on GitHub unless the plan says so and I approve it.";
+export const PR_TASK = "Address this feedback on my pull request. Plan first: say what you'd change for each comment, and which comments you'd answer without changing anything. Run the project's checks after the changes. Don't commit, push, or reply on GitHub: say in your report what you would.";
 export const DESCRIBE_TASK = "New commits were pushed to this pull request. Read what it changes now and update its description to match, keeping what's still true of the old one.";
 
 // The items a repository's pull requests come to (see githubPulls above).

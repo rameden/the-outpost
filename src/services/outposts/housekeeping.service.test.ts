@@ -146,7 +146,7 @@ test("each step waits for your yes, shows exactly what goes, and a no leaves eve
   // A scheduled job has nobody to approve: it can look, not clean.
   asks = [];
   await withExpedition({ id: "job-run", unattended: true }, async () => {
-    assert.match(await tool({ action: "clean", step: "uploads" }), /Not done: this is a scheduled job/);
+    assert.match(await tool({ action: "clean", step: "uploads" }), /Not done: this run was started by a scheduled job or a trigger/);
     assert.match(await tool({ action: "report" }), /5 things could be cleaned up/);
   });
   assert.equal(asks.length, 0);

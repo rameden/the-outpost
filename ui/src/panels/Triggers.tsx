@@ -24,7 +24,7 @@ export function Triggers({ S, refresh }: Panel) {
   return (
     <div className="wiki-group">
       <h4>Triggers</h4>
-      <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket or a Linear issue matches a filter, or one of your own pull requests gets new feedback. Each one is ordinary work: its plan waits for your OK. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
+      <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket or a Linear issue matches a filter, or one of your own pull requests gets new feedback. Nobody is at the page when one fires, so it runs as a scheduled job does: its plan goes ahead, and anything that would need your yes (a command outside the sandbox, a post on GitHub, a connector write) isn't done but said in its report, in the conversation. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
       {list.length > 0 && (
         <ul className="list">
           {list.map((t) => (
@@ -61,7 +61,7 @@ function TriggerForm({ S, done }: { S: CampState; done: () => void }) {
   const [jql, setJql] = useState("");
   const [lin, setLin] = useState({ team: "", state: "", assignee: "", label: "" });
   const ISSUE_TASK = "Fix what this describes. Plan first; keep the change small and add a test.";
-  const PR_TASK = "Address this feedback on my pull request. Plan first: say what you'd change for each comment, and which comments you'd answer without changing anything. Run the project's checks after the changes. Don't commit, push, or reply on GitHub unless the plan says so and I approve it.";
+  const PR_TASK = "Address this feedback on my pull request. Plan first: say what you'd change for each comment, and which comments you'd answer without changing anything. Run the project's checks after the changes. Don't commit, push, or reply on GitHub: say in your report what you would.";
   const [task, setTask] = useState(ISSUE_TASK);
   // Changing what's watched swaps the suggested wording, unless you've written your own.
   const pick = (k: typeof kind) => { setKind(k); setTask((was) => (was === ISSUE_TASK || was === PR_TASK ? (k === "github-pr" ? PR_TASK : ISSUE_TASK) : was)); };
@@ -102,7 +102,7 @@ function TriggerForm({ S, done }: { S: CampState; done: () => void }) {
         </select></label>
         {kind === "github-issue"
           ? <label>Label <input id="trigger-label" value={label} onChange={(ev) => setLabel(ev.target.value)} /></label>
-          : <label className="switch"><input id="trigger-describe" type="checkbox" checked={describe} onChange={(ev) => setDescribe(ev.target.checked)} /> After new commits are pushed, have the {nameNow("Scribe")} draft an updated description for you to approve</label>}
+          : <label className="switch"><input id="trigger-describe" type="checkbox" checked={describe} onChange={(ev) => setDescribe(ev.target.checked)} /> After new commits are pushed, have the {nameNow("Scribe")} draft an updated description, put in its report for you to post</label>}
       </> : kind === "linear" ? <>
         <div className="meta">Leave all four empty to use the {w("camp")}'s own filter (set under Connectors). Any you fill in replace its part; the rest stay as it has them. An issue starts work when it comes to match after the trigger is added, whenever it was made.</div>
         <label>Team <input id="trigger-linear-team" value={lin.team} placeholder="A team key like ENG" onChange={(ev) => setLin({ ...lin, team: ev.target.value })} /></label>

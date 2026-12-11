@@ -398,7 +398,7 @@ export const scheduleJob: Tool = {
   }; },
   run: async (input) => {
     const { name, schedule, task, model, effort, maxTurns, watch } = input;
-    if (campMode.unattended) return "Scheduled jobs can't create other jobs.";
+    if (campMode.unattended) return "A run started by a scheduled job or a trigger can't create jobs.";
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) return `Job names must be kebab-case (got '${name}').`;
     const extras = jobExtras(input, name, loadJobs().map((j) => j.name));
     if ("error" in extras) return extras.error;
@@ -450,7 +450,7 @@ export const cancelJob: Tool = {
     input_schema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
   },
   run: async ({ name }) => {
-    if (campMode.unattended) return "Scheduled jobs can't cancel jobs.";
+    if (campMode.unattended) return "A run started by a scheduled job or a trigger can't cancel jobs.";
     const jobs = loadJobs();
     if (!jobs.some((j) => j.name === name)) return `No job named "${name}".`;
     saveJobs(jobs.filter((j) => j.name !== name));

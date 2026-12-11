@@ -760,7 +760,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + SANDBOX_HINT;
       }
       if (campMode.unattended) {
-        return "Not run: this is a scheduled job with nobody here to approve that command. " + (leaves ? LISTEN_WHY + " " : "") +
+        return "Not run: this run was started by a scheduled job or a trigger, with nobody here to approve that command. " + (leaves ? LISTEN_WHY + " " : "") +
           "Only simple read-only commands (ls, git status, git diff…) run unattended. Report what you would have run.";
       }
       // The reviewer (if you turned it on) may clear a routine command; otherwise it says why you're being asked.

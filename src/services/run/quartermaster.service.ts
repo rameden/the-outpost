@@ -248,7 +248,7 @@ function makeSubmitPlan(exp: Expedition): Tool {
 }
 
 // A question for the user, when the Quartermaster can't sensibly guess (which of two readings
-// they meant, a choice only they can make). Scheduled jobs never ask: nobody is there.
+// they meant, a choice only they can make). Scheduled jobs and triggers never ask: nobody is there.
 const askUser: Tool = {
   def: {
     name: "ask_user",
@@ -259,7 +259,7 @@ const askUser: Tool = {
     input_schema: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
   },
   run: async ({ question }) => {
-    if (campMode.unattended) return "Nobody is here to answer (this is a scheduled job). Make a sensible assumption and say so in your report.";
+    if (campMode.unattended) return "Nobody is here to answer (this run was started by a scheduled job or a trigger). Make a sensible assumption and say so in your report.";
     const answer = await ask({ kind: "question", title: say("❓ The Quartermaster asks:"), body: String(question) });
     return answer ? `The user answered: "${answer}"` : "The user gave no answer. Make a sensible assumption and say so.";
   },
@@ -1162,7 +1162,8 @@ export async function runDirect(
   replyTo?: string,
   more: { workspaces?: Record<string, Workspace>; steering?: Steering; extraSystem?: string; stillRunning?: (expedition: string) => boolean;
     project?: string; links?: string[]; without?: string[]; jira?: string; linear?: string; ticket?: string; model?: string; by?: string;
-    aside?: boolean } = {} // aside: stepping into someone else's conversation for one turn
+    aside?: boolean;    // aside: stepping into someone else's conversation for one turn
+    unattended?: boolean } = {} // unattended: nobody is at the page (a trigger fired it): what needs a yes is refused, as on a scheduled job
 ): Promise<AgentResult | null> {
   const who = findCrew(adventurer);
   if (who?.id === "quartermaster") return runExpedition(task, { source, attached, signal, id, replyTo, ...more });
@@ -1188,7 +1189,7 @@ export async function runDirect(
   // (Stepping in for one turn carries nothing on for the run after it: it only reads what there is.)
   const carries = thread && replyTo ? (more.aside ? pickUpFrom(turn.thread, replyTo) : carryOn(turn.thread, id, replyTo)) : undefined;
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached) }, () => withQuest(questId, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached) }, () => withQuest(questId, async () => {
       // One writer at a time in a linked folder, here too: another conversation may be working in it.
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
       const folders = foldersToLock(spec);

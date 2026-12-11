@@ -95,7 +95,7 @@ export function mayActFor(self: string): (what: string) => Promise<{ no?: string
     const gate = browserGate("act", page.url, { level: approvalNow(), unattended: isUnattended() });
     if (gate === "free") return {};
     const host = hostOf(page.url);
-    if (gate === "refuse") return { no: `Not done: ${host} isn't a local page, and this is a scheduled job with nobody here to approve clicking and typing on other sites. Report what you would have done.` };
+    if (gate === "refuse") return { no: `Not done: ${host} isn't a local page, and this run was started by a scheduled job or a trigger, with nobody here to approve clicking and typing on other sites. Report what you would have done.` };
     const key = `${self}\n${currentRunKey()}\n${host}`;
     if (approved.has(key)) return {};
     const said = await ask({

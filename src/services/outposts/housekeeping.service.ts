@@ -296,7 +296,7 @@ export const housekeeping: Tool = {
     }
     if (action !== "clean") return `Unknown action "${action}". Use "report" or "clean".`;
     if (!(STEPS as readonly string[]).includes(step)) return `Give the step to clean: one of ${STEPS.join(", ")}.`;
-    if (campMode.unattended) return "Not done: this is a scheduled job, and nobody is here to approve a clean-up. Report what could be cleaned instead.";
+    if (campMode.unattended) return "Not done: this run was started by a scheduled job or a trigger, and nobody is here to approve a clean-up. Report what could be cleaned instead.";
     // Worked out afresh: what's approved is what's there now.
     const [found] = await findings(step as Step);
     if (!found) return `Nothing to clean for "${step}" right now.`;
