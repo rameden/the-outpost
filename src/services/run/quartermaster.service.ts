@@ -101,14 +101,29 @@ type Expedition = { planApproved: boolean; job?: string; parked?: { text: string
 // A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
 // steps that are in it unchanged (same number, same words) and had finished under the last one.
 // The same holds for a plan picked up from a run that broke off: its board is what was (runExpedition).
+// A step it keeps that is out now is out on the new plan too (revisedTo).
 function standPlan(exp: Expedition, steps: PlanStepLine[]) {
   const was = exp.board;
   const unchanged = (s: PlanStepLine) => was?.steps.find((o) => o.n === s.n)?.text === s.text;
   const done = new Set(steps.filter((s) => was?.done.has(s.n) && unchanged(s)).map((s) => s.n));
-  exp.board = { steps, out: new Map(), done, ended: new Map(), waiting: new Map(), unmerged: new Map(),
+  const out = new Map(steps.filter((s) => was?.out.get(s.n) && unchanged(s)).map((s) => [s.n, was!.out.get(s.n)!]));
+  exp.board = { steps, out, done, ended: new Map(), waiting: new Map(), unmerged: new Map(),
     reports: new Map([...(was?.reports ?? [])].filter(([n]) => done.has(n))), turned: new Set(),
     ...(was?.before ? { before: new Set([...was.before].filter((n) => done.has(n))) } : {}) };
+  if (was) revisedTo.set(was, exp.board);
   keepBoard(exp);
+}
+// A plan revised while a step of it is out (a dispatch sent in the same turn as submit_plan starts
+// before it): the quest holds the board it went out under. How it comes back lands there and on
+// each board that took that one's place keeping the step as it was (same number, same words), so
+// the plan that stands knows, and so does the board on disk. A revision that reworded or dropped
+// the step ends the trail: the quest finishes without bringing the step back.
+const revisedTo = new WeakMap<PlanBoard, PlanBoard>();
+function boardsFor(board: PlanBoard, n: number): PlanBoard[] {
+  const text = board.steps.find((s) => s.n === n)?.text;
+  const all = [board];
+  for (let b = revisedTo.get(board); b && b.steps.find((s) => s.n === n)?.text === text; b = revisedTo.get(b)) all.push(b);
+  return all;
 }
 // The board as it stands goes to disk (planboard.store.ts): when the plan stands, when a quest comes
 // back (a step done, a review, a folder nothing checked) and when full work goes out. What review
@@ -365,7 +380,9 @@ function makeDispatch(exp: Expedition): Tool {
         if (!turn.go) return turn.why;
         task += handOn(board, turn.waited); // (it is out on the board from here on, so a step sent in the same turn sees it)
       }
-      const ended = (how: string) => { if (board && onPlan !== undefined) { if (how === "done") board.done.add(onPlan); else board.ended.set(onPlan, how.replace(/_/g, " ")); } };
+      // Where the step's outcome lands: its board, and the plan that stands if a revision kept the step (boardsFor).
+      const boards = () => (board && onPlan !== undefined ? boardsFor(board, onPlan) : []);
+      const ended = (how: string) => { for (const b of boards()) { if (how === "done") b.done.add(onPlan!); else b.ended.set(onPlan!, how.replace(/_/g, " ")); } };
       // A fix to a step's work goes back to whoever did it, with their own transcript of it.
       const earlier = exp.sessions?.get(Number(follows));
       const carried: Carried = earlier && earlier.who === spec.id ? earlier.carried : {};
@@ -376,9 +393,9 @@ function makeDispatch(exp: Expedition): Tool {
         if (shownStep !== undefined && carried.messages?.length) (exp.sessions ??= new Map()).set(shownStep, { who: spec.id, name: spec.name, carried });
         if (!back) { ended("stopped"); keepBoard(exp); return `Not sent: the ${w("expedition")} was stopped.`; }
         ended(back.result.status);
-        if (board && onPlan !== undefined && back.result.status === "done") {
-          if (back.kept) board.unmerged.set(onPlan, back.kept); else board.unmerged.delete(onPlan);
-          board.reports.set(onPlan, { who: spec.name, text: shortened(back.text, REPORT_HAND_ON) });
+        if (back.result.status === "done") for (const b of boards()) {
+          if (back.kept) b.unmerged.set(onPlan!, back.kept); else b.unmerged.delete(onPlan!);
+          b.reports.set(onPlan!, { who: spec.name, text: shortened(back.text, REPORT_HAND_ON) });
         }
         // On disk before the Quartermaster hears of it: a restart from here on knows the step finished,
         // and what review needs of the quest's work (who wrote it, a review, a folder nothing checked).
@@ -408,7 +425,7 @@ function makeDispatch(exp: Expedition): Tool {
         throw err;
       } finally {
         exp.out = (exp.out ?? 1) - 1;
-        if (board && onPlan !== undefined) { board.out.set(onPlan, (board.out.get(onPlan) ?? 1) - 1); boardTurned(board); }
+        for (const b of boards()) { b.out.set(onPlan!, Math.max(0, (b.out.get(onPlan!) ?? 0) - 1)); boardTurned(b); }
       }
     },
   };
