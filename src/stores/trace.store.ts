@@ -19,7 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { createHash } from "node:crypto";
 import { dirname, posix } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { writeAtomic } from "../utils/atomic.js";
+import { PRIVATE_FILE, writeAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
 import { safeName } from "../utils/paths.js";
 import { sha256 } from "../utils/hash.js";
@@ -160,7 +160,7 @@ export function startTrace(start: TraceStart, now = Date.now()): Trace {
   let broken = false; // one failed write (a full disk) and the trace stops trying
   const write = (line: Record<string, unknown>) => {
     if (broken || ended) return;
-    try { appendFileSync(working, JSON.stringify({ t: new Date().toISOString(), ...line }, lean) + "\n"); }
+    try { appendFileSync(working, JSON.stringify({ t: new Date().toISOString(), ...line }, lean) + "\n", { mode: PRIVATE_FILE }); }
     catch { broken = true; }
   };
   const sentMemo = new Map<string, Sent>();
