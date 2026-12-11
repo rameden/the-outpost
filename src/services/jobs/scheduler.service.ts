@@ -23,6 +23,7 @@ import { dateTime } from "../../shared/dates.js";
 import { maybeWriteWeeklyReview } from "../reports/weekly.service.js";
 import { campDir, campFile } from "../../config/paths.js";
 import { processName, processStart } from "../../utils/procstart.js";
+import { w } from "../crew/words.service.js";
 
 // Only one process runs scheduled jobs at a time, so mission control, `npm run watch`, and a
 // background `watch --once` can all be around without the same job running twice. The lock is a
@@ -60,7 +61,8 @@ function holderLive(l: SchedulerLock, raw: string): boolean {
 }
 function isNode(pid: number): boolean {
   const name = processName(pid);
-  return name === null ? true : /node|tsx/i.test(name); // alive but nameless: can't tell, so hold back as before
+  // npm and tsx rename the process they run in (on Linux its comm becomes "npm start" and the like).
+  return name === null ? true : /node|tsx|npm/i.test(name); // alive but nameless: can't tell, so hold back as before
 }
 
 function readLock(): { raw: string | null; lock: SchedulerLock | null } {
@@ -130,7 +132,7 @@ export function schedulerOwner(): SchedulerLock | null {
 }
 // "a watcher (pid 4242, since 12/10/2026, 9:00 AM)", for a line in the log.
 export function holderText(l: SchedulerLock): string {
-  const who = l.owner === "ui" ? "mission control" : l.owner === "watch" ? "a watcher" : `"${l.owner}"`;
+  const who = l.owner === "ui" ? w("hq") : l.owner === "watch" ? "a watcher" : `"${l.owner}"`;
   const since = l.since && Number.isFinite(Date.parse(l.since)) ? `, since ${dateTime(l.since)}` : "";
   return `${who} (pid ${l.pid}${since})`;
 }
