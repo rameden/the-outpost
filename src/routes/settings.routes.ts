@@ -3,7 +3,7 @@
 import { emit } from "../services/run/events.service.js";
 import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service.js";
 import { listModels } from "../providers/models.provider.js";
-import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
+import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, phoneSettings, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
 import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "../providers/acp.provider.js";
 import { runnerState, runnersState } from "../providers/runners.provider.js";
@@ -11,7 +11,7 @@ import { runnerSettings, setRunnerSettings } from "../services/outposts/settings
 import { w as word } from "../services/crew/words.service.js";
 import { drive, setDrive, setCampHooks } from "../services/outposts/settings.service.js";
 import { campHooks, cleanHooks, CAMP_HOOK_EVENTS } from "../services/run/hooks.service.js";
-import { phoneConfig } from "../services/integrations/phone.service.js";
+import { DEFAULT_SERVER, isTopic, ntfyOrigin, phoneConfig } from "../services/integrations/phone.service.js";
 import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider } from "../providers/providers.provider.js";
 import { connectVoice, disconnectVoice, listVoices, setVoice, speak } from "../services/integrations/voice.service.js";
 import { writeModelGuide } from "../services/routing/modelguide.service.js";
@@ -183,24 +183,27 @@ export const settingsRoutes: Route[] = [
     return send(res, 200, { ok: true, hooks: campHooks() });
   }),
 
-  // Phone approvals through ntfy ({ topic, server, approve: [...] }); an empty topic turns it off.
+  // Phone approvals through ntfy. The topic is the only thing that answers an ask from a phone,
+  // and the server is where every ask's text goes, so both are read and set on this machine only:
+  // the state every page gets says whether a topic is set, not what it is (campstate.service.ts).
+  // GET: the topic, server and kinds, for Settings → Phone on this machine.
+  get("/api/phone", ({ req, res }) => {
+    if (!fromHere(req)) throw refuse(403, onlyHere("The phone topic is shown", "From here you can see whether phone approvals are on, and turn them off."));
+    const p = phoneSettings();
+    return send(res, 200, { topic: p.topic ?? "", server: p.server ?? "", approve: p.approve ?? null, on: !!phoneConfig() });
+  }),
+  // POST { topic, server, approve: [...] }; an empty topic turns it off, which is the one change
+  // made from another machine: anything else would let it send asks, or answer them, elsewhere.
   post("/api/phone", { topic: text, server: text, approve: strings }, ({ req, res, body }) => {
     const topic = body.topic.trim();
     const server = body.server.trim();
-    if (topic && !/^[A-Za-z0-9_-]{12,64}$/.test(topic)) throw refuse(400, "The topic must be 12–64 letters, digits, - or _ (make it long and random: anyone who knows it can answer).");
-    if (server && !/^https?:\/\//.test(server)) throw refuse(400, "The server must start with https:// (or http://)");
+    if (topic && !fromHere(req)) throw refuse(403, onlyHere("Phone approvals are set up or changed", "From here you can turn them off."));
+    if (topic && !isTopic(topic)) throw refuse(400, "The topic must be 12–64 letters, digits, - or _ (make it long and random: anyone who knows it can answer).");
+    const origin = topic && server ? ntfyOrigin(server) : DEFAULT_SERVER;
+    if (!origin) throw refuse(400, "The server must be an address like https://ntfy.example.com (or http://, with a port if it needs one), and nothing after it.");
     const kinds = ["plan", "job", "question", "shell", "tool"];
     const approve = body.approve?.filter((k) => kinds.includes(k));
-    // Shell commands and connector calls answered from a phone is the crew let do more with
-    // nobody at the desk: turned on, or pointed at another topic or server, on this machine only.
-    if (topic && !fromHere(req)) {
-      const now = phoneConfig();
-      const moved = !now || now.topic !== topic || now.server !== (server || "https://ntfy.sh").replace(/\/+$/, "");
-      if (["shell", "tool"].some((k) => approve?.includes(k) && (moved || !now?.approve.includes(k)))) {
-        throw refuse(403, onlyHere("Shell commands and connector calls are let be approved from a phone (or the phone they go to is changed)", "From here you can turn those two off, or turn phone approvals off."));
-      }
-    }
-    setPhoneSettings(topic ? { topic, ...(server ? { server } : {}), ...(approve ? { approve } : {}) } : {});
+    setPhoneSettings(topic ? { topic, ...(server ? { server: origin } : {}), ...(approve ? { approve } : {}) } : {});
     return send(res, 200, { ok: true, on: !!phoneConfig() });
   }),
 

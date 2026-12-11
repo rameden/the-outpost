@@ -145,25 +145,47 @@ test("the Anthropic key: set only on the camp's machine; forgotten from anywhere
   await allowed("away", "/api/anthropic/key", { key: null });
 });
 
-test("phone approvals: shell commands and connector calls are let through, or sent somewhere else, only on the camp's machine", async () => {
+test("phone approvals: set up, changed and their topic read only on the camp's machine; turned off from anywhere", async () => {
   const server = "http://127.0.0.1:9"; // nothing listens there: no test reaches ntfy
   const topic = "t".repeat(20), other = "o".repeat(20);
   const phone = async () => (await settings()).phone;
-  await allowed("away", "/api/phone", { topic, server, approve: ["plan", "job"] }); // the kinds a phone answers by default: fine from anywhere
-  await refused("/api/phone", { topic, server, approve: ["plan", "shell"] });
-  await refused("/api/phone", { topic, server, approve: ["tool"] });
-  assert.deepEqual((await phone()).approve, ["plan", "job"], "nothing changed by trying");
+  // From away nothing is set up, whatever it would approve: the topic is what answers an ask.
+  await refused("/api/phone", { topic, server, approve: ["plan", "job"] });
+  await refused("/api/phone", { topic, server, approve: [] });
+  assert.equal((await phone()).on, false, "nothing set up by trying");
   await allowed("here", "/api/phone", { topic, server, approve: ["plan", "shell"] });
-  await allowed("away", "/api/phone", { topic, server, approve: ["plan", "shell"] }); // as it is: nothing raised
-  await refused("/api/phone", { topic, server, approve: ["plan", "shell", "tool"] });
-  // The same approvals, sent to another topic or server: whoever holds that one would answer them.
+  // Nor changed: not the topic, not the server, not the list, not even made stricter or left as it is.
   await refused("/api/phone", { topic: other, server, approve: ["plan", "shell"] });
-  await refused("/api/phone", { topic, server: "http://127.0.0.1:10", approve: ["shell"] });
-  assert.deepEqual([(await phone()).topic, (await phone()).server, (await phone()).approve], [topic, server, ["plan", "shell"]]);
-  // Stricter, or off: fine from away.
-  await allowed("away", "/api/phone", { topic: other, server, approve: ["plan"] });
+  await refused("/api/phone", { topic, server: "http://127.0.0.1:10", approve: ["plan", "shell"] });
+  await refused("/api/phone", { topic, server, approve: ["plan"] });
+  await refused("/api/phone", { topic, server, approve: ["plan", "shell", "tool"] });
+  await refused("/api/phone", { topic, server, approve: ["plan", "shell"] });
+  const here = await ask("here", "/api/phone");
+  assert.equal(here.status, 200);
+  assert.deepEqual(here.json, { topic, server, approve: ["plan", "shell"], on: true }, "the camp's own machine reads the topic for subscribing");
+  // The topic isn't in the state any page gets, here or away: a page away sees only that one is set.
+  for (const from of ["here", "away"] as const) {
+    const st = await ask(from, "/api/state");
+    assert.equal(st.status, 200);
+    assert.equal(JSON.stringify(st.json).includes(topic), false, `no topic in the state sent ${from}`);
+    assert.deepEqual(st.json.settings.phone, { topicSet: true, server, approve: ["plan", "shell"], on: true });
+  }
+  const read = await ask("away", "/api/phone");
+  assert.equal(read.status, 403);
+  assert.match(read.json.error, ONLY_HERE);
+  assert.equal(JSON.stringify(read.json).includes(topic), false);
+  // A server that isn't just an origin is refused, here too.
+  for (const bad of ["ftp://ntfy.example.com", "https://ntfy.example.com/path", "https://me:pw@ntfy.example.com", "https://ntfy.example.com?x=1", "https://ntfy.example.com#x", "https:\\\\evil.example", "ntfy.example.com", "https://"]) {
+    const r = await ask("here", "/api/phone", { topic, server: bad, approve: ["plan"] });
+    assert.equal(r.status, 400, bad);
+  }
+  assert.equal((await ask("here", "/api/phone")).json.server, server, "nothing changed by trying");
+  await allowed("here", "/api/phone", { topic, server: "https://ntfy.example.com:8443/", approve: ["plan"] });
+  assert.equal((await ask("here", "/api/phone")).json.server, "https://ntfy.example.com:8443", "kept as its origin");
+  // Off: fine from away.
   await allowed("away", "/api/phone", { topic: "" });
   assert.equal((await phone()).on, false);
+  assert.equal((await phone()).topicSet, false);
 });
 
 test("a linked folder: for writing only on the camp's machine; for reading from anywhere", async () => {

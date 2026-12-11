@@ -271,7 +271,9 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       autoExclude: autoExcluded(), // models Auto never picks
       jiraWrite: writeBackSettings(),
       linearWrite: linearWriteSettings(),
-      phone: { topic: phoneSettings().topic ?? "", server: phoneSettings().server ?? "", approve: phoneSettings().approve ?? null, on: !!phoneConfig() },
+      // Phone approvals: whether a topic is set, never the topic itself (it's what answers an ask
+      // from a phone). Settings → Phone on this machine reads it from GET /api/phone.
+      phone: { topicSet: !!phoneSettings().topic, server: phoneSettings().server ?? "", approve: phoneSettings().approve ?? null, on: !!phoneConfig() },
       runtimeLocked: process.env.CAMP_RUNTIME ?? null,
       outpost: OUTPOST.name, // this outpost's name ("Mae"); Settings, General renames it
       outpostDescription: OUTPOST.description ?? "", // what it's for, in the user's words; Settings, General edits it

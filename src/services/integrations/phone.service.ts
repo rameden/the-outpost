@@ -26,12 +26,28 @@ const NONCE = randomBytes(4).toString("hex"); // replies only count for this lau
 
 type Answerer = (askId: string, answer: string) => boolean;
 
+export const DEFAULT_SERVER = "https://ntfy.sh";
+export const isTopic = (topic: string) => /^[A-Za-z0-9_-]{12,64}$/.test(topic); // short topics are guessable
+
+// The ntfy server, as an origin: http(s), a host, maybe a port, and nothing else (no user or
+// password, path, query or fragment). null if it isn't one. A trailing slash is fine. Private
+// addresses are allowed: your own ntfy at home is a set-up this is for, and only the camp's own
+// machine can set the server (settings.routes.ts).
+export function ntfyOrigin(raw: string): string | null {
+  let u: URL;
+  try { u = new URL(raw.trim()); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  if (!u.hostname || u.username || u.password || u.search || u.hash || u.pathname !== "/") return null;
+  if (!/^https?:\/\/[^/?#@\s]+\/?$/i.test(raw.trim())) return null; // what URL would quietly mend (a backslash, a stray @) is refused, not mended
+  return u.origin;
+}
+
 export function phoneConfig() {
   const p = phoneSettings();
   const topic = typeof p.topic === "string" ? p.topic.trim() : "";
-  if (!/^[A-Za-z0-9_-]{12,64}$/.test(topic)) return null; // short topics are guessable: ignored
-  const server = (p.server?.trim() || "https://ntfy.sh").replace(/\/+$/, "");
-  if (!/^https?:\/\//.test(server)) return null;
+  if (!isTopic(topic)) return null;
+  const server = ntfyOrigin(p.server?.trim() || DEFAULT_SERVER);
+  if (!server) return null;
   return { server, topic, approve: Array.isArray(p.approve) ? p.approve.map(String) : DEFAULT_APPROVE };
 }
 

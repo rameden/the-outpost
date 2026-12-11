@@ -19,7 +19,7 @@ const S = {
   settings: {
     approval: "safe", allow: [], exact: [], deny: [], askAlways: [], reviewer: false, allowHosts: [], defaultAllow: [],
     questsAtOnce: 4, questsMax: 16, parallelMax: 8, selfEdit: false,
-    phone: { topic: "", server: "", approve: null, on: false }, runtimeLocked: null, outpost: "Home",
+    phone: { topicSet: false, server: "", approve: null, on: false }, runtimeLocked: null, outpost: "Home",
   },
   pack: "newsroom", packs: PACKS,
 } as unknown as CampState;
