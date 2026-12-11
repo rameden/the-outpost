@@ -4,14 +4,13 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createServer } from "node:net";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+import { holdPort } from "../../tests/helpers/port.ts";
 
 enterSandbox("browser-routes");
-const port = await new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
+// (Held, listening, until the server below takes it over: tests/helpers/port.ts.)
+const held = await holdPort();
+const { port } = held;
 process.env.CAMP_PORT = String(port);
 process.env.OUTPOST_CHROME = "/nowhere/chrome"; // whatever happens, no Chrome is started by this test
 
@@ -20,7 +19,7 @@ const { browserRoutes } = await import("./browser.routes.ts");
 const { TOKEN } = await import("../services/outposts/key.service.ts");
 
 const server = http.createServer(listener(browserRoutes));
-await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
+await new Promise<void>((ok) => server.listen(held.server, ok));
 after(() => { server.close(); server.closeAllConnections(); });
 
 const RELAY = { "x-forwarded-for": "203.0.113.9" }; // what a proxy adds

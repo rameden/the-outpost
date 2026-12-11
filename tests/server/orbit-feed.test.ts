@@ -5,10 +5,9 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
-import { startServer } from "../helpers/server.ts";
+import { startServerOnHeldPort } from "../helpers/server.ts";
 
 const camp = enterSandbox("orbit-feed");
 mkdirSync("camp", { recursive: true });
@@ -54,12 +53,10 @@ test("feedSince keeps the newest when there are more than the limit, is empty wi
 });
 
 // ---------- against a camp that's running ----------
-const freePort = () => new Promise<number>((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); }); });
 const started: ChildProcess[] = [];
 after(() => { for (const c of started) if (c.exitCode === null) c.kill("SIGKILL"); });
 async function start() {
-  const port = await freePort();
-  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
+  const { child, port } = await startServerOnHeldPort(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let text = "";
   child.stdout!.on("data", (d) => (text += d));

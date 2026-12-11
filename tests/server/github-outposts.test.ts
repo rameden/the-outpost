@@ -6,11 +6,10 @@ import { test as nodeTest, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox, REPO } from "../helpers/sandbox.ts";
-import { startServer } from "../helpers/server.ts";
+import { startServerOnHeldPort } from "../helpers/server.ts";
 
 const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, fn);
 
@@ -19,10 +18,6 @@ const state = join(scratch, "active"), log = join(scratch, "gh.log");
 const GH = { CAMP_GH: join(REPO, "tests/fixtures/fake-gh.sh"), FAKE_GH_STATE: state, FAKE_GH_LOG: log, FAKE_GH_ACCOUNTS: "rameden rameden-melt", GH_TOKEN: "", GITHUB_TOKEN: "", CAMP_SHELL_ENV_ALLOW: "" };
 const ranAs = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []);
 
-const freePort = () => new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
 
 type Camp = { port: number; token: string; dir: string; out: () => string };
 const started: ChildProcess[] = [];
@@ -30,8 +25,7 @@ after(() => { for (const c of started) if (c.exitCode === null) c.kill("SIGKILL"
 // One outpost: a camp server in a folder of its own, signed in to the way the page does.
 async function outpost(name: string, env: Record<string, string> = {}): Promise<Camp> {
   const dir = enterSandbox(name);
-  const port = await freePort();
-  const child = startServer(dir, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...GH, ...env });
+  const { child, port } = await startServerOnHeldPort(dir, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...GH, ...env });
   started.push(child);
   let text = "";
   child.stderr!.on("data", (d) => (text += d));

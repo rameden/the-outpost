@@ -622,16 +622,31 @@ export async function historyTab(id: unknown, go: unknown): Promise<BrowserTab> 
   const { t, send } = await sessionOf(id);
   notWhileDriven(t);
   await leaveDialog(t, send);
-  if (go === "reload") { tapped("navigated", t.id, "reload", t.url); await send("Page.reload"); }
+  if (go === "reload") { tapped("navigated", t.id, "reload", t.url); await pastCommit(() => send("Page.reload")); }
   else {
-    const { currentIndex, entries } = await send("Page.getNavigationHistory");
+    const { currentIndex, entries } = await pastCommit(() => send("Page.getNavigationHistory"));
     const to = currentIndex + (go === "back" ? -1 : 1);
     if (to >= firstEntry(entries) && entries[to]) {
       tapped("navigated", t.id, go, String(entries[to].url));
-      await send("Page.navigateToHistoryEntry", { entryId: entries[to].id });
+      await pastCommit(() => send("Page.navigateToHistoryEntry", { entryId: entries[to].id }));
     }
   }
   return publicTab(t);
+}
+
+// For a moment as each new page commits, Chrome turns away the tab's history and reload ("Not
+// attached to an active page"). It's a millisecond or less on a quiet machine and more on a busy
+// one, and Back, Forward or Reload asked for just as a page arrived failed with it. So a call
+// turned away for that is sent again once the moment has passed. (Page.navigate isn't refused.)
+const COMMIT_WAIT_MS = 50;
+const COMMIT_TRIES = 40;
+async function pastCommit<T>(call: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try { return await call(); } catch (e) {
+      if (!(e instanceof CdpError && e.message.endsWith("Not attached to an active page")) || tries >= COMMIT_TRIES) throw e;
+      await new Promise((ok) => setTimeout(ok, COMMIT_WAIT_MS));
+    }
+  }
 }
 
 // A server that is slow to answer keeps Page.navigate waiting; past the time a call is given

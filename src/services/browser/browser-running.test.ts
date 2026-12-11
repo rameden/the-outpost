@@ -170,6 +170,21 @@ test("a real Chrome: a tab's status is that of the page in it: a 404 is said for
   b.stopBrowser();
 });
 
+test("a real Chrome: Forward and Reload asked for just as a page arrives aren't turned away", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  // For a moment as each page commits, Chrome refuses the tab's history and reload. Asked for over
+  // and over while pages come and go, some calls land in that moment every time.
+  const tab = await b.openTab(`${at}/found?q=one`);
+  const turnedAway: string[] = [];
+  let going = true;
+  const ask = async (go: "forward" | "reload") => { while (going) await b.historyTab(tab.id, go).catch((e: Error) => { turnedAway.push(e.message); }); };
+  const asking = [ask("forward"), ask("forward"), ask("reload")]; // (at the newest page, Forward only reads the history)
+  for (let i = 0; i < 20; i++) { await b.navigateTab(tab.id, `${at}/${i % 2 ? "missing" : "found"}?i=${i}`); await sleep(100); }
+  going = false;
+  await Promise.all(asking);
+  assert.deepEqual(turnedAway, []);
+  b.stopBrowser();
+});
+
 test("whose dialog it is: the origin of the frame that opened it, and for a frame with none, what it is", async () => {
   assert.equal(b.dialogFrom("https://example.com:8443/a/b?c#d"), "https://example.com:8443");
   assert.equal(b.dialogFrom("http://b\u00fccher.example/"), "http://xn--bcher-kva.example", "a name in another alphabet is spelled out");

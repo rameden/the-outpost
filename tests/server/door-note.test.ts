@@ -5,24 +5,20 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
-import { startServer } from "../helpers/server.ts";
+import { startServerOnHeldPort } from "../helpers/server.ts";
 import { openDoors } from "../../src/services/outposts/doors.service.ts";
 
 const camp = enterSandbox("door-note");
 const home = join(camp, "the-outposts");
-const port = await new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
 let child: ChildProcess | undefined;
 after(() => { if (child && child.exitCode === null) child.kill("SIGKILL"); });
 
 test("a running server's port is a door the other outposts' crews are kept out of, until it stops", { timeout: 60_000 }, async () => {
+  let port: number;
+  ({ child, port } = await startServerOnHeldPort(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", OUTPOSTS_DIR: home, CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" }));
   const note = join(home, ".doors", `${port}.json`);
-  child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), OUTPOSTS_DIR: home, CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   let printed = "";
   child.stderr!.on("data", (d) => (printed += d));
   await new Promise<void>((ok, no) => {

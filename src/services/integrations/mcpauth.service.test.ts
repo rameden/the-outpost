@@ -6,16 +6,15 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
+import { holdPort } from "../../../tests/helpers/port.ts";
 
 enterSandbox("mcpauth");
-const port = await new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
+// (Held, listening, until the server below takes it over: tests/helpers/port.ts.)
+const held = await holdPort();
+const { port } = held;
 process.env.CAMP_PORT = String(port);
 
 const { startHttpMcp } = await import(pathToFileURL(join(REPO, "tests/fixtures/http-mcp-server.mjs")).href);
@@ -55,7 +54,7 @@ const { onEvent } = await import("../run/events.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 
 const server = http.createServer(listener(connectorsRoutes));
-await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
+await new Promise<void>((ok) => server.listen(held.server, ok));
 after(async () => { await closeConnectors(); server.close(); server.closeAllConnections(); rl.close(); for (const s of [open, strict, things, vault, scoped, forged, forgedMcp]) await s.close(); });
 
 // Nobody is ever asked anything by a sign-in: every question put to the user is counted.

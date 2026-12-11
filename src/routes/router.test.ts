@@ -3,14 +3,14 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { connect, createServer } from "node:net";
+import { connect } from "node:net";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+import { holdPort } from "../../tests/helpers/port.ts";
 
 enterSandbox("router");
-const port = await new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
+// (Held, listening, until the server below takes it over: tests/helpers/port.ts.)
+const held = await holdPort();
+const { port } = held;
 process.env.CAMP_PORT = String(port);
 
 const { get, post, guard, listener, router } = await import("./router.ts");
@@ -42,7 +42,7 @@ const server = http.createServer(listener([
   post("/proved", ({ res, sealKey }) => send(res, 200, sealKey ? seal(sealKey, 200, { proved: true }) : { proved: false }), { raw: true, byProof: true }),
   post("/unproved", ({ res, sealKey }) => send(res, 200, { sealKey: !!sealKey }), { raw: true }),
 ]));
-await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
+await new Promise<void>((ok) => server.listen(held.server, ok));
 after(() => { server.close(); server.closeAllConnections(); });
 
 async function ask(method: "GET" | "POST", path: string, body?: unknown): Promise<[number, any]> {

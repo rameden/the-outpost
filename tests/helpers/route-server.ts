@@ -1,6 +1,6 @@
 // One real server in the test's own camp, signed in the way the page is, for the tests that pin
 // what each route answers (tests/server/route-auth.test.ts, tests/routes-*.test.ts). It's started the way
-// tests/server/signals-server.test.ts starts one (startServer, so it goes when the test does) and stopped
+// tests/server/signals-server.test.ts starts one (startServerOnHeldPort, so it goes when the test does) and stopped
 // in after(). Nothing it's given reaches past this machine: the model, GitHub, Google Calendar,
 // ElevenLabs and other providers all point at a port nothing listens on (or a stand-in), and
 // other outposts, new projects and launchd agents at folders in the camp.
@@ -10,10 +10,9 @@ import { after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { REPO } from "./sandbox.ts";
-import { startServer } from "./server.ts";
+import { startServerOnHeldPort } from "./server.ts";
 
 export const NOWHERE = "http://127.0.0.1:9"; // nothing listens there: a call that gets out fails at once
 export const GATE = { error: "Missing or wrong camp token" }; // what the key's gate answers
@@ -32,11 +31,6 @@ export interface RouteServer {
   send: (method: string, path: string, init?: { body?: string; key?: string | null; headers?: Record<string, string> }) => Promise<Reply>;
 }
 
-const freePort = () => new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
-
 // What a reply is pinned by: its status, and the top-level keys of its JSON (sorted), if it has any.
 export function shape(r: Reply): Shape {
   return r.json && typeof r.json === "object" && !Array.isArray(r.json) ? { status: r.status, keys: Object.keys(r.json).sort() } : { status: r.status };
@@ -53,11 +47,10 @@ export async function pins(s: RouteServer, rows: Pin[]): Promise<void> {
 }
 
 export async function startRouteServer(camp: string, env: Record<string, string> = {}): Promise<RouteServer> {
-  const port = await freePort();
   for (const dir of ["outposts", "projects", "launch-agents"]) mkdirSync(join(camp, "elsewhere", dir), { recursive: true });
-  const child = startServer(camp, {
+  const { child, port } = await startServerOnHeldPort(camp, {
     ...process.env,
-    CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port),
+    CAMP_SIGN_IN_LINK: "1",
     OUTPOST_SECRETS: "file", // a key kept or forgotten is a file in the camp, never your keychain
     CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: NOWHERE,
     // gh is the stand-in (tests/fixtures/fake-gh.sh), signed in as one account, with no token of yours.
