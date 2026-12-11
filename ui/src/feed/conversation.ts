@@ -67,34 +67,38 @@ export function cardsFrom(events: CampEvent[]): FeedNode[] {
 // A failure that may pass (the camp restarting, a dropped connection, a server error) is tried again
 // a few times, waiting longer each time, before it's said; a 404 means the conversation is gone, and
 // isn't tried again. Switching to another conversation drops the read under way, and an answer that
-// comes in late for the one you left is ignored.
+// comes in late for the one you left is ignored. again: change it to read the conversation afresh
+// (App bumps it when the page reconnects after a gap, so runs that finished meanwhile show as done).
 export type PastState = "loading" | "loaded" | "failed" | "gone";
 export type Past = { items: FeedNode[]; state: PastState; error?: string; retry: () => void };
 export const PAST_BACKOFF_MS = [1000, 2000, 4000]; // the waits before each try after the first
 const transient = (e: unknown) => { const s = statusOf(e); return s === undefined || s === 0 || s === 408 || s === 429 || s >= 500; };
-export function usePast(thread: string | null): Past {
-  const [read, setRead] = useState<{ thread: string; tries: number; items: FeedNode[]; state: PastState; error?: string } | null>(null);
+export function usePast(thread: string | null, again = 0): Past {
+  const [read, setRead] = useState<{ thread: string; key: string; items: FeedNode[]; state: PastState; error?: string } | null>(null);
   const [tries, setTries] = useState(0); // bumped by Try again: reads the conversation afresh
+  const key = `${tries}:${again}`;
   useEffect(() => {
     if (!thread) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempt = (n: number) => {
       api<{ events: CampEvent[] }>(`/api/conversation?id=${encodeURIComponent(thread)}`)
-        .then((r) => { if (current) setRead({ thread, tries, items: cardsFrom(r.events ?? []), state: "loaded" }); })
+        .then((r) => { if (current) setRead({ thread, key, items: cardsFrom(r.events ?? []), state: "loaded" }); })
         .catch((e: unknown) => {
           if (!current) return;
-          if (statusOf(e) === 404) return setRead({ thread, tries, items: NONE, state: "gone" });
+          if (statusOf(e) === 404) return setRead({ thread, key, items: NONE, state: "gone" });
           if (transient(e) && n < PAST_BACKOFF_MS.length) { timer = setTimeout(() => attempt(n + 1), PAST_BACKOFF_MS[n]); return; }
-          setRead({ thread, tries, items: NONE, state: "failed", error: e instanceof Error ? e.message : String(e) });
+          setRead({ thread, key, items: NONE, state: "failed", error: e instanceof Error ? e.message : String(e) });
         });
     };
     attempt(0);
     return () => { current = false; clearTimeout(timer); };
-  }, [thread, tries]);
+  }, [thread, key]);
   const retry = useCallback(() => setTries((n) => n + 1), []);
-  const mine = read && read.thread === thread && read.tries === tries ? read : null;
-  return useMemo(() => ({ items: mine?.items ?? NONE, state: mine?.state ?? "loading", error: mine?.error, retry }), [mine, retry]);
+  // While this conversation is read again, what was read before stays on screen until the new answer is in.
+  const mine = read && read.thread === thread ? read : null;
+  const fresh = mine?.key === key;
+  return useMemo(() => ({ items: mine?.items ?? NONE, state: fresh ? mine!.state : "loading", error: fresh ? mine!.error : undefined, retry }), [mine, fresh, retry]);
 }
 const NONE: FeedNode[] = [];
 

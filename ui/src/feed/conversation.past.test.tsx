@@ -25,8 +25,8 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const ok = (task: string) => ({ status: 200, body: { events: [{ type: "expedition_start", id: `exp-${task}`, task, source: "user", seq: 1, time: new Date().toISOString() }] } });
 const down = { status: 503, body: { error: "Service Unavailable" } };
 const store = createFeedStore();
-function Probe({ thread }: { thread: string }) {
-  const past = usePast(thread);
+function Probe({ thread, again }: { thread: string; again?: number }) {
+  const past = usePast(thread, again);
   return <Feed store={store} onReply={() => {}} onExample={() => {}} view={{ kind: "conversation", id: thread }} past={past.items} reading={past} />;
 }
 const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -102,4 +102,19 @@ test("switching away stops the retries, and a late answer for the old conversati
   await settle(allBackoff + 10_000);
   expect(asked.filter((x) => x === "c3")).toHaveLength(1);
   expect(screen.getByRole("heading", { name: "Fourth" })).toBeTruthy();
+});
+
+test("bumping again reads the conversation afresh, keeping what was read on screen meanwhile", async () => {
+  let next!: (a: { status: number; body: unknown }) => void;
+  answer = (_id, n) => (n === 1 ? ok("Before") : new Promise((r) => { next = r; }));
+  const { rerender } = render(<Probe thread="c1" again={0} />);
+  await settle();
+  expect(screen.getByRole("heading", { name: "Before" })).toBeTruthy();
+  rerender(<Probe thread="c1" again={1} />); // the page reconnected after a gap
+  await settle();
+  expect(asked).toEqual(["c1", "c1"]);
+  expect(screen.getByRole("heading", { name: "Before" })).toBeTruthy(); // not blanked while it's read
+  next(ok("After"));
+  await settle();
+  expect(screen.getByRole("heading", { name: "After" })).toBeTruthy();
 });
