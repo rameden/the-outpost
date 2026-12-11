@@ -281,7 +281,7 @@ test("a process killed while it is saving leaves a file that reads, and a run af
       if (i % 3) await runsSettled();
     }`);
   const file = `${RUNS_DIR}/t-kill_scribe.json`;
-  const child = spawn(process.execPath, ["--import", "tsx", script], { stdio: ["ignore", "ignore", "pipe"] }); // node itself, so the kill reaches the process that is saving
+  const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), script], { stdio: ["ignore", "ignore", "pipe"] }); // node itself, so the kill reaches the process that is saving
   let errors = "";
   child.stderr.on("data", (d) => { errors += d; });
   const gone = new Promise<void>((done) => child.on("exit", () => done()));
