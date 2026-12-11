@@ -341,6 +341,30 @@ export function toChatTools(defs: any[]): any[] {
   return defs.filter((d) => d && typeof d.name === "string" && d.input_schema).map((d) => ({ type: "function", function: { name: d.name, description: String(d.description ?? "").slice(0, 4000), parameters: d.input_schema } }));
 }
 
+// An error a provider sends once its reply has started: the request was already accepted (200),
+// so it comes as a chunk of the stream with "error" in it ({"error":{"message","type","code"}}),
+// not as a status. OpenRouter documents one for a model's host that drops out, times out, is
+// overloaded or rate limited part-way (code 502, 503, 504, 429, with finish_reason "error"); OpenAI
+// and Groq send type "server_error"; Gemini sends its own status (503 UNAVAILABLE, 429
+// RESOURCE_EXHAUSTED), wrapped in a list. By then the key, the model
+// and the request have been taken, so most of these clear by themselves: the turn is asked again
+// (agent.service.ts), and under Auto that's the same route again before any other. What won't
+// clear by asking again is named and fails at once: a moderation flag or content filter, a
+// request the model can't take (too long), no credit left. OpenRouter also says which in
+// metadata.error_type; Groq may say why it stopped early in x_groq.error instead. A tool call
+// Groq couldn't parse (tool_use_failed) is asked again: the next try usually writes it right.
+const STREAM_REFUSED = /content[_ ]?(filter|policy|management)|moderation|flagged|refusal|safety|prohibited|blocked|context[_ ]?length|too (long|many tokens)|maximum context|invalid[_ ]request|insufficient_quota|billing|credit|\b(400|401|402|403|404|413|422)\b|PERMISSION_DENIED|INVALID_ARGUMENT|FAILED_PRECONDITION|NOT_FOUND/i;
+export function streamError(name: string, error: unknown): ProviderError {
+  const e: any = typeof error === "object" && error ? error : { message: error };
+  const said = String(e.message ?? "").trim() || "the reply failed";
+  if (/tool_use_failed/.test(String(e.code ?? ""))) return new ProviderError(`${name} wrote a tool call it couldn't parse: ${said}`, { passing: true }); // a fresh try usually writes it right (Groq's own app asks again)
+  const marks = [e.code, e.type, e.status, e.metadata?.error_type].filter((x) => x != null && x !== "").map(String).join(" ");
+  if (STREAM_REFUSED.test(marks) || (!marks && STREAM_REFUSED.test(said))) return new ProviderError(`${name} stopped its reply part-way and won't take it as it is: ${said}`);
+  // Anything else (a server error, an overload, a dropped upstream, or one it didn't label) passes.
+  const busy = /\b429\b|rate[_ ]?limit|RESOURCE_EXHAUSTED/i.test(marks);
+  return new ProviderError(`${name} broke off its reply part-way${busy ? " (rate limited)" : ""}: ${said}`, { passing: true, ...(/^\d{3}$/.test(String(e.code ?? "")) ? { status: Number(e.code) } : {}) });
+}
+
 // Ask a provider for one reply, streaming the words as they come.
 // quick: a short answer is wanted, so a model that thinks first is told not to (its thinking
 // counts against max_tokens, and would use up a small job's whole allowance before a word is said).
@@ -379,7 +403,10 @@ export async function providerChat(o: { provider: string; model: string; system:
     if (!data || data === "[DONE]") return;
     let j: any;
     try { j = JSON.parse(data); } catch { return; }
-    if (j.error) throw new ProviderError(`${p.name}: ${j.error.message ?? "the request failed"}`);
+    if (!j || typeof j !== "object") return;
+    // (Google's own errors come wrapped in a list.) None of this reply is used, and none of its calls run.
+    const failed = Array.isArray(j) ? j[0]?.error : j.error ?? j.x_groq?.error;
+    if (failed) throw streamError(p.name, failed);
     if (j.usage) {
       usage.input_tokens = j.usage.prompt_tokens ?? usage.input_tokens;
       usage.output_tokens = j.usage.completion_tokens ?? usage.output_tokens;
@@ -419,6 +446,9 @@ export async function providerChat(o: { provider: string; model: string; system:
   // DeepSeek's two ways of saying it gave up part-way: neither is a finished reply.
   if (finish === "insufficient_system_resource") throw new ProviderError(`${p.name} ran out of capacity part-way through the reply. Try again in a moment.`, { passing: true });
   if (finish === "aborted") throw new ProviderError(`${p.name} stopped the reply part-way. Try again.`, { passing: true });
+  // OpenRouter ends a reply its model's host broke off with finish_reason "error" (after an error
+  // chunk, which is thrown above; this is for one that came without it).
+  if (finish === "error") throw new ProviderError(`${p.name} broke off its reply part-way.`, { passing: true });
   // A stream that ended without saying how it finished was cut off: a tool call in it may be
   // missing part of its input, so none of it is used (and none of its calls run).
   if (!finish) throw new ProviderError(`${p.name}'s reply was cut off part-way.`, { passing: true });

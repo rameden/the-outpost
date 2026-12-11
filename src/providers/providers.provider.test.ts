@@ -16,7 +16,11 @@ process.env.ANTHROPIC_BASE_URL = claude.url;
 // The stand-in provider: lists models, and answers chat requests from a script, as a stream.
 // think: reasoning sent ahead of the words, as DeepSeek does. usage: sent on the last chunk, as DeepSeek does.
 // A call's signature comes on its first piece, as Gemini sends its thought signature.
-type Said = { text?: string; think?: string; calls?: { name: string; args: string; id?: string; signature?: string }[]; finish?: string; status?: number; error?: string; code?: string; usage?: object };
+// broke: an error sent part-way through the reply, after its words and calls, the way OpenRouter
+// sends one (with finish_reason "error"); wrapped: in a list, as Google's own errors come; groq: as
+// the reason Groq gives for stopping early (x_groq.error).
+type Said = { text?: string; think?: string; calls?: { name: string; args: string; id?: string; signature?: string }[]; finish?: string; status?: number; error?: string; code?: string; usage?: object;
+  broke?: unknown; wrapped?: true; groq?: true };
 let say: (body: any) => Said = () => ({ text: "ok" });
 const seen: { path: string; auth: string; body: any }[] = [];
 let models: any = { data: [{ id: "llama-fast", name: "Llama Fast" }, { id: "text-embedding-1" }, { id: "whisper-large" }] };
@@ -41,6 +45,12 @@ const provider = http.createServer((req, res) => {
         ...(c.signature ? { extra_content: { google: { thought_signature: c.signature } } } : {}) }] } }] });
       for (const piece of c.args.match(/.{1,9}/gs) ?? []) send({ choices: [{ delta: { tool_calls: [{ index, function: { arguments: piece } }] } }] });
     });
+    if (r.broke !== undefined) {
+      if (r.wrapped) res.write(`data: ${JSON.stringify([{ error: r.broke }])}\n\n`);
+      else if (r.groq) send({ choices: [{ index: 0, delta: {} }], x_groq: { error: r.broke } });
+      else send({ error: r.broke, choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }] });
+      return res.end();
+    }
     send({ choices: [{ delta: {}, finish_reason: r.finish ?? (r.calls?.length ? "tool_calls" : "stop") }], ...(r.usage ? { usage: r.usage } : {}) });
     if (!r.usage) send({ choices: [], usage: { prompt_tokens: 321, completion_tokens: 45 } });
     res.write("data: [DONE]\n\n");
@@ -64,6 +74,9 @@ const { readFileFor, rl } = await import("../tools/tools.tool.ts");
 const { setAsker } = await import("../services/run/ask.service.ts");
 const { onEvent } = await import("../services/run/events.service.ts");
 const { setRetryWaitsForTests } = await import("../services/run/retry.service.ts");
+const { runAgent } = await import("../services/run/agent.service.ts");
+const { withExpedition } = await import("../services/run/context.service.ts");
+const autoroute = await import("../services/routing/autoroute.service.ts");
 setRetryWaitsForTests([]); // a failure is a failure at once, except where a test is about asking again
 after(async () => { rl.close(); await claude.close(); provider.closeAllConnections(); provider.close(); });
 setAsker(async () => "y");
@@ -305,6 +318,112 @@ test("a model you picked on another provider is asked again when it's rate limit
   } finally {
     setRetryWaitsForTests([]);
     setAgentSettings("scout", { model: null });
+  }
+});
+
+// ---------- An error part-way through the stream ----------
+const tools = [{ name: "bash", description: "run", input_schema: { type: "object" } }];
+const ask = () => p.providerChat({ provider: "groq", model: "llama-fast", system: "s", messages: [{ role: "user", content: "go" }], tools }).catch((e) => e);
+
+test("an error sent part-way through the stream: what's said tells a passing failure from a refusal, and nothing of the reply is used", async () => {
+  // What each provider sends once its reply has started (status 200 already sent).
+  const cases: [string, Said, boolean, RegExp][] = [
+    ["OpenRouter, its model's host dropped out", { text: "Half a sen", broke: { code: 502, message: "Provider disconnected unexpectedly" } }, true, /Groq broke off its reply part-way: Provider disconnected unexpectedly/],
+    ["OpenRouter, a string code", { broke: { code: "server_error", message: "Upstream overloaded" } }, true, /broke off its reply part-way: Upstream overloaded/],
+    ["OpenAI's server_error", { text: "Partly", broke: { message: "The server had an error while processing your request.", type: "server_error", code: null } }, true, /The server had an error/],
+    ["Gemini, overloaded, in a list", { broke: { code: 503, message: "The model is overloaded. Please try again later.", status: "UNAVAILABLE" }, wrapped: true }, true, /overloaded/],
+    ["Gemini, its rate limit", { broke: { code: 429, message: "Resource has been exhausted", status: "RESOURCE_EXHAUSTED" }, wrapped: true }, true, /part-way \(rate limited\): Resource has been exhausted/],
+    ["one it didn't label", { broke: "Internal error" }, true, /broke off its reply part-way: Internal error/],
+    ["OpenRouter's moderation flag", { text: "Sure", broke: { code: 403, message: "Your input was flagged" } }, false, /Groq stopped its reply part-way and won't take it as it is: Your input was flagged/],
+    ["OpenRouter, overloaded, by its error_type", { broke: { code: 503, message: "Provider returned error", metadata: { error_type: "provider_overloaded" } } }, true, /broke off its reply part-way: Provider returned error/],
+    ["Groq, the reason it stopped early", { text: "Let me", broke: "upstream capacity exceeded", groq: true }, true, /Groq broke off its reply part-way: upstream capacity exceeded/],
+    ["Groq, a tool call it wrote wrong (a fresh try usually gets it right)", { broke: { message: "Failed to call a function.", type: "invalid_request_error", code: "tool_use_failed" } }, true, /Groq wrote a tool call it couldn't parse: Failed to call a function/],
+    ["OpenRouter, too long for the model", { broke: { code: 400, message: "This endpoint's maximum context length is 8192 tokens", metadata: { error_type: "context_length_exceeded" } } }, false, /won't take it as it is: This endpoint's maximum context length/],
+    ["a content filter, said in words only", { broke: { message: "Output blocked by content filtering policy" } }, false, /won't take it as it is/],
+  ];
+  for (const [what, said, passing, message] of cases) {
+    say = () => ({ ...said, calls: [{ name: "bash", args: '{"command":"rm -rf build"}' }] });
+    const err = await ask();
+    assert.ok(err instanceof p.ProviderError, what);
+    assert.equal(err.passing, passing, what);
+    assert.match(err.message, message, what);
+  }
+  // A status it sent as a number is kept, so a rate limit's wait can be told apart from an outage's.
+  say = () => ({ broke: { code: 503, message: "busy" } });
+  assert.equal((await ask()).status, 503);
+  // OpenRouter's way of ending a broken reply, even with no error chunk before it: not a finished reply.
+  say = () => ({ text: "All done, I think", finish: "error" });
+  const err = await ask();
+  assert.ok(err instanceof p.ProviderError && err.passing);
+  assert.match(err.message, /broke off its reply part-way/);
+});
+
+test("a pinned model whose reply breaks off part-way is asked again, the broken turn never kept or run; a refusal isn't; the tries run out", async () => {
+  setAgentSettings("scout", { model: "groq:llama-fast" });
+  setRetryWaitsForTests([5, 5]);
+  try {
+    // Words and a tool call have streamed when the error comes: the turn is asked again from where it was.
+    let asked = 0;
+    say = () => (++asked === 1
+      ? { text: "Reading the policy fi", calls: [{ name: "read_file", args: '{"path":"docs/policy.md"}' }], broke: { code: 502, message: "Provider disconnected unexpectedly" } }
+      : { text: "Freezes start on the 15th." });
+    const r = await runDirect("scout", "When do deploy freezes start?");
+    assert.equal(r?.status, "done");
+    assert.equal(r!.text, "Freezes start on the 15th.");
+    assert.equal(asked, 2);
+    const chats = seen.filter((s) => s.path === "/chat/completions");
+    assert.deepEqual(chats[1].body.messages, chats[0].body.messages, "the second ask is the first again: nothing of the broken reply was kept");
+    assert.ok(!events.some((e) => e.type === "tool"), "the broken reply's tool call never ran");
+    assert.ok(events.some((e) => e.type === "notice" && /reply was cut off \(Groq broke off its reply part-way: Provider disconnected unexpectedly\)\. Asking again in/.test(e.text)));
+    assert.deepEqual(events.filter((e) => e.type === "text").map((e) => e.text), ["Freezes start on the 15th."], "only the reply that finished is said");
+
+    // It keeps breaking off: the first try and two more, then the run fails, saying why and that Auto could carry on.
+    asked = 0;
+    say = () => (asked++, { text: "Hm", broke: { code: "server_error", message: "Upstream overloaded" } });
+    await assert.rejects(runDirect("scout", "Again"), /Groq broke off its reply part-way: Upstream overloaded[\s\S]*Pick Auto/);
+    assert.equal(asked, 3);
+
+    // A refusal sent part-way isn't asked again.
+    asked = 0;
+    say = () => (asked++, { text: "Sure", broke: { code: 403, message: "Your input was flagged" } });
+    await assert.rejects(runDirect("scout", "Again"), /Groq stopped its reply part-way and won't take it as it is: Your input was flagged/);
+    assert.equal(asked, 1);
+  } finally {
+    setRetryWaitsForTests([]);
+    setAgentSettings("scout", { model: null });
+  }
+});
+
+test("under Auto, a reply that breaks off part-way is asked of the same model again, and its provider isn't set aside; a refusal moves on", async () => {
+  // Auto's estimates favour Groq's model, so that's the route it takes.
+  const strong = { attemptSuccess: 0.99, attemptUsd: 0.0001, attemptSeconds: 2 };
+  const weak = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200, fallbackProbability: 0.7, recoverySuccess: 0.2, recoveryUsd: 0.5 };
+  const estimates = new Proxy({}, { get: (_t, id) => (id === "groq:llama-fast@default" ? strong : weak) });
+  autoroute.setRoutingForTests({ estimates: estimates as any });
+  setRetryWaitsForTests([5, 5, 5]);
+  const spec = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", tools: [], skillDirs: [] };
+  try {
+    let asked = 0;
+    say = () => (++asked === 1 ? { text: "Here is", broke: { code: 502, message: "Provider disconnected unexpectedly" } } : { text: "Here is the summary." });
+    const r = await withExpedition({ id: "midauto1", thread: "midauto1", model: "auto:balanced" }, () => runAgent(spec as any, "Summarise the notes", { plain: true }));
+    assert.equal(r.status, "done");
+    assert.equal(r.model, "groq:llama-fast");
+    assert.equal(asked, 2);
+    assert.equal(r.route!.steps.length, 1, "no switch");
+    assert.ok(events.some((e) => e.type === "notice" && /Asking groq:llama-fast again in/.test(e.text)));
+    assert.equal(autoroute.snapshot([], { confidential: false }).health["provider:groq"], undefined, "Groq isn't set aside");
+    assert.equal(claude.seen.filter((s) => s.body?.messages).length, 0);
+
+    // A refusal part-way: that model won't take it as it is, so Auto moves on (and sets the provider aside, as for any refusal).
+    say = () => ({ text: "Sure", broke: { code: 403, message: "Your input was flagged" } });
+    const r2 = await withExpedition({ id: "midauto2", thread: "midauto2", model: "auto:balanced" }, () => runAgent(spec as any, "Summarise the notes", { plain: true }));
+    assert.equal(r2.status, "done");
+    assert.notEqual(r2.model, "groq:llama-fast");
+    assert.equal(r2.route!.steps.at(-1)!.trigger, "provider_unavailable");
+    assert.equal(autoroute.snapshot([], { confidential: false }).health["provider:groq"]?.reason, "refused");
+  } finally {
+    autoroute.setRoutingForTests(null);
+    setRetryWaitsForTests([]);
   }
 });
 
