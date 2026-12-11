@@ -44,6 +44,17 @@ test("a file that isn't a board is not restored", () => {
   assert.equal(boardLeftBy("t-shape", "run-a"), null, "nor one written by a later version of this");
 });
 
+test("what review needs of the work is kept with the board; a record of it that doesn't read right is left out, and the steps still count", () => {
+  const review = { runs: ["run-0"], full: true, unchecked: [{ link: "web", found: ["npm test"] }], authors: ["claude-sonnet-5-5"] };
+  saveBoard("t-review", "run-a", { steps, done, review });
+  closeBoard("t-review", "run-a", true);
+  assert.deepEqual(boardLeftBy("t-review", "run-a")?.review, review);
+  writeFileSync(file("t-review"), JSON.stringify({ v: 1, run: "run-a", steps, done, review: { runs: "run-0" } }));
+  const left = boardLeftBy("t-review", "run-a");
+  assert.equal(left?.review, undefined, "as if it were saved before this was kept");
+  assert.deepEqual(left?.done, done);
+});
+
 test("the board is never taken for a transcript, and one nobody came back for is removed with them", () => {
   saveBoard("t-kind", "run-a", { steps, done });
   closeBoard("t-kind", "run-a", true);
