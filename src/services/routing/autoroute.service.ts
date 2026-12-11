@@ -10,7 +10,7 @@ import { statSync } from "node:fs";
 import { appendLine, readJsonFile, readJsonl, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { rateOf } from "../run/costs.service.js";
 import { archiveText } from "../../stores/archive.store.js";
-import { anthropicKey, openaiTools, providersState } from "../../providers/providers.provider.js";
+import { anthropicKey, providersState } from "../../providers/providers.provider.js";
 import { autoExcluded, campRuntime, type Effort } from "../outposts/settings.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { verifies } from "../run/oplog.service.js";
@@ -52,7 +52,7 @@ export const PROVIDER_CAPS: Record<string, { images: (id: string) => boolean; co
   gemini: { images: () => true, context: 1_000_000, maxOutput: 8_192 },
   groq: { images: (id) => /vision|vl\b|scout|maverick/i.test(id), context: 128_000, maxOutput: 8_192 },
   // OpenAI: the 4o models write at most 16k; o1-mini and o3-mini can't be shown images; GPT-6.1 Terra can't call tools here.
-  openai: { images: (id) => !/^o[13]-mini/.test(id), context: 128_000, maxOutput: 16_384, tools: (id) => openaiTools(id) !== "no" },
+  openai: { images: (id) => !/^o[13]-mini/.test(id), context: 128_000, maxOutput: 16_384 }, // every one of its models calls tools: some only through the Responses API (providers.provider.ts)
   openrouter: { images: (id) => /vision|vl\b|gpt-4o|gemini|claude/i.test(id), context: 32_000, maxOutput: 8_192 },
 };
 

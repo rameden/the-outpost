@@ -50,7 +50,6 @@ export function rateModel(m: Pick<ModelInfo, "id" | "name" | "provider" | "free"
     const r = rateOf(m.id);
     const listed = r ? `${dollars(r.input)} ($${r.input} in / $${r.output} out per million tokens)` : null;
     if (/gpt-\d[.\d]*-luna/.test(id)) return { cost: listed ?? "$", speed: "Fastest", fit: "Simple jobs in bulk: titles, tagging, short summaries. Calls tools only with its thinking off, so it does that whenever tools are in play.", rated: true };
-    if (/gpt-6[.\d]*-terra/.test(id)) return { cost: listed ?? "$$", speed: "Fast", fit: "Small jobs and writing. Can't call tools here (it needs OpenAI's Responses API), so not for work that uses tools.", rated: true };
     if (/gpt-\d[.\d]*-terra/.test(id)) return { cost: listed ?? "$$", speed: "Fast", fit: "Everyday work at low cost: summaries, lookups, reviews, small changes.", rated: true };
     if (/gpt-\d[.\d]*-sol/.test(id)) return { cost: listed ?? "$$", speed: "Steady (it thinks first)", fit: "Everyday work: research, writing, reviews, code changes. A strong second opinion on Claude's work.", rated: true };
     if (/gpt-\d[.\d]*-astra/.test(id)) return { cost: listed ?? "$$$$", speed: "Steady (it thinks first)", fit: "The hardest work: planning, large changes, tricky reasoning.", rated: true };
