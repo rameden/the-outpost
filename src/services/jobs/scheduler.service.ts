@@ -245,8 +245,11 @@ export function isQuiet(text: string): boolean {
 }
 
 // A notification from the system when a job has something to say. Best effort: if it can't be
-// shown, the report is in the inbox all the same.
+// shown, the report is in the inbox all the same. None under the tests or with
+// CAMP_NOTIFY=off (the smoke run's throwaway outpost): a test's job would otherwise reach your
+// screen (as Script Editor, which is whose notifications osascript's are).
 export function notify(title: string, message: string) {
+  if (process.env.NODE_TEST_CONTEXT || process.env.VITEST || process.env.CAMP_NOTIFY === "off") return;
   const flat = (s: string) => s.replace(/\s+/g, " ").slice(0, 180);
   if (process.platform === "darwin") {
     const clean = (s: string) => JSON.stringify(flat(s));
