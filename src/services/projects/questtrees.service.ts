@@ -33,6 +33,7 @@ import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { campGitEnv, SECRETS_OUT, workingTree } from "../run/checkpoints.service.js";
 import { lockFolders } from "./folderlock.service.js";
+import { replyIn } from "../run/replyin.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { canon as real } from "../../utils/platform.js";
 import { gitRunner } from "../../utils/gitrun.js";
@@ -88,7 +89,13 @@ export function wantFolders(keys: string[]): Want {
 }
 // Long enough for every quest sent in the same turn to have said what it wants (they start within
 // a few milliseconds of each other; through Claude Code, a little more), short beside a quest.
-export const settle = () => new Promise<void>((ok) => setTimeout(ok, Number(process.env.OUTPOST_QUEST_SETTLE_MS ?? 120)));
+// It starts once the reply that sent the quest is all in: Claude Code starts each dispatch as soon
+// as its part of the reply has arrived, so two sent in one reply came 1.8 s apart, while the model
+// wrote the second brief, and the first had decided long before the second asked (replyin.service.ts).
+export async function settle(): Promise<void> {
+  await replyIn();
+  await new Promise<void>((ok) => setTimeout(ok, Number(process.env.OUTPOST_QUEST_SETTLE_MS ?? 120)));
+}
 export const questTreesForTests = { wanting: () => [...wanting].map(([key, at]) => ({ key, modes: [...at.values()] })) };
 
 // ---------- Cut ----------
