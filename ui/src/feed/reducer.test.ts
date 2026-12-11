@@ -476,6 +476,16 @@ describe("the plan as a list", () => {
     expect(says(s)).toEqual(["1 done (Artificer)", "2 failed (Artificer, Scout)", "3 done"]);
   });
 
+  test("a plan picked up after a restart lists the steps that had finished as done, with nobody sent for them", () => {
+    let s = feedOf([...approved.slice(0, 3), { type: "plan", steps, done: [1], expeditionId: "A" }]);
+    expect(says(s)).toEqual(["1 done", "2 todo", "3 todo"]);
+    // Stopped: the step that had finished is still done, the rest are cut short.
+    expect(says(feedOf([{ type: "expedition_end", id: "A", status: "stopped", text: "Stopped by you." }], s))).toEqual(["1 done", "2 stopped", "3 stopped"]);
+    // Sent for again after all (something more to do on it): it is as its quest is, like any step.
+    s = feedOf([{ type: "dispatch", ...smith, questId: "q1", expeditionId: "A", brief: "Backend, the rest", step: 1 }], s);
+    expect(says(s)[0]).toBe("1 out (Artificer)");
+  });
+
   test("stopped mid-way, what was out is cut short; a plan submitted again keeps the quests already sent", () => {
     let s = feedOf([...approved, { type: "dispatch", ...smith, questId: "q1", expeditionId: "A", step: 1 }]);
     const again = feedOf([{ type: "plan", steps: [{ n: 1, text: "Backend, narrower" }, { n: 2, text: "Viewer" }], expeditionId: "A" }], s);

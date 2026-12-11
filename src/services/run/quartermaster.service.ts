@@ -26,7 +26,7 @@ import { ask } from "./ask.service.js";
 import { emit } from "./events.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
-import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.service.js";
+import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, withExpedition, withQuest, withWorkspaces, type Steering, type Work, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
 import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
@@ -50,7 +50,10 @@ import { logQuest } from "../../stores/questlog.store.js";
 import { recordSignal, signalText } from "../../stores/signals.store.js";
 import { housekeeping } from "../outposts/housekeeping.service.js";
 import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, widenNote, type PlanStepLine } from "./plans.service.js";
-import { boardTurned, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn, type PlanBoard } from "./planboard.service.js";
+import { boardFrom, boardToKeep, boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn, type PlanBoard } from "./planboard.service.js";
+import { boardLeftBy, closeBoard, saveBoard } from "../../stores/planboard.store.js";
+import { campClosing } from "./oplog.service.js";
+import { sha256 } from "../../utils/hash.js";
 import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping } from "./questslots.service.js";
 import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange } from "./changereview.service.js";
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
@@ -75,12 +78,13 @@ export const rosterLines = () => [
 // parked: a plan you approved to start later (its text and its card). The run ends without
 // dispatching anyone, and the plan is kept with the conversation until you start it.
 // thread: the conversation this run is in (a plan card asks about one already waiting there).
-// board: the plan that stands, and where each of its steps is (see PlanBoard).
+// id: the run's own id. board: the plan that stands, and where each of its steps is (see PlanBoard).
+// It is kept on disk as it changes (keepBoard), so the run that picks this one up has it.
 // reviewed: the Warden has reviewed this run's changes. unchecked: the linked folders a quest
 // changed that had no checks to run, each with the likely ones found there.
 // out: how many quests this run has out now. linked: folders this run linked itself (start_project),
 // kept with the conversation so its next turns have them too.
-type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; project?: string; shown?: string;
+type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; id?: string; project?: string; shown?: string;
   board?: PlanBoard; reviewed?: boolean; authors?: Set<string>; full?: boolean; // full: a {quest} went out that wasn't sent as a small change
   unchecked?: Map<string, string[]>; out?: number; linked?: string[];
   // What each plan step's {member} had in front of them when they finished it (their transcript),
@@ -92,13 +96,26 @@ type Expedition = { planApproved: boolean; job?: string; parked?: { text: string
 
 // A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
 // steps that are in it unchanged (same number, same words) and had finished under the last one.
+// The same holds for a plan picked up from a run that broke off: its board is what was (runExpedition).
 function standPlan(exp: Expedition, steps: PlanStepLine[]) {
   const was = exp.board;
   const unchanged = (s: PlanStepLine) => was?.steps.find((o) => o.n === s.n)?.text === s.text;
   const done = new Set(steps.filter((s) => was?.done.has(s.n) && unchanged(s)).map((s) => s.n));
   exp.board = { steps, out: new Map(), done, ended: new Map(), waiting: new Map(), unmerged: new Map(),
-    reports: new Map([...(was?.reports ?? [])].filter(([n]) => done.has(n))), turned: new Set() };
+    reports: new Map([...(was?.reports ?? [])].filter(([n]) => done.has(n))), turned: new Set(),
+    ...(was?.before ? { before: new Set([...was.before].filter((n) => done.has(n))) } : {}) };
+  keepBoard(exp);
 }
+// The board as it stands goes to disk (planboard.store.ts): when the plan stands, and when a step comes back done.
+function keepBoard(exp: Expedition) {
+  if (exp.thread && exp.id && exp.board) saveBoard(exp.thread, exp.id, boardToKeep(exp.board));
+}
+// The plan's steps as the page lists them, with the ones already finished (under the plan as it
+// was before a change, or before the run was picked up) marked done: nobody is sent for those.
+const planEvent = (exp: Expedition, steps: PlanStepLine[]) => {
+  const done = steps.filter((s) => exp.board?.done.has(s.n)).map((s) => s.n);
+  return { type: "plan" as const, steps, ...(done.length ? { done } : {}) };
+};
 
 // Nothing is dispatched until you've seen and approved the plan (a plan of one step goes ahead unasked).
 // Scheduled jobs skip this: you approved the job itself when it was scheduled.
@@ -119,7 +136,7 @@ function makeSubmitPlan(exp: Expedition): Tool {
     run: async ({ plan }) => {
       const steps = planSteps(String(plan));
       // Once it stands, the plan goes out as its steps: the page keeps them as a list that fills in.
-      const stands = () => { standPlan(exp, steps); if (steps.length >= 2) emit({ type: "plan", steps }); };
+      const stands = () => { standPlan(exp, steps); if (steps.length >= 2) emit(planEvent(exp, steps)); };
       // The first plan of a run, when it is one long chain: sent back once to be made wider.
       const chain = longestChain(steps);
       if (!exp.widened && !exp.board && chain.length >= DEEP_PLAN) {
@@ -302,6 +319,12 @@ function makeDispatch(exp: Expedition): Tool {
       const board = exp.board;
       const onPlan = shownStep !== undefined && board?.steps.some((s) => s.n === shownStep) ? shownStep : undefined;
       let task = String(brief);
+      // A step that finished before the run was picked up isn't sent again unasked: its record is the answer.
+      const record = board && onPlan !== undefined ? finishedBefore(board, onPlan, follows !== undefined) : null;
+      if (record) {
+        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `↩️ Step ${onPlan} finished before this was picked up again: it isn't sent a second time.` });
+        return record;
+      }
       if (board && onPlan !== undefined && !goesNow(board, onPlan)) {
         const turn = await takeTurn(board, onPlan, currentSignal(), (text) => emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text }));
         if (!turn.go) return turn.why;
@@ -321,6 +344,7 @@ function makeDispatch(exp: Expedition): Tool {
         if (board && onPlan !== undefined && back.result.status === "done") {
           if (back.kept) board.unmerged.set(onPlan, back.kept); else board.unmerged.delete(onPlan);
           board.reports.set(onPlan, { who: spec.name, text: shortened(back.text, REPORT_HAND_ON) });
+          if (board === exp.board) keepBoard(exp); // on disk before the Quartermaster hears of it: a restart from here on knows the step finished
         }
         const { checks, text } = back;
         // Turned down as someone else's work: that isn't an answer to hand the user, it's the wrong one sent.
@@ -434,6 +458,9 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
   const spec = sender ? leafOf(asked) : withHelpers(exp, asked);
   const lead = sender ? { who: sender.name, emoji: sender.emoji, depth: depth - 1, questId: sender.questId } : { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0 };
   const signal = currentSignal();
+  // What it is for, in words a restart doesn't change: its saved transcript and journal go back to
+  // the quest sent for the same work, not to the next quest this crew member gets (context.service.ts, Work).
+  const work: Work = { key: sender ? `${currentWork()?.key ?? "quest"}>helper` : step !== undefined ? `step:${step}` : "quest", brief: sha256(brief, 16) };
   // A sender holds its folder while its helpers work in it, so they share it under a hold of their own.
   const keyOf = (root: string) => (sender ? `${root}#${sender.questId}` : root);
   const folders = foldersToLock(spec).map((f) => ({ ...f, key: keyOf(f.root) }));
@@ -542,7 +569,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       // One run of this work and its checks, in its own folders. Each starts from what the last left (carried).
       const go = (first: string) => withQuest(questId, () => withWorkspaces(own, () => questWithChecks(spec, questId,
         (task) => runAgent(runSpec, task ?? first, { depth, source: "brief", extraSystem, leaf: !!sender, carried }),
-        (r, task, from) => logQuest("quest", spec.name, task ?? first, from, r, exp.job))), false, depth);
+        (r, task, from) => logQuest("quest", spec.name, task ?? first, from, r, exp.job))), false, depth, work);
       await withQuest(questId, () => withWorkspaces(own, async () => {
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
         extraSystem = [trees.length ? treeBrief(trees) : "", setup].filter(Boolean).join("\n\n") || undefined;
@@ -852,6 +879,12 @@ export async function runExpedition(
   const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(opts.workspaces ?? thread?.workspaces, where.scope));
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}) };
   exp.thread = turn.thread;
+  exp.id = id;
+  // Picked up from a run that broke off with a plan standing: the plan stands again as that run
+  // left it, so a step that had finished isn't taken for one that was never sent. It is this run's
+  // own from here (written down again as such, for the run that picks this one up if it breaks off too).
+  const left = thread && opts.replyTo ? boardLeftBy(turn.thread, opts.replyTo) : null;
+  if (left) { exp.board = boardFrom(left); keepBoard(exp); }
   exp.project = opts.project;
   exp.shown = shown;
   const named = namedIn(shown);
@@ -869,7 +902,9 @@ export async function runExpedition(
       const opening = await sessionStart(!thread, CREW.quartermaster);
       const held = opts.approvedPlan ? planSteps(opts.approvedPlan.text) : [];
       if (opts.approvedPlan) standPlan(exp, held);
-      if (held.length >= 2) emit({ type: "plan", steps: held });
+      if (held.length >= 2) emit(planEvent(exp, held));
+      // A plan picked up where nobody is asked to approve it again: its list goes out as it stands.
+      else if (left && exp.planApproved && left.steps.length >= 2) emit(planEvent(exp, left.steps));
       const reviewOn = (opts.review ?? reviewsHere(where.project)) && !opts.job;
       const result = await runAgent(buildQuartermaster(exp, cost, forRun), task, {
         source: opts.source ?? (opts.job ? "job" : "user"),
@@ -893,12 +928,15 @@ export async function runExpedition(
       return { ...result, text: result.text ? `${result.text}\n\n${added}` : added };
     });
     logQuest(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, result, opts.job, where.project, id);
+    // Its board goes with its transcript (agent.service.ts, close): kept only when the outpost closed under the run.
+    closeBoard(turn.thread, id, result.status === "stopped" && campClosing());
     if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}) });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);
+    closeBoard(turn.thread, id, true); // it failed part-way: the board stays, as its transcript does
     if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });

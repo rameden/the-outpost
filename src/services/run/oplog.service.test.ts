@@ -22,6 +22,60 @@ function ran(task: string, run: string, exp: string, input: object, result: stri
   return j;
 }
 const reused = (j: InstanceType<typeof OpJournal>, input: object) => j.priorOf(j.opId("bash", input))?.done?.result;
+// The same, for a run that says what it is for (a plan step, a quest off the plan).
+function ranFor(task: string, run: string, exp: string, work: { key: string; brief?: string }, input: object, result: string) {
+  const j = new OpJournal(task, run, undefined, exp, work);
+  j.begin();
+  const op = j.opId("bash", input);
+  j.started(op, "bash"); j.done(op, "bash", result);
+  return j;
+}
+
+test("a quest picks up what the quest for the same plan step did, and leaves another step's for that step's quest", () => {
+  // Steps 2 and 3 were the same crew member's, side by side, and the restart cut both off.
+  ranFor("t-steps:artificer", "e1:q2:artificer:1", "e1", { key: "step:2" }, push, "pushed").abandon();
+  ranFor("t-steps:artificer", "e1:q3:artificer:2", "e1", { key: "step:3" }, tag, "tagged").abandon();
+  // Step 1 had finished, and is sent again all the same: it takes over nothing.
+  const one = new OpJournal("t-steps:artificer", "e2:q1:artificer:1", "e1", "e2", { key: "step:1" });
+  one.begin();
+  assert.equal(reused(one, push), undefined);
+  assert.equal(reused(one, tag), undefined);
+  one.end(); // and its end closes nobody else's run
+  const three = new OpJournal("t-steps:artificer", "e2:q3:artificer:2", "e1", "e2", { key: "step:3" });
+  three.begin();
+  assert.equal(reused(three, tag), "tagged");
+  assert.equal(reused(three, push), undefined, "step 2's push is step 2's to reuse");
+  three.end();
+  const two = new OpJournal("t-steps:artificer", "e2:q2:artificer:3", "e1", "e2", { key: "step:2" });
+  two.begin();
+  assert.equal(reused(two, push), "pushed", "still on record after the other quests began and ended");
+  two.end();
+});
+
+test("quests sent without a step share what was left for one, unless a brief matches word for word", () => {
+  ranFor("t-briefs:scout", "e1:q1:scout:1", "e1", { key: "quest", brief: "aaa" }, push, "pushed").abandon();
+  ranFor("t-briefs:scout", "e1:q2:scout:2", "e1", { key: "quest", brief: "bbb" }, tag, "tagged").abandon();
+  const same = new OpJournal("t-briefs:scout", "e2:q1:scout:1", "e1", "e2", { key: "quest", brief: "bbb" });
+  assert.equal(reused(same, tag), "tagged");
+  assert.equal(reused(same, push), undefined);
+  // Worded differently: nothing says which it carries on, so it is guarded by both, as it always was.
+  const reworded = new OpJournal("t-briefs:scout", "e2:q2:scout:2", "e1", "e2", { key: "quest", brief: "ccc" });
+  assert.equal(reused(reworded, push), "pushed");
+  assert.equal(reused(reworded, tag), "tagged");
+});
+
+test("a run journaled before runs said what they were for is picked up as it always was, by whichever quest comes first", () => {
+  ran("t-old:artificer", "e1:q2:artificer:1", "e1", push, "pushed").abandon();
+  const first = new OpJournal("t-old:artificer", "e2:q1:artificer:1", "e1", "e2", { key: "step:1" });
+  first.begin();
+  assert.equal(reused(first, push), "pushed");
+  first.end();
+  const next = new OpJournal("t-old:artificer", "e2:q2:artificer:2", "e1", "e2", { key: "step:2" });
+  assert.equal(reused(next, push), undefined, "closed with the run that took it");
+  // And a run that doesn't say what it is for takes what any quest left.
+  ranFor("t-old:artificer", "e3:q2:artificer:1", "e3", { key: "step:2" }, tag, "tagged").abandon();
+  assert.equal(reused(new OpJournal("t-old:artificer", "e4:q1:artificer:1", "e3", "e4"), tag), "tagged");
+});
 
 test("two quests of one crew member share a journal: the one that broke off is picked up, whichever started last", () => {
   // The quest that broke off started first; the one beside it started after, and finished.

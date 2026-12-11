@@ -29,7 +29,7 @@ import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../pr
 import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
-import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, currentRunKey, currentSignal, currentSteering, currentThread, conversationModel, isUnattended } from "./context.service.js";
+import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, isUnattended, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
@@ -402,7 +402,10 @@ export async function runAgent(
   const thread = currentThread();
   // (A crew member sent back to the same quest, to fix a failing check, is a run of its own.)
   const runId = `${currentExpeditionId() ?? "solo"}:${currentQuestId() ?? "-"}:${spec.id}:${(++runCount).toString(36)}`;
-  const journal = thread ? new OpJournal(`${thread}:${spec.id}`, runId, currentReplyTo(), currentExpeditionId() ?? "solo") : null;
+  // What it is for, so that after a restart its journal and transcript go back to this work and not
+  // to another quest of the same crew member (the run's own agent is its lead).
+  const runFor: Work = currentWork() ?? { key: currentQuestId() ? "quest" : "lead" };
+  const journal = thread ? new OpJournal(`${thread}:${spec.id}`, runId, currentReplyTo(), currentExpeditionId() ?? "solo", runFor) : null;
   const notice = (text: string) => emit({ type: "notice", ...me, text });
   // The next allowance of turns begins: the feed says so, and what the run is told comes back.
   const carryOn = (): string => {
@@ -426,7 +429,7 @@ export async function runAgent(
   // Its transcript is saved every turn (runstore.store.ts): a run that replies to one that broke off
   // carries on from that one's messages, with this message on the end. With none saved, it starts
   // from the task alone, as it always did (the journal still guards what was changed).
-  const store = thread && journal ? new RunStore(thread, spec.id, runId, currentReplyTo()) : null;
+  const store = thread && journal ? new RunStore(thread, spec.id, runId, currentReplyTo(), runFor) : null;
   const restored = store?.restored ?? null;
   // Sent back to work it finished (opts.carried): that run's transcript, then why it's back.
   const prior = !restored && opts.carried?.messages?.length ? opts.carried.messages : null;

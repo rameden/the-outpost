@@ -219,7 +219,8 @@ export const STEPS: Step[] = [
   },
   {
     name: "restart",
-    proves: "the outpost stopped from the chart mid-run and launched again picks the run up by itself, once, with its transcripts restored, and gets back to where it was with nothing done twice",
+    proves: "the outpost stopped from the chart mid-run and launched again picks the run up by itself, once, with its transcripts restored and its plan standing as it stood " +
+      "(the step that finished isn't sent again, the step that was cut off gets its own transcript back), and gets back to where it was with nothing done twice",
     async run(s) {
       const cut = s.going.run!;
       const pid = s.outpost.pid();
@@ -248,19 +249,19 @@ export const STEPS: Step[] = [
       if (s.model) s.check("the plan was shown again, once", back.plans === 1, back.plans);
       s.check("the first command wasn't asked for again", since(s, at, (e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(JOB.commands[0])).length === 0);
       s.check("and didn't run again", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
-      s.known("a step that finished before the restart isn't sent out again",
-        "the plan's record of which steps are done lives with the run, not on disk (exp.board, quartermaster.service.ts): once the plan stands again every step is unsent, " +
-        "so step 2 is refused as waiting on step 1 until step 1 is dispatched a second time, though the Quartermaster's restored transcript says it finished",
-        since(s, at, (e) => e.type === "dispatch" && e.step === 1).length === 0);
+      // The plan's board is saved with the run (planboard.store.ts): step 1 is still done, so step 2 goes without it.
+      s.check("a step that finished before the restart isn't sent out again", since(s, at, (e) => e.type === "dispatch" && e.step === 1).length === 0,
+        since(s, at, (e) => e.type === "dispatch"));
+      s.check("and step 2 isn't held back for it", since(s, at, (e) => e.type === "notice" && /isn't sent: it starts after/.test(String(e.text))).length === 0);
+      const list = since(s, at, (e) => e.type === "plan").at(-1);
+      s.check("the plan's list has step 1 as done already", Array.isArray(list?.done) && list.done.includes(1) && !list.done.includes(2), list);
       if (s.model) {
         const again = s.model.seen.slice(asked);
         s.check("the Quartermaster was handed its transcript back", again.some((r) => r.who === "Quartermaster" && restoredIn(r.body) && r.body.messages.length > 2));
         const handed = again.filter((r) => r.who === "Artificer" && restoredIn(r.body)).map((r) => briefsIn(r.body));
         s.check("the Artificer was handed the transcript of the step that was cut off", handed.some((b) => b[0] === 2), handed);
-        s.known("that transcript goes to the step it belongs to",
-          "a saved transcript is matched by conversation and crew member, not by quest (RunStore, runstore.store.ts), so it goes to the next Artificer quest of the picked-up run, " +
-          "whichever step that is: here step 1, sent again for the reason above, is handed step 2's work",
-          handed.every((b) => b.at(-1) === b[0]));
+        // A saved transcript says which step it was for, and goes back to that step's quest (runstore.store.ts).
+        s.check("that transcript goes to the step it belongs to, and to no other", handed.length > 0 && handed.every((b) => b[0] === 2 && b.at(-1) === 2), handed);
       }
     },
   },

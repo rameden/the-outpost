@@ -1,0 +1,61 @@
+// A run's plan board on disk: who may restore it, when it goes, and that it is never taken for a transcript.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+
+enterSandbox("planboard-store");
+const { saveBoard, boardLeftBy, closeBoard } = await import("./planboard.store.ts");
+const { RunStore, RUNS_DIR, RUN_KEEP_DAYS, liveTranscripts, keptMessages, pruneRuns } = await import("./runstore.store.ts");
+
+const steps = [{ n: 1, text: "Draft it" }, { n: 2, text: "Polish it", after: [1] }];
+const done = [{ n: 1, who: "Scribe", report: "Drafted." }];
+const file = (thread: string) => `${RUNS_DIR}/${thread}_plan-board.json`;
+
+test("a board is restored only by a reply to the run that left it, and only once that run is no longer going here", () => {
+  saveBoard("t-board", "run-a", { steps, done });
+  assert.equal(existsSync(file("t-board")), true, "beside the conversation's transcripts, under its id");
+  assert.equal(boardLeftBy("t-board", "run-a"), null, "the run is still going in this process: its board is nobody else's");
+  closeBoard("t-board", "run-a", true); // it broke off
+  const left = boardLeftBy("t-board", "run-a");
+  assert.deepEqual(left?.steps, steps);
+  assert.deepEqual(left?.done, done);
+  assert.equal(boardLeftBy("t-board", "run-b"), null, "a reply to some other run of the conversation gets nothing");
+  assert.equal(boardLeftBy("t-other", "run-a"), null, "nor does another conversation");
+});
+
+test("a run that ends on its own terms takes its board with it; one that never had a plan leaves what is there alone", () => {
+  saveBoard("t-ends", "run-a", { steps, done: [] });
+  saveBoard("t-ends", "run-a", { steps, done }); // each save replaces the last
+  closeBoard("t-ends", "run-a", false);
+  assert.equal(existsSync(file("t-ends")), false);
+  assert.equal(boardLeftBy("t-ends", "run-a"), null);
+  // Left by a run that broke off; a later run with no plan of its own ends without removing it.
+  saveBoard("t-ends", "run-b", { steps, done });
+  closeBoard("t-ends", "run-b", true);
+  closeBoard("t-ends", "run-c", false);
+  assert.deepEqual(boardLeftBy("t-ends", "run-b")?.done, done);
+});
+
+test("a file that isn't a board is not restored", () => {
+  writeFileSync(file("t-shape"), JSON.stringify({ v: 1, run: "run-a", steps: [{ n: "one" }], done: [] }));
+  assert.equal(boardLeftBy("t-shape", "run-a"), null);
+  writeFileSync(file("t-shape"), JSON.stringify({ v: 2, run: "run-a", steps, done }));
+  assert.equal(boardLeftBy("t-shape", "run-a"), null, "nor one written by a later version of this");
+});
+
+test("the board is never taken for a transcript, and one nobody came back for is removed with them", () => {
+  saveBoard("t-kind", "run-a", { steps, done });
+  closeBoard("t-kind", "run-a", true);
+  assert.deepEqual(liveTranscripts("t-kind"), []);
+  assert.equal(keptMessages("run-a"), 0);
+  // A crew member named like the file's ending still gets a transcript of their own.
+  const plan = new RunStore("t-kind", "plan", "run-b:-:plan:1", "run-a");
+  assert.equal(plan.restored, null);
+  assert.notEqual(plan.path, file("t-kind"));
+  plan.finish();
+  const old = new Date(Date.now() - (RUN_KEEP_DAYS + 1) * 86_400_000);
+  utimesSync(file("t-kind"), old, old);
+  pruneRuns();
+  assert.deepEqual(readdirSync(RUNS_DIR).filter((n) => n.startsWith("t-kind_")), []);
+});

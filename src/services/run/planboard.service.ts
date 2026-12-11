@@ -13,8 +13,42 @@ import type { PlanStepLine } from "./plans.service.js";
 // unmerged: a step that came back done but whose changes aren't in the folder (kept on a branch): why.
 // reports: what each finished step reported, shortened: a step that waited for it gets it with its brief.
 // turned: whoever is waiting for the board to change.
+// before: steps that finished before this run picked the plan up (after a restart, a crash), and
+// that haven't been asked for since: the first dispatch for one is answered with its record
+// instead of being sent (finishedBefore).
 export type PlanBoard = { steps: PlanStepLine[]; out: Map<number, number>; done: Set<number>; ended: Map<number, string>;
-  waiting: Map<number, number>; unmerged: Map<number, string>; reports: Map<number, { who: string; text: string }>; turned: Set<() => void> };
+  waiting: Map<number, number>; unmerged: Map<number, string>; reports: Map<number, { who: string; text: string }>; turned: Set<() => void>;
+  before?: Set<number> };
+
+// A plan as a run that broke off left it (planboard.store.ts), standing again for the run that
+// picks it up: the steps that had finished are done, with what they reported, and everything else
+// is unsent. Nothing was out or waiting when the run that picks it up began.
+export function boardFrom(left: { steps: PlanStepLine[]; done: { n: number; who: string; report: string }[] }): PlanBoard {
+  const done = left.done.filter((d) => left.steps.some((s) => s.n === d.n));
+  return { steps: left.steps, out: new Map(), done: new Set(done.map((d) => d.n)), ended: new Map(), waiting: new Map(), unmerged: new Map(),
+    reports: new Map(done.map((d) => [d.n, { who: d.who, text: d.report }])), turned: new Set(), before: new Set(done.map((d) => d.n)) };
+}
+// What of a board is kept on disk: its steps, and the ones that are done with what they reported.
+export const boardToKeep = (board: PlanBoard) => ({ steps: board.steps,
+  done: [...board.done].sort((a, b) => a - b).map((n) => ({ n, who: board.reports.get(n)?.who ?? "", report: board.reports.get(n)?.text ?? "" })) });
+// A dispatch for a step that finished before this run picked the plan up: what it is answered with,
+// once, in place of being sent. The Quartermaster's restored transcript may not hold that step's
+// report (it came back while other steps of the same turn were still out, so the turn never
+// closed), and a step sent again does its work again. Asked for a second time, it goes: there is
+// more to do on it. follows: the dispatch says it is a fix to earlier work, so it goes at once.
+export function finishedBefore(board: PlanBoard, n: number, follows: boolean): string | null {
+  if (!board.before?.delete(n) || follows || !board.done.has(n)) return null;
+  const r = board.reports.get(n);
+  return `Not sent: step ${n} of the plan finished before this ${w("expedition")} was picked up again${r?.who ? ` (${r.who})` : ""}, and what it changed is still in place, ` +
+    `so it isn't done a second time. The steps that come after it can go out now.` +
+    (r?.text ? `
+
+What it reported then:
+${r.text}` : "") +
+    `
+
+Only if something more is needed on step ${n}, dispatch it again and say in the brief what is left: it is sent then.`;
+}
 // The steps this one waits for that haven't finished, each with where it stands.
 // coming: it is out, or waiting its own turn, so it may yet come back done.
 export function waitsOn(board: (Pick<PlanBoard, "steps" | "out" | "done" | "ended"> & { waiting?: PlanBoard["waiting"] }) | undefined, n: number): { n: number; state: string; coming: boolean }[] {

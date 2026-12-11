@@ -573,3 +573,77 @@ test("the summary says which folders nothing checked, without the Quartermaster 
   assert.match(report, /Artificer: changed it\.\n\nNo automatic checks ran in/, "the Quartermaster sees it with the report too");
   assert.equal(went("Artificer"), 1, "it isn't a failure: nobody is sent back");
 });
+
+// ---------- A run that broke off with a plan standing, picked up again ----------
+
+test("a plan picked up after its run broke off: the step that finished isn't sent again, and the step that was cut off gets its own transcript back", async (t) => {
+  const { RUNS_DIR, runsSettled } = await import("../../src/stores/runstore.store.ts");
+  const { setRetryWaitsForTests } = await import("../../src/services/run/retry.service.ts");
+  const { readdirSync } = await import("node:fs");
+  setRetryWaitsForTests([]); // a reply that fails here fails for good: nothing is asked for again after a wait
+  t.after(() => setRetryWaitsForTests(null));
+  const kept = () => readdirSync(RUNS_DIR).filter((n) => n.startsWith("pick-1_")).sort();
+  const PLAN = "1. Scribe drafts the page\n2. (after 1) Scribe polishes the page";
+  const brief = (b: any) => firstAsk(b).split("\n")[0];
+  const restored = (b: any) => JSON.stringify(b.messages).includes("this task broke off part-way and was picked up again");
+  // The Scribe: drafts in one reply; polishing reads a file first, and the API fails under it the first time.
+  let polishFails = true;
+  const scribe = (b: any): Reply => {
+    if (brief(b).startsWith("draft")) return { text: `Scribe: ${brief(b)}, done.` };
+    if (isFirstTurn(b) && !restored(b)) return { tools: [{ name: "read_file", input: { path: "wiki/none.md" } }] };
+    return polishFails ? { status: 400 } : { text: "Scribe: polished." };
+  };
+
+  // The run breaks off: step 1 is back done, step 2 failed part-way, and then the Quartermaster's own turn fails.
+  let turn = 0;
+  script = (b) => {
+    if (whoAsks(b) === "Scribe") return scribe(b);
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: PLAN } }] };
+    if (++turn === 1) return { tools: [{ name: "dispatch", input: { adventurer: "scribe", brief: "draft", step: 1 } }, { name: "dispatch", input: { adventurer: "scribe", brief: "polish", step: 2 } }] };
+    return { status: 400 };
+  };
+  await assert.rejects(runExpedition("Write the page", { id: "pick-1" }));
+  await runsSettled();
+  assert.deepEqual(kept(), ["pick-1_plan-board.json", "pick-1_quartermaster.json", "pick-1_scribe.json"], "the board is left with the transcripts of what broke off");
+  const board = JSON.parse(readFileSync(`${RUNS_DIR}/pick-1_plan-board.json`, "utf8"));
+  assert.equal(board.run, "pick-1");
+  assert.deepEqual(board.done, [{ n: 1, who: "Scribe", report: "Scribe: draft, done." }]);
+  assert.equal(JSON.parse(readFileSync(`${RUNS_DIR}/pick-1_scribe.json`, "utf8")).work, "step:2", "the saved transcript says which step it was for");
+
+  // The reply that picks it up. Its Quartermaster asks for step 1 again (twice), then for step 2.
+  events.length = 0; api.seen.length = 0; turn = 0; polishFails = false;
+  const answers: string[] = [];
+  script = (b) => {
+    if (whoAsks(b) === "Scribe") return scribe(b);
+    const res = lastToolResults(b);
+    if (/approved the plan/.test(res)) turn = 1; else if (turn) turn++;
+    if (turn) answers.push(res);
+    if (!turn) return { tools: [{ name: "submit_plan", input: { plan: PLAN } }] };
+    if (turn === 1) return { tools: [{ name: "dispatch", input: { adventurer: "scribe", brief: "draft", step: 1 } }] };
+    if (turn === 2) return { tools: [{ name: "dispatch", input: { adventurer: "scribe", brief: "draft the footer too", step: 1 } }] };
+    if (turn === 3) return { tools: [{ name: "dispatch", input: { adventurer: "scribe", brief: "polish", step: 2 } }] };
+    return { text: "The page is written." };
+  };
+  const r = await runExpedition("Carry on", { id: "pick-2", replyTo: "pick-1" });
+  assert.equal(r.status, "done");
+  assert.deepEqual(events.find((e) => e.type === "plan")?.done, [1], "the plan's list has step 1 as done already");
+  // Asked for again as it was: answered with its record, and nobody sent.
+  assert.match(answers[1], /^Not sent: step 1 of the plan finished before this expedition was picked up again \(Scribe\)/);
+  assert.match(answers[1], /What it reported then:\nScribe: draft, done\./);
+  assert.ok(noticed(/Step 1 finished before this was picked up again/));
+  // Asked for a second time, with more to do: it goes, as a quest that starts fresh. Step 2's transcript isn't its to take.
+  assert.match(answers[2], /Scribe's report:\nScribe: draft the footer too, done\./);
+  const footer = api.seen.find((s) => s.who === "Scribe" && brief(s.body).startsWith("draft the footer"))!.body;
+  assert.equal(restored(footer), false, "step 1's new quest is not handed step 2's work");
+  assert.equal(footer.messages.length, 1);
+  // Step 2 goes without waiting for step 1, and carries on from the transcript it had when it broke off.
+  assert.equal(noticed(/Step 2 isn't sent/), false);
+  assert.match(answers[3], /Scribe's report:\nScribe: polished\./);
+  const polish = api.seen.filter((s) => s.who === "Scribe" && brief(s.body) === "polish");
+  assert.equal(polish.length, 1, "one more reply was all it needed");
+  assert.equal(restored(polish[0].body), true);
+  assert.equal(polish[0].body.messages[1].content.find((x: any) => x.type === "tool_use").name, "read_file", "what it had done is in front of it");
+  assert.deepEqual(events.filter((e) => e.type === "dispatch").map((e) => [e.who, e.step]), [["Scribe", 1], ["Scribe", 2]]);
+  await runsSettled();
+  assert.deepEqual(kept(), [], "and when the run that picked it up is done, nothing of either is left");
+});
