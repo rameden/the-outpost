@@ -43,6 +43,21 @@ export const AFTER_NOTE = " Dispatch every step you can brief now, in this one t
 export const oneStep = (plan: string, steps: PlanStepLine[] = planSteps(plan)) =>
   steps.length === 1 || (!steps.length && plan.split("\n").filter((l) => l.trim()).length === 1);
 
+// A small change one {member} makes alone goes straight out, with no plan drawn up for it: the
+// dispatch stands as a plan of one step, so a stop, a resume or a restart knows what went out, as
+// for any plan. What a dispatch is, when it isn't under a plan the user approved (or none stands yet):
+// "stand": a small change and nothing stands: it becomes step 1 of a plan of one step, and goes.
+// "on": step 1 of the plan of one step that stands: a fix to it (follows 1), or, in a run picked up
+//   from one that broke off, that step again (a step that had finished isn't sent a second time).
+// null: it needs a plan: anything not small, a second piece of work, or one the user has to weigh
+//   (held: it leaves out the {member} they named, or a plan of this conversation is waiting to start).
+// board: the plan that stands, if one does (picked: it came from a run that broke off).
+export function straight(o: { small: boolean; follows?: number; board?: { steps: number; picked: boolean }; held: boolean }): "stand" | "on" | null {
+  if (!o.small || o.held) return null;
+  if (!o.board) return o.follows === undefined ? "stand" : null;
+  return o.board.steps === 1 && (o.follows === 1 || (o.follows === undefined && o.board.picked)) ? "on" : null;
+}
+
 // A plan as its numbered steps ("1. …", "2) …"). A line under a step that isn't numbered belongs to
 // it; anything after a blank line that isn't a step (assumptions, a closing note) is left out.
 // after: the steps that must finish before this one starts, when its line says so with "(after 1, 2)"

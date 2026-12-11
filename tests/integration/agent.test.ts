@@ -71,6 +71,43 @@ test("a plan of one step goes ahead without asking, and the feed says what start
   assert.equal(oneStep("1. One\n2. Two"), false);
 });
 
+test("a small change that is the whole job goes straight out with no plan, and anything more still needs one", async () => {
+  const results: string[] = [];
+  script = (b) => {
+    const who = whoAsks(b), res = lastToolResults(b);
+    if (who === "Artificer") return { text: "REPORT: fixed the typo." };
+    if (isFirstTurn(b)) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "Fix the typo in README.md", size: "small" } }] };
+    results.push(res);
+    if (results.length === 1) return { tools: [{ name: "dispatch", input: { adventurer: "scribe", brief: "Write it up", size: "small" } }] };
+    if (results.length === 2) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "And the other one", size: "small", follows: 1 } }] };
+    return { text: "Done." };
+  };
+  const r = await runExpedition("Fix the typo in the README");
+  assert.equal(r.status, "done");
+  assert.deepEqual(asks, [], "nobody was asked");
+  assert.ok(!events.some((e) => e.type === "plan"), "no plan was drawn up");
+  assert.ok(events.some((e) => e.type === "notice" && e.opens && /A small change, so no plan: sent straight to Artificer\./.test(e.text)));
+  assert.deepEqual(events.filter((e) => e.type === "dispatch").map((e) => [e.who, e.step]), [["Artificer", 1], ["Artificer", 1]], "it stands as step 1, and a fix to it is step 1 again");
+  assert.match(results[0], /^Artificer's report:/);
+  assert.match(results[1], /^Blocked: submit your plan with submit_plan/, "a second piece of work needs a plan");
+  assert.match(results[2], /^Artificer's report:/);
+  assert.equal(api.seen.filter((s) => s.who === "Scribe").length, 0);
+});
+
+test("a small change still waits for a plan when it leaves out the member the user named", async () => {
+  let blocked = "";
+  script = (b) => {
+    const who = whoAsks(b), res = lastToolResults(b);
+    if (who === "Artificer") return { text: "REPORT: done." };
+    if (isFirstTurn(b)) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "Fix the typo", size: "small" } }] };
+    if (!blocked) { blocked = res; return { text: "I'll plan it." }; }
+    return { text: "Done." };
+  };
+  await runExpedition("Can our @scribe fix the typo in the README?");
+  assert.match(blocked, /^Blocked: submit your plan with submit_plan/);
+  assert.equal(api.seen.filter((s) => s.who === "Artificer").length, 0);
+});
+
 // ---------- Someone asked for by name ----------
 test("a member named mid-message is who the Quartermaster is told to send, and a plan without them waits for your yes", async () => {
   script = (b) => {
