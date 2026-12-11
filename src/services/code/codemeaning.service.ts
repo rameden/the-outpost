@@ -13,9 +13,10 @@
 // The repo map (repomap.service.ts) asks nearDefs for the task's nearest definitions, and takes
 // them as one more place its walk restarts from, and a little of their score as their own.
 
+import { resolve } from "node:path";
 import type { FileTags } from "./repomap.service.js";
 import { embedTexts, MODEL_KEY } from "../memory/embedder.service.js";
-import { openCodeVectors, dotKept, type CodeVectors } from "../../stores/codevectors.store.js";
+import { closeCodeVectors, openCodeVectors, dotKept, type CodeVectors } from "../../stores/codevectors.store.js";
 import { getProject } from "../projects/conversations.service.js";
 import { currentProjectId } from "../run/context.service.js";
 
@@ -83,18 +84,26 @@ export function vectorsFor(tagsFile: string, key: string): CodeVectors {
 
 export type ReadBlobs = (shas: string[]) => Promise<Map<string, Buffer>>;
 const embedding = new Map<CodeVectors, Promise<number | null>>(); // one embedding run per store at a time
+// The folders using each store, and the blobs each one's HEAD has: a repository's worktrees share
+// one store (its file), so what's kept is what any of them still has, not only the latest one's.
+const users = new Map<CodeVectors, Map<string, Set<string>>>();
 const CHUNK_BLOBS = 64;
 
 /**
  * Embeds the definitions of every blob in files that isn't embedded yet, and drops the vectors of
- * blobs no longer there. How many definitions were embedded, or null when there's no model.
+ * blobs that no folder using this store has any more. root: the folder files are from. How many
+ * definitions were embedded, or null when there's no model.
  */
-export function embedFiles(files: FileTags[], store: CodeVectors, read: ReadBlobs): Promise<number | null> {
+export function embedFiles(files: FileTags[], store: CodeVectors, read: ReadBlobs, root = ""): Promise<number | null> {
   const had = embedding.get(store);
-  if (had) return had.then(() => embedFiles(files, store, read));
+  if (had) return had.then(() => embedFiles(files, store, read, root));
   const run = (async () => {
-    const shas = new Set(files.map((f) => f.sha));
-    store.keepOnly(shas);
+    const byRoot = users.get(store) ?? new Map<string, Set<string>>();
+    users.set(store, byRoot);
+    byRoot.set(root, new Set(files.map((f) => f.sha)));
+    const keep = new Set<string>();
+    for (const shas of byRoot.values()) for (const s of shas) keep.add(s);
+    store.keepOnly(keep);
     const todo = [...new Map(files.filter((f) => !store.has(f.sha)).map((f) => [f.sha, f])).values()];
     let done = 0;
     for (let i = 0; i < todo.length; i += CHUNK_BLOBS) {
@@ -153,5 +162,22 @@ export async function nearDefs(task: string, files: FileTags[], store: CodeVecto
   return out.size ? out : undefined;
 }
 
+/**
+ * A folder that's gone (a worktree removed): it no longer keeps its blobs' vectors, and a store no
+ * folder uses any more is closed, its copy in memory let go (the file stays, for the next time).
+ */
+export function forgetMeaningRoot(root: string): void {
+  const at = resolve(root);
+  for (const [store, byRoot] of [...users]) {
+    const mine = [...byRoot.keys()].filter((k) => k && resolve(k) === at);
+    if (!mine.length) continue;
+    for (const k of mine) byRoot.delete(k);
+    if (byRoot.size) continue;
+    users.delete(store);
+    embedding.delete(store);
+    closeCodeVectors(store);
+  }
+}
+
 /** For tests: forget runs in flight. */
-export function resetCodeMeaning(): void { embedding.clear(); }
+export function resetCodeMeaning(): void { embedding.clear(); users.clear(); }

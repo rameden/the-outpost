@@ -33,7 +33,7 @@ import { loadLinks, linkRoot } from "../projects/links.service.js";
 import { getProject } from "../projects/conversations.service.js";
 import { currentProjectId, currentWorkspaces, inScope } from "../run/context.service.js";
 import { engineStamp, langOf } from "./treesitter.service.js";
-import { codeMeaningOn, embedFiles, nearDefs, vectorsFor } from "./codemeaning.service.js";
+import { codeMeaningOn, embedFiles, forgetMeaningRoot, nearDefs, vectorsFor } from "./codemeaning.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
 
 const run = promisify(execFile);
@@ -46,7 +46,7 @@ const READY_MS = 300;          // how long a run waits for the map before it goe
 const SIG_CHARS = 110;         // a definition's line, cut to this
 const CUT = 0.1;               // a named task's map stops at definitions scoring under this share of the best
 const MIN_SHOWN = 8;           // but shows at least this many
-const HEAD_PREFIX = "head:";
+export const HEAD_PREFIX = "head:";
 const NEAR_RESTART = 1;        // how much a definition near the task in meaning adds where the walk restarts (C5)
 const NEAR_SCORE = 1;          // and to its own score
 const MEANING_MS = 200;        // how long a run's map waits for the task's meaning before it goes without
@@ -138,10 +138,23 @@ async function buildGraph(root: string, store: CodeTags): Promise<Graph> {
   if (need.length) store.prune();
 
   // What each JavaScript or TypeScript file imports and re-exports, from its text (kept by blob).
-  const unread = [...new Set(blobs.filter((b) => JS_FILE.test(b.path) && !bindingsOf.has(b.sha)).map((b) => b.sha))];
+  // This graph's own are taken now, in one go: another graph finishing meanwhile lets go of the
+  // ones no graph it knows of has (pruneBindings), and that may be some of these.
+  const mine = new Map<string, RawBindings>();
+  const toRead = new Set<string>();
+  for (const b of blobs) {
+    if (!JS_FILE.test(b.path) || mine.has(b.sha)) continue;
+    const had = bindingsOf.get(b.sha);
+    if (had) mine.set(b.sha, had); else toRead.add(b.sha);
+  }
+  const unread = [...toRead];
   for (let i = 0; i < unread.length; i += 200) {
     const bytes = await readBlobs(root, unread.slice(i, i + 200));
-    for (const sha of unread.slice(i, i + 200)) bindingsOf.set(sha, parseBindings(bytes.get(sha)?.toString("utf8") ?? ""));
+    for (const sha of unread.slice(i, i + 200)) {
+      const raw = parseBindings(bytes.get(sha)?.toString("utf8") ?? "");
+      mine.set(sha, raw);
+      bindingsOf.set(sha, raw);
+    }
   }
   const has = new Set(blobs.map((b) => b.path));
   const files: FileTags[] = [];
@@ -149,7 +162,7 @@ async function buildGraph(root: string, store: CodeTags): Promise<Graph> {
     const tags = store.ofFile(storeKey(root, b.path));
     if (!tags) continue;
     const f = toFileTags(b.path, b.sha, tags);
-    const raw = bindingsOf.get(b.sha);
+    const raw = mine.get(b.sha);
     if (raw) withBindings(f, raw, has);
     files.push(f);
   }
@@ -435,6 +448,26 @@ export function fit(ranked: Ranked[], budget: number, lineOf: (path: string, lin
 // ---------- One folder ----------
 const graphs = new Map<string, Promise<Graph>>(); // root → its graph, being built or built
 const lines = new Map<string, string[]>();         // blob SHA → its lines, for the definitions shown (a few hundred kept)
+const graphShas = new Map<string, string[]>();     // root → the blobs of its built graph: the bindings worth keeping
+
+// The bindings of blobs no built graph has any more (an old commit's, a removed worktree's) go.
+function pruneBindings(): void {
+  const keep = new Set<string>();
+  for (const shas of graphShas.values()) for (const s of shas) keep.add(s);
+  for (const sha of [...bindingsOf.keys()]) if (!keep.has(sha)) bindingsOf.delete(sha);
+}
+
+/**
+ * A folder that's gone (a worktree removed): its graph, the bindings only it had and its vectors
+ * are let go (code/codecache.service.ts, which also drops its rows in the store).
+ */
+export function forgetMapRoot(root: string): void {
+  const at = resolve(root);
+  for (const key of [...graphs.keys()]) if (resolve(key) === at) graphs.delete(key);
+  for (const key of [...graphShas.keys()]) if (resolve(key) === at) graphShas.delete(key);
+  pruneBindings();
+  forgetMeaningRoot(at);
+}
 
 /** A store for a folder outside the camp's links (the eval's repo): one per root, in its own cache file. */
 export function storeFor(root: string, link = "map"): CodeTags {
@@ -458,7 +491,12 @@ export function graphOf(root: string, store: CodeTags): Promise<Graph> {
     return buildGraph(root, store);
   })();
   graphs.set(root, next);
-  next.catch(() => { if (graphs.get(root) === next) graphs.delete(root); });
+  next.then((g) => {
+    if (graphs.get(root) !== next) return; // let go of (or built again) meanwhile
+    const had = graphShas.get(root);
+    graphShas.set(root, g.files.map((f) => f.sha));
+    if (had) pruneBindings(); // HEAD moved: the old commit's bindings may have no graph left
+  }, () => { if (graphs.get(root) === next) graphs.delete(root); });
   return next;
 }
 
@@ -497,7 +535,7 @@ export async function mapOf(root: string, task: string, budget: number, opts: { 
 async function meaningIn(root: string, g: Graph, store: CodeTags, task: string, wait?: number): Promise<Map<string, number> | undefined> {
   try {
     const vectors = vectorsFor(store.file, root);
-    const embedding = embedFiles(g.files, vectors, (shas) => readBlobs(root, shas)).catch(() => null);
+    const embedding = embedFiles(g.files, vectors, (shas) => readBlobs(root, shas), root).catch(() => null);
     if (wait === undefined) { await embedding; return await nearDefs(task, g.files, vectors); }
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), wait); timer.unref?.(); });
@@ -560,7 +598,7 @@ export function warmMaps(places: MapPlace[], store?: (p: MapPlace) => CodeTags):
     if (!inGitRepo(p.root)) continue;
     const s = store?.(p) ?? linkStore(p);
     graphOf(p.root, s)
-      .then((g) => (meaning ? embedFiles(g.files, vectorsFor(s.file, p.root), (shas) => readBlobs(p.root, shas)) : null))
+      .then((g) => (meaning ? embedFiles(g.files, vectorsFor(s.file, p.root), (shas) => readBlobs(p.root, shas), p.root) : null))
       .catch(() => { /* not a git repo, no commit yet, or no model */ });
   }
 }
@@ -603,4 +641,6 @@ export function warmLinked(names?: string[], project?: string): void {
 }
 
 /** For tests: forget the graphs kept in memory. */
-export function resetMaps(): void { graphs.clear(); lines.clear(); bindingsOf.clear(); }
+export function resetMaps(): void { graphs.clear(); lines.clear(); bindingsOf.clear(); graphShas.clear(); }
+/** For tests: how much is held in memory. */
+export const mapsHeld = () => ({ graphs: [...graphs.keys()], bindings: bindingsOf.size });

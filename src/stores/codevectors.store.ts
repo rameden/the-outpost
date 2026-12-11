@@ -52,9 +52,14 @@ export function dotKept(q: Float32Array, d: DefVector): number {
 
 const open = new Map<string, CodeVectors>();
 
-/** The vectors kept for one folder. key: names the folder (its tags file, or its root when in memory); made: the model and line format. */
+/**
+ * The vectors kept for one folder. key: names the folder when they're kept in memory (its root);
+ * file: where they're kept on disk, and then the one store for every folder that shares the file
+ * (a repository's worktrees), so there's one handle and one copy of its vectors, not one per
+ * worktree. made: the model and line format.
+ */
 export function openCodeVectors(key: string, file: string, made: string): CodeVectors {
-  const at = `${key}|${file}|${made}`;
+  const at = file && process.env.CAMP_CODE_INDEX !== "memory" ? `${file}|${made}` : `${key}|${file}|${made}`;
   const had = open.get(at);
   if (had && (!had.file || existsSync(had.file))) return had;
   had?.close();
@@ -63,6 +68,11 @@ export function openCodeVectors(key: string, file: string, made: string): CodeVe
   try { store = sqlite ? sqliteStore(sqlite, file, made) : memoryStore(); } catch { store = memoryStore(); }
   open.set(at, store);
   return store;
+}
+
+/** Closes a store, or every store kept in a file, and forgets it (the file stays): no folder uses it any more, or the file is about to go. */
+export function closeCodeVectors(store: CodeVectors | string): void {
+  for (const [at, s] of open) if (s === store || (typeof store === "string" && s.file === store)) { s.close(); open.delete(at); }
 }
 
 /** For tests: close and forget every store. */

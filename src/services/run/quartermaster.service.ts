@@ -1,6 +1,7 @@
 // The Quartermaster: plans expeditions, gets your OK on the plan, and dispatches adventurers.
 // Both the interactive camp (camp.ts) and the scheduler (watch.ts) run expeditions through here.
 
+import { existsSync } from "node:fs";
 import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpec, type Carried } from "./agent.service.js";
 import { listModels, resolveModel } from "../../providers/models.provider.js";
 import { chooseReviewer } from "../routing/crossreview.service.js";
@@ -56,6 +57,7 @@ import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
 import { warmLinked } from "../code/repomap.service.js";
 import { stopLspServersFor } from "../code/lsp.service.js";
+import { forgetCodeRoot } from "../code/codecache.service.js";
 
 // Set CAMP_APPROVE_PLANS=0 to let the Quartermaster dispatch without asking first.
 const APPROVE_PLANS = process.env.CAMP_APPROVE_PLANS !== "0";
@@ -482,10 +484,13 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       for (const tree of trees.splice(0)) {
         // Its language servers first, and waited for: they'd hold files open in a worktree about to
         // be removed, and take a place in the pool till they idled out.
+        // And once it's removed, what the camp keeps about its code goes too (codecache.service.ts).
         const close = async (t: QuestTree, why: string | undefined, stay: boolean): Promise<TreeEnd> => {
           await stopLspServersFor(t.path).catch(() => 0);
-          return closeQuestTree(t, spec.name, { keep: why, stay, signal, beforeLanding: async () => { await snapshotBeforeShell(t.root, linkedDisplayPath); }, ...(ours(t.link) ? { commit: briefLine(brief) } : {}) })
+          const end = await closeQuestTree(t, spec.name, { keep: why, stay, signal, beforeLanding: async () => { await snapshotBeforeShell(t.root, linkedDisplayPath); }, ...(ours(t.link) ? { commit: briefLine(brief) } : {}) })
             .catch((e: Error): TreeEnd => ({ link: t.link, branch: t.branch, state: "kept", reason: `it couldn't be brought back (${e.message})`, files: [], base: t.base, left: t.path }));
+          if (!existsSync(t.path)) await forgetCodeRoot(t.path).catch(() => 0);
+          return end;
         };
         let end = await close(tree, keep, !!meet && !keep);
         if (end.open) {

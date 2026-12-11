@@ -38,6 +38,7 @@ import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
 import { sweepOrphans } from "./services/run/procs.service.js";
+import { startCodeCacheSweeps } from "./services/code/codecache.service.js";
 import { startFeedTrim, startIndexTidy, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
@@ -161,6 +162,9 @@ server.listen(PORT, ACCESS.listen, () => {
   // What the last camp left running in the background, if it was killed outright: each is asked to
   // stop right away (and made to a few seconds later), before any work comes back (procs.service.ts).
   void sweepOrphans().then((n) => { if (n) console.log(`${sign()}  Stopped ${n} background process${n === 1 ? "" : "es"} the last run of this ${word("camp")} left running.`); }).catch(() => {});
+  // What the code cache still keeps of worktrees that are gone, and of folders no longer linked:
+  // a few minutes from now and once a day, off the request path (code/codecache.service.ts).
+  startCodeCacheSweeps((s) => console.log(`${sign()}  Code cache: let go of ${s.rows} row${s.rows === 1 ? "" : "s"} of removed folders and ${s.files} unused file${s.files === 1 ? "" : "s"}${s.bytes ? ` (${(s.bytes / 1e6).toFixed(1)} MB)` : ""}${s.vacuumed ? `; ${s.vacuumed} vacuumed` : ""}.`));
   // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a
   // second start that finds the port taken never runs it beside the first.
   try { restoreQueue(); } catch (e: any) { console.error(`💥 bringing back the queue: ${e?.message ?? e}`); }
