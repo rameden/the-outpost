@@ -2,7 +2,7 @@
 // server is taken as an origin; and an answer from the phone is held to the same rule as one from
 // the page opened on another machine (refusedFromAway, ask.service.ts), with a stand-in ntfy server
 // and the real /api/answer route side by side.
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -18,7 +18,7 @@ enterSandbox("phone");
 const held = await holdPort();
 process.env.CAMP_PORT = String(held.port);
 const { sleep, ntfyOrigin, startPhoneBridge } = await import("./phone.service.ts");
-const { ask, askOnThePage, answerAsk } = await import("../run/ask.service.ts");
+const { ask, askOnThePage, answerAsk, CARD_LIMIT_MS } = await import("../run/ask.service.ts");
 const { setPhoneSettings } = await import("../outposts/settings.service.ts");
 const { scheduleJob, loadJobs } = await import("../jobs/jobs.service.ts");
 const { agreeCommands } = await import("../projects/newproject.service.ts");
@@ -28,7 +28,6 @@ const { runRoutes } = await import("../../routes/run.routes.ts");
 const { TOKEN } = await import("../outposts/key.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
 const { withExpedition, askingFor } = await import("../run/context.service.ts");
-const { emit } = await import("../run/events.service.ts");
 const { markCampClosing } = await import("../run/oplog.service.ts");
 const { lastAsked } = await import("../jobs/nightshift.service.ts");
 
@@ -306,14 +305,22 @@ test("a card withdrawn because what asked it is gone: its notification is replac
   assert.match(now.message, /^Not answered: what asked it had ended/);
 });
 
-// Nothing ends a card this way yet: a card's time limit is still to come (A5). The event it will send is sent here by hand.
+// A card nobody answers lapses after a day (CARD_LIMIT_MS, ask.service.ts). The wall clock is node's
+// mock, moved past the day; the once-a-minute look that finds it is let run.
 test("a card that lapsed: its notification is replaced, and says it lapsed", async () => {
-  const card = await raise({ kind: "plan" });
-  emit({ type: "answered", id: card.id, answer: "n", why: "lapsed" });
-  const now = await replaced(card.id);
-  assert.equal(now.actions, undefined);
-  assert.match(now.message, /^Lapsed: nobody answered it in time/);
-  answerAsk(card.id, "n");
-  await card.said;
-  assert.equal(sentFor(card.id).length, 2, "only once");
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+  try {
+    const card = await raise({ kind: "plan" });
+    mock.timers.setTime(Date.now() + CARD_LIMIT_MS);
+    mock.timers.tick(60_000);
+    assert.equal(await card.said, "n");
+    const now = await replaced(card.id);
+    assert.equal(now.actions, undefined);
+    assert.match(now.message, /^Lapsed: nobody answered it in time/);
+    assert.equal(answerAsk(card.id, "y"), false, "nothing is waiting for an answer any more");
+    const marker = await raise({ kind: "plan" });
+    answerAsk(marker.id, "n");
+    await replaced(marker.id); // sent after anything more that would have been sent for the first
+    assert.equal(sentFor(card.id).length, 2, "only once");
+  } finally { mock.timers.reset(); }
 });

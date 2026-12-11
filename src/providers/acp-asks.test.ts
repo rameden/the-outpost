@@ -92,3 +92,25 @@ test("Stop while a card waits on a runner: the card comes down and the run is st
   await withdrawn("touch c");
   assert.deepEqual(openAsks(), []);
 });
+
+// A5: a card nobody answers lapses after a day, by the wall clock (node's mock here), and ends its
+// run on the queue there: the runner's turn is stopped, as Stop stops it, and the card says it lapsed.
+test("a card on a runner that nobody answers lapses: it comes down as lapsed, and the run is ended there", async () => {
+  const { mock } = await import("node:test");
+  const { CARD_LIMIT_MS } = await import("../services/run/ask.service.ts");
+  const { enqueue } = await import("../services/run/queue.service.ts");
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+  try {
+    let p!: Promise<{ status: string }>;
+    ran.length = 0; events.length = 0;
+    fake({ http: true, steps: [asked(), { wait: 5000 }] });
+    enqueue({ label: "acp-lapse", run: (signal, id) => (p = withExpedition({ id, signal }, () => start({ tools: [bash], signal }).p)) });
+    await until(() => openAsks().length === 1);
+    mock.timers.setTime(Date.now() + CARD_LIMIT_MS);
+    mock.timers.tick(60_000);
+    assert.equal((await p).status, "stopped");
+    await withdrawn("touch c");
+    assert.equal(events.find((e) => e.type === "answered" && e.id === cardFor("touch c").id).why, "lapsed");
+    assert.deepEqual(openAsks(), []);
+  } finally { mock.timers.reset(); }
+});
