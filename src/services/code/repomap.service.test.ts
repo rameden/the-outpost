@@ -119,9 +119,13 @@ test("the block splits the budget between folders, labels it as of HEAD, and is 
     assert.match(block, /### links\/tools\/\nlib\/x\.py:/);
     assert.ok(block.length < M.MAP_BUDGET + 600);
     assert.equal(await M.codeMapBlock([], "x"), "");
-    assert.equal(await M.mapBlockInTime(() => new Promise((r) => setTimeout(() => r("late"), 200)), 20), "");
-    assert.equal(await M.mapBlockInTime(() => Promise.reject(new Error("no git")), 50), "");
-    assert.equal(await M.mapBlockInTime(async () => "ready", 50), "ready");
+    assert.deepEqual(await M.mapInTime(() => new Promise((r) => setTimeout(() => r("late"), 200)), 20), { text: "", why: "late" });
+    assert.deepEqual(await M.mapInTime(() => Promise.reject(new Error("no git")), 50), { text: "", why: "failed", error: "no git" });
+    assert.deepEqual(await M.mapInTime(async () => "ready", 50), { text: "ready" });
+    const stop = new AbortController();
+    const waiting = M.mapInTime(() => new Promise((r) => setTimeout(() => r("late"), 500)), 10_000, stop.signal);
+    stop.abort();
+    assert.deepEqual(await waiting, { text: "", why: "stopped" });
   } finally { a.done(); b.done(); }
 });
 

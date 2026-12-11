@@ -40,6 +40,7 @@ export type RunStamp = {
   tools?: string;   // hash of the tool definitions
   skills?: string;  // hash of the skills on disk it could read
   trace?: string;   // where its trace was written
+  codemap?: string; // the code map: "sent", or why not (repomap.service.ts MapNote); only for crew members that get one
 };
 
 export const hashOf = (text: string) => sha256(text, 16);
@@ -110,6 +111,7 @@ export type TraceStart = {
   depth?: number; plain?: boolean;
   resumed?: boolean;   // picked up from a run that broke off: its first messages are that run's
   sentBack?: boolean;  // sent back to work it finished: its first messages are that run's
+  codemap?: { sent: boolean; why?: string; ms: number; error?: string }; // the code map: sent, or why not, and how long the run waited (repomap.service.ts MapNote)
 };
 export type TraceTurn = { turn: number; model: string; effort?: string; stop?: string | null; usage?: unknown; costUsd?: number; ms?: number; [more: string]: unknown };
 export type TraceEnd = { status: string; turns: number; usage?: unknown; costUsd?: number; seconds?: number; session?: string; model?: string; error?: string };
