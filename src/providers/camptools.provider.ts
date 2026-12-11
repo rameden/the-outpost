@@ -12,7 +12,7 @@ import { spillOutput } from "../stores/spill.store.js";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { canonical } from "../services/run/oplog.service.js";
-import { askingFor } from "../services/run/ask.service.js";
+import { askingFor } from "../services/run/context.service.js";
 
 export function toMcpContent(out: ToolOutput) {
   if (typeof out === "string") return [{ type: "text" as const, text: out }];
@@ -52,7 +52,7 @@ export type CampMcpOptions = {
   // called with how the first one came out, and whether this asking was still waiting for it.
   repeat?: (name: string, input: unknown) => ((failed: boolean, unheard: boolean) => void) | void;
   // Aborted when the run is over, however it ended (done, failed, stopped, the CLI gone): every
-  // question its calls still wait on is withdrawn (ask.service.ts, askingFor).
+  // question its calls still wait on is withdrawn (askingFor, context.service.ts).
   over?: AbortSignal;
 };
 

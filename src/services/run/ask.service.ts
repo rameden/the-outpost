@@ -1,10 +1,9 @@
 // Every question the camp asks you goes through ask(): plan approvals, shell commands, new jobs.
 // In the terminal it's a readline prompt; mission control swaps in a browser-backed asker.
 
-import { AsyncLocalStorage } from "node:async_hooks";
 import { emit, type AskKind } from "./events.service.js";
 import { rl } from "./terminal.service.js";
-import { currentExpeditionId, currentQuestId, currentSignal } from "./context.service.js";
+import { currentCallGone, currentExpeditionId, currentQuestId, currentSignal } from "./context.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { explainAsk } from "./explain.service.js";
 import { say } from "../crew/words.service.js";
@@ -49,25 +48,16 @@ export function setAsker(a: Asker) {
 // Starts from the clock so ids stay unique across restarts (the saved feed holds old ones).
 let nextId = Date.now();
 
-// The call a question is asked for. A CLI (Claude Code, an ACP runner) reaches the camp's tools
-// through calls of its own, and it can be gone before you answer: it exited, crashed, gave up on
-// the call, or its run ended. A question asked for a call nobody is waiting on any more is
-// withdrawn: its card comes down, it's answered "no", and a yes that comes later runs nothing.
-// Calls inside calls (a quest a CLI sent, on a CLI of its own) are withdrawn when either one goes.
-const forCall = new AsyncLocalStorage<AbortSignal>();
-export function askingFor<R>(gone: AbortSignal, fn: () => R): R {
-  const outer = forCall.getStore();
-  return forCall.run(outer ? AbortSignal.any([outer, gone]) : gone, fn);
-}
-
 // asked: told the question's id as it goes out (a plan held for later remembers which card it was).
 // settle: has the last word on the answer before it's recorded (a pattern that can't be kept becomes a plain yes).
 // A run you've stopped asks nothing more: the answer is "no" at once, as the questions it was
 // already waiting on were given (declineAsksOf), and no card goes up. (Stop aborts the run's signal
 // before it declines those, so a question is either declined there or refused here.) The same
-// goes for a call that's gone (askingFor): nothing is asked for it, and what it asked is withdrawn.
+// goes for a call that's gone (askingFor, context.service.ts): a CLI's call that it exited, crashed
+// or gave up on, or whose run has ended. Nothing is asked for it, and what it asked is withdrawn:
+// the card comes down, it's answered "no", and a yes that comes later runs nothing.
 export async function ask(q: Question, asked?: (id: string) => void, settle?: (answer: string) => string): Promise<string> {
-  const ends = [currentSignal(), forCall.getStore()].filter((s): s is AbortSignal => !!s);
+  const ends = [currentSignal(), currentCallGone()].filter((s): s is AbortSignal => !!s);
   if (ends.some((s) => s.aborted)) return "n";
   const id = `ask_${++nextId}`;
   asked?.(id);
@@ -80,7 +70,7 @@ export async function ask(q: Question, asked?: (id: string) => void, settle?: (a
     off = () => { for (const s of ends) s.removeEventListener("abort", on); };
   });
   let given: string;
-  try { given = (await Promise.race([asker({ ...q, id }), withdrawn])).trim(); }
+  try { given = (await (ends.length ? Promise.race([asker({ ...q, id }), withdrawn]) : asker({ ...q, id }))).trim(); }
   finally { off(); }
   const answer = settle ? settle(given) : given;
   emit({ type: "answered", id, answer });

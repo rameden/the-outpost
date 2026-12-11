@@ -7,9 +7,9 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("ask");
 
-const { ask, askOnThePage, openAsks, isWaiting, answerAsk, declineAsksOf, askingFor, wasWithdrawn } = await import("./ask.service.ts");
+const { ask, askOnThePage, openAsks, isWaiting, answerAsk, declineAsksOf, wasWithdrawn } = await import("./ask.service.ts");
 const { onEvent } = await import("./events.service.ts");
-const { withExpedition } = await import("./context.service.ts");
+const { withExpedition, askingFor } = await import("./context.service.ts");
 const { rl } = await import("./terminal.service.ts");
 after(() => rl.close()); // the terminal's reader holds the process open otherwise
 
