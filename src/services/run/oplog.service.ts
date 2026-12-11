@@ -106,7 +106,7 @@ const textOf = (out: ToolOutput) => (typeof out === "string" ? out : out.map((b:
 export class OpJournal {
   readonly path: string;
   private counts = new Map<string, number>();
-  private prior = new Map<string, { started?: boolean; done?: { result: string; failed?: boolean }; surfaced?: boolean }>();
+  private prior = new Map<string, { tool: string; started?: boolean; done?: { result: string; failed?: boolean }; surfaced?: boolean }>();
   private taken: string[] = []; // the runs this one picked up from: they end when it does
   // continues: the expedition this one replies to. Only that expedition's unfinished work is picked
   // up: its runs of this task that never finished, aren't going now, and that nothing has run after.
@@ -120,7 +120,7 @@ export class OpJournal {
     const from = new Set(this.taken);
     for (const r of recs) {
       if (!from.has(r.run) || !("op" in r)) continue;
-      const slot = this.prior.get(r.op) ?? {};
+      const slot = this.prior.get(r.op) ?? { tool: "tool" in r ? r.tool : "?" };
       if (r.kind === "started") slot.started = true;
       if (r.kind === "done") slot.done = { result: r.result, ...(r.failed ? { failed: true } : {}) };
       if (r.kind === "surfaced") slot.surfaced = true;
@@ -131,7 +131,19 @@ export class OpJournal {
     mkdirSync(OPS_DIR, { recursive: true });
     appendLine(this.path, JSON.stringify(r));
   }
-  begin() { live.add(this.run); this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}) }); sweep(); }
+  // What it picked up is written down again as its own, so a run that picks this one up in turn
+  // (if it too breaks off) still has it: the runs this one took from are overtaken by it, and only
+  // this one's records are read from then on.
+  begin() {
+    live.add(this.run);
+    this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}) });
+    for (const [op, p] of this.prior) {
+      if (p.done) this.done(op, p.tool, p.done.result, p.done.failed);
+      else if (p.started) this.started(op, p.tool);
+      if (!p.done && p.surfaced) this.surfaced(op);
+    }
+    sweep();
+  }
   // A run that ended on its own terms (done, stopped, out of turns…): nothing of it is continued,
   // nor of the runs it picked up from (what they did is now part of what it did).
   end() {

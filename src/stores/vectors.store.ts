@@ -20,7 +20,8 @@
 // No imports from the rest of the camp, so anything can use it without import cycles.
 
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { PRIVATE_FILE, makeStateDir } from "../utils/atomic.js";
 import { campDir, campFile } from "../config/paths.js";
 
 export const VECTORS_PATH = campFile("vectors.bin");
@@ -98,10 +99,10 @@ function pack(dims: number, list: [string, Float32Array][]): Buffer {
 
 // The whole file, written beside it and moved into place.
 function rewrite(h: Held) {
-  mkdirSync(campDir(), { recursive: true });
+  makeStateDir(campDir());
   const tmp = `${VECTORS_PATH}.${process.pid}.tmp`;
   const head = headOf(h.model, h.dims);
-  writeFileSync(tmp, Buffer.concat([head, pack(h.dims, [...h.map])]));
+  writeFileSync(tmp, Buffer.concat([head, pack(h.dims, [...h.map])]), { mode: PRIVATE_FILE });
   renameSync(tmp, VECTORS_PATH);
   const st = statSync(VECTORS_PATH);
   h.head = head.length; h.size = st.size; h.ino = Number(st.ino);

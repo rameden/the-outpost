@@ -9,11 +9,11 @@
 // journal's own rule: only by a run that replies to the one that broke off, and never while that
 // one is still going in this process. With no file, a task is picked up the way it always was.
 
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
-import { readJsonFile, writeAtomic } from "../utils/atomic.js";
+import { PRIVATE_FILE, makeStateDir, readJsonFile, writeAtomic } from "../utils/atomic.js";
 import { isLiveRun } from "../services/run/oplog.service.js";
 import { DAY_MS as DAY } from "../utils/time.js";
 import { textOf } from "../utils/messages.js";
@@ -243,8 +243,8 @@ async function drain(abs: string, s: Slot) {
       const tmp = `${abs}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
       s.tmp = tmp;
       try {
-        mkdirSync(dirname(abs), { recursive: true });
-        const fh = await open(tmp, "w", 0o644);
+        makeStateDir(dirname(abs));
+        const fh = await open(tmp, "w", PRIVATE_FILE);
         try { await fh.writeFile(text); await fh.sync(); } finally { await fh.close(); }
         if (gen > s.done) { renameSync(tmp, abs); s.done = gen; } else rmSync(tmp, { force: true });
       } catch {

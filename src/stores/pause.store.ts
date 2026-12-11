@@ -12,10 +12,11 @@
 // needed: an empty or unreadable file pauses just the same, so a half-written one can't let work
 // through.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { emit } from "../services/run/events.service.js";
 import { dateTime } from "../shared/dates.js";
 import { campDir, campFile } from "../config/paths.js";
+import { PRIVATE_FILE, makeStateDir } from "../utils/atomic.js";
 
 export const PAUSE_PATH = campFile("PAUSE");
 
@@ -37,9 +38,9 @@ export function pauseState(): PauseState | null {
 // Both are safe to repeat: pausing twice keeps the first time and reason, resuming twice is nothing.
 export function pause(reason?: string): PauseState {
   if (!isPaused()) {
-    mkdirSync(campDir(), { recursive: true });
+    makeStateDir(campDir());
     const state: PauseState = { since: new Date().toISOString(), ...(reason?.trim() ? { reason: reason.trim().slice(0, 300) } : {}) };
-    writeFileSync(PAUSE_PATH, JSON.stringify(state) + "\n");
+    writeFileSync(PAUSE_PATH, JSON.stringify(state) + "\n", { mode: PRIVATE_FILE });
     emit({ type: "changed", what: "pause" });
   }
   return pauseState() ?? {};

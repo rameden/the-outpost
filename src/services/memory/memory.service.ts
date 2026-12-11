@@ -5,7 +5,7 @@
 //   outputs/      their files and deliverables (only they write here)
 // Agents can read each other's outputs, but never each other's memory or sessions.
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync, renameSync, readdirSync, statSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync, renameSync, readdirSync, statSync, rmSync } from "node:fs";
 import { posix, resolve, sep } from "node:path";
 import { backUp, setAsideLost } from "./rewrite.service.js";
 import { CREW, type CrewId } from "../crew/crew.service.js";
@@ -14,7 +14,7 @@ import { currentExpeditionId, currentProjectId } from "../run/context.service.js
 import { emit } from "../run/events.service.js";
 import { logKept, logNear, type KeptHow } from "../../stores/memlog.store.js";
 import type { Tool } from "../../tools/tools.tool.js";
-import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
+import { PRIVATE_FILE, appendLine, makeStateDir, readJsonl, writeAtomic } from "../../utils/atomic.js";
 import { PIN, alike, bearing, cleanEntry, clipEntry, fitMemory, parseEntry, tooLong, type Meaning } from "./memfit.service.js";
 import { RULE_MAX } from "../../stores/rules.store.js";
 export { clipEntry };
@@ -57,13 +57,14 @@ export function ensureWorkspace(id: CrewId) {
   const ws = workspace(id);
   const key = `${process.cwd()}|${id}`;
   if (ready.has(key) && existsSync(ws.memory) && existsSync(ws.sessions) && existsSync(ws.outputs)) return;
-  mkdirSync(ws.sessions, { recursive: true });
-  mkdirSync(ws.outputs, { recursive: true });
+  makeStateDir(ws.sessions);
+  makeStateDir(ws.outputs);
   const me = CREW[id];
   writeFileSync(
     ws.identity,
     `# ${me.emoji} ${me.name}\n\n(Generated from src/services/crew/crew.service.ts. Edit it there; agents can't change it.)\n\n` +
-      `- **Role:** ${me.role}\n- **Personality:** ${me.personality}\n- **Handles:** ${me.handles}\n- **Not theirs:** ${me.notFor}\n`
+      `- **Role:** ${me.role}\n- **Personality:** ${me.personality}\n- **Handles:** ${me.handles}\n- **Not theirs:** ${me.notFor}\n`,
+    { mode: PRIVATE_FILE }
   );
   ready.add(key);
   if (!existsSync(ws.memory)) {
@@ -73,7 +74,7 @@ export function ensureWorkspace(id: CrewId) {
       seed = readFileSync(LEGACY_LEDGER, "utf8").trim() + "\n";
       renameSync(LEGACY_LEDGER, LEGACY_LEDGER + ".migrated");
     }
-    writeFileSync(ws.memory, `# ${me.name}'s memory\n\n${seed}`);
+    writeFileSync(ws.memory, `# ${me.name}'s memory\n\n${seed}`, { mode: PRIVATE_FILE });
   }
 }
 

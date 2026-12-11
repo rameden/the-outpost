@@ -56,13 +56,28 @@ export function roughFit(width: number, height: number): Fit {
   return { cols: Math.max(20, Math.floor((width - 28) / 8)), rows: Math.max(5, Math.floor((height - 72) / 16)) };
 }
 
+// How a tab's stream to its shell stands. live: connected. lost: the camp can't be reached (it's
+// restarting, or the machine slept), so the tab asks again now and then. gone: the camp is back
+// and the shell isn't (shells live in the camp's memory, and end with it).
+export type Link = "live" | "lost" | "gone";
+// The pauses before asking again while the camp can't be reached, then this one for good: a camp
+// that's down for a while is asked twice a minute, not hammered.
+export const RETRY_MS = [1000, 2000, 4000, 8000, 16000];
+export const RETRY_STEADY_MS = 30_000;
+
 // One session on screen.
-function TerminalView({ id, onExit, onFit }: { id: string; onExit: (code: number) => void; onFit: (fit: Fit) => void }) {
+function TerminalView({ id, onExit, onFit, onLink, onRestart }: {
+  id: string; onExit: (code: number) => void; onFit: (fit: Fit) => void; onLink: (link: Link) => void; onRestart: () => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const exited = useRef(onExit);
   exited.current = onExit;
   const fitted = useRef(onFit);
   fitted.current = onFit;
+  const linked = useRef(onLink);
+  linked.current = onLink;
+  const [link, setLink] = useState<Link>("live");
+  const tryNow = useRef<() => void>(() => {});
 
   useEffect(() => {
     const el = box.current;
@@ -128,26 +143,65 @@ function TerminalView({ id, onExit, onFit }: { id: string; onExit: (code: number
     const catchUp = () => { if (gone || caughtUp) return; caughtUp = true; last = ""; resize(); };
     // (If the camp never says what size the session is, the terminal is fitted anyway.)
     const waited = setTimeout(catchUp, 1500);
-    const stream = new EventSource(termStreamUrl(id));
-    stream.addEventListener("size", (m) => {
-      const { cols, rows } = JSON.parse((m as MessageEvent).data) as Fit;
-      caughtUp = false;
-      try { if (cols > 0 && rows > 0) term.resize(cols, rows); } catch { /* fitted below, all the same */ }
-      // The missed output comes right behind this; once xterm has drawn it, fit.
-      setTimeout(() => term.write("", catchUp), 30);
-    });
+
+    // The stream failing is the camp gone (restarting, say) or this shell gone with it: an
+    // EventSource can't tell which, so the stream is closed and the camp asked, after a pause
+    // that grows each time it doesn't answer. Until it's back the terminal takes no typing, and
+    // the tab says why.
+    let stream: EventSource | null = null;
+    let tries = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const say = (l: Link) => { if (gone) return; setLink(l); linked.current(l); term.options.disableStdin = l !== "live"; if (l !== "live") pending = ""; };
+    const lose = () => {
+      if (gone) return;
+      stream?.close();
+      stream = null;
+      say("lost");
+      clearTimeout(retry);
+      retry = setTimeout(ask, RETRY_MS[tries++] ?? RETRY_STEADY_MS);
+    };
+    let asking = false;
+    const ask = async () => {
+      if (asking || gone) return;
+      clearTimeout(retry);
+      asking = true;
+      let list: TerminalInfo[] | null = null;
+      try { list = (await api<{ terminals: TerminalInfo[] }>("/api/term")).terminals; } catch { /* still not answering */ }
+      asking = false;
+      if (gone) return;
+      if (!list) lose();
+      else if (list.some((t) => t.id === id)) connect();
+      else say("gone");
+    };
+    tryNow.current = () => { if (!stream) void ask(); };
+    const connect = () => {
+      const s = new EventSource(termStreamUrl(id));
+      stream = s;
+      listen(s);
+    };
     // The camp sends everything the session has printed so far each time the stream connects.
     // The first time that fills the screen; after a dropped connection it would write it all a
     // second time under what's there, so the screen is cleared for it first.
     let connected = false;
-    stream.addEventListener("open", () => { if (connected) term.reset(); connected = true; });
-    stream.addEventListener("data", (m) => term.write(JSON.parse((m as MessageEvent).data) as string));
-    stream.addEventListener("exit", (m) => {
-      const { code } = JSON.parse((m as MessageEvent).data) as { code: number };
-      term.write(`\r\n\x1b[2m[The shell ended${code ? ` with code ${code}` : ""}. Close this tab, or open a new one.]\x1b[0m\r\n`);
-      stream.close();
-      exited.current(code);
-    });
+    const listen = (stream: EventSource) => {
+      stream.addEventListener("size", (m) => {
+        const { cols, rows } = JSON.parse((m as MessageEvent).data) as Fit;
+        caughtUp = false;
+        try { if (cols > 0 && rows > 0) term.resize(cols, rows); } catch { /* fitted below, all the same */ }
+        // The missed output comes right behind this; once xterm has drawn it, fit.
+        setTimeout(() => term.write("", catchUp), 30);
+      });
+      stream.addEventListener("open", () => { if (connected) term.reset(); connected = true; tries = 0; say("live"); });
+      stream.addEventListener("error", lose);
+      stream.addEventListener("data", (m) => term.write(JSON.parse((m as MessageEvent).data) as string));
+      stream.addEventListener("exit", (m) => {
+        const { code } = JSON.parse((m as MessageEvent).data) as { code: number };
+        term.write(`\r\n\x1b[2m[The shell ended${code ? ` with code ${code}` : ""}. Close this tab, or open a new one.]\x1b[0m\r\n`);
+        stream.close();
+        exited.current(code);
+      });
+    };
+    connect();
 
     // Follow the page between light and dark.
     const themed = new MutationObserver(() => { term.options.theme = themeNow(); });
@@ -158,12 +212,26 @@ function TerminalView({ id, onExit, onFit }: { id: string; onExit: (code: number
 
     if (youActed()) term.focus(); // (not when it's only come back open with the page)
     return () => {
-      gone = true; clearTimeout(settle); clearTimeout(waited); stream.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme);
+      gone = true; clearTimeout(settle); clearTimeout(waited); clearTimeout(retry); stream?.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme);
       term.dispose();
     };
   }, [id]);
 
-  return <div className="term-view" ref={box} />;
+  return (
+    <>
+      {link === "lost" && (
+        <div className="term-link" role="status">
+          No connection to the {w("camp")}, so this terminal isn't taking typing. Trying again… <button type="button" className="linkish" onClick={() => tryNow.current()}>Try now</button>
+        </div>
+      )}
+      {link === "gone" && (
+        <div className="form-error term-error" role="alert">
+          The {w("camp")} restarted, and this terminal's shell ended with it: nothing typed here goes anywhere. <button type="button" className="linkish" onClick={onRestart}>Start a new shell</button>
+        </div>
+      )}
+      <div className={cx("term-view", link !== "live" && "off")} ref={box} />
+    </>
+  );
 }
 
 // The rail the terminal leaves while hidden is in TerminalRail.tsx: it shows without loading xterm.
@@ -217,6 +285,8 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
   const [tabs, setTabs] = useState<TerminalInfo[] | null>(null); // null: still asking the camp what's open
   const [active, setActive] = useState<string | null>(() => storeGet("camp-term-tab"));
   const [error, setError] = useState("");
+  // The tab on show, when its stream to its shell isn't live (TerminalView): its tab says so too.
+  const [cut, setCut] = useState<{ id: string; link: Link } | null>(null);
   // A crew process's tab on show instead of a shell (CrewProcs.tsx): read-only, and not remembered.
   const [procTab, setProcTab] = useState<string | null>(null);
   const crew = useCrewProcs();
@@ -316,7 +386,7 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
         <div className="term-tabs" role="tablist">
           {(tabs ?? []).map((t, i) => (
             <span key={t.id} className={cx("term-tab", !procShown && shown?.id === t.id && "selected")}>
-              <button type="button" role="tab" aria-selected={!procShown && shown?.id === t.id} title={t.cwd} onClick={() => choose(t.id)}>{i + 1}: {t.title}{t.exited !== null ? " (ended)" : ""}</button>
+              <button type="button" role="tab" aria-selected={!procShown && shown?.id === t.id} title={t.cwd} onClick={() => choose(t.id)}>{i + 1}: {t.title}{t.exited !== null ? " (ended)" : cut?.id === t.id ? (cut.link === "gone" ? " (gone)" : " (disconnected)") : ""}</button>
               <button type="button" className={cx("term-lock", t.locked && "on")} aria-pressed={!!t.locked} aria-label={`${t.locked ? "Unlock" : "Lock"} terminal ${i + 1}`}
                 title={t.locked ? "Locked: quick actions won't type into this terminal (you still can). Click to unlock." : "Lock this terminal, so quick actions can't type into it"}
                 onClick={() => lock(t.id, !t.locked)}><Icon name={t.locked ? "lock" : "unlock"} /></button>
@@ -379,7 +449,9 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
       {procShown
         ? <ProcOutput key={procShown.id} proc={procShown} onChanged={crew.refresh} />
         : shown
-        ? <TerminalView key={shown.id} id={shown.id} onFit={noteFit} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))} />
+        ? <TerminalView key={shown.id} id={shown.id} onFit={noteFit} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))}
+            onLink={(link) => setCut(link === "live" ? null : { id: shown.id, link })}
+            onRestart={() => { const dead = shown.id; setCut(null); setTabs((list) => (list ?? []).filter((t) => t.id !== dead)); void open(); }} />
         : tabs && !error && <div className="term-empty">No terminal open. <button type="button" className="linkish" onClick={open}>Open one</button></div>}
     </section>
   );

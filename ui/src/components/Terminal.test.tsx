@@ -4,11 +4,11 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const made: { opened: boolean; written: string[]; sizes: string[]; resets: number; onData?: (d: string) => void }[] = [];
+const made: { opened: boolean; written: string[]; sizes: string[]; resets: number; onData?: (d: string) => void; options: Record<string, unknown> }[] = [];
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     cols = 80; rows = 24; options: Record<string, unknown> = {};
-    me = { opened: false, written: [] as string[], sizes: [] as string[], resets: 0, onData: undefined as ((d: string) => void) | undefined };
+    me = { opened: false, written: [] as string[], sizes: [] as string[], resets: 0, onData: undefined as ((d: string) => void) | undefined, options: this.options };
     constructor() { made.push(this.me); }
     loadAddon() {} focus() {} dispose() {}
     open() { this.me.opened = true; }
@@ -21,13 +21,15 @@ vi.mock("@xterm/xterm", () => ({
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 
-const { TerminalPanel, TerminalRail, actionInput, actionTitle, roughFit } = await import("./Terminal.tsx");
+const { TerminalPanel, TerminalRail, actionInput, actionTitle, roughFit, RETRY_MS, RETRY_STEADY_MS } = await import("./Terminal.tsx");
 
 let sessions: { id: string; title: string; cwd: string; exited: number | null; last?: string; action?: string; locked?: boolean }[] = [];
 const posts: { path: string; body: any }[] = [];
 const streams: { url: string; listeners: Record<string, (m: { data: string }) => void>; closed: boolean }[] = [];
+let down = false; // the camp isn't answering (it's restarting)
+let asked = 0; // how many times the list of sessions was asked for
 beforeEach(() => {
-  sessions = []; posts.length = 0; streams.length = 0; made.length = 0;
+  sessions = []; posts.length = 0; streams.length = 0; made.length = 0; down = false; asked = 0;
   localStorage.clear();
   vi.stubGlobal("EventSource", class {
     me: (typeof streams)[number];
@@ -37,6 +39,8 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (path === "/api/term") asked++;
+    if (down) throw new TypeError("Failed to fetch");
     if (init?.method === "POST") posts.push({ path, body });
     if (path === "/api/term") return new Response(JSON.stringify({ terminals: sessions }));
     if (path === "/api/term/open") {
@@ -294,4 +298,82 @@ test("a shell starts at the size of the pane it's in, and what it printed before
     streams[0].listeners.data({ data: JSON.stringify("a long line\r\n") });
     await vi.waitFor(() => expect(posts.find((p) => p.path === "/api/term/resize")?.body).toEqual({ id: "t1", cols: 140, rows: 20 })); // (the stand-in fit changes nothing)
   } finally { width.mockRestore(); height.mockRestore(); }
+});
+
+// The camp restarting: the stream fails, the camp can't be reached for a while, then it's back.
+async function dropped() {
+  sessions = [{ id: "a", title: "mae", cwd: "/a", exited: null }];
+  render(<TerminalPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams[0]?.listeners.error).toBeTruthy());
+  streams[0].listeners.open({ data: "" });
+  asked = 0;
+  down = true;
+  streams[0].listeners.error({ data: "" });
+}
+
+test("when the stream fails the tab says so, stops taking typing, and picks the shell up again once the camp is back", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await dropped();
+    await vi.waitFor(() => expect(tabs()).toEqual(["1: mae (disconnected) *"]));
+    expect(screen.getByRole("status").textContent).toMatch(/No connection to the camp, so this terminal isn't taking typing/);
+    expect(streams[0].closed).toBe(true); // not left retrying by itself
+    expect(made[0].options.disableStdin).toBe(true);
+    expect(document.querySelector(".term-view.off")).toBeTruthy();
+
+    down = false;
+    await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
+    await vi.waitFor(() => expect(streams[1]?.url).toContain("/api/term/stream?id=a"));
+    streams[1].listeners.open({ data: "" });
+    await vi.waitFor(() => expect(tabs()).toEqual(["1: mae *"]));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(made[0].options.disableStdin).toBe(false);
+    expect(made[0].resets).toBe(1); // the camp sends what it printed again, onto a clean screen
+  } finally { vi.useRealTimers(); }
+});
+
+test("when the camp comes back without the shell, the tab says it's gone and offers a new one", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await dropped();
+    sessions = []; // a restarted camp has no shells
+    down = false;
+    await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
+    await vi.waitFor(() => expect(tabs()).toEqual(["1: mae (gone) *"]));
+    expect(screen.getByRole("alert").textContent).toMatch(/restarted, and this terminal's shell ended with it/);
+    expect(streams).toHaveLength(1); // no stream is opened for a shell that isn't there
+    expect(made[0].options.disableStdin).toBe(true);
+    await vi.advanceTimersByTimeAsync(RETRY_STEADY_MS * 2);
+    expect(asked).toBe(1); // and the camp isn't asked again
+
+    fireEvent.click(screen.getByRole("button", { name: "Start a new shell" }));
+    await vi.waitFor(() => expect(tabs()).toEqual(["1: mae *"]));
+    expect(posts.at(-1)?.path).toBe("/api/term/open");
+    await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("/api/term/stream?id=t1"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+test("while the camp is down it's asked again less and less often, and Try now asks at once", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await dropped();
+    expect(RETRY_MS).toEqual([1000, 2000, 4000, 8000, 16000]);
+    let elapsed = 0;
+    for (const [i, pause] of [...RETRY_MS, RETRY_STEADY_MS, RETRY_STEADY_MS].entries()) {
+      await vi.advanceTimersByTimeAsync(pause - 1);
+      expect(asked).toBe(i); // not before its time
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asked).toBe(i + 1); // (not vi.waitFor: under fake timers it moves the clock on)
+      elapsed += pause;
+    }
+    expect(elapsed).toBe(91000); // seven asks in a minute and a half, not one a second
+    expect(streams).toHaveLength(1); // nothing reopened while the camp is down
+
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try now" }));
+    await vi.waitFor(() => expect(streams[1]?.url).toContain("/api/term/stream?id=a"));
+    streams[1].listeners.open({ data: "" });
+    await vi.waitFor(() => expect(tabs()).toEqual(["1: mae *"]));
+  } finally { vi.useRealTimers(); }
 });
