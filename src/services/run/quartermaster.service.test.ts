@@ -381,6 +381,29 @@ test("the plan you approved, submitted again word for word after Resume, isn't a
   assert.match(again.answers[3], /Scribe's report/);
 });
 
+test("Stop landing on a plan card isn't the plan turned down: the plan the run was under is kept as approved for Resume", async () => {
+  // Step 1 is back and the Quartermaster puts a changed plan to you. Stop answers its card with a
+  // no, as it does every waiting card.
+  const c = new AbortController();
+  const CHANGED = `${PLAN}\n3. (after 2) Warden reads it`;
+  setAsker(async (q) => { asked.push(q); if (q.body === CHANGED) { c.abort(); return "n"; } return ""; });
+  try {
+    const qm = quartermaster([
+      () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+      () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up", step: 1 } }] }),
+      () => ({ tools: [{ name: "submit_plan", input: { plan: CHANGED } }] }),
+      () => ({ text: "never heard" }),
+    ]);
+    script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it." } : qm.reply(b));
+    assert.equal((await runExpedition("Look it up and write it up", { id: "card-a", signal: c.signal })).status, "stopped");
+  } finally { setAsker(async (q) => { asked.push(q); return ""; }); }
+  await runsSettled();
+  const board = boardOn("card-a");
+  assert.equal(board?.approved, true, "still the plan you approved");
+  assert.equal(board?.steps.length, 2, "and still the plan as it stood, not the one Stop cut short");
+  assert.deepEqual(board?.done.map((d: any) => d.n), [1]);
+});
+
 test("a new message after a run you stopped starts clean: nothing of the stopped run reaches it, and what was kept is let go", async () => {
   await stoppedAfterStep1("clean-a");
   assert.ok(keptFor("clean-a").length >= 3, "kept until then: the board, the transcript, the mark that you stopped it");

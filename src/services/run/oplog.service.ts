@@ -332,7 +332,7 @@ export class OpJournal {
     }
     sweep();
   }
-  // A run that ended on its own terms (done, stopped, out of turns…): nothing of it is continued,
+  // A run that ended on its own terms (done, out of turns, over budget…): nothing of it is continued,
   // nor of the runs it picked up from (what they did is now part of what it did).
   end() {
     live.delete(this.run);

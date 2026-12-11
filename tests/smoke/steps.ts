@@ -52,9 +52,10 @@ export async function answer(s: Smoke, ask: Ask, said: string) {
   s.check(`the ${ask.kind} card takes "${said}"`, a.status === 200, a);
   await s.event(`the answer to ${ask.id} on the event stream`, (x) => x.type === "answered" && x.id === ask.id);
 }
-// Back to where the run is held: the second command's card. A run picked up again shows its plan
-// again before it sends anyone (whether a plan was approved isn't kept with the run), so a plan
-// card on the way is approved, as you would. Returns the card, and how many plans were approved.
+// Back to where the run is held: the second command's card. A run picked up after a restart shows
+// its plan again before it sends anyone, so a plan card on the way is approved, as you would. (A
+// Resume of a run you stopped doesn't: the plan you approved stands.) Returns the card, and how
+// many plans were approved.
 export async function backAtTheCard(s: Smoke, after: number): Promise<{ ask: Ask; plans: number }> {
   const answered = new Set<string>();
   const ask = await s.until(`the card for "${JOB.commands[1]}" again`, async () => {
@@ -222,7 +223,7 @@ export const STEPS: Step[] = [
   },
   {
     name: "stop",
-    proves: "Stop ends the run as stopped, takes its waiting card with it, runs nothing more, and leaves what it had done on disk to pick up from",
+    proves: "Stop ends the run as stopped, takes its waiting card with it, runs nothing more, and keeps what the run had got to (its transcripts, its journal and its plan) for Resume",
     async run(s) {
       const id = s.going.run!;
       const at = mark(s);
@@ -236,14 +237,45 @@ export const STEPS: Step[] = [
       await s.until("the conversation on disk to have it as stopped", () => turnOf(s, id)?.status === "stopped", 5_000);
       s.check("the command that was waiting didn't run", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
       s.check("stopping it again is refused", (await s.outpost.post("/api/stop", { id })).status === 409);
+      const kept = s.outpost.list("camp/runs");
+      s.check("its plan is kept, with the Quartermaster's transcript and the cut-off step's", kept.some((f) => f.endsWith("_plan-board.json")) && kept.filter((f) => /_(quartermaster|artificer)(\.\d+)?\.json$/.test(f)).length === 2, kept);
+      s.check("and its journals", s.outpost.list("camp/ops").filter((f) => f.endsWith(".jsonl")).length > 0, s.outpost.list("camp/ops"));
+    },
+  },
+  {
+    name: "left",
+    proves: "a run you stopped is yours to carry on: the outpost stopped from the chart and launched again doesn't pick it up by itself, doesn't ask whether to, and keeps what the run left",
+    async run(s) {
+      const id = s.going.run!;
+      const kept = () => s.outpost.list("camp/runs").filter((f) => f.endsWith(".json")).sort().join();
+      const before = kept();
+      const stopped = await s.outpost.stop();
+      s.check("the chart stopped it", stopped.status === 200, stopped);
+      s.check("its port is closed", !(await listening(s.outpost.port)));
+      const at = mark(s);
+      const asked = s.model?.seen.length ?? 0;
+      const a = await s.outpost.launch();
+      s.check("the chart launched it again", a.status === 200, a);
+      s.notePid(s.outpost.pid());
+      // Long enough for a pick-up to have begun: one starts with the outpost (the next step's is seen within this).
+      await new Promise((ok) => setTimeout(ok, 2_000));
+      const state = await s.outpost.state();
+      s.check("nothing is running or waiting", state.running.length === 0 && state.queued.length === 0, { running: state.running, queued: state.queued });
+      s.check("nothing asks whether to pick it up, and no card is up", (state.cutOff ?? []).length === 0 && state.asks.length === 0, { cutOff: state.cutOff, asks: state.asks });
+      s.check("no run started", since(s, at, (e) => e.type === "expedition_start").length === 0, since(s, at, (e) => e.type === "expedition_start"));
+      if (s.model) s.check("and the model wasn't asked anything", s.model.seen.length === asked, s.model.seen.slice(asked).map((r) => r.who));
+      s.check("the conversation still has the run as stopped", turnOf(s, id)?.status === "stopped", turnOf(s, id));
+      s.check("what the run left is still there", kept() === before && before !== "", { before, now: kept() });
+      s.check("the command that was waiting still hasn't run", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
     },
   },
   {
     name: "resume",
-    proves: "Resume starts a new run in the same conversation that gets back to where the stopped one was, with nothing done twice. " +
-      "(A run you stopped keeps no transcript, so the Quartermaster plans again and sends step 1 again: that nothing is repeated there is the model's care, and the stand-in reads before it writes.)",
+    proves: "Resume starts a new run in the same conversation that carries on from what the stopped one left: the plan you approved stands (it isn't shown again), " +
+      "the step that had finished isn't sent again, the step that was cut off gets its transcript back, and nothing is done twice",
     async run(s) {
       const at = mark(s);
+      const asked = s.model?.seen.length ?? 0;
       const a = await s.outpost.post("/api/send", { resume: s.going.first });
       s.check("the resume is taken", a.status === 200 && typeof a.body?.id === "string", a);
       s.check("as a run of its own", a.body.id !== s.going.first, a.body.id);
@@ -252,10 +284,21 @@ export const STEPS: Step[] = [
       s.check("in the same conversation", String(start.thread) === s.going.thread, start.thread);
       // Back at the second command's card, with the first not asked for again.
       const back = await backAtTheCard(s, at);
-      if (s.model) s.check("the plan was shown again, once", back.plans === 1, back.plans);
+      s.check("the plan you approved isn't shown again", back.plans === 0, back.plans);
       s.check("the first command wasn't asked for again", since(s, at, (e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(JOB.commands[0])).length === 0);
       s.check("and didn't run again", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
       s.check("the file is as it was edited", s.outpost.read(JOB.file) === JOB.edited, s.outpost.read(JOB.file));
+      // The plan's board was kept with the stopped run (planboard.store.ts): step 1 is still done.
+      s.check("the step that finished before the Stop isn't sent out again", since(s, at, (e) => e.type === "dispatch" && e.step === 1).length === 0, since(s, at, (e) => e.type === "dispatch"));
+      s.check("and step 2 isn't held back for it", since(s, at, (e) => e.type === "notice" && /isn't sent: it starts after/.test(String(e.text))).length === 0);
+      const list = since(s, at, (e) => e.type === "plan").at(-1);
+      s.check("the plan's list has step 1 as done already", Array.isArray(list?.done) && list.done.includes(1) && !list.done.includes(2), list);
+      if (s.model) {
+        const again = s.model.seen.slice(asked);
+        s.check("the Quartermaster was handed its transcript back", again.some((r) => r.who === "Quartermaster" && restoredIn(r.body) && r.body.messages.length > 2));
+        const handed = again.filter((r) => r.who === "Artificer" && restoredIn(r.body)).map((r) => briefsIn(r.body));
+        s.check("the Artificer was handed the transcript of the step the Stop cut off, and no other", handed.length > 0 && handed.every((b) => b[0] === 2 && b.at(-1) === 2), handed);
+      }
     },
   },
   {
