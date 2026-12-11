@@ -6,7 +6,7 @@ import { claudeCodeModels } from "./claude-code.provider.js";
 import { getProject } from "../services/projects/conversations.service.js";
 import { currentProjectId } from "../services/run/context.service.js";
 import { priceLabel } from "../services/run/costs.service.js";
-import { PROVIDERS, providerModels, providersState } from "./providers.provider.js";
+import { otherModel, PROVIDERS, providerEfforts, providerModels, providersState } from "./providers.provider.js";
 import { isAutoChoice } from "../services/routing/routing.service.js";
 import { agentSettings, campRuntime, EFFORTS, type Effort, type Runtime } from "../services/outposts/settings.service.js";
 import { w } from "../services/crew/words.service.js";
@@ -37,14 +37,14 @@ let modelCache: { at: number; models: ModelInfo[]; live: boolean; runtime: Runti
 // subscription, or from the Models API with an API key.
 export async function listModels(): Promise<{ models: ModelInfo[]; live: boolean }> {
   const claude = await claudeModels();
-  // After Claude's: the models of each provider you've connected (none of them takes an effort level).
+  // After Claude's: the models of each provider you've connected, with the effort levels the ones that reason take.
   // Ask every provider at once — a slow one shouldn't hold up the others.
   const lists = await Promise.all(PROVIDERS.map(async (p) => {
     try {
       // OpenRouter lists hundreds: only its free ones are offered here.
       return (await providerModels(p.id)).filter((m) => p.id !== "openrouter" || m.free).map((m) => {
         const id = `${p.id}:${m.id}`, price = priceLabel(id); // a price is known for DeepSeek's own models and OpenAI's only
-        return { id, name: m.name, efforts: [] as Effort[], provider: p.name, ...(m.free ? { free: true as const, price: "free" } : price ? { price } : {}) };
+        return { id, name: m.name, efforts: providerEfforts(p.id, m.id), provider: p.name, ...(m.free ? { free: true as const, price: "free" } : price ? { price } : {}) };
       });
     } catch { return []; /* it can't be reached just now: its models are left off the list */ }
   }));
@@ -108,7 +108,8 @@ export function resolveModel(spec: Pick<AgentSpec, "id" | "model" | "effort" | "
   let effort = spec.forRun?.effort ?? (here?.model ? (here.effort as Effort | undefined) : undefined) ?? s.effort ?? spec.effort;
   if (isAutoChoice(model)) return { model }; // Auto chooses the effort along with the model, task by task
   if (runnerModel(model)) return { model };  // a runner's CLI has no effort level the camp can set
-  const info = knownModel(model);
-  if (effort && info && !info.efforts.includes(effort)) effort = undefined;
+  const other = otherModel(model);
+  const levels = other ? providerEfforts(other.provider, other.model) : knownModel(model)?.efforts;
+  if (effort && levels && !levels.includes(effort)) effort = undefined;
   return { model, effort };
 }

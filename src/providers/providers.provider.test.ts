@@ -680,7 +680,14 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
   assert.deepEqual(r.usage, { input_tokens: 300, output_tokens: 20, cache_read_input_tokens: 700 });
   assert.deepEqual([seen.at(-1)!.body.max_completion_tokens, seen.at(-1)!.body.max_tokens, seen.at(-1)!.body.reasoning_effort], [16_384, undefined, undefined]);
   await p.providerChat({ provider: "openai", model: "gpt-5", system: "S", messages: [{ role: "user", content: "hi" }], maxTokens: 32_000 });
-  assert.deepEqual([seen.at(-1)!.body.max_completion_tokens, seen.at(-1)!.body.reasoning_effort], [32_000, undefined], "a crew member's run thinks as long as it likes");
+  assert.deepEqual([seen.at(-1)!.body.max_completion_tokens, seen.at(-1)!.body.reasoning_effort], [32_000, "medium"], "a crew member's run reasons at medium when no effort is picked");
+  // An effort picked for it is sent when the model takes that level, else medium.
+  const effortOf = async (model: string, effort: any) => { await p.providerChat({ provider: "openai", model, system: "S", messages: [{ role: "user", content: "hi" }], effort }); return seen.at(-1)!.body.reasoning_effort; };
+  assert.deepEqual([await effortOf("gpt-5", "high"), await effortOf("gpt-5", "xhigh"), await effortOf("gpt-6.2-sol", "xhigh"), await effortOf("gpt-6.2-sol", "max"), await effortOf("gpt-4o", "high")],
+    ["high", "medium", "xhigh", "medium", undefined]);
+  assert.deepEqual([p.providerEfforts("openai", "gpt-5"), p.providerEfforts("openai", "gpt-6.2-sol"), p.providerEfforts("openai", "gpt-4o"), p.providerEfforts("groq", "openai/gpt-oss-120b"), p.providerEfforts("groq", "llama-fast"), p.providerEfforts("deepseek", "deepseek-chat")],
+    [["low", "medium", "high"], ["low", "medium", "high", "xhigh"], [], ["low", "medium", "high"], [], []]);
+  assert.deepEqual((await listModels()).models.find((m) => m.id === "openai:gpt-5")?.efforts, ["low", "medium", "high"], "the pickers offer its levels");
   // A small job on a reasoning model: think briefly, with room to.
   await p.providerAsk({ provider: "openai", model: "gpt-5-mini" }, "S", "name this", 40);
   assert.deepEqual([seen.at(-1)!.body.max_completion_tokens, seen.at(-1)!.body.reasoning_effort, seen.at(-1)!.body.thinking], [2048, "low", undefined]);
@@ -704,17 +711,26 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
 
   // GPT-6: Luna calls tools with its thinking off; Terra can't call them through chat completions at all.
   say = () => ({ text: "Done." });
-  const work = (model: string) => p.providerChat({ provider: "openai", model, system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] });
+  const work = (model: string, effort?: any) => p.providerChat({ provider: "openai", model, system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }], effort });
   await work("gpt-6-luna");
   assert.equal(seen.at(-1)!.body.reasoning_effort, "none");
   await work("gpt-6.2-sol");
-  assert.equal(seen.at(-1)!.body.reasoning_effort, "none", "Sol too: it answers 400 to tools while it reasons");
+  assert.equal(seen.at(-1)!.body.reasoning_effort, "medium", "Sol reasons with its tools now (it refuses none since December 2026)");
+  // A model that's sent none and refuses it is asked again at its effort (medium when none was
+  // picked), and later turns go that way straight off.
+  const noNone = "Unsupported value: 'reasoning_effort' does not support 'none' with this model. Supported values are: 'low', 'medium', 'high', and 'xhigh'.";
+  say = (body) => (body.reasoning_effort === "none" ? { status: 400, error: noNone } : { text: "Done." });
+  let before = seen.length;
+  assert.equal((await work("gpt-6-luna")).stop_reason, "end_turn");
+  await work("gpt-6-luna", "high");
+  assert.deepEqual(seen.slice(before).map((s) => s.body.reasoning_effort), ["none", "medium", "high"]);
   // One not on the list that answers that 400 is asked once more, with its reasoning off.
   const refuses = "Function tools with reasoning_effort are not supported for gpt-6.3-nova in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
   say = (body) => (body.reasoning_effort === "none" ? { text: "Done." } : { status: 400, error: refuses });
-  let before = seen.length;
+  before = seen.length;
   assert.equal((await work("gpt-6.3-nova")).stop_reason, "end_turn");
-  assert.deepEqual(seen.slice(before).map((s) => s.body.reasoning_effort), [undefined, "none"]);
+  await work("gpt-6.3-nova");
+  assert.deepEqual(seen.slice(before).map((s) => s.body.reasoning_effort), ["medium", "none", "none"]);
   // Any other 400 isn't asked again.
   say = () => ({ status: 400, error: "no such model" });
   before = seen.length;

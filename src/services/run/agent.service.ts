@@ -302,7 +302,7 @@ export async function runAgent(
   const me = { who: spec.name, emoji: spec.emoji, depth: opts.depth ?? 0, questId: currentQuestId() };
   const onTab = (tool: string) => toolTab(tool, spec.id);
   const startedAt = Date.now();
-  await claudeModels(); // so effort support is known (cached for 10 minutes). Only Claude's list: other providers' models take no effort level, and asking each of them here would hold up every run's start.
+  await claudeModels(); // so effort support is known (cached for 10 minutes). Only Claude's list: asking each other provider here would hold up every run's start (providerChat checks their effort levels itself).
   // A conversation can name its own model (picked beside the message box): whoever you're talking
   // to answers on it. Crew sent out on quests keep the models they're set to (see withQuest).
   const picked = conversationModel();
@@ -658,7 +658,7 @@ export async function runAgent(
   const send = async (outgoing: Anthropic.MessageParam[], onDelta?: (delta: string) => void): Promise<Reply> => {
     if (other) {
       return providerChat({ provider: other.provider, model: other.model, system: systemFor(model), messages: outgoing as any, tools: defs, maxTokens: MAX_TOKENS, signal,
-        ...(onDelta ? { onDelta } : {}) });
+        ...(effort ? { effort } : {}), ...(onDelta ? { onDelta } : {}) });
     }
     const moving = movingFor(model);
     const stream = anthropicClient().beta.messages.stream({
