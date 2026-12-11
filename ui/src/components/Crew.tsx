@@ -9,18 +9,18 @@
 // says how many are busy, the other how many are out), which brings it back. One half is always
 // open: folding the second opens the first. The widths and what's folded are remembered.
 //
-// The crew, as a bar: by default a slim strip with each agent's icon, name, and a dot (plus what
+// The crew, as a bar: by default a slim strip with each agent's icon and name (plus what
 // they're doing, while they're doing it). The "Crew" rail under the whole roster area (the same
 // rail History, Files and the terminal have) opens it up into cards that also show each one's
 // level and model, and folds it again; your choice is remembered. The + at the end of the crew's
 // half adds a crew member. Click an agent for its page;
 // on a card, click the model line to change model, effort, or turns.
 //
-// Under the Ledger look the cards are laid out as its drawings have them: a line over them with
-// the label and a tally (how many, and how many are out), and the + as a dashed card after the
-// last one. The rail under the roster opens and folds them, as it does in the look everyone knows.
-// In both looks a crew member's picture is the mark drawn for them under the theme pack that's on,
-// in their colour (CrewPicture.tsx); anyone with no drawing keeps their emoji.
+// Opened up, the cards have a line over them with the label and a tally (how many, and how many
+// are out), and the + is a dashed card after the last one. The bar is the same in both looks: only
+// its type follows the look (styles/crew.css, and Ledger's mono in styles/ledger.css).
+// A crew member's picture is the mark drawn for them under the theme pack that's on, in their
+// colour (CrewPicture.tsx); anyone with no drawing keeps their emoji.
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
@@ -33,7 +33,6 @@ import { cClass, cx, shortModel, took } from "../utils/format.ts";
 import { w, a as an, cap } from "../utils/words.ts";
 import type { CampState, Character } from "../types/camp.ts";
 import { statusLine, type CrewStatus, type QuestOut } from "../feed/reducer.ts";
-import { useLook } from "../stores/themes.store.ts";
 
 // How long something has been going, as you'd say it.
 export const outFor = (ms: number) => took(ms / 1000);
@@ -93,8 +92,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
   const crew = useFeed(store, (s) => s.crew);
   const quests = useFeed(store, (s) => s.quests); // every quest that's out: a crew member can have several
   const [slim, setSlim] = useState(() => storeGet("camp-crew") !== "cards");
-  const { ledger } = useLook();
-  const opened = ledger && !slim; // Ledger's cards: the tally line over them, and the + among them
+  const opened = !slim; // the cards: the tally line over them, and the + among them
   const pictureOf = (id: string | undefined, emoji: string) => <CrewPicture id={id} emoji={emoji} />;
   const bar = useRef<HTMLElement>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -196,12 +194,12 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
     </div>
     {S && fold === "crew" ? (
       <button type="button" className="zone-rail crew-rail" aria-expanded="false" aria-label={`Show the ${w("crew")}`} title={`Show the ${w("crew")}`} onClick={toggle}>
-        <Icon name="users" /><span>{w("Crew")}</span><Icon name="chevronRight" />
+        <span>{w("Crew")}</span><Icon name="chevronRight" />
       </button>
     ) : S && (
       <button type="button" className="zone-rail crew-rail" aria-expanded={!slim} aria-label={slim ? `Show more about the ${w("crew")}` : `Show less about the ${w("crew")}`}
         title={slim ? `Open the ${w("crew")} up into cards: level, model, and what each is doing` : `Fold the ${w("crew")} down to a slim strip`} onClick={toggle}>
-        <Icon name="users" /><span>{w("Crew")}</span><Icon name={slim ? "chevron" : "chevronUp"} />
+        <span>{w("Crew")}</span><Icon name={slim ? "chevron" : "chevronUp"} />
       </button>
     )}
     </div>

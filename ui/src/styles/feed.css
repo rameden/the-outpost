@@ -76,11 +76,11 @@ button.jump-latest:hover { background: var(--surface-2); }
 .half-rail > b { font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--text); }
 .half-rail.waiting, .half-rail.waiting > b { color: var(--accent); }
 /* The arrow at the end of a half that folds it away. */
-.half-hide { margin-top: 8px; }
+.half-hide { margin-top: 10px; }
 .half-hide > .icon { width: 14px; height: 14px; }
 .crew-out > .half-hide { flex: none; margin: 2px 0 0 auto; }
 /* The crew's half: the crew, then the + in the corner. The crew wraps onto another line rather than squeezing names or
-   scrolling out of sight; opened up, the cards sit on a grid, so every one is the same size. */
+   scrolling out of sight. */
 .crew-half { display: flex; align-items: flex-start; min-width: 0; padding: 0 10px 0 0; }
 .crew-half > .crew { flex: 1; min-width: 0; padding-right: 6px; flex-wrap: wrap; overflow: visible; align-items: flex-start; align-content: flex-start; }
 /* Slim, the chips sit on a grid too: every chip is one width, set by the room there is and not by
@@ -88,18 +88,25 @@ button.jump-latest:hover { background: var(--surface-2); }
    A chip is 200px (a name, and the start of a status) where three or more fit; in a narrower half
    it's a third of the width, down to 156px (under that a long name wouldn't fit), then two to a
    line, then one. Chips don't stretch: what's left over stays empty, before the +. */
-.crew-half > .crew.slim { display: grid; grid-template-columns: repeat(auto-fill, clamp(156px, (100% - 14px) / 3, 200px)); row-gap: 6px; }
-/* 224px fits the longest built-in name ("Quartermaster") beside its level; longer names you add end in an ellipsis. */
-.crew-half > .crew:not(.slim) { display: grid; grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); }
+.crew-half > .crew.slim { display: grid; grid-template-columns: repeat(auto-fill, clamp(156px, (100% - 14px) / 3, 200px)); }
+/* Opened up: a line over the cards with the label and the tally (and the fold arrow at its end),
+   then the cards on a grid, so every one is the same size, and the + as a dashed card after the
+   last one. A name too long for its card ends in an ellipsis. */
+.crew-half.opened { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 12px 10px 12px 20px; gap: 8px 6px; }
+.crew-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.crew-tally { font-weight: 400; font-size: 12px; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.crew-half.opened > .half-hide { grid-area: 1 / 2; margin: 0; }
+.crew-half.opened > .crew { display: grid; grid-area: 2 / 1 / 3 / 3; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 0 10px 0 0; }
+.crew-add-card { align-self: stretch; width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.crew-add-card:hover { border-color: var(--accent); color: var(--text); }
 .crew-half > .crew .member { min-width: 0; }
 /* The Crew rail: the same rail History, Files and the terminal have, lying flat under the whole
-   roster area. Click it to open the crew's cards, or fold them. */
-.zone-rail.crew-rail { flex-direction: row; width: 100%; padding: 4px 14px; cursor: pointer; border-top: 1px solid var(--border); }
+   roster area: the label and its arrow, in the middle. Click it to open the crew's cards, or fold them. */
+.zone-rail.crew-rail { flex-direction: row; justify-content: center; width: 100%; min-height: 28px; padding: 4px 14px; cursor: pointer; border-top: 1px solid var(--border); }
 .zone-rail.crew-rail > span { writing-mode: horizontal-tb; }
 .zone-rail.crew-rail > .icon:last-child { width: 12px; height: 12px; color: var(--faint); }
-/* At the end of the crew's half: + adds a crew member. */
-.crew-half > .crew:not(.slim) ~ :is(.crew-add, .half-hide) { margin-top: 12px; }
-.crew-add { margin-top: 8px; }
+/* At the end of the slim row, level with its first line of names: + adds a crew member. */
+.crew-add { margin-top: 10px; }
 .crew-out { display: flex; gap: 6px 12px; align-items: flex-start; min-width: 0; padding: 6px 10px 6px 14px; background: var(--bg); font-size: 13px; }
 .crew-out.idle { align-items: center; }
 .co-none { color: var(--faint); font-size: 13px; padding: 4px 0; }

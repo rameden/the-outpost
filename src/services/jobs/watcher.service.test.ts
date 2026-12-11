@@ -14,6 +14,7 @@ import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 enterSandbox("watcher");
 const { MAE_WATCH_LABEL, OLD_MAE_LABELS, installCommand, plistPath, sh, watchAgent, watchCommand, watchLabel, watchLabels, watchLog, watchPlist, watcherInstalled, watcherStatus } = await import("./watcher.service.ts");
 const { claimScheduler, releaseScheduler, SCHEDULER_LOCK } = await import("./scheduler.service.ts");
+const { processStart } = await import("../../utils/procstart.ts");
 const { printsSignInLink, SIGN_IN_LINK_ENV } = await import("../outposts/signin-print.service.ts");
 const { signInLinkIn } = await import("../outposts/hub.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
@@ -103,7 +104,7 @@ test("the scheduler lock is the outpost's own: one held in one folder doesn't ho
   try {
     // Work's lock is held by another live process (this one's parent stands in for an open server).
     process.chdir(work);
-    writeFileSync(SCHEDULER_LOCK, JSON.stringify({ pid: process.ppid, owner: "ui" }) + "\n");
+    writeFileSync(SCHEDULER_LOCK, JSON.stringify({ pid: process.ppid, owner: "ui", started: processStart(process.ppid) }) + "\n");
     assert.equal(claimScheduler("watch"), false, "Work's watcher stands by while Work is open");
     process.chdir(lab);
     assert.equal(claimScheduler("watch"), true, "Home lab's watcher runs its jobs all the same");
