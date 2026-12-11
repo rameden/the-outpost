@@ -377,3 +377,85 @@ test("on the API runtime, a folder's Stop hooks run when the model stops calling
     rmSync(scripts, { recursive: true, force: true });
   }
 });
+
+// Each reason a reply can stop for gets what it should (audit R7): only a finished answer is "done".
+// The model asks for a shell command on every reply; the reason it stops for is the test's.
+function stopping(thread: string, stops: Reply["stop"][]) {
+  const ran: string[] = [];
+  const bash = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: { command: { type: "string" } } } },
+    run: async ({ command }: any) => { ran.push(command); return "ok"; } };
+  const spec = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", tools: [bash], skillDirs: [] };
+  let turn = 0;
+  script = () => {
+    const stop = stops[turn++];
+    return stop === undefined ? { text: "All done." } : { text: `Reply ${turn}.`, tools: [{ name: "bash", input: { command: `echo ${turn}` } }], stop };
+  };
+  return { ran, going: withExpedition({ id: `${thread}-1`, thread }, () => runAgent(spec as any, "Do the thing", { plain: true })) };
+}
+const lastSent = () => JSON.stringify(api.seen.at(-1)!.body.messages.at(-1));
+
+test("a reason the loop has never seen fails the run with the reason named, and its tool calls aren't run", async () => {
+  const { ran, going } = stopping("t-stop-unknown", ["something_new"]);
+  await assert.rejects(going, (e: any) => {
+    assert.match(e.message, /"something_new"/);
+    assert.equal(e.partial?.status, "error", "never done");
+    return true;
+  });
+  assert.deepEqual(ran, []);
+});
+
+test("a reply that names no stop reason fails the run too", async () => {
+  const { ran, going } = stopping("t-stop-none", [null]);
+  await assert.rejects(going, /none given/);
+  assert.deepEqual(ran, []);
+});
+
+test("a reply cut off where the context window filled isn't run: the model is asked to carry on", async () => {
+  const { ran, going } = stopping("t-stop-window", ["model_context_window_exceeded"]);
+  const r = await going;
+  assert.equal(r.status, "done");
+  assert.equal(api.seen.length, 2);
+  assert.match(lastSent(), /Not run: your response hit the model's context window/);
+  assert.deepEqual(ran, [], "its tool call may have been cut off mid-input");
+});
+
+test("with making the conversation smaller turned off, a full context window ends the run as cut off", async () => {
+  const { renameSync, writeFileSync, rmSync } = await import("node:fs");
+  const { SETTINGS_PATH } = await import("../outposts/settings.service.ts");
+  writeFileSync(`${SETTINGS_PATH}.tmp`, JSON.stringify({ compactAt: 0 }));
+  renameSync(`${SETTINGS_PATH}.tmp`, SETTINGS_PATH);
+  try {
+    const { ran, going } = stopping("t-stop-window-off", ["model_context_window_exceeded"]);
+    const r = await going;
+    assert.equal(r.status, "cut_off");
+    assert.match(r.text, /filled the model's context window/);
+    assert.equal(api.seen.length, 1, "not asked again only to fill it again");
+    assert.deepEqual(ran, []);
+  } finally { rmSync(SETTINGS_PATH, { force: true }); }
+});
+
+test("a stop sequence is a finished answer; the token limit asks again, and gives up as cut off", async () => {
+  script = () => ({ text: "Stopped at the sequence.", stop: "stop_sequence" });
+  const seq = await withExpedition({ id: "t-stop-seq-1", thread: "t-stop-seq" }, () => runAgent({ id: "scribe", name: "Scribe", emoji: "📜", role: "test", persona: "test", tools: [], skillDirs: [] } as any, "Say it", { plain: true }));
+  assert.equal(seq.status, "done");
+
+  const once = stopping("t-stop-max", ["max_tokens"]);
+  assert.equal((await once.going).status, "done");
+  assert.match(lastSent(), /Not run: your response hit the output token limit/);
+  assert.deepEqual(once.ran, []);
+
+  api.seen.length = 0;
+  const always = stopping("t-stop-max-4", ["max_tokens", "max_tokens", "max_tokens", "max_tokens"]);
+  const r = await always.going;
+  assert.equal(r.status, "cut_off");
+  assert.match(r.text, /kept hitting the output token limit/);
+  assert.equal(api.seen.length, 4);
+});
+
+test("a refusal ends the run as refused, and the turn's tool calls aren't run", async () => {
+  const { ran, going } = stopping("t-stop-refusal", ["refusal"]);
+  const r = await going;
+  assert.equal(r.status, "refused");
+  assert.match(r.text, /declined this request/);
+  assert.deepEqual(ran, []);
+});
