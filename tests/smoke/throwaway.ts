@@ -112,6 +112,7 @@ export async function makeThrowaway(o: Options = {}) {
   let token = "";
   let boot = 0;
   let stream: AbortController | null = null;
+  let hello: { running?: string[]; missed?: unknown } | null = null; // what the event stream opened with, the last time it was opened
   const events: Seen[] = [];
   const had = new Set<string>();
   const base = `http://127.0.0.1:${place.port}`;
@@ -155,6 +156,7 @@ export async function makeThrowaway(o: Options = {}) {
         pending = blocks.pop() ?? "";
         for (const b of blocks) {
           const data = b.split("\n").find((l) => l.startsWith("data: "));
+          if (data && /^event: hello$/m.test(b)) { try { hello = JSON.parse(data.slice(6)); } catch { /* not one this reads */ } }
           if (!data || /^event: (hello|ping)$/m.test(b)) continue;
           let e: Seen;
           try { e = { ...JSON.parse(data.slice(6)), boot: mine }; } catch { continue; }
@@ -205,6 +207,22 @@ export async function makeThrowaway(o: Options = {}) {
     // The process the outpost's door note names (it leaves one as it starts), if that is still running.
     pid(): number | null {
       try { const p = JSON.parse(readFileSync(join(home, ".doors", `${place.port}.json`), "utf8")).pid; return Number.isInteger(p) && alive(p) ? p : null; } catch { return null; }
+    },
+    // The page's connection dropped: its event stream is closed, and nothing else changes.
+    drop() { stream?.abort(); stream = null; },
+    // And brought back, as the page brings it back: a new stream, saying how far the old one had
+    // got (?since=). The outpost replays what it holds, and what this list already has is skipped.
+    // Answers with what the stream opened with (the runs still going).
+    async reconnect(): Promise<Answer<{ running?: string[]; missed?: unknown; since: number }>> {
+      stream?.abort();
+      stream = new AbortController();
+      hello = null;
+      const since = events.filter((e) => e.boot === boot).at(-1)?.seq ?? 0;
+      const res = await fetch(`${base}/events?since=${since}`, { headers: { "x-camp-token": token }, signal: stream.signal });
+      if (res.status !== 200) return { status: res.status, body: { since } };
+      void readStream(res, boot);
+      for (let i = 0; i < 100 && !hello; i++) await wait(20);
+      return { status: hello ? 200 : 504, body: { ...(hello ?? {}), since } };
     },
     // Stopped on the chart, as its page's Stop does: the chart ends the outpost's server and answers when it has gone.
     async stop(): Promise<Answer> {
