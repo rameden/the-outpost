@@ -79,3 +79,23 @@ test("a transcript is picked up once, and only by a reply to the run that left i
   assert.equal(other.restored, null, "the same step, in a reply to some other run");
   other.finish();
 });
+
+test("a transcript is still found after a run that picked its run up broke off in turn before getting to that work", async () => {
+  // e1 broke off with steps 2 and 3 out. e2 picked it up, carried step 3 on in the same file, and
+  // broke off before it sent step 2 again: step 2's file still carries e1's id.
+  await brokeOff("t-twice", ["e1:q2:artificer:1", { key: "step:2" }, "step 2's work"], ["e1:q3:artificer:2", { key: "step:3" }, "step 3, as e1 left it"]);
+  const carried = new RunStore("t-twice", "artificer", "e2:q3:artificer:1", "e1", { key: "step:3" });
+  save(carried, "step 3, as e2 left it");
+  carried.abandon();
+  await runsSettled();
+  // A reply to e2 alone (as before runs said what they carried on) finds step 3's and not step 2's.
+  const alone = new RunStore("t-twice", "artificer", "e3:q2:artificer:1", "e2", { key: "step:2" });
+  assert.equal(alone.restored, null, "the gap: e1's file isn't e2's");
+  alone.abandon(); // (it wrote nothing; finished, it would have removed e1's file as one nobody continues)
+  // e3 carries on e2 and, through it, e1: both steps get their own back.
+  const two = new RunStore("t-twice", "artificer", "e3:q2:artificer:2", ["e2", "e1"], { key: "step:2" });
+  assert.equal(saidIn(two), "step 2's work");
+  const three = new RunStore("t-twice", "artificer", "e3:q3:artificer:3", ["e2", "e1"], { key: "step:3" });
+  assert.equal(saidIn(three), "step 3, as e2 left it", "the nearest run's file");
+  for (const s of [two, three]) s.finish();
+});

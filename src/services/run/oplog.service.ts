@@ -83,11 +83,16 @@ const readJournal = (path: string): Rec[] => readJsonl<Rec>(path).filter((r) => 
 // file: a crew member with two quests in one conversation writes both to this journal, and the one
 // that broke off is picked up whether or not the other started after it, or ended.
 // me: the run that's reading (it, and the runs of its own expedition beside it, overtake nothing).
-function openRuns(recs: Rec[], me?: { run: string; exp: string }): string[] {
+// carried: the expeditions the reader carries on (the one it replies to, and the ones that one was
+// carrying: runchain.store.ts). Their runs are one line of work with the reader's, so none of them
+// overtakes another.
+function openRuns(recs: Rec[], me?: { run: string; exp: string }, carried: string[] = []): string[] {
   const ended = new Set(recs.filter((r) => r.kind === "run_end").map((r) => r.run));
   const starts = recs.flatMap((r, at) => (r.kind === "run_start" ? [{ run: r.run, exp: r.exp ?? r.run, at }] : []));
   const mine = (s: { run: string; exp: string }) => !!me && (s.run === me.run || s.exp === me.exp);
-  return starts.filter((s) => !ended.has(s.run) && !mine(s) && !starts.some((later) => later.at > s.at && later.exp !== s.exp && !mine(later))).map((s) => s.run);
+  const line = new Set(carried);
+  const overtakes = (later: { exp: string; at: number }, s: { exp: string; at: number }) => later.at > s.at && later.exp !== s.exp && !(line.has(later.exp) && line.has(s.exp));
+  return starts.filter((s) => !ended.has(s.run) && !mine(s) && !starts.some((later) => overtakes(later, s) && !mine(later))).map((s) => s.run);
 }
 
 // Which saved records a run picks up, of those it could (its conversation's and crew member's, left
@@ -124,17 +129,19 @@ export class OpJournal {
   private counts = new Map<string, number>();
   private prior = new Map<string, { tool: string; started?: boolean; done?: { result: string; failed?: boolean }; surfaced?: boolean }>();
   private taken: string[] = []; // the runs this one picked up from: they end when it does
-  // continues: the expedition this one replies to. Only that expedition's unfinished work is picked
-  // up: its runs of this task that never finished, aren't going now, and that nothing has run after.
+  // continues: the expedition this one replies to, then the ones that one carried on when it broke
+  // off (runchain.store.ts). Only their unfinished work is picked up: their runs of this task that
+  // never finished, aren't going now, and that nothing outside them has run after.
   // expedition: the one this run is part of (left out, it's taken to be on its own).
   // work: what this run is for. Of those runs it picks up the ones that were for the same work
   // (savedFor): a crew member's quests in one conversation share this file, and each gets its own back.
-  constructor(readonly task: string, readonly run: string, continues?: string, private readonly expedition?: string, private readonly work?: Work) {
+  constructor(readonly task: string, readonly run: string, continues?: string | string[], private readonly expedition?: string, private readonly work?: Work) {
     this.path = `${OPS_DIR}/${task.replace(/[^\w.-]+/g, "_").slice(0, 120)}.jsonl`;
-    if (!continues) return;
+    const carried = [continues ?? []].flat();
+    if (!carried.length) return;
     const recs = readJournal(this.path);
     const starts = new Map(recs.flatMap((r) => (r.kind === "run_start" ? [[r.run, r] as const] : [])));
-    const open = openRuns(recs, { run, exp: expedition ?? run }).filter((r) => !live.has(r) && r.startsWith(`${continues}:`));
+    const open = openRuns(recs, { run, exp: expedition ?? run }, carried).filter((r) => !live.has(r) && carried.some((e) => r.startsWith(`${e}:`)));
     this.taken = savedFor(open.map((r) => ({ run: r, work: starts.get(r)?.work, brief: starts.get(r)?.brief })), work).map((s) => s.run);
     if (!this.taken.length) return;
     const from = new Set(this.taken);
