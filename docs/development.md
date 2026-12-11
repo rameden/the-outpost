@@ -35,7 +35,7 @@ npm run recorder:pack     # Outpost Recorder, the bug-report extension for a tea
 
 ```bash
 npm run eval -- --dry             # check the cases and rehearse the loop rules, no API calls (part of npm test)
-npm run eval                      # every case once (about $1.60 for all 30)
+npm run eval                      # every case once (about $1.80 for all 30)
 npm run eval -- --trials 3        # each case three times: a pass rate, not one coin toss
 npm run eval -- --compare-only evals/results/<time>.json   # a saved run against the baseline
 npm run eval:routing              # Auto's model choices against the floor in evals/routing-floor.json, no API calls
