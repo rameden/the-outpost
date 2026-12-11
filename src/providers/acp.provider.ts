@@ -274,10 +274,15 @@ export class AcpConnection {
 
 const AUTH_REQUIRED = -32000;
 const HANDSHAKE_MS = 60_000;
-async function open(cfg: RunnerConfig, connect: RunnerConnect, flags: string[], addEnv: Record<string, string>): Promise<{ conn: AcpConnection; init: any }> {
+// signal: Stop. Told to stop before it has answered, it is closed at once (with whatever it
+// started), and the wait for its answer ends with it: there is nothing yet to ask it to cancel.
+async function open(cfg: RunnerConfig, connect: RunnerConnect, flags: string[], addEnv: Record<string, string>, signal?: AbortSignal): Promise<{ conn: AcpConnection; init: any }> {
+  if (signal?.aborted) throw new AcpError(`The ${cfg.name} CLI wasn't started: the run was stopped.`);
   const s = startOf(cfg, "acp", flags);
   const child = spawn(s.file, s.args, { env: runnerEnv(cfg, connect, addEnv), cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"], detached: true });
   const conn = new AcpConnection(child, `The ${cfg.name} CLI`);
+  const onAbort = () => conn.close();
+  signal?.addEventListener("abort", onAbort, { once: true });
   try {
     const init = await conn.request("initialize", {
       protocolVersion: ACP_VERSION,
@@ -288,6 +293,7 @@ async function open(cfg: RunnerConfig, connect: RunnerConnect, flags: string[], 
     if (init?.protocolVersion !== ACP_VERSION) throw new AcpError(`The ${cfg.name} CLI speaks version ${init?.protocolVersion ?? "?"} of the Agent Client Protocol and ${w("camp")} speaks version ${ACP_VERSION}, so it isn't run.`);
     return { conn, init };
   } catch (e) { conn.close(); throw e; }
+  finally { signal?.removeEventListener("abort", onAbort); }
 }
 // Signed out is what the protocol's own error code says it is, and nothing else: an error that
 // only mentions signing in or authorization (a config file it couldn't load, say) is told as it came.
@@ -489,7 +495,9 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
   };
   const stopIt = (graceMs: number) => { if (sessionId) conn?.notify("session/cancel", { sessionId }); shut(graceMs); };
   const cancel = (why: NonNullable<typeof ended>) => { if (ended) return; ended = why; stopIt(why === "own_tool" ? Math.min(500, cancelGraceMs) : cancelGraceMs); };
-  const onAbort = () => stopIt(Math.min(STOP_GRACE_MS, cancelGraceMs));
+  // Before it has been given the task there is no turn to cancel and nothing of its to keep: it is
+  // closed at once, and whatever was waiting on it (the handshake, the model) hears so now.
+  const onAbort = () => { if (!prompts) conn?.close(); else stopIt(Math.min(STOP_GRACE_MS, cancelGraceMs)); };
   r.signal?.addEventListener("abort", onAbort, { once: true });
   let heardAt = Date.now();
   const quietWatch = setInterval(() => {
@@ -531,7 +539,9 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
     return v;
   };
 
+  const stopped = () => { if (r.signal?.aborted) throw new Error("Stopped before it was given the task."); };
   try {
+    stopped();
     mcp = await serveCampMcp(r.tools, {
       name: CAMP_SERVER, inContext, spillAs: r.spillAs,
       before: (name, input) => {
@@ -580,7 +590,8 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
 
     const flags = cfg.isolate({ server: CAMP_SERVER, tools: toolNames });
     const keyEnv = metered ? cfg.key!.env({ kind: r.connect as any, key: r.key!, model: r.model }) : {};
-    const o = await open(cfg, r.connect, flags, keyEnv);
+    stopped();
+    const o = await open(cfg, r.connect, flags, keyEnv, r.signal);
     conn = o.conn;
     const caps = o.init?.agentCapabilities ?? {};
     const servers = caps.mcpCapabilities?.http
@@ -618,7 +629,8 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
     sessionId = String(session?.sessionId ?? "");
     if (!sessionId) throw new Error(`The ${cfg.name} CLI didn't open a session.`);
     // It must have the camp's tools before it is given anything to do.
-    for (const until = Date.now() + toolsWaitMs; !mcp.listed() && Date.now() < until;) await new Promise((ok) => setTimeout(ok, 50));
+    for (const until = Date.now() + toolsWaitMs; !mcp.listed() && !r.signal?.aborted && Date.now() < until;) await new Promise((ok) => setTimeout(ok, 50));
+    stopped();
     if (toolNames.length && !mcp.listed()) throw new Error(`The ${cfg.name} CLI started but never fetched ${w("camp")}'s tools, so there is no telling what it would work with. It wasn't given the task.`);
     if (!metered && r.model !== DEFAULT_RUNNER_MODEL) {
       const opt = modelOption(session);

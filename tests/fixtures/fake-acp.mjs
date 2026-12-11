@@ -37,6 +37,7 @@
 //     { crash: true }        exits mid-turn      { hang: true }  never answers
 //     { answerThenExit: n }  exits with code n while its answer to the prompt is still on its way out
 //   usage: {...}             token counts in the prompt's answer      stop: its stopReason
+//   noInit: true             initialize is never answered (a CLI that hangs as it starts)
 //   newError: { code, message }  what session/new fails with
 //   newWhen: path            session/new isn't answered until that file is there
 //   ignoreCancel: true       session/cancel changes nothing
@@ -189,6 +190,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   const m = JSON.parse(line);
   if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m.result); waiting.delete(m.id); return; }
   log({ got: m.method, params: m.method === "session/prompt" ? { prompt: m.params.prompt.map((b) => b.type === "text" ? b.text.slice(0, 4000) : `[${b.type}]`) } : m.params });
+  if (m.method === "initialize" && cfg.noInit) return;
   if (m.method === "initialize") return send({ id: m.id, result: { protocolVersion: cfg.version ?? 1, agentCapabilities: { loadSession: false, promptCapabilities: { image: true }, mcpCapabilities: { http: cfg.http !== false, sse: false } }, authMethods: [] } });
   if (m.method === "session/new") {
     while (cfg.newWhen && !existsSync(cfg.newWhen)) await wait(20);

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { getEventListeners } from "node:events";
 import { runAcp, probeRunner, preflight, runnerModel, selfTest, lastSelfTest, heldBackFor, reportsInFull, useRunnerForTests, setRunnerTimingForTests, RUNNERS, CAMP_SERVER, CANARY, setCampProgressForTests, setRunnerSettings, dir, LOG, FAKE, fake, sleep, gone, logged, ran, tool, TOOLS, start, tracking } from "../../tests/helpers/acp-runner.ts";
 
 test("a runner's model is told from a provider's by its prefix", () => {
@@ -272,6 +273,52 @@ test("out of turns or over budget, a CLI that ignores the cancel is closed after
   started.push(other, logged().find((l) => l.helper).helper);
   for (const until = Date.now() + 5_000; !gone(other) && Date.now() < until;) await sleep(25);
   assert.ok(gone(other));
+});
+
+// Stop before it has been given anything to do: the handshake (initialize, session/new) and what
+// follows it before the first prompt (fetching the camp's tools, picking the model). A CLI that
+// hangs there is waited on for no handshake timeout: the run ends as stopped at once, the CLI and
+// what it started are ended, and nothing is left listening on the signal.
+const stopWhile = async (t: any, cfg: object, when: () => boolean) => {
+  setRunnerTimingForTests({ toolsWaitMs: 60_000, killAfterMs: 150 });
+  fake({ stubborn: true, helper: true, ...cfg });
+  const stop = new AbortController();
+  const { p } = start({ signal: stop.signal });
+  for (const until = Date.now() + 10_000; !when() && Date.now() < until;) await sleep(10);
+  assert.ok(when(), "it got as far as the point to stop at");
+  const pid: number = logged().find((l) => l.start).pid;
+  const helper: number = logged().find((l) => l.helper).helper;
+  t.after(() => { for (const x of [pid, helper]) try { process.kill(x, "SIGKILL"); } catch { /* gone, as it should be */ } });
+  const at = Date.now();
+  stop.abort();
+  const r = await p;
+  const took = Date.now() - at;
+  assert.equal(r.status, "stopped");
+  assert.match(r.text, /\[Stopped by the user\.\]/);
+  assert.ok(took < 1_000, `it ended at once, not after the handshake timed out (${took}ms)`);
+  for (const until = Date.now() + 3_000; !(gone(pid) && gone(helper)) && Date.now() < until;) await sleep(20);
+  assert.ok(gone(pid), "the CLI was ended");
+  assert.ok(gone(helper), "and so was what it started");
+  assert.equal(getEventListeners(stop.signal, "abort").length, 0, "nothing is left listening for Stop");
+  assert.ok(!logged().some((l) => l.got === "session/prompt"), "it was never given the task");
+};
+test("Stop while the CLI hangs on initialize ends the run as stopped at once, with the CLI and what it started", async (t) => {
+  await stopWhile(t, { noInit: true }, () => logged().some((l) => l.got === "initialize") && logged().some((l) => l.helper));
+});
+test("Stop while the CLI hangs opening its session ends the run as stopped at once", async (t) => {
+  await stopWhile(t, { newWhen: join(dir, "never") }, () => logged().some((l) => l.got === "session/new") && logged().some((l) => l.helper));
+});
+test("Stop between the handshake and the first prompt ends the run as stopped at once, and the task is never sent", async (t) => {
+  // (It answered session/new but never fetched the camp's tools: the run is waiting for that.)
+  await stopWhile(t, { noList: true }, () => logged().some((l) => l.got === "session/new") && logged().some((l) => l.helper));
+});
+test("a run told to stop before it starts never starts the CLI", async () => {
+  const stop = new AbortController();
+  stop.abort();
+  const r = await start({ signal: stop.signal }).p;
+  assert.equal(r.status, "stopped");
+  assert.ok(!logged().some((l) => l.start), "the CLI was never started");
+  assert.equal(getEventListeners(stop.signal, "abort").length, 0);
 });
 
 // ---------- How it ends ----------
