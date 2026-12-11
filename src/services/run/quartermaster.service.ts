@@ -9,10 +9,10 @@ import { isAutoChoice } from "../routing/routing.service.js";
 import { clock, logReviewer, snapshot, tierOf } from "../routing/autoroute.service.js";
 import { ROSTER } from "../../config/roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "../../tools/tools.tool.js";
-import { CREW, findCrew, mentionedCrew, namesMember, turnedDownFor, type CrewId } from "../crew/crew.service.js";
+import { CREW, findCrew, mentionedCrew, namesMember, turnedDownFor } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { OUTPOST } from "../../config/outpost.js";
-import { readSession, rememberTool, type SessionSource } from "../memory/memory.service.js";
+import { rememberTool, type SessionSource } from "../memory/memory.service.js";
 import { keeper } from "../memory/keeping.service.js";
 import { recallTool } from "../memory/recall.service.js";
 import { listDirFor, globFor, grepFor, outlineFor } from "../../tools/codetools.tool.js";
@@ -50,8 +50,9 @@ import { logQuest } from "../../stores/questlog.store.js";
 import { recordSignal, signalText } from "../../stores/signals.store.js";
 import { housekeeping } from "../outposts/housekeeping.service.js";
 import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, straight, widenNote, type PlanStepLine } from "./plans.service.js";
-import { boardFrom, boardToKeep, boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn, type PlanBoard } from "./planboard.service.js";
-import { boardLeftBy, saveBoard, type KeptReview, type KeptSession, type SavedBoard } from "../../stores/planboard.store.js";
+import { boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn } from "./planboard.service.js";
+import { boardLeftBy } from "../../stores/planboard.store.js";
+import { backWith, boardsFor, keepBoard, pickUp, planEvent, standPlan, type Expedition, type QuestHome } from "./expedition.service.js";
 import { carryOn, pickUpFrom } from "../../stores/runchain.store.js";
 import { LEFT_BY_FAILURE, closeRun, leftBy, replyingTo } from "./kept.service.js";
 import { sha256 } from "../../utils/hash.js";
@@ -76,110 +77,8 @@ export const rosterLines = () => [
     .map(([id, a]) => `- ${a.name} (${a.emoji}, id: ${id}): ${a.role}\n  Setup: ${crewSetup(a)}${sendsHelpers(a) ? "; may send helpers of its own (dispatch_helper)" : ""}.`),
 ].join("\n");
 
-// parked: a plan you approved to start later (its text and its card). The run ends without
-// dispatching anyone, and the plan is kept with the conversation until you start it.
-// thread: the conversation this run is in (a plan card asks about one already waiting there).
-// id: the run's own id. board: the plan that stands, and where each of its steps is (see PlanBoard).
-// It is kept on disk as it changes (keepBoard), so the run that picks this one up has it.
-// reviewed: the Warden has reviewed this run's changes. unchecked: the linked folders a quest
-// changed that had no checks to run, each with the likely ones found there. earlier: the runs this
-// one picked its plan up from, oldest first: their changes are this work's too, and are reviewed
-// with it. These (and full and authors) cross a restart on the board (planboard.store.ts, review),
-// as do where each step's transcript was kept (sessions) and who was named (carrySessions).
-// out: how many quests this run has out now. linked: folders this run linked itself (start_project),
-// kept with the conversation so its next turns have them too.
-type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; id?: string; project?: string; shown?: string;
-  board?: PlanBoard; reviewed?: boolean; authors?: Set<string>; full?: boolean; // full: a {quest} went out that wasn't sent as a small change
-  earlier?: string[];
-  unchecked?: Map<string, string[]>; out?: number; linked?: string[];
-  // What each plan step's {member} had in front of them when they finished it (their transcript),
-  // so a fix to that step goes back to whoever did it, with it (dispatch's "follows"). file: where
-  // that transcript was kept (memory.service.ts, recordSession), which crosses a restart on the board;
-  // a run that picks this one up reads it back from there when a fix needs it (backWith).
-  sessions?: Map<number, { who: string; name: string; carried: Carried; file?: string }>;
-  widened?: boolean;    // a plan that was one long chain has been sent back once to be made wider
-  named?: { id: string; name: string }; // the {member} the user asked for by name in their message (@testpilot), if any
-  unlinkedTold?: Set<string> };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
-
-// A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
-// steps that are in it unchanged (same number, same words) and had finished under the last one.
-// The same holds for a plan picked up from a run that broke off: its board is what was (runExpedition).
-// A step it keeps that is out now is out on the new plan too (revisedTo).
-function standPlan(exp: Expedition, steps: PlanStepLine[]) {
-  const was = exp.board;
-  const unchanged = (s: PlanStepLine) => was?.steps.find((o) => o.n === s.n)?.text === s.text;
-  const done = new Set(steps.filter((s) => was?.done.has(s.n) && unchanged(s)).map((s) => s.n));
-  const out = new Map(steps.filter((s) => was?.out.get(s.n) && unchanged(s)).map((s) => [s.n, was!.out.get(s.n)!]));
-  exp.board = { steps, out, done, ended: new Map(), waiting: new Map(), unmerged: new Map(),
-    reports: new Map([...(was?.reports ?? [])].filter(([n]) => done.has(n))), turned: new Set(),
-    ...(was?.before ? { before: new Set([...was.before].filter((n) => done.has(n))) } : {}) };
-  if (was) revisedTo.set(was, exp.board);
-  keepBoard(exp);
-}
-// A plan revised while a step of it is out (a dispatch sent in the same turn as submit_plan starts
-// before it): the quest holds the board it went out under. How it comes back lands there and on
-// each board that took that one's place keeping the step as it was (same number, same words), so
-// the plan that stands knows, and so does the board on disk. A revision that reworded or dropped
-// the step ends the trail: the quest finishes without bringing the step back.
-const revisedTo = new WeakMap<PlanBoard, PlanBoard>();
-function boardsFor(board: PlanBoard, n: number): PlanBoard[] {
-  const text = board.steps.find((s) => s.n === n)?.text;
-  const all = [board];
-  for (let b = revisedTo.get(board); b && b.steps.find((s) => s.n === n)?.text === text; b = revisedTo.get(b)) all.push(b);
-  return all;
-}
-// The board as it stands goes to disk (planboard.store.ts): when the plan stands, when a quest comes
-// back (a step done, a review, a folder nothing checked) and when full work goes out. What review
-// needs of the work goes with it, so the run that picks this one up reviews all of it (carryReview).
-// A quest can come back after its run is over (a CLI's tool call that was still going when you
-// pressed Stop): what it adds still goes on the board the run left (planboard.store.ts, saveBoard).
-function keepBoard(exp: Expedition) {
-  if (exp.thread && exp.id && exp.board) saveBoard(exp.thread, exp.id, { ...boardToKeep(exp.board), approved: exp.planApproved, review: reviewToKeep(exp),
-    sessions: [...(exp.sessions ?? [])].flatMap(([n, s]): KeptSession[] => (s.file ? [{ n, who: s.who, file: s.file }] : [])), named: exp.named });
-}
-const reviewToKeep = (exp: Expedition): KeptReview => ({ runs: exp.earlier ?? [],
-  ...(exp.full ? { full: true } : {}), ...(exp.reviewed ? { reviewed: true } : {}),
-  ...(exp.unchecked?.size ? { unchecked: [...exp.unchecked].map(([link, found]) => ({ link, found })) } : {}),
-  ...(exp.authors?.size ? { authors: [...exp.authors] } : {}) });
-// A run picking up one that broke off takes on its work as far as review goes: that run's changes
-// (and those it picked up itself) count as this one's, as does whether any went out as full work,
-// a review the Warden already made of them, the folders nothing checked and who wrote them.
-// A board saved before this was kept has none of it: the run reviews its own changes only, as it always did.
-function carryReview(exp: Expedition, left: SavedBoard) {
-  const r = left.review;
-  if (!r) return;
-  exp.earlier = [...r.runs, left.run];
-  if (r.full) exp.full = true;
-  if (r.reviewed) exp.reviewed = true;
-  for (const u of r.unchecked ?? []) (exp.unchecked ??= new Map()).set(u.link, u.found);
-  for (const a of r.authors ?? []) (exp.authors ??= new Set()).add(a);
-}
-// The rest of what a run picking up one that broke off goes on with: where each finished step's
-// transcript is (read back only when a fix follows that step), and who the user asked for by name
-// in the message that started the work, unless the reply names someone itself. A board saved before
-// these were kept has neither: a fix starts cold, and only the reply's own message names anyone.
-function carrySessions(exp: Expedition, left: SavedBoard) {
-  for (const s of left.sessions ?? []) (exp.sessions ??= new Map()).set(s.n, { who: s.who, name: ROSTER[s.who]?.name ?? s.who, carried: {}, file: s.file });
-  if (left.named && ROSTER[left.named.id]) exp.named ??= left.named;
-}
-// The transcript a fix to a step goes back with: in hand, or read back from where it was kept when
-// the run was picked up. One that's gone (archived, removed) or doesn't read as a transcript is none: the fix starts cold.
-function backWith(s: { who: string; carried: Carried; file?: string }): Carried {
-  if (!s.carried.messages?.length && s.file && ROSTER[s.who]) {
-    const messages = readSession(s.who as CrewId, s.file)?.messages;
-    if (Array.isArray(messages) && messages.length && messages.every((m: any) => (m?.role === "user" || m?.role === "assistant") && (typeof m.content === "string" || Array.isArray(m.content))))
-      s.carried.messages = messages;
-  }
-  return s.carried;
-}
 // The same plan, step for step: the numbers, the words and what each comes after.
 const samePlan = (a: PlanStepLine[], b: PlanStepLine[]) => a.length === b.length && a.every((s, i) => s.n === b[i]!.n && s.text === b[i]!.text && (s.after ?? []).join() === (b[i]!.after ?? []).join());
-// The plan's steps as the page lists them, with the ones already finished (under the plan as it
-// was before a change, or before the run was picked up) marked done: nobody is sent for those.
-const planEvent = (exp: Expedition, steps: PlanStepLine[]) => {
-  const done = steps.filter((s) => exp.board?.done.has(s.n)).map((s) => s.n);
-  return { type: "plan" as const, steps, ...(done.length ? { done } : {}) };
-};
 
 // Nothing is dispatched until you've seen and approved the plan (a plan of one step goes ahead unasked).
 // Scheduled jobs skip this: you approved the job itself when it was scheduled.
@@ -543,7 +442,6 @@ function makeStartProject(exp: Expedition): Tool {
 // sender: the quest that sends this one as its helper (a leaf: see leafOf); the folders are then
 // the sender's own (its worktree, if it has one), and its helpers share them among themselves.
 // null: the run was stopped while it waited, and nobody went.
-type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors" | "earlier">;
 // carried: what this piece of work keeps between its runs (see Carried in agent.service.ts). Every run of
 // it starts from what the last one left: a send-back for a failed check or a merge, and a later
 // {quest} that follows this one (dispatch's "follows"), when the caller hands the same one in.
@@ -986,11 +884,7 @@ export async function runExpedition(
   if (named) exp.named = { id: named.id, name: named.name };
   const follows = thread && opts.replyTo ? replyingTo(turn.thread, opts.replyTo, { resume: opts.resume }) : null;
   const left = follows?.picksUp ? boardLeftBy(turn.thread, opts.replyTo!) : null;
-  if (left) {
-    exp.board = boardFrom(left);
-    if (follows!.resumed && left.approved) exp.planApproved = true;
-    carryReview(exp, left); carrySessions(exp, left); keepBoard(exp);
-  }
+  if (left) pickUp(exp, left, follows!.resumed);
   exp.project = opts.project;
   exp.shown = shown;
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
