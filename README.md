@@ -26,7 +26,7 @@ It runs on your Claude subscription (through Claude Code) or an Anthropic API ke
 
 ## Install and first run
 
-You need Node 22.12 or later with **npm**, and either a Claude subscription (Pro or Max) or an Anthropic API key. On a subscription the crew runs through [Claude Code](https://claude.com/claude-code), so that has to be installed too.
+You need Node 22.22.2 or later on 22, or 24.15 or later, with **npm**, and either a Claude subscription (Pro or Max) or an Anthropic API key. On a subscription the crew runs through [Claude Code](https://claude.com/claude-code), so that has to be installed too.
 
 ```bash
 git clone https://github.com/rameden/the-outpost.git && cd the-outpost
@@ -75,7 +75,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 - **The port is taken.** The star chart uses 4700: start it with `HUB_PORT=4701 npm start` to move it. Mae uses 4747 unless its `camp/outpost.json` names another port (`CAMP_PORT` moves it when you start it by itself with `npm run ui`).
 - **"This browser isn't signed in."** Sign-in links work once. Open the link the outpost printed in its terminal when it started, or press Enter in that terminal for a new one. Launching from the star chart signs you in for you. An outpost started under launchd prints only its plain address, never a link: run `npm run outpost -- link <name>` for one.
 - **Nothing starts, and the header says paused.** Someone ran `/pause` (or flipped the switch in Settings → Automatic work). `/resume`, or the same switch, lets jobs, triggers and queued work start again.
-- **`npm install` or `npm start` fails on an old Node.** Check `node --version`: it needs 22.12 or later.
+- **`npm install` or `npm start` fails on an old Node.** Check `node --version`: it needs 22.22.2 or later on 22, or 24.15 or later (23 and 25 won't do).
 - **The app says its checkout isn't where it was, or hasn't been built.** It runs Outpost from the folder it was made in. Run `npm run app:install` in the checkout (in its new place, if you moved it) and open the app again.
 - **The app says it isn't allowed to read its checkout.** macOS asks before an app reads Documents, Desktop or Downloads. Turn Outpost on under System Settings → Privacy & Security → Files and Folders, or keep the checkout somewhere else.
 - **The app opens and nothing comes up.** View → Show Log opens `outpost.log`, where the star chart's output is kept when the app wasn't started from a terminal.
