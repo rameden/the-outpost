@@ -376,7 +376,13 @@ test("the sandbox profile: git's config and hooks can't be written in any reposi
   const profile = sandboxProfile({ writable: ["/work/project"] }).split("\n");
   const at = (start: string) => profile.findIndex((l) => l.startsWith(start));
   assert.ok(at("(deny file-write* (require-all (regex") > at("(allow file-write*"), "after the allow, so it wins");
-  assert.match(profile[at("(deny file-write* (require-all (regex")], /\\\.git\/\(config\|hooks\(\/\.\*\)\?\|modules\(\/\.\*\)\?\)\$/);
+  const gitRule = new RegExp(profile[at("(deny file-write* (require-all (regex")].match(/regex #"([^"]+)"/)![1]);
+  for (const yes of [".git", ".git/config", ".git/config.worktree", ".git/commondir", ".git/hooks", ".git/hooks/pre-commit", ".git/modules/m/config", ".git/worktrees", ".git/worktrees/wt", ".git/worktrees/wt/commondir", "sub/.git"]) {
+    assert.match(`/work/project/${yes}`, gitRule, yes);
+  }
+  for (const no of [".git/HEAD", ".git/index", ".git/index.lock", ".git/objects/ab/cdef", ".git/refs/heads/main", ".git/logs/HEAD", ".git/worktrees/wt/HEAD", ".git/worktrees/wt/index", ".gitignore", ".github/x", "a.git"]) {
+    assert.doesNotMatch(`/work/project/${no}`, gitRule, no);
+  }
   // Read-only runs: nothing of the project is writable.
   assert.doesNotMatch(sandboxProfile(readOnlyPlanFor(armed)), new RegExp(`file-write\\* [^\\n]*${armed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   // Linux: the config and hooks of repositories found in the project are covered, and a read-only run still hides .env.

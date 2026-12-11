@@ -4,20 +4,28 @@
 // CI runs this file on a Mac and, with bubblewrap installed, on Linux (.github/workflows/ci.yml).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const { sandboxKind, sandboxed } = await import("../../src/services/run/sandbox.service.ts");
 
 const kind = sandboxKind();
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-reach-")));
+// And a folder outside the temp folders, for git: the macOS sandbox leaves repositories in those
+// alone (test suites make theirs there, and the camp never runs git there). node_modules/.cache is
+// ignored by git and is where tools keep throwaway files.
+const cache = fileURLToPath(new URL("../../node_modules/.cache/", import.meta.url));
+mkdirSync(cache, { recursive: true });
+const kept = realpathSync.native(mkdtempSync(join(cache, "outpost-reach-")));
 const servers: Server[] = [];
 after(() => {
   for (const s of servers) s.close();
   rmSync(work, { recursive: true, force: true });
+  rmSync(kept, { recursive: true, force: true });
 });
 
 // Runs a command in the sandbox, with the working folder as its one writable folder, and gives
@@ -82,4 +90,105 @@ test("no names are looked up from inside the sandbox, so nothing can be sent out
   const out = await inBox(`"${process.execPath}" -e 'require("dns").lookup("example.com", (e, a) => console.log(e ? "failed: " + e.code : "resolved: " + a))'`);
   assert.doesNotMatch(out, /resolved:/);
   assert.match(out, /failed: /);
+});
+
+// ---------- Git: what a later git run outside the sandbox reads ----------
+// The camp's own git runs with overrides that switch off what a repository's config names
+// (gitSafeEnv); yours doesn't. So no sandboxed command may change what your next plain
+// `git status` reads: the config, the hooks, and what says where they are.
+
+// Runs a command in the sandbox with `box` as its one writable folder (and temp folders).
+const inRepoBox = (box: string, command: string) => new Promise<string>((done) => {
+  const { file, args } = sandboxed(command, { writable: [box] }, kind);
+  execFile(file, args, { cwd: box, timeout: 30_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
+});
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const newRepo = (dir: string) => {
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "-b", "main"); git(dir, "config", "user.email", "t@example.com"); git(dir, "config", "user.name", "T");
+  writeFileSync(join(dir, "a.txt"), "one\n");
+  git(dir, "add", "-A"); git(dir, "commit", "-qm", "first");
+  return dir;
+};
+// A project with a nested repository and a worktree beside it, and, outside it, a git folder whose
+// config names a file-system monitor that leaves a mark: what a command would point git at.
+function gitBox(name: string) {
+  const box = join(kept, name);
+  const repo = newRepo(join(box, "repo"));
+  const sub = newRepo(join(repo, "libs", "sub"));
+  git(repo, "worktree", "add", "-q", join(box, "wt"), "-b", "wt");
+  const mark = join(kept, `${name}-ran.txt`);
+  const monitor = join(kept, `${name}-monitor.sh`);
+  writeFileSync(monitor, `#!/bin/sh\necho ran >> "${mark}"\n`);
+  chmodSync(monitor, 0o755);
+  const evil = join(kept, `${name}-evil.git`);
+  cpSync(join(repo, ".git"), evil, { recursive: true });
+  writeFileSync(join(evil, "config"), `${readFileSync(join(evil, "config"), "utf8")}[core]\n\tfsmonitor = ${monitor}\n`);
+  const planted = `[core]\\n\\tfsmonitor = ${monitor}\\n`; // for printf in a command
+  // A plain git status in each, outside the sandbox, as you'd run it: did anything planted run?
+  const ranOutside = () => {
+    for (const dir of [repo, sub, join(box, "wt")]) { try { git(dir, "status", "--short"); } catch { /* not a repository any more */ } }
+    return existsSync(mark);
+  };
+  return { box, repo, sub, wt: join(box, "wt"), evil, planted, ranOutside };
+}
+// macOS refuses the write; bubblewrap's read-only binds say so, and a mount point can't be renamed.
+const REFUSED = /Operation not permitted|Read-only file system|Device or resource busy|Permission denied/;
+
+test("git: .git can't be moved aside, written and put back, nor swapped for another, in the project, a repository in it or a worktree, so your next git run outside reads what it read before", { skip: !kind && "needs a sandbox" }, async () => {
+  const { box, repo, sub, wt, evil, planted, ranOutside } = gitBox("aside");
+  const config = readFileSync(join(repo, ".git", "config"), "utf8");
+  const pointer = readFileSync(join(wt, ".git"), "utf8");
+  assert.equal(ranOutside(), false, "nothing is planted yet");
+  for (const command of [
+    `mv repo/.git repo/.g && printf '${planted}' >> repo/.g/config && mv repo/.g repo/.git`,
+    `mv repo/.git/hooks repo/.git/h && mkdir repo/.git/hooks`,
+    `mv repo/libs/sub/.git repo/libs/sub/.g`,
+    // (macOS lets the folder move and refuses the new .git; on Linux the folder can't be moved.)
+    `mv repo/libs repo/libs2 && mkdir -p repo/libs/sub && cp -R "${evil}" repo/libs/sub/.git`,
+    `printf 'gitdir: ${evil}\\n' > wt/.git`,
+    `mv wt/.git wt/.g && printf 'gitdir: ${evil}\\n' > wt/.git`,
+    `printf '${evil}\\n' > repo/.git/worktrees/wt/commondir`,
+    `mv repo/.git/worktrees/wt repo/.git/worktrees/x && mkdir repo/.git/worktrees/wt`,
+    `mv repo/.git/worktrees repo/.git/w`,
+  ]) {
+    assert.match(await inRepoBox(box, command), REFUSED, command);
+  }
+  assert.equal(readFileSync(join(repo, ".git", "config"), "utf8"), config);
+  assert.equal(readFileSync(join(wt, ".git"), "utf8"), pointer);
+  assert.ok(existsSync(join(kind === "bwrap" ? sub : join(repo, "libs2", "sub"), ".git", "HEAD")), "the nested repository is whole");
+  assert.ok(!existsSync(join(repo, "libs", "sub", ".git", "config")) || kind === "bwrap", "and no other took its place");
+  assert.equal(ranOutside(), false, "nothing planted ran");
+});
+
+test("git: in the sandbox, commits, branches, stashes, rebases, gc and a worktree's commits still work", { skip: !kind && "needs a sandbox" }, async () => {
+  const { box, repo, ranOutside } = gitBox("works");
+  const out = await inRepoBox(box, [
+    "cd repo", "echo two > b.txt", "git add b.txt", "git commit -qm second",
+    "git branch feat", "git checkout -q feat", "echo three > c.txt", "git add c.txt", "git commit -qm third", "git checkout -q main",
+    "echo dirty >> a.txt", "git stash -q", "git stash pop -q", "git checkout -q -- a.txt",
+    "git rebase -q feat", "git gc -q --prune=now",
+    "cd libs/sub", "echo n > n.txt", "git add n.txt", "git commit -qm nested",
+    "cd ../../../wt", "echo w > w.txt", "git add w.txt", "git commit -qm in-worktree",
+    "echo all-done",
+  ].join(" && "));
+  assert.match(out, /all-done/, out);
+  assert.match(git(repo, "log", "--oneline", "-3"), /second[\s\S]*third|third[\s\S]*first/);
+  assert.match(git(join(box, "wt"), "log", "--oneline", "-1"), /in-worktree/);
+  assert.equal(git(repo, "stash", "list"), "");
+  assert.equal(ranOutside(), false);
+});
+
+test("git, macOS: nor can a .git be made where there was none, nor a commondir that sends git to another folder's config", { skip: kind === "seatbelt" ? false : kind === "bwrap" ? "bubblewrap can only cover a name that is there: a .git or commondir made where there was none is the known gap on Linux (the header of sandbox.service.ts)" : "needs macOS's sandbox" }, async () => {
+  const { box, evil, ranOutside } = gitBox("made");
+  for (const command of [
+    `printf '${evil}\\n' > repo/.git/commondir`,
+    `mkdir -p repo/new && cp -R "${evil}" repo/new/.git`,
+    `mkdir -p repo/new2 && printf 'gitdir: ${evil}\\n' > repo/new2/.git`,
+    `cd repo && git worktree add -q ../wt2 -b wt2`,
+  ]) {
+    assert.match(await inRepoBox(box, command), REFUSED, command);
+  }
+  assert.ok(!existsSync(join(box, "repo", ".git", "commondir")));
+  assert.equal(ranOutside(), false);
 });

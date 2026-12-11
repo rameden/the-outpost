@@ -26,10 +26,17 @@
 //  - The simple read-only commands that never ask (ls, git status, git diff…) run inside it with
 //    nothing writable but temp folders. "git diff" runs whatever program the folder's git config
 //    names, so "read-only" is enforced rather than assumed.
-//  - No sandboxed command can write git's config or hooks, in any repository under the project
-//    (.git/config, .git/hooks, .git/modules), because the camp and you run git there later, outside
-//    the sandbox. So "git init", "git config" and "git remote add" inside a project need the
-//    unsandboxed approval; committing works. Repositories in temp folders are left alone.
+//  - No sandboxed command can change what git reads in any repository under the project, because
+//    the camp and you run git there later, outside the sandbox: its config and hooks (.git/config,
+//    .git/hooks, .git/modules), nor what says where those are. .git can't be moved aside, written
+//    and put back, or swapped for another, nor can a worktree's .git file or a commondir be
+//    rewritten. So "git init", "git config" and "git remote add" inside a project need the
+//    unsandboxed approval; commits, branches, stashes, rebases and gc work. Repositories in temp
+//    folders are left alone. On macOS no .git or commondir can be made where there was none either,
+//    so "git worktree add" needs the approval too (the camp makes its own worktrees outside the
+//    sandbox). On Linux the rules cover the repositories there when the command starts, and the
+//    folders that hold them can't be moved; but bubblewrap can only cover a name that exists, so a
+//    .git or a .git/commondir made where there was none isn't refused there.
 //  - Nor a linked folder's hook settings (.outpost/, .claude/settings.json and settings.local.json),
 //    whose hooks the camp runs once you trust them: a command could otherwise switch them off
 //    for the rest of a run. A worktree of the folder isn't covered (they aren't read from there).
@@ -51,7 +58,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { CAMP } from "../../config/paths.js";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
@@ -185,8 +192,12 @@ export function gitFilterOverrides(dir: string): Promise<[string, string][]> {
 }
 
 // Git's own config, hooks and submodule repositories, in any repository (nested ones, ones made a
-// moment ago): git runs what they name, and the camp runs git outside the sandbox.
-const GIT_RUNS = "/\\.git/(config|hooks(/.*)?|modules(/.*)?)$";
+// moment ago): git runs what they name, and the camp and you run git outside the sandbox. And what
+// says where those are: .git itself (a folder, or in a worktree or submodule the file that points
+// at one), so it can't be renamed aside, written and put back, swapped for another or made where
+// there was none; commondir, which points git at another folder's config and hooks; a worktree's
+// config.worktree; and each worktree's own folder under .git/worktrees, which holds its commondir.
+const GIT_RUNS = "/\\.git(/(config(\\.worktree)?|commondir|hooks(/.*)?|modules(/.*)?|worktrees(/[^/]+(/(commondir|config\\.worktree))?)?))?$";
 const TEMP_DIRS = ["/private/tmp", "/private/var/folders"];
 
 // A linked folder's own hook settings: .outpost/ (hooks.json) and Claude Code's .claude/settings.json
@@ -271,17 +282,48 @@ export function busSockets(env: NodeJS.ProcessEnv = process.env, uid: number | n
 // --unshare-net: no network but its own localhost. --die-with-parent: Stop ends it.
 export function bwrapArgs(plan: SandboxPlan, command: string): string[] {
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--new-session"];
-  for (const w of [...plan.writable, "/tmp", "/var/tmp"]) if (existsSync(w)) args.push("--bind", w, w);
-  // Git's config, hooks and submodule repositories: the ones named in the plan, and those of any
-  // repository found a few levels down in the writable folders. (bubblewrap can only cover what is
-  // already there, so a repository made inside the sandbox isn't covered until the next command.)
-  const gitParts = [...plan.writable, ...(plan.writableAgain ?? [])].flatMap((root) => gitDirsIn(root)).flatMap((g) => [join(g, "config"), join(g, "hooks"), join(g, "modules")]);
-  // In this order, since a later bind covers an earlier one: read-only parts, the folders inside
-  // them that are writable after all, then git's own files wherever they are.
-  for (const r of new Set(plan.readOnly ?? [])) if (existsSync(r)) args.push("--ro-bind", r, r);
-  for (const w of plan.writableAgain ?? []) if (existsSync(w)) args.push("--bind", w, w);
-  for (const r of new Set(gitParts)) if (existsSync(r)) args.push("--ro-bind", r, r);
-  for (const r of hookSettingsIn(plan.hookRoots ?? [])) args.push("--ro-bind", r, r);
+  const writable = [...plan.writable, "/tmp", "/var/tmp"].filter((p) => existsSync(p));
+  const readOnly = (plan.readOnly ?? []).filter((p) => existsSync(p));
+  const again = (plan.writableAgain ?? []).filter((p) => existsSync(p));
+  // Whether the plan lets `p` be written: the nearest folder that the plan names and that holds it
+  // decides (a folder writable after all over a read-only one, a read-only one over a writable one).
+  const nearest = (list: string[], p: string) => Math.max(-1, ...list.filter((a) => within(p, a)).map((a) => a.length));
+  const writableAt = (p: string) => {
+    const w = nearest(writable, p), r = nearest(readOnly, p), g = nearest(again, p);
+    return g >= 0 && g >= r ? true : r >= 0 && r >= w ? false : w >= 0;
+  };
+  // Every bind, by path: as the plan has it, or read-only whatever it says.
+  const binds = new Map<string, boolean>();
+  const bind = (p: string, forceReadOnly = false) => binds.set(p, !forceReadOnly && binds.get(p) !== false && writableAt(p));
+  for (const p of [...writable, ...readOnly, ...again]) bind(p);
+  // Git's config, hooks, submodule repositories and what points at them, in each repository found
+  // a few levels down in the writable folders (bubblewrap can only cover what is already there,
+  // so a repository made inside the sandbox isn't covered until the next command). Each .git, a
+  // worktree's or submodule's .git file, each worktree's folder under .git/worktrees and the
+  // folders between it and the writable folder are made mount points of their own, which can't
+  // be renamed or removed (EBUSY): so .git can't be moved aside, written and put back, nor the
+  // folder holding it swapped for one with a .git of its own. Their files are as writable as
+  // before (commits, branches, stashes, gc); config and the rest are bound read-only.
+  const pinDown = (root: string, to: string) => { for (let p = to; p !== root && within(p, root); p = dirname(p)) bind(p); };
+  for (const root of [...plan.writable, ...again]) {
+    const { dirs, files } = gitIn(root);
+    for (const g of dirs) {
+      pinDown(root, g);
+      for (const part of ["config", "config.worktree", "commondir", "hooks", "modules"]) if (existsSync(join(g, part))) bind(join(g, part), true);
+      const trees = join(g, "worktrees");
+      if (!isDir(trees)) continue;
+      bind(trees);
+      for (const t of readdirSync(trees).map((n) => join(trees, n)).filter(isDir)) {
+        bind(t);
+        for (const part of ["commondir", "config.worktree"]) if (existsSync(join(t, part))) bind(join(t, part), true);
+      }
+    }
+    for (const f of files) { pinDown(root, dirname(f)); bind(f, true); }
+  }
+  for (const r of hookSettingsIn(plan.hookRoots ?? [])) bind(r, true);
+  // Outer folders first: a bind shows the folder as it is on disk, so it would cover any made inside it before.
+  const depth = (p: string) => p.split("/").length;
+  for (const [p, rw] of [...binds].sort(([a], [b]) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0))) args.push(rw ? "--bind" : "--ro-bind", p, p);
   const hide = (p: string) => {
     if (!existsSync(p)) return;
     if (statSync(p).isDirectory()) args.push("--tmpfs", p);
@@ -291,6 +333,8 @@ export function bwrapArgs(plan: SandboxPlan, command: string): string[] {
   for (const root of plan.envRoots ?? plan.writable) for (const env of envFilesIn(root)) hide(env);
   return [...args, "/bin/sh", "-c", command];
 }
+const within = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith("/") ? dir : dir + "/");
+const isDir = (p: string) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 // Names matching `want` a few levels down (bwrap can't match a pattern the way sandbox-exec can).
 function namedIn(root: string, want: RegExp, depth: number): string[] {
   const out: string[] = [];
@@ -307,7 +351,13 @@ function namedIn(root: string, want: RegExp, depth: number): string[] {
   return out.slice(0, 500);
 }
 const envFilesIn = (root: string) => namedIn(root, /^\.env/, 4);
-const gitDirsIn = (root: string) => namedIn(root, /^\.git$/, 4).filter((p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } });
+// The repositories in `root`: their .git folders (`root` itself, when it is one: a worktree's common
+// folder), and the .git files of worktrees and submodules, which say where theirs is.
+function gitIn(root: string): { dirs: string[]; files: string[] } {
+  const found = namedIn(root, /^\.git$/, 4);
+  const isFile = (p: string) => { try { return lstatSync(p).isFile(); } catch { return false; } };
+  return { dirs: [...(basename(root) === ".git" && isDir(root) ? [root] : []), ...found.filter(isDir)], files: found.filter(isFile) };
+}
 // Linux: a linked folder's hook settings, to bind read-only. bubblewrap can only cover what is
 // there, so: the .outpost folder whole; Claude Code's settings files one by one, or the whole
 // .claude folder when one of them is missing (it can't be made there then). A folder that has no
@@ -315,7 +365,6 @@ const gitDirsIn = (root: string) => namedIn(root, /^\.git$/, 4).filter((p) => { 
 // refuses; as can moving aside a linked folder below the writable root (a mount can be carried
 // along by renaming a folder above it).
 function hookSettingsIn(roots: string[]): string[] {
-  const isDir = (p: string) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
   const isFile = (p: string) => { try { return lstatSync(p).isFile(); } catch { return false; } };
   return [...new Set(roots)].flatMap((root) => {
     const out: string[] = [];
