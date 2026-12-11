@@ -1,0 +1,381 @@
+// The cells of the stop / resume / restart grid, and what walks one.
+//
+// A cell is one way a crew member runs (paths.ts), one point a run can be at, and one thing done
+// to it there. Every cell gives the crew the same small job (model.ts) in a conversation of its
+// own, brings the run to its point, does the thing, lets the run finish, and checks what should
+// hold whatever the path, the point and the thing done:
+//   - the run ends or goes on as the outpost says it does (its events, its state, the record on disk);
+//   - each command ran exactly once, and the note was written once;
+//   - a step that finished before a restart isn't sent out again;
+//   - no card goes up for a run after it ended, and none is left over;
+//   - nothing is left running: the command that was under way, the background process, the CLI;
+//   - what is on disk can be read, and is what the page was sent.
+//
+// The points:
+//   plan      the Quartermaster is writing its plan (its first reply is held; nothing has been done)
+//   approval  the Artificer's first shell command waits on its card
+//   tool      a shell command is running (it waits for a file the cell makes when it wants it to end)
+//   stream    the Artificer's reply is part-way through arriving (its first words are out)
+//   bg        the Artificer has a background process going, and its next reply is on the way
+//   between   step 1 is back and the Quartermaster hasn't sent step 2 yet
+// The things done:
+//   stop       Stop, then Resume
+//   restart    the outpost stopped from the chart and launched again, and the run picked up by itself
+//   kill       the outpost's process killed outright (as a crash, or a machine that lost power, would
+//              end it), launched again from the chart, and the run picked up by itself
+//   reconnect  the page's event stream dropped, the run moving on meanwhile, and the stream brought back
+
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { job, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
+import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
+import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "../throwaway.ts";
+
+export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between";
+export type Action = "stop" | "restart" | "kill" | "reconnect";
+export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between"];
+export const ACTIONS: Action[] = ["stop", "restart", "kill", "reconnect"];
+export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members" };
+export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back" };
+
+export type Cell = { path: PathId; point: Point; action: Action; id: string };
+export const cellId = (path: PathId, point: Point, action: Action) => `${path === "claude-code" ? "cc" : path}-${point}-${action}`;
+export type CellOutcome = { cell: Cell; ok: boolean; ms: number; checks: number; failed?: string; known: string[]; notes: string[] };
+
+// What the product is known to get wrong, by the id of the finding that says how
+// (notes/hardening/run-loop/grid.md). A check made with known() is still made every time: where it
+// fails, the cell says so and is counted as a known failure, not a new one; where it holds, the
+// cell passes. So a fix shows as the mark no longer being hit, and the mark can go.
+export const KNOWN: Record<string, string> = {
+  F1: "a run the outpost went down under stays \"running\" in the conversation's record on disk, after the feed has closed it and another run has picked it up and finished",
+  F2: "a shell command that was running when the outpost was killed outright is left running, with nothing to stop it",
+  F3: "a Claude Code CLI that is waiting on the model when the outpost is killed outright stays until that reply has come",
+};
+
+const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+const show = (v: unknown) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 700 ? t.slice(0, 700) + "…" : t; };
+// The processes whose command line names something (a cell's folder: its commands all do).
+const running = (marker: string): number[] => {
+  try { return execFileSync("pgrep", ["-f", marker], { encoding: "utf8" }).split("\n").map(Number).filter((n) => n > 0 && n !== process.pid); } catch { return []; }
+};
+
+export type Walk = { t: Throwaway; model: GridModel; path: PathSetup; say?: (line: string) => void };
+
+export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
+  const { t, model, path } = w;
+  const out: CellOutcome = { cell, ok: true, ms: 0, checks: 0, known: [], notes: [] };
+  const began = Date.now();
+  const j = job(cell.id);
+  const variant: Variant = cell.point === "tool" ? "slow" : cell.point === "bg" ? "bg" : "plain";
+  const check = (what: string, ok: unknown, found?: unknown) => { out.checks++; if (!ok) throw new SmokeFailure(`${what}${found === undefined ? "" : `\n      found: ${show(found)}`}`); };
+  const note = (line: string) => { out.notes.push(line); };
+  // A check the product is known to fail (KNOWN): made, reported, and not what fails the cell.
+  const known = (finding: keyof typeof KNOWN, what: string, ok: unknown, found?: unknown) => { out.checks++; if (!ok && !out.known.some((k) => k.startsWith(`${finding}:`))) out.known.push(`${finding}: ${what}${found === undefined ? "" : ` (found: ${show(found)})`}`); return !!ok; };
+  const events = t.outpost.events;
+  const mark = () => events.length;
+  const since = (at: number, fits: (e: Seen) => boolean) => events.slice(at).filter(fits);
+  const of = (run: string) => (e: Seen) => e.expeditionId === run || ((e.type === "expedition_start" || e.type === "expedition_end") && e.id === run);
+  const ended = (run: string) => events.find((e) => e.type === "expedition_end" && e.id === run);
+  const answered = (id: unknown) => events.some((e) => e.type === "answered" && e.id === id);
+  const waiting = (run: string) => events.filter((e) => e.type === "ask" && e.expeditionId === run && !answered(e.id)) as unknown as (Ask & Seen)[];
+  const yes = async (ask: Ask) => {
+    const a = await t.outpost.post("/api/answer", { id: ask.id, answer: "y" });
+    if (a.status !== 200 && !answered(ask.id)) check(`the ${ask.kind} card takes a yes`, false, a);
+    await t.event(`the answer to ${ask.id} on the event stream`, (x) => x.type === "answered" && x.id === ask.id);
+  };
+  // Answers the run's cards with a yes, as you would, until `there` says it has got where it's going.
+  // leave: a card that isn't answered (the point is to be waiting on it).
+  const drive = async <T>(run: string, to: string, there: () => T | undefined | null | false, leave: (a: Ask) => boolean = () => false): Promise<T> => {
+    let asked = 0;
+    return t.until(to, async () => {
+      for (const a of waiting(run)) {
+        if (leave(a)) continue;
+        if (++asked > 12) check(`${to}: the run doesn't keep asking`, false, a);
+        await yes(a);
+      }
+      const got = there();
+      if (got) return got;
+      const end = ended(run);
+      if (end) check(`${to}: the run gets there before it ends`, false, { status: end.status, text: end.text });
+      return null;
+    }, 45_000);
+  };
+  const finish = async (run: string) => {
+    const end = await drive(run, `the run ${run} to finish`, () => ended(run));
+    check("the run ended as done", end.status === "done", { status: end.status, text: end.text });
+    check("with the reply the job asks for", String(end.text).includes(j.done), end.text);
+  };
+  const touch = (rel: string) => { const file = join(t.outpost.dir, rel); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, ""); };
+  const lines = (rel: string) => (t.outpost.read(rel) ?? "").split("\n").filter(Boolean);
+  const goneSoon = async (what: string, left: () => unknown[], ms = 8_000) => {
+    await t.until(what, () => left().length === 0, ms).catch(() => check(what, false, left()));
+    out.checks++;
+  };
+
+  let hold: Hold | null = null;
+  try {
+    // ---------- To the point ----------
+    const inCell = (a: Asked) => a.cell === cell.id;
+    const reports = (a: Asked) => a.who === "Artificer" && /^REPORT: GRID-STEP-1-DONE/.test(a.reply.text ?? "");
+    hold = cell.point === "plan" ? model.hold((a) => inCell(a) && a.who === "Quartermaster" && a.reply.tools?.[0]?.name === "submit_plan")
+      : cell.point === "between" ? model.hold((a) => inCell(a) && a.who === "Quartermaster" && a.reply.tools?.[0]?.name === "dispatch" && (a.reply.tools[0].input as any).step === 2)
+      : cell.point === "stream" ? model.hold((a) => inCell(a) && reports(a), true)
+      : cell.point === "bg" ? model.hold((a) => inCell(a) && reports(a))
+      : null;
+    const at0 = mark();
+    const sent = await t.outpost.post("/api/send", { text: task(cell.id, variant) });
+    check("the task is taken", sent.status === 200 && typeof sent.body?.id === "string", sent);
+    const first: string = sent.body.id;
+    const start = await t.event("the run's start on the event stream", (e) => e.type === "expedition_start" && e.id === first, at0);
+    const thread = String(start.thread ?? first);
+    const runs = [first];
+
+    const aCard = (a: Ask) => a.kind === "shell" && String(a.body).includes(j.a);
+    if (cell.point === "approval") await drive(first, "the first command's card", () => waiting(first).find(aCard), aCard);
+    else if (cell.point === "tool") await drive(first, "the slow command to be running", () => lines(j.slowLog).includes("start"));
+    else await drive(first, `the reply held at "${POINT_NAMES[cell.point]}"`, () => hold!.hit());
+    const held = hold?.hit() ?? null;
+    if (cell.point === "stream") await t.event("the first words of the held reply on the event stream", (e) => e.type === "text_delta" && e.expeditionId === first, at0, 10_000);
+    if (cell.point === "bg") {
+      check("the background process is running", running(j.bgLog).length > 0);
+      const listed = (await t.outpost.get("/api/term/procs")).body?.procs ?? [];
+      check("and the outpost lists it as running", listed.some((p: any) => String(p.command).includes(j.bgLog) && p.state !== "exited"), listed);
+    }
+    // The crew ran the way this path says: who asked the model, and how, is the proof.
+    const asked = model.seen.filter((a) => a.cell === cell.id && (a.who === "Quartermaster" || a.who === "Artificer"));
+    const camps = (a: Asked) => (a.body.tools ?? []).some((x: any) => String(x?.name).startsWith("mcp__camp__"));
+    check(`the crew is running on ${PATH_NAMES[cell.path]}`, asked.length > 0 && asked.every((a) => (cell.path === "acp" ? a.body.model === "grid-runner" : cell.path === "claude-code" ? camps(a) : a.body.model !== "grid-runner" && !camps(a))),
+      asked.map((a) => `${a.who} ${a.body.model} ${camps(a) ? "mcp" : "own"}`));
+    if (cell.point === "tool") check("the command is running", running(j.go).length > 0);
+    if (cell.path !== "api") check("a CLI started for the run is running", path.alive().length > 0);
+    // What had been done when the run got here.
+    const aRan = lines(j.log).includes("a");
+    check("the first command has run by now, once, or hasn't been let", cell.point === "plan" || cell.point === "approval" ? !aRan : lines(j.log).join() === "a", lines(j.log));
+    const stepOneBack = cell.point === "between";
+    // Nothing the run was doing at its point is still going: the command, the process, the reply being waited for, the CLI.
+    const nothingLeft = async (after: string) => {
+      if (cell.point === "tool") await goneSoon(`the command that was running is gone ${after}`, () => running(j.go));
+      if (cell.point === "bg") await goneSoon(`the background process is gone ${after}`, () => running(j.bgLog));
+      if (held) await t.until(`the reply being waited for to be hung up on ${after}`, () => held.gone, 8_000).catch(() => check(`the model request that was under way is dropped ${after}`, false, { who: held.who, sent: held.sent }));
+      await goneSoon(`no CLI started for the run is left ${after}`, () => path.alive());
+      // Let go now, whatever was held would move a run that was still going: the reply, the command.
+      hold?.release();
+      if (cell.point === "tool") {
+        touch(j.go);
+        await wait(700);
+        check(`the command didn't carry on ${after}`, !lines(j.slowLog).includes("end"), lines(j.slowLog));
+      }
+    };
+
+    // ---------- The thing done ----------
+    let last = first;
+    let at = mark();
+    if (cell.action === "stop") {
+      const a = await t.outpost.post("/api/stop", { id: first });
+      check("the stop is taken, for that one run", a.status === 200 && a.body?.stopped?.length === 1, a);
+      const end = await t.event("the run's end on the event stream", (e) => e.type === "expedition_end" && e.id === first, at);
+      check("it ended as stopped", end.status === "stopped", { status: end.status, text: end.text });
+      const state = await t.outpost.state();
+      check("nothing is running", state.running.length === 0, state.running);
+      check("no card is left for a stopped run", state.asks.length === 0, state.asks);
+      await nothingLeft("after Stop");
+      await t.until("the conversation on disk to have it as stopped", () => turnOf(t, first)?.status === "stopped", 5_000);
+      check("the first command ran no more than it had", lines(j.log).join() === (aRan ? "a" : ""), lines(j.log));
+      const quiet = mark();
+      await wait(300);
+      check("the stopped run does nothing more", since(quiet, (e) => of(first)(e) && ["ask", "tool", "dispatch", "text", "file", "process"].includes(e.type) && !(e.type === "process" && e.state === "exited")).length === 0,
+        since(quiet, of(first)).map((e) => e.type));
+      check("stopping it again is refused", (await t.outpost.post("/api/stop", { id: first })).status === 409);
+
+      at = mark();
+      const r = await t.outpost.post("/api/send", { resume: first });
+      check("Resume is taken, as a run of its own", r.status === 200 && typeof r.body?.id === "string" && r.body.id !== first, r);
+      last = r.body.id;
+      runs.push(last);
+      const again = await t.event("the resumed run's start", (e) => e.type === "expedition_start" && e.id === last, at);
+      check("in the same conversation", String(again.thread) === thread, again.thread);
+      await finish(last);
+      // A run you stopped keeps no transcript and no plan, so the resumed one plans again: what it
+      // doesn't repeat is by the model's care (the stand-in reads before it writes). Said, not checked.
+      const resent = since(at, (e) => e.type === "dispatch" && e.step === 1).length;
+      if (stepOneBack && resent) note("after Stop and Resume, step 1 (finished before the Stop) was sent out again: a stopped run keeps no plan board, so the resumed run starts its plan over");
+    } else if (cell.action === "restart" || cell.action === "kill") {
+      const pid = t.outpost.pid();
+      let orphan = false;
+      if (cell.action === "restart") {
+        const stopped = await t.outpost.stop();
+        check("the chart stopped the outpost", stopped.status === 200, stopped);
+        check("its port is closed", !(await listening(t.outpost.port)));
+        check("its process is gone", pid !== null && t.outpost.pid() === null, pid);
+        await nothingLeft("once the outpost is down");
+      } else {
+        // Killed outright: nothing of its own shut-down runs. What it had started is on its own
+        // until the next start (which sweeps the background processes the last one left).
+        check("the outpost's process is there to kill", pid !== null, pid);
+        t.outpost.drop();
+        process.kill(pid!, "SIGKILL");
+        await t.until("its port to close", async () => !(await listening(t.outpost.port)), 5_000);
+        // A CLI goes when its outpost does, unless it is waiting on the model: then it waits on.
+        const cliLeft = await t.until("the CLI to go", () => path.alive().length === 0, 4_000).then(() => false, () => true);
+        known("F3", "no CLI started for the run is left once the outpost is killed", !cliLeft, path.alive());
+        const before = model.seen.length;
+        hold?.release();
+        if (cliLeft) {
+          await goneSoon("the CLI the killed outpost left goes once the reply it was waiting on has come", () => path.alive(), 12_000);
+          note(`the CLI left by the killed outpost went once its reply came, having asked the model ${model.seen.length - before} more time${model.seen.length - before === 1 ? "" : "s"}`);
+        } else if (held) await t.until("the reply being waited for to be hung up on once the outpost is killed", () => held.gone, 8_000).catch(() => check("the model request that was under way is dropped once the outpost is killed", false, { who: held.who }));
+        if (cell.point === "tool") {
+          await wait(1_500);
+          orphan = running(j.go).length > 0;
+          known("F2", "the command that was running is gone once the outpost is killed", !orphan, running(j.go));
+        }
+      }
+      check("the first command ran no more than it had", lines(j.log).join() === (aRan ? "a" : ""), lines(j.log));
+
+      at = mark();
+      const up = await t.outpost.launch();
+      check("the chart launched it again", up.status === 200, up);
+      t.notePid(t.outpost.pid());
+      if (cell.action === "kill") {
+        if (cell.point === "bg") await goneSoon("the background process the killed outpost left is stopped by the next start", () => running(j.bgLog), 12_000);
+        if (cell.point === "tool") {
+          await wait(1_000);
+          if (orphan) note(running(j.go).length ? "the command the killed outpost left running was still running after the outpost came back: it ran on until the cell let it finish" : "the command the killed outpost left running was stopped when the outpost came back");
+          // Left running, it is let finish now, and the crew finds it finished; stopped, it's made again.
+          const letAt = Date.now();
+          const stillThere = running(j.go).length > 0;
+          touch(j.go);
+          if (stillThere) {
+            await t.until("the command the killed outpost left running to finish, once it's let", () => lines(j.slowLog).includes("end"), 15_000);
+            if (Date.now() - letAt > 1_500) note(`the command the killed outpost left running took ${((Date.now() - letAt) / 1000).toFixed(1)}s to finish once it was let (it looks for the file every 0.2s)`);
+          }
+        }
+      }
+      const picked = await t.until("the run picked up after the restart", async () => (await t.outpost.state()).running.find((r) => r.id !== first));
+      last = picked.id;
+      runs.push(last);
+      const state = await t.outpost.state();
+      check("picked up once", state.running.length === 1, state.running);
+      check("with no card asking whether to", (state.cutOff ?? []).length === 0, state.cutOff);
+      await t.event("a note on the run that it was picked up after the restart", (e) => e.type === "notice" && e.expeditionId === last && /^Picked up after the restart/.test(String(e.text)), at);
+      const how = (await t.event("the cut-off run's end, as the outpost recorded it", (e) => e.type === "expedition_end" && e.id === first, at)).status;
+      check("the run it went down under is on record as ended, not left running", how === "interrupted" || how === "stopped", how);
+      if (cell.action === "kill") check("a killed outpost's run is on record as interrupted", how === "interrupted", how);
+      await finish(last);
+      if (aRan) check("a command that had run before the restart isn't asked for again", since(at, (e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(j.a)).length === 0);
+      if (stepOneBack) {
+        check("a step that finished before the restart isn't sent out again", since(at, (e) => e.type === "dispatch" && e.step === 1).length === 0, since(at, (e) => e.type === "dispatch"));
+        const list = since(at, (e) => e.type === "plan").at(-1);
+        check("the plan's list has step 1 as done already", Array.isArray(list?.done) && (list!.done as number[]).includes(1), list);
+      }
+      if (cell.point === "tool") {
+        // The command was under way when the outpost went down: its journal says started, with no outcome.
+        check("the cut-off command is held back until the crew has been told it may have taken effect",
+          since(at, (e) => e.type === "notice" && /had started before this task was picked up again/.test(String(e.text))).length > 0, since(at, (e) => e.type === "notice").map((e) => e.text));
+      }
+    } else {
+      const page = new Set(events.map((e) => `${e.seq}|${e.time}|${e.type}`));
+      t.outpost.drop();
+      hold?.release();
+      if (cell.point === "tool") touch(j.go);
+      // The run moves on with nobody watching (at a card there is nothing for it to do but wait).
+      if (cell.point !== "approval") {
+        await t.until("the run to move on while the page is away", () => feedOf(t, [first]).some((e) => !page.has(`${e.seq}|${e.time}|${e.type}`)), 15_000);
+        await wait(300);
+      }
+      const back = await t.outpost.reconnect();
+      check("the event stream opens again", back.status === 200, back);
+      check("and says the run is still going", (back.body.running ?? []).includes(first) || !!ended(first), back.body);
+      check("nothing was missed past what the outpost replays", !back.body.missed, back.body);
+      const missed = feedOf(t, [first]).filter((e) => !page.has(`${e.seq}|${e.time}|${e.type}`));
+      await t.until("the page to be sent what happened while it was away", () => missed.every((m) => events.some((e) => e.seq === m.seq && e.type === m.type)), 5_000)
+        .catch(() => check("the page is sent everything that happened while it was away", false, missed.filter((m) => !events.some((e) => e.seq === m.seq && e.type === m.type)).map((m) => `${m.seq} ${m.type}`)));
+      const state = await t.outpost.state();
+      for (const q of state.asks) check("a card waiting now was sent to the page that came back", events.some((e) => e.type === "ask" && e.id === q.id), q);
+      if (cell.point === "approval") check("the card it was waiting on is still waiting", state.asks.some(aCard), state.asks);
+      await finish(first);
+    }
+
+    // ---------- What holds at the end of every cell ----------
+    check("each command ran exactly once", lines(j.log).join() === "a,b", lines(j.log));
+    check("the note is as it was written", t.outpost.read(j.note) === "one\n", t.outpost.read(j.note));
+    if (variant === "slow") check("the slow command finished once", lines(j.slowLog).filter((l) => l === "end").length === 1, lines(j.slowLog));
+    if (variant === "slow" && (cell.action === "stop" || cell.action === "restart")) check("and was started again only because it was cut off", lines(j.slowLog).join() === "start,start,end", lines(j.slowLog));
+    await goneSoon("no command of the cell is left running", () => running(`${j.dir}/`));
+    await goneSoon("no CLI started for a run is left", () => path.alive());
+    const state = await t.until("the state to settle", async () => { const st = await t.outpost.state(); return st.running.length === 0 ? st : null; });
+    check("nothing is running, waiting, asked or cut off", state.queued.length === 0 && state.asks.length === 0 && (state.cutOff ?? []).length === 0, { queued: state.queued, asks: state.asks, cutOff: state.cutOff });
+    // No card for a run after it ended, and none left unanswered.
+    for (const run of runs) {
+      const end = events.findIndex((e) => e.type === "expedition_end" && e.id === run);
+      const late = events.filter((e, i) => e.type === "ask" && e.expeditionId === run && i > end);
+      check("no card went up for a run after it ended", late.length === 0, late);
+      check("no card of the run is left unanswered", waiting(run).length === 0, waiting(run));
+    }
+    // The record on disk: the conversation, the saved transcripts, the queue, the journals, the feed.
+    await t.until("the conversation on disk to have the last run as done", () => turnOf(t, last)?.status === "done", 5_000);
+    const statuses = runs.map((r) => turnOf(t, r)?.status);
+    const want = cell.action === "stop" ? ["stopped", "done"] : cell.action === "reconnect" ? ["done"] : ["interrupted|stopped", "done"];
+    if (statuses.length === 2 && statuses[0] === "running" && statuses[1] === "done" && cell.action !== "stop") {
+      // The feed closed the cut-off run as interrupted when the outpost came back; the conversation's record never did.
+      known("F1", "the conversation on disk holds the cut-off run as ended", false, statuses);
+      const rate = await t.outpost.post("/api/feedback", { id: first, rating: "up" });
+      note(`the cut-off run, picked up and finished since, can't be rated: "${String(rate.body?.error ?? JSON.stringify(rate.body)).slice(0, 160)}"`);
+    } else check("the conversation on disk holds each run as it ended", statuses.length === want.length && statuses.every((s, i) => want[i]!.split("|").includes(String(s))), statuses);
+    check("and its last reply is the one the page was sent", String(turnOf(t, last)?.reply ?? "").includes(j.done), turnOf(t, last)?.reply);
+    await t.until("the saved transcripts to be cleared away", () => t.outpost.list("camp/runs").filter((f) => f.endsWith(".json")).length === 0, 10_000)
+      .catch(() => check("no saved transcript is left for a run that finished", false, t.outpost.list("camp/runs")));
+    const queue = JSON.parse(t.outpost.read("camp/queue.json") ?? '{"queued":[],"running":[]}');
+    check("nothing is left in the queue on disk", queue.queued.length === 0 && queue.running.length === 0, queue);
+    for (const f of t.outpost.list("camp/ops").filter((n) => n.endsWith(".jsonl"))) {
+      const raw = (t.outpost.read(`camp/ops/${f}`) ?? "").split("\n").filter(Boolean);
+      const torn = raw.filter((l) => { try { JSON.parse(l); return false; } catch { return true; } });
+      check(`the journal ${f} can be read`, torn.length === 0, torn);
+    }
+    // The feed on disk against what the page was sent, for this cell's runs (a streamed word and a
+    // "something changed" nudge aren't kept on disk, by design).
+    const key = (e: { seq: number; time?: unknown; type: string }) => `${e.seq}|${e.time}|${e.type}`;
+    await wait(150);
+    const disk = feedOf(t, runs);
+    const shown = events.filter((e) => runs.some((r) => of(r)(e)) && e.type !== "text_delta" && e.type !== "changed");
+    const onDisk = new Set(disk.map(key)), onPage = new Set(shown.map(key));
+    check("everything in the feed on disk was sent to the page", disk.every((e) => onPage.has(key(e))), disk.filter((e) => !onPage.has(key(e))).map((e) => `${e.seq} ${e.type}`));
+    const unsaved = shown.filter((e) => !onDisk.has(key(e)));
+    if (cell.action === "restart" || cell.action === "kill") { if (unsaved.length) note(`${unsaved.length} event${unsaved.length === 1 ? "" : "s"} the page was sent before the outpost went down ${unsaved.length === 1 ? "isn't" : "aren't"} in the feed on disk (${[...new Set(unsaved.map((e) => e.type))].join(", ")})`); }
+    else check("everything the page was sent is in the feed on disk", unsaved.length === 0, unsaved.map((e) => `${e.seq} ${e.type}`));
+  } catch (e) {
+    out.ok = false;
+    out.failed = e instanceof SmokeFailure ? e.message : e instanceof Error ? e.stack ?? e.message : String(e);
+  } finally {
+    // Whatever happened, the next cell starts from an outpost with nothing going.
+    hold?.release();
+    await tidy(w, j.dir, j.go).catch((e) => note(`tidying up after the cell failed: ${e?.message ?? e}`));
+  }
+  out.ms = Date.now() - began;
+  return out;
+}
+
+const turnOf = (t: Throwaway, run: string) => (t.outpost.lines("camp/threads.jsonl") as { expedition: string; status: string; reply?: string }[]).filter((x) => x.expedition === run).at(-1);
+// The events the outpost's feed on disk holds for these runs.
+const feedOf = (t: Throwaway, runs: string[]) => (t.outpost.lines("camp/feed.jsonl") as Seen[])
+  .filter((e) => runs.includes(String(e.expeditionId)) || ((e.type === "expedition_start" || e.type === "expedition_end") && runs.includes(String(e.id))));
+
+// After a cell, passed or not: holds let go, the outpost up, nothing running in it, none of the cell's commands left.
+async function tidy(w: Walk, dir: string, go: string) {
+  const { t, model } = w;
+  model.releaseAll();
+  try { mkdirSync(join(t.outpost.dir, dir), { recursive: true }); writeFileSync(join(t.outpost.dir, go), ""); } catch { /* the folder is gone with the outpost */ }
+  if (!(await listening(t.outpost.port))) {
+    const up = await t.outpost.launch();
+    if (up.status !== 200) throw new SmokeFailure(`the outpost couldn't be launched again: ${show(up)}`);
+    t.notePid(t.outpost.pid());
+  }
+  const state = await t.outpost.state().catch(() => null);
+  if (state && (state.running.length || state.queued.length || (state.cutOff ?? []).length)) {
+    for (const q of state.queued) await t.outpost.post("/api/stop", { id: q.id });
+    await t.outpost.post("/api/stop", {});
+    await t.until("everything to stop", async () => (await t.outpost.state()).running.length === 0, 15_000);
+  }
+  for (const pid of running(`${dir}/`)) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+}

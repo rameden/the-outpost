@@ -19,7 +19,9 @@
 // It exits 0 when every step passed and 1 when one failed. Either way the outpost, its server, the
 // chart and their ports are gone when it returns (throwaway.ts), and it says so if they aren't.
 //
-// The steps are in steps.ts, each with what it proves.
+// The steps are in steps.ts, each with what it proves. This is one path through a stop, a resume
+// and a restart; grid.ts (npm run smoke:grid) walks the rest: every way a crew member runs, at every
+// point a run can be at.
 
 import { startStandIn } from "./model.ts";
 import { STEPS, runSteps } from "./steps.ts";
