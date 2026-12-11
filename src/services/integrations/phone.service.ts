@@ -10,10 +10,13 @@
 //  - Anyone who knows the topic can read those and press the buttons, so make it long and random.
 //  - Shell commands and connector writes are notify-only by default: you approve those at your
 //    desk. Add "shell" or "tool" to "approve" if you want to allow them from the phone too.
+//  - A phone is away from the outpost's machine: what the page refuses from another machine, the
+//    phone refuses too (a yes to a job that carries a script, say), whatever "approve" lists.
 //  - Mission control makes only outgoing connections for this; nothing new listens on your network.
 
 import { randomBytes } from "node:crypto";
 import { onEvent, type CampEvent } from "../run/events.service.js";
+import { openAsks, refusedFromAway, type Question } from "../run/ask.service.js";
 import { phoneSettings } from "../outposts/settings.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -25,6 +28,15 @@ const AT_YOUR_DESK = ["post", "describe"];
 const NONCE = randomBytes(4).toString("hex"); // replies only count for this launch's questions
 
 type Answerer = (askId: string, answer: string) => boolean;
+
+// Whether a phone's button may give this answer to this ask. First the rule for every answer from off
+// the outpost's machine, the same one the page opened on another machine goes through
+// (refusedFromAway, ask.service.ts); then the phone's own, narrower: only the kinds "approve" lists,
+// never a question (it needs typing) and never what goes on GitHub as you. The buttons a notification
+// carries and the presses the bridge takes are both read from here, so it never offers what it refuses.
+function phoneTakes(q: Pick<Question, "kind" | "script">, answer: "y" | "n", approve: string[]): boolean {
+  return approve.includes(q.kind) && q.kind !== "question" && !AT_YOUR_DESK.includes(q.kind) && !refusedFromAway(q, answer);
+}
 
 export const DEFAULT_SERVER = "https://ntfy.sh";
 export const isTopic = (topic: string) => /^[A-Za-z0-9_-]{12,64}$/.test(topic); // short topics are guessable
@@ -71,18 +83,25 @@ async function publish(cfg: NonNullable<ReturnType<typeof phoneConfig>>, title: 
 const ASK_TITLES: Record<string, string> = { plan: "Plan to approve", shell: "Shell command waiting", job: "New scheduled job", tool: "Connector call waiting" };
 const askTitle = (kind: string) => (kind === "question" ? `The ${CREW.quartermaster.name} has a question` : ASK_TITLES[kind] ?? "Decision needed");
 
-function onCampEvent(e: CampEvent, kinds: Map<string, string>, started: Map<string, number>) {
+// What a notification for an ask says and which buttons it carries: only the answers phoneTakes allows.
+function askNotice(e: Extract<CampEvent, { type: "ask" }>, cfg: NonNullable<ReturnType<typeof phoneConfig>>) {
+  const reply = `${cfg.server}/${cfg.topic}-reply`;
+  const button = (label: string, a: "y" | "n") => ({ action: "http", label, url: reply, method: "POST", body: `${NONCE}:${e.id} ${a}`, clear: true });
+  const actions = [...(phoneTakes(e, "y", cfg.approve) ? [button("Approve", "y")] : []), ...(phoneTakes(e, "n", cfg.approve) ? [button("Decline", "n")] : [])];
+  // A no is taken from here but a yes isn't (a job with a script): say where the yes is given.
+  const yesThere = actions.length && !phoneTakes(e, "y", cfg.approve) ? refusedFromAway(e, "y") : null;
+  const note = yesThere ? `\n\n(${yesThere.what} only at ${OUTPOST.name}'s own machine: say yes there. You can decline it here.)`
+    : actions.length ? "" : `\n\n(Answer this one from ${w("hq")}.)`;
+  return { title: `${OUTPOST.name}: ${askTitle(e.kind)}`, message: e.body + note, extra: { priority: 4, tags: ["compass"], ...(actions.length ? { actions } : {}) } };
+}
+
+function onCampEvent(e: CampEvent, started: Map<string, number>) {
   const cfg = phoneConfig();
   if (!cfg) return;
   if (e.type === "ask") {
-    kinds.set(e.id, e.kind);
-    const remote = cfg.approve.includes(e.kind) && e.kind !== "question" && !AT_YOUR_DESK.includes(e.kind); // questions need typing: answer at your desk
-    const reply = `${cfg.server}/${cfg.topic}-reply`;
-    const button = (label: string, a: string) => ({ action: "http", label, url: reply, method: "POST", body: `${NONCE}:${e.id} ${a}`, clear: true });
-    void publish(cfg, `${OUTPOST.name}: ${askTitle(e.kind)}`, e.body + (remote ? "" : `\n\n(Answer this one from ${w("hq")}.)`),
-      { priority: 4, tags: ["compass"], ...(remote ? { actions: [button("Approve", "y"), button("Decline", "n")] } : {}) });
-  } else if (e.type === "answered") kinds.delete(e.id);
-  else if (e.type === "job" && e.outcome === "reported") void publish(cfg, `${OUTPOST.name}: ${e.name}`, e.text ?? "", { tags: ["incoming_envelope"] });
+    const n = askNotice(e, cfg);
+    void publish(cfg, n.title, n.message, n.extra);
+  } else if (e.type === "job" && e.outcome === "reported") void publish(cfg, `${OUTPOST.name}: ${e.name}`, e.text ?? "", { tags: ["incoming_envelope"] });
   else if (e.type === "expedition_start" && e.source !== "job") started.set(e.id, Date.now());
   else if (e.type === "expedition_end") {
     const t = started.get(e.id);
@@ -92,7 +111,7 @@ function onCampEvent(e: CampEvent, kinds: Map<string, string>, started: Map<stri
 }
 
 // Listen for button presses on the reply topic (a long-lived outgoing request), reconnecting as needed.
-async function listen(answer: Answerer, kinds: Map<string, string>, stop: AbortSignal) {
+async function listen(answer: Answerer, stop: AbortSignal) {
   let wait = 2000;
   while (!stop.aborted) {
     const cfg = phoneConfig();
@@ -112,9 +131,11 @@ async function listen(answer: Answerer, kinds: Map<string, string>, stop: AbortS
           try { msg = JSON.parse(line); } catch { continue; }
           if (msg?.event !== "message") continue;
           const r = parseReply(msg.message);
-          // Only kinds you allowed can be answered from the phone, whatever the message says.
-          // Posting on GitHub as you is never answered from a phone, even if the settings list it.
-          if (r && !AT_YOUR_DESK.includes(kinds.get(r.askId) ?? "") && phoneConfig()?.approve.includes(kinds.get(r.askId) ?? "")) answer(r.askId, r.answer);
+          // Whatever the message says, it's checked against the card as it waits here, by the same
+          // rule its buttons were drawn from: a press for something the phone doesn't answer does nothing.
+          const q = r && openAsks().find((a) => a.id === r.askId);
+          const cfg = phoneConfig();
+          if (r && q && cfg && phoneTakes(q, r.answer, cfg.approve)) answer(r.askId, r.answer);
         }
       }
     } catch { /* dropped: try again */ }
@@ -135,10 +156,9 @@ export const sleep = (ms: number, stop: AbortSignal) => new Promise<void>((ok) =
 
 // Mission control calls this once. Returns a function that stops it.
 export function startPhoneBridge(answer: Answerer): () => void {
-  const kinds = new Map<string, string>();
   const started = new Map<string, number>();
   const stop = new AbortController();
-  const off = onEvent((e) => onCampEvent(e, kinds, started));
-  void listen(answer, kinds, stop.signal);
+  const off = onEvent((e) => onCampEvent(e, started));
+  void listen(answer, stop.signal);
   return () => { off(); stop.abort(); };
 }

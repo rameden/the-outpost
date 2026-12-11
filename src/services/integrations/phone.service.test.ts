@@ -1,11 +1,28 @@
-// The phone bridge's wait between polls: it listens for "stop" only while it's waiting.
-import { test } from "node:test";
+// The phone bridge: its wait between polls listens for "stop" only while it's waiting; the ntfy
+// server is taken as an origin; and an answer from the phone is held to the same rule as one from
+// the page opened on another machine (refusedFromAway, ask.service.ts), with a stand-in ntfy server
+// and the real /api/answer route side by side.
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
+import { existsSync } from "node:fs";
 import { getEventListeners } from "node:events";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { holdPort } from "../../../tests/helpers/port.ts";
+import { listenLocally } from "../../../tests/helpers/stand-in.ts";
+import type { AskKind } from "../run/events.service.ts";
 
 enterSandbox("phone");
-const { sleep, ntfyOrigin } = await import("./phone.service.ts");
+const held = await holdPort();
+process.env.CAMP_PORT = String(held.port);
+const { sleep, ntfyOrigin, startPhoneBridge } = await import("./phone.service.ts");
+const { ask, askOnThePage, answerAsk } = await import("../run/ask.service.ts");
+const { setPhoneSettings } = await import("../outposts/settings.service.ts");
+const { scheduleJob, loadJobs } = await import("../jobs/jobs.service.ts");
+const { listener } = await import("../../routes/router.ts");
+const { runRoutes } = await import("../../routes/run.routes.ts");
+const { TOKEN } = await import("../outposts/key.service.ts");
+const { rl } = await import("../run/terminal.service.ts");
 
 test("the ntfy server is taken as an origin, and anything more or less than one is refused", () => {
   assert.equal(ntfyOrigin("https://ntfy.sh"), "https://ntfy.sh");
@@ -32,4 +49,139 @@ test("waiting between polls leaves no listener behind, however many times it's d
   assert.ok(Date.now() - began < 1_000);
   await sleep(60_000, stop.signal); // already stopped: no wait at all
   assert.ok(Date.now() - began < 1_000);
+});
+
+// ---------- The two ways in from away ----------
+
+// A stand-in ntfy: what the outpost publishes is kept, and a press is pushed down the reply topic's stream.
+type Notice = { topic: string; title: string; message: string; actions?: { label: string; body: string }[] };
+const published: Notice[] = [];
+const subscribers = new Set<http.ServerResponse>();
+const ntfy = http.createServer((req, res) => {
+  if (req.method === "POST") {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => { published.push(JSON.parse(raw)); res.end("{}"); });
+  } else if (req.url?.endsWith("-reply/json")) {
+    res.writeHead(200, { "content-type": "application/x-ndjson" });
+    res.flushHeaders();
+    subscribers.add(res);
+    req.on("close", () => subscribers.delete(res));
+  } else { res.writeHead(404); res.end(); }
+});
+const press = (body: string) => { for (const s of subscribers) s.write(JSON.stringify({ event: "message", message: body }) + "\n"); };
+
+// The page, from another machine: the real /api/answer, reached through a relay's header (as remote-guards.test.ts does).
+const page = http.createServer(listener(runRoutes));
+const fromAway = async (id: string, answer: string) =>
+  (await fetch(`http://127.0.0.1:${held.port}/api/answer`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json", "x-forwarded-for": "203.0.113.9" }, body: JSON.stringify({ id, answer }) })).status;
+
+const until = async <T>(what: string, look: () => T | undefined | null | false, ms = 5_000): Promise<T> => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((ok) => setTimeout(ok, 10))) { const v = look(); if (v) return v; }
+  throw new Error(`timed out waiting for ${what}`);
+};
+const TOPIC = "phone-test-topic-0123456789";
+let NTFY = "";
+let stopBridge = () => {};
+// The code a button's body starts with (this launch's, phone.service.ts): read off the first notification.
+let nonce = "";
+before(async () => {
+  await new Promise<void>((ok) => page.listen(held.server, ok));
+  NTFY = await listenLocally(ntfy);
+  setPhoneSettings({ topic: TOPIC, server: NTFY }); // "approve" left out: the default, which lists plans and jobs
+  askOnThePage();
+  stopBridge = startPhoneBridge(answerAsk);
+  await until("the bridge listening for presses", () => subscribers.size > 0);
+  const first = await raise({ kind: "plan" });
+  nonce = first.notice.actions![0].body.split(":")[0];
+  answerAsk(first.id, "n");
+});
+after(() => {
+  stopBridge();
+  for (const s of [page, ntfy]) { s.closeAllConnections(); s.close(); }
+  rl.close();
+});
+
+// An ask put up as the crew puts one up, and the notification the phone got for it.
+let raised = 0;
+async function raise(q: { kind: AskKind; script?: boolean }) {
+  let id = "";
+  const body = `Ask number ${++raised}.`;
+  const said = ask({ title: `A ${q.kind}`, body, ...q }, (i) => (id = i));
+  const notice = await until(`the notification for ${id}`, () => published.find((n) => n.message.startsWith(body)));
+  return { id, said, notice };
+}
+// A press from the phone, as a button would send it, or as anyone holding the topic can push it by
+// hand. Then a press the phone does take, on a plan raised after it: once that one's answered, the
+// bridge has read the first press too. True if the first was taken.
+async function fromPhone(id: string, answer: "y" | "n", said: Promise<string>): Promise<boolean> {
+  const marker = await raise({ kind: "plan" });
+  press(`${nonce}:${id} ${answer}`);
+  press(`${nonce}:${marker.id} y`);
+  await marker.said;
+  return await Promise.race([said.then(() => true), new Promise<boolean>((ok) => setImmediate(() => ok(false)))]);
+}
+
+test("a job that carries a script: no Approve button on the phone, a yes pushed by hand does nothing, and no job is saved", async () => {
+  const said = scheduleJob.run!({ name: "hello", schedule: "every 2h", task: "Say hello.", script: "echo hello" } as any) as Promise<string>;
+  const notice = await until("the job's notification", () => published.find((n) => n.title.endsWith("New scheduled job") && /echo hello/.test(n.message)));
+  assert.deepEqual(notice.actions?.map((a) => a.label), ["Decline"], "only a no is offered");
+  assert.match(notice.message, /A job with a script is approved only at .*'s own machine/);
+  const decline = notice.actions![0].body;
+  const id = decline.match(/(ask_\d+)/)![1];
+  // What the Approve button would have sent, forged from the Decline button's body.
+  assert.equal(await fromPhone(id, "y", said), false, "a yes from the phone isn't taken");
+  assert.equal(existsSync("camp/jobs.json"), false);
+  press(decline);
+  assert.match(await said, /declined/);
+  assert.deepEqual(loadJobs(), []);
+});
+
+test("a job without a script is still approved from the phone", async () => {
+  const said = scheduleJob.run!({ name: "plain", schedule: "every 2h", task: "Say hi." } as any) as Promise<string>;
+  const notice = await until("the job's notification", () => published.find((n) => n.title.endsWith("New scheduled job") && n.message.startsWith("Say hi.")));
+  assert.deepEqual(notice.actions?.map((a) => a.label), ["Approve", "Decline"]);
+  press(notice.actions![0].body);
+  assert.match(await said, /Scheduled "plain"/);
+  assert.deepEqual(loadJobs().map((j) => j.name), ["plain"]);
+});
+
+test("the page from another machine still refuses a yes to a job with a script, and takes a no", async () => {
+  const yes = await raise({ kind: "job", script: true });
+  assert.equal(await fromAway(yes.id, "y"), 403);
+  assert.equal(await fromAway(yes.id, "n"), 200);
+  assert.equal(await yes.said, "n");
+});
+
+// Every kind of ask there is (a new kind fails to compile here until it's added).
+const KINDS: Record<AskKind, true> = { plan: true, shell: true, job: true, tool: true, browser: true, question: true, post: true, describe: true };
+// Where the phone is narrower than the page from away, on purpose: a question needs typing, and what
+// goes on GitHub as you is read and approved in mission control. Nowhere may the phone be wider.
+const PAGE_ONLY: AskKind[] = ["question", "post", "describe"];
+
+test("every kind of ask, through both doors from away: the phone takes what the page takes, and offers just what it takes", async () => {
+  setPhoneSettings({ topic: TOPIC, server: NTFY, approve: Object.keys(KINDS) }); // every kind: only the phone's own narrowing is left
+  try {
+    const cases = (Object.keys(KINDS) as AskKind[]).flatMap((kind): { kind: AskKind; script?: boolean }[] => (kind === "job" ? [{ kind }, { kind, script: true }] : [{ kind }]));
+    const seen: string[] = [];
+    for (const q of cases) for (const answer of ["y", "n"] as const) {
+      const viaPage = await raise(q);
+      const pageTakes = (await fromAway(viaPage.id, answer)) === 200;
+      if (!pageTakes) answerAsk(viaPage.id, "n");
+      const viaPhone = await raise(q);
+      const phoneTook = await fromPhone(viaPhone.id, answer, viaPhone.said);
+      if (!phoneTook) answerAsk(viaPhone.id, "n");
+      const offered = !!viaPhone.notice.actions?.some((a) => a.body.endsWith(` ${answer}`));
+      const name = `${q.kind}${q.script ? " with a script" : ""}, ${answer}`;
+      seen.push(`${name}: page ${pageTakes}, phone ${phoneTook}`);
+      assert.equal(offered, phoneTook, `${name}: the phone offers a button exactly when it takes the press`);
+      if (phoneTook) assert.ok(pageTakes, `${name}: the phone takes what the page refuses from away`);
+      if (PAGE_ONLY.includes(q.kind)) assert.equal(phoneTook, false, `${name}: answered at the desk only`);
+      else assert.equal(phoneTook, pageTakes, `${name}: the two doors disagree`);
+    }
+    // The case this was written for, as the walk saw it.
+    assert.ok(seen.includes("job with a script, y: page false, phone false"), seen.join("\n"));
+  } finally {
+    setPhoneSettings({ topic: TOPIC, server: NTFY });
+  }
 });
