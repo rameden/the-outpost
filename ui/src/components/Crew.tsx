@@ -22,7 +22,7 @@
 // A crew member's picture is the mark drawn for them under the theme pack that's on, in their
 // colour (CrewPicture.tsx); anyone with no drawing keeps their emoji.
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { glide } from "../utils/motion.ts";
 import { Icon } from "./bits.tsx";
@@ -80,6 +80,31 @@ function QuestsOut({ quests, picture, onOpen, onHide }: { quests: QuestOut[]; pi
   );
 }
 
+// How far right (in px) to shift the crew chips to center them in the space available to them
+// (the .crew strip itself, which already excludes +, <, and the right-hand rail). Reads layout
+// boxes (offsetLeft / offsetWidth), so it stays exact even while a transform transition is in flight.
+export function crewCenterOffset(bar: HTMLElement): number {
+  const width = bar.clientWidth;
+  if (width <= 0) return 0;
+  const items = bar.querySelectorAll<HTMLElement>(":scope > .member");
+  if (!items.length) return 0;
+  let minLeft = Infinity;
+  let maxRight = -Infinity;
+  for (const item of items) {
+    const left = item.offsetLeft;
+    const right = left + item.offsetWidth;
+    if (left < minLeft) minLeft = left;
+    if (right > maxRight) maxRight = right;
+  }
+  const contentWidth = maxRight - minLeft;
+  if (contentWidth <= 0 || contentWidth >= width) return 0;
+  const padRight = Number.parseFloat(getComputedStyle(bar).paddingRight) || 0;
+  const maxShift = width - padRight - maxRight;
+  if (maxShift <= 0) return 0;
+  const ideal = (width - contentWidth) / 2 - minLeft;
+  return Math.max(0, Math.min(Math.round(ideal), Math.floor(maxShift)));
+}
+
 export type OpenPicker = (c: Character, anchor: HTMLElement) => void;
 
 // onAdd / onEdit: the + card at the end opens the crew dialog; so does the pencil on a crew member you added.
@@ -96,9 +121,38 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
   const pictureOf = (id: string | undefined, emoji: string) => <CrewPicture id={id} emoji={emoji} />;
   const bar = useRef<HTMLElement>(null);
   const area = useRef<HTMLDivElement>(null);
+  const settled = useRef<HTMLElement | null>(null);
   const [share, setShare] = useState(rememberedShare);
   const [fold, setFold] = useState<Fold>(rememberedFold);
   const folded = (next: Fold) => { storeSet("camp-crew-fold", next ?? ""); setFold(next); };
+  // Center the slim crew strip when who's running is folded away; float back left otherwise.
+  const centered = slim && fold === "out";
+  const count = S?.characters.length ?? 0;
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const place = () => {
+      if (!centered) { el.style.removeProperty("--crew-center"); return; }
+      const dx = crewCenterOffset(el);
+      if (dx > 0) el.style.setProperty("--crew-center", `${dx}px`);
+      else el.style.removeProperty("--crew-center");
+    };
+    let raf = 0;
+    if (settled.current !== el) {
+      place();
+      if (count > 0) {
+        settled.current = el;
+        raf = requestAnimationFrame(() => { el.dataset.centerMotion = ""; });
+      }
+    } else {
+      el.dataset.centerMotion = "";
+      place();
+    }
+    if (!centered || typeof ResizeObserver !== "function") return () => { if (raf) cancelAnimationFrame(raf); };
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => { if (raf) cancelAnimationFrame(raf); ro.disconnect(); };
+  }, [centered, count, fold]);
   // The line between the halves sits where the pointer is, as a share of the roster's width.
   const keepShare = (next: number) => { const s = Math.min(MAX_SHARE, Math.max(MIN_SHARE, next)); setShare(s); return s; };
   function startDrag(ev: ReactPointerEvent<HTMLElement>) {
