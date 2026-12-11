@@ -43,7 +43,7 @@ BUNDLE_ENTRY = "headless.mjs"
 HOME = PurePosixPath("/opt/outpost")
 NODE = HOME / "node" / "bin" / "node"
 APP = HOME / "app"  # the bundle's folder: headless.mjs and skills/
-DEFAULT_NODE_VERSION = "22.12.0"
+DEFAULT_NODE_VERSION = "22.22.2"
 
 # Where Harbor collects the agent's logs (EnvironmentPaths.agent_dir).
 LOGS = PurePosixPath("/logs/agent")
