@@ -220,7 +220,9 @@ type Rec =
   // later run took it to mean the crew had been told, which the journal can't know (see the top).
   | { kind: "surfaced"; run: string; op: string; at: number };
 
-export type Reconciled = { state: "done"; result: string } | { state: "not_done" } | { state: "unknown" };
+// why: what the tool found out about a call it couldn't settle (bash: the command was still running
+// when the outpost was killed, and the next start stopped it part-way), said to the crew with the warning.
+export type Reconciled = { state: "done"; result: string } | { state: "not_done" } | { state: "unknown"; why?: string };
 
 const live = new Set<string>(); // runs going right now in this process: never someone else's to take over
 export const isLiveRun = (run: string) => live.has(run);
@@ -452,8 +454,9 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
           return `[Confirmed already done earlier in this task (operation ${op}): not run again.]\n${settled.result}`;
         }
         if (settled.state === "unknown") {
-          notice(`⚠️ ${name} had started before this task was picked up again (${op}), and whether it took effect isn't known. It wasn't run again.`);
-          throw new Error(`Not run: this exact call (operation ${op}) started earlier in this task but its outcome was never recorded, so it may already have taken effect. ` +
+          const why = settled.why ? ` ${settled.why}` : "";
+          notice(`⚠️ ${name} had started before this task was picked up again (${op}), and whether it took effect isn't known.${why} It wasn't run again.`);
+          throw new Error(`Not run: this exact call (operation ${op}) started earlier in this task but its outcome was never recorded, so it may already have taken effect.${why} ` +
             "Check whether it did (look for the file, commit, pull request, comment or message it would have made) before running it again. If it didn't, make the same call again" +
             (!ctx?.opId && j.nextHeld(as, input) ? ": a retry of it was cut off as well, so you'll be asked to check once more before it runs." : " and it will run."));
         }

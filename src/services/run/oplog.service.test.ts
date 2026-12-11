@@ -764,6 +764,34 @@ test("O3: once a line of runs that broke off in turn ends, nothing of what they 
     assert.deepEqual(kinds.filter((k) => k !== "run_start" && k !== "run_end"), [], "e1's and e2's calls are still there");
   });
 
+test("what a tool found out about a call it couldn't settle is said in the notice and in what the crew is told (F2: a command stopped part-way)", async () => {
+  const out = outside("bash", { reconcile: true });
+  out.tool.reconcile = async () => ({ state: "unknown", why: "It was stopped part-way through." });
+  const task = "t-why:artificer";
+  const one = new OpJournal(task, "e1:q1:artificer:1", undefined, "e1");
+  one.begin();
+  out.s.hold = "after";
+  void journaled(out.tool, one, () => {}).run!(push);
+  for (let i = 0; i < 5; i++) await tick();
+  one.abandon();
+  out.s.hold = null;
+  const two = new OpJournal(task, "e2:q1:artificer:2", "e1", "e2");
+  two.begin();
+  const notices: string[] = [];
+  const err: Error = await journaled(out.tool, two, (t) => notices.push(t)).run!(push).then(() => assert.fail("held back"), (e) => e);
+  // (The grid's stand-in model and its cells match on the first sentence of each: keep them.)
+  assert.match(notices[0], /had started before this task was picked up again .* isn't known\. It was stopped part-way through\. It wasn't run again\./);
+  assert.match(err.message, /started earlier in this task .* may already have taken effect\. It was stopped part-way through\. Check whether it did/);
+  two.abandon();
+  // A tool that says nothing more reads as before.
+  out.tool.reconcile = async () => ({ state: "unknown" });
+  const three = new OpJournal(task, "e3:q1:artificer:3", "e2", "e3");
+  three.begin();
+  const plain: Error = await journaled(out.tool, three, () => {}).run!(push).then(() => assert.fail("held back"), (e) => e);
+  assert.match(plain.message, /may already have taken effect\. Check whether it did/);
+  three.end();
+});
+
 // ---------- MCP connector tools (O5) ----------
 // An MCP tool that isn't known to be read-only says what its calls are known by (Tool.journalAs,
 // mcp.service.ts: the server, where it's reached and the tool as it is), and every call of it is
