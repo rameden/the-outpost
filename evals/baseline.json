@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "at": "2026-12-11T16:35:41.990Z",
-  "commit": "b1b68da",
+  "at": "2026-12-11T21:17:55.382Z",
+  "commit": "624d313",
   "runtime": "claude-code",
   "claude": "2.1.345 (Claude Code)",
   "cases": {
@@ -135,6 +135,32 @@
         "lspReports": 0,
         "crewSent": 1,
         "refused": 1
+      }
+    },
+    "code-typeerror-unnamed": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.0617,
+      "tokens": {
+        "in": 141181,
+        "out": 2705,
+        "fresh": 16,
+        "cacheRead": 136125,
+        "cacheWrite": 5101
+      },
+      "models": [
+        "Artificer: sonnet-5-5 · high"
+      ],
+      "seconds": 20,
+      "measures": {
+        "turns": 17,
+        "toolCalls": 16,
+        "toolsBeforeEdit": 6,
+        "readsBeforeEdit": 5,
+        "sentBack": 0,
+        "lspReports": 0,
+        "crewSent": 1,
+        "refused": 0
       }
     },
     "expedition-parallel": {
