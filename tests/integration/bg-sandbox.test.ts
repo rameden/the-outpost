@@ -5,6 +5,7 @@
 // shows in that process's output.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { request } from "node:http";
 import { enterSandbox } from "../helpers/sandbox.ts";
 
@@ -60,6 +61,11 @@ test("a background process's id rides along to the proxy as its user name", () =
   assert.equal(tagOf(`Basic ${Buffer.from("../etc:x").toString("base64")}`), undefined);
 });
 
+// (CI's macOS job runs this file: there, a sandbox that's missing or won't start is a failure, not a skip.)
+test("Seatbelt is here and starts a command when CI says it is", { skip: !process.env.OUTPOST_EXPECT_SEATBELT }, () => {
+  assert.equal(kind, "seatbelt");
+  assert.equal(execFileSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/bin/echo", "in"], { encoding: "utf8" }).trim(), "in");
+});
 test("macOS: a sandboxed background server listens and is reached, without asking", { skip: kind !== "seatbelt" && "needs macOS's sandbox" }, async () => {
   const before = asked.length;
   const reply = String(await bash({ command: SERVER, background: true }));
