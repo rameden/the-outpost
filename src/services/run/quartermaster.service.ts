@@ -52,6 +52,7 @@ import { housekeeping } from "../outposts/housekeeping.service.js";
 import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, widenNote, type PlanStepLine } from "./plans.service.js";
 import { boardFrom, boardToKeep, boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn, type PlanBoard } from "./planboard.service.js";
 import { boardLeftBy, closeBoard, saveBoard, type KeptReview, type SavedBoard } from "../../stores/planboard.store.js";
+import { carryOn, closeCarried, pickUpFrom } from "../../stores/runchain.store.js";
 import { campClosing } from "./oplog.service.js";
 import { sha256 } from "../../utils/hash.js";
 import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping } from "./questslots.service.js";
@@ -917,9 +918,11 @@ export async function runExpedition(
     ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}) });
   for (const text of restored) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🌿 ${text}` });
   if (kept) recordTurn({ ...turn, reply: "", status: "running" });
+  // What it may pick up from: the run it replies to, and what that one carried if it broke off (runchain.store.ts).
+  const carries = thread && opts.replyTo ? carryOn(turn.thread, id, opts.replyTo) : undefined;
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, outside: outsidePaths(opts.attached) }, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached) }, async () => {
       // A worktree the camp just made gets its setup (installs…) before anyone works in it.
       const setup = await setUpWorkspaces(workspaces, { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji });
       // A held plan being started: its steps go out as the list to fill in, as on approval.
@@ -954,6 +957,7 @@ export async function runExpedition(
     logQuest(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, result, opts.job, where.project, id);
     // Its board goes with its transcript (agent.service.ts, close): kept only when the outpost closed under the run.
     closeBoard(turn.thread, id, result.status === "stopped" && campClosing());
+    closeCarried(turn.thread, id, result.status === "stopped" && campClosing());
     if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}) });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
@@ -961,6 +965,7 @@ export async function runExpedition(
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);
     closeBoard(turn.thread, id, true); // it failed part-way: the board stays, as its transcript does
+    closeCarried(turn.thread, id, true);
     if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
@@ -1072,17 +1077,20 @@ export async function runChat(
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: CHAT, direct: false, task: shown, ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.model ? { model: opts.model } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: "user", chat: true, attachments: opts.attached, ...(thread ? { replyTo: opts.replyTo } : {}), thread: turn.thread });
   recordTurn({ ...turn, reply: "", status: "running" });
+  const carries = thread && opts.replyTo ? carryOn(turn.thread, id, opts.replyTo) : undefined;
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, outside: outsidePaths(opts.attached) }, () =>
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached) }, () =>
       sessionStart(!thread, spec).then((opening) =>
         runAgent(spec, task, { plain: true, source: "direct", extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined })));
     logQuest("expedition", spec.name, shown, started, result, undefined, where.project, id);
+    closeCarried(turn.thread, id, result.status === "stopped" && campClosing());
     recordTurn({ ...turn, reply: result.text, status: result.status });
     await leaveNothingRunning(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: 0 });
     return result;
   } catch (err: any) {
     logFailure("expedition", spec.name, shown, started, err, undefined, where.project, id);
+    closeCarried(turn.thread, id, true);
     recordTurn({ ...turn, reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
     await leaveNothingRunning(id);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: 0 });
@@ -1124,8 +1132,10 @@ export async function runDirect(
   const content: RequestContent = typeof task === "string"
     ? note + task
     : task.map((b, i) => (b.type === "text" && i === task.length - 1 ? { ...b, text: note + b.text } : b));
+  // (Stepping in for one turn carries nothing on for the run after it: it only reads what there is.)
+  const carries = thread && replyTo ? (more.aside ? pickUpFrom(turn.thread, replyTo) : carryOn(turn.thread, id, replyTo)) : undefined;
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, outside: outsidePaths(attached) }, () => withQuest(questId, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached) }, () => withQuest(questId, async () => {
       // One writer at a time in a linked folder, here too: another conversation may be working in it.
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
       const folders = foldersToLock(spec);
@@ -1144,6 +1154,7 @@ export async function runDirect(
         free?.();
       }
     }, true)); // you're talking to them yourself: the conversation's model is theirs
+    closeCarried(turn.thread, id, result.status === "stopped" && campClosing());
     recordTurn({ ...turn, reply: result.text, status: result.status });
     emit({ type: "return", who: spec.name, emoji: spec.emoji, status: result.status, questId, expeditionId: id });
     await endOfRun(id);
@@ -1151,6 +1162,7 @@ export async function runDirect(
     return result;
   } catch (err: any) {
     logFailure("quest", spec.name, shown, started, err, undefined, where.project);
+    closeCarried(turn.thread, id, true);
     recordTurn({ ...turn, reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
     emit({ type: "return", who: spec.name, emoji: spec.emoji, status: "error", questId, expeditionId: id });
     await endOfRun(id);

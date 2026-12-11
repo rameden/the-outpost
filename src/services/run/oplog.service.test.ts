@@ -254,3 +254,28 @@ test("what a broken-off run did is carried through any number of runs that pick 
   assert.deepEqual(done, [push.command, pr.command]);
   five.end();
 });
+
+test("a run that picked up and broke off before it got to the work leaves that work's journal run to the run after it", () => {
+  // e1 broke off with steps 2 and 3 out. e2 picked it up, sent step 3 again and broke off before
+  // it sent step 2 again. (Its step 3 run starts after e1's step 2 run: as one line of work with
+  // e1, it doesn't overtake it.)
+  ranFor("t-twice:artificer", "e1:q2:artificer:1", "e1", { key: "step:2" }, push, "pushed").abandon();
+  ranFor("t-twice:artificer", "e1:q3:artificer:2", "e1", { key: "step:3" }, tag, "tagged").abandon();
+  const three = new OpJournal("t-twice:artificer", "e2:q3:artificer:1", "e1", "e2", { key: "step:3" });
+  three.begin(); three.abandon();
+  // A reply to e2 alone finds nothing of step 2's.
+  assert.equal(reused(new OpJournal("t-twice:artificer", "e3:q2:artificer:1", "e2", "e3", { key: "step:2" }), push), undefined, "the gap");
+  // e3 carries on e2 and, through it, e1.
+  const two = new OpJournal("t-twice:artificer", "e3:q2:artificer:2", ["e2", "e1"], "e3", { key: "step:2" });
+  assert.equal(reused(two, push), "pushed");
+  const again = new OpJournal("t-twice:artificer", "e3:q3:artificer:3", ["e2", "e1"], "e3", { key: "step:3" });
+  assert.equal(reused(again, tag), "tagged", "step 3's, carried on by e2");
+  two.begin(); two.end(); again.begin(); again.end();
+  // Once they ended, nothing of the line is left to pick up.
+  assert.equal(reused(new OpJournal("t-twice:artificer", "e4:q2:artificer:1", ["e3", "e2", "e1"], "e4", { key: "step:2" }), push), undefined);
+
+  // A run outside the line still overtakes: the task moved on before anyone came back.
+  ranFor("t-moved:artificer", "e1:q2:artificer:1", "e1", { key: "step:2" }, push, "pushed").abandon();
+  ranFor("t-moved:artificer", "e7:q1:artificer:1", "e7", { key: "quest" }, tag, "tagged").end();
+  assert.equal(reused(new OpJournal("t-moved:artificer", "e8:q2:artificer:1", ["e2", "e1"], "e8", { key: "step:2" }), push), undefined);
+});

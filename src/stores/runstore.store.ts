@@ -6,7 +6,8 @@
 // One file per task: camp/runs/<thread>_<agent>.json, written atomically (in the background) after every turn and
 // removed when the run ends on its own terms (done, stopped, out of turns…). A run that failed
 // part-way leaves its file, exactly as the journal leaves that run open. It's restored under the
-// journal's own rule: only by a run that replies to the one that broke off, and never while that
+// journal's own rule: only by a run that replies to the one that broke off (or to a run that picked
+// it up and broke off in turn before it got to this work: runchain.store.ts), and never while that
 // one is still going in this process. With no file, a task is picked up the way it always was.
 // A crew member with several quests in one conversation has a file for each, and each says what it
 // was for (the plan step, or a quest off the plan): the quest that carries that work on gets it
@@ -57,16 +58,20 @@ export class RunStore {
   readonly path: string;
   readonly restored: SavedRun | null = null;
   private closed = false;
-  // continues: the run this one replies to (as for the journal).
-  // work: what this run is for. Of the files that run left it takes one saved for the same work.
-  constructor(thread: string, readonly agent: string, readonly run: string, continues?: string, private readonly work?: Work) {
+  // continues: the run this one replies to, then the runs that one carried on when it broke off
+  // (runchain.store.ts), nearest first (as for the journal).
+  // work: what this run is for. Of the files those runs left it takes one saved for the same work,
+  // the nearest run's first.
+  constructor(thread: string, readonly agent: string, readonly run: string, continues?: string | string[], private readonly work?: Work) {
     const base = baseOf(thread, agent);
-    // What the run it replies to left, and nobody has picked up yet.
-    const left = !continues ? [] : candidates(base).flatMap((path) => {
+    const from = [continues ?? []].flat();
+    const nearness = (run: string) => from.findIndex((r) => run.startsWith(`${r}:`));
+    // What those runs left, and nobody has picked up yet.
+    const left = candidates(base).flatMap((path) => {
       if (held.has(path)) return [];
       const saved = readRun(path);
-      return valid(saved) && saved.run.startsWith(`${continues}:`) && !isLiveRun(saved.run) ? [{ path, saved, work: saved.work, brief: saved.brief }] : [];
-    });
+      return valid(saved) && nearness(saved.run) >= 0 && !isLiveRun(saved.run) ? [{ path, saved, work: saved.work, brief: saved.brief, near: nearness(saved.run) }] : [];
+    }).sort((a, b) => a.near - b.near);
     const mine = savedFor(left, work)[0];
     if (mine) {
       this.restored = mine.saved;
@@ -119,12 +124,14 @@ export function liveTranscripts(thread: string): SavedRun[] {
 
 // How many messages are kept of a run's work, over every crew member's transcript of it: what a
 // run that picks it up has restored to it.
-export function keptMessages(expedition: string): number {
+// expeditions: the run, and the runs it carried on (runchain.store.ts).
+export function keptMessages(expeditions: string | string[]): number {
+  const from = [expeditions].flat();
   let n = 0;
   for (const name of runNames()) {
     if (!name.endsWith(".json")) continue;
     const saved = readRun(`${RUNS_DIR}/${name}`);
-    if (valid(saved) && saved.run.startsWith(`${expedition}:`)) n += saved.messages.length;
+    if (valid(saved) && from.some((e) => saved.run.startsWith(`${e}:`))) n += saved.messages.length;
   }
   return n;
 }

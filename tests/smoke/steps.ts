@@ -68,6 +68,47 @@ export async function backAtTheCard(s: Smoke, after: number): Promise<{ ask: Ask
   });
   return { ask: ask as unknown as Ask, plans: answered.size };
 }
+// The outpost stopped from the chart with a run going, and launched again: it picks the run up by
+// itself, once. Or, for a run that was picked up minutes ago (`again`), it leaves it for you, and it's
+// picked up when you press Resume. Returns where the events stood at the launch, and how many
+// requests the stand-in had then.
+export async function restart(s: Smoke, again = false): Promise<{ at: number; asked: number }> {
+  const cut = s.going.run!;
+  const pid = s.outpost.pid();
+  const log = s.outpost.read(JOB.log);
+  const stopped = await s.outpost.stop();
+  s.check("the chart stopped it", stopped.status === 200, stopped);
+  s.check("its port is closed", !(await listening(s.outpost.port)));
+  s.check("its process is gone", pid !== null && s.outpost.pid() === null, pid);
+  s.check("the chart shows it stopped", (await s.chart.entry())?.running === false);
+  s.check("nothing ran while it went down", s.outpost.read(JOB.log) === log, s.outpost.read(JOB.log));
+
+  const at = mark(s);
+  const asked = s.model?.seen.length ?? 0;
+  const a = await s.outpost.launch();
+  s.check("the chart launched it again", a.status === 200, a);
+  s.notePid(s.outpost.pid());
+  if (again) {
+    const left = await s.until("the run left for you, as it was cut off again soon after it was picked up", async () => {
+      const st = await s.outpost.state();
+      return (st.cutOff ?? []).some((c) => c.id === cut) ? st : null;
+    });
+    s.check("and not picked up by itself", left.running.length === 0 && left.queued.length === 0, { running: left.running, queued: left.queued });
+    await s.event("a note on the run that it's left for you", (e) => e.type === "notice" && e.expeditionId === cut && /^Cut off again/.test(String(e.text)), at);
+    const r = await s.outpost.post("/api/send", { resume: cut });
+    s.check("Resume is taken", r.status === 200 && typeof r.body?.id === "string" && r.body.id !== cut, r);
+  }
+  const picked = await s.until("the run picked up after the restart", async () => (await s.outpost.state()).running.find((r) => r.id !== cut));
+  s.going.run = picked.id;
+  const state = await s.outpost.state();
+  s.check("picked up once", state.running.length === 1, state.running);
+  s.check(again ? "and nothing is left asking whether to" : "with no card asking whether to", (state.cutOff ?? []).length === 0, state.cutOff);
+  if (!again) await s.event("a note on the run that it was picked up after the restart", (e) => e.type === "notice" && e.expeditionId === picked.id && /^Picked up after the restart/.test(String(e.text)), at);
+  const how = (await s.event("the cut-off run's end, as the outpost recorded it", (e) => e.type === "expedition_end" && e.id === cut, at)).status;
+  s.check("the run it went down under is on record as ended, not left running", how === "interrupted" || how === "stopped", how);
+  if (how === "stopped") s.note('the run the restart cut off is on record as "stopped", with "[Stopped by the user.]" in its text: the shutdown got as far as ending it the way Stop does (when it doesn\'t get that far, the record says "interrupted")');
+  return { at, asked };
+}
 // Where the event list stands now, and what has come since a mark.
 export const mark = (s: Smoke) => s.outpost.events.length;
 export const since = (s: Smoke, at: number, fits: (e: Seen) => boolean) => s.outpost.events.slice(at).filter(fits);
@@ -219,38 +260,26 @@ export const STEPS: Step[] = [
   },
   {
     name: "restart",
-    proves: "the outpost stopped from the chart mid-run and launched again picks the run up by itself, once, with its transcripts restored and its plan standing as it stood " +
+    proves: "the outpost stopped from the chart mid-run and launched again picks the run up by itself, once, and shows its plan again before it sends anyone",
+    async run(s) {
+      const { at } = await restart(s);
+      // Where the next step cuts it off again: the plan card is waiting, and step 2 hasn't gone out again.
+      await card(s, "plan", "", at);
+      s.check("nobody is sent while the plan waits", since(s, at, (e) => e.type === "dispatch").length === 0, since(s, at, (e) => e.type === "dispatch"));
+    },
+  },
+  {
+    name: "again",
+    proves: "cut off a second time before it sent the cut-off step again (and so left for you, and resumed), the run picked up after that restart still has the first run's transcripts and plan " +
       "(the step that finished isn't sent again, the step that was cut off gets its own transcript back), and gets back to where it was with nothing done twice",
     async run(s) {
-      const cut = s.going.run!;
-      const pid = s.outpost.pid();
-      const stopped = await s.outpost.stop();
-      s.check("the chart stopped it", stopped.status === 200, stopped);
-      s.check("its port is closed", !(await listening(s.outpost.port)));
-      s.check("its process is gone", pid !== null && s.outpost.pid() === null, pid);
-      s.check("the chart shows it stopped", (await s.chart.entry())?.running === false);
-      s.check("nothing ran while it went down", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
-
-      const at = mark(s);
-      const a = await s.outpost.launch();
-      s.check("the chart launched it again", a.status === 200, a);
-      s.notePid(s.outpost.pid());
-      const picked = await s.until("the run picked up after the restart", async () => (await s.outpost.state()).running.find((r) => r.id !== cut));
-      s.going.run = picked.id;
-      const state = await s.outpost.state();
-      s.check("picked up once", state.running.length === 1, state.running);
-      s.check("with no card asking whether to", (state.cutOff ?? []).length === 0, state.cutOff);
-      await s.event("a note on the run that it was picked up after the restart", (e) => e.type === "notice" && e.expeditionId === picked.id && /^Picked up after the restart/.test(String(e.text)), at);
-      const asked = s.model?.seen.length ?? 0;
-      const how = (await s.event("the cut-off run's end, as the outpost recorded it", (e) => e.type === "expedition_end" && e.id === cut, at)).status;
-      s.check("the run it went down under is on record as ended, not left running", how === "interrupted" || how === "stopped", how);
-      if (how === "stopped") s.note('the run the restart cut off is on record as "stopped", with "[Stopped by the user.]" in its text: the shutdown got as far as ending it the way Stop does (when it doesn\'t get that far, the record says "interrupted")');
+      const { at, asked } = await restart(s, true);
       const back = await backAtTheCard(s, at);
       if (s.model) s.check("the plan was shown again, once", back.plans === 1, back.plans);
       s.check("the first command wasn't asked for again", since(s, at, (e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(JOB.commands[0])).length === 0);
       s.check("and didn't run again", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
       // The plan's board is saved with the run (planboard.store.ts): step 1 is still done, so step 2 goes without it.
-      s.check("a step that finished before the restart isn't sent out again", since(s, at, (e) => e.type === "dispatch" && e.step === 1).length === 0,
+      s.check("a step that finished before the restarts isn't sent out again", since(s, at, (e) => e.type === "dispatch" && e.step === 1).length === 0,
         since(s, at, (e) => e.type === "dispatch"));
       s.check("and step 2 isn't held back for it", since(s, at, (e) => e.type === "notice" && /isn't sent: it starts after/.test(String(e.text))).length === 0);
       const list = since(s, at, (e) => e.type === "plan").at(-1);
@@ -258,8 +287,10 @@ export const STEPS: Step[] = [
       if (s.model) {
         const again = s.model.seen.slice(asked);
         s.check("the Quartermaster was handed its transcript back", again.some((r) => r.who === "Quartermaster" && restoredIn(r.body) && r.body.messages.length > 2));
+        // Step 2's transcript was saved by the run before the first restart; the run between the
+        // two never sent step 2, so it's found through what that run carried on (runchain.store.ts).
         const handed = again.filter((r) => r.who === "Artificer" && restoredIn(r.body)).map((r) => briefsIn(r.body));
-        s.check("the Artificer was handed the transcript of the step that was cut off", handed.some((b) => b[0] === 2), handed);
+        s.check("the Artificer was handed the transcript of the step that was cut off, two restarts back", handed.some((b) => b[0] === 2), handed);
         // A saved transcript says which step it was for, and goes back to that step's quest (runstore.store.ts).
         s.check("that transcript goes to the step it belongs to, and to no other", handed.length > 0 && handed.every((b) => b[0] === 2 && b.at(-1) === 2), handed);
       }
@@ -276,15 +307,15 @@ export const STEPS: Step[] = [
       const end = await s.event("the run's end", (e) => e.type === "expedition_end" && e.id === id);
       s.check("it ended as done", end.status === "done", end);
       s.check("the Quartermaster's reply is the one asked for", String(end.text).includes(JOB.done), end.text);
-      s.check("each command ran exactly once, across the stop, the resume and the restart", s.outpost.read(JOB.log) === JOB.logged[1], s.outpost.read(JOB.log));
+      s.check("each command ran exactly once, across the stop, the resume and the restarts", s.outpost.read(JOB.log) === JOB.logged[1], s.outpost.read(JOB.log));
       s.check("the file is as it was edited", s.outpost.read(JOB.file) === JOB.edited, s.outpost.read(JOB.file));
       const state = await s.until("the state to settle", async () => { const st = await s.outpost.state(); return st.running.length === 0 ? st : null; });
       s.check("nothing is running, waiting, asked or cut off", state.queued.length === 0 && state.asks.length === 0 && (state.cutOff ?? []).length === 0, { queued: state.queued, asks: state.asks, cutOff: state.cutOff });
       await s.until("the conversation on disk to have the run as done", () => turnOf(s, id)?.status === "done", 5_000);
       const runs = [...new Set(turns(s).filter((t) => t.thread === s.going.thread).map((t) => t.expedition))];
       const ended = runs.map((r) => turnOf(s, r)?.status);
-      s.check("and holds all three runs: the one stopped, the one the restart cut off, the one that finished",
-        runs.length === 3 && ended[0] === "stopped" && ["stopped", "interrupted"].includes(String(ended[1])) && ended[2] === "done", ended);
+      s.check("and holds all four runs: the one stopped, the two the restarts cut off, the one that finished",
+        runs.length === 4 && ended[0] === "stopped" && ended.slice(1, 3).every((e) => ["stopped", "interrupted"].includes(String(e))) && ended[3] === "done", ended);
       await s.until("the saved transcripts to be cleared away", () => s.outpost.list("camp/runs").filter((f) => f.endsWith(".json")).length === 0, 10_000)
         .catch(() => s.check("no saved transcript is left for a run that finished", false, s.outpost.list("camp/runs")));
       const queue = JSON.parse(s.outpost.read("camp/queue.json") ?? '{"queued":[],"running":[]}');

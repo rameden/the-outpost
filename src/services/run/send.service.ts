@@ -14,6 +14,7 @@ import { noteAsked } from "../jobs/nightshift.service.js";
 import { allTurns, latestDirect, threadFor, turnOf } from "../../stores/threads.store.js";
 import { type SentRequest } from "../../stores/queuefile.store.js";
 import { keptMessages } from "../../stores/runstore.store.js";
+import { pickUpFrom } from "../../stores/runchain.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "../../config/review.js";
 import { buildRequest, type Attachment } from "./attachments.service.js";
 import { advanceTicket, getTicket, OUTPOST_KEY } from "../projects/tickets.service.js";
@@ -196,7 +197,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
     isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
     ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside, ...(hookContext ? { hookContext } : {}),
   };
-  const w = enqueue({ ...sentWork(request, built), ...(resume && auto ? { resumedFrom: auto, resumedAt: Date.now(), restored: keptMessages(resume) } : {}) });
+  const w = enqueue({ ...sentWork(request, built), ...(resume && auto ? { resumedFrom: auto, resumedAt: Date.now(), restored: keptMessages(thread ? pickUpFrom(thread.thread, resume) : resume) } : {}) });
   if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
   // Resuming a run the restart cut off: what was queued behind it waits for this run instead.
   if (resume) followResumed(resume, w.id);
