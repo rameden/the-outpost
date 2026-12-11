@@ -37,9 +37,13 @@ export function claudeExecutable(env = process.env) {
   return env.CLAUDE_CODE_EXECUTABLE?.trim() || "claude";
 }
 // How it's started: its name. run is how to ask it a one-line question, sdk is what the Agent SDK is told.
-function claudeStart(): { run: { file: string }; sdk: { pathToClaudeCodeExecutable?: string } } {
+// The SDK runs your own `claude`, whatever version that is, so the MCP servers and settings go on its
+// command line ('argv'), which every version reads. Sending them in the start-up request
+// ('initialize', the SDK's default for MCP servers since 0.3.333) needs Claude Code 2.1.326 or newer.
+type SdkStart = Pick<Options, "pathToClaudeCodeExecutable" | "mcpServersDelivery" | "settingsDelivery">;
+function claudeStart(): { run: { file: string }; sdk: SdkStart } {
   const name = claudeExecutable();
-  return { run: { file: name }, sdk: { pathToClaudeCodeExecutable: name } };
+  return { run: { file: name }, sdk: { pathToClaudeCodeExecutable: name, mcpServersDelivery: "argv", settingsDelivery: "argv" } };
 }
 
 // The environment for the CLI: everything but API credentials (so it uses your login).
