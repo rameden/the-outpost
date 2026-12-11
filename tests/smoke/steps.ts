@@ -1,0 +1,323 @@
+// The steps of a smoke run, in order, and what runs them.
+//
+// A step does one thing a person does (launch the outpost, send a task, approve the plan, stop the
+// run…) and then checks what the server says about it and what is on disk. Each check has a name,
+// and a failure is reported as its step and that name. The steps share one run, so the first that
+// fails ends it: what comes after would only fail for the same reason.
+//
+// An area's own checks go on top of these: take STEPS, put steps of your own between them (or
+// build another list from the same pieces: card, answer, backAtTheCard, since…), and hand the list
+// to runSteps. A step sees the same Smoke the ones here do: the chart, the outpost, the events so
+// far, and the stand-in model, which can be told to hold a reply (model.ts) so a run can be
+// broken off at a point of the step's choosing.
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { JOB, TASK, briefsIn, restoredIn, type StandIn } from "./model.ts";
+import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "./throwaway.ts";
+
+// What the steps keep between them.
+export type Going = {
+  first?: string;   // the run the task started
+  run?: string;     // the run going now (a resume and a pick-up are runs of their own)
+  thread?: string;  // the conversation they all belong to
+};
+
+export type Smoke = Throwaway & {
+  model: StandIn | null;    // null: a real model is answering (--live), so checks of what the stand-in was sent are skipped
+  going: Going;
+  // A check: `ok` or the step fails, named by `what`.
+  check: (what: string, ok: unknown, found?: unknown) => void;
+  // A check the product is known to fail, with why: reported, and doesn't fail the run. It says so when it passes again.
+  known: (what: string, why: string, ok: unknown) => void;
+  note: (line: string) => void;
+};
+
+export type Step = { name: string; proves: string; run: (s: Smoke) => Promise<void> };
+
+// ---------- Pieces the steps share ----------
+
+const show = (v: unknown) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 600 ? t.slice(0, 600) + "…" : t; };
+export const turns = (s: Smoke) => s.outpost.lines("camp/threads.jsonl") as { thread: string; expedition: string; status: string; reply?: string }[];
+export const turnOf = (s: Smoke, id: string) => turns(s).filter((t) => t.expedition === id).at(-1);
+const feedHas = (s: Smoke, fits: (e: any) => boolean) => s.outpost.lines("camp/feed.jsonl").some(fits);
+
+// The first card of a kind (and, for a shell command, for this command) from `after` on in the event list.
+export async function card(s: Smoke, kind: string, body = "", after = 0): Promise<Ask> {
+  const e = await s.event(`a ${kind} card${body ? ` for "${body}"` : ""}`, (x) => x.type === "ask" && x.kind === kind && String(x.body).includes(body), after);
+  return e as unknown as Ask;
+}
+export async function answer(s: Smoke, ask: Ask, said: string) {
+  const a = await s.outpost.post("/api/answer", { id: ask.id, answer: said });
+  s.check(`the ${ask.kind} card takes "${said}"`, a.status === 200, a);
+  await s.event(`the answer to ${ask.id} on the event stream`, (x) => x.type === "answered" && x.id === ask.id);
+}
+// Back to where the run is held: the second command's card. A run picked up again shows its plan
+// again before it sends anyone (whether a plan was approved isn't kept with the run), so a plan
+// card on the way is approved, as you would. Returns the card, and how many plans were approved.
+export async function backAtTheCard(s: Smoke, after: number): Promise<{ ask: Ask; plans: number }> {
+  const answered = new Set<string>();
+  const ask = await s.until(`the card for "${JOB.commands[1]}" again`, async () => {
+    for (const e of s.outpost.events.slice(after)) {
+      if (e.type !== "ask" || e.kind !== "plan" || answered.has(String(e.id))) continue;
+      answered.add(String(e.id));
+      s.check("the plan shown again is the plan that was approved", !s.model || String(e.body).trim() === JOB.plan, e.body);
+      await answer(s, e as unknown as Ask, "y");
+    }
+    return s.outpost.events.slice(after).find((e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(JOB.commands[1]));
+  });
+  return { ask: ask as unknown as Ask, plans: answered.size };
+}
+// Where the event list stands now, and what has come since a mark.
+export const mark = (s: Smoke) => s.outpost.events.length;
+export const since = (s: Smoke, at: number, fits: (e: Seen) => boolean) => s.outpost.events.slice(at).filter(fits);
+
+// ---------- The steps ----------
+
+export const STEPS: Step[] = [
+  {
+    name: "chart",
+    proves: "the star chart starts, signs a browser in with a one-time link, turns away a request without its key, and lists the outpost as stopped",
+    async run(s) {
+      const noKey = await fetch(`${s.chart.url}/api/outposts`);
+      s.check("the chart answers 401 without its key", noKey.status === 401, noKey.status);
+      const signIn = await s.chart.signIn();
+      s.check("the one-time link signs in", signIn.status === 200 && /^[0-9a-f]{48}$/.test(signIn.body?.key ?? ""), signIn.status);
+      const entry = await s.chart.entry();
+      s.check("the outpost is on the chart", entry?.name === s.outpost.name && entry.port === s.outpost.port, entry);
+      s.check("and is shown as stopped", entry && !entry.running && !entry.ours, entry);
+      s.check("its folder is where the chart says", entry?.dir === s.outpost.dir && existsSync(join(s.outpost.dir, "camp", "outpost.json")), entry?.dir);
+      const page = await fetch(`${s.chart.url}/`);
+      if (page.status === 503) s.note("the page isn't built here (npm run ui:build), so neither the chart's page nor the outpost's was asked for");
+      else s.check("the chart serves its page", page.status === 200 && /<html/i.test(await page.text()), page.status);
+    },
+  },
+  {
+    name: "launch",
+    proves: "Launch on the chart starts the outpost's own server, the link it answers with signs in once, and the outpost answers with its key and not without",
+    async run(s) {
+      const a = await s.outpost.launch();
+      s.check("the chart launched it and its sign-in link worked", a.status === 200, a);
+      s.notePid(s.outpost.pid());
+      const again = await fetch(`${s.outpost.base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: String(a.body.url).split("#k=")[1] }) });
+      s.check("the sign-in link works once", again.status !== 200, again.status);
+      s.check("the outpost answers 401 without its key", (await fetch(`${s.outpost.base}/api/state`)).status === 401);
+      const ping = await s.outpost.get("/api/ping");
+      s.check("and answers with it", ping.status === 200 && ping.body?.ok === true, ping);
+      const state = await s.outpost.state();
+      s.check("it starts with nothing running, waiting or asked", state.running.length === 0 && state.queued.length === 0 && state.asks.length === 0, { running: state.running, queued: state.queued, asks: state.asks });
+      const entry = await s.chart.entry();
+      s.check("the chart shows it running, as one it started", entry?.running && entry.ours, entry);
+      s.check("its key is kept in its own folder", (s.outpost.read("camp/.token") ?? "").trim().length > 20);
+      s.check("it left a note of its port and process", s.outpost.pid() !== null);
+      if ((await fetch(`${s.chart.url}/`)).status !== 503) {
+        const page = await fetch(`${s.outpost.base}/`);
+        s.check("the outpost serves its page", page.status === 200 && /<html/i.test(await page.text()), page.status);
+      }
+    },
+  },
+  {
+    name: "send",
+    proves: "a task sent to the Quartermaster starts a run: the server names it, shows it running, and records it in the feed and the conversation",
+    async run(s) {
+      const a = await s.outpost.post("/api/send", { text: TASK });
+      s.check("the task is taken", a.status === 200 && typeof a.body?.id === "string", a);
+      s.going.first = s.going.run = a.body.id;
+      const start = await s.event("the run's start on the event stream", (e) => e.type === "expedition_start" && e.id === a.body.id);
+      s.going.thread = String(start.thread ?? a.body.id);
+      s.check("it's a run for the crew, not a plain chat", !start.chat, start);
+      s.check("the state shows it running", (await s.outpost.state()).running.some((r) => r.id === a.body.id));
+      await s.until("the run's start in the feed on disk", () => feedHas(s, (e) => e.type === "expedition_start" && e.id === a.body.id));
+    },
+  },
+  {
+    name: "plan",
+    proves: "the Quartermaster's plan comes as a card that waits: nobody is sent and nothing is written until it's answered",
+    async run(s) {
+      const plan = await card(s, "plan");
+      s.check("the card carries the plan's two steps", JOB.plan.split("\n").every((line) => String(plan.body).includes(line.replace(/^\d\.\s*/, "").replace(/^\(after 1\)\s*/, ""))), plan.body);
+      const state = await s.outpost.state();
+      s.check("the state has the card too, for a page that opens now", state.asks.some((q) => q.id === plan.id && q.kind === "plan"), state.asks);
+      s.check("nobody has been sent", since(s, 0, (e) => e.type === "dispatch").length === 0);
+      s.check("nothing has been written", s.outpost.read(JOB.file) === null);
+    },
+  },
+  {
+    name: "approve",
+    proves: "approving the plan lets it stand: its steps go out, and the Artificer is sent on step 1",
+    async run(s) {
+      const plan = await card(s, "plan");
+      await answer(s, plan, "y");
+      const steps = await s.event("the plan's steps on the event stream", (e) => e.type === "plan");
+      s.check("the plan stands as two steps, the second after the first", JSON.stringify((steps.steps as any[]).map((p) => [p.n, p.after ?? []])) === "[[1,[]],[2,[1]]]", steps.steps);
+      const sent = await s.event("the Artificer sent on step 1", (e) => e.type === "dispatch" && e.step === 1);
+      s.check("it's the Artificer who goes", sent.who === "Artificer", sent.who);
+      s.check("the card is gone from the state", !(await s.outpost.state()).asks.some((q) => q.id === plan.id));
+    },
+  },
+  {
+    name: "edit",
+    proves: "the crew's file tools write and then edit a file in the outpost's folder, and the step comes back done",
+    async run(s) {
+      await s.event("step 1 back", (e) => e.type === "return" && e.who === "Artificer");
+      const tools = since(s, 0, (e) => e.type === "tool").map((e) => e.tool);
+      s.check("write_file and edit_file were both called", tools.includes("write_file") && tools.includes("edit_file"), tools);
+      s.check("the file holds the edited line", s.outpost.read(JOB.file) === JOB.edited, s.outpost.read(JOB.file));
+      s.check("step 1 came back done", since(s, 0, (e) => e.type === "return" && e.who === "Artificer")[0]?.status === "done");
+    },
+  },
+  {
+    name: "shell",
+    proves: "a shell command that writes waits on a card, doesn't run before the yes, and runs once after it",
+    async run(s) {
+      const ask = await card(s, "shell", JOB.commands[0]);
+      s.check("nothing ran before the yes", s.outpost.read(JOB.log) === null, s.outpost.read(JOB.log));
+      await answer(s, ask, "y");
+      await s.until("the first command's line in the log", () => s.outpost.read(JOB.log) === JOB.logged[0]);
+      // The second command's card is where the run is held for the next steps: it's waiting on you, mid-run.
+      await card(s, "shell", JOB.commands[1]);
+      s.check("the first command ran once", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
+    },
+  },
+  {
+    name: "stop",
+    proves: "Stop ends the run as stopped, takes its waiting card with it, runs nothing more, and leaves what it had done on disk to pick up from",
+    async run(s) {
+      const id = s.going.run!;
+      const at = mark(s);
+      const a = await s.outpost.post("/api/stop", { id });
+      s.check("the stop is taken, for that one run", a.status === 200 && a.body?.stopped?.length === 1, a);
+      const end = await s.event("the run's end on the event stream", (e) => e.type === "expedition_end" && e.id === id, at);
+      s.check("it ended as stopped", end.status === "stopped", end.status);
+      const state = await s.outpost.state();
+      s.check("nothing is running", state.running.length === 0, state.running);
+      s.check("no card is left for a stopped run", state.asks.length === 0, state.asks);
+      await s.until("the conversation on disk to have it as stopped", () => turnOf(s, id)?.status === "stopped", 5_000);
+      s.check("the command that was waiting didn't run", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
+      s.check("stopping it again is refused", (await s.outpost.post("/api/stop", { id })).status === 409);
+    },
+  },
+  {
+    name: "resume",
+    proves: "Resume starts a new run in the same conversation that gets back to where the stopped one was, with nothing done twice. " +
+      "(A run you stopped keeps no transcript, so the Quartermaster plans again and sends step 1 again: that nothing is repeated there is the model's care, and the stand-in reads before it writes.)",
+    async run(s) {
+      const at = mark(s);
+      const a = await s.outpost.post("/api/send", { resume: s.going.first });
+      s.check("the resume is taken", a.status === 200 && typeof a.body?.id === "string", a);
+      s.check("as a run of its own", a.body.id !== s.going.first, a.body.id);
+      s.going.run = a.body.id;
+      const start = await s.event("the resumed run's start", (e) => e.type === "expedition_start" && e.id === a.body.id, at);
+      s.check("in the same conversation", String(start.thread) === s.going.thread, start.thread);
+      // Back at the second command's card, with the first not asked for again.
+      const back = await backAtTheCard(s, at);
+      if (s.model) s.check("the plan was shown again, once", back.plans === 1, back.plans);
+      s.check("the first command wasn't asked for again", since(s, at, (e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(JOB.commands[0])).length === 0);
+      s.check("and didn't run again", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
+      s.check("the file is as it was edited", s.outpost.read(JOB.file) === JOB.edited, s.outpost.read(JOB.file));
+    },
+  },
+  {
+    name: "restart",
+    proves: "the outpost stopped from the chart mid-run and launched again picks the run up by itself, once, with its transcripts restored, and gets back to where it was with nothing done twice",
+    async run(s) {
+      const cut = s.going.run!;
+      const pid = s.outpost.pid();
+      const stopped = await s.outpost.stop();
+      s.check("the chart stopped it", stopped.status === 200, stopped);
+      s.check("its port is closed", !(await listening(s.outpost.port)));
+      s.check("its process is gone", pid !== null && s.outpost.pid() === null, pid);
+      s.check("the chart shows it stopped", (await s.chart.entry())?.running === false);
+      s.check("nothing ran while it went down", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
+
+      const at = mark(s);
+      const a = await s.outpost.launch();
+      s.check("the chart launched it again", a.status === 200, a);
+      s.notePid(s.outpost.pid());
+      const picked = await s.until("the run picked up after the restart", async () => (await s.outpost.state()).running.find((r) => r.id !== cut));
+      s.going.run = picked.id;
+      const state = await s.outpost.state();
+      s.check("picked up once", state.running.length === 1, state.running);
+      s.check("with no card asking whether to", (state.cutOff ?? []).length === 0, state.cutOff);
+      await s.event("a note on the run that it was picked up after the restart", (e) => e.type === "notice" && e.expeditionId === picked.id && /^Picked up after the restart/.test(String(e.text)), at);
+      const asked = s.model?.seen.length ?? 0;
+      const how = (await s.event("the cut-off run's end, as the outpost recorded it", (e) => e.type === "expedition_end" && e.id === cut, at)).status;
+      s.check("the run it went down under is on record as ended, not left running", how === "interrupted" || how === "stopped", how);
+      if (how === "stopped") s.note('the run the restart cut off is on record as "stopped", with "[Stopped by the user.]" in its text: the shutdown got as far as ending it the way Stop does (when it doesn\'t get that far, the record says "interrupted")');
+      const back = await backAtTheCard(s, at);
+      if (s.model) s.check("the plan was shown again, once", back.plans === 1, back.plans);
+      s.check("the first command wasn't asked for again", since(s, at, (e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(JOB.commands[0])).length === 0);
+      s.check("and didn't run again", s.outpost.read(JOB.log) === JOB.logged[0], s.outpost.read(JOB.log));
+      s.known("a step that finished before the restart isn't sent out again",
+        "the plan's record of which steps are done lives with the run, not on disk (exp.board, quartermaster.service.ts): once the plan stands again every step is unsent, " +
+        "so step 2 is refused as waiting on step 1 until step 1 is dispatched a second time, though the Quartermaster's restored transcript says it finished",
+        since(s, at, (e) => e.type === "dispatch" && e.step === 1).length === 0);
+      if (s.model) {
+        const again = s.model.seen.slice(asked);
+        s.check("the Quartermaster was handed its transcript back", again.some((r) => r.who === "Quartermaster" && restoredIn(r.body) && r.body.messages.length > 2));
+        const handed = again.filter((r) => r.who === "Artificer" && restoredIn(r.body)).map((r) => briefsIn(r.body));
+        s.check("the Artificer was handed the transcript of the step that was cut off", handed.some((b) => b[0] === 2), handed);
+        s.known("that transcript goes to the step it belongs to",
+          "a saved transcript is matched by conversation and crew member, not by quest (RunStore, runstore.store.ts), so it goes to the next Artificer quest of the picked-up run, " +
+          "whichever step that is: here step 1, sent again for the reason above, is handed step 2's work",
+          handed.every((b) => b.at(-1) === b[0]));
+      }
+    },
+  },
+  {
+    name: "finish",
+    proves: "the picked-up run finishes: the last command runs once, the Quartermaster reports, and the server and the disk agree that nothing is left over",
+    async run(s) {
+      const id = s.going.run!;
+      const answered = (askId: unknown) => s.outpost.events.some((e) => e.type === "answered" && e.id === askId);
+      const ask = (await s.until("the second command's card, still waiting", () => s.outpost.events.filter((e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(JOB.commands[1]) && !answered(e.id)).at(-1))) as unknown as Ask;
+      await answer(s, ask, "y");
+      const end = await s.event("the run's end", (e) => e.type === "expedition_end" && e.id === id);
+      s.check("it ended as done", end.status === "done", end);
+      s.check("the Quartermaster's reply is the one asked for", String(end.text).includes(JOB.done), end.text);
+      s.check("each command ran exactly once, across the stop, the resume and the restart", s.outpost.read(JOB.log) === JOB.logged[1], s.outpost.read(JOB.log));
+      s.check("the file is as it was edited", s.outpost.read(JOB.file) === JOB.edited, s.outpost.read(JOB.file));
+      const state = await s.until("the state to settle", async () => { const st = await s.outpost.state(); return st.running.length === 0 ? st : null; });
+      s.check("nothing is running, waiting, asked or cut off", state.queued.length === 0 && state.asks.length === 0 && (state.cutOff ?? []).length === 0, { queued: state.queued, asks: state.asks, cutOff: state.cutOff });
+      await s.until("the conversation on disk to have the run as done", () => turnOf(s, id)?.status === "done", 5_000);
+      const runs = [...new Set(turns(s).filter((t) => t.thread === s.going.thread).map((t) => t.expedition))];
+      const ended = runs.map((r) => turnOf(s, r)?.status);
+      s.check("and holds all three runs: the one stopped, the one the restart cut off, the one that finished",
+        runs.length === 3 && ended[0] === "stopped" && ["stopped", "interrupted"].includes(String(ended[1])) && ended[2] === "done", ended);
+      await s.until("the saved transcripts to be cleared away", () => s.outpost.list("camp/runs").filter((f) => f.endsWith(".json")).length === 0, 10_000)
+        .catch(() => s.check("no saved transcript is left for a run that finished", false, s.outpost.list("camp/runs")));
+      const queue = JSON.parse(s.outpost.read("camp/queue.json") ?? '{"queued":[],"running":[]}');
+      s.check("nothing is left in the queue on disk", queue.queued.length === 0 && queue.running.length === 0, queue);
+    },
+  },
+];
+
+// ---------- Running them ----------
+
+export type Outcome = { step: string; ok: boolean; ms: number; failed?: string; known: string[]; notes: string[] };
+
+// Runs the steps in order against a Smoke, stopping at the first that fails. It never throws:
+// what happened is what it returns. `say` gets a line as each step ends.
+export async function runSteps(steps: Step[], s: Omit<Smoke, "check" | "known" | "note" | "going"> & { going?: Going }, say: (line: string) => void = () => {}): Promise<Outcome[]> {
+  const outcomes: Outcome[] = [];
+  const going: Going = s.going ?? {};
+  for (const [i, step] of steps.entries()) {
+    const o: Outcome = { step: step.name, ok: true, ms: 0, known: [], notes: [] };
+    const began = Date.now();
+    const smoke: Smoke = {
+      ...s, going,
+      check(what, ok, found) { if (!ok) throw new SmokeFailure(`${what}${found === undefined ? "" : `\n      found: ${show(found)}`}`); },
+      known(what, why, ok) { o.known.push(ok ? `${what}: passes now, so the mark can go (${why})` : `${what}: known to fail (${why})`); },
+      note(line) { o.notes.push(line); },
+    };
+    try { await step.run(smoke); }
+    catch (e) { o.ok = false; o.failed = e instanceof Error ? (e instanceof SmokeFailure ? e.message : e.stack ?? e.message) : String(e); }
+    o.ms = Date.now() - began;
+    outcomes.push(o);
+    say(`${o.ok ? "ok  " : "FAIL"} ${String(i + 1).padStart(2)}/${steps.length} ${step.name.padEnd(8)} ${(o.ms / 1000).toFixed(1)}s${o.ok ? "" : `\n      ${o.failed}`}`);
+    for (const k of o.known) say(`      known: ${k}`);
+    for (const n of o.notes) say(`      note: ${n}`);
+    if (!o.ok) break;
+  }
+  return outcomes;
+}

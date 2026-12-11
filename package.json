@@ -30,6 +30,7 @@
     "test": "npm run test:node && npm run test:ui",
     "test:node": "tsx --test ${TEST_SHARD:+--test-shard=$TEST_SHARD} --test-reporter=spec --test-timeout=120000 --test-force-exit \"src/**/*.test.ts\" \"tests/**/*.test.ts\" \"desktop/**/*.test.ts\"",
     "test:ui": "vitest run --config ui/vite.config.ts ${TEST_SHARD:+--shard=$TEST_SHARD}",
+    "smoke": "tsx tests/smoke/smoke.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p ui && tsc --noEmit -p extension && tsc --noEmit -p desktop",
     "eval": "tsx --import ./scripts/env.mjs evals/run.ts",
     "eval:routing": "tsx evals/routing.ts",
