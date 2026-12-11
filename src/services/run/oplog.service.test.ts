@@ -311,7 +311,8 @@ type Journal = InstanceType<typeof OpJournal>;
 
 // Something outside the run, made by one tool: it counts its effects, and a call can be held at a
 // stage forever (the outpost died there: the promise never settles, nothing more is written).
-function outside(name: string, o: { reconcile?: boolean } = {}) {
+// journalAs: a tool not in JOURNALED that says what its calls are known by (an MCP connector's).
+function outside(name: string, o: { reconcile?: boolean; journalAs?: string } = {}) {
   const s = { effects: 0, hold: null as null | "before" | "after" };
   const never = new Promise<never>(() => {});
   const tool: any = {
@@ -325,6 +326,7 @@ function outside(name: string, o: { reconcile?: boolean } = {}) {
   };
   // A tool that can look for its own effect (generate_image looks for the file it would have written).
   if (o.reconcile) tool.reconcile = async () => (s.effects ? { state: "done", result: `${name} made change ${s.effects}` } : { state: "not_done" });
+  if (o.journalAs) tool.journalAs = o.journalAs;
   return { s, tool };
 }
 const tick = () => new Promise((ok) => setImmediate(ok));
@@ -372,7 +374,7 @@ test("the matrix covers every journaled tool", () => {
 
 // answered: whether a run that was handed an answer (reused, or "not run: check first") had its
 // transcript saved with that answer in it before it broke off.
-async function brokenOff(name: string, input: object, stage: Stage, answered: boolean, o: { reconcile?: boolean } = {}) {
+async function brokenOff(name: string, input: object, stage: Stage, answered: boolean, o: { reconcile?: boolean; journalAs?: string } = {}) {
   const out = outside(name, o);
   const task = `t-m-${stage.replace(/\s+/g, "-")}-${answered ? "saved" : "lost"}-${name}${o.reconcile ? "-r" : ""}:scribe`;
   let seed: [string, number][] = [];
@@ -762,11 +764,125 @@ test("O3: once a line of runs that broke off in turn ends, nothing of what they 
     assert.deepEqual(kinds.filter((k) => k !== "run_start" && k !== "run_end"), [], "e1's and e2's calls are still there");
   });
 
-test("O5: a connector (MCP) tool that makes changes is journaled",
-  { todo: "O5 in notes/hardening/run-loop/oplog.md: JOURNALED names only the camp's own tools" }, async () => {
-    const out = outside("mcp__linear__create_issue");
-    const j = new OpJournal("t-mcp:scribe", "e1:q1:scribe:1", undefined, "e1");
-    j.begin();
-    assert.notEqual(journaled(out.tool, j, () => {}), out.tool, "wrapped");
-    j.end();
+test("what a tool found out about a call it couldn't settle is said in the notice and in what the crew is told (F2: a command stopped part-way)", async () => {
+  const out = outside("bash", { reconcile: true });
+  out.tool.reconcile = async () => ({ state: "unknown", why: "It was stopped part-way through." });
+  const task = "t-why:artificer";
+  const one = new OpJournal(task, "e1:q1:artificer:1", undefined, "e1");
+  one.begin();
+  out.s.hold = "after";
+  void journaled(out.tool, one, () => {}).run!(push);
+  for (let i = 0; i < 5; i++) await tick();
+  one.abandon();
+  out.s.hold = null;
+  const two = new OpJournal(task, "e2:q1:artificer:2", "e1", "e2");
+  two.begin();
+  const notices: string[] = [];
+  const err: Error = await journaled(out.tool, two, (t) => notices.push(t)).run!(push).then(() => assert.fail("held back"), (e) => e);
+  // (The grid's stand-in model and its cells match on the first sentence of each: keep them.)
+  assert.match(notices[0], /had started before this task was picked up again .* isn't known\. It was stopped part-way through\. It wasn't run again\./);
+  assert.match(err.message, /started earlier in this task .* may already have taken effect\. It was stopped part-way through\. Check whether it did/);
+  two.abandon();
+  // A tool that says nothing more reads as before.
+  out.tool.reconcile = async () => ({ state: "unknown" });
+  const three = new OpJournal(task, "e3:q1:artificer:3", "e2", "e3");
+  three.begin();
+  const plain: Error = await journaled(out.tool, three, () => {}).run!(push).then(() => assert.fail("held back"), (e) => e);
+  assert.match(plain.message, /may already have taken effect\. Check whether it did/);
+  three.end();
+});
+
+// ---------- MCP connector tools (O5) ----------
+// An MCP tool that isn't known to be read-only says what its calls are known by (Tool.journalAs,
+// mcp.service.ts: the server, where it's reached and the tool as it is), and every call of it is
+// journaled like the camp's own changes. Its outcome can't be looked up afterwards, so one with no
+// outcome on record is held back by the rule O2 set.
+const MCP = "mcp__linear__create_issue";
+const ISSUE = { title: "Login fails", team: "WEB" };
+const AS = `${MCP}#a1b2c3d4e5f60718`;
+
+test("O5: a connector tool that says what it's known by is journaled, every call; one that doesn't is left as it is", async () => {
+  const out = outside(MCP, { journalAs: AS });
+  const plain = outside("mcp__linear__list_issues");
+  const j = new OpJournal("t-mcp:scribe", "e1:q1:scribe:1", undefined, "e1");
+  j.begin();
+  assert.notEqual(journaled(out.tool, j, () => {}), out.tool, "wrapped");
+  assert.equal(journaled(plain.tool, j, () => {}), plain.tool, "a read-only one (no journalAs) runs afresh");
+  await journaled(out.tool, j, () => {}).run!({});
+  await journaled(out.tool, j, () => {}).run!({ action: "list" }); // no action is a read to the journal: every call is one
+  assert.equal(readFileSync(journalOf("t-mcp:scribe"), "utf8").split("\n").filter((l) => /"started"/.test(l)).length, 2);
+  j.end();
+});
+
+for (const stage of STAGES) {
+  test(`O5: a connector change broken off ${stage}, picked up three times in a row: made at most once, and what wasn't redone is said`, async () => {
+    for (const answered of stage === "after the effect" ? [true, false] : [false]) {
+      const { effects, told, last } = await brokenOff(MCP, ISSUE, stage, answered, { journalAs: AS });
+      assert.equal(effects, 1, `${stage}${answered ? ", answer saved" : ""}: made once`);
+      if (stage === "after done") assert.match(last.said!, /Recorded result reused[\s\S]*made change 1/);
+      if (stage === "after started" || stage === "after the effect") assert.ok(told.some((t) => /whether it took effect isn't known/.test(t)), "held back, and said so");
+      if (stage === "after the effect" && !answered) assert.equal(told.filter((t) => /whether it took effect isn't known/.test(t)).length, 4, "each run that lost the answer is told again");
+    }
   });
+}
+
+test("O5: a call on record for one connector tool doesn't stand for a call to another under the same name (a server renamed, moved, or its tool changed)", async () => {
+  const task = "t-mcp-moved:scribe";
+  const before = outside(MCP, { journalAs: AS });
+  const one = new OpJournal(task, "e1:q1:scribe:1", undefined, "e1");
+  one.begin();
+  before.s.hold = "after";
+  void journaled(before.tool, one, () => {}).run!(ISSUE);
+  for (let i = 0; i < 5; i++) await tick();
+  one.abandon();
+  assert.equal(before.s.effects, 1);
+  // The server behind that name is another now: same tool name, same input, known by something else.
+  const after = outside(MCP, { journalAs: `${MCP}#ffffffffffffffff` });
+  const two = new OpJournal(task, "e2:q1:scribe:2", "e1", "e2");
+  two.begin();
+  assert.match(String(await journaled(after.tool, two, () => {}).run!(ISSUE)), /made change 1/, "run, not held back by the other tool's call");
+  // The same tool as before still is: held back.
+  await assert.rejects(journaled(before.tool, two, () => {}).run!(ISSUE), /outcome was never recorded/);
+  two.end();
+});
+
+// A connector change asks you first. One refused (you said no, nobody was there to ask, or the
+// closing answered the card) did nothing: no run is told to look for its effect, and none is handed
+// the old refusal as if the call had been made.
+function asking(name: string, journalAs?: string) {
+  const s = { effects: 0, answer: "y" as "y" | "n", closeWhileAsking: false };
+  const tool: any = {
+    def: { name, description: name, input_schema: { type: "object" as const, properties: {} } },
+    ...(journalAs ? { journalAs } : {}),
+    run: async (_input: any, ctx?: { refused?: () => void }) => {
+      if (s.closeWhileAsking) markCampClosing(); // the outpost closes while the card waits; the stop answers it "n"
+      if (s.answer === "n" || s.closeWhileAsking) { ctx?.refused?.(); return "The user declined this call."; }
+      s.effects++;
+      return `${name} made change ${s.effects}`;
+    },
+  };
+  return { s, tool };
+}
+test("O5: a connector change refused before it acted (declined, or its card answered by the closing) is asked again on the pick-up, not held back or reused", async () => {
+  for (const how of ["declined", "closing"] as const) {
+    const task = `t-mcp-refused-${how}:scribe`;
+    const out = asking(MCP, AS);
+    const one = new OpJournal(task, "e1:q1:scribe:1", undefined, "e1");
+    one.begin();
+    if (how === "declined") out.s.answer = "n"; else out.s.closeWhileAsking = true;
+    assert.match(String(await journaled(out.tool, one, () => {}).run!(ISSUE)), /declined/);
+    const counts = one.callCounts();
+    one.abandon();
+    markCampClosing(false);
+    out.s.answer = "y"; out.s.closeWhileAsking = false;
+    // Picked up from a transcript without that answer, so asked under the same operation id: asked, and run.
+    const two = new OpJournal(task, "e2:q1:scribe:2", "e1", "e2");
+    two.begin();
+    two.seedCounts(counts.map(([k]) => [k, 0]));
+    const said = String(await journaled(out.tool, two, () => {}).run!(ISSUE));
+    assert.match(said, /made change 1/, how);
+    assert.doesNotMatch(said, /Recorded result reused|declined/, how);
+    two.end();
+  }
+});
+

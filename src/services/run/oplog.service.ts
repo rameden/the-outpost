@@ -32,6 +32,8 @@ import type { Work } from "./context.service.js";
 export const OPS_DIR = campDir("ops");
 // The tools whose calls change something outside the conversation. tickets and calendar only change
 // something for some actions; journals() below says which, but they must be here to be wrapped at all.
+// (An MCP connector's tools aren't named here: each one that isn't known to be read-only says what
+// its calls are known by, Tool.journalAs, and every call of it is journaled. mcp.service.ts.)
 export const JOURNALED = new Set(["tickets", "calendar", "bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay"]);
 // A command that only reads, or checks (tests, linters, builds, type checks), is run afresh every
 // time: its answer is the point, and an old one would be stale.
@@ -211,11 +213,16 @@ type Rec =
   | { kind: "run_end"; run: string; at: number }
   | { kind: "started"; run: string; op: string; tool: string; at: number }
   | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean }
+  // Started, then refused before it did anything (you said no, or nobody was there to ask): as if
+  // it had never started. A run that asks for it again under this id is asked again.
+  | { kind: "not_run"; run: string; op: string; tool: string; at: number }
   // In journals written before 12/2026: a call was held back. No longer written, and not read: a
   // later run took it to mean the crew had been told, which the journal can't know (see the top).
   | { kind: "surfaced"; run: string; op: string; at: number };
 
-export type Reconciled = { state: "done"; result: string } | { state: "not_done" } | { state: "unknown" };
+// why: what the tool found out about a call it couldn't settle (bash: the command was still running
+// when the outpost was killed, and the next start stopped it part-way), said to the crew with the warning.
+export type Reconciled = { state: "done"; result: string } | { state: "not_done" } | { state: "unknown"; why?: string };
 
 const live = new Set<string>(); // runs going right now in this process: never someone else's to take over
 export const isLiveRun = (run: string) => live.has(run);
@@ -294,6 +301,7 @@ export class OpJournal {
       if (!from.has(r.run) || !("op" in r)) continue;
       const slot = this.prior.get(r.op) ?? { tool: "tool" in r ? r.tool : "?" };
       if (r.kind === "started") slot.started = true;
+      if (r.kind === "not_run") slot.started = false;
       if (r.kind === "done") slot.done = { result: r.result, ...(r.failed ? { failed: true } : {}) };
       this.prior.set(r.op, slot);
     }
@@ -347,6 +355,7 @@ export class OpJournal {
   callCounts(): [string, number][] { return [...this.counts]; }
   seedCounts(counts: [string, number][]) { for (const [k, n] of counts) if (typeof k === "string" && Number.isFinite(n)) this.counts.set(k, n); }
   started(op: string, tool: string) { this.write({ kind: "started", run: this.run, op, tool, at: Date.now() }); }
+  notRun(op: string, tool: string) { this.write({ kind: "not_run", run: this.run, op, tool, at: Date.now() }); }
   done(op: string, tool: string, out: ToolOutput, failed = false) {
     this.write({ kind: "done", run: this.run, op, tool, at: Date.now(), result: textOf(out).slice(0, 20_000), ...(failed ? { failed: true } : {}) });
   }
@@ -410,15 +419,20 @@ function sweep(now = Date.now()) {
 }
 
 // A tool whose every call is journaled. notice: what to tell the feed when a call is reused or held back.
+// One named in JOURNALED is known by its name, and journals() says which of its calls are changes;
+// one that says what it's known by (journalAs: an MCP connector's that isn't known to be read-only)
+// is journaled on every call. Two calls are the same when what they're known by and their input are.
 export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Promise<Reconciled> }, j: OpJournal, notice: (text: string) => void): Tool {
   const run = t.run;
-  if (!run || !("name" in t.def) || !JOURNALED.has(t.def.name)) return t;
+  if (!run || !("name" in t.def)) return t;
   const name = t.def.name;
+  const as = t.journalAs ?? (JOURNALED.has(name) ? name : null);
+  if (!as) return t;
   return {
     ...t,
     run: async (input: any, ctx?: { opId?: string }) => {
-      if (!journals(name, input)) return run(input, ctx);
-      const op = ctx?.opId ?? j.opId(name, input);
+      if (!t.journalAs && !journals(name, input)) return run(input, ctx);
+      const op = ctx?.opId ?? j.opId(as, input);
       const before = j.priorOf(op);
       if (before?.done) {
         notice(`↩️ ${name} already ran before this task was picked up again (${op}): its recorded result is reused, and it isn't run a second time.`);
@@ -440,10 +454,11 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
           return `[Confirmed already done earlier in this task (operation ${op}): not run again.]\n${settled.result}`;
         }
         if (settled.state === "unknown") {
-          notice(`⚠️ ${name} had started before this task was picked up again (${op}), and whether it took effect isn't known. It wasn't run again.`);
-          throw new Error(`Not run: this exact call (operation ${op}) started earlier in this task but its outcome was never recorded, so it may already have taken effect. ` +
+          const why = settled.why ? ` ${settled.why}` : "";
+          notice(`⚠️ ${name} had started before this task was picked up again (${op}), and whether it took effect isn't known.${why} It wasn't run again.`);
+          throw new Error(`Not run: this exact call (operation ${op}) started earlier in this task but its outcome was never recorded, so it may already have taken effect.${why} ` +
             "Check whether it did (look for the file, commit, pull request, comment or message it would have made) before running it again. If it didn't, make the same call again" +
-            (!ctx?.opId && j.nextHeld(name, input) ? ": a retry of it was cut off as well, so you'll be asked to check once more before it runs." : " and it will run."));
+            (!ctx?.opId && j.nextHeld(as, input) ? ": a retry of it was cut off as well, so you'll be asked to check once more before it runs." : " and it will run."));
         }
       }
       j.started(op, name);
@@ -453,14 +468,19 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
       // leave it, so the run that picks this up checks whether it took effect instead of being
       // handed what the call said as it was cut off. One that came back before the closing began
       // is on record as it finished.
+      // One the tool says was refused before it acted did nothing, closing or not (a card the closing
+      // answered "no" included): it's on record as not run, so no run is told to look for its effect.
+      let refused = false;
       let out: ToolOutput;
       try {
-        out = await run(input, { opId: op });
+        out = await run(input, { opId: op, refused: () => { refused = true; } });
       } catch (err: any) {
-        if (!closing) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
+        if (refused) j.notRun(op, name);
+        else if (!closing) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
         throw err;
       }
-      if (!closing) j.done(op, name, out);
+      if (refused) j.notRun(op, name);
+      else if (!closing) j.done(op, name, out);
       return out;
     },
   };

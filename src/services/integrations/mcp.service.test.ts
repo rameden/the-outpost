@@ -66,11 +66,12 @@ writeFileSync("camp/mcp.json", JSON.stringify({
     huge: { url: huge.url, agents: ["hoarder"] },
   },
 }));
-const { mcpToolsFor, connectorStatus, connectorsFor, closeConnectors, reconnect, acceptTools, toolChanges } = await import("./mcp.service.ts");
+const { mcpToolsFor, connectorStatus, connectorsFor, closeConnectors, reconnect, acceptTools, toolChanges, knownReadOnly, journalAs } = await import("./mcp.service.ts");
 const { MCP_PINS_PATH, toolHash, viewOf } = await import("./mcppins.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { redact } = await import("../../utils/redact.ts");
 const { setAsker } = await import("../run/ask.service.ts");
+const { withExpedition } = await import("../run/context.service.ts");
 const { setSecret } = await import("../outposts/secrets.service.ts");
 const { resolver } = await import("../browser/address.service.ts");
 const { guardedFetch, isPrivateAddress, isPrivateHost, remoteAddress } = await import("./mcpfetch.service.ts");
@@ -106,6 +107,51 @@ test("read tools run straight away; write tools ask every time", async () => {
   assert.match(String(await del.run!({ name: "shopping.md" })), /deleted/);
   assert.ok(!existsSync("notes/shopping.md"));
   assert.equal(asked, 2);
+});
+
+// O5 (notes/hardening/run-loop/oplog.md): a tool that isn't known to be read-only is journaled
+// (oplog.service.ts), so a task picked up after a break never makes the same change twice.
+test("a tool not known to be read-only says what the journal knows it by; one marked read-only, or vouched for, doesn't", async () => {
+  const tools = await mcpToolsFor("scribe");
+  const as = (n: string) => (tools.find((t: any) => t.def.name === `mcp__notes__${n}`) as any).journalAs;
+  assert.equal(as("list_notes"), undefined, "marked read-only by the server: run afresh every time");
+  assert.match(as("delete_note"), /^mcp__notes__delete_note#[0-9a-f]{16}$/);
+  assert.match(as("read_note"), /^mcp__notes__read_note#/, "no hints: taken to make changes, though its name runs it without asking");
+  assert.equal(knownReadOnly({ name: "read_note" }, { readTools: ["read_note"] }), true, "your word is final");
+  assert.equal(knownReadOnly({ name: "list_x", annotations: { readOnlyHint: true, destructiveHint: true } }), false);
+  assert.equal(knownReadOnly({ name: "list_x" }), false, "a name isn't knowing");
+});
+
+test("what the journal knows a tool by changes with the server's name, where it's reached, and the tool itself", () => {
+  const t = { name: "create_issue", description: "Create an issue", inputSchema: { type: "object", properties: { title: { type: "string" } } } };
+  const remote = { url: "https://mcp.example.test/mcp?key=sk_in_the_url_123" } as any;
+  const local = { command: "node", args: ["server.mjs"] } as any;
+  const base = journalAs("linear", remote, t);
+  assert.equal(journalAs("linear", { ...remote, agents: ["scout"], allowWrite: true }, { ...t }), base, "the same tool on the same server");
+  assert.doesNotMatch(base, /sk_in_the_url/, "a key in the url isn't written down");
+  const others = [
+    journalAs("linear2", remote, t), // renamed
+    journalAs("linear", { url: "https://other.example.test/mcp" } as any, t), // pointed elsewhere
+    journalAs("linear", local, t), journalAs("linear", { ...local, args: ["other.mjs"] } as any, t),
+    journalAs("linear", remote, { ...t, description: "Create an issue in another team" }), // the tool changed
+    journalAs("linear", remote, { ...t, inputSchema: { type: "object", properties: { title: { type: "string" }, team: { type: "string" } } } }),
+    journalAs("linear", remote, { ...t, annotations: { destructiveHint: true } }),
+  ];
+  assert.equal(new Set([base, ...others]).size, others.length + 1);
+});
+
+test("a change the user declines, or that nobody is here to approve, tells the journal it was refused; one that runs doesn't", async () => {
+  writeFileSync("notes/refuse.md", "x\n");
+  const del = (await mcpToolsFor("scribe")).find((t: any) => t.def.name === "mcp__notes__delete_note")!;
+  let refused = 0;
+  const ctx = { refused: () => { refused++; } };
+  setAsker(async () => "n");
+  assert.match(String(await del.run!({ name: "refuse.md" }, ctx)), /declined/);
+  assert.match(String(await withExpedition({ id: "job-o5", unattended: true } as any, () => del.run!({ name: "refuse.md" }, ctx))), /nobody is here to approve it/);
+  assert.equal(refused, 2);
+  setAsker(async () => "y");
+  assert.match(String(await del.run!({ name: "refuse.md" }, ctx)), /deleted/);
+  assert.equal(refused, 2);
 });
 
 test("status shows connected servers and errors", async () => {

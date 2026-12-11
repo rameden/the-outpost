@@ -66,7 +66,8 @@ import { FLAG_SAYS, flagInjection, stripInvisible } from "../../utils/injection.
 import { readSecret } from "../outposts/secrets.service.js";
 import { guardedFetch, remoteAddress } from "./mcpfetch.service.js";
 import { SignInNeeded, authFor, authStatus, needsSignIn, usesOAuth, wantsMoreScope, type OAuthConfig } from "./mcpauth.service.js";
-import { accept, review, type ToolChange, type ToolView } from "./mcppins.service.js";
+import { accept, review, toolHash, type ToolChange, type ToolView } from "./mcppins.service.js";
+import { sha256 } from "../../utils/hash.js";
 
 export const MCP_PATH = campFile("mcp.json");
 const READ_NAME = /^(get|list|search|read|find|describe|lookup|view|show|count)[_-]?/i;
@@ -222,6 +223,22 @@ export function isReadOnly(t: Pick<McpTool, "name" | "annotations">, cfg: Pick<S
   if (a?.readOnlyHint === true) return true;
   return READ_NAME.test(t.name);
 }
+
+// Known to be read-only: you listed it in "readTools", or the server marks it read-only (and not
+// destructive). A guess from its name isn't knowing: such a tool runs without asking (isReadOnly),
+// but its calls are journaled like a write's (oplog.service.ts), so a run that's picked up again
+// never makes one twice. One with no hints, whatever it's called, is taken to make changes.
+export function knownReadOnly(t: Pick<McpTool, "name" | "annotations">, cfg: Pick<ServerConfig, "readTools"> = {}): boolean {
+  if (Array.isArray(cfg.readTools) && cfg.readTools.includes(t.name)) return true;
+  const a = t.annotations;
+  return a?.readOnlyHint === true && a.destructiveHint !== true;
+}
+// What the journal knows a tool's calls by (Tool.journalAs): the server's name, where it's reached
+// (its url, or its command and arguments) and the tool as it is now (name, description, input schema
+// and hints, as pinned). A server renamed, pointed elsewhere, or whose tool changed is another tool
+// to the journal, so an old call on record never stands for a call to it. Hashed: a url can hold a key.
+export const journalAs = (server: string, cfg: ServerConfig, t: McpTool) =>
+  `${toolName(server, t.name)}#${sha256(JSON.stringify([server, pinnedAt(cfg), t.name, toolHash(t)]), 16)}`;
 
 type Watch = { closed: () => void; error: (e: Error) => void };
 type Connected = Pick<Connection, "client" | "tools">;
@@ -528,16 +545,17 @@ export async function mcpToolsFor(agentId: string, web?: WebSetting): Promise<To
     for (const t of offered(cfg, conn.tools, conn.held)) {
       const write = !isReadOnly(t, cfg);
       out.push({
+        ...(knownReadOnly(t, cfg) ? {} : { journalAs: journalAs(server, cfg, t) }),
         def: {
           name: toolName(server, t.name),
           description: `[${server}${write ? ", makes changes: the user approves each call" : ", read-only"}] ${describedBy(cfg, t)}`.slice(0, 1024),
           input_schema: { type: "object", ...(schemaFor(cfg, t) as { schema: object }).schema } as any,
         },
-        run: async (input) => {
+        run: async (input, ctx) => {
           if (write) {
-            if (campMode.unattended) return `Not run: ${t.name} makes changes, and nobody is here to approve it.`;
+            if (campMode.unattended) { ctx?.refused?.(); return `Not run: ${t.name} makes changes, and nobody is here to approve it.`; }
             const ok = await ask({ kind: "tool", title: `🔌 Allow ${server} → ${t.name}?`, body: JSON.stringify(input, null, 2) });
-            if (ok.toLowerCase() !== "y") return "The user declined this call.";
+            if (ok.toLowerCase() !== "y") { ctx?.refused?.(); return "The user declined this call."; }
           }
           return toOutput(await callTool(server, cfg, t.name, input ?? {}, !write), from);
         },

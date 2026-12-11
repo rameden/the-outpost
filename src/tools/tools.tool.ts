@@ -44,12 +44,17 @@ export const campMode = { get unattended() { return isUnattended(); } };
 // A handler returns text, or content blocks (e.g. an image) for tools like view_file.
 export type ToolOutput = string | Exclude<Anthropic.ToolResultBlockParam["content"], string | undefined>;
 // ctx.opId: the operation id the call was journaled under (oplog.service.ts), for a tool that can use it as an idempotency key.
-export type Handler = (input: any, ctx?: { opId?: string }) => Promise<ToolOutput>;
+// ctx.refused: for a journaled tool that asks before it acts, to say this call was refused (you said
+// no, or nobody was there to ask) and so did nothing: a run that picks the task up has nothing to look for.
+export type Handler = (input: any, ctx?: { opId?: string; refused?: () => void }) => Promise<ToolOutput>;
 // outputsOnly: a write_file that is kept to the agent's own outputs folder (it can't change a linked folder).
 // offered: whether a run that starts now is sent this tool at all (Figma only once it's linked, the
 // browser only where there's a Chrome). Asked once as a run starts, so its list never changes mid-run
 // (a list that changes between turns can't be cached). No `offered` = always.
-export type Tool = { def: Anthropic.ToolUnion; run?: Handler; outputsOnly?: boolean; offered?: () => boolean }; // no `run` = server-side tool
+// journalAs: for a tool not in oplog.service.ts's JOURNALED whose every call may change something
+// (an MCP connector's that isn't known to be read-only), what the journal knows its calls by in place
+// of its name: the server, where it's reached and the tool as it is, so no other call matches them.
+export type Tool = { def: Anthropic.ToolUnion; run?: Handler; outputsOnly?: boolean; offered?: () => boolean; journalAs?: string }; // no `run` = server-side tool
 // The tools a run that starts now is sent: those it can use here.
 export const offeredNow = (tools: Tool[]): Tool[] => tools.filter((t) => !t.offered || t.offered());
 

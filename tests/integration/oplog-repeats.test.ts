@@ -5,8 +5,17 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, type Reply } from "../helpers/fake-api.ts";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { REPO } from "../helpers/sandbox.ts";
 
 enterSandbox("oplog-repeats");
+// A stand-in MCP connector (tests/fixtures/http-mcp-server.mjs): delete_thing makes a change and
+// says nothing of itself (no hints), list_things is marked read-only. seen.deleted: each delete it did.
+const { startHttpMcp } = await import(pathToFileURL(join(REPO, "tests/fixtures/http-mcp-server.mjs")).href);
+const things = await startHttpMcp({ bare: true });
+writeFileSync("camp/mcp.json", JSON.stringify({ servers: { things: { url: things.url, agents: ["scribe"], allowWrite: true } } }));
 let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
@@ -17,7 +26,9 @@ const { withExpedition } = await import("../../src/services/run/context.service.
 const { markCampClosing } = await import("../../src/services/run/oplog.service.ts");
 const { runsSettled } = await import("../../src/stores/runstore.store.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
-after(async () => { markCampClosing(false); rl.close(); await api.close(); });
+const { mcpToolsFor, closeConnectors } = await import("../../src/services/integrations/mcp.service.ts");
+const { setAsker } = await import("../../src/services/run/ask.service.ts");
+after(async () => { markCampClosing(false); rl.close(); await closeConnectors(); await things.close(); await api.close(); });
 beforeEach(() => { api.seen.length = 0; setRetryWaitsForTests([]); });
 
 const shellTool = (run: (input: any) => Promise<string> | string) => ({ def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: { command: { type: "string" } } } }, run: async (input: any) => run(input) });
@@ -41,22 +52,24 @@ const pr = { name: "bash", input: { command: "gh pr create --fill" } };
 const long = { name: "bash", input: { command: "npm test" } };
 // One run of the Scribe in a conversation, replying to the run before it. replies: what the model
 // says, turn by turn; past the last of them the API fails, which is where the run breaks off.
+// unattended: a run nobody is there for (a job's), as far as asking goes.
 function runsIn(thread: string, shell: any) {
   let n = 0;
-  const start = (replies: Reply[], orElse: Reply) => {
+  const start = (replies: Reply[], orElse: Reply, o: { unattended?: boolean } = {}) => {
     let turn = 0;
     script = () => replies[turn++] ?? orElse;
     api.seen.length = 0;
     n++;
-    return withExpedition({ id: `${thread}-${n}`, thread, ...(n > 1 ? { replyTo: `${thread}-${n - 1}` } : {}) }, () => runAgent(specWith([shell]) as any, n > 1 ? "carry on" : "Open the pull request", { plain: true }));
+    return withExpedition({ id: `${thread}-${n}`, thread, ...(n > 1 ? { replyTo: `${thread}-${n - 1}` } : {}), ...(o.unattended ? { unattended: true } : {}) } as any,
+      () => runAgent(specWith([shell].flat()) as any, n > 1 ? "carry on" : "Open the pull request", { plain: true }));
   };
   return {
-    brokeOff: async (replies: Reply[]) => {
-      await assert.rejects(start(replies, { status: 400 }));
+    brokeOff: async (replies: Reply[], o?: { unattended?: boolean }) => {
+      await assert.rejects(start(replies, { status: 400 }, o));
       await runsSettled();
       markCampClosing(false);
     },
-    finished: async (replies: Reply[]) => assert.equal((await start(replies, { text: "done" })).status, "done"),
+    finished: async (replies: Reply[], o?: { unattended?: boolean }) => assert.equal((await start(replies, { text: "done" }, o)).status, "done"),
   };
 }
 const WARNING = /outcome was never recorded/;
@@ -124,4 +137,84 @@ test("O2: once the crew's transcript has been told, asking again runs the call, 
   await finished([{ tools: [pr] }, { text: "It's open." }]);
   assert.match(JSON.stringify(api.seen[1]?.body.messages.at(-1)), WARNING, "told about the retry");
   assert.equal(state.opened.length, 2);
+});
+
+// The connector's tools as the Scribe is given them (mcp.service.ts). The outpost closes as
+// delete_thing comes back when `closes` is set (the change made, its outcome never recorded), and
+// during list_things when `closesOnList` is (cutting off the turn it's in, before its answers are saved).
+async function connector() {
+  const state = { closes: false, closesOnList: false, asked: 0, listed: 0 };
+  setAsker(async () => { state.asked++; return "y"; });
+  const tools = await mcpToolsFor("scribe");
+  const del = tools.find((t: any) => t.def.name === "mcp__things__delete_thing")!;
+  const list = tools.find((t: any) => t.def.name === "mcp__things__list_things")!;
+  return {
+    state,
+    tools: [
+      { ...del, run: async (input: any, ctx: any) => { const out = await del.run!(input, ctx); if (state.closes) markCampClosing(); return out; } },
+      { ...list, run: async (input: any, ctx: any) => { state.listed++; if (state.closesOnList) markCampClosing(); return list.run!(input, ctx); } },
+    ],
+  };
+}
+const del = (name: string) => ({ name: "mcp__things__delete_thing", input: { name } });
+const list = { name: "mcp__things__list_things", input: {} };
+
+test("O5: an MCP call that makes changes, cut off after it took effect, isn't made again when the task is picked up; asked for again knowingly, it asks and runs", async () => {
+  const { state, tools } = await connector();
+  const { brokeOff, finished } = runsIn("t-o5", tools);
+  things.seen.deleted.length = 0;
+
+  state.closes = true;
+  await brokeOff([{ tools: [del("alpha")] }]);
+  state.closes = false;
+  assert.deepEqual(things.seen.deleted, ["alpha"]);
+  assert.equal(state.asked, 1);
+
+  // Picked up three times: the first asks for it again and breaks off once that answer is saved,
+  // the two after ask for nothing. Held back, with no approval card.
+  await brokeOff([{ tools: [del("alpha")] }]);
+  assert.match(JSON.stringify(api.seen[1]?.body.messages.at(-1)), WARNING, "told it may already have taken effect");
+  for (let i = 0; i < 2; i++) await brokeOff([]);
+  assert.deepEqual(things.seen.deleted, ["alpha"], "not made again");
+  assert.equal(state.asked, 1, "no card for a call that was held back");
+
+  // The crew was told, looked, and asks again: that's its call. It asks for approval as always, and runs.
+  await finished([{ tools: [del("alpha")] }, { text: "Deleted." }]);
+  assert.match(sent(0), WARNING);
+  assert.deepEqual(things.seen.deleted, ["alpha", "alpha"]);
+  assert.equal(state.asked, 2);
+});
+
+test("O5: unattended, a picked-up MCP change is held back and a knowing retry is refused; the refusal isn't taken for a call that ran, and a read runs afresh", async () => {
+  const { state, tools } = await connector();
+  const { brokeOff, finished } = runsIn("t-o5-unattended", tools);
+  things.seen.deleted.length = 0;
+  // Run 1 is attended (approved); the outpost closes as the call comes back.
+  state.closes = true;
+  await brokeOff([{ tools: [del("beta")] }]);
+  state.closes = false;
+
+  // Run 2, nobody there: held back and told, before anything is asked (so not "nobody is here to approve it").
+  await brokeOff([{ tools: [del("beta")] }], { unattended: true });
+  const told = JSON.stringify(api.seen[1]?.body.messages.at(-1));
+  assert.match(told, WARNING);
+  assert.doesNotMatch(told, /nobody is here/);
+
+  // Run 3, nobody there: asks again knowingly and is refused, since nobody can approve it; the
+  // outpost closes during list_things beside it, before that turn's answers are saved.
+  state.closesOnList = true;
+  await brokeOff([{ tools: [del("beta"), list] }], { unattended: true });
+  state.closesOnList = false;
+  assert.deepEqual(things.seen.deleted, ["beta"]);
+  assert.equal(state.asked, 1);
+
+  // Run 4, attended, picks that up from a transcript without the refusal and asks under the same
+  // operation: the refused call never ran, so it's neither held back nor answered with the old
+  // refusal. It asks, and runs. list_things, a read, runs afresh though it was cut off.
+  await finished([{ tools: [del("beta"), list] }, { text: "Deleted." }]);
+  const answered = JSON.stringify(api.seen[1]?.body.messages.at(-1));
+  assert.doesNotMatch(answered, /never recorded|nobody is here|Recorded result reused/);
+  assert.deepEqual(things.seen.deleted, ["beta", "beta"]);
+  assert.equal(state.asked, 2);
+  assert.equal(state.listed, 2);
 });
