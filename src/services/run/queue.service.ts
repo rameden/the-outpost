@@ -5,9 +5,9 @@
 import { randomUUID } from "node:crypto";
 import { emit, onEvent } from "./events.service.js";
 import { markCampClosing } from "./oplog.service.js";
-import { stoppedBeforeItClosed, youStopped } from "./kept.service.js";
+import { cardLapsed, stoppedBeforeItClosed, youStopped } from "./kept.service.js";
 import { stopProcs } from "./procs.service.js";
-import { declineAsksOf } from "./ask.service.js";
+import { declineAsksOf, onCardLapsed } from "./ask.service.js";
 import { newSteering, type Steering } from "./context.service.js";
 import { runExpedition, runDirect, runChat, CHAT } from "./quartermaster.service.js";
 import { afterRound, clearGoal, continuationPrompt, goalFor, loadGoals, nextRound, runEndsGoal, setGoal, stopGoal, type Goal } from "./goals.service.js";
@@ -344,6 +344,25 @@ export function stopWork(id?: string): string[] {
   if (stopped.length) { keepQueue(); emit({ type: "changed", what: "queue" }); }
   return stopped;
 }
+
+// A card of a run lapsed (ask.service.ts, CARD_LIMIT_MS): nobody answered it in a day. The run
+// ends there, waiting on you, and gives its place to what's waiting. It is ended as Stop ends one
+// (its signal is aborted and its other cards come down), so it never carries on with
+// the "no" as if it were yours; but it isn't you stopping it, so what it kept is a break's
+// (kept.service.ts): Resume, or a reply, carries it on. Its page says why (the notice, the card
+// marked lapsed, the run's Resume).
+function lapseWork(id: string) {
+  const w = running.get(id);
+  if (!w?.controller || w.controller.signal.aborted) return;
+  cardLapsed(w.controller.signal);
+  emit({ type: "notice", who: "Approval", emoji: "⏳", depth: 0, expeditionId: w.id,
+    text: "Nobody answered the card in time, so it lapsed and this {expedition} stopped there. It's waiting on you: Resume it, or reply, to carry on from where it was." });
+  w.controller.abort();
+  declineAsksOf(w.id, "lapsed");
+  keepQueue();
+  emit({ type: "changed", what: "queue" });
+}
+onCardLapsed(lapseWork);
 
 export function queuedJob(name: string) {
   return [...running.values(), ...queue].some((w) => w.label === `job:${name}`);

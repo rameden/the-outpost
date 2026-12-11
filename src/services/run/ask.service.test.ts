@@ -2,7 +2,7 @@
 // a stopped run's questions are declined without touching another run's. A standing question
 // (a yes keeps commands to run later) takes only a no from away, whatever its kind. A question asked for a
 // call that's gone (askingFor) is withdrawn, and a yes that comes after runs nothing.
-import { test, after } from "node:test";
+import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -181,6 +181,97 @@ test("an answer given in the same moment its run is stopped is yours, and says s
   stop.abort();
   assert.equal(await answer, "y");
   assert.equal(endedAs(card.id).why, "you");
+});
+
+// ---------- A card nobody answers lapses (A5) ----------
+// A day after it went up, by the clock on the wall: it comes down answered "n", says "lapsed", and
+// its run ends there waiting on you, giving its place to what's waiting. The clock is node's mock
+// (Date and setInterval): setTime moves the wall clock without firing anything, as a laptop asleep does.
+const { CARD_LIMIT_MS } = await import("./ask.service.ts");
+const { runningWork, queuedWork } = await import("./queue.service.ts");
+const { setParallelLimit } = await import("../outposts/settings.service.ts");
+const { leftBy } = await import("./kept.service.ts");
+const HOUR = 3_600_000;
+function wallClock() {
+  const start = Date.now();
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: start });
+  // at: the once-a-minute look lands that long after the clock was taken.
+  return { at: (ms: number) => { mock.timers.setTime(start + ms - 60_000); mock.timers.tick(60_000); }, [Symbol.dispose]: () => mock.timers.reset() };
+}
+
+test("the limit is a day", () => assert.equal(CARD_LIMIT_MS, 24 * HOUR));
+
+test("a card left a day lapses: answered no, it says lapsed (not your no), and it's gone from the open asks", async () => {
+  using clock = wallClock();
+  const answer = ask({ kind: "plan", title: "Approve?", body: "left alone" });
+  await soon();
+  const card = openAsks().find((q) => q.body === "left alone")!;
+  clock.at(CARD_LIMIT_MS - 60_000);
+  assert.equal(isWaiting(card.id), true, "still up a minute short of a day");
+  clock.at(CARD_LIMIT_MS);
+  assert.equal(await answer, "n");
+  assert.deepEqual([endedAs(card.id).answer, endedAs(card.id).why], ["n", "lapsed"]);
+  assert.equal(openAsks().some((q) => q.id === card.id), false);
+  assert.equal(wasWithdrawn(card.id), true);
+  assert.equal(answerAsk(card.id, "y"), false, "a yes after it lapsed runs nothing");
+});
+
+test("a card answered at 23 hours is yours, as it always was", async () => {
+  using clock = wallClock();
+  const answer = ask({ kind: "shell", title: "Run it?", body: "23 hours" });
+  await soon();
+  const card = openAsks().find((q) => q.body === "23 hours")!;
+  clock.at(23 * HOUR);
+  assert.equal(isWaiting(card.id), true);
+  answerAsk(card.id, "y");
+  assert.equal(await answer, "y");
+  assert.equal(endedAs(card.id).why, "you");
+});
+
+test("the day is wall time: a machine asleep through it finds the card lapsed at its first look after waking", async () => {
+  using _clock = wallClock();
+  const answer = ask({ kind: "tool", title: "Allow it?", body: "asleep" });
+  await soon();
+  const card = openAsks().find((q) => q.body === "asleep")!;
+  mock.timers.setTime(Date.now() + 30 * HOUR); // asleep: the wall clock moves, no timer fires
+  assert.equal(isWaiting(card.id), true);
+  mock.timers.tick(60_000); // awake: the next look
+  assert.equal(await answer, "n");
+  assert.equal(endedAs(card.id).why, "lapsed");
+});
+
+test("a card that lapses ends its run waiting on you: the run's other card comes down as lapsed, its place goes to what's waiting, and what it kept is a break's", async () => {
+  setParallelLimit(1);
+  using clock = wallClock();
+  let second!: Promise<string>, first!: Promise<string>, signal!: AbortSignal, ended = false;
+  const w = enqueue({ label: "lapsing", run: async (s, id) => {
+    signal = s;
+    first = withExpedition({ id, signal: s }, () => ask({ kind: "shell", title: "Run it?", body: "lapse first" }));
+    await soon();
+    second = withExpedition({ id, signal: s }, () => ask({ kind: "question", title: "Which?", body: "lapse second" }));
+    // Whatever the run does with the "n" it's given, its signal is aborted by then: it doesn't carry on.
+    const said = await first;
+    assert.equal(s.aborted, true, `the run is ended before the ${said} gets back to it`);
+    await second;
+    ended = true;
+  } });
+  const started: string[] = [];
+  enqueue({ label: "waiting", run: async () => { started.push("waiting"); } });
+  await soon(); await soon();
+  assert.deepEqual([[...runningWork().keys()], queuedWork().length], [[w.id], 1], "the second waits for the first's place");
+  const cards = openAsks().filter((q) => q.body.startsWith("lapse "));
+  assert.equal(cards.length, 2);
+  // The second card went up a moment after the first: the first lapses, and the run with it.
+  clock.at(CARD_LIMIT_MS);
+  assert.equal(await first, "n");
+  assert.equal(await second, "n");
+  for (let i = 0; i < 5; i++) await soon();
+  assert.equal(ended, true);
+  assert.deepEqual(cards.map((c) => endedAs(c.id).why), ["lapsed", "lapsed"]);
+  assert.equal(events.some((e) => e.type === "notice" && e.expeditionId === w.id && /lapsed/.test(e.text) && /waiting on you/.test(e.text)), true, "its page says why");
+  assert.equal(runningWork().has(w.id), false, "its place is free");
+  assert.deepEqual(started, ["waiting"], "and what waited for it has started");
+  assert.equal(leftBy("stopped", signal), "broke-off", "kept for whatever replies, Resume or a message");
 });
 
 // Last in the file: once the queue is closed nothing more starts on it.

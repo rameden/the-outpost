@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("kept");
-const { leftBy, LEFT_BY_FAILURE, closeRun, replyingTo, letGoOf, youStopped, stoppedBeforeItClosed } = await import("./kept.service.ts");
+const { leftBy, LEFT_BY_FAILURE, closeRun, replyingTo, letGoOf, youStopped, stoppedBeforeItClosed, cardLapsed, lapsedRun } = await import("./kept.service.ts");
 const { OpJournal, OPS_DIR, JOURNAL_KEEP_DAYS, markCampClosing, pruneJournals } = await import("./oplog.service.ts");
 const { RunStore, RUNS_DIR, runsSettled } = await import("../../stores/runstore.store.ts");
 const { saveBoard, boardLeftBy } = await import("../../stores/planboard.store.ts");
@@ -36,6 +36,30 @@ test("that it was you is said when Stop is pressed: the outpost closing while th
   assert.equal(leftBy("stopped", other.signal), "broke-off", "a run the closing itself stopped is still a break");
   assert.equal(leftBy("done", stop.signal), false, "a run that finished as Stop landed finished");
   markCampClosing(false);
+});
+
+test("a run whose card lapsed waits on you: it is kept as a break is, for whatever replies, and Stop after it doesn't make it yours", () => {
+  // Nobody answered its card in a day (ask.service.ts), so the queue ended it: not you, and not the outpost closing.
+  const lapsed = new AbortController();
+  cardLapsed(lapsed.signal);
+  lapsed.abort();
+  assert.equal(lapsedRun(lapsed.signal), true);
+  assert.equal(leftBy("stopped", lapsed.signal), "broke-off");
+  assert.equal(leftBy("done", lapsed.signal), false, "a run that finished as its card lapsed finished");
+  // (Stop on a run that is already winding down does nothing to it: queue.service.ts skips an aborted signal.)
+  assert.equal(lapsedRun(new AbortController().signal), false);
+  assert.equal(lapsedRun(undefined), false);
+});
+
+test("a run whose card lapsed: a reply or Resume picks its records up", async () => {
+  const c = new AbortController();
+  cardLapsed(c.signal); c.abort();
+  assert.equal(leftBy("stopped", c.signal), "broke-off");
+  await cutOff("t-lapse", "l1", "broke-off");
+  assert.equal(stoppedByYou("t-lapse", "l1"), false);
+  assert.deepEqual(replyingTo("t-lapse", "l1"), { picksUp: true, resumed: false }, "a message of yours carries it on");
+  assert.deepEqual(replyingTo("t-lapse", "l1", { resume: true }), { picksUp: true, resumed: false }, "and so does Resume");
+  assert.deepEqual(found("t-lapse", "l1", pickUpFrom("t-lapse", "l1")), { transcript: true, call: true, board: true });
 });
 
 test("Stop marks the run in its conversation there and then: a message that arrives while it winds down starts clean, and the mark survives the outpost being killed", async () => {

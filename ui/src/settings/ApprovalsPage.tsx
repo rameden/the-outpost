@@ -71,7 +71,7 @@ export function Approvals({ S, refresh }: { S: CampState; refresh: () => void })
   return (
     <>
       {away && <p className="set-note" role="note">You're on another machine. From here these can be made stricter, not looser: a higher approval level, a looser rule, the reviewer and letting the {w("crew")} edit the {w("camp")}'s own code are changed only on the {w("camp")}'s own machine, in a browser there.</p>}
-      <Row label="Approval level" help={`What the ${w("crew")}'s shell commands may do without asking you. Plans, new scheduled jobs and connector writes always ask.`} wide>
+      <Row label="Approval level" help={`What the ${w("crew")}'s shell commands may do without asking you. Plans, new scheduled jobs and connector writes always ask. A card waits a day for your answer: then it lapses, and its run stops there and waits for you to resume it.`} wide>
         <Choices name="Approval level" value={st.approval} onChange={(level) => tryIt(() => api("/api/approvals", { level }), refresh)} options={[
           { id: "ask", label: "Ask every time", help: "Every command waits for your OK, even ls and git status. Your allow-lists below are ignored." },
           { id: "safe", label: "Allow safe commands (default)", help: "Simple read-only commands (ls, git status, git diff…) and your allow-lists run; everything else asks.", disabled: higher("safe") },
