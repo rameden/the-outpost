@@ -17,6 +17,7 @@
 // into place whole; the one it replaces is moved aside first and put back if that fails.
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { gitSafe } from "../src/utils/gitsafe.ts";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -43,7 +44,7 @@ try { folder = realpathSync(folder); } catch { /* not there yet: made below */ }
 
 // Before anything is built or written: an app tied to a worktree doesn't belong with the apps.
 const git = (() => {
-  try { return execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n"); }
+  try { return execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafe(process.env) }).trim().split("\n"); }
   catch { return []; } // no git, or not a repository: nothing to clean it up
 })();
 const main = mainCheckoutFrom(git[0] ?? "", git[1] ?? "");

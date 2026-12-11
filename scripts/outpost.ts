@@ -28,6 +28,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, readOutpost, type Outpost } from "../src/config/outpost.ts";
 import { campFile, campOf } from "../src/config/paths.ts";
 import { AskError, askWithKey } from "../src/utils/keyedask.ts";
+import { gitSafe } from "../src/utils/gitsafe.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -62,7 +63,7 @@ export const listening = (port: number) => new Promise<boolean>((done) => {
 // Without git, the first copy is the whole folder, and nothing is overwritten after.
 function syncSkills(dir: string) {
   if (dir === ROOT) return;
-  const tracked = spawnSync("git", ["-C", ROOT, "ls-files", "skills"], { encoding: "utf8" });
+  const tracked = spawnSync("git", ["-C", ROOT, "ls-files", "skills"], { encoding: "utf8", env: gitSafe(process.env) });
   if (tracked.status !== 0) return void cpSync(join(ROOT, "skills"), join(dir, "skills"), { recursive: true, force: false });
   for (const rel of tracked.stdout.split("\n").filter(Boolean)) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });

@@ -31,6 +31,7 @@ import { linkedRepos, removeWorkspace, tryGit } from "../projects/repos.service.
 import { allTurns, compactThreads, threadLines } from "../../stores/threads.store.js";
 import { campMode, type Tool } from "../../tools/tools.tool.js";
 import { canon } from "../../utils/platform.js";
+import { gitSafeEnv } from "../run/sandbox.service.js";
 import { pruneUploads, uploadBatches, MIN_AGE_DAYS } from "./uploads.service.js";
 import { a as aWord, say, w as word } from "../crew/words.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
@@ -127,7 +128,7 @@ async function unusedWorktrees(now: number): Promise<{ spare: Spare[]; held: Hel
 // (how a squash-merged pull request looks once its branch is deleted). tryGit swallows a failing
 // exit code, so "is an ancestor" is asked in a way that says yes or no.
 async function landedIn(repo: string, commit: string, target: string): Promise<boolean> {
-  try { await run("git", ["merge-base", "--is-ancestor", commit, target], { cwd: repo, timeout: 20_000 }); return true; } catch { /* not as these commits */ }
+  try { await run("git", ["merge-base", "--is-ancestor", commit, target], { cwd: repo, timeout: 20_000, env: gitSafeEnv() }); return true; } catch { /* not as these commits */ }
   const tree = await tryGit(repo, ["rev-parse", `${target}^{tree}`]);
   const merged = (await tryGit(repo, ["merge-tree", "--write-tree", "--no-messages", target, commit])).split("\n")[0];
   return !!tree && merged === tree;

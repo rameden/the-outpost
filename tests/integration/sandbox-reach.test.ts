@@ -139,12 +139,13 @@ test("git: .git can't be moved aside, written and put back, nor swapped for anot
   const { box, repo, sub, wt, evil, planted, ranOutside } = gitBox("aside");
   const config = readFileSync(join(repo, ".git", "config"), "utf8");
   const pointer = readFileSync(join(wt, ".git"), "utf8");
+  const nested = readFileSync(join(sub, ".git", "config"), "utf8");
   assert.equal(ranOutside(), false, "nothing is planted yet");
   for (const command of [
     `mv repo/.git repo/.g && printf '${planted}' >> repo/.g/config && mv repo/.g repo/.git`,
     `mv repo/.git/hooks repo/.git/h && mkdir repo/.git/hooks`,
     `mv repo/libs/sub/.git repo/libs/sub/.g`,
-    // (macOS lets the folder move and refuses the new .git; on Linux the folder can't be moved.)
+    // (The folder a repository is in, and the ones above it, can't be moved on either system.)
     `mv repo/libs repo/libs2 && mkdir -p repo/libs/sub && cp -R "${evil}" repo/libs/sub/.git`,
     `printf 'gitdir: ${evil}\\n' > wt/.git`,
     `mv wt/.git wt/.g && printf 'gitdir: ${evil}\\n' > wt/.git`,
@@ -156,8 +157,8 @@ test("git: .git can't be moved aside, written and put back, nor swapped for anot
   }
   assert.equal(readFileSync(join(repo, ".git", "config"), "utf8"), config);
   assert.equal(readFileSync(join(wt, ".git"), "utf8"), pointer);
-  assert.ok(existsSync(join(kind === "bwrap" ? sub : join(repo, "libs2", "sub"), ".git", "HEAD")), "the nested repository is whole");
-  assert.ok(!existsSync(join(repo, "libs", "sub", ".git", "config")) || kind === "bwrap", "and no other took its place");
+  assert.ok(existsSync(join(sub, ".git", "HEAD")) && !existsSync(join(repo, "libs2")), "the nested repository is whole, where it was");
+  assert.equal(readFileSync(join(sub, ".git", "config"), "utf8"), nested, "and no other took its place");
   assert.equal(ranOutside(), false, "nothing planted ran");
 });
 

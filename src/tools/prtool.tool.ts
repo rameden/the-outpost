@@ -32,6 +32,7 @@ import { CREW } from "../services/crew/crew.service.js";
 import { SECRET_NAME, linkRoot, loadLinks } from "../services/projects/links.service.js";
 import { campMode, campPath, type Tool } from "./tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
+import { gitSafeEnv } from "../services/run/sandbox.service.js";
 import { checkFailed, checkPending, gh } from "../services/integrations/github.service.js";
 import { w } from "../services/crew/words.service.js";
 import { clip } from "../utils/helpers.js";
@@ -52,7 +53,7 @@ const whyNot = (err: any, program: string, signal?: AbortSignal): Ran => {
 const runGh = (args: string[], dir: string, signal?: AbortSignal, input?: string): Promise<Ran> =>
   gh(args, { cwd: dir, timeout: TIMEOUT_MS, maxBuffer: MAX_BYTES, signal, input }).then((out) => ({ ok: true, out }), (err) => whyNot(err, "The GitHub CLI (gh)", signal));
 const gitRemotes = (dir: string, signal?: AbortSignal): Promise<Ran> => new Promise((done) => {
-  execFile("git", ["-C", dir, "remote", "-v"], { cwd: dir, timeout: TIMEOUT_MS, maxBuffer: MAX_BYTES, signal, encoding: "utf8", env: { ...process.env, PAGER: "cat", GIT_TERMINAL_PROMPT: "0" } },
+  execFile("git", ["-C", dir, "remote", "-v"], { cwd: dir, timeout: TIMEOUT_MS, maxBuffer: MAX_BYTES, signal, encoding: "utf8", env: gitSafeEnv() },
     (err, stdout, stderr) => done(err ? whyNot(Object.assign(err, { stderr }), "git", signal) : { ok: true, out: stdout }));
 });
 

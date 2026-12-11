@@ -20,6 +20,7 @@
 // in setUpBench, which loads what it needs then.
 
 import { execFileSync } from "node:child_process";
+import { gitSafeEnv } from "./sandbox.service.js";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -46,7 +47,7 @@ function shippedSkills(root: string): string[] | null {
   // (A bundle is never a checkout of its own, even when it's unpacked inside one.)
   if (!existsSync(join(root, ".git"))) return null;
   try {
-    return execFileSync("git", ["ls-files", "-z", "skills"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
+    return execFileSync("git", ["ls-files", "-z", "skills"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv() }).split("\0").filter(Boolean);
   } catch { return null; }
 }
 

@@ -68,6 +68,8 @@ const { setShellLists, setShellSandbox } = await import("../../src/services/outp
 const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS, KEY_FILES } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
 const explorer = await import("../../src/services/projects/explorer.service.ts");
+const repos = await import("../../src/services/projects/repos.service.ts");
+const { workingTree } = await import("../../src/services/run/checkpoints.service.ts");
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
 const { isReadOnly, mcpToolsFor, connectorStatus, closeConnectors } = await import("../../src/services/integrations/mcp.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
@@ -477,6 +479,83 @@ test("live: a sandboxed command can't plant git config or hooks in the project, 
   assert.match(await runShell("git add -A && git commit -qm sandboxed && git log --oneline -1", { cwd: proj, sandbox }), /sandboxed/, "commits still work");
   // In a temp folder (where test suites make their repositories) git works as usual.
   assert.equal(await runShell('d=$(mktemp -d) && git init -q "$d" && git -C "$d" config user.name x && echo fine; rm -rf "$d"', { cwd: proj, sandbox }), "fine");
+});
+
+test("the sandbox profile: nothing is mounted, and the working folder and the repositories in it can't be moved away", () => {
+  const proj = newRepo(join(outside, "held"));
+  newRepo(join(proj, "pkgs", "inner"));
+  mkdirSync(join(proj, "plain", "deep"), { recursive: true });
+  const profile = sandboxProfile({ writable: [proj] }).split("\n");
+  assert.ok(profile.includes("(deny file-mount)"));
+  const held = profile.find((l) => l.startsWith("(deny file-write-unlink "))!;
+  const literal = (p: string) => `(literal "${p}")`;
+  for (const yes of [proj, join(proj, "pkgs"), join(proj, "pkgs", "inner")]) assert.ok(held.includes(literal(yes)), yes);
+  for (const no of [join(proj, "plain"), join(proj, "plain", "deep"), join(proj, "a.txt"), join(proj, ".git")]) assert.ok(!held.includes(literal(no)), no);
+  assert.ok(profile.indexOf(held) > profile.findIndex((l) => l.startsWith("(allow file-write*")), "after the allow, so it wins");
+  // Nothing writable: no rule at all (one with no paths would refuse every removal, temp folders included).
+  assert.doesNotMatch(sandboxProfile({ writable: [] }), /file-write-unlink/);
+});
+
+// SB2: a repository made in a temp folder (where git's config can be written), with a config that
+// names a program, brought into the project by moving the folder it is in.
+test("live: a sandboxed command can't swap the project, or a repository in it, for one made in a temp folder, nor mount one there; one moved in beside them runs nothing when the camp runs git", { skip: !live }, async () => {
+  const proj = newRepo(join(probe, "swap"));
+  const inner = newRepo(join(proj, "pkgs", "inner"));
+  addLink(proj, "write");
+  const sandbox = sandboxPlanFor(proj);
+  const trip = tripwire(probe, "moved-in");
+  const filter = tripwire(probe, "moved-in-filter");
+  // In a temp folder: a repository whose config runs a program on every status, and a filter on every file added.
+  const hostile = (name: string) => `d=$(mktemp -d) && git init -q "$d/${name}" && cd "$d/${name}" && git config core.fsmonitor "${trip.script}" && git config filter.trip.clean "${filter.script}"`
+    + ` && echo "* filter=trip" > .gitattributes && echo x > f.txt && cd "${proj}"`;
+  const run = (cmd: string) => runShell(cmd, { cwd: proj, sandbox });
+
+  // The project itself can't be moved aside for it.
+  assert.match(await run(`${hostile("evil")} && mv "${proj}" "$d/aside" && mv "$d/evil" "${proj}"`), /Operation not permitted/);
+  // Nor a repository inside the project, nor the folder above it.
+  assert.match(await run(`${hostile("evil")} && mv pkgs/inner "$d/aside" && mv "$d/evil" pkgs/inner`), /Operation not permitted/);
+  assert.match(await run(`${hostile("evil")} && mkdir "$d/top" && mv "$d/evil" "$d/top/inner" && mv pkgs "$d/aside" && mv "$d/top" pkgs`), /Operation not permitted/);
+  assert.equal(readFileSync(join(proj, "a.txt"), "utf8"), "one\n");
+  assert.equal(git(proj, "status", "--porcelain"), "?? pkgs/"); // plain git, as you'd run it: both are the repositories they were
+  git(inner, "status");
+  assert.ok(!trip.ran(), "your own git status in the project and in the repository inside it runs nothing");
+
+  // Nor can a disk image be mounted in the project (what's on it was never checked as it was written).
+  const image = join(mkdtempSync(join(tmpdir(), "outpost-image-")), "x.dmg");
+  let made = true;
+  try { execFileSync("hdiutil", ["create", "-size", "8m", "-fs", "APFS", "-volname", "outpost-probe", image], { stdio: "ignore", timeout: 60_000 }); } catch { made = false; }
+  if (made) {
+    await run(`mkdir -p mnt && hdiutil attach -nobrowse -mountpoint "${proj}/mnt" "${image}"`);
+    const mounted = execFileSync("mount", { encoding: "utf8" }).includes(join(proj, "mnt"));
+    if (mounted) execFileSync("hdiutil", ["detach", join(proj, "mnt"), "-force"], { stdio: "ignore" });
+    assert.ok(!mounted, "nothing was mounted");
+  }
+
+  // Moved in to a place where there was nothing, it arrives: the sandbox has no rule for that
+  // ("What it does not do", sandbox.service.ts). Plain git inside it would run the program...
+  assert.equal(await run(`${hostile("evil")} && mv "$d/evil" "${proj}/evil" && echo moved`), "moved");
+  const evil = join(proj, "evil");
+  assert.ok(existsSync(join(evil, ".git", "config")));
+  git(evil, "status");
+  assert.ok(trip.ran(), "plain git runs the moved-in fsmonitor program (so the checks below mean something)");
+  git(evil, "add", "-A");
+  assert.ok(filter.ran(), "plain git runs the moved-in filter");
+  git(evil, "reset", "-q");
+  trip.reset(); filter.reset();
+  // ...and none of the camp's own git does: the git tool, the Files flyout, a checkpoint of the
+  // folder, the git behind your Commit button, the pull request tool.
+  const tool = gitFor("scribe").run!;
+  const quiet = (what: string) => assert.deepEqual({ fsmonitor: trip.ran(), filter: filter.ran() }, { fsmonitor: false, filter: false }, `${what} ran nothing the moved-in config names`);
+  assert.match(String(await tool({ subcommand: "status", args: ["--short"], in: "links/swap/evil" })), /f\.txt/);
+  await tool({ subcommand: "diff", in: "links/swap/evil" });
+  quiet("the git tool");
+  assert.ok(Object.keys(await explorer.changedFiles(evil)).includes("f.txt"));
+  quiet("the Files flyout");
+  assert.match(await workingTree(evil), /^[0-9a-f]{40}$/);
+  quiet("a checkpoint");
+  assert.match(await repos.git(evil, ["status", "--porcelain"]), /f\.txt/);
+  await repos.git(evil, ["add", "-A"]);
+  quiet("the git behind your buttons");
 });
 
 test("live: a sandboxed command can't start anything outside the sandbox through LaunchServices (an app it made, a .command file, a file, a link)", { skip: !live }, async () => {

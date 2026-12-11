@@ -22,7 +22,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { currentExpeditionId, currentRunKey } from "./context.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
-import { gitSafeEnv } from "./sandbox.service.js";
+import { gitEnvFor, gitRepoSettings, gitRepoSettingsSync, gitSafeEnv } from "./sandbox.service.js";
+import { gitNeedsOverrides } from "../../utils/gitsafe.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { archiveDir } from "../../stores/archive.store.js";
 import { campDir } from "../../config/paths.js";
@@ -88,14 +89,20 @@ const LEAVE_OUT = SECRET_GLOBS.map((g) => `:(exclude,glob)**/${g}`);
 // Who a checkpoint commit is by: the outpost, by the name it has now.
 const idEnv = () => ({ GIT_AUTHOR_NAME: OUTPOST.name, GIT_AUTHOR_EMAIL: "outpost@localhost", GIT_COMMITTER_NAME: OUTPOST.name, GIT_COMMITTER_EMAIL: "outpost@localhost" });
 // These run in the crew's working folders, whose git config a command of theirs may have
-// written: gitSafeEnv switches off what a config can make git run by itself (a file-system
-// monitor, hooks). The repository's own filters stay on, so files are recorded as git stores them.
-const gitIn = (root: string, args: string[], env: Record<string, string> = {}) =>
-  execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 50_000_000, stdio: ["ignore", "pipe", "pipe"], env: { ...gitSafeEnv(), ...env } }).trim();
+// brought in: gitSafeEnv switches off what a config can make git run by itself (a file-system
+// monitor, hooks), and the repository's settings are undone for the commands that read or write
+// working files (gitRepoSettings: a filter its own config defines would run on every file added).
+// Filters from your own git config (git-lfs) stay on, so those files are recorded as git stores them.
+const gitIn = (root: string, args: string[], env: Record<string, string> = {}) => {
+  const more = gitNeedsOverrides(args) ? gitRepoSettingsSync(root, { ...gitSafeEnv(), ...env }) : [];
+  return execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 50_000_000, stdio: ["ignore", "pipe", "pipe"], env: { ...gitSafeEnv(more), ...env } }).trim();
+};
 
 const run = promisify(execFile);
-const gitAsync = async (root: string, args: string[], env: Record<string, string> = {}) =>
-  (await run("git", args, { cwd: root, encoding: "utf8", maxBuffer: 50_000_000, env: { ...gitSafeEnv(), ...env } })).stdout.trim();
+const gitAsync = async (root: string, args: string[], env: Record<string, string> = {}) => {
+  const more = gitNeedsOverrides(args) ? await gitRepoSettings(root, { ...gitSafeEnv(), ...env }).catch(() => []) : [];
+  return (await run("git", args, { cwd: root, encoding: "utf8", maxBuffer: 50_000_000, env: { ...gitSafeEnv(more), ...env } })).stdout.trim();
+};
 // Where git finds a snapshot's repository: the folder's own, or the camp's private one for it.
 type GitEnv = Record<string, string>;
 const envOf = (snap: { root: string; gitDir?: string }): GitEnv => (snap.gitDir ? { GIT_DIR: snap.gitDir, GIT_WORK_TREE: snap.root } : {});
@@ -349,6 +356,8 @@ export async function treeChanges(root: string, before: string, after: string): 
 // What git should leave out of a commit made for the camp (secret files), as pathspecs.
 export const SECRETS_OUT = LEAVE_OUT;
 export const campGitEnv = () => ({ ...gitSafeEnv(), ...idEnv() });
+// The same for one command in `dir`, with the repository's own settings undone (gitEnvFor).
+export const campGitEnvFor = async (dir: string, args: string[]) => ({ ...(await gitEnvFor(dir, args)), ...idEnv() });
 
 // A quest's worktree was taken down: what the run recorded there (files its tools changed, a
 // snapshot taken before a command) is no longer something it changed. The changes themselves are
@@ -411,7 +420,7 @@ export function checkpointDiff(id: string): { files: ChangedFile[]; diff: string
     const after = existsSync(f.abs) ? f.abs : "/dev/null";
     let out = "";
     try {
-      out = execFileSync("git", ["diff", "--no-index", "--no-color", "--", before, after], { encoding: "utf8", maxBuffer: 20_000_000 });
+      out = execFileSync("git", ["diff", "--no-index", "--no-color", "--no-ext-diff", "--", before, after], { encoding: "utf8", maxBuffer: 20_000_000, env: gitSafeEnv() });
     } catch (e: any) {
       out = e?.status === 1 ? String(e.stdout ?? "") : `(couldn't diff ${f.path}: ${e?.message ?? e})\n`; // exit 1 = differences found
     }
@@ -427,7 +436,7 @@ export function checkpointDiff(id: string): { files: ChangedFile[]; diff: string
     try {
       const env = envOf(snap);
       const after = snap.after ?? gitIn(snap.root, ["commit-tree", treeNow(snap.root, env), "-m", "now"], { ...env, ...idEnv() });
-      const out = gitIn(snap.root, ["diff", "--no-color", "--no-renames", `--src-prefix=${snap.shown}/`, `--dst-prefix=${snap.shown}/`, snap.before, after, "--", ...mine.map((c) => c.rel)], env);
+      const out = gitIn(snap.root, ["diff", "--no-color", "--no-ext-diff", "--no-renames", `--src-prefix=${snap.shown}/`, `--dst-prefix=${snap.shown}/`, snap.before, after, "--", ...mine.map((c) => c.rel)], env);
       parts.push(`# Changed by shell commands in ${snap.shown}\n` + out.split("\n").filter((l) => !/^(diff --git|index |new file mode|deleted file mode)/.test(l)).join("\n"));
     } catch { parts.push(`# Changed by shell commands in ${snap.shown}: ${mine.map(shownOf).join(", ")} (couldn't show the diff)`); }
   }

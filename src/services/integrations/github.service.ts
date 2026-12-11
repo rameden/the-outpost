@@ -18,6 +18,7 @@
 
 import { execFile } from "node:child_process";
 import { githubLogin, setGithubLogin } from "../outposts/settings.service.js";
+import { gitSafe } from "../../utils/gitsafe.js";
 
 const HOST = "github.com";
 const TIMEOUT_MS = 15_000;
@@ -39,7 +40,9 @@ const plainEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GH_PROMPT_DISABLED:
 export type GhOptions = { cwd?: string; timeout?: number; maxBuffer?: number; signal?: AbortSignal; input?: string };
 function start(args: string[], o: GhOptions, env: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((done, fail) => {
-    const child = execFile(ghPath(), args, { cwd: o.cwd, timeout: o.timeout ?? 60_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, signal: o.signal, encoding: "utf8", env },
+    // gh runs git itself in the folder it's given: nothing that folder's own git config names
+    // to run by itself runs there either (utils/gitsafe.ts).
+    const child = execFile(ghPath(), args, { cwd: o.cwd, timeout: o.timeout ?? 60_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, signal: o.signal, encoding: "utf8", env: gitSafe(env, [], { network: true }) },
       (err, stdout, stderr) => (err ? fail(Object.assign(err, { stdout, stderr })) : done(stdout)));
     child.stdin?.on("error", () => { /* it exited before reading: the callback reports why */ });
     child.stdin?.end(o.input ?? "");

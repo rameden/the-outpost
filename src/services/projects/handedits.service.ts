@@ -56,7 +56,7 @@ const SYSTEM =
 export async function notesAfterEdits(dir: string, notes: string, edits: HandEdits, o: { project?: string; ask?: typeof askSmall } = {}): Promise<{ notes: string; rewritten: boolean }> {
   const stale = { notes: `${notes}\n\n(Written when the run ended, before the hand edits listed above.)`, rewritten: false };
   if (!edits.since || !edits.files.length) return { notes, rewritten: false };
-  const diff = await tryGit(dir, ["diff", "--no-color", edits.since, "HEAD", "--", ...edits.files.map((f) => f.path)]);
+  const diff = await tryGit(dir, ["diff", "--no-color", "--no-ext-diff", edits.since, "HEAD", "--", ...edits.files.map((f) => f.path)]);
   if (!diff.trim()) return stale;
   const cut = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[… the rest of the diff is left out for length]` : diff;
   try {
