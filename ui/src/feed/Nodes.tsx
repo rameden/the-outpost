@@ -16,6 +16,7 @@ import { complain } from "../components/StatusLine.tsx";
 import { w } from "../utils/words.ts";
 import { AskCard } from "./AskCard.tsx";
 import { FileCard } from "./FileCard.tsx";
+import { PictureGrid } from "./PictureGrid.tsx";
 import { Changes } from "./Changes.tsx";
 import { WorkspaceBox } from "./Workspaces.tsx";
 import { AsideButton } from "./Aside.tsx";
@@ -187,6 +188,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
         <div className="exp-body">
           {/* Nothing back yet: say so, so the answer's place isn't an empty box. */}
           {!end && exp.nodes.length === 0 ? <div className="exp-wait" role="status">{exp.source === "job" ? "Starting…" : "Reading your message…"}</div> : <RunOf.Provider value={exp}><Restyled.Provider value={restyled}><Nodes nodes={exp.nodes} onReply={onReply} live={!end} /></Restyled.Provider></RunOf.Provider>}
+          {end && <PictureGrid nodes={exp.nodes} />}
         </div>
         {exp.procs && <ProcChips procs={exp.procs} />}
         {end && showChanges && <Changes expId={exp.expId} />}
