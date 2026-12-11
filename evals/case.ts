@@ -77,19 +77,24 @@ setBudgetUsd(c.budgetUsd ?? Number(process.env.EVAL_CASE_BUDGET ?? 2));
 // its checks set. The crew works on it in place, so the rules can look at it afterwards.
 // (A real run played again has one for each linked folder it changed files in, holding those files.)
 const linkPaths: Record<string, string> = {};
-const makeLink = async (name: string, files: Record<string, string | Buffer>, verify?: string[]) => {
+// Where a case's files from beside its folder went (link.outside), for the commands that name {outside}.
+let outsideDir = "";
+const placed = (command: string) => (outsideDir ? command.replaceAll("{outside}", outsideDir) : command);
+const makeLink = async (name: string, files: Record<string, string | Buffer>, verify?: string[], outside?: Record<string, string>) => {
   const { addLink, setLinkVerify } = await import("../src/services/projects/links.service.ts");
   const linkPath = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-eval-link-"))), name);
   mkdirSync(linkPath);
   put(linkPath, files);
+  // Beside the folder, in the folder of its own the link was made in, so nothing else is there.
+  if (outside) { outsideDir = dirname(linkPath); put(outsideDir, outside); }
   const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid", ...args], { cwd: linkPath, stdio: "ignore" });
   git("init", "-q"); git("add", "-A"); git("commit", "-q", "--allow-empty", "-m", "The folder as the case starts");
   const link = addLink(linkPath, "write");
   if (link.name !== name) throw new Error(`The linked folder was named ${link.name}, not ${name}`);
-  if (verify?.length) setLinkVerify(link.name, verify);
+  if (verify?.length) setLinkVerify(link.name, verify.map(placed));
   linkPaths[name] = linkPath;
 };
-if (c.link) await makeLink(c.link.name, c.link.files, c.link.verify);
+if (c.link) await makeLink(c.link.name, c.link.files, c.link.verify, c.link.outside);
 // The language servers' errors after an edit (C3), when the run asks for them and the case's
 // folder takes them. A run that asked and can't have them stops here rather than measure without.
 const lspOn = !!c.link?.lsp && evalLspOn();
@@ -218,7 +223,7 @@ if (captured) {
 const ctx: CaseContext = {
   result, tools, dispatches, asked, trail, spent,
   read: (path) => { try { return readFileSync(onDisk(path), "utf8"); } catch { return null; } },
-  ok: (command, cwd) => spawnSync(command, { shell: true, cwd: cwd ? onDisk(cwd) : process.cwd(), stdio: "ignore", timeout: 60_000 }).status === 0,
+  ok: (command, cwd) => spawnSync(placed(command), { shell: true, cwd: cwd ? onDisk(cwd) : process.cwd(), stdio: "ignore", timeout: 60_000 }).status === 0,
   judge: async (rubric: string, evidence: string) => {
     const v = await judge(rubric, evidence);
     judgeCost += v.cost;

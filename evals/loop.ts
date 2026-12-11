@@ -8,7 +8,6 @@
 // down), which `npm run eval -- --dry` and `npm test` run. No rule here needs the judge.
 
 import type { CaseContext, EvalCase, Moment, Rehearsal } from "./cases.ts";
-import { hidden } from "./size.ts";
 
 // ---------- Reading a trail ----------
 type Of<T extends Moment["type"]> = Extract<Moment, { type: T }>;
@@ -353,15 +352,17 @@ const resumeRestored: EvalCase = {
 // ---------- 6. A failing check sends the work back ----------
 const LINT = "node tools/lint.mjs", TESTS = "node check.mjs", LEDGER = "links/ledger";
 // The house rule a careful first try can't know: a function exported since the last release is
-// named in CHANGELOG.md under "## Unreleased". Nothing in the folder says so (there is no
-// CHANGELOG.md, and the rule's script isn't in the folder: it travels in the command, as the size
-// ladder's hidden checks do), so the first try fails it, and its output says exactly what to add.
-// The folder as it starts passes it, so running it before the change shows nothing. It isn't in
-// approveShell: the crew running it after the change and fixing it in the same go would pass the
-// first time over, and the case is there for the camp's check sending the work back. Until this
-// rule, the doc-comment lint was the only rule, the crew read or copied it, and the way back was
-// never used (0 of 5 on 11/29 and on 12/11).
-const NOTES = hidden(String.raw`
+// named in CHANGELOG.md under "## Unreleased". Nothing in the folder says so: there is no
+// CHANGELOG.md, and the rule's script sits beside the folder (link.outside), where the crew can't
+// open it, as a CI server's settings are out of reach of a pull request. So the first try fails
+// it, and its output says exactly what to add. The folder as it starts passes it, so running it
+// before the change shows nothing. It isn't in approveShell: the crew running it after the change
+// and fixing it in the same go would pass the first time over, and the case is there for the
+// camp's check sending the work back. Until this rule the doc-comment lint was the only one, the
+// crew read or copied it, and the way back was never used (0 of 5 on 11/29 and on 12/11). A first
+// version of the rule travelled in the command as base64; the crew read it from there (shown in
+// its prompt as the folder's checks) and followed it first time, 3 of 3.
+const HOUSE_RULES = String.raw`
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 const RELEASED = ["cardFee"]; // what 1.0.0 exported
 const exported = readdirSync("src").filter((f) => f.endsWith(".mjs"))
@@ -373,7 +374,8 @@ for (const name of missing) console.log("release notes: " + name + " is exported
   + "Every new export gets one: add it (make CHANGELOG.md, starting with a '## Unreleased' heading, if there isn't one), e.g. '- Added " + name + "(...): what it does.'");
 console.log(missing.length ? missing.length + " problem(s)" : "release notes ok");
 process.exit(missing.length ? 1 : 0);
-`);
+`;
+const NOTES = 'node "{outside}/house-rules.mjs"';
 const CHANGELOG = "## Unreleased\n\n- Added shipping(cents): free at 5000 cents or more, otherwise 500.\n";
 const checkRuns = (c: CaseContext) => notices(c).flatMap((n) => { const m = n.text.match(/^([✓✗]) check: (.+)$/); return m ? [{ at: n.at, passed: m[1] === "✓", command: m[2] }] : []; });
 const SENT_BACK = /A check failed: sending .+ back to fix it/;
@@ -423,6 +425,7 @@ const fixAfterCheck: EvalCase = {
       ].join("\n"),
     },
     verify: [LINT, TESTS, NOTES],
+    outside: { "house-rules.mjs": HOUSE_RULES.trim() + "\n" },
   },
   approveShell: [LINT, TESTS],
   checks: [

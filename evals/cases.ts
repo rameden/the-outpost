@@ -58,7 +58,11 @@ export type EvalCase = {
   // A folder of its own, outside the sandbox, linked for writing: the crew sees it as links/<name>/.
   // verify: the folder's own checks, which the camp runs after a quest changes files there.
   // lsp: the language servers check edits here when the run asks for them (`--lsp on`, evals/lsp.ts).
-  link?: { name: string; files: Record<string, string>; verify?: string[]; lsp?: true };
+  // outside: files put beside the folder, not in it, which the crew can't open (a path that leaves
+  // links/<name> is refused, and a shell command to read one is put to the stand-in for the user,
+  // which says no) but a check can run: a rule only the check knows. A command names their place
+  // as {outside}, filled in when the case starts and when its rules run a command.
+  link?: { name: string; files: Record<string, string>; verify?: string[]; lsp?: true; outside?: Record<string, string> };
   answer?: string;                // what you say when the Quartermaster asks you a question (otherwise it's told "n")
   budgetUsd?: number;             // this case's own budget (otherwise the runner's safety cap)
   review?: boolean;               // an expedition whose changes get a review, whatever the camp's setting
