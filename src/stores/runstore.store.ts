@@ -3,7 +3,7 @@
 // summary of the conversation. The operation journal (oplog.service.ts) still guards what the tools
 // changed; this keeps what the model knew.
 //
-// One file per task: camp/runs/<thread>_<agent>.json, written atomically (in the background) after every turn and
+// One file per task: camp/runs/<thread>_<agent>.json, added to (in the background) after every turn and
 // removed when the run ends on its own terms (done, stopped, out of turns…). A run that failed
 // part-way leaves its file, exactly as the journal leaves that run open. It's restored under the
 // journal's own rule: only by a run that replies to the one that broke off (or to a run that picked
@@ -12,8 +12,25 @@
 // A crew member with several quests in one conversation has a file for each, and each says what it
 // was for (the plan step, or a quest off the plan): the quest that carries that work on gets it
 // back, and no other (savedFor, oplog.service.ts).
+//
+// The file is lines of JSON, and a save adds one: only what is new since the save before, so what a
+// run writes grows with its transcript and not with the square of it.
+//   line 1   {"v":2,"run","agent","work"?,"brief"?}                    what the file is of
+//   a save   {"at","model","turn","savedAt","authors","ops","messages"}
+// A save's messages stand from message `at` on: whatever the file held from there is replaced by
+// them (so the last message can be added to, as carrying on past the turn limit does). Its authors
+// go with those messages one for one, and its ops are the journal's counts that changed since the
+// save before. Read from the top, the lines give the transcript as the last save left it. A line
+// that can't be read (torn when the process died half-way through adding it), or that starts past
+// the messages read so far, ends the reading there: what stands is the save before it, whole, with
+// its own counts. Lines already in the file are never written again, so a crash can't harm them.
+// A run's first save writes the file whole, to a temp file renamed into place (one line, at 0), and
+// so does any save an added line can't say: more than the last message changed (the context was
+// made smaller), a count went away, or the last write failed. That first save is also how a file
+// from before is brought over: one JSON object ("v":1, the whole transcript, written again at every
+// save) reads as it always did, and the run that picks it up writes it back in lines.
 
-import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { constants, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -30,8 +47,9 @@ export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week i
 const SWEEP_EVERY = 6 * 3_600_000;
 
 type Msg = Anthropic.MessageParam;
+// A saved run as it reads, whichever way its file was written.
 export type SavedRun = {
-  v: 1;
+  v: 1 | 2;                     // 1: a file from before saves were added as lines
   run: string;                  // the run's id (expedition:quest:agent:n), as in the journal
   agent: string;
   model: string;
@@ -51,13 +69,16 @@ const candidates = (base: string): string[] => {
   const names = runNames();
   return names.filter((n) => n === `${base}.json` || (n.startsWith(`${base}.`) && /^\.\d+\.json$/.test(n.slice(base.length)))).sort().map((n) => `${RUNS_DIR}/${n}`);
 };
-const valid = (v: any): v is SavedRun => !!v && v.v === 1 && typeof v.run === "string" && Array.isArray(v.messages) && v.messages.length > 0
+const valid = (v: any): v is SavedRun => !!v && (v.v === 1 || v.v === 2) && typeof v.run === "string" && Array.isArray(v.messages) && v.messages.length > 0
   && v.messages.every((m: any) => m && (m.role === "user" || m.role === "assistant") && (typeof m.content === "string" || Array.isArray(m.content)));
 
 export class RunStore {
   readonly path: string;
   readonly restored: SavedRun | null = null;
   private closed = false;
+  // What this run's last save left the file holding: each message as its text in the file, who wrote
+  // it, and the journal's counts. None before its first save, which writes the file whole.
+  private last: { texts: string[]; authors: (string | null)[]; counts: Map<string, number> } | null = null;
   // continues: the run this one replies to, then the runs that one carried on when it broke off
   // (runchain.store.ts), nearest first (as for the journal).
   // work: what this run is for. Of the files those runs left it takes one saved for the same work,
@@ -88,15 +109,27 @@ export class RunStore {
     held.add(path);
   }
   // After every turn. Never a reason for the run to fail. The messages and the journal's counts are
-  // turned into text here and now, together, so the copy on disk always pairs the two as they were
-  // at one moment; the write itself happens off the event loop (queueWrite, below).
+  // turned into text here and now, together, so each line on disk pairs the two as they were at
+  // one moment; the write itself happens off the event loop (queueWrite, below).
+  // Every message is turned into text each time and set against the text it had at the last save:
+  // the loop changes messages where they stand (compaction, carrying on), so that they are the same
+  // objects says nothing. What is written is only what differs.
   save(s: { model: string; turn: number; messages: Msg[]; authorOf: (m: Msg) => string | undefined; ops: [string, number][] }) {
     if (this.closed) return;
     try {
-      const out: SavedRun = { v: 1, run: this.run, agent: this.agent, model: s.model, turn: s.turn, savedAt: Date.now(),
-        messages: s.messages, authors: s.messages.map((m) => s.authorOf(m) ?? null), ops: s.ops,
-        ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}) };
-      queueWrite(this.path, JSON.stringify(out));
+      const texts = s.messages.map((m) => JSON.stringify(m));
+      const authors = s.messages.map((m) => s.authorOf(m) ?? null);
+      const now = { model: s.model, turn: s.turn, savedAt: Date.now() };
+      const head = LINES + JSON.stringify({ run: this.run, agent: this.agent, ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}) }).slice(1);
+      // This save as a whole file: what is written when a line won't do, and what a read gets while the write is on its way.
+      const whole = () => `${head}\n${saveLine(0, now, texts, authors, s.ops)}`;
+      const was = this.last;
+      let same = 0;
+      if (was) while (same < was.texts.length && same < texts.length && was.texts[same] === texts[same] && was.authors[same] === authors[same]) same++;
+      // (Every count the last save had is still there: one that's gone can't be said by adding a line.)
+      const addable = !!was && same >= was.texts.length - 1 && s.ops.filter(([k]) => was.counts.has(k)).length === was.counts.size;
+      queueWrite(this.path, addable ? saveLine(same, now, texts.slice(same), authors.slice(same), s.ops.filter(([k, n]) => was.counts.get(k) !== n)) : null, whole);
+      this.last = { texts, authors, counts: new Map(s.ops) };
       sweep();
     } catch { /* the run goes on without a saved copy */ }
   }
@@ -111,10 +144,48 @@ export class RunStore {
   abandon() { this.closed = true; held.delete(this.path); }
 }
 
+const LINES = '{"v":2,'; // how a file of lines starts; one from before starts {"v":1 or, pretty-printed, with a brace alone
+// One save as a line of the file. The messages are already text (the save compared them), so they
+// are put in as they are.
+const saveLine = (at: number, now: { model: string; turn: number; savedAt: number }, texts: string[], authors: (string | null)[], ops: [string, number][]) =>
+  `{"at":${at},"model":${JSON.stringify(now.model)},"turn":${JSON.stringify(now.turn)},"savedAt":${now.savedAt},"authors":${JSON.stringify(authors)},"ops":${JSON.stringify(ops)},"messages":[${texts.join(",")}]}\n`;
+
+// A file's text as the run it holds. Lines: read from the top until one can't be read or doesn't
+// follow on, and what stands is the last save before it. Anything else is taken as a file from
+// before (one JSON object, on one line or pretty-printed). Null: neither.
+function parseRun(text: string): SavedRun | null {
+  if (!text.startsWith(LINES)) { try { return JSON.parse(text); } catch { return null; } }
+  const lines = text.split("\n");
+  let head: any;
+  try { head = JSON.parse(lines[0]); } catch { return null; }
+  const messages: Msg[] = [], authors: (string | null)[] = [], counts = new Map<string, number>();
+  let saves = 0, now = { model: "", turn: 0, savedAt: 0 };
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i]) continue;
+    let l: any;
+    try { l = JSON.parse(lines[i]); } catch { break; }
+    if (!l || !Number.isInteger(l.at) || l.at < 0 || l.at > messages.length || !Array.isArray(l.messages) || !Array.isArray(l.ops)) break;
+    messages.length = authors.length = l.at;
+    l.messages.forEach((m: Msg, j: number) => { messages.push(m); authors.push(typeof l.authors?.[j] === "string" ? l.authors[j] : null); });
+    for (const op of l.ops) if (Array.isArray(op) && typeof op[0] === "string") counts.set(op[0], op[1]);
+    now = { model: String(l.model ?? ""), turn: Number(l.turn) || 0, savedAt: Number(l.savedAt) || 0 };
+    saves++;
+  }
+  if (!saves) return null;
+  return { v: 2, run: head.run, agent: head.agent, ...now, messages, authors, ops: [...counts],
+    ...(typeof head.work === "string" ? { work: head.work } : {}), ...(typeof head.brief === "string" ? { brief: head.brief } : {}) };
+}
+
+// The run a file in the runs folder holds, as its last whole save left it; null when there's none to read.
+export function savedRun(path: string): SavedRun | null {
+  const saved = readRun(path);
+  return valid(saved) ? saved : null;
+}
+
 // The transcripts of a conversation's runs that are going right now, to read and nothing else (a
-// side question: services/run/side.service.ts). Each save writes the file whole and swaps it in,
-// so a read here never sees half of one (and one still on its way to disk is read from memory),
-// and the run that's writing it is none the wiser.
+// side question: services/run/side.service.ts). A save still on its way to disk is read from
+// memory, and a line half-written is never taken for a save, so a read here never sees half of
+// one, and the run that's writing it is none the wiser.
 export function liveTranscripts(thread: string): SavedRun[] {
   const start = `${thread}_`.replace(/[^\w.-]+/g, "_");
   return runNames().filter((n) => n.startsWith(start) && n.endsWith(".json")).sort()
@@ -217,38 +288,48 @@ function sweep(now = Date.now()) {
 }
 
 // ---------- Writing, off the event loop ----------
-// A transcript can run to megabytes, and it's saved after every message: written in one go on the
-// event loop, each save would hold up the live stream and every request while it went to disk. So a
-// save is queued here and written in the background, one write at a time for each file, the
-// latest text winning: a save made while one is under way replaces any still waiting, and is
-// written when that one is done. Each write still goes to a temp file beside the real one, is
-// flushed to disk and renamed into place, so a reader sees the old copy or the new one, never half.
-// The rename is done on the event loop (it's quick), so a write never lands over a newer one put
-// there meanwhile (flushRuns), nor brings back a file that was removed (dropWrites).
+// A transcript can run to megabytes, and it's saved after every message: written on the event loop,
+// each save would hold up the live stream and every request while it went to disk. So a save is
+// queued here and written in the background, one write at a time for each file and in the order
+// the saves were made. A line is added to the end of the file and flushed to disk; lines saved
+// while a write is under way wait and go in together. A whole file goes to a temp file beside the
+// real one, is flushed and renamed into place, and takes with it every line that was waiting (it
+// already holds them). So a reader sees the file as some save left it, with at most a piece of
+// the next line on the end, which it leaves out (parseRun).
+// A write under way stands down when the file is settled without it (flushRuns wrote the newest
+// save whole, or the file was removed: dropWrites): a whole file isn't renamed in, checked on the
+// event loop where the rename is done, and a line isn't added. A line is only ever added to a file
+// that is there, so one that was removed isn't brought back by it. A write that fails leaves what
+// it was writing to wait as a whole file: the next save writes that, never a line after a gap.
 //
 // What a crash can lose: the saves still queued or being written when the process died, a turn or
-// two at most. The copy on disk is then an earlier one, and still whole: its messages and the
-// journal's counts were taken together, and the journal (oplog.service.ts) was written before
-// either, so it already holds every call made since. A run that picks it up gets those calls back
-// under their old ids, and what already ran isn't run again. On a clean close (any process.exit)
-// what's waiting is written there and then (flushRuns).
+// two at most. The copy on disk then ends at an earlier save, and is still whole: that save's
+// messages and the journal's counts were taken together, and the journal (oplog.service.ts) was
+// written before either, so it already holds every call made since. A run that picks it up gets
+// those calls back under their old ids, and what already ran isn't run again. On a clean close (any
+// process.exit) what's waiting is written there and then (flushRuns).
 type Slot = {
-  gen: number;     // saves queued, ever
-  text?: string;   // the newest not yet known to be on disk (waiting, or being written)
-  textGen: number; // which save that is
-  done: number;    // the newest save on disk, or removed (nothing older may be renamed in after it)
+  whole: (() => string) | null; // the newest save as a whole file, while any of it may not be on disk; null once the file is settled without us
+  queue: string;   // lines waiting to be added, in order
+  rewrite: boolean; // the next write is the whole file, not lines
+  epoch: number;   // goes up each time the file is settled from outside the queue (flushRuns, dropWrites)
   busy: boolean;   // a background write is under way
   tmp?: string;    // its temp file
 };
 const slots = new Map<string, Slot>(); // by absolute path: a test or tool may change folder meanwhile
+const waiting = (s: Slot) => s.rewrite || !!s.queue;
+const ADD = constants.O_WRONLY | constants.O_APPEND; // and not O_CREAT
 let hooked = false;
 
-function queueWrite(path: string, text: string) {
+// line: what this save adds to the file; null when it can't be said that way, and the file is written whole.
+function queueWrite(path: string, line: string | null, whole: () => string) {
   const abs = resolve(path);
-  const s = slots.get(abs) ?? { gen: 0, textGen: 0, done: 0, busy: false };
+  const s = slots.get(abs) ?? { whole: null, queue: "", rewrite: false, epoch: 0, busy: false };
   slots.set(abs, s);
-  s.text = text;
-  s.textGen = ++s.gen;
+  s.whole = whole;
+  if (line === null) s.rewrite = true;
+  if (s.rewrite) s.queue = ""; // the whole file holds them
+  else s.queue += line;
   if (!hooked) { hooked = true; process.on("exit", () => flushRuns()); }
   if (!s.busy) void drain(abs, s);
 }
@@ -256,50 +337,66 @@ function queueWrite(path: string, text: string) {
 async function drain(abs: string, s: Slot) {
   s.busy = true;
   try {
-    while (s.text !== undefined && s.textGen > s.done) {
-      const gen = s.textGen, text = s.text;
-      const tmp = `${abs}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-      s.tmp = tmp;
+    while (waiting(s)) {
+      const epoch = s.epoch;
       try {
-        makeStateDir(dirname(abs));
-        const fh = await open(tmp, "w", PRIVATE_FILE);
-        try { await fh.writeFile(text); await fh.sync(); } finally { await fh.close(); }
-        if (gen > s.done) { renameSync(tmp, abs); s.done = gen; } else rmSync(tmp, { force: true });
+        if (s.rewrite) {
+          const text = s.whole!();
+          s.rewrite = false;
+          s.queue = "";
+          const tmp = `${abs}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+          s.tmp = tmp;
+          try {
+            makeStateDir(dirname(abs));
+            const fh = await open(tmp, "w", PRIVATE_FILE);
+            try { await fh.writeFile(text); await fh.sync(); } finally { await fh.close(); }
+            if (s.epoch === epoch) renameSync(tmp, abs);
+          } finally {
+            rmSync(tmp, { force: true }); // (renamed away by now, unless it failed or stood down)
+            s.tmp = undefined;
+          }
+        } else {
+          const text = s.queue;
+          s.queue = "";
+          const fh = await open(abs, ADD);
+          try { if (s.epoch === epoch) { await fh.appendFile(text); await fh.sync(); } } finally { await fh.close(); }
+        }
       } catch {
-        rmSync(tmp, { force: true }); // the run goes on; the next save tries again
-        if (s.textGen === gen) s.done = gen;
+        // The run goes on. Unless the file was settled meanwhile, what was being written (and any
+        // line saved since) waits as a whole file for the next save, or the close, to write.
+        if (s.epoch === epoch && s.whole) { s.rewrite = true; s.queue = ""; break; }
       }
-      s.tmp = undefined;
-      if (s.textGen <= s.done) s.text = undefined;
     }
   } finally {
     s.busy = false;
-    if (s.text === undefined && slots.get(abs) === s) slots.delete(abs);
+    if (!waiting(s) && slots.get(abs) === s) slots.delete(abs);
     if (![...slots.values()].some((x) => x.busy)) for (const f of settling.splice(0)) f();
   }
 }
 
-// Whatever is waiting, written now, on the event loop: as the process exits, and before anything
-// outside this file reads or removes the runs folder (a hand-over, a clean-up).
+// Whatever is waiting or under way, written now, whole, on the event loop: as the process exits,
+// and before anything outside this file reads or removes the runs folder (a hand-over, a clean-up).
 export function flushRuns() {
   for (const [abs, s] of slots) {
-    if (s.text !== undefined && s.textGen > s.done) {
-      try { writeAtomic(abs, s.text); } catch { /* as a crash would leave it */ }
-      s.done = s.textGen;
-    }
-    s.text = undefined;
-    if (s.tmp) try { rmSync(s.tmp, { force: true }); } catch { /* */ }
-    if (!s.busy) slots.delete(abs);
+    if (s.whole) try { writeAtomic(abs, s.whole()); } catch { /* as a crash would leave it */ }
+    settle(abs, s);
   }
 }
 
-// The file is being removed: nothing waiting for it is written, and nothing under way is renamed in.
+// The file is being removed: nothing waiting for it is written, and nothing under way lands.
 function dropWrites(path: string) {
   const s = slots.get(resolve(path));
-  if (!s) return;
-  s.done = s.gen;
-  s.text = undefined;
-  if (!s.busy) slots.delete(resolve(path));
+  if (s) settle(resolve(path), s);
+}
+
+// The file is as it should be without the queue: a write under way stands down, nothing waits.
+function settle(abs: string, s: Slot) {
+  s.epoch++;
+  s.whole = null;
+  s.rewrite = false;
+  s.queue = "";
+  if (s.tmp) try { rmSync(s.tmp, { force: true }); } catch { /* */ }
+  if (!s.busy) slots.delete(abs);
 }
 
 // Once every background write has finished (for tests and measurements).
@@ -307,18 +404,21 @@ const settling: (() => void)[] = [];
 export const runsSettled = (): Promise<void> =>
   [...slots.values()].some((s) => s.busy) ? new Promise((r) => settling.push(r)) : Promise.resolve();
 
-// A saved run as this process last left it: from memory while its write is still on the way, else
-// from disk. Files saved before saves were written compactly (pretty-printed) read the same.
+// A saved run as this process last left it: from memory while any of it may not be on disk yet,
+// else from the file, written either way (parseRun). A file that is neither is set aside as damaged
+// (readJsonFile) and read as none.
 function readRun(path: string): SavedRun | null {
-  const text = slots.get(resolve(path))?.text;
-  if (text !== undefined) try { return JSON.parse(text); } catch { /* read from disk */ }
-  return readJsonFile<SavedRun | null>(path, null) as SavedRun | null;
+  const whole = slots.get(resolve(path))?.whole;
+  if (whole) { const saved = parseRun(whole()); if (saved) return saved; }
+  let text: string;
+  try { text = readFileSync(path, "utf8"); } catch { return null; }
+  return parseRun(text) ?? (text.startsWith(LINES) ? null : readJsonFile<SavedRun | null>(path, null) as SavedRun | null);
 }
 // The names in the runs folder, with any whose first write hasn't reached it yet.
 function runNames(): string[] {
   let names: string[] = [];
   try { names = readdirSync(RUNS_DIR); } catch { /* none yet */ }
   const dir = resolve(RUNS_DIR);
-  for (const [abs, s] of slots) if (s.text !== undefined && dirname(abs) === dir && !names.includes(basename(abs))) names.push(basename(abs));
+  for (const [abs, s] of slots) if (s.whole && dirname(abs) === dir && !names.includes(basename(abs))) names.push(basename(abs));
   return names;
 }

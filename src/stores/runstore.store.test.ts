@@ -1,12 +1,16 @@
 // Which saved transcript a run picks up when a crew member had more than one quest in a
-// conversation: the one saved for the same work, and never another quest's. (What a restored
-// transcript looks like, and how it is written, is in tests/integration/long-runs.test.ts.)
+// conversation: the one saved for the same work, and never another quest's. Then how the file is
+// kept: a line added for each save, what a crash can leave of it, and a file from before lines.
+// (What a restored transcript looks like to the model is in tests/integration/long-runs.test.ts.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { REPO, enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("runstore");
-const { RunStore, runsSettled } = await import("./runstore.store.ts");
+const { RunStore, RUNS_DIR, runsSettled, flushRuns, savedRun, keptMessages } = await import("./runstore.store.ts");
 
 type Store = InstanceType<typeof RunStore>;
 const save = (s: Store, said: string) => s.save({ model: "m", turn: 1, messages: [{ role: "user", content: said }], authorOf: () => undefined, ops: [] });
@@ -98,4 +102,208 @@ test("a transcript is still found after a run that picked its run up broke off i
   const three = new RunStore("t-twice", "artificer", "e3:q3:artificer:3", ["e2", "e1"], { key: "step:3" });
   assert.equal(saidIn(three), "step 3, as e2 left it", "the nearest run's file");
   for (const s of [two, three]) s.finish();
+});
+
+// ---------- How the file is kept ----------
+type M = { role: "user" | "assistant"; content: any };
+const said = (i: number): M => ({ role: i % 2 ? "assistant" : "user", content: `m${i}: café ☕ ${"x".repeat(200)}` });
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => said(i));
+// One save, as the loop makes it: the messages so far, and the journal's count of the one call made each turn.
+const saveAt = (s: Store, messages: M[], turn: number, ops: [string, number][] = [["bash\nx", turn]]) => s.save({ model: "m", turn, messages, authorOf: (m) => (m.role === "assistant" ? "model-a" : undefined), ops });
+const linesOf = (path: string) => readFileSync(path, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l));
+const mode = (path: string) => statSync(path).mode & 0o777;
+
+test("a save adds one line holding only what is new, and never touches the lines before it", async () => {
+  const s = new RunStore("t-add", "scribe", "a1:-:scribe:1", undefined, { key: "step:1", brief: "b" });
+  const texts: string[] = [];
+  for (let n = 1; n <= 6; n++) { saveAt(s, upTo(n), n); await runsSettled(); texts.push(readFileSync(s.path, "utf8")); }
+  for (let i = 1; i < texts.length; i++) {
+    assert.ok(texts[i].startsWith(texts[i - 1]), "the file only grows at its end");
+    assert.ok(texts[i].length - texts[i - 1].length < 2 * JSON.stringify(said(i)).length, "by about one message, not by the transcript");
+  }
+  const lines = linesOf(s.path);
+  assert.deepEqual(lines[0], { v: 2, run: "a1:-:scribe:1", agent: "scribe", work: "step:1", brief: "b" });
+  assert.deepEqual(lines.slice(1).map((l) => [l.at, l.messages.length, l.ops]), [1, 2, 3, 4, 5, 6].map((n) => [n - 1, 1, [["bash\nx", n]]]));
+  assert.deepEqual(savedRun(s.path), { v: 2, run: "a1:-:scribe:1", agent: "scribe", model: "m", turn: 6, savedAt: lines[6].savedAt, messages: upTo(6),
+    authors: [null, "model-a", null, "model-a", null, "model-a"], ops: [["bash\nx", 6]], work: "step:1", brief: "b" });
+  assert.deepEqual([mode(s.path), mode(RUNS_DIR)], [0o600, 0o700], "private, written whole or added to");
+  // A count that didn't change isn't written again; one that did, or is new, is.
+  saveAt(s, upTo(7), 7, [["bash\nx", 6], ["bash\ny", 1]]);
+  await runsSettled();
+  assert.deepEqual(linesOf(s.path).at(-1).ops, [["bash\ny", 1]]);
+  assert.deepEqual(savedRun(s.path)?.ops, [["bash\nx", 6], ["bash\ny", 1]]);
+  s.finish();
+  assert.equal(existsSync(s.path), false);
+});
+
+test("the last message added to is a line that replaces it; history that changed is the file written whole", async () => {
+  const s = new RunStore("t-change", "scribe", "c1:-:scribe:1");
+  const messages = upTo(5);
+  saveAt(s, messages, 1);
+  saveAt(s, messages, 1); // nothing new: a line with no messages
+  // Carrying on past the turn limit adds to the last message where it stands.
+  messages[4].content = [{ type: "text", text: messages[4].content }, { type: "text", text: "carry on" }];
+  saveAt(s, messages, 2);
+  messages.push(said(5));
+  saveAt(s, messages, 3);
+  await runsSettled();
+  assert.deepEqual(linesOf(s.path).slice(1).map((l) => [l.at, l.messages.length]), [[0, 5], [5, 0], [4, 1], [5, 1]]);
+  assert.deepEqual(savedRun(s.path)?.messages, messages);
+  // The context made smaller: the earlier messages are other messages now.
+  const smaller: M[] = [messages[0], { role: "assistant", content: "[summary of what was done]" }, ...messages.slice(4)];
+  saveAt(s, smaller, 4);
+  await runsSettled();
+  assert.deepEqual(linesOf(s.path).slice(1).map((l) => [l.at, l.messages.length]), [[0, 4]], "one line again: nothing of the old history is left in the file");
+  assert.deepEqual(savedRun(s.path)?.messages, smaller);
+  // And it is added to from there, as before.
+  saveAt(s, [...smaller, said(6)], 5);
+  // A count that went away can't be said by a line either.
+  saveAt(s, [...smaller, said(6)], 6, []);
+  await runsSettled();
+  assert.deepEqual(linesOf(s.path).slice(1).map((l) => [l.at, l.messages.length]), [[0, 5]]);
+  assert.deepEqual([savedRun(s.path)?.turn, savedRun(s.path)?.ops], [6, []]);
+  s.finish();
+});
+
+test("a last line torn anywhere is left out: what reads is the save before it, whole, and the run that picks it up carries on from that", async () => {
+  const s = new RunStore("t-torn", "scribe", "t1:-:scribe:1");
+  for (let n = 1; n <= 3; n++) saveAt(s, upTo(n), n);
+  s.abandon();
+  await runsSettled();
+  const whole = readFileSync(s.path);
+  const lastLine = whole.lastIndexOf("\n", whole.length - 2) + 1;
+  const before = { turn: 2, messages: upTo(2), ops: [["bash\nx", 2]] };
+  const got = () => { const r = savedRun(s.path); return r && { turn: r.turn, messages: r.messages, ops: r.ops }; };
+  // Cut at every byte of the last line (some of them in the middle of a character).
+  for (let cut = lastLine; cut < whole.length - 1; cut++) {
+    writeFileSync(s.path, whole.subarray(0, cut));
+    assert.deepEqual(got(), before, `cut at byte ${cut - lastLine} of the last line`);
+  }
+  writeFileSync(s.path, whole.subarray(0, whole.length - 1)); // all of it but the line's end
+  assert.equal(got()?.turn, 3);
+  // What a power loss can leave after the last flushed byte.
+  for (const tail of [Buffer.alloc(300), Buffer.from("\n\n"), Buffer.from('{"at":2,"model":"m"'), Buffer.from("garbage\n")]) {
+    writeFileSync(s.path, Buffer.concat([whole.subarray(0, lastLine), tail]));
+    assert.deepEqual(got(), before);
+  }
+  // A line that doesn't follow on from the ones before it ends the reading too, whatever comes after.
+  const gap = JSON.stringify({ at: 9, model: "m", turn: 9, savedAt: 1, authors: [null], ops: [["bash\nx", 9]], messages: [said(9)] });
+  writeFileSync(s.path, Buffer.concat([whole.subarray(0, lastLine), Buffer.from(`${gap}\n`), whole.subarray(lastLine)]));
+  assert.deepEqual(got(), before);
+  assert.equal(keptMessages("t1"), 2);
+
+  // Left torn, it is picked up as the save before, and that run's first save writes the file whole.
+  writeFileSync(s.path, whole.subarray(0, whole.length - 40));
+  const next = new RunStore("t-torn", "scribe", "t2:-:scribe:1", "t1");
+  assert.deepEqual([next.path, next.restored?.turn, next.restored?.messages, next.restored?.ops], [s.path, 2, upTo(2), [["bash\nx", 2]]]);
+  saveAt(next, upTo(3), 3);
+  saveAt(next, upTo(4), 4);
+  await runsSettled();
+  assert.deepEqual(linesOf(s.path).map((l) => l.at ?? l.run), ["t2:-:scribe:1", 0, 3]);
+  assert.deepEqual(savedRun(s.path)?.messages, upTo(4));
+  next.finish();
+});
+
+test("a file from before lines (one JSON object, compact or pretty-printed) is read, picked up, and written on in lines", async () => {
+  for (const [thread, indent] of [["t-old-a", undefined], ["t-old-b", 2]] as const) {
+    const file = `${RUNS_DIR}/${thread}_scribe.json`;
+    const old = { v: 1, run: "o1:-:scribe:1", agent: "scribe", model: "m", turn: 3, savedAt: 1, messages: upTo(4), authors: [null, "model-a", null, "model-a"], ops: [["bash\nx", 3]], work: "step:2" };
+    writeFileSync(file, JSON.stringify(old, null, indent) + (indent ? "\n" : ""), { mode: 0o600 });
+    assert.deepEqual(savedRun(file), old);
+    assert.equal(keptMessages("o1"), 4);
+    assert.equal(new RunStore(thread, "scribe", "x:-:scribe:1", "o1", { key: "step:9" }).restored, null, "still only for the work it was saved for");
+    const next = new RunStore(thread, "scribe", "o2:-:scribe:1", "o1", { key: "step:2" });
+    assert.deepEqual([next.path, next.restored?.messages, next.restored?.authors, next.restored?.ops], [file, old.messages, old.authors, old.ops]);
+    assert.deepEqual(savedRun(file), old, "untouched until the run that took it saves");
+    saveAt(next, upTo(5), 4);
+    await runsSettled();
+    assert.deepEqual(linesOf(file).map((l) => l.at ?? l.v), [2, 0], "written whole, in lines, by its first save");
+    saveAt(next, upTo(6), 5);
+    next.abandon();
+    await runsSettled();
+    assert.deepEqual(linesOf(file).map((l) => l.at ?? l.v), [2, 0, 5], "and added to after that");
+    assert.deepEqual(savedRun(file), { v: 2, run: "o2:-:scribe:1", agent: "scribe", model: "m", turn: 5, savedAt: savedRun(file)!.savedAt, messages: upTo(6),
+      authors: [null, "model-a", null, "model-a", null, "model-a"], ops: [["bash\nx", 5]], work: "step:2" });
+    assert.equal(mode(file), 0o600);
+    rmSync(file);
+  }
+});
+
+test("lines waiting when the outpost closes are written there and then, once; a line never brings back a file that was removed", async () => {
+  const s = new RunStore("t-close", "scribe", "f1:-:scribe:1");
+  saveAt(s, upTo(1), 1);
+  await runsSettled();
+  for (let n = 2; n <= 5; n++) saveAt(s, upTo(n), n); // the first of these is on its way to disk, the rest wait
+  assert.equal(savedRun(s.path)?.turn, 5, "read from memory meanwhile");
+  flushRuns();
+  const flushed = readFileSync(s.path, "utf8");
+  assert.deepEqual(linesOf(s.path).slice(1).map((l) => [l.at, l.messages.length]), [[0, 5]]);
+  await runsSettled();
+  assert.equal(readFileSync(s.path, "utf8"), flushed, "the write that was under way stood down");
+  saveAt(s, upTo(6), 6);
+  await runsSettled();
+  assert.deepEqual(savedRun(s.path)?.messages, upTo(6));
+  // Ended on its own terms with a line on its way.
+  saveAt(s, upTo(7), 7);
+  s.finish();
+  await runsSettled();
+  assert.equal(existsSync(s.path), false);
+});
+
+test("a line that couldn't be written isn't followed by another: the next save writes the file whole", async () => {
+  const s = new RunStore("t-fail", "scribe", "w1:-:scribe:1");
+  saveAt(s, upTo(1), 1);
+  await runsSettled();
+  rmSync(s.path); // (the file went away under the run: adding to it fails)
+  saveAt(s, upTo(2), 2);
+  await runsSettled();
+  assert.equal(existsSync(s.path), false);
+  assert.equal(savedRun(s.path)?.turn, 2, "still held, to be written");
+  saveAt(s, upTo(3), 3);
+  await runsSettled();
+  assert.deepEqual(linesOf(s.path).slice(1).map((l) => [l.at, l.messages.length]), [[0, 3]]);
+  saveAt(s, upTo(4), 4);
+  await runsSettled();
+  assert.deepEqual(savedRun(s.path)?.messages, upTo(4));
+  s.finish();
+});
+
+test("a process killed while it is saving leaves a file that reads, and a run after the restart carries on from it", async () => {
+  // Another process saves as fast as it can (some saves alone, some waiting and going in together) until it is killed.
+  const script = join(process.cwd(), "saver.mts");
+  writeFileSync(script, `
+    const { RunStore, runsSettled } = await import(${JSON.stringify(join(REPO, "src/stores/runstore.store.ts"))});
+    const store = new RunStore("t-kill", "scribe", "k1:-:scribe:1");
+    const messages = [{ role: "user", content: "m0" }];
+    for (let i = 1; i < 3000; i++) {
+      messages.push({ role: i % 2 ? "assistant" : "user", content: "m" + i + " " + "x".repeat(3000) });
+      store.save({ model: "m", turn: i, messages, authorOf: () => undefined, ops: [["bash\\nx", i]] });
+      if (i % 3) await runsSettled();
+    }`);
+  const file = `${RUNS_DIR}/t-kill_scribe.json`;
+  const child = spawn(process.execPath, ["--import", "tsx", script], { stdio: ["ignore", "ignore", "pipe"] }); // node itself, so the kill reaches the process that is saving
+  let errors = "";
+  child.stderr.on("data", (d) => { errors += d; });
+  const gone = new Promise<void>((done) => child.on("exit", () => done()));
+  const size = () => { try { return statSync(file).size; } catch { return 0; } };
+  for (let i = 0; i < 6000 && size() < 400_000 && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 5));
+  child.kill("SIGKILL");
+  await gone;
+  assert.ok(size() >= 400_000, `the other process saved for a while before it was killed${errors && `: ${errors}`}`);
+
+  const left = savedRun(file)!;
+  assert.ok(left, "what it left can be read");
+  const n = left.messages.length;
+  assert.ok(n > 100, `${n} messages`);
+  assert.deepEqual(left.messages.map((m) => String(m.content).split(" ")[0]), Array.from({ length: n }, (_, i) => `m${i}`), "every message up to a save, in order, none twice");
+  assert.deepEqual([left.turn, left.ops], [n - 1, [["bash\nx", n - 1]]], "and the journal's counts as they were at that same save");
+
+  const next = new RunStore("t-kill", "scribe", "k2:-:scribe:1", "k1");
+  assert.deepEqual([next.path, next.restored?.messages.length], [file, n]);
+  saveAt(next, [...left.messages, said(n)] as M[], n);
+  saveAt(next, [...left.messages, said(n), said(n + 1)] as M[], n + 1);
+  next.abandon();
+  await runsSettled();
+  assert.deepEqual(linesOf(file).map((l) => l.at ?? l.run), ["k2:-:scribe:1", 0, n + 1]);
+  assert.equal(savedRun(file)?.messages.length, n + 2);
 });

@@ -17,7 +17,7 @@ const { setRetryWaitsForTests } = await import("../../src/services/run/retry.ser
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { OpJournal } = await import("../../src/services/run/oplog.service.ts");
-const { RunStore, RUNS_DIR, resumeMessages, transcriptText, pruneRuns, RESTORED_NOTE, flushRuns, runsSettled, liveTranscripts } = await import("../../src/stores/runstore.store.ts");
+const { RunStore, RUNS_DIR, resumeMessages, transcriptText, pruneRuns, RESTORED_NOTE, flushRuns, runsSettled, liveTranscripts, savedRun } = await import("../../src/stores/runstore.store.ts");
 const { compact, pruneToolResults, tailStart, keptPairs, fallbackSummary, validSummary, SECTIONS, SUMMARY_MARK, CLEARED, SUMMARY_SYSTEM } = await import("../../src/services/run/compaction.service.ts");
 const { spillOutput, pruneSpill, SPILL_DIR } = await import("../../src/stores/spill.store.ts");
 const { campPath, rl } = await import("../../src/tools/tools.tool.ts");
@@ -237,7 +237,7 @@ test("a run is saved every turn and its file is gone when it ends; one that fail
   let ran: string[] = [];
   let savedMidRun: any = null;
   const file = `${RUNS_DIR}/t-save_scribe.json`;
-  const shell = shellTool(async ({ command }) => { ran.push(command); await runsSettled(); savedMidRun = JSON.parse(readFileSync(file, "utf8")); return `did ${command}`; });
+  const shell = shellTool(async ({ command }) => { ran.push(command); await runsSettled(); savedMidRun = savedRun(file); return `did ${command}`; });
   let turn = 0;
   script = () => [{ tools: [{ name: "bash", input: { command: "gh issue create" } }] }, { text: "All done." }][turn++] ?? { text: "done" };
   const ok = await withExpedition({ id: "e1", thread: "t-save" }, () => runAgent(specWith([shell]) as any, "File the issue", { plain: true }));
@@ -253,7 +253,7 @@ test("a run is saved every turn and its file is gone when it ends; one that fail
   await assert.rejects(withExpedition({ id: "e2", thread: "t-save" }, () => runAgent(specWith([shell]) as any, "Open the pull request, then announce it", { plain: true })));
   assert.deepEqual(ran, ["gh pr create"]);
   await runsSettled();
-  const left = JSON.parse(readFileSync(file, "utf8"));
+  const left = savedRun(file)!;
   assert.deepEqual(left.messages.map((m: any) => m.role), ["user", "assistant", "user"]);
   assert.deepEqual(left.ops.map((o: any) => o[1]), [1], "the journal's count of that call is kept with it");
 
@@ -303,7 +303,7 @@ test("a call that was under way when the run broke off is re-issued under its ol
   assert.match(api.seen[1].body.messages.at(-1).content[0].content, /Recorded result reused[\s\S]*release v2 published/);
 });
 
-test("a save is written in the background: compactly, the latest winning, never over a removed file; one still on its way is read from memory", async () => {
+test("a save is written in the background: a line for each, in order, never into a removed file; one still on its way is read from memory", async () => {
   const file = `${RUNS_DIR}/t-queue_scribe.json`;
   const msgs: any[] = [{ role: "user", content: "go" }];
   const first = new RunStore("t-queue", "scribe", "q1:-:scribe:1");
@@ -317,9 +317,10 @@ test("a save is written in the background: compactly, the latest winning, never 
   assert.equal(next.path, first.path);
   assert.deepEqual([next.restored?.turn, next.restored?.messages.length, next.restored?.ops], [19, 21, [["bash\nx", 19]]]);
   await runsSettled();
-  const text = readFileSync(file, "utf8");
-  assert.equal(JSON.parse(text).turn, 19);
-  assert.ok(!text.includes("\n"), "no indentation");
+  const lines = readFileSync(file, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((l) => l.at ?? `v${l.v}`), ["v2", 0, ...Array.from({ length: 19 }, (_, i) => i + 2)], "what the file is of, then a line for each save, each starting where the one before ended");
+  assert.deepEqual(lines.slice(1).map((l) => l.messages.length), [2, ...Array(19).fill(1)], "and holding only what was new");
+  assert.deepEqual([savedRun(file)?.turn, savedRun(file)?.messages.length, savedRun(file)?.ops], [19, 21, [["bash\nx", 19]]]);
   assert.deepEqual(readdirSync(RUNS_DIR).filter((f) => f.includes(".tmp-")), []);
   // Finished while a save is on its way: the file stays gone.
   next.save({ model: "m", turn: 20, messages: msgs, authorOf: () => undefined, ops: [] });
@@ -330,7 +331,7 @@ test("a save is written in the background: compactly, the latest winning, never 
   const last = new RunStore("t-queue", "scribe", "q3:-:scribe:1");
   last.save({ model: "m", turn: 1, messages: msgs, authorOf: () => undefined, ops: [] });
   flushRuns();
-  assert.equal(JSON.parse(readFileSync(file, "utf8")).run, "q3:-:scribe:1");
+  assert.equal(savedRun(file)?.run, "q3:-:scribe:1");
   last.abandon();
   await runsSettled();
   // A transcript saved pretty-printed, as before, still loads.
@@ -356,9 +357,9 @@ test("a transcript some saves behind the journal (the last writes lost in a cras
   await runsSettled();
   // The crash took every save after the push was asked for: three of them (its result, the
   // reply asking for the pull request, that one's result). The journal has both calls as done.
-  assert.equal(JSON.parse(readFileSync(file, "utf8")).messages.length, 5);
+  assert.equal(savedRun(file)?.messages.length, 5);
   writeFileSync(file, early);
-  assert.deepEqual(JSON.parse(early).messages.map((m: any) => m.role), ["user", "assistant"]);
+  assert.deepEqual(savedRun(file)?.messages.map((m: any) => m.role), ["user", "assistant"]);
 
   // The reply: the model makes the same two calls again (it doesn't know they ran), then the new one.
   turn = 0; api.seen.length = 0; events.length = 0;
