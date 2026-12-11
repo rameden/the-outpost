@@ -576,6 +576,10 @@ const SANDBOX_STOPPED = /Operation not permitted|Read-only file system|Permissio
 const SANDBOX_HINT = "\n\n[Ran in the sandbox: no network (beyond any hosts the user allowed), and writes only inside this project. If that is why it failed " +
   "(an install, a download, a push), call bash again with unsandboxed: true and the user will be asked. Only that command: " +
   "a test or check that simply fails doesn't need it, and your next commands go through the sandbox as usual.]";
+// macOS's `open` (an app, a file, a link) is refused in the sandbox, and says so only as "error -54".
+const OPEN_REFUSED = /LSOpen\w*\(\) failed.*error -54/;
+const OPEN_HINT = "\n\n[The sandbox doesn't let a command open an app, a file or a link (macOS's `open`): what it opened would run outside the sandbox. " +
+  "If opening it is the point, call bash again with unsandboxed: true and the user will be asked.]";
 
 // Commands don't see the camp's secrets: API keys, tokens and passwords in its environment are
 // left out (childEnv in sandbox.service.ts). The owner can let a name through on purpose with
@@ -752,6 +756,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         const out = await go({ sandbox: sandboxPlanFor(startDir, self), env });
         if (!/^(Exit code|Couldn't run)/.test(out)) return out;
         const hosts = refusedSince(from);
+        if (OPEN_REFUSED.test(out)) return out + OPEN_HINT;
         return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + SANDBOX_HINT;
       }
       if (campMode.unattended) {
