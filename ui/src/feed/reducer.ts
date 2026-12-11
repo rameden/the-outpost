@@ -8,6 +8,7 @@
 
 import type { AskKind, Attached, CampEvent, EventOf, Workspaces } from "../types/camp.ts";
 import { askOutcome, heldAnswer } from "./asks.ts";
+import { askEnd, type AskEnd } from "../../../src/shared/askend.ts";
 
 import { w, atCamp } from "../utils/words.ts";
 import { leadName, shown } from "../utils/format.ts";
@@ -35,7 +36,7 @@ export type SteerNode = { kind: "steer"; id: string; text: string }; // what you
 // plan set aside unstarted ("replaced" by a newer plan, or "removed").
 export type AskNode = { kind: "ask"; id: string; askId: string; askKind: AskKind; title: string; body: string; who: string; outcome: string | null; listed?: boolean; plain?: string; // plain: what it does, in plain words
   held?: boolean; started?: string; waiting?: { ask: string; held: string }[]; aside?: "replaced" | "removed";
-  lapsed?: boolean; // lapsed: never answered (the camp restarted): the card says so in the pack that's on now
+  ended?: Exclude<AskEnd, "you">; // ended: how it ended without your answer (its run stopped, the camp closing…): the card says so in the pack that's on now
   like?: string }; // like: on a shell command, the pattern "Always allow commands like this" offers
 // The plan you approved, as a list that fills in: each numbered step, and the quests carrying it out.
 // ended: how the run finished, once it has (a step still out then was cut short).
@@ -368,8 +369,9 @@ function explainAsk(s: FeedState, e: EventOf<"explained">) {
 function resolveAsk(s: FeedState, e: EventOf<"answered">) {
   const ask = s.asks.find((a) => a.id === e.id);
   if (!ask) return;
-  const held = !e.lapsed && heldAnswer(e.answer);
-  s.items = replaceNode(s.items, ask.node, (n) => (n.kind === "ask" ? { ...n, outcome: askOutcome(n.askKind, e.answer, e.lapsed), ...(e.lapsed ? { lapsed: true } : {}), ...(held && n.askKind === "plan" ? { held: true } : {}) } : n));
+  const why = askEnd(e);
+  const held = why === "you" && heldAnswer(e.answer);
+  s.items = replaceNode(s.items, ask.node, (n) => (n.kind === "ask" ? { ...n, outcome: askOutcome(n.askKind, e.answer, why), ...(why !== "you" ? { ended: why } : {}), ...(held && n.askKind === "plan" ? { held: true } : {}) } : n));
   s.asks = s.asks.filter((a) => a.id !== e.id);
   setCrew(s, ask.who, "active");
   // Still waiting only if another of its questions is open.

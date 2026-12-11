@@ -57,13 +57,14 @@ const PHRASE: Record<Sort, (n: number) => string> = {
 };
 const ORDER: Sort[] = ["read", "search", "list", "command", "edit", "web", "other"];
 
-export type StepsSummary = { text: string; allowed: number; declined: number; who: string[]; last?: string };
+// unanswered: cards that came down without your answer (their run stopped, the camp closing…), neither allowed nor turned down.
+export type StepsSummary = { text: string; allowed: number; declined: number; unanswered: number; who: string[]; last?: string };
 
 // One line for a stretch: what was done, what you let through or turned down, and who did it.
 export function summarize(nodes: FeedNode[]): StepsSummary {
   const counts = new Map<Sort, number>();
   const who = new Set<string>();
-  let allowed = 0, declined = 0, switched = 0;
+  let allowed = 0, declined = 0, unanswered = 0, switched = 0;
   let last: string | undefined;
   for (const n of nodes) {
     if (n.kind === "tool") {
@@ -72,10 +73,10 @@ export function summarize(nodes: FeedNode[]): StepsSummary {
       who.add(n.who);
       last = `${n.tool} ${n.input}`;
     } else if (n.kind === "route") { if (n.switched) switched++; who.add(n.who); }
-    else if (n.kind === "ask") { if (n.outcome?.startsWith("✕")) declined++; else allowed++; who.add(n.who); }
+    else if (n.kind === "ask") { if (n.ended) unanswered++; else if (n.outcome?.startsWith("✕")) declined++; else allowed++; who.add(n.who); }
   }
   const parts = ORDER.filter((s) => counts.get(s)).map((s) => PHRASE[s](counts.get(s)!));
   if (switched) parts.push(`switched model${switched > 1 ? ` ${switched}×` : ""}`);
   const text = parts.length ? parts.join(", ") : nodes.some((n) => n.kind === "route") ? "picked a model" : "approvals";
-  return { text: text[0].toUpperCase() + text.slice(1), allowed, declined, who: [...who], last };
+  return { text: text[0].toUpperCase() + text.slice(1), allowed, declined, unanswered, who: [...who], last };
 }

@@ -23,6 +23,10 @@ const { listener } = await import("../../routes/router.ts");
 const { runRoutes } = await import("../../routes/run.routes.ts");
 const { TOKEN } = await import("../outposts/key.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
+const { withExpedition, askingFor } = await import("../run/context.service.ts");
+const { emit } = await import("../run/events.service.ts");
+const { markCampClosing } = await import("../run/oplog.service.ts");
+const { lastAsked } = await import("../jobs/nightshift.service.ts");
 
 test("the ntfy server is taken as an origin, and anything more or less than one is refused", () => {
   assert.equal(ntfyOrigin("https://ntfy.sh"), "https://ntfy.sh");
@@ -54,7 +58,7 @@ test("waiting between polls leaves no listener behind, however many times it's d
 // ---------- The two ways in from away ----------
 
 // A stand-in ntfy: what the outpost publishes is kept, and a press is pushed down the reply topic's stream.
-type Notice = { topic: string; title: string; message: string; actions?: { label: string; body: string }[] };
+type Notice = { topic: string; title: string; message: string; actions?: { label: string; body: string }[]; sequence_id?: string; priority?: number };
 const published: Notice[] = [];
 const subscribers = new Set<http.ServerResponse>();
 const ntfy = http.createServer((req, res) => {
@@ -184,4 +188,102 @@ test("every kind of ask, through both doors from away: the phone takes what the 
   } finally {
     setPhoneSettings({ topic: TOPIC, server: NTFY });
   }
+});
+
+// ---------- The notification comes down with its card (A3) ----------
+// Each notification is sent under its card's id as ntfy's sequence id, and when the card ends any
+// way but a press on that notification, one with the same id and no buttons takes its place and
+// says what happened (ntfy replaces a notification sent again under the same sequence id).
+
+const sentFor = (id: string) => published.filter((n) => n.sequence_id === id);
+// What took a card's notification's place, once it's there.
+const replaced = (id: string) => until(`the notification for ${id} replaced`, () => sentFor(id).length > 1 && sentFor(id).at(-1));
+
+test("a notification is sent under its card's id", async () => {
+  const card = await raise({ kind: "plan" });
+  assert.equal(card.notice.sequence_id, card.id);
+  answerAsk(card.id, "n");
+  await card.said;
+});
+
+test("a card answered on the page: its notification is replaced by one with no buttons that says it was answered", async () => {
+  const card = await raise({ kind: "plan" });
+  assert.ok(card.notice.actions?.length, "it had buttons");
+  answerAsk(card.id, "y");
+  const now = await replaced(card.id);
+  assert.equal(now.actions, undefined);
+  assert.equal(now.title, card.notice.title);
+  assert.match(now.message, /^Answered elsewhere/);
+  assert.ok((now.priority ?? 3) < 3, "it comes in quietly");
+});
+
+test("a card answered by a press on its notification: nothing more is sent for it (the press took it down)", async () => {
+  const card = await raise({ kind: "plan" });
+  press(card.notice.actions![0].body);
+  assert.equal(await card.said, "y");
+  const marker = await raise({ kind: "plan" });
+  answerAsk(marker.id, "n");
+  await replaced(marker.id); // sent after anything that would have been sent for the first
+  assert.equal(sentFor(card.id).length, 1);
+});
+
+test("a press from the phone counts as you being about, as an answer from the page does (A10)", async () => {
+  const card = await raise({ kind: "plan" });
+  const before = lastAsked();
+  await new Promise((ok) => setTimeout(ok, 5));
+  press(card.notice.actions![0].body);
+  await card.said;
+  assert.ok(lastAsked() > before);
+});
+
+// A card put up inside a run, as a run's are, and how it's ended.
+async function raiseIn(run: { signal?: AbortSignal; call?: AbortSignal }) {
+  let id = "";
+  const body = `Ask number ${++raised}.`;
+  const asking = () => ask({ kind: "plan", title: "A plan", body }, (i) => (id = i));
+  const said = withExpedition({ id: `run-${raised}`, signal: run.signal }, () => (run.call ? askingFor(run.call, asking) : asking()));
+  const notice = await until(`the notification for ${id}`, () => published.find((n) => n.message.startsWith(body)));
+  return { id, said, notice };
+}
+
+test("a card withdrawn by Stop: its notification is replaced, and says the run was stopped", async () => {
+  const stop = new AbortController();
+  const card = await raiseIn({ signal: stop.signal });
+  stop.abort();
+  assert.equal(await card.said, "n");
+  const now = await replaced(card.id);
+  assert.equal(now.actions, undefined);
+  assert.match(now.message, /^Not answered: the \w+ was stopped/);
+});
+
+test("a card withdrawn by the outpost closing: its notification is replaced, and says so", async () => {
+  const stop = new AbortController();
+  const card = await raiseIn({ signal: stop.signal });
+  markCampClosing(true);
+  try { stop.abort(); assert.equal(await card.said, "n"); } finally { markCampClosing(false); }
+  const now = await replaced(card.id);
+  assert.equal(now.actions, undefined);
+  assert.match(now.message, /^Not answered: the \w+ closed/);
+});
+
+test("a card withdrawn because what asked it is gone: its notification is replaced, and says so", async () => {
+  const call = new AbortController();
+  const card = await raiseIn({ call: call.signal });
+  call.abort();
+  assert.equal(await card.said, "n");
+  const now = await replaced(card.id);
+  assert.equal(now.actions, undefined);
+  assert.match(now.message, /^Not answered: what asked it had ended/);
+});
+
+// Nothing ends a card this way yet: a card's time limit is still to come (A5). The event it will send is sent here by hand.
+test("a card that lapsed: its notification is replaced, and says it lapsed", async () => {
+  const card = await raise({ kind: "plan" });
+  emit({ type: "answered", id: card.id, answer: "n", why: "lapsed" });
+  const now = await replaced(card.id);
+  assert.equal(now.actions, undefined);
+  assert.match(now.message, /^Lapsed: nobody answered it in time/);
+  answerAsk(card.id, "n");
+  await card.said;
+  assert.equal(sentFor(card.id).length, 2, "only once");
 });

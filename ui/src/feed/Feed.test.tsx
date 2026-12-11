@@ -472,3 +472,26 @@ test("a quest's worktree chip names the branch, or the repository when it works 
   const chips = [...document.querySelectorAll(".lg-step")].map((q) => [...q.querySelectorAll(".quest-tree code")].map((c) => c.textContent));
   expect(chips).toEqual([["outpost/quest-q1"], ["links/web", "links/api", "links/docs"]]);
 });
+
+// A card that came down without your answer (A7) is drawn again in the pack that's on, as one that
+// lapsed in a restart always was.
+test("a card withdrawn by Stop reads in the pack that's on now, and not as a no", async () => {
+  const { PACKS } = await import("../../../src/shared/packs.ts");
+  const { setWords } = await import("../utils/words.ts");
+  const store = createFeedStore();
+  try {
+    setWords("starship", PACKS);
+    render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+    send(store,
+      { type: "expedition_start", id: "exp-w", task: "Tidy up", source: "user" },
+      { type: "ask", id: "ask-w", kind: "plan", title: "📋 Plan", body: "1. Tidy the build folder", expeditionId: "exp-w" },
+      { type: "answered", id: "ask-w", answer: "n", why: "stopped", expeditionId: "exp-w" },
+    );
+    expect(screen.getByText("Not answered (the voyage was stopped)")).toBeTruthy();
+    cleanup();
+    setWords(undefined);
+    render(<Feed key="guild" store={store} onReply={() => {}} onExample={() => {}} />);
+    expect(screen.getByText("Not answered (the expedition was stopped)")).toBeTruthy();
+    expect(screen.queryByText(/Plan stopped|Declined/)).toBeNull();
+  } finally { setWords(undefined); }
+});

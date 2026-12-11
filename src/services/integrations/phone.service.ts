@@ -3,7 +3,11 @@
 //   "phone": { "topic": "camp-<long random string>", "server": "https://ntfy.sh", "approve": ["plan", "job", "question"] }
 // Subscribe to that topic in the ntfy app. You then get a notification when the camp needs a
 // decision, when a scheduled job reports, and when a long expedition ends. Approve / Decline
-// buttons on the notification answer it.
+// buttons on the notification answer it. A decision's notification is sent under its card's id
+// (ntfy's sequence id): a press takes it down, and when the card ends any other way (answered at
+// your desk, its run stopped, the camp closing) one with no buttons takes its place and says so.
+// That needs ntfy 2.16 or later, on the server and the app; an older one shows it as a second
+// notification.
 //
 // What to know before turning it on:
 //  - The text of each approval (the plan, the question, the command) is sent to the ntfy server.
@@ -21,6 +25,8 @@ import { phoneSettings } from "../outposts/settings.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { w } from "../crew/words.service.js";
+import { noteAsked } from "../jobs/nightshift.service.js";
+import { askEnd, type AskEnd } from "../../shared/askend.js";
 
 const DEFAULT_APPROVE = ["plan", "job", "question"];
 // What goes on GitHub under your name is read and approved in mission control, whatever "approve" lists.
@@ -28,6 +34,9 @@ const AT_YOUR_DESK = ["post", "describe"];
 const NONCE = randomBytes(4).toString("hex"); // replies only count for this launch's questions
 
 type Answerer = (askId: string, answer: string) => boolean;
+// What the bridge keeps while it runs. started: when each long expedition began. notified: the cards
+// that have a notification up, and what it said. pressed: the cards answered by a press on theirs.
+type Bridge = { started: Map<string, number>; notified: Map<string, { title: string; body: string }>; pressed: Set<string> };
 
 // Whether a phone's button may give this answer to this ask. First the rule for every answer from off
 // the outpost's machine, the same one the page opened on another machine goes through
@@ -95,12 +104,27 @@ function askNotice(e: Extract<CampEvent, { type: "ask" }>, cfg: NonNullable<Retu
   return { title: `${OUTPOST.name}: ${askTitle(e.kind)}`, message: e.body + note, extra: { priority: 4, tags: ["compass"], ...(actions.length ? { actions } : {}) } };
 }
 
-function onCampEvent(e: CampEvent, started: Map<string, number>) {
+// What takes a card's notification's place when the card ends any way but a press on it.
+const ENDED: Record<AskEnd, () => string> = {
+  you: () => "Answered elsewhere, so there's nothing to do here.",
+  stopped: () => `Not answered: the ${w("expedition")} was stopped, so nothing was done.`,
+  closed: () => `Not answered: the ${w("camp")} closed, so nothing was done.`,
+  gone: () => "Not answered: what asked it had ended, so nothing was done.",
+  lapsed: () => "Lapsed: nobody answered it in time, so nothing was done.",
+};
+
+function onCampEvent(e: CampEvent, { started, notified, pressed }: Bridge) {
   const cfg = phoneConfig();
   if (!cfg) return;
   if (e.type === "ask") {
     const n = askNotice(e, cfg);
-    void publish(cfg, n.title, n.message, n.extra);
+    notified.set(e.id, { title: n.title, body: e.body });
+    void publish(cfg, n.title, n.message, { ...n.extra, sequence_id: e.id });
+  } else if (e.type === "answered") {
+    const was = notified.get(e.id);
+    notified.delete(e.id);
+    if (!was || pressed.delete(e.id)) return; // a press on it took it down already (its button clears it)
+    void publish(cfg, was.title, `${ENDED[askEnd(e)]()}\n\n${was.body}`, { sequence_id: e.id, priority: 2 });
   } else if (e.type === "job" && e.outcome === "reported") void publish(cfg, `${OUTPOST.name}: ${e.name}`, e.text ?? "", { tags: ["incoming_envelope"] });
   else if (e.type === "expedition_start" && e.source !== "job") started.set(e.id, Date.now());
   else if (e.type === "expedition_end") {
@@ -111,7 +135,7 @@ function onCampEvent(e: CampEvent, started: Map<string, number>) {
 }
 
 // Listen for button presses on the reply topic (a long-lived outgoing request), reconnecting as needed.
-async function listen(answer: Answerer, stop: AbortSignal) {
+async function listen(answer: Answerer, stop: AbortSignal, pressed: Set<string>) {
   let wait = 2000;
   while (!stop.aborted) {
     const cfg = phoneConfig();
@@ -135,7 +159,10 @@ async function listen(answer: Answerer, stop: AbortSignal) {
           // rule its buttons were drawn from: a press for something the phone doesn't answer does nothing.
           const q = r && openAsks().find((a) => a.id === r.askId);
           const cfg = phoneConfig();
-          if (r && q && cfg && phoneTakes(q, r.answer, cfg.approve)) answer(r.askId, r.answer);
+          if (!r || !q || !cfg || !phoneTakes(q, r.answer, cfg.approve)) continue;
+          noteAsked(); // you're about, as when you answer on the page (the night shift waits for quiet)
+          pressed.add(r.askId);
+          if (!answer(r.askId, r.answer)) pressed.delete(r.askId);
         }
       }
     } catch { /* dropped: try again */ }
@@ -156,9 +183,9 @@ export const sleep = (ms: number, stop: AbortSignal) => new Promise<void>((ok) =
 
 // Mission control calls this once. Returns a function that stops it.
 export function startPhoneBridge(answer: Answerer): () => void {
-  const started = new Map<string, number>();
+  const bridge: Bridge = { started: new Map(), notified: new Map(), pressed: new Set() };
   const stop = new AbortController();
-  const off = onEvent((e) => onCampEvent(e, started));
-  void listen(answer, stop.signal);
+  const off = onEvent((e) => onCampEvent(e, bridge));
+  void listen(answer, stop.signal, bridge.pressed);
   return () => { off(); stop.abort(); };
 }

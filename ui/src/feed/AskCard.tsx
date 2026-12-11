@@ -25,8 +25,8 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   const [pattern, setPattern] = useState<string | null>(null);
   const kind = ask.askKind;
   const resolved = ask.outcome !== null;
-  // Kept as it was worked out, except "not answered (the camp was restarted)": that names the pack's word, so it's worked out again.
-  const outcome = ask.lapsed ? askOutcome(kind, "", true) : ask.outcome;
+  // Kept as it was worked out, except how it ended without your answer ("not answered (the camp was restarted)"): that names the pack's words, so it's worked out again.
+  const outcome = ask.ended ? askOutcome(kind, "", ask.ended) : ask.outcome;
 
   async function answer(value: string) {
     setSending(true);

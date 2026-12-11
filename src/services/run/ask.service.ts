@@ -7,6 +7,8 @@ import { currentCallGone, currentExpeditionId, currentQuestId, currentSignal } f
 import { CREW } from "../crew/crew.service.js";
 import { explainAsk } from "./explain.service.js";
 import { say } from "../crew/words.service.js";
+import { campClosing } from "./oplog.service.js";
+import type { AskEnd } from "../../shared/askend.js";
 
 // waiting: on a plan, the plans from its conversation already waiting to start.
 // like: on a shell command, the pattern "Always allow commands like this" offers (shell.service.ts), if there is one.
@@ -72,26 +74,38 @@ let nextId = Date.now();
 // goes for a call that's gone (askingFor, context.service.ts): a CLI's call that it exited, crashed
 // or gave up on, or whose run has ended. Nothing is asked for it, and what it asked is withdrawn:
 // the card comes down, it's answered "no", and a yes that comes later runs nothing.
+// The "answered" event says why the card ended (AskEnd): you, or the run stopped, the outpost
+// closing, or what asked it gone, so neither the page nor the phone shows a withdrawal as your no.
 export async function ask(q: Question, asked?: (id: string) => void, settle?: (answer: string) => string): Promise<string> {
-  const ends = [currentSignal(), currentCallGone()].filter((s): s is AbortSignal => !!s);
-  if (ends.some((s) => s.aborted)) return "n";
+  const run = currentSignal(), call = currentCallGone();
+  const ends: [AbortSignal, () => Withdrawn][] = [];
+  if (run) ends.push([run, runEnd]);
+  if (call) ends.push([call, () => "gone"]);
+  if (ends.some(([s]) => s.aborted)) return "n";
   const id = `ask_${++nextId}`;
   asked?.(id);
   emit({ type: "ask", id, ...q, questId: currentQuestId(), lead: CREW.quartermaster.name });
   explainAsk(id, q); // in plain words, if you turned that on: it joins the card when it's ready
   let off = () => {};
-  const withdrawn = new Promise<string>((ok) => {
-    const on = () => { withdraw(id); ok("n"); };
-    for (const s of ends) s.addEventListener("abort", on, { once: true });
-    off = () => { for (const s of ends) s.removeEventListener("abort", on); };
+  // Whichever comes first ends it: an answer, or one of the ends, and that one is why (a stopped
+  // run's call goes after its run, so that's "stopped"). A card on the page that's withdrawn has
+  // its why kept by withdraw(); one asked in the terminal is let go of here.
+  const withdrawn = new Promise<{ why: Withdrawn }>((ok) => {
+    const ons = ends.map(([s, end]) => [s, () => { const why = end(); withdraw(id, why); ok({ why }); }] as const);
+    for (const [s, on] of ons) s.addEventListener("abort", on, { once: true });
+    off = () => { for (const [s, on] of ons) s.removeEventListener("abort", on); };
   });
-  let given: string;
-  try { given = (await (ends.length ? Promise.race([asker({ ...q, id }), withdrawn]) : asker({ ...q, id }))).trim(); }
+  let ended: string | { why: Withdrawn };
+  try { ended = await (ends.length ? Promise.race([asker({ ...q, id }), withdrawn]) : asker({ ...q, id })); }
   finally { off(); }
+  const given = typeof ended === "string" ? ended.trim() : "n";
   const answer = settle ? settle(given) : given;
-  emit({ type: "answered", id, answer });
+  emit({ type: "answered", id, answer, why: typeof ended === "string" ? closed.get(id) ?? "you" : ended.why });
   return answer;
 }
+type Withdrawn = Exclude<AskEnd, "you">;
+// A run's signal is aborted by Stop, or by the outpost closing (closeQueue marks that first).
+const runEnd = (): Withdrawn => (campClosing() ? "closed" : "stopped");
 
 // ---------- Approvals answered from the browser ----------
 // Each remembers its expedition, so stopping one expedition only declines its own questions.
@@ -105,32 +119,32 @@ export const openAsks = () => [...pendingAsks.entries()].map(([id, { q }]) => ({
 export const isWaiting = (id: string) => pendingAsks.has(id);
 // How the questions that closed lately closed, so a late answer can be told which (a few hundred
 // are kept: an answer comes within minutes of its card closing, or not at all).
-const closed = new Map<string, "answered" | "withdrawn">();
-const noteClosed = (id: string, how: "answered" | "withdrawn") => {
+const closed = new Map<string, AskEnd>();
+const noteClosed = (id: string, how: AskEnd) => {
   closed.set(id, how);
   if (closed.size > 500) closed.delete(closed.keys().next().value!);
 };
 // Whether a question that isn't waiting any more was withdrawn (its run stopped or ended, or the
 // call that asked it is gone) rather than answered.
-export const wasWithdrawn = (id: string) => closed.get(id) === "withdrawn";
+export const wasWithdrawn = (id: string) => (closed.get(id) ?? "you") !== "you";
 // Answer one. False: it isn't waiting any more (it was answered already, or withdrawn).
 export function answerAsk(id: string, answer: string): boolean {
   const pending = pendingAsks.get(id);
   if (!pending) return false;
   pendingAsks.delete(id);
-  noteClosed(id, "answered");
+  noteClosed(id, "you");
   pending.resolve(answer);
   return true;
 }
-// Nobody is waiting for this question's answer any more: it's taken down, answered "no".
-function withdraw(id: string) {
+// Nobody is waiting for this question's answer any more: it's taken down, answered "no", and why is kept.
+function withdraw(id: string, why: Withdrawn) {
   const pending = pendingAsks.get(id);
   if (!pending) return;
   pendingAsks.delete(id);
-  noteClosed(id, "withdrawn");
+  noteClosed(id, why);
   pending.resolve("n");
 }
-// An expedition was stopped: the approvals it's waiting on are answered with "no".
+// An expedition was stopped, or the outpost is closing: the approvals it's waiting on are answered with "no".
 export function declineAsksOf(expeditionId: string) {
-  for (const [askId, p] of pendingAsks) if (p.expeditionId === expeditionId) withdraw(askId);
+  for (const [askId, p] of pendingAsks) if (p.expeditionId === expeditionId) withdraw(askId, runEnd());
 }

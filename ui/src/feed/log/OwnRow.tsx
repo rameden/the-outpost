@@ -32,6 +32,7 @@ export function OwnRow({ steps, now, view, children }: { steps: StepsNode; now?:
           {sum.text}
           {sum.allowed > 0 && <span className="steps-tag">{sum.allowed} approved</span>}
           {sum.declined > 0 && <span className="steps-tag bad">{sum.declined} declined</span>}
+          {sum.unanswered > 0 && <span className="steps-tag">{sum.unanswered} not answered</span>}
         </>}
         says={now ? "working" : undefined}
         open={open}

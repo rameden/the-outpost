@@ -291,7 +291,7 @@ test("the saved feed reloads, with anything left open closed off", () => {
   assert.equal(events.length, 8);
   const closing = events.slice(5) as any[];
   assert.deepEqual(closing.map((e) => e.type), ["answered", "return", "expedition_end"]);
-  assert.ok(closing[0].lapsed);
+  assert.equal(closing[0].why, "closed"); // the outpost closed before it was answered: not a no from you
   assert.equal(closing[2].status, "interrupted");
   assert.deepEqual(closing.map((e) => e.seq), [6, 7, 8]);
   assert.equal(loadFeed(800).length, 8, "loading again adds nothing");

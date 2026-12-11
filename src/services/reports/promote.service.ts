@@ -36,6 +36,7 @@ import { appCommit } from "../outposts/version.service.js";
 import { w } from "../crew/words.service.js";
 import { plural } from "../../utils/text.js";
 import { campDir } from "../../config/paths.js";
+import { askEnd } from "../../shared/askend.js";
 
 export type Promoted = {
   id: string;          // the case's id (and its folder's name under camp/evals/)
@@ -386,7 +387,7 @@ export async function promoteRun(expedition: string, opts: { expect?: string } =
   const answers = new Map(eventsOf(events, "answered").map((a) => [a.id, a] as const));
   const asks = eventsOf(events, "ask").slice(0, 40).map((q) => {
     const a = answers.get(q.id);
-    return { kind: q.kind, title: redact(q.title ?? ""), body: clip(redact(q.body ?? ""), MAX_ASK), ...(a && !a.lapsed ? { answer: clip(redact(a.answer ?? ""), MAX_ASK) } : {}) };
+    return { kind: q.kind, title: redact(q.title ?? ""), body: clip(redact(q.body ?? ""), MAX_ASK), ...(a && askEnd(a) === "you" ? { answer: clip(redact(a.answer ?? ""), MAX_ASK) } : {}) };
   });
 
   const given = feedbackFor(expedition);

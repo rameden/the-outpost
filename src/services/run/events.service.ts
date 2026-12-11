@@ -1,6 +1,7 @@
 // The camp's event stream. Everything a character does is emitted here once;
 // the terminal prints it (attachConsole) and mission control streams it to the browser.
 
+import type { AskEnd } from "../../shared/askend.js";
 import { EventEmitter } from "node:events";
 import { currentExpeditionId, inSideRun } from "./context.service.js";
 import { dateTime } from "../../shared/dates.js";
@@ -54,7 +55,9 @@ export type CampEventBody =
   // waiting: on a plan, the plans from its conversation already waiting to start (it asks if it replaces them)
   | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; script?: boolean } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. script: on a job, it carries a script that a yes approves to run unattended
   | { type: "explained"; id: string; text: string } // an approval, in plain words (explain.service.ts)
-  | { type: "answered"; id: string; answer: string; lapsed?: boolean } // lapsed: the camp restarted before you answered
+  // why: how the card ended, you or something else (AskEnd, shared/askend.ts). lapsed: on events saved before why was
+  // sent, a card the camp found open at the next start (now why "closed"); read both through askEnd().
+  | { type: "answered"; id: string; answer: string; why?: AskEnd; lapsed?: boolean }
   | { type: "plan_started"; ask: string; run: string } // a plan held for later was started (from its card), as that run
   | { type: "plan_aside"; ask: string; by?: string } // a plan held for later was set aside unstarted: by the newer plan that took its place, or removed
   // A crew member's background process (procs.service.ts): started, found serving on a port (ready), or
