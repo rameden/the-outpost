@@ -74,7 +74,7 @@ const withChanges = () => ({
   ...camp(),
   connectors: [
     { name: "github", kind: "remote", host: "mcp.example.com", agents: [], allowWrite: false, state: "connected", confidentialOk: false,
-      changes: [{ name: "get_secrets", change: "new" }, { name: "read_page", change: "changed" }], tools: [{ name: "list_issues", write: false }] },
+      changes: [{ name: "get_secrets", change: "new" }, { name: "read_page", change: "changed", asksNoMore: true }], tools: [{ name: "list_issues", write: false }] },
     { name: "docs", kind: "remote", host: "docs.example.com", agents: [], allowWrite: false, state: "connected", confidentialOk: true, tools: [] },
     { name: "notes", kind: "local", agents: [], allowWrite: false, state: "connected", tools: [] },
     { name: "wiki", kind: "remote", host: "wiki.example.com", auth: "oauth", signedIn: true, scope: "read", wantsScope: "read admin", agents: [], allowWrite: false, state: "signin", confidentialOk: false, tools: [] },
@@ -89,16 +89,32 @@ test("a remote server says plainly whether it's used in confidential projects; a
   expect(cards[2].textContent).not.toContain("confidential");
 });
 
-test("tools that changed are flagged and held back, and Accept takes them", async () => {
+test("tools that changed are flagged and held back, and Review changes opens the look before accepting", async () => {
   show("connectors", withChanges());
   const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
   expect(cards[0].textContent).toContain("Its tools changed since you accepted them");
   expect(cards[0].textContent).toContain("get_secrets · new");
-  expect(cards[0].textContent).toContain("read_page · changed");
-  const accept = screen.getAllByRole("button", { name: "Accept" });
-  expect(accept).toHaveLength(1);
-  fireEvent.click(accept[0]);
-  await waitFor(() => expect(posts).toContainEqual({ path: "/api/mcp/accept", body: { name: "github" } }));
+  expect(cards[0].textContent).toContain("read_page · changed · would stop asking");
+  expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+  const review = screen.getAllByRole("button", { name: "Review changes" });
+  expect(review).toHaveLength(1);
+  fireEvent.click(review[0]);
+  expect(await screen.findByRole("dialog", { name: "What changed in github's tools" })).toBeTruthy();
+  expect(posts).toHaveLength(0);
+});
+
+test("from another machine, a server with changes says they're accepted at the machine", () => {
+  show("connectors", { ...withChanges(), here: false } as CampState);
+  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  expect(cards[0].textContent).toMatch(/accepting happens in a browser on the .*'s own machine/);
+});
+
+test("a tool left out for a schema too long says why", () => {
+  const S = withChanges();
+  (S.connectors[1] as any).refused = [{ name: "list_huge", why: "Its input schema is 48,000 characters long, and a remote tool's may be 16,000 at most." }];
+  show("connectors", S);
+  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  expect(cards[1].textContent).toContain("Left out: list_huge (Its input schema is 48,000 characters long");
 });
 
 test("a server that wants more access says which scopes signing in again asks for", () => {

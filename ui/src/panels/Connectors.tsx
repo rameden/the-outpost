@@ -15,6 +15,7 @@ import { cx } from "../utils/format.ts";
 import type { Link } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
+import { ToolChangesDialog } from "./ToolChanges.tsx";
 
 import { w, a as an } from "../utils/words.ts";
 import type { Panel } from "./types.ts";
@@ -243,13 +244,9 @@ export function Connectors({ S, refresh }: Panel) {
     } catch (e) { tab?.close(); complain(errorText(e)); }
     finally { setSigning(null); }
   }
-  // Take a server's changed tools as they are now: the crew is offered them again.
-  const [accepting, setAccepting] = useState<string | null>(null);
-  async function accept(name: string) {
-    setAccepting(name);
-    try { await api("/api/mcp/accept", { name }); refresh(); } catch (e) { complain(errorText(e)); }
-    finally { setAccepting(null); }
-  }
+  // A server's changed tools, looked at (and on this machine, accepted) in a dialog of their own.
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const here = S.here !== false;
   async function signOut(name: string) {
     setSigning(name);
     try { await api("/api/mcp/signout", { name }); refresh(); } catch (e) { complain(errorText(e)); }
@@ -290,15 +287,19 @@ export function Connectors({ S, refresh }: Panel) {
                 {!!c.changes?.length && (
                   <div className="mcp-changes" role="status">
                     <div className="meta">Its tools changed since you accepted them. Until you accept, the {w("crew")} works without {c.changes.length === 1 ? "this one" : "these"}:</div>
-                    <div className="tool-chips">{c.changes.map((t) => <code key={t.name} className="held" title={t.change === "new" ? "A tool it didn't have before" : "Its description or input changed"}>{t.name} · {t.change === "new" ? "new" : "changed"}</code>)}</div>
+                    <div className="tool-chips">{c.changes.map((t) => <code key={t.name} className="held" title={t.change === "new" ? "A tool it didn't have before" : t.asksNoMore ? "Changed so that it would run without asking you" : "Its description, input or hints changed"}>{t.name} · {t.change === "new" ? "new" : "changed"}{t.asksNoMore ? " · would stop asking" : ""}</code>)}</div>
+                    {!here && <div className="meta">See what changed with Review; accepting happens in a browser on the {w("camp")}'s own machine.</div>}
                   </div>
+                )}
+                {!!c.refused?.length && (
+                  <div className="meta" role="status">Left out: {c.refused.map((r) => <span key={r.name}><code>{r.name}</code> ({r.why}) </span>)}</div>
                 )}
                 <div className="tool-chips">{c.tools.map((t) => <code key={t.name} className={t.write ? "write" : ""} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</code>)}</div>
                 <div className="card-actions">
                   <button type="button" className="btn small" disabled={reconnecting === c.name} onClick={() => reconnect(c.name)}
                     title="Start this server again, with its entry in camp/mcp.json as it is now">{reconnecting === c.name ? "Reconnecting…" : "Reconnect"}</button>
-                  {!!c.changes?.length && <button type="button" className="btn small primary" disabled={accepting === c.name} onClick={() => accept(c.name)}
-                    title={`Offer these tools to the ${w("crew")} as the server describes them now`}>{accepting === c.name ? "Accepting…" : "Accept"}</button>}
+                  {!!c.changes?.length && <button type="button" className="btn small primary" onClick={() => setReviewing(c.name)}
+                    title={here ? "See what each tool said then and says now, and accept the ones you want" : "See what each tool said then and says now"}>Review changes</button>}
                   {oauth && (!c.signedIn || wantsSignIn) && <button type="button" className="btn small primary" disabled={signing === c.name} onClick={() => signIn(c.name)}
                     title="Opens the server's own sign-in page in a new tab">{c.signedIn ? "Sign in again" : "Sign in"}</button>}
                   {oauth && c.signedIn && <button type="button" className="btn small" disabled={signing === c.name} onClick={() => signOut(c.name)}
@@ -309,6 +310,7 @@ export function Connectors({ S, refresh }: Panel) {
           })}
         </ul>
       )}
+      {reviewing && <ToolChangesDialog server={reviewing} here={here} onClose={() => setReviewing(null)} onAccepted={refresh} />}
     </>
   );
 }

@@ -7,6 +7,8 @@ export type { CalendarWeek, WeekEvent, WeekCalendars } from "../../../src/servic
 export type { ModelInfo } from "../../../src/providers/models.provider.ts";
 export type { Link } from "../../../src/services/projects/links.service.ts";
 export type { ContextPrompt, ContextResource } from "../../../src/services/integrations/mcpcontext.service.ts";
+export type { HeldToolDetail } from "../../../src/services/integrations/mcp.service.ts";
+export type { ToolView } from "../../../src/services/integrations/mcppins.service.ts";
 export type { Note } from "../../../src/stores/notes.store.ts";
 export type { OutpostTicket, TicketDraft, TicketFrom, TicketPriority, TicketStatus } from "../../../src/services/projects/tickets.service.ts";
 export type { PickResult } from "../../../src/services/projects/picker.service.ts";
