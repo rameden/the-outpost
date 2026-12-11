@@ -9,7 +9,12 @@
 //   - one that finished: its recorded result is given back, and it isn't run again;
 //   - one that started but has no outcome: the tool's own reconcile check settles it if it has one
 //     (an idempotency key, or something it can look at); otherwise it's not run, and the crew is
-//     told to check before trying again (the next identical call then runs).
+//     told to check before trying again. It is never run under that id, by this run or any run
+//     that picks this one up: what runs is the next identical call, which has an id of its own.
+//     Only a crew that was told can make that one. The count that gives a call its id moves past
+//     the held-back call in the run that was told, and is saved with the transcript in the same
+//     line as the answer that told it; a run picked up from a transcript without that answer
+//     counts from before it, asks under the same id, and is told again.
 // The journal lives in camp/ops/<task>.jsonl. One that nothing can be picked up from any more is
 // removed once it has sat untouched for a week (pruneJournals, below).
 
@@ -206,6 +211,8 @@ type Rec =
   | { kind: "run_end"; run: string; at: number }
   | { kind: "started"; run: string; op: string; tool: string; at: number }
   | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean }
+  // In journals written before 12/2026: a call was held back. No longer written, and not read: a
+  // later run took it to mean the crew had been told, which the journal can't know (see the top).
   | { kind: "surfaced"; run: string; op: string; at: number };
 
 export type Reconciled = { state: "done"; result: string } | { state: "not_done" } | { state: "unknown" };
@@ -265,7 +272,7 @@ const textOf = (out: ToolOutput) => (typeof out === "string" ? out : out.map((b:
 export class OpJournal {
   readonly path: string;
   private counts = new Map<string, number>();
-  private prior = new Map<string, { tool: string; started?: boolean; done?: { result: string; failed?: boolean }; surfaced?: boolean }>();
+  private prior = new Map<string, { tool: string; started?: boolean; done?: { result: string; failed?: boolean } }>();
   private taken: string[] = []; // the runs this one picked up from: they end when it does
   // continues: the expedition this one replies to, then the ones that one carried on when it broke
   // off (runchain.store.ts). Only their unfinished work is picked up: their runs of this task that
@@ -288,7 +295,6 @@ export class OpJournal {
       const slot = this.prior.get(r.op) ?? { tool: "tool" in r ? r.tool : "?" };
       if (r.kind === "started") slot.started = true;
       if (r.kind === "done") slot.done = { result: r.result, ...(r.failed ? { failed: true } : {}) };
-      if (r.kind === "surfaced") slot.surfaced = true;
       this.prior.set(r.op, slot);
     }
   }
@@ -306,7 +312,6 @@ export class OpJournal {
     for (const [op, p] of this.prior) {
       if (p.done) this.done(op, p.tool, p.done.result, p.done.failed);
       else if (p.started) this.started(op, p.tool);
-      if (!p.done && p.surfaced) this.surfaced(op);
     }
     sweep();
   }
@@ -320,13 +325,21 @@ export class OpJournal {
   }
   // A run that failed part-way: left open, so a run that continues it can reuse what it did.
   abandon() { live.delete(this.run); }
+  private idOf(base: string, n: number) { return `op_${hash(`${this.task}\n${base}\n${n}`)}`; }
   opId(tool: string, input: unknown): string {
     const base = `${tool}\n${canonical(input)}`;
     const n = this.counts.get(base) ?? 0;
     this.counts.set(base, n + 1);
-    return `op_${hash(`${this.task}\n${base}\n${n}`)}`;
+    return this.idOf(base, n);
   }
   priorOf(op: string) { return this.prior.get(op); }
+  // Whether the next call like this one would be held back too: it was also started by a run
+  // this one picked up, with no outcome on record (a retry that was cut off in its turn).
+  nextHeld(tool: string, input: unknown): boolean {
+    const base = `${tool}\n${canonical(input)}`;
+    const next = this.prior.get(this.idOf(base, this.counts.get(base) ?? 0));
+    return !!next?.started && !next.done;
+  }
   // How many times each call has been made so far. Kept with a run's saved transcript (runstore.store.ts):
   // a run restored from it carries on counting where that one stopped, so a call the transcript
   // already holds isn't mistaken for the next one like it, and a call that was under way when the
@@ -337,7 +350,6 @@ export class OpJournal {
   done(op: string, tool: string, out: ToolOutput, failed = false) {
     this.write({ kind: "done", run: this.run, op, tool, at: Date.now(), result: textOf(out).slice(0, 20_000), ...(failed ? { failed: true } : {}) });
   }
-  surfaced(op: string) { this.write({ kind: "surfaced", run: this.run, op, at: Date.now() }); }
 }
 
 // After a run ends, drop what it wrote down (nothing is ever picked up from a run that ended),
@@ -415,7 +427,12 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
         if (before.done.failed) throw new Error(note + before.done.result);
         return note + before.done.result;
       }
-      if (before?.started && !before.surfaced) {
+      // Started, with no outcome on record: held back every time it's asked for under this id,
+      // whichever run asks. That a run before this one held it back too says nothing about what
+      // this crew knows: that run may have broken off before its transcript took the answer, and
+      // then this one was restored without it. (The retry a crew makes once it's told is the next
+      // call like it, under the next id: see the top of the file.)
+      if (before?.started) {
         const settled = t.reconcile ? await t.reconcile(input, op).catch((): Reconciled => ({ state: "unknown" })) : { state: "unknown" as const };
         if (settled.state === "done") {
           notice(`↩️ ${name} had started before this task was picked up again (${op}); it's confirmed to have taken effect, so it isn't run again.`);
@@ -423,10 +440,10 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
           return `[Confirmed already done earlier in this task (operation ${op}): not run again.]\n${settled.result}`;
         }
         if (settled.state === "unknown") {
-          j.surfaced(op);
           notice(`⚠️ ${name} had started before this task was picked up again (${op}), and whether it took effect isn't known. It wasn't run again.`);
           throw new Error(`Not run: this exact call (operation ${op}) started earlier in this task but its outcome was never recorded, so it may already have taken effect. ` +
-            "Check whether it did (look for the file, commit, pull request, comment or message it would have made) before running it again. If it didn't, make the same call again and it will run.");
+            "Check whether it did (look for the file, commit, pull request, comment or message it would have made) before running it again. If it didn't, make the same call again" +
+            (!ctx?.opId && j.nextHeld(name, input) ? ": a retry of it was cut off as well, so you'll be asked to check once more before it runs." : " and it will run."));
         }
       }
       j.started(op, name);

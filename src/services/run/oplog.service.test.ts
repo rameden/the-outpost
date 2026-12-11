@@ -330,14 +330,16 @@ function outside(name: string, o: { reconcile?: boolean } = {}) {
 const tick = () => new Promise((ok) => setImmediate(ok));
 
 // The crew as it's told to act: it makes the call; told the outcome isn't known, it looks (here,
-// at the effect count) and makes the call again only if nothing was done.
+// at the effect count) and makes the call again only if nothing was done. (Told so again, because
+// a retry of an earlier run was cut off as well, it looks again.)
 async function crewCalls(tool: ReturnType<typeof journaled>, input: object, s: { effects: number }): Promise<string> {
-  try {
-    return String(await tool.run!(input));
-  } catch (err: any) {
-    if (!/its outcome was never recorded/.test(err.message)) return `failed: ${err.message}`;
-    if (s.effects > 0) return "checked: it had taken effect";
-    return String(await tool.run!(input));
+  for (;;) {
+    try {
+      return String(await tool.run!(input));
+    } catch (err: any) {
+      if (!/its outcome was never recorded/.test(err.message)) return `failed: ${err.message}`;
+      if (s.effects > 0) return "checked: it had taken effect";
+    }
   }
 }
 
@@ -421,11 +423,148 @@ test("a tool that can look for its own effect settles a call broken off after it
   }
 });
 
-test("O2: a call held back as unknown is made again by the next run if the run that held it back broke off before saving that answer",
-  { todo: "O2 in notes/hardening/run-loop/oplog.md: the surfaced mark lets the next identical call run, though no transcript has the warning" }, async () => {
-    const { effects } = await brokenOff("bash", CHANGES.bash, "after the effect", false);
-    assert.equal(effects, 1, "the pull request is opened again");
+// ---------- A call held back, and the runs after it (O2) ----------
+// A call with no outcome on record is never run under its own id. What runs is the next call like
+// it, and only a crew that was told can make that one: the count that moves past the held-back
+// call is saved with the transcript, in the same save as the answer that told it.
+test("O2: a call held back by a run that broke off before saving that answer is held back by every run after it, and each is told", async () => {
+  for (const [name, input] of Object.entries(CHANGES)) {
+    const { effects, told } = await brokenOff(name, input, "after the effect", false);
+    assert.equal(effects, 1, `${name}: made once (it was made once more for each such pick-up)`);
+    assert.equal(told.filter((t) => /whether it took effect isn't known/.test(t)).length, 4, `${name}: each of the four runs after the first held it back and said so`);
+  }
+});
+
+// Where a run that picked the task up breaks off, measured from the held-back call.
+const POINTS = ["before it asks again", "held back, before that answer is saved", "held back, after that answer is saved",
+  "in the next turn, its retry cut off before the effect", "in the next turn, its retry cut off after the effect"] as const;
+type Point = (typeof POINTS)[number];
+// What a crew member's transcript ends on, which is all it knows when it's restored from it: the
+// call asked for and no answer (restored, it reads "Interrupted: make the call again"), the answer
+// "not run: check first", or the call's own result.
+type Knows = "asked" | "told" | "answered";
+
+// One crew member's task through a line of runs: the call is cut off in run 1 (before or after it
+// took effect), then each pick-up breaks off at the point given, and a last run finishes.
+// The crew does as it's told. With "check first" as the last word in its transcript it looks, and
+// asks again only if the change isn't there. With an unanswered call there, it asks again.
+async function heldBackLine(task: string, name: string, input: object, first: "before" | "after", points: Point[]) {
+  const out = outside(name);
+  let saved: { counts: [string, number][]; knows: Knows } = { counts: [], knows: "asked" };
+  let warned = 0, blind = 0, nextHeldSaid = 0;
+  const pickUp = async (n: number, point: Point | "first" | "finish") => {
+    const j: Journal = new OpJournal(task, `e${n}:q1:scribe:${n}`, n > 1 ? `e${n - 1}` : undefined, `e${n}`);
+    j.begin();
+    j.seedCounts(saved.counts);
+    const tool = journaled(out.tool, j, () => {});
+    let knows = saved.knows;
+    const save = () => { saved = { counts: j.callCounts(), knows }; };
+    const ask = async (): Promise<"warned" | "ran" | "cut"> => {
+      let got: "warned" | "ran" | undefined;
+      void tool.run!(input).then(() => { got = "ran"; }, (err: any) => {
+        assert.match(err.message, /its outcome was never recorded/);
+        if (/asked to check once more/.test(err.message)) nextHeldSaid++;
+        got = "warned";
+      });
+      for (let i = 0; i < 5; i++) await tick();
+      return got ?? "cut";
+    };
+    if (point !== "before it asks again") for (;;) {
+      if (knows === "answered" || (knows === "told" && out.s.effects > 0)) break; // nothing to redo: it has the result, or it looked and the change is there
+      const knowing = knows === "told"; // told, it looked, the change isn't there: it asks again on purpose
+      out.s.hold = point === "first" ? first
+        : knowing && point === "in the next turn, its retry cut off before the effect" ? "before"
+        : knowing && point === "in the next turn, its retry cut off after the effect" ? "after" : null;
+      const got = await ask();
+      out.s.hold = null;
+      if (got !== "warned" && !knowing && n > 1) blind++; // run for a crew whose transcript doesn't say it may already have happened
+      if (got === "cut") { saved = { ...saved, knows: "asked" }; break; } // the transcript had the call, not an answer
+      if (got === "ran") { knows = "answered"; save(); break; }
+      warned++;
+      knows = "told";
+      if (point === "held back, before that answer is saved") break;
+      save();
+      if (point === "held back, after that answer is saved") break;
+    }
+    if (point === "finish") j.end(); else j.abandon();
+  };
+  await pickUp(1, "first");
+  for (const [i, point] of points.entries()) await pickUp(i + 2, point);
+  await pickUp(points.length + 2, "finish");
+  return { effects: out.s.effects, warned, blind, nextHeldSaid, knows: saved.knows };
+}
+
+for (const point of POINTS) {
+  test(`O2: every journaled tool cut off, then picked up by three runs that each break off ${point}: the change is made once, never by a crew that wasn't told`, async () => {
+    for (const [name, input] of Object.entries(CHANGES)) {
+      for (const first of ["before", "after"] as const) {
+        const at = `${name}, first cut off ${first} its effect`;
+        const r = await heldBackLine(`t-o2-${POINTS.indexOf(point)}-${first}-${name}:scribe`, name, input, first, [point, point, point]);
+        assert.equal(r.effects, 1, `${at}: made once`);
+        assert.equal(r.blind, 0, `${at}: never run for a crew that hadn't been told`);
+        assert.ok(r.warned >= 1, `${at}: held back and said so`);
+        if (point === "held back, before that answer is saved") assert.equal(r.warned, 4, `${at}: each run that lost the answer is told again`);
+        if (point === "held back, after that answer is saved") assert.equal(r.warned, 1, `${at}: told once, and the transcript kept it`);
+        // Cut off before it did anything, the call still gets made in the end, by a crew that was told
+        // and looked: the last run has its result, unless what made it was a retry cut off after
+        // its effect (then the last run is told, looks, and finds it done).
+        if (first === "before") assert.equal(r.knows, point === "in the next turn, its retry cut off after the effect" ? "told" : "answered", `${at}: how the last run ends`);
+      }
+    }
   });
+}
+
+test("O2: the points mixed, in every order of three: the change is still made once", async () => {
+  let n = 0;
+  for (const a of POINTS) for (const b of POINTS) for (const c of POINTS) for (const first of ["before", "after"] as const) {
+    const r = await heldBackLine(`t-o2-mix-${n++}:scribe`, "bash", CHANGES.bash, first, [a, b, c]);
+    assert.equal(r.effects, 1, `${first}: ${a} / ${b} / ${c}`);
+    assert.equal(r.blind, 0, `${first}: ${a} / ${b} / ${c}`);
+  }
+});
+
+test("O2: a retry that was cut off as well is held back like the first, and the crew is told one more check is coming", async () => {
+  const out = outside("bash");
+  const run = (n: number) => {
+    const j: Journal = new OpJournal("t-o2-twice:scribe", `e${n}:q1:scribe:${n}`, n > 1 ? `e${n - 1}` : undefined, `e${n}`);
+    j.begin();
+    return { j, tool: journaled(out.tool, j, () => {}) };
+  };
+  // Run 1's call is cut off before it does anything. Run 2 is told, asks again, and that one is
+  // cut off too; none of run 2's transcript is saved.
+  out.s.hold = "before";
+  const one = run(1);
+  void one.tool.run!(CHANGES.bash);
+  for (let i = 0; i < 5; i++) await tick();
+  one.j.abandon();
+  const two = run(2);
+  await assert.rejects(two.tool.run!(CHANGES.bash), /make the same call again and it will run\.$/);
+  void two.tool.run!(CHANGES.bash);
+  for (let i = 0; i < 5; i++) await tick();
+  two.j.abandon();
+  out.s.hold = null;
+  assert.equal(out.s.effects, 0);
+  // Run 3 starts from before both: each is held back in turn, and the third call runs.
+  const three = run(3);
+  await assert.rejects(three.tool.run!(CHANGES.bash), /a retry of it was cut off as well, so you'll be asked to check once more before it runs\.$/);
+  await assert.rejects(three.tool.run!(CHANGES.bash), /make the same call again and it will run\.$/);
+  assert.equal(await three.tool.run!(CHANGES.bash), "bash made change 1");
+  three.j.end();
+});
+
+test("O2: a journal written before, with the old mark that a call was held back, still holds it back", async () => {
+  const task = "t-o2-old:scribe";
+  const out = outside("bash");
+  out.s.effects = 1;
+  const op = new OpJournal(task, "x").opId("bash", CHANGES.bash);
+  writeFileSync(journalOf(task), [{ kind: "run_start", run: "e1:q1:scribe:1", at: 1, exp: "e1" }, { kind: "started", run: "e1:q1:scribe:1", op, tool: "bash", at: 2 },
+    { kind: "surfaced", run: "e1:q1:scribe:1", op, at: 3 }].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const two = new OpJournal(task, "e2:q1:scribe:2", "e1", "e2");
+  two.begin();
+  await assert.rejects(journaled(out.tool, two, () => {}).run!(CHANGES.bash), /its outcome was never recorded/);
+  assert.equal(out.s.effects, 1);
+  two.end();
+});
 
 // A check (tests, a build, git status) is run afresh after a pick-up, since an old answer would be
 // stale. That holds only while every part of the command is one: a push chained after a test is a push.
@@ -574,7 +713,7 @@ test("a journal whose last line was torn by a crash: the torn record is skipped 
   two.abandon();
   // Run 2's lines sit on lines of their own after the torn one, so run 3 still finds them.
   const three = new OpJournal(task, "e3:q1:scribe:3", "e2", "e3");
-  assert.deepEqual(three.priorOf(three.opId("bash", pr)), { tool: "bash", started: true, surfaced: true });
+  assert.deepEqual(three.priorOf(three.opId("bash", pr)), { tool: "bash", started: true });
   const back = readFileSync(journalOf(task), "utf8").split("\n").filter(Boolean);
   assert.equal(back.filter((l) => { try { JSON.parse(l); return false; } catch { return true; } }).length, 1, "only the torn line is unreadable");
 });
