@@ -12,13 +12,14 @@
 // the camp starts are used instead.
 //
 // What these providers don't have: Claude's web search and fetch (those tools are left out for a
-// crew member running on one), effort levels, and a cost estimate (their usage counts as $0 here).
+// crew member running on one), and a cost estimate (their usage counts as $0 here). Effort levels
+// only where a model takes reasoning_effort (OpenAI's reasoning models, Groq's gpt-oss): efforts below.
 // DeepSeek is the exception on cost: it sells its own two models at listed prices, so costs.service.ts has them.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { rmSync } from "node:fs";
 import { emit } from "../services/run/events.service.js";
-import { providerApproved, setProviderApproved } from "../services/outposts/settings.service.js";
+import { providerApproved, setProviderApproved, type Effort } from "../services/outposts/settings.service.js";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { fileStamp } from "../utils/helpers.js";
 import { campFile } from "../config/paths.js";
@@ -38,10 +39,11 @@ export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter
 // turned off, "no" not at all (it needs OpenAI's Responses API, which the camp doesn't speak).
 // signs: its thinking models sign the tool calls they make (a thought signature), and want each
 // signature back on its call in every later request of a run: Gemini 3 and later answer 400
-// without it.
+// without it. efforts: the effort levels this model takes as reasoning_effort, which you can pick
+// for it as you do for Claude's; one that takes any is sent medium when none is picked.
 type Preset = { id: ProviderId; name: string; baseUrl: string; env: string; keysAt: string; privacy: string; check?: string; thinks?: true; signs?: true; paid?: true;
   completionTokens?: true; chat?: (id: string) => boolean; blind?: (id: string) => boolean; maxOut?: (id: string) => number | undefined; reasons?: (id: string) => boolean;
-  tools?: (id: string) => "plain" | "no" | undefined; title?: (id: string) => string };
+  tools?: (id: string) => "plain" | "no" | undefined; efforts?: (id: string) => Effort[]; title?: (id: string) => string };
 // OpenAI lists everything it sells under /models: images, speech, embeddings, moderation, and
 // models that only its newer Responses API serves (the -pro and codex ones). Only the chat models
 // are kept, and not their dated snapshots (gpt-4o-2024-08-06), which would crowd the pickers.
@@ -49,26 +51,36 @@ const openaiChat = (id: string) => /^(gpt-\d|chatgpt-|o[1-9])/.test(id) && !/^gp
   && !/image|dall-e|moderation|realtime|audio|transcribe|tts|search|computer-use|instruct|codex|deep-research|embedding|cyber|rosalind|-pro(-|$)/.test(id)
   && !/-\d{4}(-\d{2}-\d{2})?$/.test(id);
 // From OpenAI's model pages (developers.openai.com/api/docs/models, November 2026): GPT-6.1 Terra
-// calls tools only through the Responses API; GPT-6 Luna and GPT-6.2 Sol, through chat completions,
-// only with their reasoning effort set to none (Sol answers 400 otherwise, December 2026). A model
-// not named here that answers the same 400 is asked again with its reasoning off (providerChat).
-export const openaiTools = (id: string): "plain" | "no" | undefined => (/^gpt-6(\.\d+)?-terra/.test(id) ? "no" : /^gpt-6(\.\d+)?-(luna|sol)/.test(id) ? "plain" : undefined);
+// calls tools only through the Responses API; GPT-6 Luna, through chat completions, only with its
+// reasoning effort set to none. GPT-6.2 Sol was the same until December 2026, when it began
+// refusing none instead. Either way round, a model that answers that 400 is asked once more the
+// other way, and the camp remembers which way it took (providerChat).
+export const openaiTools = (id: string): "plain" | "no" | undefined => (/^gpt-6(\.\d+)?-terra/.test(id) ? "no" : /^gpt-6(\.\d+)?-luna/.test(id) ? "plain" : undefined);
+const openaiReasons = (id: string) => /^(o[1-9]|gpt-([5-9]|\d{2}))/.test(id) && !/chat/.test(id);
+// OpenAI's reasoning models take low, medium and high; GPT-5.2 and later take xhigh too.
+const openaiEfforts = (id: string): Effort[] => (!openaiReasons(id) ? [] : /^gpt-(5\.[2-9]|[6-9]|\d{2})/.test(id) ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]);
 export const PROVIDERS: Preset[] = [
   { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", env: "DEEPSEEK_API_KEY", keysAt: "https://platform.deepseek.com/api_keys", thinks: true, paid: true,
     privacy: "A Chinese company: its privacy policy says what it collects is kept in China. You pay up front, by the token. Check its terms cover your work before sending anything confidential." },
   { id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", keysAt: "https://aistudio.google.com/apikey", signs: true,
     privacy: "On the free tier, Google may use what you send to improve its products. Don't send it confidential work." },
   { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY", keysAt: "https://console.groq.com/keys",
+    efforts: (id) => (/^openai\/gpt-oss/.test(id) ? ["low", "medium", "high"] : []),
     privacy: "Runs open models fast, with a free tier that's rate-limited. Check its data terms before sending anything confidential." },
   { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", keysAt: "https://platform.openai.com/api-keys", paid: true, completionTokens: true,
     chat: openaiChat, blind: (id) => /^o[13]-mini/.test(id), maxOut: (id) => (/4o/.test(id) ? 16_384 : undefined),
-    reasons: (id) => /^(o[1-9]|gpt-([5-9]|\d{2}))/.test(id) && !/chat/.test(id), tools: openaiTools,
+    reasons: openaiReasons, tools: openaiTools, efforts: openaiEfforts,
     title: (id) => id.replace(/^chatgpt/, "ChatGPT").replace(/^gpt/, "GPT"),
     privacy: "ChatGPT's models (GPT-6 and earlier), through OpenAI's API. Billed by the token from platform.openai.com, separately from a ChatGPT Plus or Pro subscription. OpenAI says it doesn't train on what's sent through its API unless you opt in." },
   { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY", keysAt: "https://openrouter.ai/keys", check: "/key",
     privacy: "Passes your request on to whichever company hosts the model. Models marked free are often free because your prompts may be used for training." },
 ];
 const preset = (id: string) => PROVIDERS.find((p) => p.id === id);
+// The effort levels a provider's model takes (none for most).
+export const providerEfforts = (provider: string, model: string): Effort[] => preset(provider)?.efforts?.(model) ?? [];
+// Which way a model took its tools the last time it refused the other ("none": with its reasoning
+// off; "effort": at an effort level), so each later turn of a run doesn't pay for the same 400.
+const toolsTook = new Map<string, "none" | "effort">();
 // Tests and the throwaway camp point a provider at a stand-in (PROVIDER_BASE_URL_GROQ=http://127.0.0.1:…).
 const baseUrl = (p: Preset) => (process.env[`PROVIDER_BASE_URL_${p.id.toUpperCase()}`] ?? p.baseUrl).replace(/\/+$/, "");
 
@@ -368,7 +380,7 @@ export function streamError(name: string, error: unknown): ProviderError {
 // Ask a provider for one reply, streaming the words as they come.
 // quick: a short answer is wanted, so a model that thinks first is told not to (its thinking
 // counts against max_tokens, and would use up a small job's whole allowance before a word is said).
-export async function providerChat(o: { provider: string; model: string; system: string; messages: Msg[]; tools?: any[]; maxTokens?: number; signal?: AbortSignal; onDelta?: (text: string) => void; quick?: boolean }): Promise<ProviderReply> {
+export async function providerChat(o: { provider: string; model: string; system: string; messages: Msg[]; tools?: any[]; maxTokens?: number; signal?: AbortSignal; onDelta?: (text: string) => void; quick?: boolean; effort?: Effort }): Promise<ProviderReply> {
   const p = preset(o.provider);
   const k = p && keyOf(p);
   if (!p || !k) throw new ProviderError(`${p?.name ?? o.provider} isn't connected. Add its key under Settings → Models.`);
@@ -382,17 +394,27 @@ export async function providerChat(o: { provider: string; model: string; system:
   // tokens would go before a word was written: it's asked to think briefly and given room to.
   const reasons = !!p.reasons?.(o.model);
   const allowance = Math.min(Math.max(o.maxTokens ?? 8192, reasons && o.quick ? 2048 : 0), p.maxOut?.(o.model) ?? Infinity);
-  const send = (plain: boolean) => call(p, k.key, "/chat/completions", {
+  // The effort it reasons at: the one picked for it if it takes that level, else medium; a small
+  // job thinks briefly (low) on any model that reasons first.
+  const levels = p.efforts?.(o.model) ?? [];
+  const effort = reasons && o.quick ? "low" : !levels.length ? undefined : o.effort && levels.includes(o.effort) ? o.effort : "medium";
+  const send = (reasoning: string | undefined) => call(p, k.key, "/chat/completions", {
     method: "POST", signal: o.signal,
     body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind, signs: !!p.signs }), ...(tools.length ? { tools } : {}),
       [p.completionTokens ? "max_completion_tokens" : "max_tokens"]: allowance,
-      ...(p.thinks && o.quick ? { thinking: { type: "disabled" } } : {}), ...(plain ? { reasoning_effort: "none" } : reasons && o.quick ? { reasoning_effort: "low" } : {}), stream: true, stream_options: { include_usage: true } }),
+      ...(p.thinks && o.quick ? { thinking: { type: "disabled" } } : {}), ...(reasoning ? { reasoning_effort: reasoning } : {}), stream: true, stream_options: { include_usage: true } }),
   }, RATE_RETRIES);
-  // A model the list above doesn't know yet may refuse tools while it reasons (OpenAI answers 400
-  // and says to set reasoning_effort to 'none'): it's asked once more with its reasoning off.
-  const res = await send(toolWay === "plain").catch((e) => {
-    if (!(e instanceof ProviderError) || e.status !== 400 || toolWay === "plain" || !tools.length || !/reasoning_effort/.test(e.message) || !/'none'|"none"|\bnone\b/.test(e.message)) throw e;
-    return send(true);
+  // With tools, some of OpenAI's models want their reasoning off (they answer 400 and say to set
+  // reasoning_effort to 'none'), and some refuse none: whichever way the first ask went, a 400
+  // about reasoning_effort is asked once more the other way (at medium when no effort was picked).
+  const took = `${p.id}:${o.model}`;
+  const off = !!tools.length && (toolsTook.get(took) ?? (toolWay === "plain" ? "none" : "effort")) === "none";
+  const res = await send(off ? "none" : effort).catch((e) => {
+    if (!(e instanceof ProviderError) || e.status !== 400 || !tools.length || !/reasoning_effort/.test(e.message)) throw e;
+    if (off) { toolsTook.set(took, "effort"); return send(effort ?? "medium"); }
+    if (!/'none'|"none"|\bnone\b/.test(e.message)) throw e;
+    toolsTook.set(took, "none");
+    return send("none");
   });
   let text = "", thought = "", finish = "", buffer = "";
   const calls: { id: string; name: string; args: string; signature?: string }[] = [];
