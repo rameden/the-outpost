@@ -1,13 +1,16 @@
 // The Google Calendar link: signing in is checked both ways (a one-time state, and PKCE), the
 // client secret and refresh token stay on the server and out of the crew's reach, events come back
 // as text the crew can read, and an event is only added when you allowed adding at all and say yes
-// to that one. A small stand-in for Google answers here.
+// to that one. A small stand-in for Google answers here. The two secrets are kept in the secret
+// store (secrets.service.ts), not camp/gcal.json; an old file that has them has them moved there
+// (the last tests here, against a stand-in keychain).
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { standInKeychain } from "../../../tests/helpers/keychain.ts";
 import { listenLocally } from "../../../tests/helpers/stand-in.ts";
 
 enterSandbox("gcal");
@@ -61,6 +64,8 @@ const g = await import("./gcal.service.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
 const { setAsker } = await import("../run/ask.service.ts");
 const { journals } = await import("../run/oplog.service.ts");
+const secrets = await import("../outposts/secrets.service.ts");
+const { redact, forgetSecretsForTests } = await import("../../utils/redact.ts");
 after(async () => { rl.close(); await new Promise((ok) => google.close(ok)); });
 beforeEach(() => { seen.length = 0; });
 
@@ -111,7 +116,11 @@ test("only a sign-in the camp started, finished once, is kept; and the secret st
   assert.ok(!JSON.stringify(st).includes(SECRET) && !JSON.stringify(st).includes(REFRESH));
   await assert.rejects(g.finishCalendarLink(new URLSearchParams({ state: q.get("state")!, code: "good-code" })), /isn't one the camp started/, "a state works once");
   assert.equal(statSync(g.GCAL_PATH).mode & 0o777, 0o600);
-  assert.ok(readFileSync(g.GCAL_PATH, "utf8").includes(REFRESH));
+  const file = readFileSync(g.GCAL_PATH, "utf8");
+  assert.ok(!file.includes(REFRESH) && !file.includes(SECRET), "neither secret is in camp/gcal.json");
+  assert.equal(JSON.parse(file).clientId, CLIENT);
+  const kept = readFileSync(secrets.SECRETS_FILE, "utf8"); // (the store, in a test: a file of its own)
+  assert.ok(kept.includes(REFRESH) && kept.includes(SECRET), "both are in the secret store");
   assert.throws(() => campPath("camp/gcal.json", "read", "scout"), /off limits/);
   assert.throws(() => campPath("camp/gcal.json", "read"), /off limits/);
 });
@@ -219,4 +228,118 @@ test("a sign-in Google stops taking says so, and unlinking revokes it and forget
   assert.equal(st.connected, false);
   assert.equal(existsSync(g.GCAL_PATH), false);
   assert.deepEqual(seen.find((s) => s.url === "/revoke")?.body, { token: REFRESH });
+});
+
+// ---------- Where the secrets are kept ----------
+// A stand-in keychain, so where each secret went can be seen.
+function withKeychain() {
+  const k = standInKeychain();
+  secrets.useSecretBackend(k);
+  secrets.forgetSecretCacheForTests();
+  g.forgetCalendarTriesForTests();
+  forgetSecretsForTests();
+  return k;
+}
+after(() => secrets.useSecretBackend(null));
+// camp/gcal.json as it was written before the secrets went to the store.
+const OLD = { clientId: CLIENT, clientSecret: SECRET, refreshToken: REFRESH, scopes: [READ], email: "me@example.com", timeZone: "Europe/London", connected: "2026-11-01T09:00:00.000Z", week: ["family@group"] };
+// A new process (no access token in memory), asked for the calendars: it has to refresh, with both secrets.
+const freshRead = async () => {
+  const fresh = await import(`./gcal.service.ts?read=${Date.now()}-${Math.random()}`);
+  return await fresh.calendarTool().run!({ action: "calendars" } as any, {} as any) as string;
+};
+
+test("a fresh link keeps both secrets in the store, and they're read from there", async () => {
+  const k = withKeychain();
+  await g.unlinkCalendar();
+  const q = startSignIn();
+  const st = await g.finishCalendarLink(new URLSearchParams({ state: q.get("state")!, code: "good-code" }));
+  assert.equal(st.connected, true);
+  assert.equal(st.problem, undefined);
+  assert.ok(k.has("gcal-client-secret") === SECRET && k.has("gcal-refresh-token") === REFRESH, "both in the store");
+  const file = readFileSync(g.GCAL_PATH, "utf8");
+  assert.ok(!file.includes(SECRET) && !file.includes(REFRESH), "neither in the file");
+  assert.match(await freshRead(), /Family/);
+  await g.unlinkCalendar();
+  assert.equal(k.items.size, 0, "unlinked: gone from the store");
+});
+
+test("linking when the store can't keep the secrets: it says so, and nothing is linked", async () => {
+  const k = withKeychain();
+  k.refuses = true;
+  const q = startSignIn();
+  await assert.rejects(g.finishCalendarLink(new URLSearchParams({ state: q.get("state")!, code: "good-code" })),
+    (e: Error) => /couldn't be kept in the macOS keychain.*Nothing was linked/.test(e.message) && !e.message.includes(SECRET) && !e.message.includes(REFRESH));
+  assert.equal(existsSync(g.GCAL_PATH), false);
+  assert.equal(g.calendarStatus().connected, false);
+});
+
+test("an old camp/gcal.json has its secrets moved to the store the first time it's read, and keeps the rest", async () => {
+  const k = withKeychain();
+  writeFileSync(g.GCAL_PATH, JSON.stringify(OLD), { mode: 0o600 });
+  const st = g.calendarStatus();
+  assert.deepEqual(st, { connected: true, email: "me@example.com", timeZone: "Europe/London", write: false, broken: null });
+  assert.ok(k.has("gcal-client-secret") === SECRET && k.has("gcal-refresh-token") === REFRESH, "both moved to the store");
+  const { clientSecret: _c, refreshToken: _r, ...rest } = OLD;
+  assert.deepEqual(JSON.parse(readFileSync(g.GCAL_PATH, "utf8")), rest, "and out of the file, the rest as it was");
+  assert.equal(statSync(g.GCAL_PATH).mode & 0o777, 0o600);
+  assert.match(await freshRead(), /Family/, "still linked: nobody signs in again");
+  // A store that's locked now: the link says why it can't be used.
+  secrets.forgetSecretCacheForTests();
+  k.locked = true;
+  assert.match(g.calendarStatus().broken ?? "", /can't be read from the macOS keychain: the keychain is locked/);
+  assert.match(await freshRead(), /can't be read from the macOS keychain/);
+  k.locked = false;
+  await g.unlinkCalendar();
+});
+
+test("a store that won't keep them leaves the old file exactly as it was, and the calendar works as before", async () => {
+  const k = withKeychain();
+  const text = JSON.stringify(OLD, null, 2);
+  writeFileSync(g.GCAL_PATH, text, { mode: 0o600 });
+  k.refuses = true;
+  const st = g.calendarStatus();
+  assert.ok(readFileSync(g.GCAL_PATH, "utf8") === text, "the file is untouched");
+  assert.equal(k.items.size, 0);
+  assert.equal(st.connected, true);
+  assert.equal(st.broken, null);
+  assert.match(st.problem ?? "", /still in .*gcal\.json.*couldn't be moved to the macOS keychain.*tried again/);
+  assert.ok(!st.problem!.includes(SECRET) && !st.problem!.includes(REFRESH), "no secret in what's said");
+  assert.match(await freshRead(), /Family/, "the secrets in the file are still used");
+  // Picking the week's calendars keeps the secrets that are still in the file.
+  await g.pickWeekCalendars(["me@example.com"]);
+  const after = JSON.parse(readFileSync(g.GCAL_PATH, "utf8"));
+  assert.ok(after.clientSecret === SECRET && after.refreshToken === REFRESH, "still in the file");
+  assert.deepEqual(after.week, ["me@example.com"]);
+  // Once the store takes them, they move (when it's next tried).
+  k.refuses = false;
+  g.forgetCalendarTriesForTests();
+  assert.equal(g.calendarStatus().problem, undefined);
+  assert.ok(!readFileSync(g.GCAL_PATH, "utf8").includes(REFRESH));
+  await g.unlinkCalendar();
+});
+
+test("both secrets are known to the redactor: from the store, and from an old file that couldn't be moved", async () => {
+  const k = withKeychain();
+  const masked = (value: string, kind: string) => {
+    const out = redact(`seen in a log: ${value}`);
+    return !out.includes(value) && out.includes(`[redacted:${kind}]`);
+  };
+  // From an old file the store won't take.
+  writeFileSync(g.GCAL_PATH, JSON.stringify(OLD), { mode: 0o600 });
+  k.refuses = true;
+  g.calendarStatus();
+  assert.ok(masked(SECRET, "gcal-client-secret") && masked(REFRESH, "gcal-refresh-token"), "old-file secrets masked");
+  // From the store.
+  k.refuses = false;
+  g.forgetCalendarTriesForTests();
+  g.calendarStatus();
+  forgetSecretsForTests();
+  secrets.forgetSecretCacheForTests();
+  g.calendarStatus();
+  assert.ok(masked(SECRET, "gcal-client-secret") && masked(REFRESH, "gcal-refresh-token"), "store secrets masked");
+  // And the access token Google hands over.
+  assert.match(await freshRead(), /Family/);
+  assert.ok(masked(ACCESS, "gcal-access-token"), "access token masked");
+  await g.unlinkCalendar();
 });

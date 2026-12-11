@@ -68,13 +68,14 @@ export function SlackConnection({ S, refresh }: { S: CampState; refresh: () => v
           <StatePill s={s} />
         </div>
         {s.on && s.state === "error" && s.error && <div className="meta" role="status">{s.error}</div>}
+        {s.problem && <div className="form-error" role="status">{s.problem}</div>}
         {s.on && s.state === "connected" && <div className="meta" role="status">Listening for {s.users.length === 1 ? "1 person" : `${s.users.length} people`}, in direct messages{s.channel ? ` and in ${s.channel}` : ""}.</div>}
         <label className="field">App-level token
           <input aria-label="App-level token" type="password" value={appToken} autoComplete="off" spellCheck={false} placeholder={s.appToken ? "Kept. Paste a new one to change it" : "xapp-…"} onChange={(ev) => { setAppToken(ev.target.value); setKept(false); }} />
         </label>
         <label className="field">Bot token
           <input aria-label="Bot token" type="password" value={botToken} autoComplete="off" spellCheck={false} placeholder={s.botToken ? "Kept. Paste a new one to change it" : "xoxb-…"} onChange={(ev) => { setBotToken(ev.target.value); setKept(false); }} />
-          <span className="field-hint">Both are kept in camp/slack.json on this machine, readable only by you. No {word("crew")} member can open that file, and they're never shown here again.</span>
+          <span className="field-hint">Both are kept on this machine, in its keychain where it has one. No {word("crew")} member can read them, and they're never shown here again.</span>
         </label>
         <label className="field">Who may talk to it
           <input aria-label="Slack member IDs" value={users} autoComplete="off" spellCheck={false} placeholder="U012AB3CD, U045EF6GH" onChange={(ev) => { setUsers(ev.target.value); setKept(false); }} />

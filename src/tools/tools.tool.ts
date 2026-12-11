@@ -68,11 +68,11 @@ function isHarnessCode(abs: string): boolean {
 }
 // Camp files that can hold tokens (connector env, the phone topic). Nobody's file tools read them.
 const PRIVATE_CAMP_FILES = new Set([
-  "mcp.json", "settings.json", "jira.json", "gcal.json", "providers.json", "triggers.json", // jira.json says whose Jira is linked (and, in a link made before secrets.service.ts, its token); gcal.json your Google Calendar sign-in; providers.json your other models' keys; triggers.json what starts work on its own
+  "mcp.json", "settings.json", "jira.json", "gcal.json", "providers.json", "triggers.json", // jira.json says whose Jira is linked (and, in a link made before secrets.service.ts, its token); gcal.json your Google Calendar link (and, in one written before secrets.service.ts, its secrets); providers.json your other models' keys; triggers.json what starts work on its own
   "mcp-auth.json", // which authorization server each remote MCP server signs you in with, and the scopes granted (the tokens are in the credential store)
   "mcp-pins.json", // each MCP server's tools as you accepted them: a crew member that could write it could accept a changed tool for you
   "linear.json", "figma.json", // who's linked to Linear and to Figma: their name, email and organisation (the key and token are in the credential store)
-  "slack.json", "gateway.json", // slack.json holds your Slack app's tokens; gateway.json which Slack thread is which conversation
+  "slack.json", "gateway.json", // slack.json says who may talk to your Slack app (and, in one written before its tokens went to secrets.service.ts, the tokens); gateway.json which Slack thread is which conversation
   ".env.secrets.json", // where secrets.service.ts keeps a token on a machine with no credential store of its own (its .env name already hides it; this says so twice)
   ".token", // mission control's access token: with it, a command could drive the camp as you
   ".chart-key", // the star chart's key, for when it's reached from another machine: with it, a page could start outposts and sign in to them

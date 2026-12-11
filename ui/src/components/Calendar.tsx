@@ -55,12 +55,14 @@ export function CalendarConnection({ S, refresh }: { S: CampState; refresh: () =
           <div className="card-top"><span className="who"><Icon name="calendar" /> {g.email ?? "Google Calendar"}</span><span className={g.broken ? "pill bad" : "pill done"}>{g.broken ? "Needs linking again" : "Linked"}</span></div>
           <div className="meta">{g.write ? "Can add events (asks you first each time)" : "Read-only"}{g.timeZone ? ` · ${g.timeZone}` : ""}</div>
           {g.broken && <div className="form-error" role="alert">{g.broken}</div>}
+          {g.problem && <div className="form-error" role="status">{g.problem}</div>}
           <div className="card-actions"><button type="button" className="btn small danger" onClick={disconnect}>Unlink</button></div>
           {!g.write && <div className="meta">To let the {word("crew")} add events, unlink and link again with that box ticked.</div>}
           {error && <div className="form-error" role="alert">{error}</div>}
         </div>
       ) : (
         <form className="card jira-form" onSubmit={connect}>
+          {g?.problem && <div className="form-error" role="status">{g.problem}</div>}
           <div className="field-hint">You'll need your own OAuth client from Google Cloud (once):
             <ol className="gcal-steps">
               <li>At <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener noreferrer">Google Cloud → Google Calendar API</a>, pick or make a project and press Enable.</li>
@@ -73,7 +75,7 @@ export function CalendarConnection({ S, refresh }: { S: CampState; refresh: () =
           </label>
           <label className="field">Client secret
             <input aria-label="Client secret" type="password" value={clientSecret} autoComplete="off" spellCheck={false} onChange={(ev) => setClientSecret(ev.target.value)} />
-            <span className="field-hint">Kept with the sign-in in camp/gcal.json on this machine, readable only by you; no {word("crew")} member can open that file.</span>
+            <span className="field-hint">Kept with the sign-in on this machine, in its keychain where it has one; no {word("crew")} member can read it.</span>
           </label>
           <label className="switch"><input type="checkbox" checked={write} onChange={(ev) => setWrite(ev.target.checked)} /> Let the {word("crew")} add events (each one asks you first)</label>
           {waiting && <div className="meta" role="status">Waiting for Google: finish signing in on the tab that opened. <button type="button" className="linkish" onClick={stopWaiting}>Stop waiting</button></div>}
