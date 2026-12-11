@@ -54,6 +54,7 @@ test("the feed is the log whether the Ledger switch is off or on: the same row, 
     expect(document.querySelector(".lg-head .lg-cap")!.textContent).toBe("Quest log"); // a run with no plan: the head is the log's name alone
     expect([...document.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual(["webagent memorynow"]);
   };
+  fireEvent.click(screen.getByRole("button", { name: /Scout/ })); // condensed, a step starts closed
   log();
   look(true);
   expect(document.documentElement.dataset.look).toBe("ledger");
@@ -62,7 +63,7 @@ test("the feed is the log whether the Ledger switch is off or on: the same row, 
   log();
 });
 
-test("condensed opens only the step that's out; detailed opens every step", () => {
+test("condensed opens no step, out or back, until you do; detailed opens every step", () => {
   const events = [start("c1"),
     { type: "dispatch", ...scout, questId: "q1", expeditionId: "c1", brief: "Survey four harnesses", at: 60 },
     { type: "tool", ...scout, tool: "web_search", input: "agent memory", questId: "q1", expeditionId: "c1", at: 70 },
@@ -76,6 +77,9 @@ test("condensed opens only the step that's out; detailed opens every step", () =
   const first = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, ...events);
   expect(rows()).toEqual([[at(60), "Scout", "Survey four harnesses", "done", "2m 10s"], [at(200), "Scribe", "Write the doc", "working", "10s"]]);
+  expect(open()).toEqual(["false", "false"]);
+  expect(lines()).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: /Scribe/ }));
   expect(open()).toEqual(["false", "true"]);
   expect(lines()).toEqual(["readnotes/findings.mdnow"]);
   first.unmount();
@@ -196,6 +200,7 @@ test("a step that's on a page in the browser keeps the feed's browsing row under
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, start("b1"), { type: "dispatch", ...scout, questId: "q1", expeditionId: "b1", brief: "Survey four harnesses", at: 60 },
     { type: "tool", ...scout, tool: "browser_open", input: "opencode.ai/docs", tab: "T1", questId: "q1", expeditionId: "b1", at: 70 });
+  fireEvent.click(screen.getByRole("button", { name: /Scout/ }));
   const body = document.querySelector<HTMLElement>(".lg-step.open .lg-body")!;
   expect([...body.children].map((c) => c.className)).toEqual(["lg-acts", "browsing"]);
   expect(within(body).getByRole("button", { name: "Open the browser" })).toBeTruthy();

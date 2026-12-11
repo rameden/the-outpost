@@ -57,7 +57,7 @@ test("a quest that failed or was stopped says so in words, and one waiting on yo
   expect(screen.getByText("what it did")).toBeTruthy();
 });
 
-test("condensed, only a quest that's out is open; detailed opens every one; a click is yours to override either", () => {
+test("condensed, a quest starts closed, out or back; detailed opens every one; a click is yours to override either", () => {
   show(quest({ status: "done" }));
   expect(row().getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("what it did")).toBeNull();
@@ -66,10 +66,11 @@ test("condensed, only a quest that's out is open; detailed opens every one; a cl
   expect(screen.getByText("what it did")).toBeTruthy();
   cleanup();
 
-  show(quest());
-  expect(row().getAttribute("aria-expanded")).toBe("true");
-  fireEvent.click(row());
+  show(quest()); // still out
+  expect(row().getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("what it did")).toBeNull();
+  fireEvent.click(row());
+  expect(screen.getByText("what it did")).toBeTruthy();
   cleanup();
 
   show(quest({ status: "done" }), "detailed");

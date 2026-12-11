@@ -1,7 +1,8 @@
 // A quest as one row of the log: when it set out, who went, what for, how it stands and how long
-// it took. The row opens to everything the quest did. Condensed, only a quest that's out is open;
-// Detailed opens them all; either way a click on the row is yours to override. A quest waiting on
-// your answer stays open, so the approval is never folded out of sight.
+// it took. The row opens to everything the quest did. Condensed, every row starts closed, a quest
+// that's out as much as one that's back; Detailed opens them all; either way a click on the row is
+// yours to override. A quest waiting on your answer is open whichever it is, so the approval is
+// never folded out of sight.
 
 import { useContext, useState, type ReactNode } from "react";
 import { cap, w } from "../../utils/words.ts";
@@ -24,7 +25,7 @@ export function LogRow({ quest, trees, procs, children }: { quest: QuestNode; tr
   const out = state === "working" || state === "waiting";
   // What you chose for this row, for as long as Condensed or Detailed stays as it was when you chose.
   const [mine, setMine] = useState<{ under: FeedDetail; open: boolean } | null>(null);
-  const open = state === "waiting" || (mine?.under === detail ? mine.open : detail === "detailed" || out);
+  const open = state === "waiting" || (mine?.under === detail ? mine.open : detail === "detailed");
   const now = useNow(out);
   return (
     <div className={cx("lg-step", open && "open")} id={`quest-${quest.id}`}>
