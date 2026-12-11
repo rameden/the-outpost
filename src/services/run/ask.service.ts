@@ -8,6 +8,8 @@ import { CREW } from "../crew/crew.service.js";
 import { explainAsk } from "./explain.service.js";
 import { say } from "../crew/words.service.js";
 import { campClosing } from "./oplog.service.js";
+import { lapsedRun } from "./kept.service.js";
+import { DAY_MS } from "../../utils/time.js";
 import type { AskEnd } from "../../shared/askend.js";
 
 // waiting: on a plan, the plans from its conversation already waiting to start.
@@ -80,14 +82,16 @@ let nextId = Date.now();
 // or gave up on, or whose run has ended. Nothing is asked for it, and what it asked is withdrawn:
 // the card comes down, it's answered "no", and a yes that comes later runs nothing.
 // The "answered" event says why the card ended (AskEnd): you, or the run stopped, the outpost
-// closing, or what asked it gone, so neither the page nor the phone shows a withdrawal as your no.
+// closing, what asked it gone, or nobody answering it in time (CARD_LIMIT_MS), so neither the page
+// nor the phone shows a withdrawal as your no. A card that lapsed ends its run too (onCardLapsed),
+// before the "n" gets back to whatever asked, so the run never carries on with it as if it were yours.
 export async function ask(q: Question, asked?: (id: string) => void, settle?: (answer: string) => string): Promise<string> {
   const run = currentSignal(), call = currentCallGone();
   const ends: [AbortSignal, () => Withdrawn][] = [];
-  if (run) ends.push([run, runEnd]);
+  if (run) ends.push([run, () => runEnd(run)]);
   if (call) ends.push([call, () => "gone"]);
   if (ends.some(([s]) => s.aborted)) return "n";
-  const id = `ask_${++nextId}`;
+  const id = `ask_${++nextId}`, expedition = currentExpeditionId();
   asked?.(id);
   emit({ type: "ask", id, ...q, questId: currentQuestId(), lead: CREW.quartermaster.name });
   explainAsk(id, q); // in plain words, if you turned that on: it joins the card when it's ready
@@ -105,19 +109,52 @@ export async function ask(q: Question, asked?: (id: string) => void, settle?: (a
   finally { off(); }
   const given = typeof ended === "string" ? ended.trim() : "n";
   const answer = settle ? settle(given) : given;
-  emit({ type: "answered", id, answer, why: typeof ended === "string" ? closed.get(id) ?? "you" : ended.why });
+  const why = typeof ended === "string" ? closed.get(id) ?? "you" : ended.why;
+  emit({ type: "answered", id, answer, why });
+  if (why === "lapsed" && expedition) lapsed?.(expedition);
   return answer;
 }
 type Withdrawn = Exclude<AskEnd, "you">;
-// A run's signal is aborted by Stop, or by the outpost closing (closeQueue marks that first).
-const runEnd = (): Withdrawn => (campClosing() ? "closed" : "stopped");
+// A run's signal is aborted by Stop, by the outpost closing (closeQueue marks that first), or by a
+// card of its own lapsing (the queue marks the signal first: kept.service.ts, cardLapsed).
+const runEnd = (signal?: AbortSignal): Withdrawn => (lapsedRun(signal) ? "lapsed" : campClosing() ? "closed" : "stopped");
+// What ends a run whose card lapsed: set by the queue (queue.service.ts), which this file can't import.
+let lapsed: ((expedition: string) => void) | null = null;
+export const onCardLapsed = (fn: typeof lapsed) => { lapsed = fn; };
 
 // ---------- Approvals answered from the browser ----------
-// Each remembers its expedition, so stopping one expedition only declines its own questions.
-const pendingAsks = new Map<string, { q: Question; resolve: (answer: string) => void; expeditionId?: string }>();
+// How long a card on the page waits for an answer: a day, so one left over lunch or overnight is
+// still there when you come back, and one nobody is coming back to doesn't hold its run's parallel
+// place for ever. Then it lapses: it comes down answered "n", says so ("lapsed", not your no), its
+// notification on the phone is replaced, and its run ends there, waiting on you (onCardLapsed).
+// Wall time, not the process's: each card's due time is a clock time, looked at once a minute, so
+// a laptop that sleeps through it finds the card lapsed when it wakes. A restart closes the card
+// anyway ("closed"); a run picked up after it asks again and that card gets a day of its own.
+// Kept in code, not a setting. A card asked in the terminal has no limit: the terminal camp runs
+// one thing at a time, holds no place another run waits for, and its prompt can't be taken back.
+export const CARD_LIMIT_MS = DAY_MS;
+const LAPSE_CHECK_MS = 60_000;
+// Each remembers its expedition, so stopping one expedition only declines its own questions, and
+// when it lapses (due: the clock time it does).
+const pendingAsks = new Map<string, { q: Question; resolve: (answer: string) => void; expeditionId?: string; due: number }>();
 // Mission control's asker: each question waits here until the page (or your phone) answers it.
 export function askOnThePage() {
-  setAsker((q) => new Promise((resolve) => pendingAsks.set(q.id, { q, resolve, expeditionId: currentExpeditionId() })));
+  setAsker((q) => new Promise((resolve) => {
+    pendingAsks.set(q.id, { q, resolve, expeditionId: currentExpeditionId(), due: Date.now() + CARD_LIMIT_MS });
+    tick();
+  }));
+}
+// The once-a-minute look at the cards' due times, only while there are cards. It doesn't keep the
+// process up (unref): an outpost closing doesn't wait a minute for it.
+let ticking: ReturnType<typeof setInterval> | null = null;
+function tick() {
+  if (pendingAsks.size && !ticking) { ticking = setInterval(lapseDue, LAPSE_CHECK_MS); ticking.unref?.(); }
+  if (!pendingAsks.size && ticking) { clearInterval(ticking); ticking = null; }
+}
+function lapseDue() {
+  const now = Date.now();
+  for (const [id, p] of pendingAsks) if (now >= p.due) withdraw(id, "lapsed");
+  tick();
 }
 // The questions still waiting for an answer, for the page's cards.
 export const openAsks = () => [...pendingAsks.entries()].map(([id, { q }]) => ({ id, ...q }));
@@ -139,6 +176,7 @@ export function answerAsk(id: string, answer: string): boolean {
   pendingAsks.delete(id);
   noteClosed(id, "you");
   pending.resolve(answer);
+  tick();
   return true;
 }
 // Nobody is waiting for this question's answer any more: it's taken down, answered "no", and why is kept.
@@ -148,8 +186,10 @@ function withdraw(id: string, why: Withdrawn) {
   pendingAsks.delete(id);
   noteClosed(id, why);
   pending.resolve("n");
+  tick();
 }
-// An expedition was stopped, or the outpost is closing: the approvals it's waiting on are answered with "no".
-export function declineAsksOf(expeditionId: string) {
-  for (const [askId, p] of pendingAsks) if (p.expeditionId === expeditionId) withdraw(askId, runEnd());
+// An expedition was stopped, the outpost is closing, or a card of the expedition's lapsed: the
+// approvals it's waiting on are answered with "no", and say which (why).
+export function declineAsksOf(expeditionId: string, why: Withdrawn = runEnd()) {
+  for (const [askId, p] of pendingAsks) if (p.expeditionId === expeditionId) withdraw(askId, why);
 }

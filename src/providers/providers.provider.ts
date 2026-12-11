@@ -35,15 +35,15 @@ export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter
 // models answer 400 to max_tokens). chat: which of its listed models can hold a conversation here.
 // maxOut: the most a model may be asked to write, where it's less than the camp asks for.
 // reasons: this model thinks before it answers, and that thinking counts against the allowance.
-// tools: how this model calls tools through chat completions: "plain" only with its thinking
-// turned off, "no" not at all (it needs OpenAI's Responses API, which the camp doesn't speak).
+// tools: how this model calls tools: "plain" through chat completions only with its thinking
+// turned off, "responses" only through the provider's Responses API (responses: it has one).
 // signs: its thinking models sign the tool calls they make (a thought signature), and want each
 // signature back on its call in every later request of a run: Gemini 3 and later answer 400
 // without it. efforts: the effort levels this model takes as reasoning_effort, which you can pick
 // for it as you do for Claude's; one that takes any is sent medium when none is picked.
 type Preset = { id: ProviderId; name: string; baseUrl: string; env: string; keysAt: string; privacy: string; check?: string; thinks?: true; signs?: true; paid?: true;
-  completionTokens?: true; chat?: (id: string) => boolean; blind?: (id: string) => boolean; maxOut?: (id: string) => number | undefined; reasons?: (id: string) => boolean;
-  tools?: (id: string) => "plain" | "no" | undefined; efforts?: (id: string) => Effort[]; title?: (id: string) => string };
+  completionTokens?: true; responses?: true; chat?: (id: string) => boolean; blind?: (id: string) => boolean; maxOut?: (id: string) => number | undefined; reasons?: (id: string) => boolean;
+  tools?: (id: string) => "plain" | "responses" | undefined; efforts?: (id: string) => Effort[]; title?: (id: string) => string };
 // OpenAI lists everything it sells under /models: images, speech, embeddings, moderation, and
 // models that only its newer Responses API serves (the -pro and codex ones). Only the chat models
 // are kept, and not their dated snapshots (gpt-4o-2024-08-06), which would crowd the pickers.
@@ -52,10 +52,11 @@ const openaiChat = (id: string) => /^(gpt-\d|chatgpt-|o[1-9])/.test(id) && !/^gp
   && !/-\d{4}(-\d{2}-\d{2})?$/.test(id);
 // From OpenAI's model pages (developers.openai.com/api/docs/models, November 2026): GPT-6.1 Terra
 // calls tools only through the Responses API; GPT-6 Luna, through chat completions, only with its
-// reasoning effort set to none. GPT-6.2 Sol was the same until December 2026, when it began
-// refusing none instead. Either way round, a model that answers that 400 is asked once more the
-// other way, and the camp remembers which way it took (providerChat).
-export const openaiTools = (id: string): "plain" | "no" | undefined => (/^gpt-6(\.\d+)?-terra/.test(id) ? "no" : /^gpt-6(\.\d+)?-luna/.test(id) ? "plain" : undefined);
+// reasoning effort set to none. GPT-6.2 Sol was the same as Luna until December 2026, when it
+// began refusing none as well as tools while it reasons: it goes through the Responses API too. A
+// model not named here that refuses tools one way is asked again the other way, and if it refuses
+// both, through the Responses API; the camp remembers which way it took (providerChat).
+export const openaiTools = (id: string): "plain" | "responses" | undefined => (/^gpt-6(\.\d+)?-(terra|sol)/.test(id) ? "responses" : /^gpt-6(\.\d+)?-luna/.test(id) ? "plain" : undefined);
 const openaiReasons = (id: string) => /^(o[1-9]|gpt-([5-9]|\d{2}))/.test(id) && !/chat/.test(id);
 // OpenAI's reasoning models take low, medium and high; GPT-5.2 and later take xhigh too.
 const openaiEfforts = (id: string): Effort[] => (!openaiReasons(id) ? [] : /^gpt-(5\.[2-9]|[6-9]|\d{2})/.test(id) ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]);
@@ -67,7 +68,7 @@ export const PROVIDERS: Preset[] = [
   { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY", keysAt: "https://console.groq.com/keys",
     efforts: (id) => (/^openai\/gpt-oss/.test(id) ? ["low", "medium", "high"] : []),
     privacy: "Runs open models fast, with a free tier that's rate-limited. Check its data terms before sending anything confidential." },
-  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", keysAt: "https://platform.openai.com/api-keys", paid: true, completionTokens: true,
+  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", keysAt: "https://platform.openai.com/api-keys", paid: true, completionTokens: true, responses: true,
     chat: openaiChat, blind: (id) => /^o[13]-mini/.test(id), maxOut: (id) => (/4o/.test(id) ? 16_384 : undefined),
     reasons: openaiReasons, tools: openaiTools, efforts: openaiEfforts,
     title: (id) => id.replace(/^chatgpt/, "ChatGPT").replace(/^gpt/, "GPT"),
@@ -78,9 +79,10 @@ export const PROVIDERS: Preset[] = [
 const preset = (id: string) => PROVIDERS.find((p) => p.id === id);
 // The effort levels a provider's model takes (none for most).
 export const providerEfforts = (provider: string, model: string): Effort[] => preset(provider)?.efforts?.(model) ?? [];
-// Which way a model took its tools the last time it refused the other ("none": with its reasoning
-// off; "effort": at an effort level), so each later turn of a run doesn't pay for the same 400.
-const toolsTook = new Map<string, "none" | "effort">();
+// Which way a model took its tools the last time it refused another ("none": with its reasoning
+// off; "effort": at an effort level; "responses": through the Responses API), so each later turn
+// of a run doesn't pay for the same 400.
+const toolsTook = new Map<string, "none" | "effort" | "responses">();
 // Tests and the throwaway camp point a provider at a stand-in (PROVIDER_BASE_URL_GROQ=http://127.0.0.1:…).
 const baseUrl = (p: Preset) => (process.env[`PROVIDER_BASE_URL_${p.id.toUpperCase()}`] ?? p.baseUrl).replace(/\/+$/, "");
 
@@ -386,7 +388,6 @@ export async function providerChat(o: { provider: string; model: string; system:
   if (!p || !k) throw new ProviderError(`${p?.name ?? o.provider} isn't connected. Add its key under Settings → Models.`);
   const tools = toChatTools(o.tools ?? []);
   const toolWay = tools.length ? p.tools?.(o.model) : undefined;
-  if (toolWay === "no") throw new ProviderError(`${o.model} can only call tools through ${p.name}'s Responses API, which this outpost doesn't use. Pick another model for work that uses tools; it can still do small jobs.`);
   // A picture goes as words to a model its provider lists as text-only (the list is cached).
   const pictured = o.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "image"));
   const blind = pictured && !!(await providerModels(p.id).catch(() => [])).find((m) => m.id === o.model)?.noImages;
@@ -407,16 +408,27 @@ export async function providerChat(o: { provider: string; model: string; system:
   // With tools, some of OpenAI's models want their reasoning off (they answer 400 and say to set
   // reasoning_effort to 'none'), and some refuse none: whichever way the first ask went, a 400
   // about reasoning_effort is asked once more the other way (at medium when no effort was picked).
+  // One that refuses both ways takes its tools only through the Responses API, where the provider has one.
   const took = `${p.id}:${o.model}`;
+  const viaResponses = () => respond(p, k.key, { ...o, tools, allowance, effort, reasons, blind });
+  if (tools.length && p.responses && (toolsTook.get(took) ?? toolWay) === "responses") return viaResponses();
   const off = !!tools.length && (toolsTook.get(took) ?? (toolWay === "plain" ? "none" : "effort")) === "none";
-  const res = await send(off ? "none" : effort).catch((e) => {
-    if (!(e instanceof ProviderError) || e.status !== 400 || !tools.length || !/reasoning_effort/.test(e.message)) throw e;
-    if (off) { toolsTook.set(took, "effort"); return send(effort ?? "medium"); }
-    if (!/'none'|"none"|\bnone\b/.test(e.message)) throw e;
-    toolsTook.set(took, "none");
-    return send("none");
-  });
-  let text = "", thought = "", finish = "", buffer = "";
+  const refusedTools = (e: unknown) => e instanceof ProviderError && e.status === 400 && !!tools.length && /reasoning_effort/.test(e.message);
+  let res: Response;
+  try {
+    res = await send(off ? "none" : effort);
+  } catch (e) {
+    if (!refusedTools(e) || (!off && !/'none'|"none"|\bnone\b/.test((e as Error).message))) throw e;
+    toolsTook.set(took, off ? "effort" : "none");
+    try {
+      res = await send(off ? effort ?? "medium" : "none");
+    } catch (again) {
+      if (!refusedTools(again) || !p.responses) throw again;
+      toolsTook.set(took, "responses");
+      return viaResponses();
+    }
+  }
+  let text = "", thought = "", finish = "";
   const calls: { id: string; name: string; args: string; signature?: string }[] = [];
   const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
   const take = (line: string) => {
@@ -454,17 +466,7 @@ export async function providerChat(o: { provider: string; model: string; system:
     }
     if (choice.finish_reason) finish = choice.finish_reason;
   };
-  const reader = res.body?.getReader();
-  if (!reader) throw new ProviderError(`${p.name} sent nothing back.`);
-  const decode = new TextDecoder();
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decode.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, nl).trim()); buffer = buffer.slice(nl + 1); }
-  }
-  if (buffer.trim()) take(buffer.trim());
+  await eachLine(p, res, take);
   // DeepSeek's two ways of saying it gave up part-way: neither is a finished reply.
   if (finish === "insufficient_system_resource") throw new ProviderError(`${p.name} ran out of capacity part-way through the reply. Try again in a moment.`, { passing: true });
   if (finish === "aborted") throw new ProviderError(`${p.name} stopped the reply part-way. Try again.`, { passing: true });
@@ -486,6 +488,124 @@ export async function providerChat(o: { provider: string; model: string; system:
   }
   const hasCalls = content.some((b) => b.type === "tool_use");
   const stop_reason = cut || finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal" : hasCalls ? "tool_use" : "end_turn";
+  return { content, stop_reason, usage };
+}
+
+// A streamed reply, a line at a time (server-sent events: "data: {...}", and for the Responses API
+// "event: ..." lines too, which say nothing its data doesn't).
+async function eachLine(p: Preset, res: Response, take: (line: string) => void) {
+  const reader = res.body?.getReader();
+  if (!reader) throw new ProviderError(`${p.name} sent nothing back.`);
+  const decode = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decode.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, nl).trim()); buffer = buffer.slice(nl + 1); }
+  }
+  if (buffer.trim()) take(buffer.trim());
+}
+
+// ---------- The Responses API (OpenAI's) ----------
+// Some of OpenAI's models call tools only through it (openaiTools above). It's asked statelessly
+// (store: false): each request carries the whole conversation, as chat completions does, so
+// nothing of yours is kept at OpenAI beyond its usual API terms. A reasoning model's reasoning
+// comes back encrypted and goes back with every later request of the run, on the thinking block
+// it's kept on (openai_reasoning); a run that moves to another model drops it (agent.service.ts).
+// Item ids are left out of what's sent back: with nothing stored, there is nothing for one to name.
+export function toResponsesInput(messages: Msg[], o: { images?: boolean } = {}): any[] {
+  const out: any[] = [];
+  for (const m of messages) {
+    if (typeof m.content === "string") { out.push({ role: m.role, content: m.content }); continue; }
+    if (m.role === "assistant") {
+      for (const b of m.content) {
+        const r = b.type === "thinking" ? b.openai_reasoning : undefined;
+        if (r && typeof r.encrypted_content === "string") out.push({ type: "reasoning", summary: Array.isArray(r.summary) ? r.summary : [], encrypted_content: r.encrypted_content });
+        else if (b.type === "text" && b.text) out.push({ role: "assistant", content: b.text });
+        else if (b.type === "tool_use") out.push({ type: "function_call", call_id: b.id, name: b.name, arguments: JSON.stringify(b.input ?? {}) });
+      }
+      continue;
+    }
+    for (const b of m.content) if (b.type === "tool_result") out.push({ type: "function_call_output", call_id: b.tool_use_id, output: textOf(b.content) || "(no output)" });
+    const parts = m.content.flatMap((b): any[] =>
+      b.type === "text" ? [{ type: "input_text", text: b.text }]
+      : b.type === "image" && o.images === false ? [{ type: "input_text", text: "[An image was attached. This model can't be shown images: say so, or ask for what's in it.]" }]
+      : b.type === "image" && b.source?.type === "base64" ? [{ type: "input_image", image_url: `data:${b.source.media_type};base64,${b.source.data}` }]
+      : b.type === "document" ? [{ type: "input_text", text: "[A PDF was attached. This model can't be shown PDFs here: read its text another way or say so.]" }]
+      : []);
+    if (parts.length) out.push({ role: "user", content: parts });
+  }
+  return out;
+}
+
+async function respond(p: Preset, key: string, o: { model: string; system: string; messages: Msg[]; tools: any[]; allowance: number; effort?: string; reasons: boolean; blind: boolean; signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<ProviderReply> {
+  const res = await call(p, key, "/responses", {
+    method: "POST", signal: o.signal,
+    body: JSON.stringify({ model: o.model, ...(o.system ? { instructions: o.system } : {}), input: toResponsesInput(o.messages, { images: !o.blind }),
+      ...(o.tools.length ? { tools: o.tools.map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters, strict: false })) } : {}),
+      max_output_tokens: o.allowance, ...(o.effort ? { reasoning: { effort: o.effort } } : {}),
+      store: false, ...(o.reasons ? { include: ["reasoning.encrypted_content"] } : {}), stream: true }),
+  }, RATE_RETRIES);
+  const items: any[] = [];
+  let streamed = "", status = "", why = "";
+  const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
+  await eachLine(p, res, (line) => {
+    if (!line.startsWith("data:")) return;
+    let j: any;
+    try { j = JSON.parse(line.slice(5).trim()); } catch { return; }
+    if (!j || typeof j !== "object") return;
+    switch (j.type) {
+      case "response.output_text.delta":
+        if (typeof j.delta === "string" && j.delta) { streamed += j.delta; o.onDelta?.(j.delta); }
+        return;
+      case "response.output_item.done":
+        if (j.item) items[typeof j.output_index === "number" ? j.output_index : items.length] = j.item;
+        return;
+      case "response.completed": case "response.incomplete": {
+        const r = j.response ?? {};
+        status = String(r.status ?? (j.type === "response.completed" ? "completed" : "incomplete"));
+        why = String(r.incomplete_details?.reason ?? "");
+        const hit = Number(r.usage?.input_tokens_details?.cached_tokens);
+        usage.input_tokens = Number(r.usage?.input_tokens ?? 0);
+        usage.output_tokens = Number(r.usage?.output_tokens ?? 0);
+        if (hit > 0 && hit <= usage.input_tokens) { usage.input_tokens -= hit; usage.cache_read_input_tokens = hit; }
+        return;
+      }
+      // None of this reply is used, and none of its calls run.
+      case "response.failed": throw streamError(p.name, j.response?.error ?? { message: "the reply failed" });
+      case "error": throw streamError(p.name, j.error ?? j);
+    }
+  });
+  // A stream that ended without saying how it finished was cut off: none of it is used.
+  if (!status) throw new ProviderError(`${p.name}'s reply was cut off part-way.`, { passing: true });
+
+  const content: Block[] = [];
+  let refused = false, cut = false, said = false;
+  for (const [i, item] of items.entries()) {
+    if (!item) continue;
+    if (item.type === "reasoning") {
+      const summary = Array.isArray(item.summary) ? item.summary : [];
+      const thinking = summary.map((x: any) => String(x?.text ?? "")).filter(Boolean).join("\n");
+      if (typeof item.encrypted_content === "string") content.push({ type: "thinking", thinking, openai_reasoning: { encrypted_content: item.encrypted_content, summary } });
+      else if (thinking) content.push({ type: "thinking", thinking });
+    } else if (item.type === "message") {
+      for (const part of Array.isArray(item.content) ? item.content : []) {
+        const t = part?.type === "output_text" ? part.text : part?.type === "refusal" ? part.refusal : "";
+        if (part?.type === "refusal") refused = true;
+        if (typeof t === "string" && t.trim()) { content.push({ type: "text", text: t }); said = true; }
+      }
+    } else if (item.type === "function_call") {
+      let input: unknown = {};
+      try { input = String(item.arguments ?? "").trim() ? JSON.parse(item.arguments) : {}; } catch { cut = true; } // arguments that don't parse were cut off: don't run them
+      content.push({ type: "tool_use", id: item.call_id || `call_${Date.now()}_${i}`, name: item.name, input });
+    }
+  }
+  // Words that streamed in without their item (it was cut off before the item closed) still count.
+  if (!said && streamed.trim()) content.push({ type: "text", text: streamed });
+  const hasCalls = content.some((b) => b.type === "tool_use");
+  const stop_reason = cut || why === "max_output_tokens" ? "max_tokens" : why === "content_filter" || (refused && !hasCalls) ? "refusal" : hasCalls ? "tool_use" : "end_turn";
   return { content, stop_reason, usage };
 }
 

@@ -7,6 +7,11 @@
 //     it is continued, and they go.
 //   - It broke off (it failed, or the outpost closed under it): they stay, and whatever replies to
 //     it picks them up: a message of yours, Resume, or the outpost by itself after the restart.
+//   - A card of it lapsed: nobody answered it in a day (ask.service.ts, CARD_LIMIT_MS), and the run
+//     ended there, waiting on you. It is kept as a break is, for whatever replies: Resume, or a
+//     message of yours, carries on from where it was, and nothing it finished is done again. It
+//     ended while the outpost was up, so it isn't among what a restart picks up by itself (that
+//     would only put the card up again).
 //   - You stopped it: they stay, for Resume alone, which carries on from where it was. The outpost
 //     never picks a stopped run up by itself (queuefile.store.ts, planRestore), and a new message
 //     in its conversation starts clean and lets them go, so Stop still means "leave this". That it
@@ -34,6 +39,13 @@ export function youStopped(signal: AbortSignal, thread?: string, run?: string) {
   yours.add(signal);
   if (thread && run) markStopped(thread, run);
 }
+// A card of the run lapsed, and the queue is ending the run for it (queue.service.ts): said on the
+// run's signal before it's aborted, so the run's other cards come down as lapsed too and what it
+// leaves is a break's, whoever closes it.
+const lapsed = new WeakSet<AbortSignal>();
+export const cardLapsed = (signal: AbortSignal) => { lapsed.add(signal); };
+export const lapsedRun = (signal?: AbortSignal) => !!signal && lapsed.has(signal);
+
 // The outpost went down before a run you had stopped got to close (the queue's file says which:
 // queuefile.store.ts, `stopped`). At the next start what it left is marked as a stopped run's is
 // when it closes: in the chain, and in its journals, which then go after the keeping time.
@@ -43,10 +55,11 @@ export function stoppedBeforeItClosed(thread: string, run: string) {
 }
 
 // What a run that came back leaves, by how it ended. "stopped" is how a run ends when its signal
-// was aborted: by you, or by the outpost closing under it, which is a break and not your doing.
-// signal: the run's own, which says it was you if Stop was pressed on it (youStopped).
+// was aborted: by you, by a card of it lapsing, or by the outpost closing under it; the last two
+// are a break and not your doing.
+// signal: the run's own, which says it was you if Stop was pressed on it (youStopped), or a lapse (cardLapsed).
 export const leftBy = (status: string, signal?: AbortSignal): Left =>
-  status !== "stopped" ? false : signal && yours.has(signal) ? "stopped" : campClosing() ? "broke-off" : "stopped";
+  status !== "stopped" ? false : signal && yours.has(signal) ? "stopped" : lapsedRun(signal) || campClosing() ? "broke-off" : "stopped";
 // And one that never came back (it threw part-way).
 export const LEFT_BY_FAILURE: Left = "broke-off";
 
