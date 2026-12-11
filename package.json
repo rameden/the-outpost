@@ -27,7 +27,7 @@
     "prod": "npm run build && npm run prod:start",
     "headless:build": "tsx scripts/headless-build.ts",
     "prod:start": "tsx scripts/launch.ts --prod",
-    "test": "tsx --test --test-reporter=spec \"src/**/*.test.ts\" \"tests/**/*.test.ts\" \"desktop/**/*.test.ts\" && vitest run --config ui/vite.config.ts",
+    "test": "tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit \"src/**/*.test.ts\" \"tests/**/*.test.ts\" \"desktop/**/*.test.ts\" && vitest run --config ui/vite.config.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p ui && tsc --noEmit -p extension && tsc --noEmit -p desktop",
     "eval": "tsx --import ./scripts/env.mjs evals/run.ts",
     "eval:routing": "tsx evals/routing.ts",
