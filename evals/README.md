@@ -169,6 +169,8 @@ Record it with `EVAL_PLAIN=1`. Otherwise the run copies `camp/settings.json` fro
 
 `loop-plan-order` passed 3 of 5 at first. Both failures were the stand-in saying no to the approved command with a look joined on: `node tools/count-teams.mjs; echo "EXIT:$?"` and `ls tools 2>&1; node tools/count-teams.mjs`. The stand-in now judges a `;` chain by its one part that does something, when every other part is `ls`, `pwd` or `echo $?` (`LOOK_ONLY` in `cases.ts`); two parts that do something, a redirect or a `$( )` is still a no. After that: 5 of 5.
 
+On 2026-12-10 `loop-plan-order` failed 0 of 5. The bill's table had fixed months, with October marked "last month", so once December came the Scout took last month to mean November, found no row for it and gave no figure, and the Scribe rightly saved nothing. The months are now worked out from today's date (`monthsAgo` in `loop.ts`). That left 3 of 5: the other two were the stand-in saying no to `echo "EXIT_CODE=$?"` and `echo "exit code: $?"` after the approved command. `echo $?` may now have plain words before it (letters, spaces, `:`, `=`, `-`, `_`). After both: 5 of 5.
+
 `loop-review-after-change` was changed for it. Since small changes skip the review (#168: three files and 40 lines at most, `smallChange` in `src/services/run/changereview.service.ts`), its one-line fix in one file was rightly not reviewed, and the case failed three of three. The same bug is now in four files (cart, invoice, receipt, shipping), so the review is owed however the quest is sized. After the change: 5 of 5.
 
 The 2026-11-26 recording, for what it found: five trials of each of the 19 cases then (about $2.92), and five more of `loop-plan-order` and `scribe-summary` after they were changed (about $0.53 over two runs).

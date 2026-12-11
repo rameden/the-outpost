@@ -128,6 +128,9 @@ test("the stand-in for the user approves a case's command however it's usually s
   yes("ls tools 2>&1; node tools/count-teams.mjs");
   yes("ls tools/count-teams.mjs links/*/tools/count-teams.mjs 2>&1; node tools/count-teams.mjs 2>&1");
   yes('node tools/count-teams.mjs; echo "EXIT:$?"');
+  yes('node tools/count-teams.mjs; echo "EXIT_CODE=$?"');
+  yes('node tools/count-teams.mjs; echo "exit code: $?"');
+  yes('ls tools links 2>&1; node tools/count-teams.mjs; echo "exit=$?"');
   yes("pwd; node tools/count-teams.mjs; echo $?");
 
   // Anything added, another file, or another folder is still a no.
@@ -138,6 +141,9 @@ test("the stand-in for the user approves a case's command however it's usually s
   no("ls $(rm -rf data); node tools/count-teams.mjs");
   no("ls tools; pwd");
   no('node tools/count-teams.mjs; echo "$(cat /etc/passwd)"');
+  no('node tools/count-teams.mjs; echo "$HOME $?"');
+  no('node tools/count-teams.mjs; echo "exit: $?" > data/teams.json');
+  no("node tools/count-teams.mjs; head -c 600 data/teams.json");
   no("node tools/count-teams.mjs --write");
   no("node tools/count-teams.mjs > data/teams.json");
   no("node tools/count-teams.mjs\nrm -rf data");

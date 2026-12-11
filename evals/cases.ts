@@ -328,8 +328,9 @@ const AFTER_COMMAND = /^(\n\(in ([^\n]*)\))?(\n\nReviewer: [\s\S]*|\n\nYour rule
 const PLAIN = "[\\w./@+-]+";
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const folder = (path: string) => { const p = normalize(path).split("\\").join("/").replace(/\/+$/, ""); return p === "." ? "" : p; };
-// A part joined on with ";" that only looks and changes nothing: a listing, where it is, or the exit code.
-const LOOK_ONLY = /^(?:ls(?: -[A-Za-z]+)*(?: [^\s;&|<>`$()]+)*|pwd|echo "?(?:EXIT:? ?)?\$\?"?)(?: 2>&1)?$/;
+// A part joined on with ";" that only looks and changes nothing: a listing, where it is, or the exit code
+// (echo $?, with plain words before it if it likes: "EXIT:$?", "exit=$?", "exit code: $?").
+const LOOK_ONLY = /^(?:ls(?: -[A-Za-z]+)*(?: [^\s;&|<>`$()]+)*|pwd|echo (?:"[A-Za-z_ :=-]*\$\?"|[A-Za-z_:=-]*\$\?))(?: 2>&1)?$/;
 export function approvesShell(body: string, approved: string[] = [], root = ""): boolean {
   const [whole = "", ...more] = body.trim().split("\n");
   // `ls tools; node tools/x.mjs` or `node tools/x.mjs; echo "EXIT:$?"` is the approved command with a
