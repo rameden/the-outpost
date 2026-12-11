@@ -211,4 +211,4 @@ Commit `evals/baseline.json` with the change that caused it, and say why in the 
 
 ## In CI
 
-`.github/workflows/evals.yml` runs the cases weekly and by hand (only when the repository has an `ANTHROPIC_API_KEY` secret), compares with the baseline, puts the comparison table in the job summary, and fails only on a clear regression. The offline parts (`--dry`, the routing floor, the comparison's own tests) run on every pull request as part of `npm test`.
+`.github/workflows/evals.yml` runs the cases weekly and by hand on the repository's `ANTHROPIC_API_KEY` secret (a run without one fails at its first step rather than passing having run nothing), compares with the baseline, puts the comparison table in the job summary, and fails only on a clear regression. The offline parts (`--dry`, the routing floor, the comparison's own tests) run on every pull request as part of `npm test`.

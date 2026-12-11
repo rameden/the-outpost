@@ -1,6 +1,7 @@
 # Runs the eval set (evals/) against the real API: by hand from the Actions tab, and once a week.
-# It spends real tokens, so it runs only when the repository has an ANTHROPIC_API_KEY secret, and
-# skips cleanly when it hasn't. Each case is capped at EVAL_CASE_BUDGET dollars (see evals/case.ts).
+# It spends real tokens on the repository's ANTHROPIC_API_KEY secret. Without that secret the run
+# fails at its first step: a run that passed having run nothing would hide that the evals had stopped.
+# Each case is capped at EVAL_CASE_BUDGET dollars (see evals/case.ts).
 # The cases themselves are checked on every pull request without a key: tests/integration/evals.test.ts runs
 # `evals/run.ts --dry` as part of npm test.
 #
@@ -48,48 +49,41 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      # A secret can't be read in a job's `if`, so this step says whether there is one.
+      # The repository is meant to have a key, so a missing one (removed, renamed) fails the run
+      # here, before anything is installed, and every later step is skipped.
       - name: Is there an API key?
         id: key
         env:
           KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          if [ -n "$KEY" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Evals skipped::Add an ANTHROPIC_API_KEY secret to the repository to run the evals."
+          if [ -z "$KEY" ]; then
+            echo "::error title=No API key::The evals need an ANTHROPIC_API_KEY secret. Add it under the repository's Settings → Secrets and variables → Actions → Repository secrets."
+            exit 1
           fi
 
       - uses: actions/checkout@v4
-        if: steps.key.outputs.present == 'true'
 
       - uses: actions/setup-node@v4
-        if: steps.key.outputs.present == 'true'
         with:
           node-version: 24
           cache: npm
 
       - name: Set up git
-        if: steps.key.outputs.present == 'true'
         run: |
           git config --global user.name "CI"
           git config --global user.email "ci@example.com"
           git config --global init.defaultBranch main
 
       - name: Install
-        if: steps.key.outputs.present == 'true'
         run: npm ci
 
       - name: Check the cases
-        if: steps.key.outputs.present == 'true'
         run: npx tsx evals/run.ts --dry
 
       # The runner prints each case, saves the whole run to evals/results/<time>.json, compares it
       # with evals/baseline.json, and writes the comparison to the job summary. It exits 1 only on
       # a clear regression (or, with no baseline yet, on a failed case).
       - name: Run the evals and compare with the baseline
-        if: steps.key.outputs.present == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CAMP_RUNTIME: api
@@ -108,7 +102,8 @@ jobs:
           npx tsx evals/run.ts $FLAGS $SET $CASES
 
       - name: Keep the results
-        if: always() && steps.key.outputs.present == 'true'
+        # Even when the evals failed, but not when there was no key and so nothing to keep.
+        if: always() && steps.key.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: eval-results-${{ github.run_number }}
