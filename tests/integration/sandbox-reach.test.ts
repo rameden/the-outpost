@@ -58,10 +58,11 @@ test("Linux: an abstract socket outside the sandbox (as a desktop bus can be) ca
 test("Linux: the sandbox sees only its own processes, so no other process's environment (the camp's keys) can be read", { skip: linux }, async () => {
   const other = spawn("sleep", ["30"], { env: { ...process.env, OUTPOST_REACH_PROBE: "the-other-process-secret" }, stdio: "ignore" });
   try {
-    const out = await inBox(`cat /proc/${other.pid}/environ; ls /proc | grep -c '^[0-9]'`);
+    // The count first, on a line of its own: what cat says about a process it can't find comes after.
+    const out = await inBox(`ls /proc | grep -c '^[0-9]'; cat /proc/${other.pid}/environ 2>&1`);
     assert.doesNotMatch(out, /the-other-process-secret/);
-    const count = Number(out.trim().split("\n").pop());
-    assert.ok(count > 0 && count < 10, `only the sandbox's own few processes are listed, not ${count}`);
+    const count = Number(out.trim().split("\n")[0]);
+    assert.ok(count > 0 && count < 10, `only the sandbox's own few processes are listed: ${out}`);
   } finally { other.kill(); }
 });
 
