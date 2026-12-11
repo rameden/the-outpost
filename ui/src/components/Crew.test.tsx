@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
-import { Crew } from "./Crew.tsx";
+import { Crew, crewCenterOffset } from "./Crew.tsx";
 import { setLook, wearPack } from "../stores/themes.store.ts";
 
 const S = {
@@ -362,3 +362,67 @@ test("the rows of who's running carry the same marks", () => {
   expect(who().textContent!.trim()).toBe("Scout");
   expect(who().querySelector("svg.avatar-mark")).not.toBeNull();
 });
+
+// ---------- Centering the slim strip when who's running is folded away ----------
+function stubBarLayout(el: HTMLElement, width: number, items: { left: number; width: number }[], padRight = 6) {
+  Object.defineProperty(el, "clientWidth", { configurable: true, value: width });
+  el.style.paddingRight = `${padRight}px`;
+  const members = el.querySelectorAll<HTMLElement>(":scope > .member");
+  items.forEach((b, i) => {
+    const m = members[i];
+    if (!m) return;
+    Object.defineProperty(m, "offsetLeft", { configurable: true, value: b.left });
+    Object.defineProperty(m, "offsetWidth", { configurable: true, value: b.width });
+  });
+}
+
+test("crewCenterOffset centers the occupied chips inside .crew's available width", () => {
+  const { bar } = show();
+  const el = bar() as HTMLElement;
+  // Two 200px chips (2px gap -> 402px total) starting at 20px padding inside a 1000px .crew strip:
+  // target left = (1000 - 402) / 2 = 299 -> shift = 299 - 20 = 279px (299px left, 299px right).
+  stubBarLayout(el, 1000, [{ left: 20, width: 200 }, { left: 222, width: 200 }]);
+  expect(crewCenterOffset(el)).toBe(279);
+  // Tight fit (430px strip, 402px content, 20px left pad, 6px right pad): stays at 0 without clipping.
+  stubBarLayout(el, 430, [{ left: 20, width: 200 }, { left: 222, width: 200 }]);
+  expect(crewCenterOffset(el)).toBe(0);
+  // Overflowing horizontal strip (narrow screen): returns 0.
+  stubBarLayout(el, 320, [{ left: 12, width: 200 }, { left: 214, width: 200 }]);
+  expect(crewCenterOffset(el)).toBe(0);
+});
+
+test("minimized crew centers only when who's running is closed, and floats back left when opened or activity re-opens", () => {
+  const { bar } = show();
+  const el = bar() as HTMLElement;
+  stubBarLayout(el, 1000, [{ left: 20, width: 200 }, { left: 222, width: 200 }]);
+
+  // Activity open + slim: left-aligned (no --crew-center).
+  expect(el.style.getPropertyValue("--crew-center")).toBe("");
+
+  // Close activity (fold = "out") + slim: centered, and motion is armed for the transition.
+  fireEvent.click(screen.getByRole("button", { name: "Hide who's running" }));
+  expect(el.style.getPropertyValue("--crew-center")).toBe("279px");
+  expect(el.hasAttribute("data-center-motion")).toBe(true);
+
+  // Open crew bar into cards while activity stays closed: floats back left.
+  fireEvent.click(screen.getByRole("button", { name: "Show more about the crew" }));
+  expect(el.style.getPropertyValue("--crew-center")).toBe("");
+
+  // Minimize back to slim while activity is still closed: centers again.
+  fireEvent.click(screen.getByRole("button", { name: "Show less about the crew" }));
+  expect(el.style.getPropertyValue("--crew-center")).toBe("279px");
+
+  // Re-open activity while minimized: floats back left.
+  fireEvent.click(screen.getByRole("button", { name: "Show who's running" }));
+  expect(el.style.getPropertyValue("--crew-center")).toBe("");
+});
+
+test("mounting already closed + slim centers immediately without arming motion before first frame", () => {
+  localStorage.setItem("camp-crew-fold", "out");
+  const { bar } = show();
+  const el = bar() as HTMLElement;
+  expect(el.hasAttribute("data-center-motion")).toBe(false);
+  act(() => { vi.advanceTimersByTime(32); });
+  expect(el.hasAttribute("data-center-motion")).toBe(true);
+});
+
