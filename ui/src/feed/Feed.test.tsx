@@ -144,9 +144,12 @@ test("an approval card answers with its id and closes when the camp confirms", a
   send(store, { type: "answered", id: "ask-1", answer: "y" });
   expect(a.queryByRole("button", { name: "Run command" })).toBeNull();
   // Answered, it's behind-the-scenes work: a row of the log that says how many were approved,
-  // open while it's the newest thing in a run that's going, and closed once the run moves on.
+  // closed until you open it.
   expect(a.getByText("1 approved")).toBeTruthy();
-  expect(a.getByRole("button", { name: /1 approved/ }).getAttribute("aria-expanded")).toBe("true");
+  const row = a.getByRole("button", { name: /1 approved/ });
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+  expect(a.queryByText("✓ Command allowed")).toBeNull();
+  fireEvent.click(row);
   expect(a.getByText("✓ Command allowed")).toBeTruthy();
 });
 
@@ -171,6 +174,7 @@ test("a command's card offers a pattern you can change before it's kept, or the 
   expect(posts).toEqual([{ path: "/api/answer", body: { id: "ask-2", answer: "like:pnpm exec jest src/*" } }]);
 
   send(store, { type: "answered", id: "ask-2", answer: "like:pnpm exec jest src/*" });
+  fireEvent.click(a.getByRole("button", { name: /1 approved/ }));
   expect(a.getByText("✓ Allowed, and won't ask again for commands like pnpm exec jest src/*")).toBeTruthy();
 });
 
@@ -193,11 +197,10 @@ test("condensed (the default) folds a stretch of tool calls into one row that op
   const store = createFeedStore();
   const { unmount } = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   calls(store);
-  // Still the newest thing in a run that's going: open, on what it's doing now.
+  // The newest thing in a run that's going is closed all the same, and so it stays once the run moves on to its reply.
   const head = screen.getByRole("button", { name: /Read 2 files, 1 search, ran 1 command/ });
-  expect(head.getAttribute("aria-expanded")).toBe("true");
-  expect(screen.getByText('{"command":"ls"}').closest(".lg-act")?.classList.contains("now")).toBe(true);
-  // The run moves on to its reply: the stretch folds into its row until you open it.
+  expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText('{"command":"ls"}')).toBeNull();
   send(store, { type: "text", ...qm, text: "Found it", expeditionId: "exp-c" });
   expect(head.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText('{"path":"a.ts"}')).toBeNull();
