@@ -109,7 +109,7 @@ if (lspOn) {
   const allowed = lspAllowed(link);
   if (!allowed.ok) throw new Error(`--lsp on: ${allowed.why}`);
   if (!serversFound(link).typescript) throw new Error("--lsp on: no typescript-language-server for the case's folder");
-  await warmLsp(c.link!.name);
+  await warmLsp(c.link!.name, typeof c.link!.lsp === "string" ? c.link!.lsp : undefined);
 }
 for (const [name, files] of Object.entries(captured?.links ?? {})) await makeLink(name, files);
 const onDisk = (path: string) => {

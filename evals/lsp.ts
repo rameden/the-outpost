@@ -63,8 +63,14 @@ export function provideLsp(linkPath: string): { bin: string } {
  * `ms`): the camp's own warm-up (lspWarm), then an edit that changes nothing, which comes back
  * once the server has reported on it. Throws if no server came up, so a run never measures
  * without one.
+ *
+ * `first` (a path in the folder) is the file to open and check: the one the request names. That
+ * no-op edit leaves the server knowing the errors in it and in the files that import it, as an
+ * earlier edit in a session already under way would. Without it, the case's first real edit there
+ * waits for those as well as for its own check: in the 300-file ledger about 0.7 s each, together
+ * near the 1.5 s an edit waits, so on a slower machine the word on that edit came too late.
  */
-export async function warmLsp(name: string, ms = 30_000): Promise<void> {
+export async function warmLsp(name: string, first?: string, ms = 30_000): Promise<void> {
   const { loadLinks } = await import("../src/services/projects/links.service.ts");
   const lsp = await import("../src/services/code/lsp.service.ts");
   const link = loadLinks().find((l) => l.name === name);
@@ -83,6 +89,7 @@ export async function warmLsp(name: string, ms = 30_000): Promise<void> {
   // all would leave the server re-checking up to MAX_OPEN files after every change, and in a large
   // folder its word on an edit would miss its time; the crew's own reads open the files it looks at.
   files.sort();
+  if (first) files.unshift(join(link.path, first));
   const said: string[] = [];
   lsp.lspWarm(link, files.slice(0, 1), (text) => said.push(text));
   const by = Date.now() + ms;

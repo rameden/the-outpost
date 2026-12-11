@@ -213,7 +213,7 @@ const typeError: EvalCase = {
   agent: "artificer",
   request: "In the ledger folder, parseAmount in src/shared/money.ts throws on text that isn't an amount. Make it return null instead, and change its return type to say so.",
   // With `--lsp on`, the language server's errors come back with the edit to money.ts (C3), vat.ts's among them, before the check sends it back.
-  link: { name: "ledger", files: LEDGER_FILES, verify: [TSC_CHECK], lsp: true },
+  link: { name: "ledger", files: LEDGER_FILES, verify: [TSC_CHECK], lsp: MONEY },
   approveShell: [TSC_CHECK],
   approveTries: true,
   checks: [
