@@ -2,7 +2,12 @@
 # through throwaway outposts, on the API loop, Claude Code and an ACP runner, each stopped, restarted,
 # killed or cut off at one of six points, against a stand-in model. About 3.5 minutes on a Mac, so it
 # isn't in ci.yml's jobs and isn't a required check. It runs:
-#   - on a pull request that touches the run loop, the providers, the tools or the smoke runs, on Linux;
+#   - on a pull request that touches what a cell goes through, on Linux: the run loop, the providers,
+#     the tools, the stores it saves to and resumes from, the server's start-up and shut-down, the
+#     router and run routes it is driven through, the config that says where an outpost keeps its
+#     camp, how scripts/outpost.ts starts a server, the stand-in model, the dependencies (the Claude
+#     Code path is the CLI the Agent SDK ships) and the smoke runs. A change elsewhere that breaks
+#     starting an outpost at all is caught by ci.yml's smoke run;
 #   - every night on main, on Linux and macOS;
 #   - by hand (Actions → Run-loop grid → Run workflow), on Linux and macOS.
 # It needs no secrets: the model is a stand-in, and the Claude Code CLI is the one the Agent SDK ships,
@@ -15,7 +20,16 @@ on:
       - src/services/run/**
       - src/providers/**
       - src/tools/**
+      - src/stores/**
+      - src/server.ts
+      - src/routes/router.ts
+      - src/routes/run.routes.ts
+      - src/config/**
+      - scripts/outpost.ts
       - tests/smoke/**
+      - tests/helpers/stand-in.ts
+      - package.json
+      - package-lock.json
       - .github/workflows/grid.yml
   schedule:
     - cron: "23 3 * * *"
