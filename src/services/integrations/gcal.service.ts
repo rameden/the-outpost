@@ -31,8 +31,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Tool } from "../../tools/tools.tool.js";
-import { campMode } from "../../tools/tools.tool.js";
+import type { Handler, Tool } from "../../tools/tools.tool.js";
+import { campMode, refuse } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { w as word } from "../crew/words.service.js";
@@ -440,11 +440,12 @@ export async function busyTimes(input: { from?: unknown; to?: unknown }): Promis
 // ---------- Adding an event ----------
 // Only when you allowed it when linking, only with someone here to say yes, and only after you do.
 // No guests: an event the crew adds is yours alone, so nobody is sent an invitation.
-export async function addEvent(input: { summary?: unknown; start?: unknown; end?: unknown; description?: unknown; location?: unknown; calendar?: unknown }): Promise<string> {
+// ctx: the journal's (oplog.service.ts), told when it was refused before anything was added.
+export async function addEvent(input: { summary?: unknown; start?: unknown; end?: unknown; description?: unknown; location?: unknown; calendar?: unknown }, ctx?: Parameters<Handler>[1]): Promise<string> {
   const s = saved();
   if (!s) throw new CalendarError("Google Calendar isn't linked. The user can link it in Settings → Connectors.", 400, true);
-  if (!canWrite(s)) return "Not added: the user linked Google Calendar to be read only. They can allow adding events by linking it again in Settings → Connectors.";
-  if (campMode.unattended) return "Not added: adding an event needs the user's yes, and nobody is here to give it.";
+  if (!canWrite(s)) return refuse(ctx, "Not added: the user linked Google Calendar to be read only. They can allow adding events by linking it again in Settings → Connectors.");
+  if (campMode.unattended) return refuse(ctx, "Not added: adding an event needs the user's yes, and nobody is here to give it.");
   const summary = oneLine(String(input.summary ?? ""), 300);
   if (!summary) return "Give the event a title (summary).";
   const allDay = isDate(input.start);
@@ -461,7 +462,7 @@ export async function addEvent(input: { summary?: unknown; start?: unknown; end?
   };
   const shown = eventText(body as GEvent, tz).replace(/^- /, "");
   const answer = await ask({ kind: "tool", title: "📅 Add this to your Google Calendar?", body: `${shown}\nCalendar: ${cal === "primary" ? `your primary calendar${s.email ? ` (${s.email})` : ""}` : cal}${description ? `\n\n${description}` : ""}` });
-  if (answer.toLowerCase() !== "y") return "The user declined: the event wasn't added.";
+  if (answer.toLowerCase() !== "y") return refuse(ctx, "The user declined: the event wasn't added.");
   const made = await apiCall<GEvent>("POST", `/calendars/${encodeURIComponent(cal)}/events?sendUpdates=none`, body);
   return `Added: ${eventText(made, tz).replace(/^- /, "")}${made.htmlLink ? `\n${made.htmlLink}` : ""}`;
 }
@@ -494,13 +495,13 @@ export function calendarTool(): Tool {
         required: ["action"],
       },
     },
-    run: async (input) => {
+    run: async (input, ctx) => {
       try {
         const action = input?.action;
         if (action === "calendars") return await listCalendars();
         if (action === "events") return await listEvents(input);
         if (action === "busy") return await busyTimes(input);
-        if (action === "add") return await addEvent(input);
+        if (action === "add") return await addEvent(input, ctx);
         return 'action is "calendars", "events", "busy" or "add".';
       } catch (e: any) {
         return e instanceof CalendarError ? e.message : `Google Calendar couldn't be read: ${e?.message ?? e}`;

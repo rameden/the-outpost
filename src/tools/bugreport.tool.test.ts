@@ -189,3 +189,32 @@ test("a picture that comes out of blocking bigger than can be shown isn't handed
   assert.equal(await run("bug_report", { action: "shot", id: "br-gr0wcut0", step: 1 }), said);
   assert.ok(performance.now() - t < 20);
 });
+
+test("a replay refused before any step was done (declined, its card down as the outpost closed, nobody to approve it) is on record as not run, and asked again on the pick-up", async () => {
+  const { refusedThenPickedUp, REFUSALS } = await import("../../tests/helpers/refusals.ts");
+  saveReport({ ...report, id: "br-n0tran00", from: { via: "file", at: "2026-12-03T09:00:00.000Z" } }, new Map());
+  const replay = tools.find((t) => (t.def as { name: string }).name === "bug_report_replay")!;
+  for (const how of REFUSALS) {
+    await refusedThenPickedUp({ tool: replay, input: { id: "br-n0tran00" }, how, card: (q) => q.kind === "browser", didNothing: () => assert.equal(b.browserState().tabs.length, 0, "no page was opened") });
+  }
+});
+
+const { findChrome } = await import("../services/browser/chrome.service.ts");
+test("a replay that did a step before it was refused did something: it's on record with its outcome, not as not run", { skip: "path" in findChrome() ? false : "no Chrome on this machine", timeout: 90_000 }, async () => {
+  const { OpJournal, journaled, OPS_DIR } = await import("../services/run/oplog.service.ts");
+  const away = "http://shop.invalid/";
+  saveReport({ ...report, id: "br-halfway0", start: { url: away, title: "Shop" }, end: { url: away, title: "Shop" },
+    steps: [{ n: 1, at: 0, url: away, kind: "navigate", to: away, how: "start" }, { ...report.steps[1], url: away }] } as BugReport, new Map());
+  setAsker(async () => "n"); // the click on a site that isn't local is declined, after the page was opened
+  const replay = tools.find((t) => (t.def as { name: string }).name === "bug_report_replay")!;
+  const j = new OpJournal("t-halfway:wizard", "e1:q1:wizard:1", undefined, "e1");
+  await withExpedition({ id: "halfway" }, async () => {
+    j.begin();
+    assert.match(JSON.stringify(await journaled(replay, j, () => {}).run!({ id: "br-halfway0" })), /Stopped at step 2: The user didn't allow clicking and typing on shop\.invalid/);
+  });
+  const { readFileSync } = await import("node:fs");
+  const kinds = readFileSync(`${OPS_DIR}/t-halfway_wizard.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+  assert.deepEqual(kinds, ["run_start", "started", "done"]);
+  j.end();
+  b.stopBrowser();
+});

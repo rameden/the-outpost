@@ -72,3 +72,28 @@ test("@path references attach project files; @crew names don't", () => {
   const refs = findFileRefs("@scout compare @src/sample.ts with the docs");
   assert.deepEqual(refs.map((r) => r.path), ["src/sample.ts"]);
 });
+
+test("bash: a command you decline, whose card the closing takes down, or that nobody is there to approve is on record as not run, and asked for again on the pick-up", async () => {
+  const { refusedThenPickedUp, REFUSALS } = await import("../../tests/helpers/refusals.ts");
+  const { bashFor } = await import("./tools.tool.ts");
+  // unsandboxed: it waits on its card wherever the sandbox could have run it.
+  for (const how of REFUSALS) {
+    await refusedThenPickedUp({ tool: bashFor("artificer"), input: { command: "touch refused-made.txt", unsandboxed: true }, how,
+      card: (q) => q.kind === "shell", didNothing: () => assert.equal(existsSync("refused-made.txt"), false) });
+  }
+});
+
+test("bash: a command your rules don't allow is on record as not run", async () => {
+  const { setShellLists } = await import("../services/outposts/settings.service.ts");
+  const { OpJournal, journaled, OPS_DIR } = await import("../services/run/oplog.service.ts");
+  const { bashFor } = await import("./tools.tool.ts");
+  setShellLists({ deny: ["touch denied*"] });
+  try {
+    const j = new OpJournal("t-denied:artificer", "e1:q1:artificer:1", undefined, "e1");
+    j.begin();
+    assert.match(String(await journaled(bashFor("artificer"), j, () => {}).run!({ command: "touch denied.txt" })), /rules don't allow/);
+    const kinds = readFileSync(`${OPS_DIR}/t-denied_artificer.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+    assert.deepEqual(kinds, ["run_start", "started", "not_run"]);
+    j.end();
+  } finally { setShellLists({ deny: [] }); }
+});

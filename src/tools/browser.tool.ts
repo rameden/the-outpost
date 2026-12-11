@@ -21,7 +21,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { STATUS_CODES } from "node:http";
 import type { BrowserTab } from "../shared/browser.js";
-import { CAMP_ROOT, pageOf, type Handler, type Tool } from "./tools.tool.js";
+import { CAMP_ROOT, pageOf, refuse, type Handler, type Tool } from "./tools.tool.js";
 import { w } from "../services/crew/words.service.js";
 import { outputsDir } from "../config/paths.js";
 import { ask } from "../services/run/ask.service.js";
@@ -168,29 +168,29 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
       "Click in your tab: an element by its ref from browser_read (mode \"tree\"), or a point (x, y in CSS pixels of the visible area) if it has no ref. " +
       "Clicking on a site that isn't local may need the user's approval.",
       { ref: { type: "string", description: "e.g. ref_12" }, x: { type: "number" }, y: { type: "number" } }, [],
-      async ({ ref, x, y }) => {
+      async ({ ref, x, y }, ctx) => {
         const may = await mayAct(`Click ${ref ? String(ref) : `at ${x}, ${y}`}`);
-        if (may.no) return may.no;
+        if (may.no) return refuse(ctx, may.no); // (nothing was done: the journal has it as not run)
         return (may.yes ?? "") + after(`Clicked ${ref ? String(ref) : `at ${x}, ${y}`}.`, await B.crewClick(me(), { ...(ref ? { ref: String(ref) } : {}), x, y }));
       }),
     tool("browser_type",
       "Type text into a field in your tab: the one ref names (it's focused first), or the one that has focus. submit: press Enter after. " +
       "You can't type into password or card fields: ask the user to. Typing on a site that isn't local may need the user's approval.",
       { text: { type: "string" }, ref: { type: "string", description: "The field's ref from browser_read, e.g. ref_14." }, submit: { type: "boolean" } }, ["text"],
-      async ({ text, ref, submit }) => {
+      async ({ text, ref, submit }, ctx) => {
         const may = await mayAct(`Type "${String(text ?? "").slice(0, 200)}"${ref ? ` into ${ref}` : ""}${submit ? " and press Enter" : ""}`);
-        if (may.no) return may.no;
+        if (may.no) return refuse(ctx, may.no);
         return (may.yes ?? "") + after(`Typed it${submit ? " and pressed Enter" : ""}.`, await B.crewType(me(), String(text ?? ""), { ...(ref ? { ref: String(ref) } : {}), submit: submit === true }));
       }),
     tool("browser_key",
       "Press one key in your tab: Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Space, or a single character. " +
       "modifiers: any of shift, ctrl, alt, meta. On a site that isn't local it may need the user's approval.",
       { key: { type: "string" }, modifiers: { type: "array", items: { type: "string", enum: ["shift", "ctrl", "alt", "meta"] } } }, ["key"],
-      async ({ key, modifiers }) => {
+      async ({ key, modifiers }, ctx) => {
         const mods = Array.isArray(modifiers) ? modifiers.map(String) : [];
         const said = [...mods, String(key ?? "")].join("+");
         const may = await mayAct(`Press ${said}`);
-        if (may.no) return may.no;
+        if (may.no) return refuse(ctx, may.no);
         return (may.yes ?? "") + after(`Pressed ${said}.`, await B.crewKey(me(), String(key ?? ""), mods));
       }),
     tool("browser_screenshot",

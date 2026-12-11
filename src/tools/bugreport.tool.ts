@@ -181,7 +181,7 @@ export function bugReportFor(self: string): Tool[] {
       "(a failing request, a console error) happened again. from and until replay part of it. A masked step (a password) stops it: ask the user to type it in your tab, " +
       "then replay from the next step. Clicking and typing on a site that isn't local may need the user's approval, and a report that came from outside this outpost is replayed only once the user says so.",
       { id: ID, from: { type: "number", description: "The first step to do (default 1)." }, until: { type: "number", description: "The last step to do (default: all)." } }, ["id"],
-      async ({ id, from, until }) => {
+      async ({ id, from, until }, ctx) => {
         const r = report(id);
         let yes = "";
         const result = await replayReport(me(), r, {
@@ -190,6 +190,11 @@ export function bugReportFor(self: string): Tool[] {
           outside: outsideGateFor(self, r),
           signal: currentSignal(),
         });
+        // Refused before any step was done (you said no to the site, or to a report from outside, or
+        // the card came down at Stop or the closing, or nobody was here to ask): the journal has it as
+        // not run. A step done before the refusal (a page opened is one) means it did something.
+        // (The step it stopped at is among the steps too, as one that didn't go through.)
+        if (result.stopped?.kind === "refused" && result.stopped.ran !== "yes" && !result.steps.some((x) => x.ok && r.steps.find((s) => s.n === x.n)?.kind !== "note")) ctx?.refused?.();
         const text = yes + reportAsData(r.id, replayText(r, result));
         // The page as the replay left it, to set beside the report's own pictures.
         // (Not of a replay that was cut short: its page may be one that doesn't answer.)

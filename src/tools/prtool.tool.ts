@@ -30,7 +30,7 @@ import { ask } from "../services/run/ask.service.js";
 import { currentSignal, inScope } from "../services/run/context.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { SECRET_NAME, linkRoot, loadLinks } from "../services/projects/links.service.js";
-import { campMode, campPath, type Tool } from "./tools.tool.js";
+import { campMode, campPath, refuse, type Tool } from "./tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { checkFailed, checkPending, gh } from "../services/integrations/github.service.js";
 import { w } from "../services/crew/words.service.js";
@@ -272,8 +272,8 @@ export function postReviewFor(self: string, name = "Warden"): Tool {
         required: ["pr"],
       },
     },
-    run: async ({ pr, body, comments, in: where = "." }) => {
-      if (campMode.unattended) return "Not posted: this run was started by a scheduled job or a trigger, with nobody here to read and approve it. Put the review in your report instead.";
+    run: async ({ pr, body, comments, in: where = "." }, ctx) => {
+      if (campMode.unattended) return refuse(ctx, "Not posted: this run was started by a scheduled job or a trigger, with nobody here to read and approve it. Put the review in your report instead.");
       const ref = prRef(pr);
       if ("error" in ref) return ref.error;
       let draft: Draft;
@@ -301,8 +301,9 @@ export function postReviewFor(self: string, name = "Warden"): Tool {
         body: postCard({ number: found.number, title: String(found.title ?? ""), url: String(found.url ?? "") }, draft),
       });
       const a = answer.toLowerCase();
-      if (a === "" || a === "n") return "Not posted: the user declined. Don't ask again unless they tell you to.";
-      if (a !== "y") return `Not posted. The user wants changes first: ${answer}\nRedraft with that and call post_review again; they'll see the new text before anything is posted.`;
+      // Nothing is posted on a no, or on changes asked for: the journal has the call as not run.
+      if (a === "" || a === "n") return refuse(ctx, "Not posted: the user declined. Don't ask again unless they tell you to.");
+      if (a !== "y") return refuse(ctx, `Not posted. The user wants changes first: ${answer}\nRedraft with that and call post_review again; they'll see the new text before anything is posted.`);
 
       const send = (payload: object) => runGh(["api", "--method", "POST", `repos/${repo}/pulls/${found.number}/reviews`, "--input", "-"], dir, signal, JSON.stringify(payload));
       const link = (out: string) => { try { return String(JSON.parse(out).html_url ?? ""); } catch { return ""; } };
@@ -361,8 +362,8 @@ export function describePrFor(self: string, name = "Scribe"): Tool {
         required: ["pr", "body"],
       },
     },
-    run: async ({ pr, title, body, in: where = "." }) => {
-      if (campMode.unattended) return "Not updated: this run was started by a scheduled job or a trigger, with nobody here to read and approve it. Put the description in your report instead.";
+    run: async ({ pr, title, body, in: where = "." }, ctx) => {
+      if (campMode.unattended) return refuse(ctx, "Not updated: this run was started by a scheduled job or a trigger, with nobody here to read and approve it. Put the description in your report instead.");
       const ref = prRef(pr);
       if ("error" in ref) return ref.error;
       let next: { title?: string; body: string };
@@ -393,8 +394,8 @@ export function describePrFor(self: string, name = "Scribe"): Tool {
         body: describeCard(current, next),
       });
       const a = answer.toLowerCase();
-      if (a === "" || a === "n") return "Not updated: the user declined. Don't ask again unless they tell you to.";
-      if (a !== "y") return `Not updated. The user wants changes first: ${answer}\nRedraft with that and call describe_pull_request again; they'll see the new text before anything changes.`;
+      if (a === "" || a === "n") return refuse(ctx, "Not updated: the user declined. Don't ask again unless they tell you to.");
+      if (a !== "y") return refuse(ctx, `Not updated. The user wants changes first: ${answer}\nRedraft with that and call describe_pull_request again; they'll see the new text before anything changes.`);
 
       const sent = await runGh(["api", "--method", "PATCH", `repos/${repo}/pulls/${found.number}`, "--input", "-"], dir, signal,
         JSON.stringify({ body: next.body, ...(retitled ? { title: next.title } : {}) }));

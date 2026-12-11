@@ -263,6 +263,18 @@ test("on a site that isn't local, acting is asked once per site per task, and re
   B.stopBrowser();
 });
 
+test("a click, a key or typing refused before it was done (declined, its card down as the outpost closed, nobody to approve it) is on record as not run, and asked again on the pick-up", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const { refusedThenPickedUp, REFUSALS } = await import("../../tests/helpers/refusals.ts");
+  const t = kit("scout");
+  await t.browser_open({ url: "http://shop.invalid/" });
+  const tools = browserFor("scout");
+  const named = (name: string) => tools.find((x) => (x.def as { name: string }).name === name)!;
+  for (const [name, input] of [["browser_click", { x: 10, y: 10 }], ["browser_type", { text: "refused" }], ["browser_key", { key: "Tab" }]] as const) {
+    for (const how of REFUSALS) await refusedThenPickedUp({ tool: named(name), input, how, card: (q) => q.kind === "browser" });
+  }
+  B.stopBrowser();
+});
+
 // Waits up to 30 s: on CI several Chromes run at once (the long files are split), and a slow
 // runner has taken more than 10 s over one of these. A hang still fails, and says what it saw.
 const until = async <T>(what: string, check: () => T | undefined | false | Promise<T | undefined | false>, seen?: () => string, ms = 30_000): Promise<T> => {
