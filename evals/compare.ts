@@ -2,7 +2,8 @@
 // the results the runner collected and says what changed since the baseline was recorded.
 //
 // evals/baseline.json holds, per case: the pass rate over N trials, and the middle (median) cost,
-// tokens and seconds of those trials, and the models the crew ran on.
+// tokens and seconds of those trials, and the models the crew ran on. On the claude-code runtime
+// it also holds the version of the `claude` CLI the run went through, which isn't pinned.
 //
 // What counts:
 //   clear regression  the pass rate fell by half or more, over at least two failed trials.
@@ -10,17 +11,21 @@
 //   slipped           the pass rate fell, but not that far (or over one failed trial): a wobble
 //                     can't be told from a regression, so it is shown and nothing fails.
 //   costs more        the middle cost, or the tokens, are well above the baseline's. Shown only.
+//   tokens in, all    the tokens in over every case both have, against the baseline's: a rise
+//                     spread thin over every case shows here when no one case is up enough to.
+//                     Shown only.
 
 import type { Measures } from "./measures.ts";
 
 export type Tokens = { in: number; out: number };
 /** One run of one case, as evals/case.ts prints it (older saved runs have no tokens). */
-export type Trial = { id: string; pass: boolean; status?: string; seconds?: number; cost?: number; tokens?: Tokens; models?: string[]; turns?: number; measures?: Partial<Measures> };
+export type Trial = { id: string; pass: boolean; status?: string; seconds?: number; cost?: number; tokens?: Tokens; models?: string[]; turns?: number; measures?: Partial<Measures>; declined?: { kind: string }[] };
 /** The middle of each measure (evals/measures.ts) over the trials: kept beside the rest, never compared. A measure no trial had is left out. */
-export type Medians = { turns?: number; toolCalls?: number; toolsBeforeEdit?: number; readsBeforeEdit?: number; sentBack?: number; lspReports?: number };
+export type Medians = { turns?: number; toolCalls?: number; toolsBeforeEdit?: number; readsBeforeEdit?: number; sentBack?: number; lspReports?: number; crewSent?: number; refused?: number };
 export type CaseSummary = { trials: number; passRate: number; cost: number; tokens: Tokens; models: string[]; seconds: number; measures?: Medians };
 export type ModelSet = Record<string, { model: string; effort?: string }>;
-export type Baseline = { version: 1; at: string | null; commit?: string; runtime?: string; set?: ModelSet; note?: string; cases: Record<string, CaseSummary> };
+/** claude: the `claude` CLI's version (`claude --version`), on the claude-code runtime. */
+export type Baseline = { version: 1; at: string | null; commit?: string; runtime?: string; claude?: string; set?: ModelSet; note?: string; cases: Record<string, CaseSummary> };
 
 /** A pass rate has fallen clearly when it is down by this much, over at least FAILS failed trials. */
 export const DROP = 0.5;
@@ -30,6 +35,8 @@ export const RECHECK = 3;
 /** Cost or tokens this many times the baseline's are pointed out (when the cost is also up by MORE_USD). */
 export const MORE = 1.5;
 export const MORE_USD = 0.02;
+/** The tokens in over every case both have, this many times the baseline's, are pointed out. */
+export const MORE_IN_ALL = 1.1;
 
 const median = (xs: number[]) => {
   if (!xs.length) return 0;
@@ -67,7 +74,9 @@ function medians(ts: Trial[]): Medians {
   const m: Medians = {
     turns: of((t) => t.turns), toolCalls: of((t) => t.measures?.toolCalls), toolsBeforeEdit: of((t) => t.measures?.toolsBeforeEdit),
     readsBeforeEdit: of((t) => t.measures?.readsBeforeEdit), sentBack: of((t) => t.measures?.sentBack),
-    lspReports: of((t) => t.measures?.lspReports),
+    lspReports: of((t) => t.measures?.lspReports), crewSent: of((t) => t.measures?.crewSent),
+    // A run saved before the refusals were a measure still has what was refused.
+    refused: of((t) => t.measures?.refused ?? t.declined?.filter((d) => d.kind === "shell").length),
   };
   return Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) as Medians;
 }
@@ -83,11 +92,11 @@ export const emptyBaseline = (): Baseline => ({ version: 1, at: null, cases: {} 
 
 /** A new baseline from this run. With `keep`, the cases this run didn't cover stay as they were
  * (re-baselining one case after a change you meant to make). */
-export function baselineFrom(cases: Record<string, CaseSummary>, about: { at: string; commit?: string; runtime?: string; set?: ModelSet }, keep?: Baseline): Baseline {
+export function baselineFrom(cases: Record<string, CaseSummary>, about: { at: string; commit?: string; runtime?: string; claude?: string; set?: ModelSet }, keep?: Baseline): Baseline {
   const merged = { ...(keep?.cases ?? {}), ...cases };
   return {
     version: 1, at: about.at,
-    ...(about.commit ? { commit: about.commit } : {}), ...(about.runtime ? { runtime: about.runtime } : {}),
+    ...(about.commit ? { commit: about.commit } : {}), ...(about.runtime ? { runtime: about.runtime } : {}), ...(about.claude ? { claude: about.claude } : {}),
     ...(about.set && Object.keys(about.set).length ? { set: about.set } : {}),
     cases: Object.fromEntries(Object.keys(merged).sort().map((id) => [id, merged[id]])),
   };
@@ -114,6 +123,7 @@ export function baselineProblems(b: any, known?: string[]): string[] {
   const out: string[] = [];
   if (b.version !== 1) out.push("the baseline's version must be 1");
   if (b.at !== null && (typeof b.at !== "string" || Number.isNaN(Date.parse(b.at)))) out.push("the baseline's `at` must be a date, or null when nothing is recorded");
+  if (b.claude !== undefined && (typeof b.claude !== "string" || !b.claude.trim())) out.push("the baseline's `claude` must be the CLI's version, or left out");
   if (!b.cases || typeof b.cases !== "object" || Array.isArray(b.cases)) return [...out, "the baseline has no cases object"];
   out.push(...problemsIn(b.cases).map((p) => `baseline, ${p}`));
   if (known) for (const id of Object.keys(b.cases)) if (!known.includes(id)) out.push(`baseline, ${id}: there is no such case any more (take the line out, or re-baseline)`);
@@ -132,6 +142,12 @@ export type Comparison = {
   empty: boolean;
   /** The crew ran on other models than the baseline's: the comparison is between models as much as between changes. */
   otherModels: boolean;
+  /** The tokens in (the middle trial's) added up over the cases both have, then and now; null when they have none in common. */
+  tokensIn: { was: number; now: number; cases: number } | null;
+  /** tokensIn is up by more than MORE_IN_ALL. Shown, never failing. */
+  moreTokensIn: boolean;
+  /** The `claude` CLI was another version than the baseline's (both known): the comparison is between CLIs as much as between changes. */
+  otherClaude: { was: string; now: string } | null;
   at: string | null;
 };
 
@@ -145,7 +161,8 @@ export function needsRecheck(before: CaseSummary | undefined, now: CaseSummary):
   return !!before && now.passRate < before.passRate && before.passRate >= DROP && now.trials < RECHECK;
 }
 
-export function compare(baseline: Baseline, now: Record<string, CaseSummary>): Comparison {
+/** run: what is known of this run beside its cases (the `claude` CLI's version, on the claude-code runtime). */
+export function compare(baseline: Baseline, now: Record<string, CaseSummary>, run: { claude?: string | null } = {}): Comparison {
   const rows: Row[] = [];
   let otherModels = false;
   for (const [id, cur] of Object.entries(now)) {
@@ -164,6 +181,9 @@ export function compare(baseline: Baseline, now: Record<string, CaseSummary>): C
     rows.push({ id, verdict, before, now: cur, notes });
   }
   const ids = (v: Verdict) => rows.filter((r) => r.verdict === v).map((r) => r.id);
+  const both = rows.filter((r) => r.before);
+  const tokensIn = both.length ? { was: both.reduce((n, r) => n + r.before!.tokens.in, 0), now: both.reduce((n, r) => n + r.now.tokens.in, 0), cases: both.length } : null;
+  const claudeWas = baseline.claude?.trim(), claudeNow = run.claude?.trim();
   return {
     rows,
     regressions: ids("regression"), slipped: ids("slipped"), better: ids("better"), added: ids("new"),
@@ -171,6 +191,9 @@ export function compare(baseline: Baseline, now: Record<string, CaseSummary>): C
     notRun: Object.keys(baseline.cases).filter((id) => !(id in now)),
     empty: Object.keys(baseline.cases).length === 0,
     otherModels,
+    tokensIn,
+    moreTokensIn: !!tokensIn && tokensIn.was > 0 && tokensIn.now > tokensIn.was * MORE_IN_ALL,
+    otherClaude: claudeWas && claudeNow && claudeWas !== claudeNow ? { was: claudeWas, now: claudeNow } : null,
     at: baseline.at,
   };
 }
@@ -181,6 +204,16 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 const WORD: Record<Verdict, string> = { regression: "clear regression", slipped: "slipped", better: "better", same: "same", new: "new" };
 const MARK: Record<Verdict, string> = { regression: "✗", slipped: "!", better: "↑", same: " ", new: "+" };
 const day = (at: string | null) => (at ? at.slice(0, 10) : "no date");
+const num = (n: number) => n.toLocaleString("en-US");
+const times = (t: { was: number; now: number }) => `${(t.now / t.was).toFixed(2)}×`;
+/** The tokens in over the cases both have, in a line (without the indent or the markdown). */
+function tokensInLine(c: Comparison): string | null {
+  const t = c.tokensIn;
+  if (!t) return null;
+  const change = t.was > 0 ? ` (${times(t)}${c.moreTokensIn ? ", well above the baseline's" : ""})` : "";
+  return `Tokens in over the ${count(t.cases, "case")} both have: ${num(t.was)} → ${num(t.now)}${change}.`;
+}
+const claudeLine = (c: Comparison) => (c.otherClaude ? `The claude CLI was ${c.otherClaude.now}, not the baseline's ${c.otherClaude.was}, so this compares CLIs as much as changes.` : null);
 
 /** The one-line verdict, the same in the terminal and in the job summary. */
 export function verdictLine(c: Comparison): string {
@@ -190,6 +223,7 @@ export function verdictLine(c: Comparison): string {
     ...(c.slipped.length ? [`${c.slipped.length} slipped`] : []),
     ...(c.better.length ? [`${c.better.length} better`] : []),
     ...(c.costly.length ? [`${count(c.costly.length, "case")} well above the baseline's cost or tokens`] : []),
+    ...(c.moreTokensIn && c.tokensIn ? [`${times(c.tokensIn)} the baseline's tokens in over ${count(c.tokensIn.cases, "case")}`] : []),
     ...(c.added.length ? [`${c.added.length} new`] : []),
   ];
   return `${parts.join(", ")}.`;
@@ -210,6 +244,9 @@ export function formatComparison(c: Comparison, file = "evals/baseline.json"): s
   if (same) lines.push(`  ${count(same, "case")} unchanged.`);
   if (c.notRun.length) lines.push(`  ${count(c.notRun.length, "case")} in the baseline ${c.notRun.length === 1 ? "was" : "were"} not run: ${c.notRun.join(", ")}.`);
   if (c.otherModels) lines.push("  The crew ran on other models than the baseline's, so this compares models as much as changes.");
+  const tokens = tokensInLine(c), claude = claudeLine(c);
+  if (tokens) lines.push(`  ${c.moreTokensIn ? "! " : ""}${tokens}`);
+  if (claude) lines.push(`  ${claude}`);
   lines.push(verdictLine(c));
   return lines.join("\n");
 }
@@ -233,5 +270,8 @@ export function markdownComparison(c: Comparison, title = "Evals against the bas
   }
   if (c.notRun.length) lines.push(`Not run this time: ${c.notRun.map((id) => `\`${id}\``).join(", ")}.`, "");
   if (c.otherModels) lines.push("The crew ran on other models than the baseline's, so this compares models as much as changes.", "");
+  const tokens = tokensInLine(c), claude = claudeLine(c);
+  if (tokens) lines.push(`${c.moreTokensIn ? "⚠️ " : ""}${tokens}`, "");
+  if (claude) lines.push(claude, "");
   return lines.join("\n");
 }

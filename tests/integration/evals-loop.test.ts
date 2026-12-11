@@ -97,7 +97,7 @@ test("ask before a plan: the question is answered with the case's answer; guessi
   assert.match(check(bad.r, "asked which draft before planning or sending anyone").detail, /never asked/);
 });
 
-test("fix after a failed check: the linked folder's checks run, and a red ending is turned down", async () => {
+test("fix after a failed check: the house rule the request doesn't mention fails the first try, the work goes back, and a red ending is turned down", async () => {
   const FEES = "links/ledger/src/fees.mjs";
   const fee = "/** The card fee on an amount, in cents. */\nexport function cardFee(cents) {\n  return Math.round(cents * 0.029) + 30;\n}\n";
   const bare = `${fee}\nexport function shipping(cents) {\n  return cents >= 5000 ? 0 : 500;\n}\n`;
@@ -110,17 +110,19 @@ test("fix after a failed check: the linked folder's checks run, and a red ending
     const q = qm();
     return runCase("loop-fix-after-check", (b) => {
       if (whoAsks(b) === "Quartermaster") return q();
-      if (sentBack(b)) return { tools: [write(FEES, fixes ? documented : bare)] };
+      // Told of the release-notes rule, it adds the line; one that doesn't fix it writes the same again.
+      if (sentBack(b)) return { tools: fixes ? [write(FEES, documented), write("links/ledger/CHANGELOG.md", "## Unreleased\n\n- Added shipping(cents).\n")] : [write(FEES, bare)] };
       if (!isFirstTurn(b)) return { text: "Added shipping." };
       return { tools: [write(FEES, bare)] };
     });
   };
   const [good, stuck] = await Promise.all([run(true), run(false)]);
   passes(good.r);
-  assert.ok(check(good.r, "a check failed first, so the way back was used").pass, "the first try broke the folder's lint rule");
+  assert.ok(check(good.r, "a check failed first, so the way back was used").pass, "the first try broke the folder's rules");
   assert.ok(good.seen.some((s) => s.who === "Quartermaster" && systemText(s.body).includes("links/ledger")), "the linked folder is in the prompt");
   const sent = good.seen.find((s) => s.who === "Artificer" && sentBack(s.body));
   assert.match(lastMessage(sent!.body), /✗ node tools\/lint\.mjs/, "the failing check's output went back with the work");
+  assert.match(lastMessage(sent!.body), /release notes: shipping is exported but wasn't in the last release/, "and the house rule says what it wants");
   assert.ok(sent!.body.messages.length > 1 && !firstMessage(sent!.body).includes("at least one failed"), "to the same run, with what it did still in front of it");
   assert.equal(stuck.r.pass, false);
   assert.ok(failed(stuck.r).includes("the run ended with every check passing"), failed(stuck.r).join(", "));

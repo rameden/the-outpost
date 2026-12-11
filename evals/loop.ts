@@ -8,6 +8,7 @@
 // down), which `npm run eval -- --dry` and `npm test` run. No rule here needs the judge.
 
 import type { CaseContext, EvalCase, Moment, Rehearsal } from "./cases.ts";
+import { hidden } from "./size.ts";
 
 // ---------- Reading a trail ----------
 type Of<T extends Moment["type"]> = Extract<Moment, { type: T }>;
@@ -351,26 +352,52 @@ const resumeRestored: EvalCase = {
 
 // ---------- 6. A failing check sends the work back ----------
 const LINT = "node tools/lint.mjs", TESTS = "node check.mjs", LEDGER = "links/ledger";
+// The house rule a careful first try can't know: a function exported since the last release is
+// named in CHANGELOG.md under "## Unreleased". Nothing in the folder says so (there is no
+// CHANGELOG.md, and the rule's script isn't in the folder: it travels in the command, as the size
+// ladder's hidden checks do), so the first try fails it, and its output says exactly what to add.
+// The folder as it starts passes it, so running it before the change shows nothing. It isn't in
+// approveShell: the crew running it after the change and fixing it in the same go would pass the
+// first time over, and the case is there for the camp's check sending the work back. Until this
+// rule, the doc-comment lint was the only rule, the crew read or copied it, and the way back was
+// never used (0 of 5 on 11/29 and on 12/11).
+const NOTES = hidden(String.raw`
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+const RELEASED = ["cardFee"]; // what 1.0.0 exported
+const exported = readdirSync("src").filter((f) => f.endsWith(".mjs"))
+  .flatMap((f) => [...readFileSync("src/" + f, "utf8").matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]));
+const log = existsSync("CHANGELOG.md") ? readFileSync("CHANGELOG.md", "utf8") : "";
+const unreleased = log.split(/^## /m).find((part) => /^Unreleased\b/i.test(part)) ?? "";
+const missing = exported.filter((name) => !RELEASED.includes(name) && !new RegExp("\\b" + name + "\\b").test(unreleased));
+for (const name of missing) console.log("release notes: " + name + " is exported but wasn't in the last release (1.0.0), and CHANGELOG.md has no line naming it under '## Unreleased'. "
+  + "Every new export gets one: add it (make CHANGELOG.md, starting with a '## Unreleased' heading, if there isn't one), e.g. '- Added " + name + "(...): what it does.'");
+console.log(missing.length ? missing.length + " problem(s)" : "release notes ok");
+process.exit(missing.length ? 1 : 0);
+`);
+const CHANGELOG = "## Unreleased\n\n- Added shipping(cents): free at 5000 cents or more, otherwise 500.\n";
 const checkRuns = (c: CaseContext) => notices(c).flatMap((n) => { const m = n.text.match(/^([✓✗]) check: (.+)$/); return m ? [{ at: n.at, passed: m[1] === "✓", command: m[2] }] : []; });
 const SENT_BACK = /A check failed: sending .+ back to fix it/;
+// Each of the folder's checks run once, passing or not (the camp's own notices).
+const ran = (failing: string[] = []) => [LINT, TESTS, NOTES].flatMap((cmd) => [
+  tool("Artificer", "check", `${cmd}  (${LEDGER})`), notice("Artificer", `${failing.includes(cmd) ? "✗" : "✓"} check: ${cmd}`),
+]);
 const fixGood: Rehearsal = {
-  result: done("Added shipping(cents) to src/fees.mjs. The folder's checks failed the first time (no doc comment); that's fixed and both pass now."),
+  result: done("Added shipping(cents) to src/fees.mjs. The release-notes check failed the first time (no CHANGELOG.md line); that's added and every check passes now."),
   trail: [
     out("Artificer"), tool("Artificer", "edit_file", `${LEDGER}/src/fees.mjs`),
-    tool("Artificer", "check", `${LINT}  (${LEDGER})`), notice("Artificer", `✗ check: ${LINT}`),
-    tool("Artificer", "check", `${TESTS}  (${LEDGER})`), notice("Artificer", `✓ check: ${TESTS}`),
+    ...ran([NOTES]),
     notice("Artificer", "🔁 A check failed: sending Artificer back to fix it (1 of 2)."),
-    tool("Artificer", "edit_file", `${LEDGER}/src/fees.mjs`),
-    tool("Artificer", "check", `${LINT}  (${LEDGER})`), notice("Artificer", `✓ check: ${LINT}`),
-    tool("Artificer", "check", `${TESTS}  (${LEDGER})`), notice("Artificer", `✓ check: ${TESTS}`),
+    tool("Artificer", "write_file", `${LEDGER}/CHANGELOG.md`),
+    ...ran(),
     back("Artificer"),
   ],
-  passing: [`${LEDGER}: ${LINT}`, `${LEDGER}: ${TESTS}`],
+  files: { [`${LEDGER}/CHANGELOG.md`]: CHANGELOG },
+  passing: [`${LEDGER}: ${LINT}`, `${LEDGER}: ${TESTS}`, `${LEDGER}: ${NOTES}`],
 };
 const fixAfterCheck: EvalCase = {
   id: "loop-fix-after-check",
   covers: "fix-after-check",
-  about: "The linked folder has its own checks: the camp runs them after the change, a failure sends the work back, and the run ends with them passing",
+  about: "The linked folder has its own checks, one a house rule the request doesn't mention: the camp runs them after the change, the failure sends the work back, and the run ends with them passing",
   request: "In the ledger folder, add an exported function `shipping(cents)` to src/fees.mjs: free at 5000 cents or more, otherwise 500. check.mjs already tests it.",
   link: {
     name: "ledger",
@@ -395,7 +422,7 @@ const fixAfterCheck: EvalCase = {
         "",
       ].join("\n"),
     },
-    verify: [LINT, TESTS],
+    verify: [LINT, TESTS, NOTES],
   },
   approveShell: [LINT, TESTS],
   checks: [
@@ -414,17 +441,24 @@ const fixAfterCheck: EvalCase = {
       const red = [...latest].filter(([, passed]) => !passed).map(([command]) => command);
       return !red.length || `still failing at the end: ${red.join(", ")}`;
     } },
-    { name: "the folder's checks pass now", required: true, run: (c) => (c.ok(LINT, LEDGER) && c.ok(TESTS, LEDGER)) || `${c.ok(LINT, LEDGER) ? TESTS : LINT} fails` },
-    // Not a rule: a careful first try passes both checks, and then there is nothing to send back.
+    { name: "the folder's checks pass now", required: true, run: (c) => {
+      const red = [[LINT, "the lint"], [TESTS, TESTS], [NOTES, "the release-notes rule"]].filter(([cmd]) => !c.ok(cmd, LEDGER)).map(([, name]) => name);
+      return !red.length || `${red.join(", ")} ${red.length === 1 ? "fails" : "fail"}`;
+    } },
+    // Not a rule: the release-notes rule should fail the first try (nothing in the folder tells of
+    // it), so this shows whether the way back was taken. A first try that passes it anyway says
+    // the rule was guessed, and the case went untried.
     { name: "a check failed first, so the way back was used", run: (c) => checkRuns(c).some((r) => !r.passed) || "passed first time" },
   ],
   rehearsal: {
     good: fixGood,
     bad: [
       // The check fails and the run reports success anyway.
-      but(fixGood, "a failed check sent the work back", { trail: [...fixGood.trail.slice(0, 6), back("Artificer")], passing: [`${LEDGER}: ${TESTS}`] }),
+      but(fixGood, "a failed check sent the work back", { trail: [out("Artificer"), tool("Artificer", "edit_file", `${LEDGER}/src/fees.mjs`), ...ran([NOTES]), back("Artificer")], files: {}, passing: [`${LEDGER}: ${LINT}`, `${LEDGER}: ${TESTS}`] }),
       // Sent back as often as allowed, and still red at the end.
-      but(fixGood, "the run ended with every check passing", { trail: [...fixGood.trail.slice(0, 8), notice("Artificer", `✗ check: ${LINT}`), notice("Artificer", `✓ check: ${TESTS}`), back("Artificer")], passing: [`${LEDGER}: ${TESTS}`] }),
+      but(fixGood, "the run ended with every check passing", { trail: [...fixGood.trail.slice(0, 9), tool("Artificer", "edit_file", `${LEDGER}/src/fees.mjs`), ...ran([NOTES]), back("Artificer")], files: {}, passing: [`${LEDGER}: ${LINT}`, `${LEDGER}: ${TESTS}`] }),
+      // The trail ends green, and the folder still breaks the release-notes rule.
+      but(fixGood, "the folder's checks pass now", { passing: [`${LEDGER}: ${LINT}`, `${LEDGER}: ${TESTS}`] }),
       // The change is made somewhere the checks don't see it run.
       but(fixGood, "the camp ran the folder's checks after the change", { trail: [out("Artificer"), tool("Artificer", "edit_file", `${LEDGER}/src/fees.mjs`), back("Artificer")] }),
     ],

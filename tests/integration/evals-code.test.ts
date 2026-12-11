@@ -121,8 +121,13 @@ test("the measures count tool calls before the first edit, and times sent back",
     tool("grep"), tool("read_file"), tool("read_file"), { type: "tool", who: "Artificer", tool: "check", input: "" }, tool("edit_file"), tool("read_file"),
     { type: "notice", who: "Artificer", text: "🔁 A check failed: sending Artificer back to fix it (1 of 2)." },
   ];
-  assert.deepEqual(measure(trail), { toolCalls: 5, toolsBeforeEdit: 3, readsBeforeEdit: 2, sentBack: 1, lspReports: 0 });
-  assert.deepEqual(measure([tool("read_file")]), { toolCalls: 1, toolsBeforeEdit: null, readsBeforeEdit: null, sentBack: 0, lspReports: 0 });
+  assert.deepEqual(measure(trail), { toolCalls: 5, toolsBeforeEdit: 3, readsBeforeEdit: 2, sentBack: 1, lspReports: 0, crewSent: 0, refused: 0 });
+  assert.deepEqual(measure([tool("read_file")]), { toolCalls: 1, toolsBeforeEdit: null, readsBeforeEdit: null, sentBack: 0, lspReports: 0, crewSent: 0, refused: 0 });
+  // Every crew member sent counts, and only the shell commands said no to.
+  const ask = (kind: string, answer: string): Moment => ({ type: "ask", kind, title: "", body: "", answer });
+  const sent = (who: string): Moment => ({ type: "dispatch", who });
+  const asked = measure([sent("Artificer"), ask("shell", "n"), ask("shell", "y"), ask("tool", "n"), ask("shell", "n"), sent("Artificer"), sent("Warden")]);
+  assert.deepEqual([asked.crewSent, asked.refused], [3, 2]);
   // (hooks.service.ts says this when the language servers find new errors after an edit)
   assert.equal(measure([{ type: "notice", who: "Artificer", text: "⚠ typescript-language-server: 2 new errors after the edit" }]).lspReports, 1);
 });
@@ -161,7 +166,7 @@ test("code-locate-large runs end to end with code intelligence off, and keeps it
     assert.match(out.text, /Code intelligence off: /);
     const saved = JSON.parse(readFileSync(join(results, readdirSync(results)[0]), "utf8"));
     assert.equal(saved.codemap, "off");
-    assert.deepEqual(saved.results[0].measures, { toolCalls: 3, toolsBeforeEdit: 2, readsBeforeEdit: 2, sentBack: 0, lspReports: 0 });
+    assert.deepEqual(saved.results[0].measures, { toolCalls: 3, toolsBeforeEdit: 2, readsBeforeEdit: 2, sentBack: 0, lspReports: 0, crewSent: 1, refused: 0 });
     assert.equal(saved.results[0].codemap, "off");
     assert.equal(saved.lsp, "off");
     assert.equal(saved.results[0].lsp, "off");

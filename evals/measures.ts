@@ -1,6 +1,9 @@
 // What every run of a case records beside pass or fail, read from its trail: how much looking
-// came before the first change, and how often the folder's checks sent the work back. They are
-// what the code-intelligence cases (code.ts) are for, and cost nothing to keep for the others.
+// came before the first change, how often the folder's checks sent the work back, how many crew
+// members were sent, and how many shell commands the stand-in for the user said no to. The first
+// ones are what the code-intelligence cases (code.ts) are for, the crew sent is what the size
+// ladder (size.ts) reads, and the refusals are rounds a case paid for without the crew getting
+// anywhere; all of them cost nothing to keep for every case.
 
 import type { Moment } from "./cases.ts";
 
@@ -19,6 +22,8 @@ export type Measures = {
   readsBeforeEdit: number | null;  // files read before it
   sentBack: number;                // times a failed check sent the work back
   lspReports: number;              // edits the language servers came back from with new errors (C3, `--lsp on`)
+  crewSent: number;                // crew members sent (helpers and a second visit each count)
+  refused: number;                 // shell commands the stand-in for the user said no to (evals/case.ts)
 };
 
 export function measure(trail: Moment[]): Measures {
@@ -31,5 +36,7 @@ export function measure(trail: Moment[]): Measures {
     readsBeforeEdit: before ? before.filter((t) => READ_TOOLS.has(t)).length : null,
     sentBack: trail.filter((m) => m.type === "notice" && SENT_BACK.test(m.text)).length,
     lspReports: trail.filter((m) => m.type === "notice" && LSP_REPORT.test(m.text)).length,
+    crewSent: trail.filter((m) => m.type === "dispatch").length,
+    refused: trail.filter((m) => m.type === "ask" && m.kind === "shell" && m.answer === "n").length,
   };
 }
