@@ -35,7 +35,7 @@ npm run recorder:pack     # Outpost Recorder, the bug-report extension for a tea
 
 ```bash
 npm run eval -- --dry             # check the cases and rehearse the loop rules, no API calls (part of npm test)
-npm run eval                      # every case once (about $1.40 for all 26)
+npm run eval                      # every case once (about $1.60 for all 30)
 npm run eval -- --trials 3        # each case three times: a pass rate, not one coin toss
 npm run eval -- --compare-only evals/results/<time>.json   # a saved run against the baseline
 npm run eval:routing              # Auto's model choices against the floor in evals/routing-floor.json, no API calls
@@ -43,7 +43,7 @@ npm run routing:report            # what Auto chose in real runs, and how it wen
 npm run eval:replay               # list the cases made from real runs (Make this an eval); add a case id to play one again
 ```
 
-- The baseline (`evals/baseline.json`) holds all 26 cases at five trials each; `--compare` sets a run beside it and `--write-baseline` records a new one.
+- The baseline (`evals/baseline.json`) holds all 30 cases at five trials each; `--compare` sets a run beside it and `--write-baseline` records a new one.
 - The `loop-*` cases (`evals/loop.ts`) hold the orchestration loop to its rules: plan order, the right crew, review after a change, resuming without repeats, budgets, two writers at once. Their rules never go to the judge, and `--dry` rehearses each against made-up good and bad runs.
 - The `size-*` cases (`evals/size.ts`) are five jobs from a typo to a small build, to see whether the crew sent matches the size of the job.
 - `.github/workflows/evals.yml` runs the cases weekly on the repository's `ANTHROPIC_API_KEY` secret (and fails without one) and fails only on a clear regression from the baseline.
