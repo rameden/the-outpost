@@ -7,24 +7,29 @@ import type { Tool } from "./tools.tool.js";
 import { w } from "../services/crew/words.service.js";
 import { displayPath } from "./tools.tool.js";
 import { currentExpeditionId, currentSignal } from "../services/run/context.service.js";
-import { WAIT_MAX_SEC, describeEnd, endedOnRestart, endedOnRestartList, getProc, listProcs, readOutput, stopProc, waitFor, writeInput, type Proc } from "../services/run/procs.service.js";
+import { WAIT_MAX_SEC, describeEnd, endedOnRestart, endedOnRestartList, forgottenList, forgottenProc, getProc, listProcs, readOutput, stopProc, waitFor, writeInput, type Forgotten, type Proc } from "../services/run/procs.service.js";
 
 // Whether this caller may see process p: the same run, or (outside any run) its own.
-export const visible = (p: Proc, self: string) => {
+export const visible = (p: Pick<Proc, "owner">, self: string) => {
   const exp = currentExpeditionId();
   return exp ? p.owner.expedition === exp : !p.owner.expedition && p.owner.agent === self;
 };
 
 // ", PORT 3107, serving on 5173": what it was handed, and where it was found serving (process_wait).
 const ports = (p: Proc) => (p.port !== undefined ? `, PORT ${p.port}` : "") + (p.listening !== undefined ? `, serving on ${p.listening}` : "");
-const label = (p: Proc) => `${p.id} (${p.command.split("\n")[0].slice(0, 80)})`;
+const label = (p: Pick<Proc, "id" | "command">) => `${p.id} (${p.command.split("\n")[0].slice(0, 80)})`;
 const age = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)}s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
+
+// What's said of one that ended and was let go of (procs.service.ts, forgetEnded).
+const forgottenNote = (p: Forgotten) => `${label(p)} has ended (${describeEnd(p)}) and its output is no longer kept; all of it is in ${displayPath(p.log)}, which read_file can read.`;
 
 // The process by id, or why there's none to work with.
 function find(id: unknown, self: string): Proc | string {
   const key = String(id ?? "").trim();
   const p = getProc(key);
   if (p && visible(p, self)) return p;
+  const old = forgottenProc(key);
+  if (old && visible(old, self)) return `${forgottenNote(old)} If you need it running again, start it with bash and background: true.`;
   const gone = endedOnRestart(key);
   if (gone) return `${key} (${gone.command.split("\n")[0].slice(0, 80)}) isn't running any more: it ended when the outpost restarted. If you still need it, start it again with bash and background: true.`;
   return `There's no background process ${key || "(no id given)"} in this run. process_list shows the ones there are.`;
@@ -121,7 +126,7 @@ export function procToolsFor(self: string): Tool[] {
       const want = asked.port;
       const secs = Math.min(WAIT_MAX_SEC, Math.max(1, Number(timeoutSec) || 30));
       const w = (await waitFor(p.id, { line: re, port: want, timeoutSec: secs, signal: currentSignal() }))!;
-      const now = getProc(p.id)!;
+      const now = getProc(p.id) ?? p; // (let go of meanwhile: as it was)
       if (w.port !== undefined) {
         const handed = now.port !== undefined && now.port !== w.port ? ` (not the PORT it was handed, ${now.port}: it picked its own)` : "";
         return `${p.id} is serving on port ${w.port}${handed}: open ${w.url}${w.found !== undefined ? `\nIt printed: ${w.found}` : ""}`;
@@ -129,7 +134,7 @@ export function procToolsFor(self: string): Tool[] {
       if (w.found !== undefined) return `${p.id} printed: ${w.found}`;
       const waitingFor = [re ? "printed a matching line" : "", want !== undefined ? (want === "any" ? "started serving on a port" : `started serving on port ${want}`) : ""].filter(Boolean).join(" or ");
       if (w.ended) {
-        const tail = readOutput(p.id, self, { since: "all", tail: 20 })!.text.trimEnd();
+        const tail = readOutput(p.id, self, { since: "all", tail: 20 })?.text.trimEnd() ?? "";
         return `${label(now)} ${waitingFor ? `ended before it ${waitingFor}` : "has ended"}: ${describeEnd(now)}.${tail ? `\nIts last lines:\n${tail}` : ""}`;
       }
       const elsewhere = w.elsewhere?.length ? ` It is listening on ${w.elsewhere.map((n) => `port ${n}`).join(", ")}, though: wait with port "any", or use that one.` : "";
@@ -148,7 +153,7 @@ export function procToolsFor(self: string): Tool[] {
       if (typeof p === "string") return p;
       if (p.state !== "running") return `${label(p)} had already ${p.state === "stopped" ? "been stopped" : "ended"}: ${describeEnd(p)}.`;
       const done = (await stopProc(p.id, "stopped with process_stop"))!;
-      const tail = readOutput(p.id, self, { tail: 10 })!.text.trimEnd();
+      const tail = readOutput(p.id, self, { tail: 10 })?.text.trimEnd() ?? "";
       return `Stopped ${label(done)}.${tail ? `\nWhat it printed last (that you hadn't read):\n${tail}` : ""}`;
     },
   };
@@ -164,9 +169,11 @@ export function procToolsFor(self: string): Tool[] {
       const exp = currentExpeditionId();
       // (what this crew member had running before the outpost last restarted, from the day before)
       const gone = endedOnRestartList().filter((k) => k.owner.agent === self && (exp || !k.owner.expedition) && Date.now() - k.startedAt < 86_400_000).slice(-5);
-      if (!mine.length && !gone.length) return "No background processes in this run. Start one with bash and background: true.";
+      const old = forgottenList().filter((k) => visible(k, self)).slice(-5);
+      if (!mine.length && !gone.length && !old.length) return "No background processes in this run. Start one with bash and background: true.";
       const lines = mine.map((p) => `- ${label(p)} in ${displayPath(p.cwd)}, ${p.owner.agent === self ? "yours" : `the ${p.owner.agent}'s`}, ${p.scope === "quest" ? `until its ${w("quest")} ends` : "until the run ends"}: ` +
         (p.state === "running" ? `running for ${age(Date.now() - p.startedAt)} (pid ${p.pid}${ports(p)})` : describeEnd(p)));
+      for (const k of old) lines.push(`- ${label(k)}: ${describeEnd(k)}; its output is no longer kept (all of it is in ${displayPath(k.log)}).`);
       for (const k of gone) lines.push(`- ${k.id} (${k.command.split("\n")[0].slice(0, 80)}): ended when the outpost restarted; start it again if you still need it.`);
       return lines.join("\n");
     },

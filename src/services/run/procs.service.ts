@@ -16,6 +16,12 @@
 // orphans when it starts again (each checked by pid and start time, so a reused pid is never hit),
 // and can tell a crew member asking after one that it ended when the outpost restarted.
 //
+// An ended one is kept, output and all, while its run goes on and for 10 minutes after the run ends
+// (one outside any run: 30 minutes after it ended), and never more than 12 ended ones or 4 MB of
+// their output in all, the longest-ended let go first (forgetEnded). What's let go leaves a note
+// behind (what it was, how it ended, where its log is), so a crew member asking after it is told
+// that its output is no longer kept rather than that there's no such process.
+//
 // Each one is handed a free port of its own in PORT (from PORT_POOL, never one the crew's browser is
 // kept out of: the camp's own, the outposts'), so two quests starting `npm run dev` side by side don't
 // fight over one. Nothing makes a project use it: a server that picks its own port keeps it, and
@@ -50,6 +56,13 @@ export const HARD_CAP_MS = 4 * 3_600_000;
 export const WAIT_MAX_SEC = 60;        // a CLI's MCP client may time a tool call out: process_wait is asked again
 const LOG_KEEP_DAYS = 7;               // as long as spill files (spill.store.ts)
 const FIRST_LOOK_MS = 2_000;
+// How long, and how many, ended ones are kept (the rule at the top).
+export const KEEP_AFTER_RUN_MS = 10 * 60_000;
+export const KEEP_SOLO_MS = 30 * 60_000;
+export const KEEP_ENDED = 12;
+export const KEEP_ENDED_BYTES = 4_000_000;
+const FORGOTTEN_NOTES = 200;           // the notes of let-go ones kept (a few hundred bytes each)
+const GROUP_LOOK_MS = 1_000;           // once its shell has exited, how often to look whether its group is gone
 
 export type ProcScope = "quest" | "expedition";
 export type ProcOwner = { expedition?: string; quest?: string; agent: string };
@@ -78,16 +91,21 @@ type Live = Proc & {
   stopping?: Promise<void>;
   stopped?: boolean;                // that stop has seen the group gone (or done all it can)
   killed?: boolean;                 // killProcsNow has sent it SIGKILL already
+  forgotten?: boolean;              // let go of (forgetEnded): what it still prints is read and dropped
   refused?: Set<string>;            // hosts the sandbox's proxy turned away for it (each said once)
 };
 // What camp/procs.json keeps of each: enough to find it again after a crash, and to say what it was.
 type Kept = Pick<Proc, "id" | "pid" | "command" | "cwd" | "owner" | "scope" | "startedAt" | "startTime" | "log">;
 type ProcsFile = { next: number; procs: Kept[] };
+// What's kept of one let go of (forgetEnded): enough to say what it was, how it ended, and where its log is.
+export type Forgotten = Kept & Pick<Proc, "state" | "exitCode" | "endedAt" | "why">;
 
 const procs = new Map<string, Live>();
 // Ones the last camp left running, stopped (or found gone) when this one started.
 const endedAtRestart = new Map<string, Kept>();
 const starting = new Map<string, number>(); // per run: ones on their way up, counted against the limits
+const forgotten = new Map<string, Forgotten>(); // ended ones let go of, oldest first
+const runOver = new Map<string, number>();      // runs that have ended (stopProcs), and when
 let next = 0;
 
 // ---------- the file ----------
@@ -122,7 +140,7 @@ const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z
 export const stripAnsi = (s: string) => s.replace(ANSI, "");
 
 function take(p: Live, text: string): void {
-  if (!text) return;
+  if (!text || p.forgotten) return;
   p.buf += text;
   // (cut back a little below the cap, so a chatty process isn't sliced on every line)
   if (p.buf.length > BUFFER_BYTES) { const cut = p.buf.length - Math.floor(BUFFER_BYTES * 0.9); p.buf = p.buf.slice(cut); p.dropped += cut; }
@@ -194,7 +212,10 @@ export async function freePort(): Promise<number | undefined> {
   }
   return undefined;
 }
-const letGo = (port: number | undefined) => { if (port !== undefined) handedOut.delete(port); };
+// The ports handed out now (for tests).
+export const handedOutPorts = (): number[] => [...handedOut.keys()];
+// (only if it's still this process's: one let go of may have been handed to another since)
+const letGo = (p: Proc) => { if (p.port !== undefined && handedOut.get(p.port) === p.id) handedOut.delete(p.port); };
 
 // A local address in a line of output ("Local: http://localhost:5173/", "listening at
 // http://127.0.0.1:3000"): the port, and the address to open it at.
@@ -241,22 +262,24 @@ export async function startProc(o: StartOpts): Promise<Started> {
   pruneProcLogs();
 
   killOnExit();
+  sweepEveryMinute();
   let child: ChildProcess;
   const run = o.owner.expedition ?? "solo";
   starting.set(run, (starting.get(run) ?? 0) + 1);
+  runOver.delete(run); // (a run picked up again goes on)
   const port = o.port === false ? undefined : await freePort();
   if (port !== undefined) handedOut.set(port, id);
   try {
     child = await (o.spawn ?? localSpawner(o.command, o.cwd))(port, id);
   } catch (e: any) {
     unstart(run);
-    letGo(port);
+    if (port !== undefined) handedOut.delete(port);
     if (logFd !== null) try { closeSync(logFd); } catch { /* fine */ }
     return { refused: `Couldn't start it: ${e?.message ?? e}` };
   }
   if (!child.pid) {
     unstart(run);
-    letGo(port);
+    if (port !== undefined) handedOut.delete(port);
     const err = await new Promise<string>((ok) => { child.once("error", (e) => ok(e.message)); setTimeout(() => ok("it didn't start"), 200); });
     if (logFd !== null) try { closeSync(logFd); } catch { /* fine */ }
     return { refused: `Couldn't start it: ${err}` };
@@ -284,12 +307,28 @@ export async function startProc(o: StartOpts): Promise<Started> {
     stream.on("error", () => { /* the pipe went away with it */ });
   }
   child.stdin?.on("error", () => { /* it stopped reading */ });
-  child.on("exit", (code, sig) => { p.exitCode = code ?? (sig ? 128 + (signalNumber(sig) ?? 0) : null); });
+  let closed = false;
+  child.on("exit", (code, sig) => {
+    p.exitCode = code ?? (sig ? 128 + (signalNumber(sig) ?? 0) : null);
+    // Its pipes close once nothing holds them, and it has ended then. Until they do, what it started
+    // with & is still running in its group; once the group is gone too, whatever still holds them
+    // detached itself (setsid, a daemon's double fork) and isn't its to account for: it has ended,
+    // and its port goes back.
+    const look = setInterval(() => {
+      if (closed || p.state !== "running") return clearInterval(look);
+      if (groupAlive(p.pid)) return;
+      clearInterval(look);
+      ended(p, "exited", `${p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`}, leaving something running that detached itself and still holds its output (it isn't stopped with the run)`);
+      letGo(p);
+    }, GROUP_LOOK_MS);
+    look.unref();
+  });
   child.on("error", (e) => take(p, `\n[${e.message}]\n`));
   child.on("close", (code) => {
+    closed = true;
     p.exitCode ??= code;
     ended(p, "exited");
-    letGo(p.port); // (only once nothing holds its pipes: whatever it started has gone too)
+    letGo(p); // (whatever it started has gone too)
     closedNow();
   });
   // Stop ends it with the run (and a run that ends any other way stops it too: stopProcs).
@@ -317,6 +356,7 @@ function ended(p: Live, state: ProcState, why?: string): void {
   save();
   told(p, "exited");
   for (const wake of [...p.waiters]) wake();
+  forgetEnded();
 }
 
 // The feed and the Terminal pane hear of it: started, serving on a port (ready), and ended.
@@ -350,20 +390,61 @@ export const listProcs = (filter: (p: Proc) => boolean = () => true): Proc[] => 
 // What the last camp left running, for a crew member asking after one by its old id.
 export const endedOnRestart = (id: string): Kept | undefined => endedAtRestart.get(id);
 export const endedOnRestartList = (): Kept[] => [...endedAtRestart.values()];
+// One that ended and was let go of (forgetEnded), for a crew member or the page asking after it.
+export const forgottenProc = (id: string): Forgotten | undefined => forgotten.get(id);
+export const forgottenList = (): Forgotten[] => [...forgotten.values()];
 
-export type Output = { text: string; lost: number; total: number };
+// Lets go of ended ones by the rule at the top: kept while their run goes on and KEEP_AFTER_RUN_MS
+// after (outside a run, KEEP_SOLO_MS after it ended), and no more than KEEP_ENDED of them, or
+// KEEP_ENDED_BYTES of their output, the longest-ended first. One whose stop is still under way stays
+// (killProcsNow may still have to finish it). Says how many were let go of.
+export function forgetEnded(now = Date.now()): number {
+  const ended = [...procs.values()].filter((p) => p.state !== "running" && !(p.stopping && !p.stopped)).sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
+  let count = ended.length, bytes = ended.reduce((n, p) => n + p.buf.length, 0), gone = 0;
+  for (const p of ended) {
+    const over = p.owner.expedition ? runOver.get(p.owner.expedition) : p.endedAt;
+    const expired = over !== undefined && now - over >= (p.owner.expedition ? KEEP_AFTER_RUN_MS : KEEP_SOLO_MS);
+    if (!expired && count <= KEEP_ENDED && bytes <= KEEP_ENDED_BYTES) continue;
+    count--; bytes -= p.buf.length; gone++;
+    // (anything still holding its pipes is read and dropped from here on, never cut off)
+    p.forgotten = true;
+    p.buf = ""; p.cursors.clear(); p.waiters.clear();
+    procs.delete(p.id);
+    forgotten.set(p.id, { ...kept(p), command: p.command.slice(0, 300), state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}) });
+  }
+  for (const id of forgotten.keys()) { if (forgotten.size <= FORGOTTEN_NOTES) break; forgotten.delete(id); }
+  // (a run's end is remembered while it has ones kept, or for as long as they could be)
+  const runsKept = new Set([...procs.values()].map((p) => p.owner.expedition));
+  for (const [run, at] of runOver) if (!runsKept.has(run) && now - at >= KEEP_AFTER_RUN_MS) runOver.delete(run);
+  return gone;
+}
+// Looked at every minute too, for the ones whose time is up.
+let sweeping: NodeJS.Timeout | undefined;
+function sweepEveryMinute(): void {
+  if (sweeping) return;
+  sweeping = setInterval(() => forgetEnded(), 60_000);
+  sweeping.unref();
+}
+
+// start: where text begins in all it has printed (text runs from there to total); lost: how much
+// of what was asked for is no longer kept.
+export type Output = { text: string; lost: number; total: number; start: number };
 // since "new": what reader hasn't seen yet (and it's then marked seen); "all": everything still kept.
+// from: what's kept from that offset on (a page that has the rest), leaving reader's place alone; an
+// offset past the end (from another life of the camp) reads everything kept.
 // tail: only the last n lines. grep: only the lines that match.
-export function readOutput(id: string, reader: string, o: { since?: "new" | "all"; tail?: number; grep?: RegExp } = {}): Output | null {
+export function readOutput(id: string, reader: string, o: { since?: "new" | "all"; from?: number; tail?: number; grep?: RegExp } = {}): Output | null {
   const p = procs.get(id);
   if (!p) return null;
   const end = written(p);
-  const from = o.since === "all" ? 0 : (p.cursors.get(reader) ?? 0);
-  p.cursors.set(reader, end);
+  let from: number;
+  if (o.from !== undefined) from = o.from >= 0 && o.from <= end ? Math.floor(o.from) : 0;
+  else { from = o.since === "all" ? 0 : (p.cursors.get(reader) ?? 0); p.cursors.set(reader, end); }
+  const start = Math.max(from, p.dropped);
   let { text, lost } = textFrom(p, from);
   if (o.grep) { const re = o.grep; text = text.split("\n").filter((l) => { re.lastIndex = 0; return re.test(l); }).join("\n"); }
   if (o.tail && o.tail > 0) text = text.replace(/\n$/, "").split("\n").slice(-o.tail).join("\n");
-  return { text, lost, total: end };
+  return { text, lost, total: end, start };
 }
 
 export function writeInput(id: string, text: string, eof = false): string | null {
@@ -456,7 +537,7 @@ export async function waitFor(id: string, o: { line?: RegExp; port?: number | "a
   });
 }
 
-export const describeEnd = (p: Proc): string =>
+export const describeEnd = (p: Pick<Proc, "state" | "why" | "exitCode">): string =>
   p.state === "running" ? "still running" : p.why ? p.why : p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`;
 
 // ---------- stopping ----------
@@ -466,14 +547,17 @@ export async function stopProc(id: string, why = "stopped", graceMs?: number): P
   const p = procs.get(id);
   if (!p) return null;
   if (p.state === "running") {
-    ended(p, "stopped", why);
+    // (under way before it's marked ended, so forgetEnded leaves it be until it's done)
     p.stopping ??= (async () => {
       try { p.child.stdin?.end(); } catch { /* closed */ }
       await stopGroup(p.pid, graceMs);
       p.stopped = true;
       // (the pipes close once nothing holds them; a moment for its last words)
       await Promise.race([p.closed, new Promise((ok) => setTimeout(ok, 500))]);
+      letGo(p); // (its group is gone, whatever still holds its pipes)
+      forgetEnded();
     })();
+    ended(p, "stopped", why);
   }
   await p.stopping;
   return view(p);
@@ -484,7 +568,9 @@ export async function stopProcs(of: { quest: string } | { expedition: string } |
   const theirs = [...procs.values()].filter((p) => p.state === "running" && (
     of === "all" ? true : "quest" in of ? p.owner.quest === of.quest && p.scope === "quest" : p.owner.expedition === of.expedition));
   const reason = why ?? (of === "all" ? "stopped as the outpost closed" : "quest" in of ? `stopped when its ${w("quest")} ended` : "stopped when its run ended");
+  if (of !== "all" && "expedition" in of) runOver.set(of.expedition, Date.now());
   await Promise.all(theirs.map((p) => stopProc(p.id, reason, graceMs)));
+  forgetEnded();
   return theirs.length;
 }
 
@@ -566,6 +652,8 @@ const signalNumber = (sig: NodeJS.Signals): number | undefined => osConstants.si
 export async function resetProcsForTests(): Promise<void> {
   await stopProcs("all", undefined, 200);
   procs.clear();
+  forgotten.clear();
+  runOver.clear();
   handedOut.clear();
   lastPort = PORT_POOL.from - 1;
   endedAtRestart.clear();

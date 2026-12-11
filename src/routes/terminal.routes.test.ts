@@ -18,7 +18,7 @@ process.env.CAMP_PORT = String(port);
 const { listener } = await import("./router.ts");
 const { terminalRoutes } = await import("./terminal.routes.ts");
 const { TOKEN } = await import("../services/outposts/key.service.ts");
-const { startProc, localSpawner, resetProcsForTests } = await import("../services/run/procs.service.ts");
+const { startProc, localSpawner, resetProcsForTests, stopProcs, forgetEnded, KEEP_AFTER_RUN_MS } = await import("../services/run/procs.service.ts");
 const { onEvent } = await import("../services/run/events.service.ts");
 // (the settings the routes reach load the crew's tools, and with them the terminal's readline: let it go, or the test never exits)
 const { rl } = await import("../services/run/terminal.service.ts");
@@ -64,6 +64,9 @@ test("a process is listed, its output read, and it's stopped; each step is a pro
   assert.equal(out.proc.id, id);
   // The page reads all of it each time: reading doesn't use up what the crew member hasn't seen.
   assert.match((await ask("GET", `/api/term/procs/output?id=${id}`))[1].text, /up and listening/);
+  // Or, with from, only what's new since what it has.
+  const [, since] = await ask("GET", `/api/term/procs/output?id=${id}&from=${out.total}`);
+  assert.deepEqual([since.text, since.start, since.total], ["", out.total, out.total]);
 
   const [stopped, body] = await ask("POST", "/api/term/procs/stop", { id });
   assert.equal(stopped, 200);
@@ -77,4 +80,15 @@ test("a process is listed, its output read, and it's stopped; each step is a pro
 test("one that isn't there is a 404", async () => {
   assert.equal((await ask("GET", "/api/term/procs/output?id=p999"))[0], 404);
   assert.equal((await ask("POST", "/api/term/procs/stop", { id: "p999" }))[0], 404);
+});
+
+test("one that ended and is no longer kept is a 410 that says where its log is", async () => {
+  const started = await startProc({ command: "echo done", cwd: camp, owner: { agent: "artificer", expedition: "e-gone" }, port: false });
+  assert.ok("proc" in started);
+  await stopProcs({ expedition: "e-gone" });
+  forgetEnded(Date.now() + KEEP_AFTER_RUN_MS);
+  const [status, body] = await ask("GET", `/api/term/procs/output?id=${started.proc.id}&from=0`);
+  assert.equal(status, 410);
+  assert.match(body.error, new RegExp(`no longer kept here; all of it is in .*${started.proc.id}\\.log`));
+  assert.equal((await ask("POST", "/api/term/procs/stop", { id: started.proc.id }))[0], 410);
 });
