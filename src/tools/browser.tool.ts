@@ -135,8 +135,9 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
   const after = (did: string, r: { tab: BrowserTab; moved: boolean; opened?: boolean; refused?: string }) =>
     `${did}${r.refused ? ` The page then tried to take the tab somewhere it may not go. ${r.refused}` : ""}${r.opened ? " It opened a new tab, which is the one you're on now." : ""} ` +
     `Now at ${at(r.tab)}${r.tab.loading ? ", still loading" : ""}.${answered(r.tab)}${r.moved ? " The page changed: read it again for fresh refs." : ""}${DATA}`;
+  // (Sent to a run only where there's a Chrome to run them in: tools.tool.ts offeredNow.)
   const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[], run: Handler): Tool =>
-    ({ def: { name, description, input_schema: { type: "object", properties, required } }, run: safely(run) });
+    ({ def: { name, description, input_schema: { type: "object", properties, required } }, run: safely(run), offered: B.browserAvailable });
 
   return [
     tool("browser_open",

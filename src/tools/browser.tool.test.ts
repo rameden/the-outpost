@@ -18,7 +18,7 @@ const { browserFor, BROWSER_TOOLS, dialogNote } = await import("./browser.tool.t
 const { setAsker } = await import("../services/run/ask.service.ts");
 const { withExpedition } = await import("../services/run/context.service.ts");
 const { journals } = await import("../services/run/oplog.service.ts");
-const { rl } = await import("./tools.tool.ts");
+const { rl, offeredNow } = await import("./tools.tool.ts");
 
 const SHOP = `<!doctype html><title>Shop</title>
 <h1>Checkout</h1>
@@ -167,6 +167,11 @@ test("the tools are the ones journaled where they change something", () => {
   assert.deepEqual(browserFor("wizard").map((t) => (t.def as { name: string }).name), BROWSER_TOOLS);
   for (const name of ["browser_click", "browser_type", "browser_key"]) assert.equal(journals(name, {}), true, name);
   for (const name of ["browser_open", "browser_read", "browser_screenshot", "browser_console", "browser_network", "browser_tabs"]) assert.equal(journals(name, {}), false, name);
+});
+
+test("a run is sent the browser tools where there's a Chrome to run them in (browser-offered.test.ts: where there isn't)", () => {
+  assert.equal(B.browserAvailable(), !NO_CHROME);
+  assert.deepEqual(offeredNow(browserFor("artificer")).map((t) => (t.def as { name: string }).name), NO_CHROME ? [] : BROWSER_TOOLS);
 });
 
 test("a crew member reads, types and clicks in their own tab, on a local page", { skip: NO_CHROME, timeout: 90_000 }, async () => {

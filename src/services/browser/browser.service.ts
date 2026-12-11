@@ -155,6 +155,9 @@ const EVERY_REQUEST = { patterns: [{ urlPattern: "*", requestStage: "Request" }]
 let crewMaking = 0; // crew tabs being made just now (crewOpen): Chrome says they're there before it says whose
 
 const chromeFound = () => (found ??= findChrome());
+// Whether there's a Chrome to run the browser in (looked for once). Without one the crew's browser
+// tools aren't sent to a run at all (browser.tool.ts): every one of them would only say so.
+export const browserAvailable = (): boolean => "path" in chromeFound();
 
 // ---- state ----
 
