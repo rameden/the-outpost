@@ -3,7 +3,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { homedir } from "node:os";
-import { CAMP_ROOT, displayPath, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
+import { CAMP_ROOT, displayPath, offeredNow, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { steerNote, wrapUpNote } from "../../utils/run-notes.js";
 import { inputSize } from "../../utils/usage.js";
 import { wikiIndex } from "../memory/wiki.service.js";
@@ -119,7 +119,7 @@ export function crewSetup(spec: AgentSpec): string {
     : `${modelName(model)}, ${effort ? `${effort} effort` : "the model's default effort"}`;
   const web = getProject(currentProjectId())?.settings?.web;
   const webOff = web === "off";
-  const tools = spec.tools.map((t) => ("name" in t.def ? t.def.name : "")).filter((n) => n && !(webOff && (n === "web_search" || n === "web_fetch")));
+  const tools = offeredNow(spec.tools).map((t) => ("name" in t.def ? t.def.name : "")).filter((n) => n && !(webOff && (n === "web_search" || n === "web_fetch")));
   const skills = skillNames(spec.skillDirs);
   const connectors = connectorsFor(spec.id, web); // (a confidential project leaves remote ones out)
   return [
@@ -413,7 +413,8 @@ export async function runAgent(
     notice(`🔁 ${spec.name} used its ${maxTurns} turns and is carrying on, ${carried} of ${extensions}.`);
     return carryOnNote(carried, extensions, maxTurns);
   };
-  const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id, project?.settings?.web))]
+  // (Only the tools it can use here, decided now for the whole run: tools.tool.ts offeredNow.)
+  const tools = [...offeredNow(spec.tools).filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id, project?.settings?.web))]
     .map((t) => announcingFiles(t, spec.id, me))
     .map((t) => noticingSkills(t, skillsRead))
     .map((t) => hooked(t, me, spec.id)) // a linked folder's hooks: inside the journal, so a reused result doesn't run them again

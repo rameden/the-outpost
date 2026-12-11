@@ -95,5 +95,9 @@ export function keyLink<R extends object>(spec: KeyLinkSpec) {
     if (gone.ok) leftBehind.delete(here); else leftBehind.set(here, { at: Date.now(), why: gone.why });
   }
 
-  return { key, status, keep, forget, record, forgetTriesForTests: () => leftBehind.clear() };
+  // Whether it's linked at all (a key in the environment, or a link kept here), without reading the
+  // store: a link whose key can't be read is still linked, and its tools say why when they're used.
+  const linked = (): boolean => !!fromEnvironment() || !!record();
+
+  return { key, status, keep, forget, record, linked, forgetTriesForTests: () => leftBehind.clear() };
 }

@@ -4,7 +4,7 @@
 // only after you've approved its words. Figma's REST API is a stand-in here (useFigmaFetch).
 import { test, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("figma");
@@ -17,7 +17,8 @@ const LINK = `https://www.figma.com/design/${FILE}/Checkout?node-id=12-345&t=abc
 const f = await import("./figma.service.ts");
 const links = await import("../../utils/figmalinks.ts");
 const secrets = await import("../outposts/secrets.service.ts");
-const { rl } = await import("../../tools/tools.tool.ts");
+const { rl, offeredNow } = await import("../../tools/tools.tool.ts");
+const name = (t: { def: unknown }) => (t.def as { name: string }).name;
 after(() => rl.close());
 
 const FRAME = {
@@ -102,6 +103,7 @@ test("a Figma link resolves to its file and node, in the form Figma's API wants"
 
 test("linking checks the token with Figma first, and a wrong one keeps nothing", async () => {
   assert.equal(f.figmaStatus().connected, false);
+  assert.deepEqual(offeredNow(f.figmaTools()), [], "unlinked, a run isn't sent the Figma tools");
   assert.match(String(await f.figmaTool().run!({ action: "file", url: LINK })), /Figma isn't linked/);
   await assert.rejects(f.connectFigma({ token: "" }), /Paste a personal access token/);
   await assert.rejects(f.connectFigma({ token: "figd_wrong" }), (e: any) => e instanceof f.FigmaError && e.fixable && /didn't accept that access token/.test(e.message));
@@ -114,6 +116,20 @@ test("linking checks the token with Figma first, and a wrong one keeps nothing",
   assert.ok(!readFileSync(f.FIGMA_PATH, "utf8").includes(TOKEN));
   assert.deepEqual(secrets.readSecret("figma-token"), { state: "found", value: TOKEN });
   assert.match((await f.checkFigma()).checked, /Figma knows this token as Ryley/);
+  assert.deepEqual(offeredNow(f.figmaTools()).map(name), ["figma", "figma_comment"], "linked, they're sent");
+});
+
+test("a token in FIGMA_TOKEN is linked too: the tools are sent without a link kept here", () => {
+  const kept = readFileSync(f.FIGMA_PATH, "utf8");
+  rmSync(f.FIGMA_PATH);
+  try {
+    assert.deepEqual(offeredNow(f.figmaTools()), []);
+    process.env.FIGMA_TOKEN = TOKEN;
+    assert.deepEqual(offeredNow(f.figmaTools()).map(name), ["figma", "figma_comment"]);
+  } finally {
+    delete process.env.FIGMA_TOKEN;
+    writeFileSync(f.FIGMA_PATH, kept);
+  }
 });
 
 test("a file is read two levels deep, and a slow-down is waited out", async () => {
@@ -265,6 +281,7 @@ test("a token without the scope says so in plain words", async () => {
 
 test("unlinking forgets who and the token", () => {
   assert.equal(f.disconnectFigma().connected, false);
+  assert.deepEqual(offeredNow(f.figmaTools()), [], "and the next run isn't sent the tools");
   assert.equal(existsSync(f.FIGMA_PATH), false);
   assert.equal(secrets.readSecret("figma-token").state, "missing");
 });

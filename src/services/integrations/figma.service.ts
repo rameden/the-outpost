@@ -409,7 +409,9 @@ export async function listComments(fileKey: string, node?: string): Promise<stri
 
 // ---------- The crew's tools ----------
 // The Artificer has both, and so does anyone you add with "design" ticked (roster.ts).
-export const figmaTools = (): Tool[] => [figmaTool(), figmaCommentTool()];
+// Sent to a run only while Figma is linked (tools.tool.ts offeredNow): unlinked, they'd only refuse.
+export const figmaLinked = () => link.linked();
+export const figmaTools = (): Tool[] => [figmaTool(), figmaCommentTool()].map((t) => ({ ...t, offered: figmaLinked }));
 const TARGET = {
   url: { type: "string", description: "A Figma link (figma.com/design/…, with ?node-id= to point at a frame or layer)." },
   file_key: { type: "string", description: "Instead of a link: the file's key (the part after /design/ or /file/)." },

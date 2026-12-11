@@ -44,7 +44,12 @@ export type ToolOutput = string | Exclude<Anthropic.ToolResultBlockParam["conten
 // ctx.opId: the operation id the call was journaled under (oplog.service.ts), for a tool that can use it as an idempotency key.
 export type Handler = (input: any, ctx?: { opId?: string }) => Promise<ToolOutput>;
 // outputsOnly: a write_file that is kept to the agent's own outputs folder (it can't change a linked folder).
-export type Tool = { def: Anthropic.ToolUnion; run?: Handler; outputsOnly?: boolean }; // no `run` = server-side tool
+// offered: whether a run that starts now is sent this tool at all (Figma only once it's linked, the
+// browser only where there's a Chrome). Asked once as a run starts, so its list never changes mid-run
+// (a list that changes between turns can't be cached). No `offered` = always.
+export type Tool = { def: Anthropic.ToolUnion; run?: Handler; outputsOnly?: boolean; offered?: () => boolean }; // no `run` = server-side tool
+// The tools a run that starts now is sent: those it can use here.
+export const offeredNow = (tools: Tool[]): Tool[] => tools.filter((t) => !t.offered || t.offered());
 
 // ---------- Camp boundaries ----------
 // File tools only reach inside the camp folder, and each agent's tools are bound to that agent:
