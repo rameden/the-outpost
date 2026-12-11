@@ -251,7 +251,7 @@ test("on a site that isn't local, acting is asked once per site per task, and re
   assert.equal(asked.length, 2, "a new task asks again");
 
   await withExpedition({ id: "three", unattended: true }, async () => {
-    assert.match(text(await t.browser_type({ text: "hi" })), /^Not done: shop\.invalid isn't a local page, and this is a scheduled job/);
+    assert.match(text(await t.browser_type({ text: "hi" })), /^Not done: shop\.invalid isn't a local page, and this run was started by a scheduled job or a trigger/);
   });
   assert.equal(asked.length, 2, "nobody is asked in a scheduled job");
 

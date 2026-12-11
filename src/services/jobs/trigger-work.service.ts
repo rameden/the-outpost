@@ -13,8 +13,10 @@ import { pausedUntil } from "../../stores/limits.store.js";
 import { failed } from "../../stores/errlog.store.js";
 
 // ---------- Triggers: work that starts when an issue or ticket arrives (triggers.service.ts) ----------
-// Each new item starts an ordinary expedition, filed under the trigger's project, whose plan
-// waits for your OK like any other.
+// Each new item starts an ordinary expedition, filed under the trigger's project. Nobody is at the
+// page when a trigger fires, so it runs unattended, as a scheduled job does: its plan goes ahead
+// without a card, and what would need your yes (a command outside the sandbox, a post, a connector
+// write) is refused at once and said in its report, so no run waits on a card holding a slot.
 async function startFromTrigger(t: Trigger, item: TriggerItem) {
   const brief = await briefFor(t, item);
   if (t.kind === "github-pr" && item.pr) return startFromPull(t, item, brief);
@@ -31,7 +33,7 @@ async function startFromTrigger(t: Trigger, item: TriggerItem) {
   const shown = `${t.kind === "jira" || t.kind === "linear" ? item.id : `Issue ${item.id}`}: ${item.title}`;
   const stillRunning = (id: string) => runningWork().has(id) || queuedWork().some((q) => q.id === id);
   const w = enqueue({ label: `trigger:${t.name}`, task: shown.slice(0, 90), run: async (signal, id, steering) => {
-    const r = await runExpedition(brief, { signal, id, steering, stillRunning, displayTask: shown, workspaces, project: project.id, links, by: `trigger:${t.name}`,
+    const r = await runExpedition(brief, { signal, id, steering, stillRunning, displayTask: shown, workspaces, project: project.id, links, by: `trigger:${t.name}`, unattended: true,
       ...(item.jira ? { jira: item.jira } : {}), ...(item.linear ? { linear: item.linear } : {}) });
     void titleConversation(id, shown, r.text);
     return r;
@@ -42,10 +44,13 @@ async function startFromTrigger(t: Trigger, item: TriggerItem) {
 // Something new on one of your pull requests (pulls.service.ts). Feedback carries on the conversation
 // that did the work, so the crew has what was done and why in front of it; with no such
 // conversation it starts one. New commits to describe go to the Scribe, who steps into that
-// conversation for the one turn. Either way what happens next waits for you: a plan to approve,
-// or the exact new description on a card.
+// conversation for the one turn. Fired by the trigger, it runs unattended (above): the plan goes
+// ahead and a new description or review isn't posted, it's put in the report. Brought to the crew
+// with a click from the brief (by "brief"), you're there, so what happens next waits for you: a
+// plan to approve, or the exact new description on a card.
 export function startFromPull(t: Trigger, item: TriggerItem, brief: string, by = `trigger:${t.name}`) {
   const pr = item.pr!;
+  const unattended = by.startsWith("trigger:");
   const stillRunning = (id: string) => runningWork().has(id) || queuedWork().some((q) => q.id === id);
   const found = threadFor(pr.continues, stillRunning);
   // The Quartermaster's conversations are carried on; someone else's (a chat with one crew member) is left as it is.
@@ -56,12 +61,12 @@ export function startFromPull(t: Trigger, item: TriggerItem, brief: string, by =
   const shown = `Pull request #${pr.number}: ${pr.describe ? "new commits to describe" : "new feedback"} (${item.title})`;
   const w = pr.describe
     ? enqueue({ label: by, task: shown.slice(0, 90), run: async (signal, id, steering) => {
-        const r = await runDirect("scribe", brief, "direct", undefined, signal, id, replyTo, { steering, stillRunning, project: project.id, links, by, aside: !!thread && thread.agent !== "scribe" });
+        const r = await runDirect("scribe", brief, "direct", undefined, signal, id, replyTo, { steering, stillRunning, project: project.id, links, by, unattended, aside: !!thread && thread.agent !== "scribe" });
         if (!replyTo && r) void titleConversation(id, shown, r.text);
         return r;
       } })
     : enqueue({ label: by, task: shown.slice(0, 90), run: async (signal, id, steering) => {
-        const r = await runExpedition(brief, { signal, id, steering, stillRunning, displayTask: shown, replyTo, project: project.id, links, by, ...(thread?.model ? { model: thread.model } : {}) });
+        const r = await runExpedition(brief, { signal, id, steering, stillRunning, displayTask: shown, replyTo, project: project.id, links, by, unattended, ...(thread?.model ? { model: thread.model } : {}) });
         if (!replyTo) void titleConversation(id, shown, r.text);
         return r;
       } });

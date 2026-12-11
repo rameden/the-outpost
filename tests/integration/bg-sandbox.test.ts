@@ -130,7 +130,7 @@ test("Linux: with nobody to ask (a scheduled job), a background server isn't run
   try {
     const before = asked.length;
     const reply = String(await withExpedition({ id: "job", unattended: true } as any, () => bash({ command: SERVER, background: true })));
-    assert.match(reply, /^Not run: this is a scheduled job.*Linux sandbox doesn't allow/s);
+    assert.match(reply, /^Not run: this run was started by a scheduled job or a trigger.*Linux sandbox doesn't allow/s);
     assert.equal(asked.length, before);
   } finally { setApprovalLevel("sandbox"); }
 });

@@ -273,7 +273,7 @@ export function postReviewFor(self: string, name = "Warden"): Tool {
       },
     },
     run: async ({ pr, body, comments, in: where = "." }) => {
-      if (campMode.unattended) return "Not posted: this is a scheduled job with nobody here to read and approve it. Put the review in your report instead.";
+      if (campMode.unattended) return "Not posted: this run was started by a scheduled job or a trigger, with nobody here to read and approve it. Put the review in your report instead.";
       const ref = prRef(pr);
       if ("error" in ref) return ref.error;
       let draft: Draft;
@@ -362,7 +362,7 @@ export function describePrFor(self: string, name = "Scribe"): Tool {
       },
     },
     run: async ({ pr, title, body, in: where = "." }) => {
-      if (campMode.unattended) return "Not updated: this is a scheduled job with nobody here to read and approve it. Put the description in your report instead.";
+      if (campMode.unattended) return "Not updated: this run was started by a scheduled job or a trigger, with nobody here to read and approve it. Put the description in your report instead.";
       const ref = prRef(pr);
       if ("error" in ref) return ref.error;
       let next: { title?: string; body: string };

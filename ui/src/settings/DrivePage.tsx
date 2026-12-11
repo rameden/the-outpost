@@ -126,8 +126,8 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
 
       <div className="set-row wide">
         <div className="set-label"><b>Feedback on a pull request starts work</b>
-          <p>A trigger per repository: new review comments or a failed check become a plan for you to approve.</p>
-          <More>New review comments or a failed check carry on the conversation that did the work, as a plan for you to approve. It can also have the {nameNow("Scribe")} redraft the description after each push, for you to approve.</More></div>
+          <p>A trigger per repository: new review comments or a failed check start work on them.</p>
+          <More>New review comments or a failed check carry on the conversation that did the work. Nobody is at the page when it fires, so it runs as a scheduled job does: its plan goes ahead, and nothing that would need your yes is done (no push, no reply or post on GitHub): it's said in the report. It can also have the {nameNow("Scribe")} redraft the description after each push, put in its report for you to post.</More></div>
         <div className="set-control">
           {watching.length > 0 && (
             <ul className="list">

@@ -103,7 +103,7 @@ const outsideOk = new Set<string>();
 export function outsideGateFor(self: string, r: BugReport): (hosts: string[]) => Promise<string | undefined> {
   return async (hosts) => {
     const from = r.from!;
-    if (isUnattended()) return `Not done: ${r.id} wasn't recorded in this outpost (it was ${originLine(from)}), and this is a scheduled job with nobody here to say its steps may be done, on local pages or any other. Say that it's waiting to be replayed.`;
+    if (isUnattended()) return `Not done: ${r.id} wasn't recorded in this outpost (it was ${originLine(from)}), and this run was started by a scheduled job or a trigger, with nobody here to say its steps may be done, on local pages or any other. Say that it's waiting to be replayed.`;
     const sites = hosts.length ? hosts.join(", ") : "no site it names";
     const key = `${self}\n${currentRunKey()}\n${r.id}\n${sites}`;
     if (outsideOk.has(key)) return undefined;

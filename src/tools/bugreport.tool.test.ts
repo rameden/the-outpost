@@ -80,7 +80,7 @@ test("a report from outside is replayed only once the user says so, and never by
   setAsker(async (q) => { asked.push(q); return answer; });
   // With nobody here: refused outright, though every page it names is a local one, where the crew otherwise acts freely.
   const unattended = String(await withExpedition({ unattended: true }, async () => run("bug_report_replay", { id: "br-outs1de0" })));
-  assert.match(unattended, /Stopped at step 1: Not done: br-outs1de0 wasn't recorded in this outpost \(it was sent in through an upload link \("the save bug"\)\), and this is a scheduled job with nobody here/);
+  assert.match(unattended, /Stopped at step 1: Not done: br-outs1de0 wasn't recorded in this outpost \(it was sent in through an upload link \("the save bug"\)\), and this run was started by a scheduled job or a trigger, with nobody here/);
   assert.match(unattended, /Replayed 0 of 2 steps/);
   assert.equal(asked.length, 0, "and nobody is asked");
   // With you here: asked once, told where it came from and which sites it opens; no is no.
