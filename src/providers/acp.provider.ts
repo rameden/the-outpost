@@ -440,6 +440,9 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
   const why = (): Ended => ended; // (read through a call: it's set from handlers the compiler can't follow)
   let ownTool = "", ownHow: NonNullable<Verdict["how"]> = "ran";
   let over = false;          // the run has returned: a call that finishes after that changes nothing
+  // Aborted as it returns, however it ended (the runner crashed, gave up, finished, or was stopped):
+  // a call of its still waiting on a question has nobody to answer to, so the question is withdrawn.
+  const runOver = new AbortController();
   const est = zero();        // worked out from the text, a request per tool round trip
   const real = zero();       // what the CLI itself reported, when it does
   let reported = false;
@@ -543,7 +546,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
   try {
     stopped();
     mcp = await serveCampMcp(r.tools, {
-      name: CAMP_SERVER, inContext, spillAs: r.spillAs,
+      name: CAMP_SERVER, inContext, spillAs: r.spillAs, over: runOver.signal,
       before: (name, input) => {
         heardAt = Date.now();
         if (over || ended || r.signal?.aborted) {
@@ -679,6 +682,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
     throw fail(err);
   } finally {
     over = true;
+    runOver.abort();
     clearInterval(quietWatch);
     if (closing) clearTimeout(closing);
     r.signal?.removeEventListener("abort", onAbort);

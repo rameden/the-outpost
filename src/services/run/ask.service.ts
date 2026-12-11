@@ -1,6 +1,7 @@
 // Every question the camp asks you goes through ask(): plan approvals, shell commands, new jobs.
 // In the terminal it's a readline prompt; mission control swaps in a browser-backed asker.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { emit, type AskKind } from "./events.service.js";
 import { rl } from "./terminal.service.js";
 import { currentExpeditionId, currentQuestId, currentSignal } from "./context.service.js";
@@ -47,18 +48,40 @@ export function setAsker(a: Asker) {
 
 // Starts from the clock so ids stay unique across restarts (the saved feed holds old ones).
 let nextId = Date.now();
+
+// The call a question is asked for. A CLI (Claude Code, an ACP runner) reaches the camp's tools
+// through calls of its own, and it can be gone before you answer: it exited, crashed, gave up on
+// the call, or its run ended. A question asked for a call nobody is waiting on any more is
+// withdrawn: its card comes down, it's answered "no", and a yes that comes later runs nothing.
+// Calls inside calls (a quest a CLI sent, on a CLI of its own) are withdrawn when either one goes.
+const forCall = new AsyncLocalStorage<AbortSignal>();
+export function askingFor<R>(gone: AbortSignal, fn: () => R): R {
+  const outer = forCall.getStore();
+  return forCall.run(outer ? AbortSignal.any([outer, gone]) : gone, fn);
+}
+
 // asked: told the question's id as it goes out (a plan held for later remembers which card it was).
 // settle: has the last word on the answer before it's recorded (a pattern that can't be kept becomes a plain yes).
 // A run you've stopped asks nothing more: the answer is "no" at once, as the questions it was
 // already waiting on were given (declineAsksOf), and no card goes up. (Stop aborts the run's signal
-// before it declines those, so a question is either declined there or refused here.)
+// before it declines those, so a question is either declined there or refused here.) The same
+// goes for a call that's gone (askingFor): nothing is asked for it, and what it asked is withdrawn.
 export async function ask(q: Question, asked?: (id: string) => void, settle?: (answer: string) => string): Promise<string> {
-  if (currentSignal()?.aborted) return "n";
+  const ends = [currentSignal(), forCall.getStore()].filter((s): s is AbortSignal => !!s);
+  if (ends.some((s) => s.aborted)) return "n";
   const id = `ask_${++nextId}`;
   asked?.(id);
   emit({ type: "ask", id, ...q, questId: currentQuestId(), lead: CREW.quartermaster.name });
   explainAsk(id, q); // in plain words, if you turned that on: it joins the card when it's ready
-  const given = (await asker({ ...q, id })).trim();
+  let off = () => {};
+  const withdrawn = new Promise<string>((ok) => {
+    const on = () => { withdraw(id); ok("n"); };
+    for (const s of ends) s.addEventListener("abort", on, { once: true });
+    off = () => { for (const s of ends) s.removeEventListener("abort", on); };
+  });
+  let given: string;
+  try { given = (await Promise.race([asker({ ...q, id }), withdrawn])).trim(); }
+  finally { off(); }
   const answer = settle ? settle(given) : given;
   emit({ type: "answered", id, answer });
   return answer;
@@ -74,19 +97,34 @@ export function askOnThePage() {
 // The questions still waiting for an answer, for the page's cards.
 export const openAsks = () => [...pendingAsks.entries()].map(([id, { q }]) => ({ id, ...q }));
 export const isWaiting = (id: string) => pendingAsks.has(id);
-// Answer one. False: it isn't waiting any more (it was answered already, or its run was stopped).
+// How the questions that closed lately closed, so a late answer can be told which (a few hundred
+// are kept: an answer comes within minutes of its card closing, or not at all).
+const closed = new Map<string, "answered" | "withdrawn">();
+const noteClosed = (id: string, how: "answered" | "withdrawn") => {
+  closed.set(id, how);
+  if (closed.size > 500) closed.delete(closed.keys().next().value!);
+};
+// Whether a question that isn't waiting any more was withdrawn (its run stopped or ended, or the
+// call that asked it is gone) rather than answered.
+export const wasWithdrawn = (id: string) => closed.get(id) === "withdrawn";
+// Answer one. False: it isn't waiting any more (it was answered already, or withdrawn).
 export function answerAsk(id: string, answer: string): boolean {
   const pending = pendingAsks.get(id);
   if (!pending) return false;
   pendingAsks.delete(id);
+  noteClosed(id, "answered");
   pending.resolve(answer);
   return true;
 }
+// Nobody is waiting for this question's answer any more: it's taken down, answered "no".
+function withdraw(id: string) {
+  const pending = pendingAsks.get(id);
+  if (!pending) return;
+  pendingAsks.delete(id);
+  noteClosed(id, "withdrawn");
+  pending.resolve("n");
+}
 // An expedition was stopped: the approvals it's waiting on are answered with "no".
 export function declineAsksOf(expeditionId: string) {
-  for (const [askId, p] of pendingAsks) {
-    if (p.expeditionId !== expeditionId) continue;
-    pendingAsks.delete(askId);
-    p.resolve("n");
-  }
+  for (const [askId, p] of pendingAsks) if (p.expeditionId === expeditionId) withdraw(askId);
 }

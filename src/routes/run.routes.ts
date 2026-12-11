@@ -1,7 +1,7 @@
 // Work under way: steering, stopping, pausing and answering it, the queue, goals, limits, and how a reply was rated.
 
 import { emit } from "../services/run/events.service.js";
-import { answerAsk, isWaiting, openAsks, LIKE } from "../services/run/ask.service.js";
+import { answerAsk, isWaiting, openAsks, wasWithdrawn, LIKE } from "../services/run/ask.service.js";
 import { sendMessage, SENT } from "../services/run/send.service.js";
 import { steer } from "../services/run/context.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
@@ -173,7 +173,8 @@ export const runRoutes: Route[] = [
   }),
 
   post("/api/answer", { id: sent, answer: text }, ({ req, res, body }) => {
-    if (!isWaiting(String(body.id))) throw refuse(404, "That question was already answered");
+    // Withdrawn: its run was stopped or ended, or what asked it is gone, so nothing waits on the answer.
+    if (!isWaiting(String(body.id))) throw refuse(404, wasWithdrawn(String(body.id)) ? "That question was withdrawn: the run that asked it was stopped or has ended, so nothing was done" : "That question was already answered");
     // A pattern is a new line on the allow-list, and from another machine the rules only get stricter.
     // So is "always" (or "a") on a shell command: that exact command, added to the always-allowed ones.
     const said = body.answer.trim().toLowerCase();
