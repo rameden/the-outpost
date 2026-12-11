@@ -35,7 +35,7 @@ import { adhdRepliesOn, agentSettings, budgetUsd, questLimit, reviewOtherProvide
 
 // On a run's start, when ADHD-style replies are on: the page badges its answer ADHD'ed.
 const adhdStamp = () => (adhdRepliesOn() ? { adhd: true } : {});
-import { changedFiles, checkpointDiff, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
+import { changedFiles, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
 import { stopLeftBehind } from "../browser/devservers.service.js";
 import { stopProcs } from "./procs.service.js";
 import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, wantFolders, type QuestTree, type TreeEnd } from "../projects/questtrees.service.js";
@@ -51,11 +51,11 @@ import { recordSignal, signalText } from "../../stores/signals.store.js";
 import { housekeeping } from "../outposts/housekeeping.service.js";
 import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, widenNote, type PlanStepLine } from "./plans.service.js";
 import { boardFrom, boardToKeep, boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn, type PlanBoard } from "./planboard.service.js";
-import { boardLeftBy, closeBoard, saveBoard } from "../../stores/planboard.store.js";
+import { boardLeftBy, closeBoard, saveBoard, type KeptReview, type SavedBoard } from "../../stores/planboard.store.js";
 import { campClosing } from "./oplog.service.js";
 import { sha256 } from "../../utils/hash.js";
 import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping } from "./questslots.service.js";
-import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange } from "./changereview.service.js";
+import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange, workChanged } from "./changereview.service.js";
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
 import { warmLinked } from "../code/repomap.service.js";
@@ -81,11 +81,14 @@ export const rosterLines = () => [
 // id: the run's own id. board: the plan that stands, and where each of its steps is (see PlanBoard).
 // It is kept on disk as it changes (keepBoard), so the run that picks this one up has it.
 // reviewed: the Warden has reviewed this run's changes. unchecked: the linked folders a quest
-// changed that had no checks to run, each with the likely ones found there.
+// changed that had no checks to run, each with the likely ones found there. earlier: the runs this
+// one picked its plan up from, oldest first: their changes are this work's too, and are reviewed
+// with it. These (and full and authors) cross a restart on the board (planboard.store.ts, review).
 // out: how many quests this run has out now. linked: folders this run linked itself (start_project),
 // kept with the conversation so its next turns have them too.
 type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; id?: string; project?: string; shown?: string;
   board?: PlanBoard; reviewed?: boolean; authors?: Set<string>; full?: boolean; // full: a {quest} went out that wasn't sent as a small change
+  earlier?: string[];
   unchecked?: Map<string, string[]>; out?: number; linked?: string[];
   // What each plan step's {member} had in front of them when they finished it (their transcript),
   // so a fix to that step goes back to whoever did it, with it (dispatch's "follows").
@@ -106,9 +109,28 @@ function standPlan(exp: Expedition, steps: PlanStepLine[]) {
     ...(was?.before ? { before: new Set([...was.before].filter((n) => done.has(n))) } : {}) };
   keepBoard(exp);
 }
-// The board as it stands goes to disk (planboard.store.ts): when the plan stands, and when a step comes back done.
+// The board as it stands goes to disk (planboard.store.ts): when the plan stands, when a quest comes
+// back (a step done, a review, a folder nothing checked) and when full work goes out. What review
+// needs of the work goes with it, so the run that picks this one up reviews all of it (carryReview).
 function keepBoard(exp: Expedition) {
-  if (exp.thread && exp.id && exp.board) saveBoard(exp.thread, exp.id, boardToKeep(exp.board));
+  if (exp.thread && exp.id && exp.board) saveBoard(exp.thread, exp.id, { ...boardToKeep(exp.board), review: reviewToKeep(exp) });
+}
+const reviewToKeep = (exp: Expedition): KeptReview => ({ runs: exp.earlier ?? [],
+  ...(exp.full ? { full: true } : {}), ...(exp.reviewed ? { reviewed: true } : {}),
+  ...(exp.unchecked?.size ? { unchecked: [...exp.unchecked].map(([link, found]) => ({ link, found })) } : {}),
+  ...(exp.authors?.size ? { authors: [...exp.authors] } : {}) });
+// A run picking up one that broke off takes on its work as far as review goes: that run's changes
+// (and those it picked up itself) count as this one's, as does whether any went out as full work,
+// a review the Warden already made of them, the folders nothing checked and who wrote them.
+// A board saved before this was kept has none of it: the run reviews its own changes only, as it always did.
+function carryReview(exp: Expedition, left: SavedBoard) {
+  const r = left.review;
+  if (!r) return;
+  exp.earlier = [...r.runs, left.run];
+  if (r.full) exp.full = true;
+  if (r.reviewed) exp.reviewed = true;
+  for (const u of r.unchecked ?? []) (exp.unchecked ??= new Map()).set(u.link, u.found);
+  for (const a of r.authors ?? []) (exp.authors ??= new Set()).add(a);
 }
 // The plan's steps as the page lists them, with the ones already finished (under the plan as it
 // was before a change, or before the run was picked up) marked done: nobody is sent for those.
@@ -312,7 +334,7 @@ function makeDispatch(exp: Expedition): Tool {
       // A small change is thought about less hard: medium effort for anyone set higher (not when
       // Auto picks, and never raising anyone). Anything else sent to someone who can change files counts as full, which keeps review on.
       if (size === "small") spec = eased(spec);
-      else if (foldersToLock(spec).length) exp.full = true; // (someone who can change a linked folder)
+      else if (foldersToLock(spec).length && !exp.full) { exp.full = true; keepBoard(exp); } // (someone who can change a linked folder)
       const n = Number(step);
       const shownStep = Number.isInteger(n) && n > 0 && n < 100 ? n : undefined;
       // A step of the plan that stands: it starts when the steps it comes after are back done.
@@ -339,13 +361,15 @@ function makeDispatch(exp: Expedition): Tool {
       try {
         const back = await sendQuest(exp, spec, task, shownStep, undefined, carried);
         if (shownStep !== undefined && carried.messages?.length) (exp.sessions ??= new Map()).set(shownStep, { who: spec.id, name: spec.name, carried });
-        if (!back) { ended("stopped"); return `Not sent: the ${w("expedition")} was stopped.`; }
+        if (!back) { ended("stopped"); keepBoard(exp); return `Not sent: the ${w("expedition")} was stopped.`; }
         ended(back.result.status);
         if (board && onPlan !== undefined && back.result.status === "done") {
           if (back.kept) board.unmerged.set(onPlan, back.kept); else board.unmerged.delete(onPlan);
           board.reports.set(onPlan, { who: spec.name, text: shortened(back.text, REPORT_HAND_ON) });
-          if (board === exp.board) keepBoard(exp); // on disk before the Quartermaster hears of it: a restart from here on knows the step finished
         }
+        // On disk before the Quartermaster hears of it: a restart from here on knows the step finished,
+        // and what review needs of the quest's work (who wrote it, a review, a folder nothing checked).
+        keepBoard(exp);
         const { checks, text } = back;
         // Turned down as someone else's work: that isn't an answer to hand the user, it's the wrong one sent.
         const theirs = turnedDownFor(text, spec.id);
@@ -448,7 +472,7 @@ function makeStartProject(exp: Expedition): Tool {
 // sender: the quest that sends this one as its helper (a leaf: see leafOf); the folders are then
 // the sender's own (its worktree, if it has one), and its helpers share them among themselves.
 // null: the run was stopped while it waited, and nobody went.
-type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors">;
+type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors" | "earlier">;
 // carried: what this piece of work keeps between its runs (see Carried in agent.service.ts). Every run of
 // it starts from what the last one left: a send-back for a failed check or a merge, and a later
 // {quest} that follows this one (dispatch's "follows"), when the caller hands the same one in.
@@ -619,7 +643,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       emit({ type: "return", ...me, status });
       for (const u of back.unchecked) (exp.unchecked ??= new Map()).set(u.link, u.found);
       // A review counts when there was a change to review: the Warden, back with its report, after files changed.
-      if (spec.id === "warden" && status === "done" && codeChanged().length) exp.reviewed = true;
+      if (spec.id === "warden" && status === "done" && codeChanged(exp.earlier).length) exp.reviewed = true;
       return kept ? { ...back, kept } : back;
     } catch (err: any) {
       await bringBack("it failed before it finished").catch(() => "");
@@ -678,10 +702,10 @@ function withReviewCooling(s: ReturnType<typeof snapshot>): ReturnType<typeof sn
   }
   return { ...s, health };
 }
-export async function reviewerSpec(exp: Pick<QuestHome, "authors">, spec: AgentSpec, me: { who: string; emoji: string; questId: string; depth: number }): Promise<{ spec: AgentSpec; standIn?: { route: string; model: string; provider: string } }> {
+export async function reviewerSpec(exp: Pick<QuestHome, "authors" | "earlier">, spec: AgentSpec, me: { who: string; emoji: string; questId: string; depth: number }): Promise<{ spec: AgentSpec; standIn?: { route: string; model: string; provider: string } }> {
   if (spec.id !== "warden" || !reviewOtherProviderOn()) return { spec };
   try {
-    if (!codeChanged().length) return { spec };
+    if (!codeChanged(exp.earlier).length) return { spec };
     const own = resolveModel(spec);
     const authors = [...(exp.authors ?? [])];
     const confidential = ["careful", "off"].includes(String(getProject(currentProjectId())?.settings?.web ?? ""));
@@ -704,11 +728,11 @@ export async function reviewerSpec(exp: Pick<QuestHome, "authors">, spec: AgentS
 async function reviewBeforeReport(exp: Expedition, result: AgentResult, asked: string): Promise<string> {
   const warden = ROSTER.warden;
   if (result.status !== "done" || exp.parked || exp.reviewed || !warden) return "";
-  const changed = codeChanged();
+  const changed = codeChanged(exp.earlier); // with what was changed before the run was picked up, if it was
   if (!changed.length) return "";
   if (!exp.full) {
-    const all = changedFiles(currentExpeditionId() ?? "").length;
-    const { small, lines } = smallChange(all, checkpointDiff(currentExpeditionId() ?? "").diff);
+    const { files: all, diff } = workChanged(exp.earlier);
+    const { small, lines } = smallChange(all, diff);
     if (small) {
       emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🔎 A small change (${all} file${all === 1 ? "" : "s"}, ${lines} line${lines === 1 ? "" : "s"}): not sent for review.` });
       return "";
@@ -884,7 +908,7 @@ export async function runExpedition(
   // left it, so a step that had finished isn't taken for one that was never sent. It is this run's
   // own from here (written down again as such, for the run that picks this one up if it breaks off too).
   const left = thread && opts.replyTo ? boardLeftBy(turn.thread, opts.replyTo) : null;
-  if (left) { exp.board = boardFrom(left); keepBoard(exp); }
+  if (left) { exp.board = boardFrom(left); carryReview(exp, left); keepBoard(exp); }
   exp.project = opts.project;
   exp.shown = shown;
   const named = namedIn(shown);

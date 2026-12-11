@@ -647,3 +647,73 @@ test("a plan picked up after its run broke off: the step that finished isn't sen
   await runsSettled();
   assert.deepEqual(kept(), [], "and when the run that picked it up is done, nothing of either is left");
 });
+
+test("a run picked up after it broke off still has the change made before the break reviewed, sized and flagged for missing checks", async (t) => {
+  const { RUNS_DIR, runsSettled } = await import("../../src/stores/runstore.store.ts");
+  const { setRetryWaitsForTests } = await import("../../src/services/run/retry.service.ts");
+  setRetryWaitsForTests([]);
+  t.after(() => setRetryWaitsForTests(null));
+  const PLAN = "1. Artificer makes the change\n2. (after 1) Artificer tidies up after it";
+  const big = Array.from({ length: 60 }, (_, i) => `export const line${i} = ${i};`).join("\n") + "\n";
+  // Run one: step 1 changes a file in the linked folder (60 lines, sent as full work), comes back
+  // done, and the Quartermaster's next turn fails: the run breaks off with step 2 never sent.
+  const breakOff = async (id: string, file: string) => {
+    let turn = 0;
+    script = (b) => {
+      if (whoAsks(b) === "Artificer") return writes(b, `${L}/${file}`, big, "Artificer: made the change.");
+      if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: PLAN } }] };
+      if (++turn === 1) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "make the change", step: 1 } }] };
+      return { status: 400 };
+    };
+    await assert.rejects(runExpedition("Make the change", { id, review: true }));
+    await runsSettled();
+  };
+  // The reply that picks it up: step 1, if asked for again, is answered with its record; step 2 goes as given; and the Quartermaster reports.
+  const pickUp = async (id: string, replyTo: string, step2: (b: any) => Reply, opts: { size?: "small"; skipStep1?: boolean } = {}) => {
+    events.length = 0; api.seen.length = 0;
+    let turn = 0;
+    script = (b) => {
+      const who = whoAsks(b);
+      if (who === "Warden") return { text: `Warden: read it all.\n${FINDINGS}` };
+      if (who === "Artificer") return step2(b);
+      if (/approved the plan/.test(lastToolResults(b))) turn = 1; else if (turn) turn++;
+      if (!turn) return { tools: [{ name: "submit_plan", input: { plan: PLAN } }] };
+      const now = opts.skipStep1 ? turn + 1 : turn;
+      if (now === 1) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "make the change", step: 1 } }] };
+      if (now === 2) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "tidy up", step: 2, ...(opts.size ? { size: opts.size } : {}) } }] };
+      return { text: "Done: all of it." };
+    };
+    const r = await runExpedition("Carry on", { id, replyTo, review: true });
+    assert.equal(r.status, "done");
+    assert.equal(went("Artificer"), 1, "step 1 isn't sent again: only step 2 goes");
+    return r;
+  };
+  const wardenBrief = () => firstAsk(api.seen.find((s) => s.who === "Warden")!.body);
+
+  // Step 2 changes nothing: the change from before the break is still reviewed, and still flagged as unchecked.
+  await breakOff("rev-1", "before.ts");
+  let r = await pickUp("rev-2", "rev-1", () => ({ text: "Artificer: nothing needed tidying." }));
+  assert.equal(went("Warden"), 1, "the change made before the break is sent for review");
+  assert.match(wardenBrief(), new RegExp(`Files changed:\\n- ${L}/before\\.ts \\(created\\)`));
+  assert.match(r.text, /^Done: all of it\.\n\n## Review\n/);
+  assert.match(r.text, new RegExp(`No automatic checks ran in ${L}: none are set up for that folder\\.`), "nor is its missing check forgotten");
+
+  // Step 2 is a one-line tweak sent as small, and the only thing sent: the whole change, not the tweak alone, decides whether it's small.
+  await breakOff("rev-3", "big.ts");
+  r = await pickUp("rev-4", "rev-3", (b) => writes(b, `${L}/tweak.ts`, "export const x = 1;\n", "Artificer: tidied."), { size: "small", skipStep1: true });
+  assert.equal(noticed(/A small change/), false, "not judged on the tweak alone");
+  assert.equal(went("Warden"), 1);
+  assert.match(wardenBrief(), new RegExp(`- ${L}/big\\.ts \\(created\\)\\n- ${L}/tweak\\.ts \\(created\\)`), "both parts are in front of the Warden");
+
+  // A board saved before runs kept this (no "review" in it) is picked up as it always was: only this run's changes count.
+  await breakOff("rev-5", "old.ts");
+  const file = `${RUNS_DIR}/rev-5_plan-board.json`;
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual({ ...saved.review, unchecked: undefined, authors: undefined }, { runs: [], full: true, unchecked: undefined, authors: undefined }, "the board carries what review needs: no earlier runs, and full work went out");
+  assert.equal(saved.review.unchecked[0].link, link.name);
+  delete saved.review;
+  writeFileSync(file, JSON.stringify(saved));
+  r = await pickUp("rev-6", "rev-5", () => ({ text: "Artificer: nothing needed tidying." }));
+  assert.equal(went("Warden"), 0);
+  assert.equal(r.text, "Done: all of it.");
+});
