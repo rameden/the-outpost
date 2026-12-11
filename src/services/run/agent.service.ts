@@ -22,6 +22,7 @@ import { logAboutRelevant } from "../../stores/recalllog.store.js";
 import { requestText, type RequestContent } from "./attachments.service.js";
 import { adhdRepliesOn, agentSettings, campRuntime, compactAt, DEFAULT_TURNS, TURN_EXTENSIONS, type Effort, type Runtime } from "../outposts/settings.service.js";
 import { runClaudeCode, SIDE_BY_SIDE } from "../../providers/claude-code.provider.js";
+import { NOT_RUN_STOPPED } from "../../providers/camptools.provider.js";
 import type { CliFailure, CliResult, CliRun } from "../../providers/clirun.provider.js";
 import { ProviderError, maySend, otherModel, providerChat } from "../../providers/providers.provider.js";
 import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../providers/acp.provider.js";
@@ -493,9 +494,11 @@ export async function runAgent(
   const cliSteps: string[] = [];
   const handoff = (): string => {
     const calls: string[] = [];
+    // (A call Stop kept from starting isn't a step it took.)
+    const notRun = new Set(messages.flatMap((m) => (m.role === "user" && Array.isArray(m.content) ? (m.content as any[]).filter((b) => b?.type === "tool_result" && b.content === NOT_RUN_STOPPED).map((b) => String(b.tool_use_id)) : [])));
     for (const m of messages) {
       if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
-      for (const b of m.content as any[]) if (b.type === "tool_use") calls.push(`${String(b.name).replace(/^mcp__camp__/, "")} ${preview(b.input)}`);
+      for (const b of m.content as any[]) if (b.type === "tool_use" && !notRun.has(String(b.id))) calls.push(`${String(b.name).replace(/^mcp__camp__/, "")} ${preview(b.input)}`);
     }
     if (!calls.length) calls.push(...cliSteps);
     const files = filesWrittenBy(currentRunKey()).map(displayPath);
@@ -1037,9 +1040,20 @@ export async function runAgent(
           return { type: "tool_result" as const, tool_use_id: block.id, content: spillOutput(`Error: ${err.stderr || err.message}`, spec.id), is_error: true };
         }
       };
+      // Once you press Stop, no call of the turn starts: each one that hadn't gets a result saying
+      // so (every call needs one, or the transcript can't be sent again when it's picked up), and
+      // it never reaches its tool, so the journal has nothing of it. The ones already under way
+      // (a command, the calls that run side by side) finish or stop as each one does.
       const together = uses.map((b) => (SIDE_BY_SIDE.has(b.name) ? runOne(b) : null));
       const results: Anthropic.ToolResultBlockParam[] = [];
-      for (const [i, block] of uses.entries()) results[i] = await (together[i] ?? runOne(block));
+      const notRun = new Set<number>();
+      for (const [i, block] of uses.entries()) {
+        if (!together[i] && signal?.aborted) {
+          notRun.add(i);
+          results[i] = { type: "tool_result", tool_use_id: block.id, content: NOT_RUN_STOPPED, is_error: true };
+        } else results[i] = await (together[i] ?? runOne(block));
+      }
+      if (notRun.size) notice(`⏹ Stopped: ${notRun.size} more tool call${notRun.size === 1 ? "" : "s"} in this turn ${notRun.size === 1 ? "wasn't" : "weren't"} run (${[...notRun].map((i) => uses[i]!.name).join(", ")}).`);
       // Riding along with the results: anything the user said meanwhile, and a heads-up near the turn
       // limit. Only in the last allowance: with another to come, it would wrap up where it could carry on.
       const notes = [takeSteer(), maxTurns >= 6 && carried >= extensions ? wrapUpNote(allowed - turn) : null].filter((n): n is string => !!n);
@@ -1047,7 +1061,7 @@ export async function runAgent(
       add(toolMsg);
       reviewer?.note(uses.length);
       // What the tools turned up: a failure reproduced after distinct fixes, or a bigger task than it looked.
-      const calls = uses.map((b, i) => ({ name: b.name, input: b.input, output: resultText(results[i]?.content), failed: !!results[i]?.is_error }));
+      const calls = uses.flatMap((b, i) => (notRun.has(i) ? [] : [{ name: b.name, input: b.input, output: resultText(results[i]?.content), failed: !!results[i]?.is_error }]));
       if (router) router.observe(calls, reqTokens());
       else pinnedChecks.note(calls);
     }

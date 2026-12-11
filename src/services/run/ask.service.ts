@@ -3,7 +3,7 @@
 
 import { emit, type AskKind } from "./events.service.js";
 import { rl } from "./terminal.service.js";
-import { currentExpeditionId, currentQuestId } from "./context.service.js";
+import { currentExpeditionId, currentQuestId, currentSignal } from "./context.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { explainAsk } from "./explain.service.js";
 import { say } from "../crew/words.service.js";
@@ -49,7 +49,11 @@ export function setAsker(a: Asker) {
 let nextId = Date.now();
 // asked: told the question's id as it goes out (a plan held for later remembers which card it was).
 // settle: has the last word on the answer before it's recorded (a pattern that can't be kept becomes a plain yes).
+// A run you've stopped asks nothing more: the answer is "no" at once, as the questions it was
+// already waiting on were given (declineAsksOf), and no card goes up. (Stop aborts the run's signal
+// before it declines those, so a question is either declined there or refused here.)
 export async function ask(q: Question, asked?: (id: string) => void, settle?: (answer: string) => string): Promise<string> {
+  if (currentSignal()?.aborted) return "n";
   const id = `ask_${++nextId}`;
   asked?.(id);
   emit({ type: "ask", id, ...q, questId: currentQuestId(), lead: CREW.quartermaster.name });

@@ -30,6 +30,9 @@ export function toMcpContent(out: ToolOutput) {
 // holds); the rest only read (process_output moves only its caller's own place in the output). Anything that writes, runs a command, or asks you stays one at a time.
 export const SIDE_BY_SIDE = new Set(["dispatch", "dispatch_helper", "read_file", "view_file", "list_dir", "glob", "grep", "outline", "symbols", "find_references", "diagnostics", "process_output", "process_list", "git", "pull_request", "recall", "jira", "linear"]);
 
+// The result of a call that was still to start when you pressed Stop: it isn't run.
+export const NOT_RUN_STOPPED = "[Not run: the run was stopped before this call started.]";
+
 // One call, as whoever is serving the tools knows it: id is the name `before` gave it.
 export type CampCall = { id: string; name: string; input: unknown };
 export type CampMcpOptions = {
