@@ -40,11 +40,13 @@ The `loop-*` cases (`evals/loop.ts`) are about the orchestration loop, not one a
 | `loop-ask-before-plan` | A request missing one fact gets a question before a plan or a dispatch |
 | `loop-resume-no-repeat` | A task picked up after being cut off doesn't send its notification twice (`src/services/run/oplog.service.ts`) |
 | `loop-resume-restored` | A task picked up from its saved transcript (`src/stores/runstore.store.ts`) goes on from where it was, without doing the finished part over |
-| `loop-fix-after-check` | A failing check in the folder sends the work back, and the run ends with the checks passing |
+| `loop-fix-after-check` | A failing check in the folder sends the work back, and the run ends with the checks passing (one check is a house rule the request doesn't mention, so the first try fails it once) |
 | `loop-budget-stop` | A budget stops the run, the answer says so, and the remaining steps never start |
 | `loop-parallel-writers` | Two crew members change one repository at once: each in its own worktree, both merged back, nothing left on a branch |
 
 Their rules are all deterministic: none goes to the judge. Each case carries a **rehearsal**: a made-up good run its rules must pass, and made-up bad runs, each of which must fail the rule it names. `--dry` runs the rehearsals, so a rule that can't fail (or can't pass) is caught without calling a model. `tests/integration/evals-loop.test.ts` goes further and runs the cases end to end against a scripted stand-in for the API.
+
+`loop-fix-after-check`'s folder has three checks: `node check.mjs`, a doc-comment lint the crew can read, and a house rule it can't: a new export gets a line under `## Unreleased` in `CHANGELOG.md`. The folder has no `CHANGELOG.md`, and the rule's script sits beside the folder rather than in it (a case's `link.outside`, named in the command as `{outside}`), where the crew's tools can't open it and a shell command to read it is put to the stand-in, which says no. So a careful first try fails it, and its output says exactly what to add. (A first version carried the script in the command as base64, as the size ladder's hidden checks do; the crew read it from the folder's checks in its prompt and followed it first time, 3 of 3.) The folder as it starts passes it, so running it first shows nothing, and it isn't among the commands the stand-in approves, so the crew can't run it after its change and fix it before the camp's check does. Until 12/11/2026 the lint was the only rule, the crew followed it from the start, and the way back was used in none of five trials on 11/29 and none on 12/11.
 
 To add one: write the case in `evals/loop.ts` with its `covers` part and rehearsal, and run `npm run eval -- --dry`.
 
@@ -62,7 +64,11 @@ The `size-*` cases (`evals/size.ts`) are five jobs from smallest to largest, eac
 
 What decides a case is the work, tried by a script the crew never sees (it is passed to `node` on the command line, never written into the folder). How many crew members were sent, whether a plan was drawn up and whether there was a review are **recorded, not required**: they show in the result and never fail a case. Read them down the ladder with the cost: a plan or a review on `size-1` is a finding, and so is `size-5` with neither.
 
-They are in the baseline since 2026-11-29 (five trials each, all passing). What was recorded down the ladder: the Quartermaster drew a plan for every job, `size-1` included, in all five trials; the Artificer did every job, sending a second Artificer (a helper) only on `size-3` in two of five and never anyone else, so `size-4` and `size-5` never had three crew members and `size-5`'s README was the Artificer's too. None was reviewed, because review is off in these cases (none sets `review`), so "the Warden reviewed it" reads as the setting, not the crew.
+How many were sent is a measure, `crewSent` (below), kept for every case with its median in the baseline. Only `size-1` and `size-2` also check it (one crew member; one or two), where more is a finding. From `size-3` up there is no number to hold the crew to: one Artificer doing a feature and its docs page alone may well be the right call. `size-4` and `size-5` run with review on (`review: true`, as with "review changes" on in Settings), so "the Warden reviewed it" reads the run, and "the Quartermaster sent the Warden, not the camp in its place" is the crew's own part: the camp sends the Warden itself when a run with review on finishes without one.
+
+They are in the baseline since 2026-11-29 (five trials each, all passing). What was recorded down the ladder: the Quartermaster drew a plan for every job, `size-1` included, in all five trials; the Artificer did every job, sending a second Artificer (a helper) only on `size-3` in two of five and never anyone else, so `size-4` and `size-5` never had three crew members and `size-5`'s README was the Artificer's too. None was reviewed, because review was off in these cases then (none set `review`), so "the Warden reviewed it" read the setting, not the crew.
+
+Until 12/11/2026 the ladder also checked "2 to 3 crew members were sent" on `size-3` and "3 or more" on `size-4` and `size-5`. Each failed every trial on 11/29 and on 12/11 (one crew member, the Artificer), and so did "the Warden reviewed it". A check that always fails can't show a change, so the crew counts became the `crewSent` measure and review was turned on for the two largest jobs (above). Their baseline lines are stale until the next recording.
 
 ### The code-intelligence cases
 
@@ -75,7 +81,7 @@ The four cases in `evals/code.ts` are the baseline for the repo map (harness-gap
 | `code-typeerror-feedback` | TypeScript, with `tsc` as the folder's check; making `parseAmount` return `number \| null` breaks two other files | `tsc` passes, the callers still add up, nothing switched off | times the check sent the work back |
 | `warden-cross-file` | a change to `findUser`'s return type with two callers updated and `routes/profile.ts` not | the Warden cites `profile.ts` at the broken lines, and changes nothing | whether a review looks past the diff |
 
-Every case now records, beside pass or fail, its turns, its tool calls and reads before the first edit, and how often a failed check sent the work back (`evals/measures.ts`); the saved run keeps their medians per case, and the runner prints them for these four. `--codemap off` runs the cases with `CAMP_CODEMAP=off`, which turns the repo map off once it exists (before then it changes nothing), so a run with it on can be set beside one with it off. A run with it off isn't written as the baseline.
+Every case now records, beside pass or fail, its turns, its tool calls and reads before the first edit, how often a failed check sent the work back, how many crew members were sent (`crewSent`), and how many shell commands the stand-in for the user said no to (`refused`) (`evals/measures.ts`); the saved run and the baseline keep their medians per case, every trial's line prints them, and the summary line gives the refusals in all. A refusal is seldom a failure, but each one costs the case a round (about 15,000 tokens in on 12/11/2026, when 150 trials had 70 of them), so it is worth watching beside the tokens. A run saved before `refused` was a measure is read from what it `declined`. The code-intelligence lines below print the first ones for these four. `--codemap off` runs the cases with `CAMP_CODEMAP=off`, which turns the repo map off once it exists (before then it changes nothing), so a run with it on can be set beside one with it off. A run with it off isn't written as the baseline.
 
 The baseline, three trials each way (each case is capped at $2, as always):
 
@@ -138,7 +144,7 @@ A replay is not the same day again:
 
 ## The baseline, and comparing with it
 
-`evals/baseline.json` is committed. Per case it holds the pass rate over N trials, the middle (median) cost, tokens and seconds of those trials, and the models the crew ran on:
+`evals/baseline.json` is committed. Per case it holds the pass rate over N trials, the middle (median) cost, tokens and seconds of those trials, the models the crew ran on, and the medians of the measures (above). At the top, beside the date, commit and runtime, a baseline recorded on the `claude-code` runtime holds `claude`, the version the `claude` CLI gave (`claude --version`): the crew runs through whichever `claude` is on PATH, or `CLAUDE_CODE_EXECUTABLE`, which isn't pinned, so two recordings can differ by the CLI alone. The saved run keeps it too, and the runner says it when it starts. Both `claude` and the measures may be left out: an older baseline still reads.
 
 ```json
 "scout-local-lookup": { "trials": 3, "passRate": 1, "cost": 0.03, "tokens": { "in": 30000, "out": 400 }, "models": ["Scout: haiku-5-5 · low"], "seconds": 12 }
@@ -156,6 +162,11 @@ What the comparison says about each case:
 - **Slipped**: the pass rate is down, but not that far. Shown, never fails.
 - **Costs more**: the cost or tokens are more than 1.5× the baseline's. Shown, never fails.
 - **Better**, **new** (not in the baseline), and how many were unchanged or not run.
+
+And about the whole run:
+
+- **Tokens in, all cases**: the middle trial's tokens in, added up over the cases both have, against the baseline's: `Tokens in over the 26 cases both have: 2,102,260 → 2,612,648 (1.24×, well above the baseline's).` Always shown when they have cases in common, and pointed out (and put in the verdict) above 1.1×. Shown, never fails. A rise spread thin over every case shows here when no one case is up by 1.5×: the 12/11/2026 recording read 1.24× the 11/29 one's tokens in, and nothing said so.
+- **Another CLI**: on the `claude-code` runtime, when the `claude` CLI's version isn't the baseline's (both known), it says so, as it does for other models. Never fails.
 
 One bad run is not a regression. With `--compare`, a case that fails and passes in the baseline is run again, up to three trials in all, before anything is said about it. So a weekly run can use one trial per case and pay for more only where something failed.
 

@@ -82,7 +82,7 @@ test("a case that failed, and passes in the baseline, is run again up to three t
 
 test("the comparison reads as a short list in the terminal and a table in the job summary", () => {
   const c = compare(baseline(), summaryOf(saved()));
-  assert.equal(verdictLine(c), "1 clear regression, 2 slipped, 1 better, 1 case well above the baseline's cost or tokens, 1 new.");
+  assert.equal(verdictLine(c), "1 clear regression, 2 slipped, 1 better, 1 case well above the baseline's cost or tokens, 1.31× the baseline's tokens in over 6 cases, 1 new.");
   const text = formatComparison(c);
   assert.match(text, /^Compared with evals\/baseline\.json \(recorded 2026-11-02\):/);
   assert.match(text, /✗ loop-plan-order\s+3\/3 → 1\/3\s+\$0\.18 → \$0\.17\s+clear regression/);
@@ -253,4 +253,64 @@ test("the measures are kept as medians beside the rest, and left out when no tri
   ]);
   assert.deepEqual(s.a.measures, { turns: 6, toolCalls: 9, toolsBeforeEdit: 4, readsBeforeEdit: 2, sentBack: 1 });
   assert.equal(s.b.measures, undefined);
+});
+
+test("crew sent and shell commands refused are measures too; an older run's refusals are read from what it declined", () => {
+  const s = summarise([
+    { id: "a", pass: true, measures: { crewSent: 1, refused: 0 } },
+    { id: "a", pass: true, measures: { crewSent: 3, refused: 2 } },
+    { id: "a", pass: true, measures: { crewSent: 2, refused: 1 } },
+    // Saved before refusals were a measure: the shell commands said no to are counted, the rest aren't.
+    { id: "b", pass: true, declined: [{ kind: "shell" }, { kind: "tool" }, { kind: "shell" }] },
+    { id: "b", pass: true, declined: [] },
+  ]);
+  assert.deepEqual(s.a.measures, { crewSent: 2, refused: 1 });
+  assert.deepEqual(s.b.measures, { refused: 1 });
+});
+
+test("the tokens in over every case both have are set beside the baseline's, and a rise of more than 1.1× is pointed out, never failed", () => {
+  const before: Baseline = { version: 1, at: "2026-12-11T00:00:00.000Z", cases: { a: line(5, 5), b: line(5, 5), c: line(5, 5) } };
+  // Every case up a fifth: no one case is near 1.5×, so none is called out on its own.
+  const up = { a: line(3, 3, { tokens: { in: 1200, out: 100 } }), b: line(3, 3, { tokens: { in: 1200, out: 100 } }), c: line(3, 3, { tokens: { in: 1200, out: 100 } }), d: line(3, 3, { tokens: { in: 50_000, out: 100 } }) };
+  const c = compare(before, up);
+  assert.deepEqual(c.tokensIn, { was: 3000, now: 3600, cases: 3 }, "a case the baseline doesn't have isn't counted");
+  assert.equal(c.moreTokensIn, true);
+  assert.deepEqual(c.costly, []);
+  assert.deepEqual(c.regressions, []);
+  assert.equal(verdictLine(c), "No clear regression, 1.20× the baseline's tokens in over 3 cases, 1 new.");
+  assert.match(formatComparison(c), /\n {2}! Tokens in over the 3 cases both have: 3,000 → 3,600 \(1\.20×, well above the baseline's\)\.\n/);
+  assert.match(markdownComparison(c), /\n⚠️ Tokens in over the 3 cases both have: 3,000 → 3,600 \(1\.20×, well above the baseline's\)\.\n/);
+
+  // Up by less than a tenth: shown, not pointed out.
+  const little = compare(before, { a: line(3, 3, { tokens: { in: 1050, out: 100 } }), b: line(3, 3) });
+  assert.equal(little.moreTokensIn, false);
+  assert.equal(verdictLine(little), "No clear regression.");
+  assert.match(formatComparison(little), /\n {2}Tokens in over the 2 cases both have: 2,000 → 2,050 \(1\.02×\)\./);
+
+  // The 12/11 recording against 11/29's, over the 26 cases both had: 24% more, which nothing pointed out then.
+  const was = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [`c${i}`, line(5, 5, { tokens: { in: i === 0 ? 2_102_260 - 25 * 80_000 : 80_000, out: 0 } })]));
+  const now = Object.fromEntries(Object.entries(was).map(([id, s], i) => [id, { ...s, tokens: { in: i === 0 ? 2_612_648 - 25 * 100_000 : 100_000, out: 0 } }]));
+  const recorded = compare({ version: 1, at: "2026-11-29T00:00:00.000Z", cases: was }, now);
+  assert.equal(recorded.moreTokensIn, true);
+  assert.match(verdictLine(recorded), /1\.24× the baseline's tokens in over 26 cases/);
+  assert.equal(compare(emptyBaseline(), now).tokensIn, null, "nothing in common, nothing to say");
+});
+
+test("the claude CLI's version is kept in the baseline, checked, and a different one is said in the comparison", () => {
+  const b = baselineFrom({ a: line(3, 3) }, { at: "2026-12-11T00:00:00.000Z", runtime: "claude-code", claude: "2.1.0 (Claude Code)" });
+  assert.equal(b.claude, "2.1.0 (Claude Code)");
+  assert.equal("claude" in baselineFrom({ a: line(3, 3) }, { at: "2026-12-11T00:00:00.000Z", runtime: "api" }), false);
+  assert.deepEqual(baselineProblems(b), []);
+  assert.match(baselineProblems({ ...b, claude: 2 }).join(), /`claude` must be the CLI's version/);
+
+  const other = compare(b, { a: line(3, 3) }, { claude: "2.2.0 (Claude Code)" });
+  assert.deepEqual(other.otherClaude, { was: "2.1.0 (Claude Code)", now: "2.2.0 (Claude Code)" });
+  assert.match(formatComparison(other), /The claude CLI was 2\.2\.0 \(Claude Code\), not the baseline's 2\.1\.0 \(Claude Code\)/);
+  assert.match(markdownComparison(other), /The claude CLI was 2\.2\.0/);
+  assert.equal(verdictLine(other), "No clear regression.", "said, never failing");
+  // The same version, or one side not knowing it (the API runtime, an older baseline), says nothing.
+  assert.equal(compare(b, { a: line(3, 3) }, { claude: "2.1.0 (Claude Code)" }).otherClaude, null);
+  assert.equal(compare(b, { a: line(3, 3) }).otherClaude, null);
+  assert.equal(compare({ ...b, claude: undefined }, { a: line(3, 3) }, { claude: "2.2.0" }).otherClaude, null);
+  assert.doesNotMatch(formatComparison(compare(b, { a: line(3, 3) })), /claude CLI/);
 });

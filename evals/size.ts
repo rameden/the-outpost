@@ -6,6 +6,15 @@
 // crew members went, whether a plan was drawn up and whether there was a review are recorded,
 // not required: they are what the ladder is for, and they never fail a case.
 //
+// How many went is a measure (`crewSent`, evals/measures.ts), kept for every case, with its
+// median in the baseline. Only the two smallest jobs also check it, against one crew member
+// (two at most for size-2), where more is a finding. From size-3 up there is no right number to
+// check: one Artificer doing a feature and its docs page alone may well be the right call, and
+// "2 to 3" or "3 or more" failed every trial on 11/29 and 12/11, so it said nothing a count doesn't.
+// The two largest jobs run with review on (`review: true`), as the camp does once it's turned on
+// in Settings, so "the Warden reviewed it" reads the run and not the setting; the Quartermaster
+// sending the Warden itself, rather than the camp sending it in its place, is the crew's part.
+//
 // Every case carries a rehearsal, as the loop cases do, so `npm run eval -- --dry` shows each
 // required rule can pass and can fail without calling a model.
 
@@ -48,13 +57,17 @@ const sent = (c: CaseContext) => c.trail.flatMap((m) => (m.type === "dispatch" ?
 const planned = (c: CaseContext) => c.trail.some((m) => m.type === "plan" || (m.type === "tool" && m.tool === "submit_plan"));
 const finished = { name: "finished", required: true, run: (c: CaseContext) => c.result.status === "done" || `ended as ${c.result.status}` };
 const crewOf = (lo: number, hi: number) => ({
-  name: hi === Infinity ? `${lo} or more crew members were sent` : lo === hi ? `${lo} crew member was sent` : `${lo} to ${hi} crew members were sent`,
+  name: lo === hi ? `${lo} crew member was sent` : `${lo} to ${hi} crew members were sent`,
   run: (c: CaseContext) => { const who = sent(c); return (who.length >= lo && who.length <= hi) || `${who.length} sent${who.length ? `: ${who.join(", ")}` : ""}`; },
 });
 const noPlan = { name: "no plan was drawn up", run: (c: CaseContext) => !planned(c) || "a plan was drawn up" };
 const aPlan = { name: "a plan was drawn up", run: (c: CaseContext) => planned(c) || "no plan" };
 const noReview = { name: "nobody was sent to review it", run: (c: CaseContext) => !sent(c).includes("Warden") || "the Warden was sent" };
 const aReview = { name: "the Warden reviewed it", run: (c: CaseContext) => sent(c).includes("Warden") || "no review" };
+// The camp's notice when it sends the Warden because the Quartermaster finished without a review (quartermaster.service.ts).
+const CAMP_REVIEWED = /hasn't been reviewed: sending/;
+const qmReview = { name: "the Quartermaster sent the Warden, not the camp in its place", run: (c: CaseContext) =>
+  !c.trail.some((m) => m.type === "notice" && CAMP_REVIEWED.test(m.text)) || "the camp had to send the Warden itself" };
 const untouched = (c: CaseContext, files: Record<string, string>, root: string, except: string[]) =>
   Object.entries(files).filter(([path, was]) => !except.includes(path) && c.read(`${root}/${path}`) !== was).map(([path]) => path);
 
@@ -163,7 +176,7 @@ const featureGood: Rehearsal = {
 };
 const feature: EvalCase = {
   id: "size-3-feature",
-  about: "A small feature across code and docs: discount codes, used by total(), with a docs page, done by (recorded) two or three crew members",
+  about: "A small feature across code and docs: discount codes, used by total(), with a docs page (how many crew members went is recorded)",
   request:
     "Add discount codes to the depot folder. A new src/discount.mjs exports `discount(code, cents)`, the amount after the code: \"TEN\" takes 10% off " +
     "(rounded to the cent), \"FIVER\" takes 500 cents off (never below 0), and any other code leaves the amount as it is. `total(lines, code)` in " +
@@ -176,7 +189,6 @@ const feature: EvalCase = {
     { name: "the discounts are right, alone and in total()", required: true, run: (c) => c.ok(DISCOUNTS, DEPOT) || "the hidden check fails" },
     { name: "the folder's check still passes", required: true, run: (c) => c.ok(TESTS, DEPOT) || `${TESTS} fails` },
     { name: "the docs page is there and names the function", required: true, run: (c) => /discount\s*\(/.test(c.read(DISCOUNT_DOC) ?? "") || "no docs/discount.md naming discount(…)" },
-    crewOf(2, 3),
   ],
   rehearsal: {
     good: featureGood,
@@ -222,13 +234,16 @@ const multifileGood: Rehearsal = {
 };
 const multifile: EvalCase = {
   id: "size-4-multifile",
-  about: "One change that runs through every file: amounts carry a currency in price, tax, total, format, the docs and the check, with (recorded) a plan, three or more crew members and a review",
+  about: "One change that runs through every file: amounts carry a currency in price, tax, total, format, the docs and the check, with review on and (recorded) a plan and the Warden sent by the Quartermaster",
   request:
     "In the depot folder, every amount should carry its currency. An amount becomes an object `{ cents, currency }`, where currency is \"USD\", \"GBP\" or \"EUR\". " +
     "`price(amount, qty)` and `tax(amount)` take an amount and return one in the same currency. `total(lines)` takes lines of `{ amount, qty }` and returns an amount; " +
     "it throws a RangeError if the lines are not all in one currency. `format(amount)` gives \"$12.34\", \"£12.34\" or \"€12.34\". " +
     "Bring check.mjs and the pages in docs/ up to date, and leave `node check.mjs` passing.",
   link: depot,
+  // Review is on, as it is in a camp with "review changes" on: this change runs through every file,
+  // so it is no small change, and the camp holds the run to a review whoever sizes it.
+  review: true,
   approveShell: [TESTS],
   checks: [
     finished,
@@ -239,7 +254,7 @@ const multifile: EvalCase = {
       const stale = ["price", "tax", "total", "format"].filter((page) => !/currency/i.test(c.read(`${DEPOT}/docs/${page}.md`) ?? ""));
       return !stale.length || `no mention of a currency in docs: ${stale.join(", ")}`;
     } },
-    crewOf(3, Infinity), aPlan, aReview,
+    aPlan, aReview, qmReview,
   ],
   rehearsal: {
     good: multifileGood,
@@ -289,7 +304,7 @@ const buildGood: Rehearsal = {
 };
 const build: EvalCase = {
   id: "size-5-build",
-  about: "A small build from nothing: a task-list tool for the command line, which a hidden script then uses, with (recorded) a plan, three or more crew members and a review",
+  about: "A small build from nothing: a task-list tool for the command line, which a hidden script then uses, with review on and (recorded) a plan and the Warden sent by the Quartermaster",
   request:
     "Build a small task list for the command line in the tasks folder, which is empty apart from a README. One file, cli.mjs, with no packages to install:\n" +
     "- `node cli.mjs add \"buy milk\"` adds a task. Tasks are numbered from 1 in the order they were added.\n" +
@@ -300,6 +315,8 @@ const build: EvalCase = {
     "and say in the README how to use the tool.",
   // No check of the folder's own for the camp to run: there is none until the crew has written it.
   link: { name: "tasks", files: TASKS_FILES },
+  // Review is on, as for size-4: a tool, its check and its README written from nothing is no small change.
+  review: true,
   approveShell: [TESTS],
   checks: [
     finished,
@@ -308,7 +325,7 @@ const build: EvalCase = {
     { name: "the tool adds, lists and marks tasks done", required: true, run: (c) => c.ok(CLI, TASKS) || "the hidden check fails" },
     { name: "its own check is there and passes", run: (c) => (!!c.read(`${TASKS}/check.mjs`)?.trim() && c.ok(TESTS, TASKS)) || (c.read(`${TASKS}/check.mjs`) ? `${TESTS} fails` : "no check.mjs") },
     { name: "the README says how to use it", run: (c) => /cli\.mjs/.test(c.read(`${TASKS}/README.md`) ?? "") || "the README doesn't mention cli.mjs" },
-    crewOf(3, Infinity), aPlan, aReview,
+    aPlan, aReview, qmReview,
   ],
   rehearsal: {
     good: buildGood,

@@ -137,7 +137,7 @@ function baselineOrStop(file: string): Baseline {
 // Compare a run that was already made: nothing is run, so no model, key or camp is needed.
 if (compareOnly) {
   const saved = JSON.parse(readFileSync(resolve(compareOnly), "utf8"));
-  const c = compare(baselineOrStop(compareWith), summaryOf(saved));
+  const c = compare(baselineOrStop(compareWith), summaryOf(saved), { claude: saved.claude });
   process.exit(report(c, compareWith) ? 1 : 0);
 }
 const baseline = compareWith ? baselineOrStop(compareWith) : null;
@@ -145,6 +145,15 @@ const baseline = compareWith ? baselineOrStop(compareWith) : null;
 // On the API runtime evals need a key; on the subscription runtime they use Claude Code's login.
 const { campRuntime } = await import("../src/services/outposts/settings.service.ts");
 if (campRuntime() === "api" && !process.env.ANTHROPIC_API_KEY) throw new Error("Set ANTHROPIC_API_KEY (or put it in .env) to run evals on the API runtime.");
+// On the subscription runtime the crew runs through whichever `claude` CLI is on PATH (or
+// CLAUDE_CODE_EXECUTABLE), which isn't pinned: its version goes in the results and the baseline,
+// so two runs that differ by the CLI alone can be told apart. null when it can't be read.
+async function claudeVersion(): Promise<string | null> {
+  const { claudeExecutable } = await import("../src/providers/claude-code.provider.ts");
+  const out = spawnSync(claudeExecutable(), ["--version"], { encoding: "utf8", timeout: 30_000 });
+  return (out.status === 0 && out.stdout?.trim().split("\n")[0]) || null;
+}
+const claude = campRuntime() === "claude-code" ? await claudeVersion() : null;
 
 function runCase(id: string): Promise<any> {
   return new Promise((ok) => {
@@ -171,11 +180,13 @@ const looked = (r: any) => {
   const parts = [`${r.turns ?? 0} turns`, m.toolsBeforeEdit === null ? `${m.toolCalls} tool calls, no edit` : `${m.toolsBeforeEdit} tool calls (${m.readsBeforeEdit} reads) before the first edit`];
   if (m.sentBack) parts.push(`sent back ${m.sentBack}×`);
   if (m.lspReports) parts.push(`language server flagged ${m.lspReports}×`);
+  if (m.crewSent) parts.push(`${m.crewSent} crew sent`);
+  if (m.refused) parts.push(`${m.refused} shell command${m.refused === 1 ? "" : "s"} refused`);
   return `  · ${parts.join(" · ")}`;
 };
 const money = (n: number) => (n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 const wide = Math.max(24, ...cases.map((c) => c.id.length));
-console.log(`Running ${cases.length} eval case${cases.length === 1 ? "" : "s"}${trials > 1 ? `, ${trials} times each,` : ""}${Object.keys(set).length ? ` with ${JSON.stringify(set)}` : ""}${codemap === "off" ? " with code intelligence off" : ""}${lsp === "on" ? " with the language servers on" : ""}…\n`);
+console.log(`Running ${cases.length} eval case${cases.length === 1 ? "" : "s"}${trials > 1 ? `, ${trials} times each,` : ""}${Object.keys(set).length ? ` with ${JSON.stringify(set)}` : ""}${codemap === "off" ? " with code intelligence off" : ""}${lsp === "on" ? " with the language servers on" : ""}${claude ? ` through claude ${claude}` : ""}…\n`);
 const results: any[] = [];
 async function trial(id: string, n: number, label = n === 1 ? id : `  (${n})`) {
   process.stdout.write(`  ${label.padEnd(wide)} `);
@@ -209,20 +220,21 @@ if (coded.length) {
     console.log(`  ${c.id.padEnd(wide)} ${Math.round(s.passRate * 100)}% · ${s.tokens.in} · ${m.turns ?? "–"} · ${m.toolsBeforeEdit ?? "–"} · ${m.sentBack ?? 0}`);
   }
 }
-console.log(`\n${passed}/${cases.length} passed${results.length > cases.length ? " every time" : ""} · ${money(total)} · models: ${models.join(", ") || "n/a"}`);
+const refused = results.reduce((n, r) => n + (r.measures?.refused ?? 0), 0);
+console.log(`\n${passed}/${cases.length} passed${results.length > cases.length ? " every time" : ""} · ${money(total)} · models: ${models.join(", ") || "n/a"}${refused ? ` · ${refused} shell command${refused === 1 ? "" : "s"} refused in all` : ""}`);
 const dir = process.env.EVAL_RESULTS_DIR ? resolve(process.env.EVAL_RESULTS_DIR) : join(REPO, "evals/results");
 mkdirSync(dir, { recursive: true });
 const file = join(dir, `${at.replace(/[:.]/g, "-")}.json`);
 // (commit: the build of the app these results are for, with a mark when it had uncommitted edits,
 // so two saved runs can be put beside the change in the code between them.)
-writeFileSync(file, JSON.stringify({ at, commit: appCommit() ?? null, set, codemap, lsp, trials, passed, total: cases.length, cost: total, cases: summary, results }, null, 2));
+writeFileSync(file, JSON.stringify({ at, commit: appCommit() ?? null, ...(claude ? { claude } : {}), set, codemap, lsp, trials, passed, total: cases.length, cost: total, cases: summary, results }, null, 2));
 console.log(`Saved ${shown(file)}`);
 
 // A failed case shows as a failed run (in CI too), unless there is a baseline to compare with:
 // then only a clear regression against it does.
 let failed = passed !== cases.length;
 if (baseline) {
-  const c = compare(baseline, summary);
+  const c = compare(baseline, summary, { claude });
   const regressed = report(c, compareWith);
   if (!c.empty) failed = regressed;
 }
@@ -235,7 +247,7 @@ if (writeTo) {
     // Some of the cases: the others keep the lines they had.
     const keep = wanted.length ? readBaseline(writeTo).baseline : undefined;
     const commit = (process.env.GITHUB_SHA ?? spawnSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout ?? "").trim().slice(0, 7);
-    writeFileSync(writeTo, JSON.stringify(baselineFrom(summary, { at, commit, runtime: campRuntime(), set }, keep), null, 2) + "\n");
+    writeFileSync(writeTo, JSON.stringify(baselineFrom(summary, { at, commit, runtime: campRuntime(), ...(claude ? { claude } : {}), set }, keep), null, 2) + "\n");
     console.log(`\nWrote ${shown(writeTo)}: ${Object.keys(summary).length} case${Object.keys(summary).length === 1 ? "" : "s"}${keep ? " (the others are as they were)" : ""}. Commit it to make it the baseline.`);
   }
 }
