@@ -236,6 +236,10 @@ test("a quick try of the case's own code is approved only where the case says so
   ]) await no(`node -e "${script.replace(/"/g, "'")}"\n(in links/depot)`);
   await no(`node -e "console.log(\`\${1}\`)"`);                    // backticks and $ in double quotes: the shell's, not the script's
   await no(`node -e "console.log('$HOME')"`);
+  // A script is judged as written: the sandbox's folder in it isn't read as "./".
+  await no(`node -e 'import("/tmp/mae-eval-x/links/depot/src/tax.mjs").then((m)=>console.log(m))'\n(in links/depot)`);
+  await no(`node -e 'import("$OUTPOST/src/tax.mjs").then((m)=>console.log(m))'`);
+  await yes(`cd "$OUTPOST/links/depot" && node -e 'import("./src/tax.mjs").then((m)=>console.log(m.tax(1)))'`);
   await no(`node -e "console.log(1)" > out.txt`);
   await no(`node -e "console.log(1)"\n(in /somewhere/else)`);
   await no(`cd .. && node -e "console.log(1)"`);

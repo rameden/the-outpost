@@ -23,6 +23,7 @@ const PLAIN = "[\\w./@+-]+";
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const folder = (path: string) => { const p = normalize(path).split("\\").join("/").replace(/\/+$/, ""); return p === "." ? "" : p; };
 const inside = (path: string) => !isAbsolute(path) && !path.startsWith("~") && !/(^|\/)\.\.(\/|$)/.test(path);
+const OUTPOST = "\u0001"; // where a command said "$OUTPOST"
 const HARMLESS_REDIRECTS = ["2>&1", "2>/dev/null", ">/dev/null", "1>/dev/null"];
 
 // The command's parts, split where the shell would run one after another (";", "&&", a line
@@ -117,8 +118,9 @@ export async function approvesShell(body: string, approved: string[] = [], stand
   const root = (stand.root ?? "").replace(/[\\/]+$/, "");
   const home = stand.home ? folder(stand.home) : "";
   const here = root ? new RegExp(`(^|[ "'])${escaped(root)}(?:/|(?=[ "']|$))`, "g") : null;
-  const ours = (cmd: string) => cmd.replace(/(^|[ "'])\$OUTPOST(?:\/|(?=[ "']|$))/g, "$1./").replace(here ?? /$^/, (_m, lead: string) => `${lead}./`);
-  const parts = partsOf(ours(card.command));
+  // "$OUTPOST" is the sandbox's folder: marked here (the reader refuses a variable), spelled "./" once the parts are read.
+  const ours = (cmd: string) => cmd.replaceAll(OUTPOST, root || ".").replace(here ?? /$^/, (_m, lead: string) => `${lead}./`).replace(/(^|[ "'])\.\/\//g, "$1./");
+  const parts = partsOf(card.command.replace(/(^|[ "'])\$OUTPOST(?=\/|[ "']|$)/g, `$1${OUTPOST}`));
   if (!parts) return false;
   const tidy = (cmd: string) => ours(cmd).trim().replace(/\s+/g, " ").replace(/ (2>&1|2>\/dev\/null)$/, "")
     .replace(new RegExp(`(^| )(["'])(${PLAIN})\\2(?= |$)`, "g"), "$1$3")
@@ -137,7 +139,8 @@ export async function approvesShell(body: string, approved: string[] = [], stand
     }
     if (looksOnly(raw)) continue;
     if (approved.some((cmd) => sameCommand(asked, tidy(cmd), dir, cd, home))) { doing++; continue; }
-    if (stand.tries && inside(dir) && (await isTry(raw))) { doing++; continue; }
+    // (A try's script is judged as written: one that names the sandbox's folder or "$OUTPOST" is a no.)
+    if (stand.tries && inside(dir) && !raw.includes(OUTPOST) && !(root && raw.includes(root)) && (await isTry(raw))) { doing++; continue; }
     return false;
   }
   // Nothing but looks (a listing, say) is fine too, in a case that has a command to run at all.
