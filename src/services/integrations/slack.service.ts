@@ -10,9 +10,12 @@
 // that, the thread is the conversation). Anyone else is ignored, without a reply.
 //
 // Safety:
-//  - The tokens are kept in camp/slack.json (your machine only: camp/ isn't in git; the file is
-//    readable by you alone). No agent can read that file, by file tool or sandboxed shell; the
-//    tokens are never logged, never put in a prompt, and never sent back to the page once saved.
+//  - The tokens are kept in the secret store (src/services/outposts/secrets.service.ts: the
+//    keychain, where there is one), in this outpost's own item; who may talk to it, the channel
+//    and whether it's on are in camp/slack.json. (A file written before that has the tokens in it:
+//    they're moved to the store the first time it's read, secretgroup.service.ts.) No agent can
+//    read that file, by file tool or sandboxed shell; the tokens are never logged (the redactor
+//    knows them), never put in a prompt, and never sent back to the page once saved.
 //  - Turning it on, a new token, or someone added to the list can only be done from a browser on
 //    this machine. Turning it off, or taking someone off, can be done from anywhere you're signed in.
 //  - What's posted to Slack leaves this machine. A conversation filed under a confidential project
@@ -27,6 +30,8 @@ import { dirname } from "node:path";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { escapeMarkup as esc } from "../../utils/text.js";
 import { emit } from "../run/events.service.js";
+import { secretBackend, secretPlace } from "../outposts/secrets.service.js";
+import { secretGroup } from "./secretgroup.service.js";
 import { Gateway, fileStore, type Host, type Inbound, type Place, type Rules, type ThreadStore } from "./gateway.service.js";
 import { campFile } from "../../config/paths.js";
 
@@ -35,21 +40,41 @@ export const SLACK_LIMIT = 3900; // Slack shows up to about 4,000 characters of 
 const API = "https://slack.com/api/";
 
 // ---------- Settings ----------
+// camp/slack.json. (appToken, botToken: only in a file written before the tokens went to the
+// secret store; saved() moves them there.)
 type Saved = { appToken?: string; botToken?: string; users?: string[]; channel?: string; project?: string; on?: boolean };
 export type SlackState = "off" | "connecting" | "connected" | "error";
 // What the page is told: never a token, only whether one is kept.
+// problem: what's wrong with where the tokens are kept, in plain words (they couldn't be moved out
+// of camp/slack.json, or out of the store when Slack was unlinked).
 export type SlackStatus = {
   on: boolean; appToken: boolean; botToken: boolean; users: string[]; channel: string; project: string;
-  state: SlackState; error: string | null; team: string | null; bot: string | null;
+  state: SlackState; error: string | null; team: string | null; bot: string | null; problem?: string;
 };
 export class SlackSetupError extends Error { constructor(message: string, readonly status = 400) { super(message); } }
 
-function saved(): Saved {
-  if (!existsSync(SLACK_PATH)) return {};
+// The tokens, in the secret store under these names.
+const TOKENS = secretGroup("Slack", SLACK_PATH, [
+  { field: "appToken", secret: "slack-app-token", says: "app-level token" },
+  { field: "botToken", secret: "slack-bot-token", says: "bot token" },
+]);
+export const forgetSlackTriesForTests = () => TOKENS.forgetTriesForTests();
+
+// camp/slack.json as it is.
+function record(): Saved | null {
+  if (!existsSync(SLACK_PATH)) return null;
   try {
     const s = JSON.parse(readFileSync(SLACK_PATH, "utf8"));
-    return s && typeof s === "object" ? s as Saved : {};
-  } catch { return {}; }
+    return s && typeof s === "object" ? s as Saved : null;
+  } catch { return null; }
+}
+// The settings with the tokens, wherever they're kept, and what's wrong with them if anything is.
+function saved(): Saved & { problem?: string } {
+  const r = record();
+  if (!r) return {};
+  const { values, problem } = TOKENS.read(r as Record<string, unknown>);
+  const { appToken: _a, botToken: _b, ...settings } = r;
+  return { ...settings, ...values, ...(problem ? { problem } : {}) };
 }
 function keep(s: Saved) {
   mkdirSync(dirname(SLACK_PATH), { recursive: true });
@@ -66,9 +91,15 @@ const ready = (s: Saved) => !!(s.on && s.appToken && s.botToken && s.users?.leng
 
 export function slackStatus(): SlackStatus {
   const s = saved();
+  // Turned on, but the tokens can't be had: that's what's wrong with the connection.
+  const lost = s.on && !(s.appToken && s.botToken)
+    ? s.problem ?? `Slack is turned on, but its tokens aren't in ${secretPlace()} any more. (They're kept for this folder on this machine, so they don't follow a folder that's moved or copied.) Save both tokens again.`
+    : null;
+  const problem = lost ? undefined : s.problem ?? TOKENS.leftover();
   return {
     on: !!s.on, appToken: !!s.appToken, botToken: !!s.botToken, users: s.users ?? [], channel: s.channel ?? "", project: s.project ?? "",
-    state: ready(s) ? live.state : "off", error: ready(s) ? live.error : null, team: live.team, bot: live.bot,
+    state: lost ? "error" : ready(s) ? live.state : "off", error: lost ?? (ready(s) ? live.error : null), team: live.team, bot: live.bot,
+    ...(problem ? { problem } : {}),
   };
 }
 
@@ -80,10 +111,12 @@ const idList = (raw: unknown): string[] =>
 export function saveSlack(body: Record<string, unknown>, opts: { here: boolean }): SlackStatus {
   if (body.disconnect === true) {
     rmSync(SLACK_PATH, { force: true });
+    const left = TOKENS.forget();
+    if (left) console.warn(left);
     applySlack();
     return slackStatus();
   }
-  const was = saved();
+  const { problem: _problem, ...was } = saved();
   const next: Saved = { ...was };
   const appToken = String(body.appToken ?? "").trim(), botToken = String(body.botToken ?? "").trim();
   if (appToken) {
@@ -118,7 +151,19 @@ export function saveSlack(body: Record<string, unknown>, opts: { here: boolean }
     || (next.users ?? []).some((u) => !(was.users ?? []).includes(u))
     || (!!next.channel && next.channel !== was.channel);
   if (widens && !opts.here) throw new SlackSetupError("Slack is turned on, given a token, or opened to someone new only on the outpost's own machine: open Settings in a browser there. From here you can turn it off or take people off the list.", 403);
-  keep(next);
+  // A token you gave goes to the secret store, read back, before anything is written; the file
+  // keeps the rest (and a token from before that hasn't been moved out of it yet, if you didn't
+  // give a new one).
+  const typed: Record<string, string> = { ...(appToken ? { appToken } : {}), ...(botToken ? { botToken } : {}) };
+  const kept = TOKENS.keep(typed);
+  if (!kept.ok) {
+    throw new SlackSetupError(`${kept.why}. Nothing was changed.`
+      + (secretBackend() === "file" ? "" : " (To keep it in a file only you can read instead, start the outpost with OUTPOST_SECRETS=file.)"));
+  }
+  const { appToken: _a, botToken: _b, ...settings } = next;
+  const onDisk = record() ?? {}, out: Saved = { ...settings };
+  for (const k of ["appToken", "botToken"] as const) if (onDisk[k] && !typed[k]) out[k] = onDisk[k];
+  try { keep(out); } catch (e) { kept.undo(); throw e; }
   applySlack();
   return slackStatus();
 }
