@@ -7,7 +7,8 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("oplog");
 const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
-after(() => markCampClosing(false));
+const { runShell, rl } = await import("../../tools/tools.tool.ts");
+after(() => { markCampClosing(false); rl.close(); });
 
 const journalOf = (task: string) => `${OPS_DIR}/${task.replace(/[^\w.-]+/g, "_")}.jsonl`;
 const push = { command: "git push origin main" };
@@ -86,6 +87,42 @@ test("a call cut off as the outpost closes is left without an outcome, so it's c
   const next = new OpJournal("t6:scribe", "e2:q1:scribe:2", "e1", "e2");
   next.begin();
   await assert.rejects(journaled(shell as any, next, () => {}).run!(push), /its outcome was never recorded/);
+  next.end();
+});
+
+test("a command killed by the outpost closing comes back in words, not a throw, and is still left without an outcome; one that finished first is on record", async () => {
+  const stop = new AbortController();
+  const shell = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: {} } }, run: (input: any) => runShell(input.command, { signal: stop.signal, cwd: process.cwd() }) };
+  const first = { command: "touch first.txt && echo made" };
+  const long = { command: "touch half.txt && sleep 20 && touch whole.txt" };
+  assert.ok(journals("bash", first) && journals("bash", long));
+  const kinds = (task: string) => readFileSync(journalOf(task), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+
+  const j = new OpJournal("t7:scribe", "e1:q1:scribe:1", undefined, "e1");
+  j.begin();
+  const tool = journaled(shell as any, j, () => {});
+  assert.equal(await tool.run!(first), "made");
+  // The outpost closes while the long one is going: the flag is set, then the run is stopped (queue.service.ts closeQueue).
+  const going = tool.run!(long);
+  for (let i = 0; i < 200 && !existsSync("half.txt"); i++) await new Promise((ok) => setTimeout(ok, 25));
+  markCampClosing();
+  stop.abort();
+  const said = await going;
+  assert.match(String(said), /^Stopped by the user\./, "bash answers, it doesn't throw");
+  j.abandon();
+  markCampClosing(false);
+  assert.equal(existsSync("whole.txt"), false);
+  assert.deepEqual(kinds("t7:scribe"), ["run_start", "started", "done", "started"], "the cut-off call has no outcome");
+
+  // The run that picks it up after the restart: the finished call is reused, the cut-off one is to be checked.
+  const notices: string[] = [];
+  const next = new OpJournal("t7:scribe", "e2:q1:scribe:2", "e1", "e2");
+  next.begin();
+  const again = journaled(shell as any, next, (t) => notices.push(t));
+  assert.match(String(await again.run!(first)), /^\[Recorded result reused[^\n]*\]\nmade$/);
+  await assert.rejects(again.run!(long), (err: Error) => /its outcome was never recorded/.test(err.message) && !/Stopped by the user|Recorded result reused/.test(err.message));
+  assert.match(notices.at(-1)!, /whether it took effect isn't known/);
+  assert.equal(existsSync("whole.txt"), false, "not run again");
   next.end();
 });
 
