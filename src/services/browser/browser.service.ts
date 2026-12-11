@@ -1594,17 +1594,30 @@ export const failedOf = (id: string): BrowserFailedRequest[] => tabs.get(id)?.ne
 let driving: NodeJS.Timeout | null = null;
 // The crew members whose run has used the browser and hasn't ended: when each last did.
 const working = new Map<string, number>();
+// And how many of each one's calls are on their way to their tab: begun, and not yet there or failed.
+const reaching = new Map<string, number>();
 function atWork(): boolean {
-  for (const [id, at] of working) if (Date.now() - at > WORK_MS) working.delete(id);
-  return working.size > 0;
+  for (const [id, at] of working) if (!reaching.has(id) && Date.now() - at > WORK_MS) working.delete(id);
+  return working.size > 0 || reaching.size > 0;
 }
 
 // A crew member's call here has begun: their run holds the browser from now. Not only once the call
 // reaches their tab (drive): before that it may wait on Chrome starting and their tab being made and
-// attached to, and an idle stop meanwhile would close Chrome under it. (A call that fails after this
-// holds it no longer than one that doesn't: until their run ends.)
-function atWorkFrom(who: BrowserCrew) {
+// attached to, and an idle stop meanwhile would close Chrome under it. However long that wait is,
+// it's no time since their last call: the wait for a run that never says it ended (WORK_MS) counts
+// from when the call reached their tab or failed, which is when the call's `there()` is called.
+// (A call that fails after this holds it no longer than one that doesn't: until their run ends.)
+function atWorkFrom(who: BrowserCrew): () => void {
   working.set(who.id, Date.now());
+  reaching.set(who.id, (reaching.get(who.id) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const left = (reaching.get(who.id) ?? 1) - 1;
+    if (left > 0) reaching.set(who.id, left); else reaching.delete(who.id);
+    if (working.has(who.id)) working.set(who.id, Date.now()); // (not if their run ended meanwhile, or Chrome went)
+  };
 }
 
 // Thrown to a crew member's browser tool while you have their page.
@@ -1687,9 +1700,12 @@ async function crewSession(who: BrowserCrew) {
   const t = crewTabOf(who.id);
   if (!t) throw refuse(404, "You have no page open: open one with browser_open first.");
   if (t.crashed) throw refuse(409, "The page in your tab crashed. Open it again, or another, with browser_open.");
-  atWorkFrom(who);
-  const s = await sessionOf(t.id);
-  drive(who, t.id);
+  const there = atWorkFrom(who);
+  let s;
+  try {
+    s = await sessionOf(t.id);
+    drive(who, t.id);
+  } finally { there(); }
   // Turned back since their last call (a page sent the tab on by itself), or somewhere it shouldn't be now.
   if (!t.refused) landed(t, t.url);
   if (t.refused) throw refuse(403, turnedBack(t));
@@ -1735,15 +1751,8 @@ async function crewContextOf(c: Chrome): Promise<string> {
   return making.id;
 }
 
-// Open a page in a crew member's tab (made the first time, and brought to the front then), and
-// wait for it to load, up to `wait` ms. An address it can't go to is refused as the panel's is.
-export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000): Promise<{ tab: BrowserTab; loaded: boolean; failed?: string }> {
-  if (held?.id === who.id) throw new BrowserHeld(who.name);
-  const address = toAddress(String(typed ?? ""));
-  if (!address) throw refuse(400, "Not an address: give a web address such as http://localhost:5173 or https://example.com.");
-  atWorkFrom(who);
-  const no = await crewRefusalAt(address);
-  if (no) throw refuse(403, no);
+// The crew member's tab, made (and brought to the front) if they have none, or if the one they had crashed.
+async function crewTabMade(who: BrowserCrew): Promise<Tab> {
   let t = crewTabOf(who.id);
   // (A tab whose page crashed is closed, and they get a new one: Chrome doesn't always take a crashed one somewhere new.)
   if (t?.crashed) { await chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {}); dropTab(t.id); t = crewTabOf(who.id); }
@@ -1768,8 +1777,25 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
     await castWhatIsWatched();
     stateChanged();
   }
-  const { send } = await sessionOf(t.id);
-  drive(who, t.id);
+  return t;
+}
+
+// Open a page in a crew member's tab (made the first time, and brought to the front then), and
+// wait for it to load, up to `wait` ms. An address it can't go to is refused as the panel's is.
+export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000): Promise<{ tab: BrowserTab; loaded: boolean; failed?: string }> {
+  if (held?.id === who.id) throw new BrowserHeld(who.name);
+  const address = toAddress(String(typed ?? ""));
+  if (!address) throw refuse(400, "Not an address: give a web address such as http://localhost:5173 or https://example.com.");
+  const there = atWorkFrom(who);
+  let t: Tab;
+  let send: Awaited<ReturnType<typeof sessionOf>>["send"];
+  try {
+    const no = await crewRefusalAt(address);
+    if (no) throw refuse(403, no);
+    t = await crewTabMade(who);
+    ({ send } = await sessionOf(t.id));
+    drive(who, t.id);
+  } finally { there(); }
   delete t.refused; // (of wherever it was before: they're going somewhere new)
   const nav = await send("Page.navigate", { url: address }).catch((e) => { stillGoing(e); return undefined; });
   t.url = address;

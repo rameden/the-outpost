@@ -92,6 +92,20 @@ test("a real Chrome: a crew member's first page, slow to open, isn't stopped und
   } finally { b.attachAfter(0); b.idleAfter(10 * 60_000); b.crewDone("wizard"); b.stopBrowser(); }
 });
 
+test("a real Chrome: a first page slower to open than a run is waited for after its last call isn't stopped under it: that wait counts from when the call got there", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  b.stopBrowser();
+  // (Their tab is attached to 2.5 s after the call began, as on a loaded machine: past the 2 s a run that never says it ended is held for.)
+  b.idleAfter(600, { drive: 300, work: 2000 });
+  b.attachAfter(2500);
+  try {
+    const { loaded } = await b.crewOpen(pilot, `${at}/`);
+    assert.equal(loaded, true, "their page opened");
+    assert.match((await b.crewText(pilot)).text, /Go/, "and it's there to use");
+    await until("the stop, with nobody having said the run ended", () => !b.browserState().running, 6000);
+  } finally { b.attachAfter(0); b.idleAfter(10 * 60_000); b.crewDone("wizard"); b.stopBrowser(); }
+});
+
 test("a real Chrome: with two runs of one crew member going, the first to end lets go of nothing: the browser stays up and theirs until the last has", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const pilot = { id: "wizard", name: "Test Pilot" };
   try {
