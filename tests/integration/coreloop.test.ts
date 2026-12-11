@@ -648,6 +648,43 @@ test("a plan picked up after its run broke off: the step that finished isn't sen
   assert.deepEqual(kept(), [], "and when the run that picked it up is done, nothing of either is left");
 });
 
+test("a small change sent straight out with no plan is kept as a plan of one step: picked up after a break, it isn't sent again", async (t) => {
+  const { RUNS_DIR, runsSettled } = await import("../../src/stores/runstore.store.ts");
+  const { setRetryWaitsForTests } = await import("../../src/services/run/retry.service.ts");
+  setRetryWaitsForTests([]);
+  t.after(() => setRetryWaitsForTests(null));
+  const SMALL = { name: "dispatch", input: { adventurer: "scribe", brief: "Fix the typo in the README", size: "small" } };
+  // The Scribe is back done, then the Quartermaster's own turn fails: the run breaks off.
+  let turn = 0;
+  script = (b) => {
+    if (whoAsks(b) === "Scribe") return { text: "Scribe: fixed." };
+    if (isFirstTurn(b)) return { tools: [SMALL] };
+    return ++turn === 1 ? { status: 400 } : { text: "?" };
+  };
+  await assert.rejects(runExpedition("Fix the typo", { id: "straight-1" }));
+  await runsSettled();
+  assert.ok(!events.some((e) => e.type === "plan" || (e.type === "tool" && e.tool === "submit_plan")), "no plan was drawn up");
+  const board = JSON.parse(readFileSync(`${RUNS_DIR}/straight-1_plan-board.json`, "utf8"));
+  assert.deepEqual(board.steps, [{ n: 1, text: "Scribe: Fix the typo in the README" }]);
+  assert.deepEqual(board.done, [{ n: 1, who: "Scribe", report: "Scribe: fixed." }]);
+
+  // Picked up (its transcript restored): the same small change asked for again is answered with its record, with no plan asked for.
+  events.length = 0; api.seen.length = 0;
+  const answers: string[] = [];
+  let calls = 0;
+  script = (b) => {
+    if (whoAsks(b) === "Scribe") return { text: "Scribe: fixed again." };
+    if (++calls === 1) return { tools: [SMALL] };
+    answers.push(lastToolResults(b));
+    return { text: "The typo is fixed." };
+  };
+  const r = await runExpedition("Carry on", { id: "straight-2", replyTo: "straight-1" });
+  assert.equal(r.status, "done");
+  assert.match(answers[0], /^Not sent: step 1 of the plan finished before this expedition was picked up again \(Scribe\)/);
+  assert.equal(went("Scribe"), 0);
+  await runsSettled();
+});
+
 test("a run picked up after it broke off still has the change made before the break reviewed, sized and flagged for missing checks", async (t) => {
   const { RUNS_DIR, runsSettled } = await import("../../src/stores/runstore.store.ts");
   const { setRetryWaitsForTests } = await import("../../src/services/run/retry.service.ts");

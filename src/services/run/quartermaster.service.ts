@@ -49,7 +49,7 @@ import { scheduleJob, listJobs, cancelJob } from "../jobs/jobs.service.js";
 import { logQuest } from "../../stores/questlog.store.js";
 import { recordSignal, signalText } from "../../stores/signals.store.js";
 import { housekeeping } from "../outposts/housekeeping.service.js";
-import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, widenNote, type PlanStepLine } from "./plans.service.js";
+import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, straight, widenNote, type PlanStepLine } from "./plans.service.js";
 import { boardFrom, boardToKeep, boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn, type PlanBoard } from "./planboard.service.js";
 import { boardLeftBy, closeBoard, saveBoard, type KeptReview, type SavedBoard } from "../../stores/planboard.store.js";
 import { carryOn, closeCarried, pickUpFrom } from "../../stores/runchain.store.js";
@@ -297,7 +297,7 @@ function makeDispatch(exp: Expedition): Tool {
         "times in one turn and they set out together. A plan step marked (after …) can go out in " +
         "that same turn: it waits, starts by itself once those steps are back done, and is given " +
         "their reports with its brief." +
-        (APPROVE_PLANS ? " Requires an approved plan (submit_plan) first." : "")) +
+        (APPROVE_PLANS ? " Requires an approved plan (submit_plan) first, except a small change that is the whole job (size \"small\"): that goes straight out." : "")) +
         "\n\nRoster:\n" + rosterLines(),
       input_schema: {
         type: "object",
@@ -317,7 +317,19 @@ function makeDispatch(exp: Expedition): Tool {
       let spec = ROSTER[adventurer];
       if (!spec) return `No ${w("member")} named ${adventurer}.`;
       if (exp.parked) return "Blocked: the user approved the plan to start later, not now. Don't start any work; end your turn.";
-      if (!exp.planApproved) return "Blocked: submit your plan with submit_plan and get the user's approval first.";
+      // A small change one {member} makes alone goes straight out with no plan drawn up: it stands as a
+      // plan of one step (plans.service.ts, straight). Worked out before anything is awaited, so of two sent in one turn only the first does.
+      const fix = follows == null ? undefined : Number(follows);
+      const held = () => (!!exp.named && exp.named.id !== spec.id) || (!!exp.thread && heldPlans().some((h) => h.conversation === exp.thread));
+      const direct = size === "small" && !(exp.planApproved && exp.board)
+        ? straight({ small: true, follows: fix, board: exp.board && { steps: exp.board.steps.length, picked: !!exp.board.before }, held: !exp.planApproved && held() })
+        : null;
+      if (!direct && !exp.planApproved) return "Blocked: submit your plan with submit_plan and get the user's approval first." +
+        (size === "small" ? "" : ' Only a small change (size "small"), the one piece of work, goes out without a plan.');
+      if (direct === "stand") {
+        standPlan(exp, [{ n: 1, text: `${spec.name}: ${briefLine(brief)}` }]);
+        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `🗺️ A small change, so no plan: sent straight to ${spec.name}.` });
+      }
       // Someone whose only way to a pull request is pull_request can't read one in a repository that
       // isn't linked. Said here, once for each repository, instead of sending them out to find that out.
       const kit = new Set(spec.tools.map((t) => ("name" in t.def ? t.def.name : "")));
@@ -336,7 +348,7 @@ function makeDispatch(exp: Expedition): Tool {
       // Auto picks, and never raising anyone). Anything else sent to someone who can change files counts as full, which keeps review on.
       if (size === "small") spec = eased(spec);
       else if (foldersToLock(spec).length && !exp.full) { exp.full = true; keepBoard(exp); } // (someone who can change a linked folder)
-      const n = Number(step);
+      const n = direct ? 1 : Number(step);
       const shownStep = Number.isInteger(n) && n > 0 && n < 100 ? n : undefined;
       // A step of the plan that stands: it starts when the steps it comes after are back done.
       const board = exp.board;
