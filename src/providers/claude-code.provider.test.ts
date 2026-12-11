@@ -382,3 +382,40 @@ test("Stop: a call that reaches the camp's tools after it isn't run, and says so
   assert.doesNotMatch(readMemory("scout"), /Sent after Stop\./, "the second wasn't run");
   assert.equal(said[1], NOT_RUN_STOPPED);
 });
+
+test("calls that start while their reply is still arriving wait for the rest of it before quests decide (Claude Code 2.1.345)", async () => {
+  // Claude Code starts a call that may run beside others as soon as its own part of the reply is
+  // in, while the model writes the next one: two dispatches in one reply reach the camp seconds apart.
+  const { runClaudeCode } = await import("./claude-code.provider.ts");
+  const { settle } = await import("../services/projects/questtrees.service.ts");
+  const t0 = Date.now();
+  const settled: Record<string, number> = {};
+  const going = (name: string): any => ({
+    def: { name, description: name, input_schema: { type: "object", properties: {} } },
+    run: async () => { await settle(); settled[name] = Date.now() - t0; return "set out"; },
+  });
+  let stopAt = 0;
+  useQueryForTests((async function* ({ prompt, options }: any) {
+    for await (const _ of prompt) break;
+    const server = options.mcpServers.camp.instance;
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(b);
+    const client = new Client({ name: "fake-claude", version: "0" });
+    await client.connect(a);
+    yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: {} } };
+    const first = client.callTool({ name: "dispatch", arguments: {} });   // its block is in: it starts
+    await new Promise((ok) => setTimeout(ok, 400));                       // the model writes the second brief
+    const second = client.callTool({ name: "dispatch_helper", arguments: {} });
+    await new Promise((ok) => setTimeout(ok, 50));
+    stopAt = Date.now() - t0;
+    yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_stop" } };
+    await Promise.all([first, second]);
+    await client.close();
+    yield { type: "result", subtype: "success", result: "Both out.", num_turns: 1, total_cost_usd: 0, is_error: false, usage: {} };
+  }) as any);
+  const r = await runClaudeCode({ model: "sonnet", system: "", task: "Send both", tools: [going("dispatch"), going("dispatch_helper")], maxTurns: 3, messages: [],
+    onDelta: () => {}, onText: () => {}, onTool: () => {} });
+  assert.equal(r.status, "done");
+  assert.ok(settled.dispatch >= stopAt, `the first waited for the reply to end (${settled.dispatch} ms, the reply ended at ${stopAt} ms)`);
+  assert.ok(settled.dispatch_helper >= stopAt);
+});

@@ -25,6 +25,7 @@ import { w } from "../services/crew/words.service.js";
 import { costOf } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, type UsageWindow } from "../stores/limits.store.js";
 import { zeroUsage as zero } from "../utils/usage.js";
+import { inReply } from "../services/run/replyin.service.js";
 
 const run = promisify(execFile);
 export const LOGIN_HELP = "Run `claude auth login` in a terminal and sign in with your Claude account (Pro or Max), then try again.";
@@ -141,6 +142,12 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   const builtins = r.tools.flatMap((t) => (!t.run && "name" in t.def && BUILTIN_FOR[t.def.name] ? [BUILTIN_FOR[t.def.name]] : []));
   const abort = new AbortController();
   const onAbort = () => abort.abort();
+  // The reply the model is writing, until it is all in: a call may start before then (replyin.service.ts).
+  let reply = Promise.resolve();
+  let replyEnded: (() => void) | null = null;
+  const endReply = () => { replyEnded?.(); replyEnded = null; };
+  abort.signal.addEventListener("abort", endReply, { once: true });
+  const inRun = <R>(fn: () => R): R => inContext(() => inReply(() => reply, fn));
   r.signal?.addEventListener("abort", onAbort, { once: true });
 
   // Streaming input keeps the session open for MCP tool calls; we close it when the result arrives.
@@ -198,7 +205,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     ...(r.effort ? { effort: r.effort as Options["effort"] } : {}),
     systemPrompt: r.system,
     tools: builtins,                                  // only web search/fetch, if any
-    mcpServers: { camp: campServer(r.tools, inContext, turnNote, r.spillAs, () => abort.signal.aborted) },
+    mcpServers: { camp: campServer(r.tools, inRun, turnNote, r.spillAs, () => abort.signal.aborted) },
     canUseTool: async (name, input) => {
       const refused = r.mayUse?.(name);
       if (refused) return { behavior: "deny", message: refused };
@@ -280,6 +287,8 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
       } else if (m.type === "stream_event" && !m.parent_tool_use_id) {
         const ev: any = m.event;
         if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") r.onDelta(ev.delta.text);
+        else if (ev.type === "message_start") { endReply(); reply = new Promise<void>((ok) => (replyEnded = ok)); }
+        else if (ev.type === "message_stop") endReply();
       } else if (m.type === "assistant" && !m.parent_tool_use_id) {
         const blocks = (m.message.content ?? []) as any[];
         r.messages.push({ role: "assistant", content: blocks.filter((b) => b.type !== "thinking") });
@@ -293,6 +302,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
         r.messages.push({ role: "user", content: m.message.content as any });
         r.onMessage?.();
       } else if (m.type === "result") {
+        endReply();
         results.push(m);
         // Out of turns with an allowance to spare: the session is still open (a streaming session
         // ends a turn with a result and waits for the next message), so the run is told to carry
@@ -320,6 +330,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     if (!resultMsg) throw failure(err, soFar());
   } finally {
     finished();
+    endReply();
     clearInterval(quietWatch);
     r.signal?.removeEventListener("abort", onAbort);
     void refreshPlanUsage(); // the run used some of your plan: read how full its windows are now
