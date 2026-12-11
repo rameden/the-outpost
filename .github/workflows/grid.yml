@@ -1,0 +1,94 @@
+# The stop / resume / restart grid for the run loop (npm run smoke:grid, tests/smoke/grid.ts): 72 runs
+# through throwaway outposts, on the API loop, Claude Code and an ACP runner, each stopped, restarted,
+# killed or cut off at one of six points, against a stand-in model. About 3.5 minutes on a Mac, so it
+# isn't in ci.yml's jobs and isn't a required check. It runs:
+#   - on a pull request that touches the run loop, the providers, the tools or the smoke runs, on Linux;
+#   - every night on main, on Linux and macOS;
+#   - by hand (Actions → Run-loop grid → Run workflow), on Linux and macOS.
+# It needs no secrets: the model is a stand-in, and the Claude Code CLI is the one the Agent SDK ships,
+# pointed at it.
+name: Run-loop grid
+
+on:
+  pull_request:
+    paths:
+      - src/services/run/**
+      - src/providers/**
+      - src/tools/**
+      - tests/smoke/**
+      - .github/workflows/grid.yml
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+# A newer push to a pull request replaces the run that was going; a nightly or a run by hand is
+# never cancelled.
+concurrency:
+  group: grid-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  grid:
+    name: Grid (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up git
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
+          git config --global init.defaultBranch main
+
+      - name: Install
+        run: npm ci
+
+      # Each cell prints one line as it ends: ok, know (failed only at a finding in KNOWN,
+      # tests/smoke/grid/cells.ts) or FAIL with the check that failed under it. The script exits 1 on a
+      # FAIL outside KNOWN or on anything left running. On a failure the last outpost's temp folder
+      # is kept and its last lines printed.
+      - name: Walk the grid
+        timeout-minutes: 15
+        run: npm run smoke:grid -- --keep --json "$RUNNER_TEMP/grid.json"
+
+      # The cells as a table on the run's page, and each failing cell as an error by its id. A path
+      # that couldn't be set up here (its cells "not walked") fails the job too: the script lets
+      # that pass, so a missing CLI would otherwise turn a third of the grid off without a word.
+      - name: What each cell came to
+        if: ${{ !cancelled() }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = process.argv[1];
+            if (!fs.existsSync(file)) { console.log("::error::the grid wrote no results"); process.exit(1); }
+            const cells = JSON.parse(fs.readFileSync(file, "utf8"));
+            const rows = cells.map((c) => `| ${c.id} | ${c.outcome}${c.known?.length ? " " + c.known.map((k) => k.split(":")[0]).join(" ") : ""} | ${c.ms ? (c.ms / 1000).toFixed(1) + " s" : ""} | ${(c.failed ?? c.why ?? "").replace(/\s+/g, " ").replace(/\|/g, "\\|").slice(0, 300)} |`);
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Grid on ${process.env.RUNNER_OS}\n\n| cell | outcome | time | what failed |\n|---|---|---|---|\n${rows.join("\n")}\n`);
+            let bad = 0;
+            for (const c of cells) {
+              if (c.outcome === "fails") { bad++; console.log(`::error title=${c.id}::${(c.failed ?? "").replace(/\n/g, "%0A")}`); }
+              if (c.outcome === "not walked") { bad++; console.log(`::error title=${c.id} not walked::${c.why}`); }
+            }
+            process.exit(bad ? 1 : 0);
+          ' "$RUNNER_TEMP/grid.json"
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: grid-${{ matrix.os }}
+          path: ${{ runner.temp }}/grid.json
+          if-no-files-found: ignore
