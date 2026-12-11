@@ -19,6 +19,7 @@ const { recentErrors } = await import("../stores/errlog.store.ts");
 const { fixableOr, refuse, send } = await import("../utils/http.ts");
 const { flag, sent, text, whole } = await import("../utils/body.ts");
 const { fixable } = await import("../utils/errors.ts");
+const { askWithKey, proofFor, seal } = await import("../utils/keyedask.ts");
 
 const boom = () => { throw new Error("It broke."); };
 const server = http.createServer(listener([
@@ -38,6 +39,8 @@ const server = http.createServer(listener([
   get("/read/refuses", () => { throw refuse(404, "Not found"); }),
   post("/group/", () => { throw refuse(404, "Not found"); }, { match: "prefix" }),
   post("/group/one", { id: text }, ({ res, body }) => send(res, 200, { one: body.id })),
+  post("/proved", ({ res, sealKey }) => send(res, 200, sealKey ? seal(sealKey, 200, { proved: true }) : { proved: false }), { raw: true, byProof: true }),
+  post("/unproved", ({ res, sealKey }) => send(res, 200, { sealKey: !!sealKey }), { raw: true }),
 ]));
 await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
 after(() => { server.close(); server.closeAllConnections(); });
@@ -152,4 +155,26 @@ test("only a POST behind the key that has its body read may name its fields", ()
   const h = () => {};
   assert.throws(() => router([post("/a", { id: text }, h, { raw: true })]), /names its body's fields/);
   assert.throws(() => router([post("/a", { id: text }, h, { public: true })]), /names its body's fields/);
+});
+
+test("a route that takes a proof of the key is let in by one, once, and its handler told what to seal under; no other route is", async () => {
+  assert.deepEqual(await askWithKey({ port, key: TOKEN, header: "x-camp-proof", method: "POST", path: "/proved" }), { status: 200, body: { proved: true } });
+  // (fetch sends the Host it connects to, which the proof covers.)
+  const proof = (path: string) => proofFor(TOKEN, { method: "POST", path, host: `127.0.0.1:${port}` }).proof;
+  const once = proof("/proved");
+  const send = (path: string, p: string) => fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "x-camp-proof": p } });
+  assert.equal((await send("/proved", once)).status, 200);
+  assert.equal((await send("/proved", once)).status, 401, "the same proof again");
+  assert.equal((await send("/unproved", proof("/unproved"))).status, 401, "a route that doesn't take one");
+  assert.equal((await send("/proved", proof("/unproved"))).status, 401, "a proof made for another route");
+  assert.equal((await send("/proved", "k1.0.0.0")).status, 401);
+});
+
+test("only an exact POST behind the key that reads no body may take a proof of the key", () => {
+  const h = () => {};
+  for (const flags of [{}, { raw: true, public: true }, { raw: true, localOnly: true }, { raw: true, bodyLimit: 10 }, { raw: true, match: "prefix" as const }]) {
+    assert.throws(() => router([post("/a", h, { byProof: true, ...flags })]), /takes a proof of the key/, JSON.stringify(flags));
+  }
+  assert.throws(() => router([get("/a", h, { byProof: true })]), /takes a proof of the key/);
+  assert.doesNotThrow(() => router([post("/a", h, { raw: true, byProof: true })]));
 });

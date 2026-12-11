@@ -8,7 +8,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { atAddress, chartAddress, chartId, chartKey, hubHostOk, hubLanEnv, hubPage, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn } from "./hub.service.ts";
-import { openInBrowser, startHub } from "../../../scripts/launch.ts";
+import { askChart, openInBrowser, startHub } from "../../../scripts/launch.ts";
+import { signInLink } from "../../../scripts/outpost.ts";
+import { proofChecker, seal } from "../../utils/keyedask.ts";
 
 // A key file of the test's own: a chart makes its key as it starts, and the checkout's isn't a test's to make or read.
 const tempKey = () => join(mkdtempSync(join(tmpdir(), "outpost-hub-key-")), ".chart-key");
@@ -253,11 +255,13 @@ test("the chart's server turns away other hosts", async () => {
 });
 
 // A stand-in for an outpost someone started elsewhere: it answers POST /api/login/link, only to its own key.
+// An outpost on its port, which answers a sign-in link to an ask that proves its key, sealed (src/utils/keyedask.ts).
 function fakeOutpost(key: string, link: (port: number) => string) {
+  const check = proofChecker(() => key);
   const server = http.createServer((req, res) => {
-    const ok = req.method === "POST" && req.url === "/api/login/link" && req.headers["x-camp-token"] === key;
-    res.writeHead(ok ? 200 : 401, { "content-type": "application/json" });
-    res.end(JSON.stringify(ok ? { link: link((server.address() as { port: number }).port) } : { error: "Not signed in" }));
+    const sealKey = req.method === "POST" && req.url === "/api/login/link" ? check(req.headers["x-camp-proof"], { method: req.method, path: req.url, host: String(req.headers.host), body: "" }) : null;
+    res.writeHead(sealKey ? 200 : 401, { "content-type": "application/json" });
+    res.end(JSON.stringify(sealKey ? seal(sealKey, 200, { link: link((server.address() as { port: number }).port) }) : { error: "Not signed in" }));
   });
   return new Promise<{ port: number; close: () => Promise<void> }>((done) => server.listen(0, "127.0.0.1", () => done({
     port: (server.address() as { port: number }).port,
@@ -463,3 +467,65 @@ test("in LAN mode, the chart wants the same key from another machine, and Enter 
   }
 });
 
+
+// Something on a port that isn't what it's taken for: it keeps everything it's sent and answers
+// as an old chart or outpost would a request without the key.
+function standIn() {
+  const heard: string[] = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    heard.push(`${req.method} ${req.url}\n${JSON.stringify(req.headers)}\n${body}`);
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "Missing or wrong camp token", signIn: true }));
+  });
+  return new Promise<{ port: number; heard: string[]; close: () => Promise<void> }>((done) => server.listen(0, "127.0.0.1", () => done({
+    port: (server.address() as { port: number }).port, heard,
+    close: () => new Promise<void>((shut) => { server.closeAllConnections(); server.close(() => shut()); }),
+  })));
+}
+
+test("what takes the chart's port while it's down is never sent the chart's key, and the tool asking says why it stopped", async () => {
+  const key = randomBytes(24).toString("hex");
+  const s = await standIn();
+  try {
+    for (const [path, body] of [["/api/login/link", {}], ["/api/quitting", undefined], ["/api/restart", {}], ["/api/launch", { id: "_here" }]] as const) {
+      await assert.rejects(askChart(s.port, key, path, body), /didn't show it holds this checkout's star chart key, so it was asked nothing more/);
+    }
+    assert.equal(s.heard.length, 4, "one ask each, nothing after");
+    for (const h of s.heard) assert.ok(!h.includes(key), h);
+  } finally { await s.close(); }
+});
+
+test("what takes an outpost's port is never sent the outpost's key, and npm run outpost -- link says why it stopped", async () => {
+  const s = await standIn();
+  const dir = mkdtempSync(join(tmpdir(), "outpost-hub-squatted-"));
+  const key = randomBytes(24).toString("hex");
+  mkdirSync(join(dir, "camp"), { recursive: true });
+  writeFileSync(join(dir, "camp", ".token"), key);
+  try {
+    await assert.rejects(signInLink({ name: "Work", port: s.port, dir } as Parameters<typeof signInLink>[0]), /didn't show it holds Outpost Work's key, so it was asked nothing more/);
+    assert.equal(s.heard.length, 1);
+    assert.ok(!s.heard[0].includes(key));
+    assert.match(s.heard[0], /^POST \/api\/login\/link\n.*"x-camp-proof":"k1\./);
+  } finally { await s.close(); }
+});
+
+test("asked with a proof of its key, the real chart answers sealed, and the link it gives signs a browser in", async () => {
+  const hub = startHub({ port: 0, log: () => {}, keyFile: tempKey(), lan: {} });
+  const url = await hub.listen();
+  const port = Number(new URL(url).port);
+  try {
+    const made = await askChart(port, hub.key(), "/api/login/link", {});
+    assert.equal(made.status, 200);
+    const code = String(made.body.link).match(new RegExp(`^http://localhost:${port}/#k=([0-9a-f]{32})$`))?.[1];
+    assert.ok(code, String(made.body.link));
+    assert.deepEqual((await call(url, "/api/login", { body: { code } })).json, { key: hub.key() });
+    assert.deepEqual((await askChart(port, hub.key(), "/api/quitting")).body, { stops: [] });
+    // The answer on the wire is sealed: no link in it to read.
+    const raw = await fetch(`${url}api/login/link`, { method: "POST", headers: { "x-hub-proof": "k1.0.0.0" }, body: "{}" });
+    assert.equal(raw.status, 401, "a proof that doesn't hold is no way in");
+    // Another key's proof: told no.
+    await assert.rejects(askChart(port, randomBytes(24).toString("hex"), "/api/outposts"), /didn't show it holds/);
+  } finally { await hub.close(); }
+});

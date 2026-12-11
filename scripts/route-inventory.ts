@@ -30,10 +30,11 @@ export interface Route {
   keyInAddress: boolean; // a GET that takes the key as ?t=
   thisMachineOnly: boolean; // the handler (or a guard over it) asks fromHere(req)
   byLink?: true; // let in by a one-time link, not the key (only said of a route that is)
+  byProof?: true; // a tool here may ask it with a proof of the key, answered sealed (only said of a route that may)
 }
 
 // A route as src/routes/router.ts holds it: only what's read here, so this file loads nothing of the server's.
-export interface TableRoute { method: Method; path: string; match?: Match; public?: boolean; keyInAddress?: boolean; localOnly?: boolean; byLink?: unknown; handler?: unknown }
+export interface TableRoute { method: Method; path: string; match?: Match; public?: boolean; keyInAddress?: boolean; localOnly?: boolean; byLink?: unknown; byProof?: boolean; handler?: unknown }
 
 // The route table, described as the list's Routes. A route is for this machine only when it says
 // so (localOnly) or when its handler asks fromHere(req) itself; `source` is how a handler's text
@@ -44,7 +45,7 @@ export function describeRoutes(table: TableRoute[], source: (handler: unknown) =
   for (const r of table) {
     const match = r.match ?? "exact";
     if (!r.handler) { if (match === "prefix") routes.push({ method: r.method, path: r.path, match, public: false, keyInAddress: false, thisMachineOnly: true }); continue; }
-    routes.push({ method: r.method, path: r.path, match, public: !!r.public, keyInAddress: !!r.keyInAddress, thisMachineOnly: !!r.localOnly || /fromHere\(req\)/.test(source(r.handler)), ...(r.byLink ? { byLink: true as const } : {}) });
+    routes.push({ method: r.method, path: r.path, match, public: !!r.public, keyInAddress: !!r.keyInAddress, thisMachineOnly: !!r.localOnly || /fromHere\(req\)/.test(source(r.handler)), ...(r.byLink ? { byLink: true as const } : {}), ...(r.byProof ? { byProof: true as const } : {}) });
   }
   return routes;
 }

@@ -10,8 +10,11 @@ export type Stop = { name: string; runs: number };
 
 // The chart's key, as its file holds it (camp/.chart-key in the checkout: CHART_KEY_FILE, under the
 // checkout's folder). Everything asked of the chart takes it (scripts/launch.ts), and the app reads
-// it from the checkout it runs, as anything you run yourself can. Null when the text isn't one.
+// it from the checkout it runs, as anything you run yourself can, and proves it holds it. Null when the text isn't one.
 export const CHART_KEY_FILE = ["camp", ".chart-key"] as const;
+// The header the app and the panel ask the chart with: a proof of the key, never the key itself
+// (src/utils/keyedask.ts), so whatever has taken the chart's port is sent nothing usable.
+export const CHART_PROOF = "x-hub-proof";
 export function chartKeyIn(text: string): string | null {
   const key = text.trim();
   return /^[0-9a-f]{48}$/.test(key) ? key : null;

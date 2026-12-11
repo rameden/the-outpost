@@ -46,7 +46,7 @@ install() {
 chart_id() { if [[ -n "$IS_MAE" ]]; then echo _here; else basename "$CAMP_DIR"; fi; }
 
 # Ask the chart to start the outpost, as Enter on its page does, with the chart's key (read from
-# its file in this checkout, which is yours to read). It notes it, and starts it again whenever it starts.
+# its file in this checkout, which is yours to read, by scripts/launch.ts). It notes it, and starts it again whenever it starts.
 start() {
   job_loaded "$LABEL_CHART" || { echo "The star chart isn't kept running here: run '$0 install' first." >&2; exit 1; }
   # A job the outpost ran under on its own, as older scripts made: the chart starts it now.
@@ -56,13 +56,10 @@ start() {
     local i; for i in 1 2 3 4 5 6 7 8 9 10; do listening "$CAMP_PORT" || break; sleep 1; done
   fi
   listening "$HUB_PORT" || { echo "The star chart isn't answering on port $HUB_PORT yet. Try again in a moment, or see $DIR/$LABEL_CHART.log." >&2; exit 1; }
-  # (The key goes to curl in a file it reads, not as an argument other commands here could see.)
-  local key
-  key="$(cat "$REPO/camp/.chart-key" 2>/dev/null | tr -d '[:space:]' || true)"
-  [[ "$key" =~ ^[0-9a-f]{48}$ ]] || { echo "The star chart has no key yet ($REPO/camp/.chart-key): it makes one as it starts. Start its job again: ANYWAY=1 $0 restart" >&2; exit 1; }
-  curl -fsS -o /dev/null -m 150 -X POST -H @<(printf 'x-hub-token: %s\n' "$key") -H "content-type: application/json" \
-    -d "{\"id\":\"$(chart_id)\"}" "http://127.0.0.1:$HUB_PORT/api/launch" \
-    || { echo "The star chart didn't take it: one started before this checkout's key was asked for, or from another checkout, doesn't. Start its job again: ANYWAY=1 $0 restart" >&2; exit 1; }
+  # Asked with a proof of the key, never the key (npm start -- --launch, scripts/launch.ts): whatever
+  # has the port is sent nothing it can use.
+  (cd "$REPO" && HUB_PORT="$HUB_PORT" node --import tsx scripts/launch.ts --launch "$(chart_id)") \
+    || { echo "The star chart didn't take it (above). Start its job again: ANYWAY=1 $0 restart" >&2; exit 1; }
   say "The star chart has started $OUTPOST_NAME, and starts it again whenever it starts."
 }
 

@@ -55,7 +55,8 @@ import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
 import { sayingNow, startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
-import { CHART_KEY_FILE, chartKeyIn, chartLinkIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
+import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
+import { askWithKey } from "../src/utils/keyedask.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
 import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
 import { loginPath } from "./shellpath.ts";
@@ -873,7 +874,8 @@ function chartKeyHere(): string | null {
   try { return chartKeyIn(readFileSync(join(ROOT, ...CHART_KEY_FILE), "utf8")); } catch { return null; }
 }
 
-// A one-time sign-in link for the chart's window, asked of the chart with its key: its page comes
+// A one-time sign-in link for the chart's window, asked of the chart with a proof of its key (never
+// the key: whatever has the port may not be the chart; src/utils/keyedask.ts): its page comes
 // with nothing to ask with, and a window has no other way to be handed a link. Never asked of
 // another machine's chart (remote mode): this checkout's key isn't that chart's, and isn't sent to
 // it. That window signs in with a link pasted into the page, once. Null when there's none to be
@@ -884,21 +886,21 @@ async function chartSignIn(): Promise<string | null> {
   const key = chartKeyHere();
   if (!key) return null;
   try {
-    const res = await fetch(`http://127.0.0.1:${HUB}/api/login/link`, { method: "POST", headers: { "x-hub-token": key, "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(ASK_WAIT) });
-    return res.ok ? chartLinkIn(await res.json(), HUB) : null;
+    const r = await askWithKey({ port: HUB, key, header: CHART_PROOF, path: "/api/login/link", body: {}, timeoutMs: ASK_WAIT });
+    return r.status === 200 ? chartLinkIn(r.body, HUB) : null;
   } catch { return null; }
 }
 
-// What quitting would stop, as the chart tells it, asked the way its own page asks: with the
-// chart's key (scripts/launch.ts). A chart that doesn't answer, or takes long, or is an older one
+// What quitting would stop, as the chart tells it, asked the way its own page asks but with a proof
+// of the chart's key rather than the key (scripts/launch.ts). A chart that doesn't answer, or takes long, or is an older one
 // without the route, is no reason to hold a quit up: nothing to warn of. (Only ever asked of the
 // chart the app started.)
 async function stops(): Promise<Stop[]> {
   try {
     const key = chartKeyHere();
     if (!key) return [];
-    const res = await fetch(`http://127.0.0.1:${HUB}/api/quitting`, { headers: { "x-hub-token": key }, signal: AbortSignal.timeout(ASK_WAIT) });
-    return res.ok ? stopsIn(await res.json()) : [];
+    const r = await askWithKey({ port: HUB, key, header: CHART_PROOF, path: "/api/quitting", timeoutMs: ASK_WAIT });
+    return r.status === 200 ? stopsIn(r.body) : [];
   } catch { return []; }
 }
 
