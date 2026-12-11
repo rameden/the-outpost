@@ -27,6 +27,7 @@ const limits = await import("../../src/stores/limits.store.ts");
 const { recordTurn, threadFor, latestDirect } = await import("../../src/stores/threads.store.ts");
 const { loadFeed, FEED_PATH } = await import("../../src/stores/feed.store.ts");
 const { parseReply } = await import("../../src/services/integrations/phone.service.ts");
+const { processStart } = await import("../../src/utils/procstart.ts");
 const { claimScheduler, releaseScheduler, SCHEDULER_LOCK, dueJobs, toInbox, underEntry, inboxEntries, inboxUnread, markInboxSeen } = await import("../../src/services/jobs/scheduler.service.ts");
 const { saveJobs } = await import("../../src/services/jobs/jobs.service.ts");
 after(() => rl.close());
@@ -334,7 +335,7 @@ test("a report with headings of its own is one inbox entry, not two", () => {
 test("only one process runs scheduled jobs", () => {
   assert.ok(claimScheduler("ui"));
   assert.ok(claimScheduler("ui"), "claiming again is fine");
-  writeFileSync(SCHEDULER_LOCK, JSON.stringify({ pid: process.ppid, owner: "watch" }));
+  writeFileSync(SCHEDULER_LOCK, JSON.stringify({ pid: process.ppid, owner: "watch", started: processStart(process.ppid) }));
   assert.ok(!claimScheduler("ui"), "a live owner keeps it");
   writeFileSync(SCHEDULER_LOCK, JSON.stringify({ pid: 2 ** 22 + 12345, owner: "watch" }));
   assert.ok(claimScheduler("ui"), "a dead owner's lock is taken over");

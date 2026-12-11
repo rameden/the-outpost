@@ -5,7 +5,7 @@ import { emit } from "../run/events.service.js";
 import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
 import { campClosing } from "../run/oplog.service.js";
 import { claimSlot } from "./jobs.service.js";
-import { dueJobs, runJob, claimScheduler, returnSlot, toInbox } from "./scheduler.service.js";
+import { dueJobs, runJob, claimScheduler, holderText, returnSlot, schedulerOwner, toInbox } from "./scheduler.service.js";
 import { IDLE_FOR, lastAsked, nightDue, runNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
@@ -35,6 +35,16 @@ onLostSlot(returnSlot);
 let wasPaused = false;
 // You paused or resumed from the page: the tick needn't notice it a second time.
 export const notePaused = (on: boolean) => { wasPaused = on; };
+// While another process holds the scheduler lock, the log says which one, once per holder: "no
+// job runs here because pid 4242 has the scheduler" should never have to be guessed.
+let standingFor: string | null = null;
+function standingBy() {
+  const held = schedulerOwner();
+  const key = held ? `${held.pid}:${held.since}` : "";
+  if (key === standingFor) return;
+  standingFor = key;
+  if (held) console.log(`⏸  Scheduled jobs are run by ${holderText(held)}, which holds camp/scheduler.lock; this server stands by.`);
+}
 export function startJobTick() {
   wasPaused = isPaused();
   setInterval(jobTick, TICK_MS);
@@ -48,7 +58,8 @@ function jobTick() {
       if (!wasPaused) afterResume();
     }
     if (campClosing()) return; // nothing is handed out to a queue that won't start it
-    if (!claimScheduler("ui")) return; // `npm run watch` already has the jobs
+    if (!claimScheduler("ui")) { standingBy(); return; } // `npm run watch` already has the jobs
+    standingFor = null;
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) continue;
       const claim = claimSlot(due.name);

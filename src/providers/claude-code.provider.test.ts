@@ -356,3 +356,29 @@ test("a session that goes quiet while it's the model's turn is ended as a failur
     setQuietLimitForTests(null);
   }
 });
+
+test("Stop: a call that reaches the camp's tools after it isn't run, and says so", async () => {
+  const { NOT_RUN_STOPPED } = await import("./camptools.provider.ts");
+  const controller = new AbortController();
+  const said: string[] = [];
+  useQueryForTests((async function* ({ prompt, options }: any) {
+    for await (const _ of prompt) break;
+    const server = options.mcpServers.camp.instance;
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(b);
+    const client = new Client({ name: "fake-claude", version: "0" });
+    await client.connect(a);
+    for (const entry of ["Kept before Stop.", "Sent after Stop."]) {
+      const res: any = await client.callTool({ name: "remember", arguments: { entry } });
+      said.push(res.content.map((x: any) => x.text).join(""));
+      controller.abort(); // you press Stop once the first is done; the second was already on its way
+    }
+    await client.close();
+    yield { type: "result", subtype: "success", result: "", num_turns: 1, total_cost_usd: 0, is_error: false, usage: {} };
+  }) as any);
+  const r = await runDirect("scout", "Remember two things", "direct", undefined, controller.signal);
+  assert.equal(r?.status, "stopped");
+  assert.match(readMemory("scout"), /Kept before Stop\./);
+  assert.doesNotMatch(readMemory("scout"), /Sent after Stop\./, "the second wasn't run");
+  assert.equal(said[1], NOT_RUN_STOPPED);
+});

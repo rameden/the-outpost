@@ -252,17 +252,21 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
         }
       }
       j.started(op, name);
+      // A call that comes back while the outpost is closing was cut off by it, however it says so:
+      // some tools throw, others answer in words (bash's "Stopped by the user.", a replay that "was
+      // stopped", a review "not posted"). It's left as started with no outcome, as a crash would
+      // leave it, so the run that picks this up checks whether it took effect instead of being
+      // handed what the call said as it was cut off. One that came back before the closing began
+      // is on record as it finished.
+      let out: ToolOutput;
       try {
-        const out = await run(input, { opId: op });
-        j.done(op, name, out);
-        return out;
+        out = await run(input, { opId: op });
       } catch (err: any) {
-        // Cut off by the outpost closing: it's left as started with no outcome, as a crash would
-        // leave it, so the run that picks this up checks whether it took effect instead of being
-        // handed "it failed" for a call that may have got half-way.
         if (!closing) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
         throw err;
       }
+      if (!closing) j.done(op, name, out);
+      return out;
     },
   };
 }

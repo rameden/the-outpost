@@ -21,8 +21,11 @@ const ask = (r: Route, key: string | null, query = "") => s.send(methodOf(r), `$
 const wrongSameLength = () => s.token.replace(/./g, (c) => (c === "0" ? "1" : "0"));
 
 test("every route behind the gate turns away no key and a wrong one", async () => {
+  // No count here: two PRs that each add a route would bump it to the same number and both merge.
+  // Which routes are public is pinned by name in route-inventory.test.ts; this only makes sure the
+  // loop below has the gate's everyday routes to try, so it can't pass by trying nothing.
   const gated = routes.filter((r) => !r.public);
-  assert.equal(gated.length, 272);
+  for (const known of ["GET /api/state", "POST /api/send"]) assert.ok(gated.some((r) => `${r.method} ${r.path}` === known), `${known} is behind the gate`);
   for (const r of gated) {
     for (const key of [null, "", "nope", wrongSameLength(), `${s.token}x`]) {
       const got = await ask(r, key);
@@ -32,7 +35,7 @@ test("every route behind the gate turns away no key and a wrong one", async () =
   }
 });
 
-test("the key in the address opens only the six GETs that take it there, and only when it's right", async () => {
+test("the key in the address opens only the GETs that take it there, and only when it's right", async () => {
   for (const r of routes.filter((x) => !x.public)) {
     const wrong = await ask(r, null, `?t=${wrongSameLength()}`);
     assert.equal(wrong.status, 401, `${r.method} ${pathOf(r)} with a wrong ?t=`);
@@ -53,8 +56,7 @@ test("a method a route doesn't answer is still turned away at the gate", async (
 });
 
 test("the public routes answer without a key, each for itself", async () => {
-  const pub = routes.filter((r) => r.public);
-  assert.equal(pub.length, 18);
+  const pub = routes.filter((r) => r.public); // which ones: pinned by name in route-inventory.test.ts
   for (const r of pub) {
     if (r.path === "/api/login") continue; // below: it has a 401 of its own
     for (const key of [null, "nope"]) {
