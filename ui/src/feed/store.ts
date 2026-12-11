@@ -11,6 +11,7 @@ export type RunEvent = { event: CampEvent; briefed: boolean; you?: string };
 
 export function createFeedStore() {
   let state = emptyFeed;
+  let resets = 0; // how many times the feed has started over (what's read from history is read again then)
   let lastSource: string | null = null; // how the latest expedition started ("direct": you messaged an agent yourself)
   const listeners = new Set<() => void>();
   const eventListeners = new Set<(e: CampEvent) => void>();
@@ -80,7 +81,9 @@ export function createFeedStore() {
       changed();
     },
     addSys(text: string) { state = addSysLine(state, text); changed(); },
-    reset() { state = emptyFeed; running.clear(); starts.clear(); changed(); }, // the camp restarted: start the feed over
+    // The camp restarted, or the page was away longer than its replay reaches: start the feed over.
+    reset() { state = emptyFeed; resets++; running.clear(); starts.clear(); changed(); },
+    resets: () => resets,
   };
 }
 

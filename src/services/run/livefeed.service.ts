@@ -8,6 +8,9 @@ const BUFFER_SIZE = 800;
 const STREAM_BACKLOG_MAX = 8_000_000;
 
 let buffer: CampEvent[] = [];
+// The number of the newest event that has fallen out of the buffer: a page that has seen less than
+// that can't be replayed what it missed (see missedSince).
+let dropped = 0;
 const streams = new Set<ServerResponse>();
 
 // The feed is saved to camp/feed.jsonl and reloaded here, so it survives a restart. Called once,
@@ -22,10 +25,10 @@ function onCampEvent(e: CampEvent) {
   // Live streaming text goes out as it happens but isn't replayed (the final "text" event is).
   if (e.type !== "text_delta") {
     buffer.push(e);
-    if (buffer.length > BUFFER_SIZE) buffer.shift();
+    if (buffer.length > BUFFER_SIZE) dropped = buffer.shift()!.seq;
   }
   if (keepInFeed(e)) saveToFeed(e);
-  const line = `data: ${JSON.stringify(e)}\n\n`;
+  const line = sseEvent(e);
   for (const res of streams) {
     // A tab that has stopped reading (asleep, or stalled) would otherwise have every event held
     // in memory for it. Past a few megabytes it's dropped: the page reconnects and is replayed the feed.
@@ -36,6 +39,15 @@ function onCampEvent(e: CampEvent) {
 
 // The newest events, oldest first: what a page that opens now is replayed.
 export const recentEvents = (): readonly CampEvent[] => buffer;
+
+// One event as a page's stream carries it. The id is its number, so a browser that reconnects by
+// itself says (in Last-Event-ID) how far it had got.
+export const sseEvent = (e: CampEvent) => `id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`;
+
+// Whether a page that has seen the events up to `since` was away so long that some of what came
+// after has already left the buffer. Replaying the buffer can't fill that gap: the page has to read
+// what it shows again (the hello it's sent says so).
+export const missedSince = (since: number) => since < dropped;
 
 // A conversation moved to another outpost: its runs' events leave this one's live feed too.
 export function forgetRuns(runs: Set<string>) {

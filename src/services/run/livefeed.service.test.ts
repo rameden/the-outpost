@@ -7,13 +7,14 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 enterSandbox("livefeed");
 
 const { emit } = await import("./events.service.ts");
-const { startLiveFeed, recentEvents, forgetRuns, addStream, dropStream, endStreams } = await import("./livefeed.service.ts");
+const { startLiveFeed, recentEvents, forgetRuns, addStream, dropStream, endStreams, missedSince } = await import("./livefeed.service.ts");
 
 // A page's stream, as far as the feed uses one.
 function page(backlog = 0) {
   const got: any[] = [];
-  const p = { got, ended: false, destroyed: false, writableLength: backlog,
-    write(line: string) { got.push(JSON.parse(line.replace(/^data: /, ""))); return true; },
+  const ids: number[] = [];
+  const p = { got, ids, ended: false, destroyed: false, writableLength: backlog,
+    write(line: string) { ids.push(Number(/^id: (\d+)\n/.exec(line)?.[1])); got.push(JSON.parse(line.replace(/^id: \d+\n/, "").replace(/^data: /, ""))); return true; },
     end() { p.ended = true; }, destroy() { p.destroyed = true; } };
   return p;
 }
@@ -35,6 +36,7 @@ test("an open stream is sent each event as a data line, until it's dropped", () 
   emit({ type: "changed", what: "queue" });
   assert.deepEqual(p.got.map((e) => e.what), ["jobs"]);
   assert.equal(p.got[0].seq, recentEvents().at(-2)!.seq);
+  assert.deepEqual(p.ids, [p.got[0].seq], "each line carries its number, for the browser's Last-Event-ID");
 });
 
 test("text as it streams goes out but isn't kept for replay", () => {
@@ -63,6 +65,17 @@ test("the buffer keeps the newest 800", () => {
   const kept = recentEvents();
   assert.equal(kept.length, 800);
   assert.equal(kept.at(-1)!.seq - kept[0].seq, 799);
+});
+
+test("a page is told it missed events only once one after what it saw has left the buffer", () => {
+  const newest = recentEvents().at(-1)!.seq;
+  assert.equal(missedSince(newest), false, "a page that has everything");
+  emit({ type: "changed", what: "queue" });
+  const oldest = recentEvents()[0].seq;
+  assert.equal(missedSince(oldest - 1), false, "a page whose next event is still the buffer's first");
+  assert.equal(missedSince(oldest - 2), true, "a page whose next event has gone");
+  for (let i = 0; i < 800; i++) emit({ type: "changed", what: "queue" });
+  assert.equal(missedSince(newest), true, "a page that saw the newest event, 801 events ago");
 });
 
 test("a moved conversation's runs leave the buffer, and nothing else does", () => {

@@ -94,7 +94,8 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
 
 // Links the browser fetches by itself (images, the event stream) carry the token in the address.
 const withToken = (url: string) => `${url}${url.includes("?") ? "&" : "?"}t=${encodeURIComponent(TOKEN)}`;
-export const eventsUrl = () => withToken("/events");
+// since: the last event a reconnecting page has, so the camp can say when its replay can't reach back that far.
+export const eventsUrl = (since?: number) => withToken(since ? `/events?since=${since}` : "/events");
 // One of a bug report's pictures (bugreports.store.ts): a step's, or "end.jpg".
 export const reportShotUrl = (id: string, name: string) => withToken(`/api/browser/report/shot?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`);
 export const termStreamUrl = (id: string) => withToken(`/api/term/stream?id=${encodeURIComponent(id)}`);

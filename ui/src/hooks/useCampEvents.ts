@@ -17,7 +17,11 @@ const SILENT_MS = 45_000;
 const WATCH_MS = 10_000;
 
 // The live stream. The server replays its saved feed after every (re)connect; events already
-// applied are skipped by number. A different bootId means the camp restarted: start over.
+// applied are skipped by number. A different bootId means the camp restarted: start over. So does a
+// hello that says the page missed events the replay no longer holds (it was away longer than the
+// camp's buffer reaches): the feed is built again from the replay, as a reload would, the state is
+// read again, and the open conversation too (App reads it again when the store's resets go up).
+// Otherwise a run that finished meanwhile would only be closed below, as stopped, without its ending.
 //
 // A dropped connection the browser retries by itself. An error *answer* (the camp's port giving a
 // 401 or 502 while it restarts) it doesn't: the stream is closed for good. So when that happens a
@@ -55,14 +59,16 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
     const silent = () => Date.now() - heard > SILENT_MS;
 
     const open = () => {
-      const stream = new EventSource(eventsUrl());
+      // Once connected, a new stream says how far the page had got (the browser's own retries say so
+      // themselves, by the events' ids).
+      const stream = new EventSource(eventsUrl(bootId ? store.getState().lastSeq : undefined));
       es = stream;
       heard = Date.now();
       stream.addEventListener("ping", () => { heard = Date.now(); });
       stream.addEventListener("hello", (m) => {
         heard = Date.now();
-        const hello = JSON.parse((m as MessageEvent).data) as { bootId: string; build?: string | null; running?: string[] };
-        if (bootId && hello.bootId !== bootId) store.reset();
+        const hello = JSON.parse((m as MessageEvent).data) as { bootId: string; build?: string | null; running?: string[]; missed?: boolean };
+        if (bootId && (hello.bootId !== bootId || hello.missed)) store.reset();
         bootId = hello.bootId;
         noteServerBuild(hello.build);
         tries = 0;
@@ -70,9 +76,10 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
         clearTimeout(giveUp);
         setConn("live");
         replaying = true;
-        // Runs open here that the camp says have finished: their end may be further back than it
-        // replays. Once the replay has had its say (it closes the ones it can, with their real
-        // outcome), close what's left. Only runs already open now: one that starts meanwhile is live.
+        // Runs open here that the camp says have finished, though their end isn't in the replay (a
+        // conversation moved to another outpost takes its runs' events with it). Once the replay has
+        // had its say (it closes the ones it can, with their real outcome), close what's left. Only
+        // runs already open now: one that starts meanwhile is live. After a reset there are none.
         const openNow = Object.keys(store.getState().open);
         const running = hello.running;
         clearTimeout(settle);
