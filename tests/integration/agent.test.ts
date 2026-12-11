@@ -29,6 +29,14 @@ const events: any[] = [];
 onEvent((e) => events.push(e));
 beforeEach(() => { asks = []; answer = ""; events.length = 0; api.seen.length = 0; setBudgetUsd(null); });
 
+// A reply that isn't sent until the file is over: a run that comes back while it's still held
+// came back without waiting for it, however slow the machine is. (One that waited would wait for
+// good: it's failed after half a minute instead.)
+const held: (() => void)[] = [];
+after(() => { for (const go of held) go(); });
+const heldReply = (r: Reply) => new Promise<Reply>((ok) => held.push(() => ok(r)));
+const withoutWaiting = <T>(run: Promise<T>) => Promise.race([run, new Promise<never>((_, no) => setTimeout(() => no(new Error("it waited for the reply")), 30_000).unref())]);
+
 test("plan gate: nothing is dispatched until you approve the plan", async () => {
   script = (b) => {
     const who = whoAsks(b), res = lastToolResults(b);
@@ -178,14 +186,12 @@ test("stop: cancels a running quest", async () => {
   // Stopped once the request has reached the API, not after a set time: stopped while it's still on
   // its way, it can land after this test is over and take the next test's first reply.
   const controller = new AbortController();
-  let stoppedAt = 0;
   script = () => {
-    setTimeout(() => { stoppedAt = Date.now(); controller.abort(); }, 50);
-    return { text: "slow reply", delayMs: 3000 };
+    setTimeout(() => controller.abort(), 50);
+    return heldReply({ text: "slow reply" });
   };
-  const r = await runDirect("scout", "take your time", "direct", undefined, controller.signal);
-  assert.equal(r?.status, "stopped");
-  assert.ok(stoppedAt > 0 && Date.now() - stoppedAt < 1300, "stopped quickly, without waiting for the reply");
+  const r = await withoutWaiting(runDirect("scout", "take your time", "direct", undefined, controller.signal));
+  assert.equal(r?.status, "stopped", "stopped without waiting for the reply");
 });
 
 test("cut-off replies: tool calls in a truncated reply are never run", async () => {
@@ -462,13 +468,11 @@ test("out of turns: Stop during an extension stops the run at once", async () =>
     let n = 0;
     script = () => {
       n++;
-      if (n === 7) { setTimeout(() => controller.abort(), 100); return { text: "slow", tools: [{ name: "list_dir", input: { path: "." } }], delayMs: 3000 }; }
+      if (n === 7) { setTimeout(() => controller.abort(), 100); return heldReply({ text: "slow", tools: [{ name: "list_dir", input: { path: "." } }] }); }
       return { text: "Looking.", tools: [{ name: "list_dir", input: { path: "." } }] };
     };
-    const t0 = Date.now();
-    const r = await runDirect("scout", "Keep going", "direct", undefined, controller.signal);
-    assert.equal(r?.status, "stopped");
-    assert.ok(Date.now() - t0 < 2000, "stopped without waiting for the reply");
+    const r = await withoutWaiting(runDirect("scout", "Keep going", "direct", undefined, controller.signal));
+    assert.equal(r?.status, "stopped", "stopped without waiting for the reply");
     assert.equal(n, 7, "no turn after Stop");
     assert.equal(events.filter((e) => e.type === "notice" && /carrying on, 1 of 2/.test(e.text)).length, 1, "it was in its first extension");
   } finally {

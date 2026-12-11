@@ -5,10 +5,9 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
-import { startServer } from "../helpers/server.ts";
+import { startServerOnHeldPort } from "../helpers/server.ts";
 
 const camp = enterSandbox("packs");
 
@@ -445,16 +444,11 @@ test("changing or deleting a pack of yours: its old names go on finding who they
 });
 
 // ---------- The server: /api/state says which pack is on, and POST /api/pack changes it ----------
-const freePort = () => new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
 
 test("the page reads the pack from /api/state and sets it with POST /api/pack", async () => {
   crew.setPack("guild");
   writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: [{ name: "Wizard", emoji: "🧙", role: "Hackathon work.", persona: "You are the Wizard." }] }));
-  const port = await freePort();
-  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
+  const { child, port } = await startServerOnHeldPort(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let out = "";
   const code = await new Promise<string>((ok, no) => {
@@ -494,8 +488,7 @@ test("the page reads the pack from /api/state and sets it with POST /api/pack", 
 
 // A camp started on this sandbox, signed in: where it is, and how to read its state and post to it.
 async function startCamp() {
-  const port = await freePort();
-  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
+  const { child, port } = await startServerOnHeldPort(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let out = "";
   const code = await new Promise<string>((ok, no) => {

@@ -4,16 +4,15 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createServer } from "node:net";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+import { holdPort } from "../../tests/helpers/port.ts";
 
 const camp = enterSandbox("terminal-routes");
-const port = await new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
+// (Held, listening, until the server below takes it over: tests/helpers/port.ts.)
+const held = await holdPort();
+const { port } = held;
 process.env.CAMP_PORT = String(port);
 
 const { listener } = await import("./router.ts");
@@ -25,7 +24,7 @@ const { onEvent } = await import("../services/run/events.service.ts");
 const { rl } = await import("../services/run/terminal.service.ts");
 
 const server = http.createServer(listener(terminalRoutes));
-await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
+await new Promise<void>((ok) => server.listen(held.server, ok));
 after(async () => { await resetProcsForTests(); server.close(); server.closeAllConnections(); rl.close(); });
 
 const RELAY = { "x-forwarded-for": "203.0.113.9" }; // what a proxy adds

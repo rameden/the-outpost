@@ -5,10 +5,9 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
-import { startServer } from "../helpers/server.ts";
+import { startServerOnHeldPort } from "../helpers/server.ts";
 import { startFakeApi } from "../helpers/fake-api.ts";
 
 const camp = enterSandbox("signals-server");
@@ -18,11 +17,7 @@ let slow = false;
 const fake = await startFakeApi(() => ({ text: "All done.", ...(slow ? { delayMs: 4000 } : {}) }));
 
 // The server, started as tests/server/server.test.ts starts it, and signed in the way the page is.
-const port = await new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
-const child: ChildProcess = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: fake.url, OUTPOST_COMMIT: "abc123def456" });
+const { child, port }: { child: ChildProcess; port: number } = await startServerOnHeldPort(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: fake.url, OUTPOST_COMMIT: "abc123def456" });
 after(async () => { if (child.exitCode === null) child.kill("SIGKILL"); await fake.close(); });
 let printed = "";
 child.stderr!.on("data", (d) => (printed += d));

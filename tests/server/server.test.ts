@@ -4,10 +4,9 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { enterSandbox, REPO } from "../helpers/sandbox.ts";
-import { startServer } from "../helpers/server.ts";
+import { startServerOnHeldPort } from "../helpers/server.ts";
 
 const camp = enterSandbox("server");
 // Every test here starts a camp of its own in this one folder, and some close theirs with a run
@@ -15,18 +14,13 @@ const camp = enterSandbox("server");
 mkdirSync(join(camp, "camp"), { recursive: true });
 writeFileSync(join(camp, "camp", "settings.json"), JSON.stringify({ agents: {}, pickUp: "off" }));
 
-const freePort = () => new Promise<number>((ok) => {
-  const s = createServer();
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
-});
 
 // code: the one-time sign-in code in the link it printed. token: the key that code was traded for.
 type Camp = { child: ChildProcess; port: number; code: string; token: string; out: () => string; exited: Promise<number | null> };
 const started: ChildProcess[] = [];
 const login = (port: number, code: string) => fetch(`http://127.0.0.1:${port}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
 async function start(env: Record<string, string> = {}, opts: { signIn?: boolean } = {}): Promise<Camp> {
-  const port = await freePort();
-  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...env });
+  const { child, port } = await startServerOnHeldPort(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...env });
   started.push(child);
   let text = "";
   child.stdout!.on("data", (d) => (text += d));
@@ -368,8 +362,7 @@ import { watchAgent, watchLabel, watchPlist, plistPath } from "../../src/service
 test("with its output going to a file, it prints its plain address and no sign-in code; a link is still to be had, and it says whether jobs run while it's closed", async () => {
   const agents = tempAt(join(tmpAt(), "outpost-agents-"));
   mkdirAt(agents, { recursive: true });
-  const port = await freePort();
-  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "", CAMP_LAUNCH_AGENTS: agents, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
+  const { child, port } = await startServerOnHeldPort(camp, { ...process.env, CAMP_SIGN_IN_LINK: "", CAMP_LAUNCH_AGENTS: agents, CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let text = "";
   child.stdout!.on("data", (d) => (text += d));
