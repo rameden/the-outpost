@@ -15,7 +15,7 @@ import { CREW } from "./services/crew/crew.service.js";
 import { say, w } from "./services/crew/words.service.js";
 import { claimJob, loadJobs } from "./services/jobs/jobs.service.js";
 import { isPaused, pausedNote } from "./stores/pause.store.js";
-import { claimScheduler, dueJobs, runJob, schedulerOwner } from "./services/jobs/scheduler.service.js";
+import { claimScheduler, dueJobs, holderText, runJob, schedulerOwner } from "./services/jobs/scheduler.service.js";
 
 const TICK_MS = 30_000;
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
@@ -24,7 +24,11 @@ attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
 let standingBy = false;
 async function runDue() {
   if (!claimScheduler("watch")) {
-    if (!standingBy) console.log(`⏸  ${schedulerOwner()?.owner === "ui" ? w("Hq") : "Another watcher"} is running the scheduled jobs; standing by.`);
+    if (!standingBy) {
+      const held = schedulerOwner();
+      const who = held?.owner === "ui" ? w("Hq") : "Another watcher";
+      console.log(`⏸  ${who} is running the scheduled jobs${held ? ` (${holderText(held)} holds camp/scheduler.lock)` : ""}; standing by.`);
+    }
     standingBy = true;
     return;
   }

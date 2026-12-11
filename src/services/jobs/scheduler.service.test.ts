@@ -1,0 +1,114 @@
+// The scheduler lock (scheduler.service.ts): held while the process it names is alive and started
+// when the lock says, so a pid reused after a reboot doesn't hold the jobs up; a stale lock is taken
+// over by one claimer only, however many find it stale at once.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+
+const dir = enterSandbox("schedlock");
+const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_LOCK } = await import("./scheduler.service.ts");
+const { processStart } = await import("../../utils/procstart.ts");
+const { rl } = await import("../../tools/tools.tool.ts");
+
+const children: ChildProcess[] = [];
+after(() => { rl.close(); for (const c of children) c.kill("SIGKILL"); });
+// A live process that isn't ours: `sleep` (not node), or an idle node.
+function live(node = false): number {
+  const c = node ? spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" }) : spawn("sleep", ["60"], { stdio: "ignore" });
+  children.push(c);
+  return c.pid!;
+}
+const lock = () => JSON.parse(readFileSync(SCHEDULER_LOCK, "utf8"));
+const hold = (l: object) => writeFileSync(SCHEDULER_LOCK, JSON.stringify(l) + "\n");
+
+test("a lock held by its live owner is respected, and says who holds it", () => {
+  const pid = live();
+  const started = processStart(pid);
+  assert.ok(started, "the start of a live process can be read");
+  hold({ pid, owner: "watch", since: "2026-12-10T09:00:00.000Z", started });
+  assert.equal(claimScheduler("ui"), false);
+  assert.equal(schedulerOwner()?.pid, pid);
+  assert.match(holderText(schedulerOwner()!), new RegExp(`^a watcher \\(pid ${pid}, since 12/10/2026, `));
+  releaseScheduler();
+  assert.equal(lock().pid, pid, "release leaves another's lock alone");
+  rmSync(SCHEDULER_LOCK);
+});
+
+test("a lock naming a live pid that isn't its owner (a pid reused after a reboot) is taken over", () => {
+  const pid = live();
+  hold({ pid, owner: "watch", since: "2026-12-01T09:00:00.000Z", started: "Mon Dec  1 08:59:58 2026" });
+  assert.equal(schedulerOwner(), null, "nobody holds it");
+  assert.equal(claimScheduler("ui"), true);
+  assert.equal(lock().pid, process.pid);
+  assert.equal(lock().started, processStart(process.pid));
+  releaseScheduler();
+  assert.ok(!existsSync(SCHEDULER_LOCK));
+});
+
+test("a lock with this process's pid that it didn't write is an earlier process's, and is replaced", () => {
+  hold({ pid: process.pid, owner: "watch", started: "an earlier boot" });
+  assert.equal(claimScheduler("ui"), true);
+  assert.equal(lock().owner, "ui");
+  assert.equal(lock().started, processStart(process.pid));
+  releaseScheduler();
+  assert.ok(!existsSync(SCHEDULER_LOCK));
+});
+
+test("an old lock (no start time) holds while its pid is a live node process, not any process", () => {
+  const node = live(true);
+  hold({ pid: node, owner: "ui" });
+  assert.equal(claimScheduler("watch"), false, "a node process: likely the old server, so it keeps it");
+  hold({ pid: live(), owner: "ui" });
+  assert.equal(claimScheduler("watch"), true, "a sleep has the pid now: stale");
+  releaseScheduler();
+});
+
+test("an unreadable lock, or one naming a dead pid, is taken over", () => {
+  writeFileSync(SCHEDULER_LOCK, "{not json");
+  assert.equal(claimScheduler("ui"), true);
+  releaseScheduler();
+  hold({ pid: 2 ** 22 + 12345, owner: "watch", started: "whenever" });
+  assert.equal(claimScheduler("ui"), true);
+  releaseScheduler();
+  assert.ok(!existsSync(SCHEDULER_LOCK));
+});
+
+// Each claimer waits for the same moment, claims, says whether it got it, and keeps it a while.
+const CLAIMER = join(dir, "claimer.mts");
+writeFileSync(CLAIMER, `
+const { claimScheduler } = await import(${JSON.stringify(join(import.meta.dirname, "scheduler.service.ts"))});
+const go = Number(process.argv[2]);
+while (Date.now() < go) { /* wait for the others */ }
+console.log("claimed " + JSON.stringify({ pid: process.pid, got: claimScheduler("watch") }));
+setTimeout(() => process.exit(0), 1_500);
+`);
+function claimer(go: number): Promise<{ pid: number; got: boolean }> {
+  return new Promise((resolve, reject) => {
+    const c = spawn(process.execPath, ["--import", "tsx", CLAIMER, String(go)], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+    children.push(c);
+    let out = "";
+    c.stdout!.on("data", (d) => {
+      out += d;
+      const said = /^claimed (.*)$/m.exec(out);
+      if (said) resolve(JSON.parse(said[1]));
+    });
+    c.on("exit", (code) => reject(new Error(`a claimer exited (${code}) without saying: ${out}`)));
+  });
+}
+
+test("claimers racing for a stale lock end with exactly one holder", { timeout: 60_000 }, async () => {
+  for (let round = 0; round < 2; round++) {
+    hold({ pid: live(), owner: "watch", since: "2026-12-01T09:00:00.000Z", started: "not this process's" });
+    const go = Date.now() + 4_000;
+    const said = await Promise.all([1, 2, 3, 4].map(() => claimer(go)));
+    const got = said.filter((s) => s.got);
+    assert.equal(got.length, 1, `round ${round}: ${JSON.stringify(said)}`);
+    assert.equal(lock().pid, got[0].pid, "and the lock names it");
+    for (const c of children.splice(0)) c.kill("SIGKILL");
+    await new Promise((r) => setTimeout(r, 200));
+    rmSync(SCHEDULER_LOCK, { force: true });
+  }
+});

@@ -3,7 +3,7 @@
 // Results land in camp/inbox.md (and as a macOS notification). When a run finds nothing
 // new, it stays quiet: nothing is written and nothing pings you.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
@@ -22,39 +22,123 @@ import { sandboxAvailable } from "../run/sandbox.service.js";
 import { dateTime } from "../../shared/dates.js";
 import { maybeWriteWeeklyReview } from "../reports/weekly.service.js";
 import { campDir, campFile } from "../../config/paths.js";
+import { processName, processStart } from "../../utils/procstart.js";
+import { w } from "../crew/words.service.js";
 
 // Only one process runs scheduled jobs at a time, so mission control, `npm run watch`, and a
 // background `watch --once` can all be around without the same job running twice. The lock is a
-// small file holding the owner's process id; a lock left by a process that has died is taken over.
+// small file naming its holder: owner ("ui" or "watch"), pid, since, and started, the holder's
+// start time as the system reports it (utils/procstart.ts). A pid alone isn't enough: after a
+// power loss or a kill -9 the file stays, and after a reboot its pid can belong to some other
+// process, which would hold the jobs up forever. So a lock is held only while a process with that
+// pid is alive and started when the lock says; any other lock is stale and is taken over. Start
+// times don't change while the machine sleeps or its clock moves, so a sleeping holder keeps it.
+// A lock written before `started` was kept is held while its pid is a live node process.
 export const SCHEDULER_LOCK = campFile("scheduler.lock");
+const TAKEOVER = `${SCHEDULER_LOCK}.takeover`;
+export type SchedulerLock = { pid: number; owner: string; since?: string; started?: string };
+
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; }
 }
+let myStart: string | null | undefined;
+const ourStart = () => (myStart === undefined ? (myStart = processStart(process.pid)) : myStart);
+const isOurs = (l: SchedulerLock) => l.pid === process.pid && (l.started === undefined ? ourStart() === null : l.started === ourStart());
+
+// Whether the process the lock names is still the one that wrote it. Kept for a few seconds per
+// lock, since the page's state asks on every refresh and on macOS each answer is a `ps`.
+let judged: { raw: string; at: number; live: boolean } | null = null;
+function holderLive(l: SchedulerLock, raw: string): boolean {
+  if (judged && judged.raw === raw && Math.abs(Date.now() - judged.at) < 5_000) return judged.live;
+  let live: boolean;
+  if (l.pid === process.pid) live = isOurs(l); // our pid but not our start: an earlier process that had it
+  else if (l.started) {
+    const now = processStart(l.pid);
+    live = now === null ? alive(l.pid) : now === l.started; // alive but its start unreadable: can't tell, so hold back as before
+  } else live = alive(l.pid) && isNode(l.pid); // the old format: no start time to go by
+  judged = { raw, at: Date.now(), live };
+  return live;
+}
+function isNode(pid: number): boolean {
+  const name = processName(pid);
+  // npm and tsx rename the process they run in (on Linux its comm becomes "npm start" and the like).
+  return name === null ? true : /node|tsx|npm/i.test(name); // alive but nameless: can't tell, so hold back as before
+}
+
+function readLock(): { raw: string | null; lock: SchedulerLock | null } {
+  let raw: string;
+  try { raw = readFileSync(SCHEDULER_LOCK, "utf8"); } catch { return { raw: null, lock: null }; }
+  try {
+    const lock = JSON.parse(raw);
+    return { raw, lock: Number.isInteger(lock?.pid) && lock.pid > 0 ? lock : null };
+  } catch { return { raw, lock: null }; }
+}
+
+// Creates the lock only if there's none, with its contents whole from the first moment: written to
+// a file of its own, then linked into place (a link fails if the name is taken).
+function createLock(owner: string): boolean {
+  const lock: SchedulerLock = { pid: process.pid, owner, since: new Date().toISOString(), ...(ourStart() ? { started: ourStart()! } : {}) };
+  const text = JSON.stringify(lock) + "\n";
+  const tmp = `${SCHEDULER_LOCK}.${process.pid}-${randomUUID().slice(0, 8)}`;
+  try {
+    writeFileSync(tmp, text, { flag: "wx" });
+    linkSync(tmp, SCHEDULER_LOCK);
+    return true;
+  } catch (e: any) {
+    if (e?.code === "EEXIST") return false;
+    try { writeFileSync(SCHEDULER_LOCK, text, { flag: "wx" }); return true; } catch { return false; } // no hard links here
+  } finally { rmSync(tmp, { force: true }); }
+}
+
+// Removing a stale lock happens under a second, short-lived lock, and only if the file is still
+// the one judged stale: two claimers that both find it stale can't both take it, since the second
+// finds the first one's fresh lock in its place. A takeover lock outlives its holder only if that
+// process died in the few milliseconds it holds it; one older than half a minute is cleared, and
+// the claim is tried again on the next tick.
+function removeStale(raw: string | null): boolean {
+  try { writeFileSync(TAKEOVER, String(process.pid), { flag: "wx" }); } catch {
+    try { if (Math.abs(Date.now() - statSync(TAKEOVER).mtimeMs) > 30_000) rmSync(TAKEOVER, { force: true }); } catch { /* gone already */ }
+    return false;
+  }
+  try {
+    if (readLock().raw !== raw) return true; // someone else changed it meanwhile: judge it again
+    rmSync(SCHEDULER_LOCK, { force: true });
+    return true;
+  } finally { rmSync(TAKEOVER, { force: true }); }
+}
+
 export function claimScheduler(owner: string): boolean {
   mkdirSync(campDir(), { recursive: true });
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      writeFileSync(SCHEDULER_LOCK, JSON.stringify({ pid: process.pid, owner, since: new Date().toISOString() }) + "\n", { flag: "wx" });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (createLock(owner)) {
       process.once("exit", releaseScheduler);
       return true;
-    } catch {
-      let held: { pid?: number } = {};
-      try { held = JSON.parse(readFileSync(SCHEDULER_LOCK, "utf8")); } catch { /* unreadable: treat as stale */ }
-      if (held.pid === process.pid) return true;
-      if (held.pid && alive(held.pid)) return false;
-      rmSync(SCHEDULER_LOCK, { force: true }); // its owner is gone
     }
+    const { raw, lock } = readLock();
+    if (raw === null) continue; // released just now
+    if (lock && isOurs(lock)) return true;
+    if (lock && holderLive(lock, raw)) return false;
+    if (lock) console.log(`🔓 Taking over the scheduler lock left by ${holderText(lock)}: the process that wrote it has ended.`);
+    if (!removeStale(raw)) return false;
   }
   return false;
 }
-export function schedulerOwner(): { pid: number; owner: string } | null {
-  try {
-    const held = JSON.parse(readFileSync(SCHEDULER_LOCK, "utf8"));
-    return held.pid && alive(held.pid) ? held : null;
-  } catch { return null; }
+
+// Who holds the lock now, if anyone does.
+export function schedulerOwner(): SchedulerLock | null {
+  const { raw, lock } = readLock();
+  if (!raw || !lock) return null;
+  return isOurs(lock) || holderLive(lock, raw) ? lock : null;
+}
+// "a watcher (pid 4242, since 12/10/2026, 9:00 AM)", for a line in the log.
+export function holderText(l: SchedulerLock): string {
+  const who = l.owner === "ui" ? w("hq") : l.owner === "watch" ? "a watcher" : `"${l.owner}"`;
+  const since = l.since && Number.isFinite(Date.parse(l.since)) ? `, since ${dateTime(l.since)}` : "";
+  return `${who} (pid ${l.pid}${since})`;
 }
 export function releaseScheduler() {
-  try { if (JSON.parse(readFileSync(SCHEDULER_LOCK, "utf8")).pid === process.pid) rmSync(SCHEDULER_LOCK, { force: true }); } catch { /* not ours */ }
+  const { lock } = readLock();
+  if (lock && isOurs(lock)) rmSync(SCHEDULER_LOCK, { force: true });
 }
 
 export const INBOX_PATH = campFile("inbox.md");
