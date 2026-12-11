@@ -32,7 +32,7 @@ const { getProject } = await import("../services/projects/conversations.service.
 const { approvalLevel, providerApproved, skillCommands } = await import("../services/outposts/settings.service.ts");
 const { approvalNow } = await import("../services/run/shell.service.ts");
 const { withExpedition } = await import("../services/run/context.service.ts");
-const { ask: askUser, askOnThePage, openAsks } = await import("../services/run/ask.service.ts");
+const { ask: askUser, askOnThePage, openAsks, declineAsksOf } = await import("../services/run/ask.service.ts");
 const { scheduleJob } = await import("../services/jobs/jobs.service.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 
@@ -228,6 +228,25 @@ test("a project's web access: loosened only on the camp's machine; tightened fro
   await allowed("here", "/api/history", { action: "project.update", id, settings: { approval: "ask" } });
   assert.equal(getProject(id)?.settings?.web, undefined);
   await allowed("away", "/api/history", { action: "project.add", name: "New and careful", settings: { approval: "ask", web: "careful" } }); // a new one: nothing to loosen
+});
+
+test("an answer that comes too late says whether the card was answered or withdrawn, and runs nothing", async () => {
+  askOnThePage();
+  const answered = askUser({ kind: "shell", title: "t", body: "ls" });
+  const a = openAsks().at(-1)!.id;
+  await allowed("away", "/api/answer", { id: a, answer: "n" });
+  assert.equal(await answered, "n");
+  let r = await call("away", "/api/answer", { id: a, answer: "y" });
+  assert.deepEqual([r.status, r.json.error], [404, "That question was already answered"]);
+
+  // Stop (or the run ending) took it down: a yes now isn't "already answered", and runs nothing.
+  const withdrawn = withExpedition({ id: "run-late" }, () => askUser({ kind: "shell", title: "t", body: "touch x" }));
+  const w = openAsks().at(-1)!.id;
+  declineAsksOf("run-late");
+  assert.equal(await withdrawn, "n");
+  r = await call("away", "/api/answer", { id: w, answer: "y" });
+  assert.equal(r.status, 404);
+  assert.match(r.json.error, /^That question was withdrawn: the run that asked it was stopped or has ended, so nothing was done/);
 });
 
 test("the ElevenLabs key: kept only on the camp's machine", async () => {

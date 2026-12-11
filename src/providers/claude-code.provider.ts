@@ -92,8 +92,9 @@ export async function claudeLogin(force = false): Promise<LoginStatus> {
 // ---------- The camp's tools, served to Claude Code ----------
 // An MCP server (inside this process) exposing the agent's camp tools (camptools.provider.ts).
 // stopped: once it says so (Stop, or the budget), a call still waiting its turn in line isn't run.
-function campServer(tools: Tool[], inContext: <R>(fn: () => R) => R, note: () => string | null = () => null, spillAs?: string, stopped: () => boolean = () => false): McpSdkServerConfigWithInstance {
-  return { type: "sdk", name: "camp", instance: campMcp(tools, { inContext, note, spillAs, before: () => (stopped() ? { refuse: NOT_RUN_STOPPED } : undefined) }) };
+// over: aborted when the run has ended, however it did: a question its calls still wait on is withdrawn.
+function campServer(tools: Tool[], inContext: <R>(fn: () => R) => R, note: () => string | null = () => null, spillAs?: string, stopped: () => boolean = () => false, over?: AbortSignal): McpSdkServerConfigWithInstance {
+  return { type: "sdk", name: "camp", instance: campMcp(tools, { inContext, note, spillAs, over, before: () => (stopped() ? { refuse: NOT_RUN_STOPPED } : undefined) }) };
 }
 export { SIDE_BY_SIDE };
 
@@ -141,6 +142,9 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   const inContext = AsyncLocalStorage.snapshot(); // this run's budget, quest, and Stop signal
   const builtins = r.tools.flatMap((t) => (!t.run && "name" in t.def && BUILTIN_FOR[t.def.name] ? [BUILTIN_FOR[t.def.name]] : []));
   const abort = new AbortController();
+  // The run is over (it finished, failed, was stopped, or Claude Code exited): a call of its still
+  // waiting on a question has nobody to answer to, so the question is withdrawn.
+  const over = new AbortController();
   const onAbort = () => abort.abort();
   // The reply the model is writing, until it is all in: a call may start before then (replyin.service.ts).
   let reply = Promise.resolve();
@@ -205,7 +209,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     ...(r.effort ? { effort: r.effort as Options["effort"] } : {}),
     systemPrompt: r.system,
     tools: builtins,                                  // only web search/fetch, if any
-    mcpServers: { camp: campServer(r.tools, inRun, turnNote, r.spillAs, () => abort.signal.aborted) },
+    mcpServers: { camp: campServer(r.tools, inRun, turnNote, r.spillAs, () => abort.signal.aborted, over.signal) },
     canUseTool: async (name, input) => {
       const refused = r.mayUse?.(name);
       if (refused) return { behavior: "deny", message: refused };
@@ -331,6 +335,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   } finally {
     finished();
     endReply();
+    over.abort();
     clearInterval(quietWatch);
     r.signal?.removeEventListener("abort", onAbort);
     void refreshPlanUsage(); // the run used some of your plan: read how full its windows are now

@@ -41,6 +41,19 @@ export const currentExpeditionId = () => store.getStore()?.expeditionId;
 export const currentQuestId = () => store.getStore()?.questId;
 export const currentLedger = () => store.getStore()?.ledger;
 export const currentSignal = () => store.getStore()?.signal;
+
+// The call a piece of work is done for, when a CLI (Claude Code, an ACP runner) asked for it
+// through the camp's tools (camptools.provider.ts): aborted once nobody waits for that call any
+// more (the CLI exited, crashed or gave up on it, or its run ended). A question asked for it is
+// withdrawn then (ask.service.ts). Kept apart from the run's context, which a CLI's calls run in
+// as it was when the run began; a call inside a call (a quest a CLI sent, on a CLI of its own)
+// is gone when either one is.
+const forCall = new AsyncLocalStorage<AbortSignal>();
+export function askingFor<R>(gone: AbortSignal, fn: () => R): R {
+  const outer = forCall.getStore();
+  return forCall.run(outer ? AbortSignal.any([outer, gone]) : gone, fn);
+}
+export const currentCallGone = () => forCall.getStore();
 export const isUnattended = () => store.getStore()?.unattended ?? false;
 // One key per running agent: its quest, else its expedition. Used to tell quests apart when they touch the same file.
 export const currentRunKey = () => store.getStore()?.questId ?? store.getStore()?.expeditionId ?? "solo";

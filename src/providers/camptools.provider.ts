@@ -12,6 +12,7 @@ import { spillOutput } from "../stores/spill.store.js";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { canonical } from "../services/run/oplog.service.js";
+import { askingFor } from "../services/run/context.service.js";
 
 export function toMcpContent(out: ToolOutput) {
   if (typeof out === "string") return [{ type: "text" as const, text: out }];
@@ -50,6 +51,9 @@ export type CampMcpOptions = {
   // A call the same as one still running (below): told as it arrives, and what it returns is
   // called with how the first one came out, and whether this asking was still waiting for it.
   repeat?: (name: string, input: unknown) => ((failed: boolean, unheard: boolean) => void) | void;
+  // Aborted when the run is over, however it ended (done, failed, stopped, the CLI gone): every
+  // question its calls still wait on is withdrawn (askingFor, context.service.ts).
+  over?: AbortSignal;
 };
 
 // What the calls of one run share, however many servers answer them (over HTTP each request gets
@@ -61,8 +65,14 @@ export type CampMcpOptions = {
 //     patience (a quest, an approval waiting on you): it gives up and the model asks again, while
 //     the first is still running. The second isn't run: it waits for the first and gets its
 //     answer, so nothing is done twice. (The same goes for two calls the same sent at once.)
+//     waiting: how many such askings wait for it now.
+//   - which call holds the line, where calls are joined. One given up on, that nothing else waits
+//     for, is withdrawn from (its question comes down) when the CLI sends another call that would
+//     wait behind it: the CLI has moved on, so nobody is left to hear what a yes would do.
 type Answer = { content: ReturnType<typeof toMcpContent>; isError?: true };
-export type CampLine = { tail: Promise<void>; running: Map<string, Promise<Answer>>; join: boolean };
+type Running = { answer: Promise<Answer>; waiting: number };
+type Holder = { forgotten: () => boolean; withdraw: () => void };
+export type CampLine = { tail: Promise<void>; running: Map<string, Running>; join: boolean; holder?: Holder };
 export const campLine = (join = false): CampLine => ({ tail: Promise.resolve(), running: new Map(), join });
 
 // While a call runs, a CLI that asked to hear of progress (a progressToken on the call) is told
@@ -70,6 +80,8 @@ export const campLine = (join = false): CampLine => ({ tail: Promise.resolve(), 
 // not: that is the client's to decide.
 let progressEvery = 15_000;
 export function setCampProgressForTests(ms: number | null) { progressEvery = ms ?? 15_000; }
+
+const NEVER = new AbortController().signal;
 
 // left: for a server on a port, whether the request by that id has been given up by whoever sent it.
 export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campLine(), left?: (requestId: string | number) => boolean): McpServer {
@@ -83,7 +95,8 @@ export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campL
       ...(SIDE_BY_SIDE.has(t.def.name) ? { annotations: { readOnlyHint: true as const } } : {}) });
   }
   const failed = (text: string): Answer => ({ content: [{ type: "text", text }], isError: true });
-  const runOne = async (name: string, input: unknown, gone: () => boolean): Promise<Answer> => {
+  // cut: aborted once nobody is waiting for this call (or the run is over): its questions are withdrawn.
+  const runOne = async (name: string, input: unknown, gone: () => boolean, cut: AbortSignal): Promise<Answer> => {
     const handler = handlers.get(name);
     const went = o.before?.(name, input);
     if (went && "refuse" in went) return failed(went.refuse);
@@ -91,19 +104,22 @@ export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campL
     const broke = (text: string) => { o.after?.(call, null, text, gone()); return failed(text); };
     if (!handler) return broke(`Unknown tool: ${name}`);
     let out: ToolOutput;
-    try { out = await o.inContext(() => handler(input)); }
+    try { out = await o.inContext(() => askingFor(cut, () => handler(input))); }
     catch (err: any) { return broke(`Error: ${err?.stderr || err?.message || err}`); }
     o.after?.(call, out, undefined, gone());
     const extra = o.note?.() ?? null;
     return { content: [...toMcpContent(o.spillAs ? spillOutput(out, o.spillAs) : clipOutput(out)), ...(extra ? [{ type: "text" as const, text: extra }] : [])] };
   };
-  const inLine = async (name: string, input: unknown, gone: () => boolean): Promise<Answer> => {
-    if (SIDE_BY_SIDE.has(name)) return runOne(name, input, gone);
+  const inLine = async (name: string, input: unknown, gone: () => boolean, cut: AbortSignal, me?: Holder): Promise<Answer> => {
+    if (SIDE_BY_SIDE.has(name)) return runOne(name, input, gone, cut);
+    if (line.holder?.forgotten()) line.holder.withdraw();
     const ahead = line.tail;
     let done!: () => void;
     line.tail = new Promise<void>((ok) => { done = ok; });
     await ahead;
-    try { return await runOne(name, input, gone); } finally { done(); }
+    if (me) line.holder = me;
+    try { return await runOne(name, input, gone, cut); }
+    finally { if (line.holder === me) line.holder = undefined; done(); }
   };
   server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listed as any }));
   server.server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
@@ -115,19 +131,35 @@ export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campL
     }, progressEvery);
     beat?.unref();
     const gone = () => extra.signal.aborted || !!left?.(extra.requestId);
+    // A call that runs side by side (a quest, above all) goes on when it's given up on, and what it
+    // does still counts (the plan board keeps a step's outcome), so its questions are withdrawn
+    // only when the run is over. One in the line is withdrawn from once nobody waits for it.
+    const cut = (own: AbortSignal) => {
+      if (SIDE_BY_SIDE.has(name)) return o.over ?? NEVER;
+      return o.over ? AbortSignal.any([o.over, own]) : own;
+    };
     try {
-      if (!line.join) return await inLine(name, input, gone);
+      // Not joined: a call given up on has nobody to hear it from then on (the same asked again is
+      // a call of its own), so its questions are withdrawn at once.
+      if (!line.join) return await inLine(name, input, gone, cut(extra.signal));
       const key = `${name}\n${canonical(input)}`;
       const first = line.running.get(key);
       if (first) {
         const told = o.repeat?.(name, input);
-        const answer = await first;
+        first.waiting++;
+        let answer: Answer;
+        try { answer = await first.answer; } finally { first.waiting--; }
         told?.(!!answer.isError, gone());
         return answer;
       }
-      const answer = inLine(name, input, gone);
-      line.running.set(key, answer);
-      try { return await answer; } finally { line.running.delete(key); }
+      // Joined: one given up on is kept going for the same call asked again, so it is withdrawn
+      // from only once the CLI has moved on to another (inLine), or the run is over.
+      const own = new AbortController();
+      const mine: Running = { answer: null as unknown as Promise<Answer>, waiting: 0 };
+      const me: Holder = { forgotten: () => gone() && !mine.waiting, withdraw: () => own.abort() };
+      mine.answer = inLine(name, input, gone, cut(own.signal), me);
+      line.running.set(key, mine);
+      try { return await mine.answer; } finally { line.running.delete(key); }
     } finally { if (beat) clearInterval(beat); }
   });
   return server;

@@ -14,7 +14,7 @@ process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run
 
 const { runAgent } = await import("../../src/services/run/agent.service.ts");
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
-const { ask, askOnThePage, openAsks } = await import("../../src/services/run/ask.service.ts");
+const { ask, askOnThePage, openAsks, answerAsk, wasWithdrawn } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { enqueue, stopWork, runningWork } = await import("../../src/services/run/queue.service.ts");
 const { lockFolders } = await import("../../src/services/projects/folderlock.service.ts");
@@ -106,6 +106,24 @@ test("Stop during the first of three calls: the second isn't written, the third 
   assertWellFormed(sent, "what was sent when it was picked up");
   assert.deepEqual(resultsOf(sent[2]).map((b: any) => b.content).slice(1), [NOT_RUN_STOPPED, NOT_RUN_STOPPED]);
   assert.ok(sent[2].content.some((b: any) => b.text === SENT_BACK_NOTE));
+});
+
+test("Stop while a card waits on the API loop: the card comes down, the run is stopped, and a yes after it runs nothing", async () => {
+  const ran: string[] = [];
+  const bash = tool("bash", async ({ command }) => ((await ask({ kind: "shell", title: "Run it?", body: command })) === "y" ? (ran.push(command), `ran ${command}`) : "declined"));
+  script = () => ({ tools: [{ name: "bash", input: { command: "git push" } }] });
+  let finished!: Promise<any>;
+  const work = enqueue({ label: "stop-card", run: (signal, id) => (finished = withExpedition({ id, signal }, () => runAgent(specWith([bash]) as any, "Push it", { plain: true }))) });
+  while (!openAsks().length) await soon();
+  const [card] = openAsks();
+  stopWork(work.id);
+  const r = await finished;
+  assert.equal(r.status, "stopped");
+  assert.deepEqual(openAsks(), []);
+  assert.ok(events.some((e) => e.type === "answered" && e.id === card.id && e.answer === "n"), "the page is told it's down");
+  assert.equal(answerAsk(card.id, "y"), false);
+  assert.equal(wasWithdrawn(card.id), true);
+  assert.deepEqual(ran, []);
 });
 
 test("a call already under way when Stop comes puts up no card: on a stopped run, a question is answered no at once", async () => {
