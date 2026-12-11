@@ -45,7 +45,8 @@ jobs:
       # The smoke run (npm run smoke, tests/smoke/): a throwaway outpost, made in a temp folder on free
       # ports and launched from its own star chart, takes one task from plan to finish through a stop,
       # a resume and a restart, against a stand-in model. After the page is built, so its pages are
-      # fetched too.
+      # fetched too. The whole stop / resume / restart grid (npm run smoke:grid) is too slow for
+      # every PR: grid.yml runs it on PRs that touch the run loop, and nightly.
       - name: Smoke run of an outpost
         run: npm run smoke
 
@@ -134,7 +135,7 @@ jobs:
         run: npm ci
 
       # The same smoke run on macOS, where the outposts people use run (the page isn't built here,
-      # so its pages aren't fetched).
+      # so its pages aren't fetched). The grid runs on macOS in grid.yml's nightly.
       - name: Smoke run of an outpost
         run: npm run smoke
 
