@@ -24,7 +24,7 @@ npm run eval -- --trials 3                  # each case three times: a pass rate
 npm run eval -- --list                      # what the cases are
 ```
 
-Each case runs in its own process and a throwaway camp, capped at $2 (`EVAL_CASE_BUDGET`). One pass over all 30 cases cost about $1.80 when the baseline was recorded (most cases a few cents, the loop cases $0.01 to $0.12, the size cases $0.03 to $0.27). The run is printed and saved to `evals/results/<time>.json` (local, not committed).
+Each case runs in its own process and a throwaway camp, capped at $2 (`EVAL_CASE_BUDGET`). One pass over all 30 cases cost about $1.80 when the baseline was recorded (most cases a few cents, the loop cases $0.01 to $0.12, the size cases $0.03 to $0.31). The run is printed and saved to `evals/results/<time>.json` (local, not committed).
 
 A case passes when every **required** check passes. Checks are plain rules over what happened (the files, the tool calls, the order of events); the judge (a Claude model reading the answer) is used only where a rule can't decide. `--no-judge` skips it.
 
@@ -187,9 +187,13 @@ With no baseline recorded, `--compare` has nothing to compare with and a failed 
 
 ### The recorded baseline
 
-The committed baseline was recorded on 2026-12-11 (after #612, commit `1029348`), on the subscription runtime (`claude-code`, `claude` 2.1.296) with the default models (Sonnet 5.5 throughout) and none of your own settings: five trials of each of the 30 cases (about $9.10 at the API's prices; the subscription isn't billed by the token). 29 cases pass all five times. `loop-plan-order` passes four: in the other the stand-in said no to `ls tools/count-teams.mjs links/*/tools/count-teams.mjs 2>&1`, then no again when the Quartermaster asked whether the approved command could be run, so there was no team count and the Scribe rightly saved nothing. Its line is 4 of 5, as recorded.
+The committed baseline was recorded on 2026-12-11 (after #617, commit `b1b68da`), on the subscription runtime (`claude-code`, `claude` 2.1.345, Agent SDK 0.3.341) with the default models (Sonnet 5.5 throughout) and none of your own settings: five trials of each of the 30 cases (about $9.00 at the API's prices; the subscription isn't billed by the token). All 30 cases pass all five times.
 
-It is the second recording of that day. The first (after #605, commit `c1294e5`, about $7.90, all 30 passing every time) was made before four changes, and the two set side by side, summing each case's medians, are what those changes did:
+It is the third recording of that day, made after the stand-in was changed to approve a case's own check and a try of its code (#616) and after two writers sent in one reply got their worktrees back on the newer CLI (#617). Against the second, summing each case's medians: the stand-in refused 32 shell commands in the 150 trials where it had refused 79, and no trial lost a check to one. Tokens in did not fall with them: 3,049,539 → 3,181,643 (1.04×), cost $1.69 → $1.75, time 552 s → 519 s. The cases move both ways (`loop-parallel-writers` 139,608 → 181,543 now that each writer works in a worktree, `size-4-multifile` 313,805 → 400,963, `loop-resume-restored` 42,110 → 27,953, `size-3-feature` 171,737 → 150,330), and the CLI and the SDK changed between the two as well, so no one of these is the stand-in's doing alone. The one-turn cases read the same to within 7 tokens, so the newer CLI adds nothing of its own to a prompt.
+
+The second recording (after #612, commit `1029348`, `claude` 2.1.296) was five trials of each of the 30 cases (about $9.10). 29 cases passed all five times. `loop-plan-order` passed four: in the other the stand-in said no to `ls tools/count-teams.mjs links/*/tools/count-teams.mjs 2>&1`, then no again when the Quartermaster asked whether the approved command could be run, so there was no team count and the Scribe rightly saved nothing. Its line was kept as 4 of 5, as recorded.
+
+The first of that day (after #605, commit `c1294e5`, about $7.90, all 30 passing every time) was made before four changes, and the first and second set side by side, summing each case's medians, are what those changes did:
 
 - The 25 cases none of them changed read 0.90× the tokens in (2,228,280 → 2,016,281) for about the same cost ($1.05 → $1.02). Part of that is the Figma tools no longer being sent where Figma isn't linked (#609, about 830 tokens on each of the Artificer's calls); part is fewer trials losing a round to a refused command, which moves a case's median by a whole call (`artificer-bugfix` 77,507 → 43,726).
 - `size-1-typo` and `size-2-function` go straight to the Artificer with no plan (#611): 0.77× the tokens in (222,042 → 171,516), and "no plan was drawn up" passes every time.
