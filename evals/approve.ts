@@ -92,8 +92,8 @@ function readCard(body: string): { command: string; dir: string } | null {
 }
 
 // A part that only looks and changes nothing: a listing inside the sandbox, where it is, or
-// something printed (plain words, and the exit code: echo exit $?, echo "EXIT:$?", echo ---).
-const ECHO_WORD = `(?:[\\w:=.,+-]+|\\$\\?|"[\\w :=.,+-]*(?:\\$\\?[\\w :=.,+-]*)*"|'[\\w :=.,+-]*')`;
+// something printed (plain words, and the exit code: echo exit $?, echo exit=$?, echo "EXIT:$?", echo ---).
+const ECHO_WORD = `(?:[\\w:=.,+-]+(?:\\$\\?)?|\\$\\?|"[\\w :=.,+-]*(?:\\$\\?[\\w :=.,+-]*)*"|'[\\w :=.,+-]*')`;
 const ECHO = new RegExp(`^echo(?: ${ECHO_WORD})*$`);
 function looksOnly(part: string): boolean {
   const p = part.replace(/\s+/g, " ").replace(/ (2>&1|2>\/dev\/null)$/, "");

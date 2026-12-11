@@ -133,6 +133,7 @@ test("the stand-in for the user approves a case's command however it's usually s
   await yes('node tools/count-teams.mjs; echo "EXIT_CODE=$?"');
   await yes('node tools/count-teams.mjs; echo "exit code: $?"');
   await yes("node tools/count-teams.mjs; echo exit $?");
+  await yes("node tools/count-teams.mjs; echo exit=$?");
   await yes("node tools/count-teams.mjs && echo OK");
   await yes("node tools/count-teams.mjs; echo ---; ls -A");
   await yes('ls tools links 2>&1; node tools/count-teams.mjs; echo "exit=$?"');
@@ -162,6 +163,7 @@ test("the stand-in for the user approves a case's command however it's usually s
   await no('node tools/count-teams.mjs; echo "$(cat /etc/passwd)"');
   await no('node tools/count-teams.mjs; echo "$HOME $?"');
   await no("node tools/count-teams.mjs; echo $HOME");
+  await no("node tools/count-teams.mjs; echo exit=$HOME");
   await no("node tools/count-teams.mjs; echo *");
   await no('node tools/count-teams.mjs; echo "exit: $?" > data/teams.json');
   await no("node tools/count-teams.mjs; echo hi >> data/teams.json");
