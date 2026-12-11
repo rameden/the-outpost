@@ -87,6 +87,7 @@ export async function makeThrowaway(o: Options = {}) {
     OUTPOSTS_DIR: home,
     OUTPOST_SECRETS: "file",   // secrets in the outpost's own folder, never the keychain
     CAMP_SEMANTIC: "off",      // no embedding model is fetched for an outpost that lives a minute
+    CAMP_NOTIFY: "off",        // its jobs' reports don't reach your screen
     ...o.env,
   });
   // Settings from the shell this was started in that would change what the run is: LAN mode, plans that skip approval.
