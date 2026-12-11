@@ -1,7 +1,8 @@
 // The feed reducer: several expeditions at once, replies streaming in, approvals, and Stop.
 import { describe, expect, test } from "vitest";
 import type { CampEvent } from "../types/camp.ts";
-import { addSysLine, applyEvent, closeRuns, emptyFeed, findNodes, runningCount, stepState, worksInRepo, type ExpNode, type FeedState, type PlanNode } from "./reducer.ts";
+import { addSysLine, applyEvent, closeRuns, emptyFeed, findNodes, runningCount, stepState, worksInRepo, type ExpNode, type FeedNode, type FeedState, type PlanNode, type QuestNode } from "./reducer.ts";
+import { longFeed } from "./feed.fixtures.ts";
 
 // Events as the server sends them: numbered in order, a second apart.
 type Body = CampEvent extends infer E ? (E extends CampEvent ? Omit<E, "seq" | "time"> : never) : never;
@@ -609,5 +610,30 @@ describe("times a log row reads", () => {
     expect(tool).not.toHaveProperty("time");
     expect(quest).toMatchObject({ status: "done", nodes: [{ kind: "tool" }] });
     expect(quest).not.toHaveProperty("ended");
+  });
+});
+
+// Audit U4: a streamed word copies only the path down to its message (its run, its quest, the
+// message), so every other card keeps its identity and whatever is worked out from it is skipped.
+describe("a delta leaves the rest of the feed alone", () => {
+  const same = (a: FeedNode[], b: FeedNode[]) => a.filter((n, i) => n !== b[i]).map((n) => n.id);
+  test.each([false, true])("streaming in the newest runs, or the oldest (%s)", (first) => {
+    const { state: s, streams } = longFeed(400, { first });
+    const st = streams[4]; // the middle quest of the second run that's out
+    const next = applyEvent(s, { type: "text_delta", ...st, delta: " more", seq: s.lastSeq + 1, time: "2026-12-11T10:00:00.000Z" } as CampEvent);
+    const run = s.items.find((n): n is ExpNode => n.kind === "exp" && n.expId === st.expeditionId)!;
+    const quest = s.open[st.expeditionId].quests[st.questId].node;
+    expect(same(s.items, next.items)).toEqual([run.id]);
+    const after = next.items.find((n): n is ExpNode => n.id === run.id)!;
+    expect(same(run.nodes, after.nodes)).toEqual([quest]);
+    const q = (x: ExpNode) => x.nodes.find((n): n is QuestNode => n.id === quest)!;
+    const changed = same(q(run).nodes, q(after).nodes);
+    expect(changed).toHaveLength(1);
+    expect(q(after).nodes.find((n) => n.id === changed[0])).toMatchObject({ kind: "msg", streaming: true, text: expect.stringMatching(/ more$/) });
+    expect(next.open).toBe(s.open);
+    expect(next.quests).toBe(s.quests);
+    expect(next.asks).toBe(s.asks);
+    expect(next.crew).toBe(s.crew);
+    expect(next.live).toBe(s.live);
   });
 });
