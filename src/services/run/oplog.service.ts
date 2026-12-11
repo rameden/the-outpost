@@ -30,11 +30,11 @@ import { campDir } from "../../config/paths.js";
 import type { Work } from "./context.service.js";
 
 export const OPS_DIR = campDir("ops");
-// The tools whose calls change something outside the conversation. tickets and calendar only change
-// something for some actions; journals() below says which, but they must be here to be wrapped at all.
+// The tools whose calls change something outside the conversation. tickets, calendar and wiki_write
+// only change something for some actions; journals() below says which, but they must be here to be wrapped at all.
 // (An MCP connector's tools aren't named here: each one that isn't known to be read-only says what
 // its calls are known by, Tool.journalAs, and every call of it is journaled. mcp.service.ts.)
-export const JOURNALED = new Set(["tickets", "calendar", "bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay"]);
+export const JOURNALED = new Set(["tickets", "calendar", "bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay", "wiki_write"]);
 // A command that only reads, or checks (tests, linters, builds, type checks), is run afresh every
 // time: its answer is the point, and an old one would be stale.
 const VERIFYING = [
@@ -191,6 +191,8 @@ export function journals(tool: string, input: any): boolean {
   if (tool === "tickets") return input?.action === "create" || input?.action === "update";
   // Adding a Google Calendar event (gcal.service.ts) is a change; reading the calendar isn't.
   if (tool === "calendar") return input?.action === "add";
+  // Appending to a camp wiki page (wiki.service.ts) adds an entry each time; replacing it leaves the same page.
+  if (tool === "wiki_write") return input?.mode !== "replace";
   if (!JOURNALED.has(tool)) return false;
   if (tool !== "bash") return true;
   // A background process (procs.service.ts) can't be handed back to a run that's picked up again:

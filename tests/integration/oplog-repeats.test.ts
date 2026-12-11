@@ -218,3 +218,37 @@ test("O5: unattended, a picked-up MCP change is held back and a knowing retry is
   assert.equal(state.asked, 2);
   assert.equal(state.listed, 2);
 });
+
+// ---------- wiki_write (O6) ----------
+// The Scribe appends a dated entry to a wiki note with npm test beside it. The outpost closes
+// during npm test, so the turn's answers are never saved: the run picked up carries on from a
+// transcript where the append was answered "Interrupted", and asks for it again.
+const { wikiWrite, WIKI_DIR } = await import("../../src/services/memory/wiki.service.ts");
+const { readFileSync } = await import("node:fs");
+const note = (content: string) => ({ name: "wiki_write", input: { section: "notes", page: "release-steps", summary: "How a release goes out", content, sources: ["docs/release.md"] } });
+const entries = (text: string) => readFileSync(join(WIKI_DIR, "notes", "release-steps.md"), "utf8").split(text).length - 1;
+
+test("O6: a wiki append cut off before its answer was saved isn't appended again when the task is picked up", async () => {
+  const { shell } = remote();
+  const { brokeOff, finished } = runsIn("t-o6", [shell, wikiWrite(["notes"])]);
+  await brokeOff([{ tools: [note("Tag, then push the tag."), long] }]);
+  assert.equal(entries("Tag, then push the tag."), 1);
+
+  await finished([{ tools: [note("Tag, then push the tag.")] }, { text: "Saved." }]);
+  assert.match(sent(0), /Interrupted/, "picked up from a transcript without the append's answer");
+  assert.equal(entries("Tag, then push the tag."), 1, "the entry is on the page once");
+  assert.match(JSON.stringify(api.seen[1]?.body.messages.at(-1)), /Recorded result reused/, "and the crew is told so");
+});
+
+test("O6: an append the crew makes twice on purpose, or with other words after a pick-up, is added each time", async () => {
+  const { shell } = remote();
+  const twice = runsIn("t-o6-twice", [shell, wikiWrite(["notes"])]);
+  await twice.finished([{ tools: [note("Bump the version.")] }, { tools: [note("Bump the version.")] }, { text: "Saved twice." }]);
+  assert.equal(entries("Bump the version."), 2, "the same words twice in one run: two entries");
+
+  const other = runsIn("t-o6-other", [shell, wikiWrite(["notes"])]);
+  await other.brokeOff([{ tools: [note("Write the changelog."), long] }]);
+  await other.finished([{ tools: [note("Write the changelog.")] }, { tools: [note("Write the changelog, then tag.")] }, { text: "Saved." }]);
+  assert.equal(entries("Write the changelog.\n"), 1, "the cut-off append, once");
+  assert.equal(entries("Write the changelog, then tag."), 1, "the new words, added");
+});

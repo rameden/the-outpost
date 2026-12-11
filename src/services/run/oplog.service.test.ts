@@ -180,6 +180,13 @@ test("a command killed by the outpost closing comes back in words, not a throw, 
   next.end();
 });
 
+test("a wiki append is journaled, so a resumed run doesn't add the entry twice; a replace isn't, since a repeat leaves the same page (O6)", () => {
+  const entry = { section: "notes", page: "p", summary: "s", content: "c", sources: ["x"] };
+  assert.ok(journals("wiki_write", entry), "append is the default");
+  assert.ok(journals("wiki_write", { ...entry, mode: "append" }));
+  assert.ok(!journals("wiki_write", { ...entry, mode: "replace" }));
+});
+
 test("tickets and calendar changes are journaled, so a resumed run doesn't file or add them twice; reads still run afresh", async () => {
   for (const [name, change, read] of [
     ["tickets", { action: "create", title: "Bug" }, { action: "list" }],
@@ -303,6 +310,7 @@ const CHANGES: Record<string, object> = {
   browser_key: { key: "Enter" },
   figma_comment: { file: "abc", message: "Spacing is off" },
   bug_report_replay: { id: "r1" },
+  wiki_write: { section: "notes", page: "release-steps", summary: "Releases", content: "Tag first.", sources: ["docs/release.md"] },
 };
 // Where a run breaks off, as a crash leaves it.
 const STAGES = ["before started", "after started", "after the effect", "after done"] as const;
