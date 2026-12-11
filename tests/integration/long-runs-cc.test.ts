@@ -19,7 +19,7 @@ const { useQueryForTests } = await import("../../src/providers/claude-code.provi
 const { runAgent } = await import("../../src/services/run/agent.service.ts");
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
-const { RUNS_DIR, runsSettled } = await import("../../src/stores/runstore.store.ts");
+const { RUNS_DIR, runsSettled, savedRun } = await import("../../src/stores/runstore.store.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
 const { MAX_TOOL_OUTPUT } = await import("../../src/utils/tool-output.ts");
 const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
@@ -77,7 +77,7 @@ test("on Claude Code, a run that broke off leaves its transcript, and the reply 
   await assert.rejects(withExpedition({ id: "e1", thread: "t-cc" }, () => runAgent(specWith([shell]) as any, "Open the pull request, then announce it", { plain: true })));
   assert.deepEqual(ran, ["gh pr create"]);
   await runsSettled();
-  const left = JSON.parse(readFileSync(file, "utf8"));
+  const left = savedRun(file)!;
   assert.match(JSON.stringify(left.messages), /gh pr create[\s\S]*did gh pr create/);
 
   useQueryForTests(fakeSession([], "Announced.") as any);

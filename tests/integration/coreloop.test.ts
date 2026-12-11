@@ -577,7 +577,7 @@ test("the summary says which folders nothing checked, without the Quartermaster 
 // ---------- A run that broke off with a plan standing, picked up again ----------
 
 test("a plan picked up after its run broke off: the step that finished isn't sent again, and the step that was cut off gets its own transcript back", async (t) => {
-  const { RUNS_DIR, runsSettled } = await import("../../src/stores/runstore.store.ts");
+  const { RUNS_DIR, runsSettled, savedRun } = await import("../../src/stores/runstore.store.ts");
   const { setRetryWaitsForTests } = await import("../../src/services/run/retry.service.ts");
   const { readdirSync } = await import("node:fs");
   setRetryWaitsForTests([]); // a reply that fails here fails for good: nothing is asked for again after a wait
@@ -608,7 +608,7 @@ test("a plan picked up after its run broke off: the step that finished isn't sen
   const board = JSON.parse(readFileSync(`${RUNS_DIR}/pick-1_plan-board.json`, "utf8"));
   assert.equal(board.run, "pick-1");
   assert.deepEqual(board.done, [{ n: 1, who: "Scribe", report: "Scribe: draft, done." }]);
-  assert.equal(JSON.parse(readFileSync(`${RUNS_DIR}/pick-1_scribe.json`, "utf8")).work, "step:2", "the saved transcript says which step it was for");
+  assert.equal(savedRun(`${RUNS_DIR}/pick-1_scribe.json`)?.work, "step:2", "the saved transcript says which step it was for");
 
   // The reply that picks it up. Its Quartermaster asks for step 1 again (twice), then for step 2.
   events.length = 0; api.seen.length = 0; turn = 0; polishFails = false;
