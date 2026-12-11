@@ -169,3 +169,34 @@ test("background processes are never replayed: a resumed run starts them again, 
   assert.deepEqual(notes, []);
   next.end();
 });
+
+test("what a broken-off run did is carried through any number of runs that pick it up and break off in turn", async () => {
+  const done: string[] = [];
+  const bash = { def: { name: "bash", description: "bash", input_schema: { type: "object" as const, properties: {} } }, run: async (input: any) => { done.push(input.command); return `ran ${input.command}`; } };
+  const pr = { command: "gh pr create --fill" };
+  const cut = { command: "git push origin feature" };
+  // Run 1 pushes, starts a second push that the outpost cuts off, and breaks off.
+  const one = new OpJournal("t-chain:scribe", "e1:q1:scribe:1", undefined, "e1");
+  one.begin();
+  await journaled(bash as any, one, () => {}).run!(push);
+  one.started(one.opId("bash", cut), "bash");
+  one.abandon();
+  // Run 2 picks it up, opens the pull request, and breaks off before it gets back to the push.
+  const two = new OpJournal("t-chain:scribe", "e2:q1:scribe:2", "e1", "e2");
+  two.begin();
+  await journaled(bash as any, two, () => {}).run!(pr);
+  two.abandon();
+  // Runs 3 and 4 pick that up and break off having done nothing; run 5 picks it up and redoes it all.
+  for (const [n, from] of [[3, "e2"], [4, "e3"]] as const) {
+    const j = new OpJournal("t-chain:scribe", `e${n}:q1:scribe:${n}`, from, `e${n}`);
+    j.begin(); j.abandon();
+  }
+  const five = new OpJournal("t-chain:scribe", "e5:q1:scribe:5", "e4", "e5");
+  five.begin();
+  const again = journaled(bash as any, five, () => {});
+  assert.match(String(await again.run!(push)), /Recorded result reused[\s\S]*ran git push origin main/, "run 1's push isn't made again");
+  assert.match(String(await again.run!(pr)), /Recorded result reused[\s\S]*ran gh pr create/, "run 2's pull request isn't opened again");
+  await assert.rejects(again.run!(cut), /its outcome was never recorded/, "run 1's cut-off push is still to be checked");
+  assert.deepEqual(done, [push.command, pr.command]);
+  five.end();
+});
