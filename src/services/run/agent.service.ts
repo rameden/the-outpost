@@ -58,6 +58,7 @@ import { afterFallback, FALLBACK_BETA, fallsBack } from "./fallback.service.js";
 import { allSkillDirs, alwaysBlock, alwaysOn, fitsBlock, skillIndex, skillNames } from "./skillindex.service.js";
 import { announcingFiles } from "./filecards.service.js";
 import { runTurnTools } from "./turntools.service.js";
+import { RouteTranscript } from "./transcript.service.js";
 import { crewBegan, crewDone, crewPage } from "../browser/browser.service.js";
 export type { Effort } from "../outposts/settings.service.js";
 
@@ -577,24 +578,15 @@ export async function runAgent(
       requestTokens: reqTokens(),
     });
   }
-  // On a switch, each provider gets a transcript it can take: reasoning another model wrote stays
-  // with that model (Claude only takes back its own signed thinking), and so does the signature
-  // Gemini puts on its tool calls (Claude refuses a field it doesn't know; providers.provider.ts gives
-  // Gemini a stand-in for calls it didn't make). Tool-call ids are made unique and in the form every
-  // provider accepts.
-  const authorOf = new WeakMap<object, string>();
-  const usedIds = new Set<string>();
-  if (restored) {
-    restored.messages.forEach((m, i) => { if (restored.authors?.[i]) authorOf.set(m, restored.authors[i]!); });
-    for (const m of messages) if (m.role === "assistant" && Array.isArray(m.content)) for (const b of m.content as any[]) if (b?.type === "tool_use") usedIds.add(String(b.id));
-  }
+  // On a switch, each provider gets a transcript it can take (transcript.service.ts).
+  const transcript = new RouteTranscript(restored, messages);
   // Saved after every message added (written in the background: what's on disk may be a save or two
   // behind, which the journal covers, as runstore.store.ts says).
   // Once the run is cut off (the outpost is closing, or you pressed Stop) nothing more is saved:
   // what's on disk is the run as it stood then, which is what gets picked up or resumed. (Saved
   // after that, it would hold "aborted" as the result of a call that was under way, and the same
   // call made again would no longer be known to the journal as the one that may have got half-way.)
-  const saveRun = () => { trace.sync(messages); if (campClosing() || signal?.aborted) return; store?.save({ model, turn, messages, authorOf: (m) => authorOf.get(m), ops: journal?.callCounts() ?? [] }); };
+  const saveRun = () => { trace.sync(messages); if (campClosing() || signal?.aborted) return; store?.save({ model, turn, messages, authorOf: (m) => transcript.authorOf(m), ops: journal?.callCounts() ?? [] }); };
   const add = (m: Anthropic.MessageParam) => { messages.push(m); sizer.addMessage(m); saveRun(); };
 
   // ---------- Keeping within the context ----------
@@ -628,21 +620,6 @@ export async function runAgent(
     }
     compactedAt = reqTokens();
   };
-  const forRoute = (list: Anthropic.MessageParam[], target: string): Anthropic.MessageParam[] => list.map((m) => {
-    if (m.role !== "assistant" || !Array.isArray(m.content) || authorOf.get(m) === target) return m;
-    const toClaude = !otherModel(target);
-    const kept = (m.content as any[]).filter((b) => !(b?.type === "thinking" || b?.type === "redacted_thinking") || (toClaude && !!b.signature && !otherModel(authorOf.get(m) ?? "")))
-      .map((b) => { if (b?.type !== "tool_use" || !("thought_signature" in b)) return b; const { thought_signature: _, ...call } = b; return call; });
-    const same = kept.length === m.content.length && kept.every((b, i) => b === (m.content as any[])[i]);
-    return same ? m : { ...m, content: kept.length ? kept : [{ type: "text", text: "(continued)" }] } as Anthropic.MessageParam;
-  });
-  const fixIds = (content: any[]) => content.map((b, i) => {
-    if (b?.type !== "tool_use") return b;
-    let id = String(b.id ?? "");
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || usedIds.has(id)) id = `toolu_auto_${turn}_${i}`;
-    usedIds.add(id);
-    return id === b.id ? b : { ...b, id };
-  });
   const retryAfterOf = (err: any): number | undefined => {
     if (err instanceof ProviderError) return err.retryAfterMs;
     const h = err?.headers;
@@ -734,7 +711,7 @@ export async function runAgent(
   });
 
   reviewAtEnd = () => {
-    reviewer?.finish(() => structuredClone(router ? forRoute(messages, model) : messages));
+    reviewer?.finish(() => structuredClone(router ? transcript.forRoute(messages, model) : messages));
     codeReviewer?.finish(() => structuredClone(messages));
   };
 
@@ -895,7 +872,7 @@ export async function runAgent(
       for (let attempt = 0, got = false; !got; attempt++) {
         if (signal?.aborted) { turn--; return finish("stopped", stoppedWithHandoff()); }
         route = servedBy();
-        const outgoing = router || restored ? forRoute(messages, model) : messages;
+        const outgoing = router || restored ? transcript.forRoute(messages, model) : messages;
         try {
           resp = await send(outgoing, (delta) => emit({ type: "text_delta", ...me, delta }));
           got = true;
@@ -929,7 +906,7 @@ export async function runAgent(
           if (!(await pause(wait, signal))) return finish("stopped", stoppedWithHandoff());
         }
       }
-      if (router) resp.content = fixIds(resp.content);
+      if (router) resp.content = transcript.fixIds(resp.content, turn);
       // Another model carried on after this one declined: say so, and keep only what carries over.
       const { content: kept, live } = afterFallback(resp.content);
       for (const b of resp.content) {
@@ -940,7 +917,7 @@ export async function runAgent(
       }
       if (Array.isArray(resp.usage.iterations) && resp.usage.iterations.some((i: any) => i?.type === "fallback_message")) fellBack = true; // (a later reply in a conversation that already fell back has no block)
       const reply: Anthropic.MessageParam = { role: "assistant", content: kept as unknown as Anthropic.ContentBlockParam[] };
-      authorOf.set(reply, model);
+      transcript.author(reply, model);
       add(reply);
       const turnUsage = {
         input: resp.usage.input_tokens,
