@@ -1132,7 +1132,7 @@ export async function runAgent(
   // already there if the process goes this instant, and the transcript's last saves are written as it exits.
   const close = (r: AgentResult) => {
     crewDone(spec.id); // (they're no longer using the browser, and nothing waits to be given back to them)
-    const left = leftBy(r.status);
+    const left = leftBy(r.status, signal);
     if (left) { journal?.abandon(left === "stopped"); store?.abandon(); return; }
     journal?.end();
     store?.finish();

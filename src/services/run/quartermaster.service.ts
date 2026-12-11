@@ -87,8 +87,8 @@ export const rosterLines = () => [
 // with it. These (and full and authors) cross a restart on the board (planboard.store.ts, review),
 // as do where each step's transcript was kept (sessions) and who was named (carrySessions).
 // out: how many quests this run has out now. linked: folders this run linked itself (start_project),
-// kept with the conversation so its next turns have them too. over: the run has ended (keepBoard).
-type Expedition = { planApproved: boolean; over?: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; id?: string; project?: string; shown?: string;
+// kept with the conversation so its next turns have them too.
+type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; id?: string; project?: string; shown?: string;
   board?: PlanBoard; reviewed?: boolean; authors?: Set<string>; full?: boolean; // full: a {quest} went out that wasn't sent as a small change
   earlier?: string[];
   unchecked?: Map<string, string[]>; out?: number; linked?: string[];
@@ -131,11 +131,10 @@ function boardsFor(board: PlanBoard, n: number): PlanBoard[] {
 // The board as it stands goes to disk (planboard.store.ts): when the plan stands, when a quest comes
 // back (a step done, a review, a folder nothing checked) and when full work goes out. What review
 // needs of the work goes with it, so the run that picks this one up reviews all of it (carryReview).
-// Not once the run is over: a quest that comes back after that (a CLI's tool call that was still
-// going when you pressed Stop) would write the board again as a run that is going, and the run that
-// carries this one on would find no board to pick up.
+// A quest can come back after its run is over (a CLI's tool call that was still going when you
+// pressed Stop): what it adds still goes on the board the run left (planboard.store.ts, saveBoard).
 function keepBoard(exp: Expedition) {
-  if (exp.thread && exp.id && exp.board && !exp.over) saveBoard(exp.thread, exp.id, { ...boardToKeep(exp.board), approved: exp.planApproved, review: reviewToKeep(exp),
+  if (exp.thread && exp.id && exp.board) saveBoard(exp.thread, exp.id, { ...boardToKeep(exp.board), approved: exp.planApproved, review: reviewToKeep(exp),
     sessions: [...(exp.sessions ?? [])].flatMap(([n, s]): KeptSession[] => (s.file ? [{ n, who: s.who, file: s.file }] : [])), named: exp.named });
 }
 const reviewToKeep = (exp: Expedition): KeptReview => ({ runs: exp.earlier ?? [],
@@ -251,13 +250,14 @@ function makeSubmitPlan(exp: Expedition): Tool {
         return "The user approved the plan. Go ahead and dispatch." + (steps.length >= 2 ? " Give each dispatch the number of the plan step it carries out (step), so the user can see the plan fill in." : "") +
           (steps.some((s) => s.after) ? AFTER_NOTE : "");
       }
+      // Stop answers a waiting card with a no (and so does the outpost closing): that's the run
+      // stopped, not the plan turned down. The plan it was under stays as it stood, approved or not,
+      // on the board and for whatever of this run is still coming back, so its Resume goes on under it.
+      if (currentSignal()?.aborted) return "The user stopped this plan. Don't dispatch; ask what they want instead.";
       exp.planApproved = false;
-      // A plan that stood before this one is no longer one the user has approved going on with. Not
-      // when it was Stop that answered (it answers a waiting card with a no): the run is over, and
-      // the plan it was under is kept as approved for its Resume.
-      if (!currentSignal()?.aborted) keepBoard(exp);
-      // On record (signals.store.ts): the plan turned down, or answered with changes. (Stop answers a waiting plan with "n" too: that's the run stopped, not the plan turned down.)
-      if (!currentSignal()?.aborted) recordSignal(answer.toLowerCase() === "n" ? "plan_rejected" : "plan_edited", { steps: steps.length, ...(answer.toLowerCase() === "n" ? {} : { text: signalText(answer) }) }, { agent: "quartermaster" });
+      keepBoard(exp); // (a plan that stood before this one is no longer one the user has approved going on with)
+      // On record (signals.store.ts): the plan turned down, or answered with changes.
+      recordSignal(answer.toLowerCase() === "n" ? "plan_rejected" : "plan_edited", { steps: steps.length, ...(answer.toLowerCase() === "n" ? {} : { text: signalText(answer) }) }, { agent: "quartermaster" });
       if (answer.toLowerCase() === "n") return "The user stopped this plan. Don't dispatch; ask what they want instead.";
       return `The user wants changes before you start: "${answer}". Revise the plan and submit it again.`;
     },
@@ -1035,15 +1035,13 @@ export async function runExpedition(
     });
     logQuest(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, result, opts.job, where.project, id);
     // Its board goes or stays with its transcripts (agent.service.ts, close), by the one rule (kept.service.ts).
-    exp.over = true;
-    closeRun(turn.thread, id, leftBy(result.status));
+    closeRun(turn.thread, id, leftBy(result.status, opts.signal));
     if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}) });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);
-    exp.over = true;
     closeRun(turn.thread, id, LEFT_BY_FAILURE); // it failed part-way: the board stays, as its transcript does
     if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
     await endOfRun(id);
@@ -1164,7 +1162,7 @@ export async function runChat(
       sessionStart(!thread, spec).then((opening) =>
         runAgent(spec, task, { plain: true, source: "direct", extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined })));
     logQuest("expedition", spec.name, shown, started, result, undefined, where.project, id);
-    closeRun(turn.thread, id, leftBy(result.status));
+    closeRun(turn.thread, id, leftBy(result.status, opts.signal));
     recordTurn({ ...turn, reply: result.text, status: result.status });
     await leaveNothingRunning(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: 0 });
@@ -1238,7 +1236,7 @@ export async function runDirect(
         free?.();
       }
     }, true)); // you're talking to them yourself: the conversation's model is theirs
-    closeRun(turn.thread, id, leftBy(result.status));
+    closeRun(turn.thread, id, leftBy(result.status, signal));
     recordTurn({ ...turn, reply: result.text, status: result.status });
     emit({ type: "return", who: spec.name, emoji: spec.emoji, status: result.status, questId, expeditionId: id });
     await endOfRun(id);

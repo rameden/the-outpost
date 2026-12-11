@@ -159,6 +159,56 @@ test("F4: a run you stopped is marked so in the queue's file while it winds down
   assert.deepEqual(planRestore(over, record).pickUp, []);
 });
 
+test("F4: that you stopped a run is said and written down when Stop is pressed, so the outpost closing or being killed while it winds down doesn't make it a break", async () => {
+  const { leftBy, replyingTo } = await import("./kept.service.ts");
+  const { stoppedByYou, carryOn, closeCarried } = await import("../../stores/runchain.store.ts");
+  const { recordTurn } = await import("../../stores/threads.store.ts");
+  const { OpJournal, OPS_DIR, markCampClosing: closing } = await import("./oplog.service.ts");
+  const { RunStore, runsSettled } = await import("../../stores/runstore.store.ts");
+  setParallelLimit(1);
+  let ended!: () => void;
+  const w = enqueue({ label: "build", thread: "t-wind", request: { text: "Build it", thread: "t-wind" }, run: () => new Promise<void>((resolve) => { ended = resolve; }) } as any);
+  await soon();
+  recordTurn({ thread: "t-wind", expedition: w.id, agent: "quartermaster", direct: false, task: "Build it", reply: "", status: "running" } as any);
+  // What the run has on record when Stop lands: a transcript, and a journal with a call done.
+  const journal = new OpJournal("t-wind:scribe", `${w.id}:q1:scribe:1`, undefined, w.id);
+  const store = new RunStore("t-wind", "scribe", `${w.id}:q1:scribe:1`);
+  journal.begin();
+  const op = journal.opId("bash", { command: "git push" });
+  journal.started(op, "bash"); journal.done(op, "bash", "pushed");
+  store.save({ model: "m", turn: 1, messages: [{ role: "user", content: "Build it" }], authorOf: () => undefined, ops: journal.callCounts() });
+  try {
+    stopWork(w.id);
+    assert.equal(stoppedByYou("t-wind", w.id), true, "marked in its conversation as Stop is pressed, before the run has closed");
+    // The outpost closes while the run winds down: it is still the run you stopped.
+    closing();
+    assert.equal(leftBy("stopped", w.controller!.signal), "stopped");
+    closing(false);
+    // Or it is killed outright: nothing of the run closes. As the kill leaves it, and the next start finds it:
+    journal.abandon(); store.abandon(); // (no more than the process going would do: neither writes anything)
+    await runsSettled();
+    closeCarried("t-wind", w.id, "broke-off");
+    const kinds = () => readFileSync(`${OPS_DIR}/t-wind_scribe.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+    assert.deepEqual(kinds(), ["run_start", "started", "done"]);
+    const left = readFileSync("camp/queue.json", "utf8");
+    assert.equal(JSON.parse(left).running[0].stopped, true);
+  } finally { ended(); await soon(); await soon(); }
+  // The next start: the queue's file is as the kill left it.
+  writeFileSync("camp/queue.json", JSON.stringify({ queued: [], running: [{ id: w.id, label: "build", thread: "t-wind", request: { text: "Build it", thread: "t-wind" }, stopped: true }] }));
+  const started: string[] = [];
+  restoreQueue();
+  await soon();
+  assert.deepEqual([queuedWork().length, runningWork().size, started.length], [0, 0, 0], "it isn't picked up");
+  assert.equal(stoppedByYou("t-wind", w.id), true);
+  const kinds = readFileSync(`${OPS_DIR}/t-wind_scribe.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+  assert.deepEqual(kinds, ["run_start", "started", "done", "run_stopped"], "its journal has it as a run you stopped, so it isn't kept for ever");
+  // A new message in the conversation starts clean, and what the run left is let go.
+  assert.deepEqual(replyingTo("t-wind", w.id), { picksUp: false, resumed: false });
+  const next = new RunStore("t-wind", "scribe", "n1:q1:scribe:1", carryOn("t-wind", "n1", w.id, true));
+  assert.equal(next.restored, null);
+  next.finish(); closeCarried("t-wind", "n1", false);
+});
+
 test("closing stops what's running, empties the queue and says how many of each", async () => {
   setParallelLimit(1);
   const started: string[] = [];

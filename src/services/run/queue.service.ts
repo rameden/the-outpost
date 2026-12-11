@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { emit, onEvent } from "./events.service.js";
 import { markCampClosing } from "./oplog.service.js";
+import { stoppedBeforeItClosed, youStopped } from "./kept.service.js";
 import { stopProcs } from "./procs.service.js";
 import { declineAsksOf } from "./ask.service.js";
 import { newSteering, type Steering } from "./context.service.js";
@@ -242,7 +243,8 @@ export function restoreQueue() {
   const saved = loadQueue();
   queueKept = true;
   if (!saved.queued.length && !saved.running.length) return keepQueue();
-  const turns = new Map(allTurns().map((t) => [t.expedition, t.status]));
+  const all = allTurns();
+  const turns = new Map(all.map((t) => [t.expedition, t.status]));
   const began = (id: string) => turns.has(id) || recentEvents().some((e) => e.type === "expedition_start" && e.id === id);
   const plan = planRestore(saved, { began, endedAs: (id) => turns.get(id) });
   const mode = pickUpMode();
@@ -263,6 +265,14 @@ export function restoreQueue() {
   for (const s of [...saved.running, ...saved.queued]) {
     if (!s.job) continue;
     try { lostSlot?.(s.job, wasRunning.has(s.id)); } catch (e: any) { failed(s.label, e); }
+  }
+  // A run you had stopped, which the outpost closed or was killed under before it had wound down:
+  // it isn't picked up (planRestore), and what it left is marked as a stopped run's, so that only
+  // Resume carries it on and a new message in its conversation starts clean.
+  const threadOf = new Map(all.map((t) => [t.expedition, t.thread]));
+  for (const r of saved.running) {
+    const thread = threadOf.get(r.id) ?? r.thread;
+    if (r.stopped && thread && ["running", "stopped"].includes(String(turns.get(r.id)))) stoppedBeforeItClosed(thread, r.id);
   }
   // The runs the restart cut off part-way are picked up as a click on Resume would pick them up
   // (send.service.ts): each waits its turn like anything else, so not past a pause or a used-up
@@ -323,6 +333,9 @@ export function stopWork(id?: string): string[] {
   for (const w of running.values()) {
     if (id && w.id !== id) continue;
     if (!w.controller || w.controller.signal.aborted) continue;
+    // Said now that it is you stopping it, and written down (kept.service.ts): the outpost may close
+    // or be killed before the run has wound down. Not when it is the outpost closing that stops it.
+    if (!closed) youStopped(w.controller.signal, w.thread, w.id);
     w.controller.abort();
     stopped.push(w.label);
     declineAsksOf(w.id);

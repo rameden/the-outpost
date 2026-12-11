@@ -409,6 +409,27 @@ export function endRunsOf(thread: string, expeditions: string[]) {
   }
 }
 
+// These runs (expeditions) were stopped by you, and the outpost went down before they had closed
+// (kept.service.ts, stoppedBeforeItClosed): their runs that never ended are marked as a stopped
+// run's are when it closes, in every journal of the conversation. Never one that's going now.
+export function stopRunsOf(thread: string, expeditions: string[]) {
+  const start = `${thread}:`.replace(/[^\w.-]+/g, "_");
+  let names: string[];
+  try { names = readdirSync(OPS_DIR); } catch { return; } // none yet
+  for (const name of names) {
+    if (!name.startsWith(start) || !name.endsWith(".jsonl")) continue;
+    const path = `${OPS_DIR}/${name}`;
+    try {
+      const recs = readJournal(path);
+      const settled = new Set(recs.filter((r) => r.kind === "run_end" || r.kind === "run_stopped").map((r) => r.run));
+      for (const run of new Set(recs.filter((r) => r.kind === "run_start").map((r) => r.run))) {
+        if (settled.has(run) || live.has(run) || !expeditions.some((e) => run.startsWith(`${e}:`))) continue;
+        appendLine(path, JSON.stringify({ kind: "run_stopped", run, at: Date.now() } satisfies Rec));
+      }
+    } catch { /* it is kept as one that broke off */ }
+  }
+}
+
 // ---------- Old journals ----------
 // There's a journal for every task a crew member is given, and each is read for one thing only:
 // what its latest runs did, if they never ended. So a journal whose latest run ended, or broke

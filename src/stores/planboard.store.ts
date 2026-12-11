@@ -70,6 +70,11 @@ export type SavedBoard = {
 type Kept = { steps: PlanStepLine[]; done: DoneStep[]; approved?: boolean; review?: KeptReview; sessions?: KeptSession[]; named?: Named };
 
 const live = new Set<string>(); // runs going in this process that have a board on disk: never someone else's to take over
+// Runs whose board was closed in this process (the latest of them): what is written for one of
+// these comes from a quest that outlived its run (saveBoard).
+const over = new Set<string>();
+const MOST_OVER = 500;
+const overKey = (thread: string, run: string) => `${thread}\n${run}`;
 const pathOf = (thread: string) => `${RUNS_DIR}/${`${thread}_plan-board`.replace(/[^\w.-]+/g, "_").slice(0, 140)}.json`;
 const stepOk = (s: any) => !!s && Number.isInteger(s.n) && typeof s.text === "string" && (s.after === undefined || (Array.isArray(s.after) && s.after.every(Number.isInteger)));
 const valid = (v: any): v is SavedBoard => !!v && v.v === 1 && typeof v.run === "string" && Array.isArray(v.steps) && v.steps.every(stepOk)
@@ -83,10 +88,16 @@ const namedOk = (v: any): v is Named => !!v && typeof v.id === "string" && typeo
 // The plan as it stands now. Never a reason for the run to fail: without it, a pick-up is as it was before.
 export function saveBoard(thread: string, run: string, board: Kept) {
   try {
+    // The run is already over here: a quest of its came back after it (a CLI's tool call that was
+    // still going when you pressed Stop). What that adds (a step done) goes on the board the run
+    // left, so the run that carries it on doesn't send the step again: not on a board that has
+    // gone or that another run has since taken up, and the run isn't taken as going again.
+    const late = over.has(overKey(thread, run));
+    if (late) { const now = readJsonFile<SavedBoard | null>(pathOf(thread), null); if (!valid(now) || now.run !== run) return; }
     const out: SavedBoard = { v: 1, run, savedAt: Date.now(), steps: board.steps, done: board.done, ...(board.approved ? { approved: true } : {}), ...(board.review ? { review: board.review } : {}),
       ...(board.sessions?.length ? { sessions: board.sessions } : {}), ...(board.named ? { named: board.named } : {}) };
     writeJsonAtomic(pathOf(thread), out);
-    live.add(run);
+    if (!late) live.add(run);
   } catch { /* the run goes on without a saved copy */ }
 }
 
@@ -106,6 +117,8 @@ export function boardLeftBy(thread: string, run: string): SavedBoard | null {
 // goes; kept (it failed, the outpost closed under it, or you stopped it: kept.service.ts), the board
 // stays for the run that carries it on.
 export function closeBoard(thread: string, run: string, kept: boolean) {
+  over.add(overKey(thread, run));
+  if (over.size > MOST_OVER) over.delete(over.values().next().value!);
   if (!live.delete(run) || kept) return;
   try { rmSync(pathOf(thread), { force: true }); } catch { /* pruned later */ }
 }

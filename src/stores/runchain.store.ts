@@ -13,9 +13,10 @@
 // carried on, each with the runs it carries. A run that replies to another is written in when it
 // starts. One that ends on its own terms (done, out of turns…) is taken out with every run it
 // carried: nothing of them is continued after it. One that broke off (it failed, or the outpost
-// closed under it) stays. So does one you stopped, written in then if it wasn't, and marked: that
-// mark is how a reply knows the run it follows was stopped by you, and so is Resume's alone to
-// carry on (kept.service.ts has the rule). A run still going in this process is never carried
+// closed under it) stays. So does one you stopped, written in if it wasn't, and marked: that mark
+// is how a reply knows the run it follows was stopped by you, and so is Resume's alone to carry on
+// (kept.service.ts has the rule). The mark is made when Stop is pressed, while the run is still
+// winding down, so it is there whatever becomes of the outpost before the run closes. A run still going in this process is never carried
 // through: its own records are its own, and what it carries is still its to pick up. The name starts
 // with the conversation's id, so the file moves and is cleared away with the conversation's
 // transcripts (handover.service.ts, cleanup.service.ts) and one nobody came back for is removed with
@@ -76,20 +77,29 @@ export function carryOn(thread: string, run: string, replyTo: string, clean = fa
 export function closeCarried(thread: string, run: string, left: false | "broke-off" | "stopped") {
   const mine = live.delete(run);
   try {
-    if (left === "stopped") {
-      const runs = read(thread);
-      write(thread, { ...runs, [run]: { carries: runs[run]?.carries ?? [], at: Date.now(), stopped: true } });
-      return;
-    }
-    if (!mine || left) return;
+    if (left === "stopped") return markStopped(thread, run);
+    if (left) return;
     const runs = read(thread);
+    // (One that replied to nothing is here only if Stop marked it, just as it finished: the mark goes too.)
+    if (!mine && !runs[run]) return;
     for (const r of [run, ...(runs[run]?.carries ?? [])]) if (!live.has(r)) delete runs[r];
     write(thread, runs);
   } catch { /* pruned later */ }
 }
 
-// Whether this run was stopped by you, with what it left kept for Resume (never one still going here).
-export const stoppedByYou = (thread: string, run: string): boolean => !live.has(run) && read(thread)[run]?.stopped === true;
+// You stopped this run: marked, and written in if it replied to nothing. Done when Stop is pressed
+// (kept.service.ts, youStopped), while the run is still winding down, and again when it closes: so
+// the mark is on disk whatever becomes of the outpost in between, and a message that arrives
+// meanwhile finds it. Never a reason for anything to fail.
+export function markStopped(thread: string, run: string) {
+  try {
+    const runs = read(thread);
+    write(thread, { ...runs, [run]: { carries: runs[run]?.carries ?? [], at: Date.now(), stopped: true } });
+  } catch { /* it reads as a run that broke off */ }
+}
+
+// Whether this run was stopped by you, with what it left (or is still leaving) kept for Resume.
+export const stoppedByYou = (thread: string, run: string): boolean => read(thread)[run]?.stopped === true;
 
 // What a run left is let go of: it, and the runs it carried, are no longer anyone's to carry on.
 // Says which runs those were, so their transcripts, journals and board can go too (kept.service.ts).
