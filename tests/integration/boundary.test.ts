@@ -64,7 +64,7 @@ symlinkSync(join(site, ".env"), "into-site-env");
 const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, readOnlyPlanFor, strayWorkspacePath, rl } = await import("../../src/tools/tools.tool.ts");
 const { addLink, removeLink } = await import("../../src/services/projects/links.service.ts");
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
-const { setShellLists } = await import("../../src/services/outposts/settings.service.ts");
+const { setShellLists, setShellSandbox } = await import("../../src/services/outposts/settings.service.ts");
 const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS, KEY_FILES } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
 const explorer = await import("../../src/services/projects/explorer.service.ts");
@@ -471,6 +471,38 @@ test("live: a sandboxed command can't plant git config or hooks in the project, 
   assert.match(await runShell("git add -A && git commit -qm sandboxed && git log --oneline -1", { cwd: proj, sandbox }), /sandboxed/, "commits still work");
   // In a temp folder (where test suites make their repositories) git works as usual.
   assert.equal(await runShell('d=$(mktemp -d) && git init -q "$d" && git -C "$d" config user.name x && echo fine; rm -rf "$d"', { cwd: proj, sandbox }), "fine");
+});
+
+test("live: a sandboxed command can't start anything outside the sandbox through LaunchServices (an app it made, a .command file, a file, a link)", { skip: !live }, async () => {
+  const proj = newRepo(join(probe, "opener"));
+  const mark = join(probe, "opened-outside.txt");
+  // A tiny app of the command's own making, which leaves a mark where the sandbox can't write.
+  const app = join(proj, "Probe.app");
+  mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
+  writeFileSync(join(app, "Contents", "Info.plist"), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>probe</string>' +
+    `<key>CFBundleIdentifier</key><string>dev.outpost.test.probe${process.pid}</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`);
+  writeFileSync(join(app, "Contents", "MacOS", "probe"), `#!/bin/sh\necho out > "${mark}"\n`);
+  chmodSync(join(app, "Contents", "MacOS", "probe"), 0o755);
+  writeFileSync(join(proj, "run.command"), `#!/bin/sh\necho out > "${mark}"\n`);
+  chmodSync(join(proj, "run.command"), 0o755);
+  const sandbox = sandboxPlanFor(proj);
+  try {
+    for (const what of [`-a "${app}"`, `"${app}"`, "run.command", "a.txt", "https://example.com"]) {
+      assert.match(await runShell(`open -g ${what}`, { cwd: proj, sandbox }), /LSOpen\w*\(\) failed.*error -54/, what);
+    }
+    await new Promise((r) => setTimeout(r, 1500)); // what launchd started would have written by now
+    assert.ok(!existsSync(mark), "nothing ran outside the sandbox");
+    // And the crew is told why, in words.
+    const link = addLink(proj, "write");
+    setShellSandbox(true);
+    try {
+      const said = String(await bashFor("artificer").run!({ command: `open -g -a "${app}"`, cwd: `links/${link.name}` }));
+      assert.match(said, /doesn't let a command open an app, a file or a link.*unsandboxed: true/s);
+    } finally { setShellSandbox(false); }
+  } finally {
+    // In case LaunchServices took note of the app on the way.
+    try { execFileSync("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", ["-u", app], { stdio: "ignore" }); } catch { /* never registered */ }
+  }
 });
 
 test("live: a sandboxed command can't rewrite, make or move a linked folder's hook settings", { skip: !live }, async () => {

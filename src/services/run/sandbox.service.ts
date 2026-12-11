@@ -2,7 +2,9 @@
 // write outside the folder they're working in (plus temp folders), and can't read your keys or
 // .env files. Because of those limits they run without asking you first, which is what lets tests
 // and type checks run unattended. Anything that needs more (an install, a push) is asked for the
-// usual way and runs outside the sandbox only if you approve it.
+// usual way and runs outside the sandbox only if you approve it. Nor can a sandboxed command start
+// something that runs outside it: on macOS nothing is opened through LaunchServices (`open` of an
+// app, a file or a link fails), since launchd would start it unsandboxed.
 //
 // Turn it on in mission control (Quests tab) or with "shell": { "sandbox": true } in
 // camp/settings.json. On macOS it uses the system's own sandbox-exec. On Linux it uses bubblewrap
@@ -215,6 +217,11 @@ export function sandboxProfile(plan: SandboxPlan): string {
   return [
     "(version 1)",
     "(allow default)",
+    // Nothing started through LaunchServices: an app, a .command file, a document or a link that
+    // macOS's `open` (or anything else that asks LaunchServices) hands over is started by launchd,
+    // outside this sandbox, with the network and every file. A command could otherwise make a
+    // small .app in its own folder and open it. `open` fails with error -54 instead.
+    "(deny lsopen)",
     // No network, except talking to itself: test servers on localhost keep working.
     "(deny network*)",
     '(allow network-outbound (remote ip "localhost:*"))',
