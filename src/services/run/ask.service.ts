@@ -14,6 +14,22 @@ import { say } from "../crew/words.service.js";
 export type Question = { kind: AskKind; title: string; body: string; waiting?: { ask: string; held: string }[]; like?: string; script?: boolean };
 // The answer that keeps a pattern: "like:" and then the pattern as you left it (you can change what was offered).
 export const LIKE = "like:";
+
+// What an answer from off this machine may not do, said as what's refused (what) and what can still
+// be done instead (still). The one rule for every way in from away: the page opened on another
+// machine (POST /api/answer, run.routes.ts) and a phone's button (phone.service.ts) both ask it of the
+// card as it waits here, so no kind of ask is refused through one and let through the other. From
+// away the rules only get stricter:
+//  - a pattern ("like:…"), or "always" on a shell command, is a new line on the allow-list;
+//  - a yes to a job that carries a script approves that script to run unattended, outside the
+//    sandbox (jobs.service.ts), so the only answer it takes from away is a no.
+export function refusedFromAway(q: Pick<Question, "kind" | "script">, answer: string): { what: string; still: string } | null {
+  const said = answer.trim().toLowerCase();
+  if (said.startsWith(LIKE) || (q.kind === "shell" && (said === "a" || said === "always"))) return { what: "A pattern is added to the allow-list", still: "From here you can run the command this once, or decline it." };
+  if (q.kind === "job" && q.script && !["n", "no", ""].includes(said)) return { what: "A job with a script is approved", still: "From here you can decline it." };
+  return null;
+}
+
 type Asker = (q: Question & { id: string }) => Promise<string>;
 
 const CLI_PROMPTS: Record<AskKind, string> = {
