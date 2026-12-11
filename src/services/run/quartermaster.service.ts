@@ -9,10 +9,10 @@ import { isAutoChoice } from "../routing/routing.service.js";
 import { clock, logReviewer, snapshot, tierOf } from "../routing/autoroute.service.js";
 import { ROSTER } from "../../config/roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "../../tools/tools.tool.js";
-import { CREW, findCrew, mentionedCrew, namesMember, turnedDownFor } from "../crew/crew.service.js";
+import { CREW, findCrew, mentionedCrew, namesMember, turnedDownFor, type CrewId } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { OUTPOST } from "../../config/outpost.js";
-import { rememberTool, type SessionSource } from "../memory/memory.service.js";
+import { readSession, rememberTool, type SessionSource } from "../memory/memory.service.js";
 import { keeper } from "../memory/keeping.service.js";
 import { recallTool } from "../memory/recall.service.js";
 import { listDirFor, globFor, grepFor, outlineFor } from "../../tools/codetools.tool.js";
@@ -51,7 +51,7 @@ import { recordSignal, signalText } from "../../stores/signals.store.js";
 import { housekeeping } from "../outposts/housekeeping.service.js";
 import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, straight, widenNote, type PlanStepLine } from "./plans.service.js";
 import { boardFrom, boardToKeep, boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn, type PlanBoard } from "./planboard.service.js";
-import { boardLeftBy, closeBoard, saveBoard, type KeptReview, type SavedBoard } from "../../stores/planboard.store.js";
+import { boardLeftBy, closeBoard, saveBoard, type KeptReview, type KeptSession, type SavedBoard } from "../../stores/planboard.store.js";
 import { carryOn, closeCarried, pickUpFrom } from "../../stores/runchain.store.js";
 import { campClosing } from "./oplog.service.js";
 import { sha256 } from "../../utils/hash.js";
@@ -84,7 +84,8 @@ export const rosterLines = () => [
 // reviewed: the Warden has reviewed this run's changes. unchecked: the linked folders a quest
 // changed that had no checks to run, each with the likely ones found there. earlier: the runs this
 // one picked its plan up from, oldest first: their changes are this work's too, and are reviewed
-// with it. These (and full and authors) cross a restart on the board (planboard.store.ts, review).
+// with it. These (and full and authors) cross a restart on the board (planboard.store.ts, review),
+// as do where each step's transcript was kept (sessions) and who was named (carrySessions).
 // out: how many quests this run has out now. linked: folders this run linked itself (start_project),
 // kept with the conversation so its next turns have them too.
 type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; id?: string; project?: string; shown?: string;
@@ -92,8 +93,10 @@ type Expedition = { planApproved: boolean; job?: string; parked?: { text: string
   earlier?: string[];
   unchecked?: Map<string, string[]>; out?: number; linked?: string[];
   // What each plan step's {member} had in front of them when they finished it (their transcript),
-  // so a fix to that step goes back to whoever did it, with it (dispatch's "follows").
-  sessions?: Map<number, { who: string; name: string; carried: Carried }>;
+  // so a fix to that step goes back to whoever did it, with it (dispatch's "follows"). file: where
+  // that transcript was kept (memory.service.ts, recordSession), which crosses a restart on the board;
+  // a run that picks this one up reads it back from there when a fix needs it (backWith).
+  sessions?: Map<number, { who: string; name: string; carried: Carried; file?: string }>;
   widened?: boolean;    // a plan that was one long chain has been sent back once to be made wider
   named?: { id: string; name: string }; // the {member} the user asked for by name in their message (@testpilot), if any
   unlinkedTold?: Set<string> };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
@@ -129,7 +132,8 @@ function boardsFor(board: PlanBoard, n: number): PlanBoard[] {
 // back (a step done, a review, a folder nothing checked) and when full work goes out. What review
 // needs of the work goes with it, so the run that picks this one up reviews all of it (carryReview).
 function keepBoard(exp: Expedition) {
-  if (exp.thread && exp.id && exp.board) saveBoard(exp.thread, exp.id, { ...boardToKeep(exp.board), review: reviewToKeep(exp) });
+  if (exp.thread && exp.id && exp.board) saveBoard(exp.thread, exp.id, { ...boardToKeep(exp.board), review: reviewToKeep(exp),
+    sessions: [...(exp.sessions ?? [])].flatMap(([n, s]): KeptSession[] => (s.file ? [{ n, who: s.who, file: s.file }] : [])), named: exp.named });
 }
 const reviewToKeep = (exp: Expedition): KeptReview => ({ runs: exp.earlier ?? [],
   ...(exp.full ? { full: true } : {}), ...(exp.reviewed ? { reviewed: true } : {}),
@@ -147,6 +151,24 @@ function carryReview(exp: Expedition, left: SavedBoard) {
   if (r.reviewed) exp.reviewed = true;
   for (const u of r.unchecked ?? []) (exp.unchecked ??= new Map()).set(u.link, u.found);
   for (const a of r.authors ?? []) (exp.authors ??= new Set()).add(a);
+}
+// The rest of what a run picking up one that broke off goes on with: where each finished step's
+// transcript is (read back only when a fix follows that step), and who the user asked for by name
+// in the message that started the work, unless the reply names someone itself. A board saved before
+// these were kept has neither: a fix starts cold, and only the reply's own message names anyone.
+function carrySessions(exp: Expedition, left: SavedBoard) {
+  for (const s of left.sessions ?? []) (exp.sessions ??= new Map()).set(s.n, { who: s.who, name: ROSTER[s.who]?.name ?? s.who, carried: {}, file: s.file });
+  if (left.named && ROSTER[left.named.id]) exp.named ??= left.named;
+}
+// The transcript a fix to a step goes back with: in hand, or read back from where it was kept when
+// the run was picked up. One that's gone (archived, removed) or doesn't read as a transcript is none: the fix starts cold.
+function backWith(s: { who: string; carried: Carried; file?: string }): Carried {
+  if (!s.carried.messages?.length && s.file && ROSTER[s.who]) {
+    const messages = readSession(s.who as CrewId, s.file)?.messages;
+    if (Array.isArray(messages) && messages.length && messages.every((m: any) => (m?.role === "user" || m?.role === "assistant") && (typeof m.content === "string" || Array.isArray(m.content))))
+      s.carried.messages = messages;
+  }
+  return s.carried;
 }
 // The plan's steps as the page lists them, with the ones already finished (under the plan as it
 // was before a change, or before the run was picked up) marked done: nobody is sent for those.
@@ -385,12 +407,14 @@ function makeDispatch(exp: Expedition): Tool {
       const ended = (how: string) => { for (const b of boards()) { if (how === "done") b.done.add(onPlan!); else b.ended.set(onPlan!, how.replace(/_/g, " ")); } };
       // A fix to a step's work goes back to whoever did it, with their own transcript of it.
       const earlier = exp.sessions?.get(Number(follows));
-      const carried: Carried = earlier && earlier.who === spec.id ? earlier.carried : {};
-      if (earlier && earlier.who === spec.id) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `↩ ${spec.name} picks step ${Number(follows)}'s work back up, with what they did then still in front of them.` });
+      const carried: Carried = earlier && earlier.who === spec.id ? backWith(earlier) : {};
+      if (carried.messages?.length) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `↩ ${spec.name} picks step ${Number(follows)}'s work back up, with what they did then still in front of them.` });
       exp.out = (exp.out ?? 0) + 1;
       try {
         const back = await sendQuest(exp, spec, task, shownStep, undefined, carried);
-        if (shownStep !== undefined && carried.messages?.length) (exp.sessions ??= new Map()).set(shownStep, { who: spec.id, name: spec.name, carried });
+        // (The transcript a fix went back with is now the fix's, in hand and on the board alike.)
+        if (earlier && carried === earlier.carried && back?.result.session) earlier.file = back.result.session;
+        if (shownStep !== undefined && carried.messages?.length) (exp.sessions ??= new Map()).set(shownStep, { who: spec.id, name: spec.name, carried, ...(back?.result.session ? { file: back.result.session } : {}) });
         if (!back) { ended("stopped"); keepBoard(exp); return `Not sent: the ${w("expedition")} was stopped.`; }
         ended(back.result.status);
         if (back.result.status === "done") for (const b of boards()) {
@@ -937,12 +961,12 @@ export async function runExpedition(
   // Picked up from a run that broke off with a plan standing: the plan stands again as that run
   // left it, so a step that had finished isn't taken for one that was never sent. It is this run's
   // own from here (written down again as such, for the run that picks this one up if it breaks off too).
-  const left = thread && opts.replyTo ? boardLeftBy(turn.thread, opts.replyTo) : null;
-  if (left) { exp.board = boardFrom(left); carryReview(exp, left); keepBoard(exp); }
-  exp.project = opts.project;
-  exp.shown = shown;
   const named = namedIn(shown);
   if (named) exp.named = { id: named.id, name: named.name };
+  const left = thread && opts.replyTo ? boardLeftBy(turn.thread, opts.replyTo) : null;
+  if (left) { exp.board = boardFrom(left); carryReview(exp, left); carrySessions(exp, left); keepBoard(exp); }
+  exp.project = opts.project;
+  exp.shown = shown;
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
     ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}) });
   for (const text of restored) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🌿 ${text}` });
