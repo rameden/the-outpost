@@ -1,9 +1,9 @@
-// The one model chooser: grouped (the caller's own choices, Auto, Claude, then each provider),
-// searched by name or id, friendly names ("1M context"), and usable from the keyboard alone.
+// The one model chooser: grouped (the caller's own choices, then Auto, Claude and each provider
+// folded under its name), friendly names ("1M context"), and usable from the keyboard alone.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { ModelSelect, filterGroups, modelGroups, type Model } from "./ModelSelect.tsx";
+import { ModelSelect, modelGroups, type Model } from "./ModelSelect.tsx";
 import { friendlyModel } from "../utils/modelNames.ts";
 
 afterEach(cleanup);
@@ -32,66 +32,73 @@ test("the groups: the caller's own first, then Auto, then Claude, then each prov
   expect(gone[0].options[0]).toMatchObject({ value: "claude-old-4", label: "Claude Old 4 (not available right now)" });
 });
 
-test("search narrows by name, by id, or by provider, every word counting", () => {
-  const groups = modelGroups({ models: MODELS, auto: true });
-  const values = (q: string) => filterGroups(groups, q).flatMap((g) => g.options.map((o) => o.value));
-  expect(values("haiku")).toEqual(["claude-haiku-5-5"]);
-  expect(values("groq:")).toEqual(["groq:llama-4"]);
-  expect(values("1m context")).toEqual(["claude-sonnet-5[1m]"]);
-  expect(values("openrouter")).toEqual(["openrouter:qwen-3"]);
-  expect(values("sonnet nothing")).toEqual([]);
-});
-
 function Picker({ start = "claude-haiku-5-5", onPick = (_: string) => {} }) {
   const [v, setV] = useState(start);
   return <ModelSelect label="Model" value={v} models={MODELS} auto onChange={(x) => { setV(x); onPick(x); }} />;
 }
 
-test("the button shows the choice; opening it marks and highlights that choice", () => {
+const items = () => screen.queryAllByRole("menuitemradio").map((o) => o.textContent);
+
+test("the button shows the choice; the menu opens with that choice's group unfolded, checked and focused", () => {
   render(<Picker />);
   const button = screen.getByRole("button", { name: "Model: Claude Haiku 5.5" });
+  expect(button.getAttribute("aria-haspopup")).toBe("menu");
   fireEvent.click(button);
-  const list = screen.getByRole("listbox", { name: "Model" });
-  const chosen = within(list).getByRole("option", { selected: true });
-  expect(chosen.textContent).toContain("Claude Haiku 5.5");
-  const search = screen.getByRole("combobox", { name: "Search: Model" });
-  expect(document.activeElement).toBe(search);
-  expect(search.getAttribute("aria-activedescendant")).toBe(chosen.id);
-  expect(within(list).getByRole("group", { name: "Groq" })).toBeTruthy();
+  const menu = screen.getByRole("menu", { name: "Model" });
+  expect(within(menu).queryByRole("combobox")).toBeNull(); // no search: the composer's menu, as it is
+  const heads = within(menu).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-expanded")]);
+  expect(heads).toEqual([["Auto", "false"], ["Claude", "true"], ["Groq", "false"], ["OpenRouter", "false"]]);
+  const chosen = within(menu).getByRole("menuitemradio", { checked: true });
+  expect(chosen.textContent).toBe("Claude Haiku 5.5");
+  expect(chosen.title).toBe("claude-haiku-5-5 · $1/M"); // the id and price, on hover
+  expect(document.activeElement).toBe(chosen);
+  fireEvent.click(screen.getByRole("button", { name: "Groq" }));
+  expect(within(screen.getByRole("group", { name: "Groq" })).getAllByRole("menuitemradio").map((o) => o.textContent)).toEqual(["Llama 4"]);
 });
 
-test("from the keyboard: type to filter, arrows to move, Enter to pick, Esc to shut", () => {
+test("from the keyboard: arrows to move, Right and Left to open and fold, Enter to pick, Esc to shut", () => {
   const onPick = vi.fn();
   render(<Picker onPick={onPick} />);
   const button = screen.getByRole("button", { name: /^Model:/ });
-  fireEvent.keyDown(button, { key: "l" }); // typing on the button opens it with that letter
-  const search = screen.getByRole("combobox", { name: "Search: Model" }) as HTMLInputElement;
-  expect(search.value).toBe("l");
-  fireEvent.change(search, { target: { value: "sonnet" } });
-  const active = () => document.getElementById(search.getAttribute("aria-activedescendant")!)?.textContent ?? "";
-  expect(active()).toContain("Claude Sonnet 5");
-  fireEvent.keyDown(search, { key: "ArrowDown" });
-  expect(active()).toContain("1M context");
-  fireEvent.keyDown(search, { key: "ArrowDown" }); // round to the top
-  expect(active()).not.toContain("1M context");
-  fireEvent.keyDown(search, { key: "ArrowUp" });
-  fireEvent.keyDown(search, { key: "Enter" });
-  expect(onPick).toHaveBeenCalledWith("claude-sonnet-5[1m]"); // stored as it was, [1m] and all
-  expect(screen.queryByRole("listbox")).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Model: Claude Sonnet 5 · 1M context" }));
+  fireEvent.keyDown(button, { key: "ArrowDown" });
+  expect(screen.getByRole("menu", { name: "Model" })).toBeTruthy();
+  const key = (k: string) => fireEvent.keyDown(document.activeElement!, { key: k });
+  expect(document.activeElement?.textContent).toBe("Claude Haiku 5.5");
+  key("ArrowUp");
+  expect(document.activeElement?.textContent).toBe("Claude Sonnet 5 · 1M context");
+  key("ArrowLeft"); // folds Claude, and goes to its label
+  expect(document.activeElement?.textContent).toBe("Claude");
+  expect(items()).toEqual([]);
+  key("ArrowUp");
+  expect(document.activeElement?.textContent).toBe("Auto");
+  key("ArrowRight");
+  expect(items()).toEqual(["Balanced (recommended)", "Economy", "Quality"]);
+  key("ArrowDown"); key("ArrowDown");
+  fireEvent.click(document.activeElement!); // (Enter on a button is a click)
+  expect(onPick).toHaveBeenCalledWith("auto:economy");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Model: Auto · Economy" }));
 
   fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-  const again = screen.getByRole("combobox", { name: "Search: Model" });
-  fireEvent.keyDown(again, { key: "Escape" });
-  expect(screen.queryByRole("listbox")).toBeNull();
+  const holder = vi.fn();
+  document.addEventListener("keydown", holder);
+  key("Escape"); // only the menu shuts, not the popover or dialog it's in
+  document.removeEventListener("keydown", holder);
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(holder).not.toHaveBeenCalled();
   expect(onPick).toHaveBeenCalledTimes(1);
 });
 
-test("nothing found says so; while the list loads, the button says that", () => {
-  const { rerender } = render(<ModelSelect label="Model" value="" models={undefined} onChange={() => {}} />);
+test("a model stored with [1m] is picked and kept as it is", () => {
+  const onPick = vi.fn();
+  render(<Picker start="claude-sonnet-5" onPick={onPick} />);
+  fireEvent.click(screen.getByRole("button", { name: "Model: Claude Sonnet 5" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Claude Sonnet 5 · 1M context" }));
+  expect(onPick).toHaveBeenCalledWith("claude-sonnet-5[1m]");
+});
+
+test("while the list loads, the button says so and can't be opened", () => {
+  render(<ModelSelect label="Model" value="" models={undefined} onChange={() => {}} />);
   const loading = screen.getByRole("button", { name: "Model: Loading models…" }) as HTMLButtonElement;
   expect(loading.disabled).toBe(true);
-  rerender(<ModelSelect label="Model" value="" models={MODELS} onChange={() => {}} inline />);
-  fireEvent.change(screen.getByRole("combobox", { name: "Model" }), { target: { value: "gpt" } });
-  expect(screen.getByText("No model matches “gpt”.")).toBeTruthy();
 });

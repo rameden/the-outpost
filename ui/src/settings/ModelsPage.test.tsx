@@ -148,17 +148,24 @@ test("the small-jobs model: Claude Haiku unless you choose another, with each pr
   render(<ModelsPage S={state([prov("groq", "Groq", { connected: true, from: "camp", models: 1 })], "groq:gone-model")} refresh={refresh} />);
   const button = () => screen.getByRole("button", { name: /^Model for small jobs:/ }) as HTMLButtonElement;
   await waitFor(() => expect(button().disabled).toBe(false));
-  // Pick by name from the list the button opens.
-  const choose = (name: RegExp) => { fireEvent.click(button()); fireEvent.click(within(screen.getByRole("listbox", { name: "Model for small jobs" })).getByRole("option", { name })); };
+  // Pick by name from the menu the button opens, unfolding the provider first if it's folded.
+  const choose = (name: RegExp, group?: string) => {
+    fireEvent.click(button());
+    const menu = within(screen.getByRole("menu", { name: "Model for small jobs" }));
+    if (group && menu.getByRole("button", { name: group }).getAttribute("aria-expanded") === "false") fireEvent.click(menu.getByRole("button", { name: group }));
+    fireEvent.click(menu.getByRole("menuitemradio", { name }));
+  };
   fireEvent.click(button());
-  const list = screen.getByRole("listbox", { name: "Model for small jobs" });
-  const names = (el: HTMLElement) => within(el).getAllByRole("option").map((o) => o.querySelector(".model-select-name")!.textContent);
-  expect(names(within(list).getByRole("group", { name: "Groq" }))).toEqual(["Llama Fast"]);
-  expect(within(list).getByRole("group", { name: "OpenRouter" }).textContent).toContain("Llama (free)openrouter:meta/llama:free · free");
-  // The default and Auto come first, and what's set is shown even if the provider no longer lists it.
-  expect(names(within(list).getByRole("group", { name: "Choices" }))).toEqual(["Claude Haiku (the default)", "Auto (the cheapest model that's up to it)", "groq:gone-model (not available right now)"]);
+  const menu = within(screen.getByRole("menu", { name: "Model for small jobs" }));
+  const names = () => menu.getAllByRole("menuitemradio").map((o) => o.textContent);
+  // The default and Auto come first, and what's set is shown even if the provider no longer lists it; each provider folds.
+  expect(names()).toEqual(["Claude Haiku (the default)", "Auto (the cheapest model that's up to it)", "groq:gone-model (not available right now)"]);
+  fireEvent.click(menu.getByRole("button", { name: "Groq" }));
+  fireEvent.click(menu.getByRole("button", { name: "OpenRouter" }));
+  expect(within(screen.getByRole("group", { name: "Groq" })).getAllByRole("menuitemradio").map((o) => o.textContent)).toEqual(["Llama Fast"]);
+  expect(within(screen.getByRole("group", { name: "OpenRouter" })).getByRole("menuitemradio", { name: "Llama (free)" }).title).toMatch(/^openrouter:meta\/llama:free · free/);
   fireEvent.click(button()); // shut it again
-  choose(/^Llama \(free\)/);
+  choose(/^Llama \(free\)/, "OpenRouter");
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/small", body: { model: "openrouter:meta/llama:free" } }));
   choose(/^Claude Haiku \(the default\)/);
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/small", body: { model: null } }));
@@ -197,7 +204,7 @@ test("Auto: what it is, its three settings, how it has done so far, and what it 
   expect(pick.getAttribute("aria-label")).toBe("Model for small jobs: Auto (the cheapest model that's up to it)");
   expect(screen.getByText(/Auto sends each small job to the cheapest model that's connected and up to it/)).toBeTruthy();
   fireEvent.click(pick);
-  expect(within(screen.getByRole("listbox")).queryByText(/not available right now/)).toBeNull();
+  expect(within(screen.getByRole("menu")).queryByText(/not available right now/)).toBeNull();
   expect(posts).toEqual([]); // (looking is all it did)
 });
 
