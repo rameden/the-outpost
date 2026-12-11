@@ -30,8 +30,8 @@ import { dirname, join, posix, resolve } from "node:path";
 import { openCodeTags, type CodeTags, type StoredTag } from "../../stores/codetags.store.js";
 import { codeIndex, extractTags } from "./tags.service.js";
 import { loadLinks, linkRoot } from "../projects/links.service.js";
-import { getProject } from "../projects/conversations.service.js";
-import { currentProjectId, currentWorkspaces, inScope } from "../run/context.service.js";
+import { GENERAL, getProject, history } from "../projects/conversations.service.js";
+import { currentProjectId, currentSignal, currentWorkspaces, inScope } from "../run/context.service.js";
 import { engineStamp, langOf } from "./treesitter.service.js";
 import { codeMeaningOn, embedFiles, forgetMeaningRoot, nearDefs, vectorsFor } from "./codemeaning.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
@@ -42,7 +42,11 @@ const run = promisify(execFile);
 export const MAP_BUDGET = 6000;
 const MAX_FILES = 20_000;      // files in one map's graph
 const MAX_BYTES = 1_000_000;   // a larger blob isn't parsed (as tags.service.ts)
-const READY_MS = 300;          // how long a run waits for the map before it goes without
+// How long a run waits for a map that's still being built before it goes without (C-1). A map that's
+// ready costs no wait at all (about 30 ms to rank); this bounds only the runs that find it building:
+// the first after a start, in a new worktree or after HEAD moved. On a 1,800-file repository those
+// took 1.0-1.5 s, and the first build ever (nothing cached) 6 s; at 300 ms every one went without.
+const READY_MS = 10_000;
 const SIG_CHARS = 110;         // a definition's line, cut to this
 const CUT = 0.1;               // a named task's map stops at definitions scoring under this share of the best
 const MIN_SHOWN = 8;           // but shows at least this many
@@ -581,12 +585,19 @@ export async function codeMapBlock(places: MapPlace[], task: string, opts: { cha
     "symbols, find_references and read_file show the code as it is now.\n\n" + sections.join("\n\n");
 }
 
-/** The map if it's ready within READY_MS, else nothing (it goes on building, for the next run). Never throws. */
-export async function mapBlockInTime(make: () => Promise<string>, ms = READY_MS): Promise<string> {
-  const building = make().catch(() => "");
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<string>((r) => { timer = setTimeout(() => r(""), ms); timer.unref?.(); });
-  try { return await Promise.race([building, late]); } finally { clearTimeout(timer); }
+/**
+ * The map if it's ready within ms, else nothing and why (it goes on building, for the next run).
+ * A run stopped meanwhile stops waiting (stopped). Never throws.
+ */
+export async function mapInTime(make: () => Promise<string>, ms = READY_MS, signal?: AbortSignal): Promise<{ text: string; why?: "late" | "failed" | "stopped"; error?: string }> {
+  const building = make().then((text) => ({ text }), (e: unknown) => ({ text: "", why: "failed" as const, error: String((e as Error)?.message ?? e).slice(0, 200) }));
+  let timer: NodeJS.Timeout | undefined, onAbort: (() => void) | undefined;
+  const late = new Promise<{ text: string; why: "late" }>((r) => { timer = setTimeout(() => r({ text: "", why: "late" }), ms); timer.unref?.(); });
+  const stopped = new Promise<{ text: string; why: "stopped" }>((r) => {
+    onAbort = () => r({ text: "", why: "stopped" });
+    if (signal?.aborted) onAbort(); else signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  try { return await Promise.race([building, late, stopped]); } finally { clearTimeout(timer); if (onAbort) signal?.removeEventListener("abort", onAbort); }
 }
 
 /** Starts building the graphs for these folders, without waiting on it. */
@@ -623,12 +634,26 @@ export function placesInScope(): MapPlace[] {
   return loadLinks().filter((l) => inScope(l.name)).map((l) => ({ name: l.name, root: ws[l.name]?.path ?? linkRoot(l) }));
 }
 
-/** The codemap block for this run, if it's ready in time (agent.service.ts). changed: start from the files changed (the Warden). */
-export async function codeMapForRun(task: string, changed = false): Promise<string> {
-  if (!mapsOnHere()) return "";
-  const places = placesInScope();
-  if (!places.length) return "";
-  return mapBlockInTime(() => codeMapBlock(places, task, { changed }));
+/**
+ * Whether a run's map was sent and, if not, why, kept in its trace and quest log (C-1): off (CAMP_CODEMAP),
+ * project (the project's switch), none (no linked folder in a git checkout here), late (not built in
+ * time), failed, stopped (the run was stopped while it waited), or empty (built, nothing to show). ms: what the run waited.
+ */
+export type MapNote = { sent: boolean; why?: "off" | "project" | "none" | "late" | "failed" | "stopped" | "empty"; ms: number; error?: string };
+
+/** The codemap block for this run, waiting for it while it's built (agent.service.ts), and whether it was sent. changed: start from the files changed (the Warden). Never throws. */
+export async function codeMapForRun(task: string, changed = false): Promise<{ text: string; note: MapNote }> {
+  const started = Date.now();
+  const done = (text: string, why?: MapNote["why"], error?: string) => ({ text, note: { sent: !why, ...(why ? { why } : {}), ms: Date.now() - started, ...(error ? { error } : {}) } });
+  try {
+    if (mapsOff()) return done("", "off");
+    if (!mapsOnHere()) return done("", "project");
+    // A folder outside git has no map, and would fail the others' with it.
+    const places = placesInScope().filter((p) => inGitRepo(p.root));
+    if (!places.length) return done("", "none");
+    const r = await mapInTime(() => codeMapBlock(places, task, { changed }), READY_MS, currentSignal());
+    return done(r.text, r.why ?? (r.text ? undefined : "empty"), r.error);
+  } catch (e: unknown) { return done("", "failed", String((e as Error)?.message ?? e).slice(0, 200)); }
 }
 
 /** Warms the maps of the linked folders in scope, or of the ones named (a folder just linked). */
@@ -637,6 +662,25 @@ export function warmLinked(names?: string[], project?: string): void {
     if (!mapsOnHere(project)) return;
     const links = loadLinks().filter((l) => (names ? names.includes(l.name) : true));
     warmMaps(links.map((l) => ({ name: l.name, root: linkRoot(l) })));
+  } catch { /* only a warm-up */ }
+}
+
+/**
+ * When the outpost starts: builds the maps of the linked folders a project with the map on works in
+ * (or, for a folder in no project, if the general one has it on), one after another in the
+ * background, so the first run after a restart doesn't wait. A run in a worktree builds its own,
+ * from the tags this leaves cached.
+ */
+export function warmAtStart(): void {
+  try {
+    if (mapsOff()) return;
+    const projects = history().projects;
+    const on = (id: string) => getProject(id)?.settings?.codeMap !== "off";
+    const wanted = loadLinks().filter((l) => {
+      const its = projects.filter((p) => p.links?.includes(l.name));
+      return its.length ? its.some((p) => p.settings?.codeMap !== "off") : on(GENERAL);
+    }).map((l) => ({ name: l.name, root: linkRoot(l) })).filter((p) => inGitRepo(p.root));
+    void wanted.reduce((before, p) => before.then(() => graphOf(p.root, linkStore(p)).then(() => undefined, () => undefined)), Promise.resolve());
   } catch { /* only a warm-up */ }
 }
 

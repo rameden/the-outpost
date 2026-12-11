@@ -40,6 +40,7 @@ import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/ru
 import { sweepOrphans } from "./services/run/procs.service.js";
 import { sweepForeground } from "./services/run/foreground.service.js";
 import { startCodeCacheSweeps } from "./services/code/codecache.service.js";
+import { warmAtStart } from "./services/code/repomap.service.js";
 import { startFeedTrim, startIndexTidy, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
@@ -174,6 +175,8 @@ server.listen(PORT, ACCESS.listen, () => {
   // What the code cache still keeps of worktrees that are gone, and of folders no longer linked:
   // a few minutes from now and once a day, off the request path (code/codecache.service.ts).
   startCodeCacheSweeps((s) => console.log(`${sign()}  Code cache: let go of ${s.rows} row${s.rows === 1 ? "" : "s"} of removed folders and ${s.files} unused file${s.files === 1 ? "" : "s"}${s.bytes ? ` (${(s.bytes / 1e6).toFixed(1)} MB)` : ""}${s.vacuumed ? `; ${s.vacuumed} vacuumed` : ""}.`));
+  // The linked folders' code maps, built in the background now so the first run doesn't wait for one (repomap.service.ts).
+  warmAtStart();
   // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a
   // second start that finds the port taken never runs it beside the first.
   try { restoreQueue(); } catch (e: any) { console.error(`💥 bringing back the queue: ${e?.message ?? e}`); }

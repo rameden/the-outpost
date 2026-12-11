@@ -356,8 +356,9 @@ export async function runAgent(
   // What the request means, for choosing memory lines by more than their words (meaning.service.ts): used if it's ready in a moment.
   if (!opts.plain) await prepareMeaning(taskText);
   const meaning = meaningFor(taskText);
-  // The code map: only if it's ready in a moment (it goes on building for the next run), never holding the run up.
-  const codemap = !opts.plain && spec.codeMap ? await codeMapForRun(taskText, spec.codeMap === "changed").catch(() => "") : "";
+  // The code map: waited for while it's built (bounded), and whether it was sent goes in the trace and quest log (C-1).
+  const map = !opts.plain && spec.codeMap ? await codeMapForRun(taskText, spec.codeMap === "changed") : undefined;
+  const codemap = map?.text ?? "";
   logAboutRelevant(taskText, currentExpeditionId(), meaning); // which lines of the note about you bore on this request
   // The user's rules, ahead of every note and in full (rules.store.ts): the camp's, this project's, this crew
   // member's own. Each place's notes are fitted into what its rules leave, so the prompt doesn't grow by them.
@@ -446,7 +447,7 @@ export async function runAgent(
   const skillsHash = opts.plain ? undefined : skillsDigest(spec.skillDirs);
   const trace = startTrace({ run: runId, agent: spec.id, expedition: currentExpeditionId(), quest: currentQuestId(), thread, project: currentProjectId(),
     source: opts.source ?? "user", commit, skills: skillsHash, model, effort, depth: opts.depth ?? 0,
-    ...(opts.plain ? { plain: true } : {}), ...(restored ? { resumed: true } : {}), ...(prior ? { sentBack: true } : {}) }, startedAt);
+    ...(opts.plain ? { plain: true } : {}), ...(restored ? { resumed: true } : {}), ...(prior ? { sentBack: true } : {}), ...(map ? { codemap: map.note } : {}) }, startedAt);
   const sentTo = (m: string) => trace.sent(m, () => ({ fixed, steady, moving: movingFor(m), tools: defsFor(m) }));
   const ccReplies = new Map<string, { model?: string; stop?: string | null; usage: Usage }>(); // on the subscription: each reply's tokens, for the trace
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -470,7 +471,8 @@ export async function runAgent(
     if (opts.carried) opts.carried.messages = messages;
     const sent = sentTo(model);
     const stamp: RunStamp = { run: runId, ...(me.questId ? { quest: me.questId } : {}), ...(commit ? { commit } : {}), ...(sent.prompt ? { prompt: sent.prompt } : {}),
-      ...(sent.tools ? { tools: sent.tools } : {}), ...(skillsHash ? { skills: skillsHash } : {}), ...(trace.path ? { trace: trace.path } : {}) };
+      ...(sent.tools ? { tools: sent.tools } : {}), ...(skillsHash ? { skills: skillsHash } : {}), ...(trace.path ? { trace: trace.path } : {}),
+      ...(map ? { codemap: map.note.why ?? "sent" } : {}) };
     result.stamp = stamp;
     if (!opts.plain) {
       const skills = { always: always.map((a) => a.key), inlined: fits.inlined, suggested: fits.suggested, read: [...skillsRead] };
