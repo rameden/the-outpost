@@ -40,6 +40,7 @@ import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, powerSave
 import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn } from "../quitting.ts";
 import { askWithKey } from "../../src/utils/keyedask.ts";
+import { gitSafe } from "../../src/utils/gitsafe.ts";
 import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, refreshedLine, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
 import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
@@ -57,7 +58,7 @@ const EVERY_SHOWN = 4_000, EVERY_HIDDEN = 15_000, CODE_EVERY = 60_000;
 
 type Ran = { ok: boolean; out: string };
 const run = (cmd: string, args: string[], cwd = HERE, timeoutMs = 30_000) => new Promise<Ran>((done) => {
-  execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+  execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: cmd === "git" ? gitSafe(process.env, [], { hooks: true }) : process.env },
     (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${stderr}`.trim() || (err ? err.message : "") }));
 });
 const systemctl = (verb: Verb, ids: string[]) => run("systemctl", systemctlArgs(verb, ids), HERE, 60_000);

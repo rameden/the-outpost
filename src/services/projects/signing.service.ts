@@ -14,17 +14,24 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { gitSafe, gitSafeFor } from "../../utils/gitsafe.js";
 
 const run = promisify(execFile);
+// Under gitSafe (utils/gitsafe.ts): nothing the repository's own config names runs, so the program
+// that signs is the one your own git config names (or git's default), with your own key.
+const SIGNING = { signing: true };
 const git = async (cwd: string, args: string[], timeout = 60_000): Promise<string> =>
-  (await run("git", args, { cwd, timeout, maxBuffer: 50_000_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } })).stdout.trim();
+  (await run("git", args, { cwd, timeout, maxBuffer: 50_000_000, env: await gitSafeFor(cwd, args, process.env, SIGNING) })).stdout.trim();
 const tryGit = (cwd: string, args: string[]) => git(cwd, args).catch(() => "");
 // With text on its standard input, and more in its environment.
-const gitWith = (cwd: string, args: string[], input: string, env: NodeJS.ProcessEnv) => new Promise<string>((done, failed) => {
-  const child = execFile("git", args, { cwd, timeout: 120_000, maxBuffer: 1_000_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env } },
-    (error, stdout, stderr) => (error ? failed(Object.assign(error, { stderr })) : done(String(stdout).trim())));
-  child.stdin?.end(input);
-});
+const gitWith = async (cwd: string, args: string[], input: string, env: NodeJS.ProcessEnv) => {
+  const safe = await gitSafeFor(cwd, args, { ...process.env, ...env }, SIGNING);
+  return new Promise<string>((done, failed) => {
+    const child = execFile("git", args, { cwd, timeout: 120_000, maxBuffer: 1_000_000, env: safe },
+      (error, stdout, stderr) => (error ? failed(Object.assign(error, { stderr })) : done(String(stdout).trim())));
+    child.stdin?.end(input);
+  });
+};
 
 // Whether git here has been told what to sign with (a GPG key or an SSH one), or to sign always.
 export async function canSign(dir: string): Promise<boolean> {
@@ -39,7 +46,7 @@ export const signFlags = async (dir: string): Promise<string[]> => ((await canSi
 type Stored = { id: string; tree: string; parents: string[]; author: { name: string; email: string; date: string } | null; signed: boolean; message: string };
 async function stored(dir: string, id: string): Promise<Stored> {
   // (Untrimmed: the message is kept exactly, to the last newline.)
-  const { stdout } = await run("git", ["cat-file", "commit", id], { cwd: dir, maxBuffer: 50_000_000 });
+  const { stdout } = await run("git", ["cat-file", "commit", id], { cwd: dir, maxBuffer: 50_000_000, env: gitSafe(process.env) });
   const cut = stdout.indexOf("\n\n");
   const headers = cut === -1 ? stdout : stdout.slice(0, cut);
   const who = headers.match(/^author (.*) <([^>]*)> (\d+ [+-]\d{4})$/m);

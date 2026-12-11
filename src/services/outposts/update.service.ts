@@ -17,9 +17,11 @@
 // they started with. `running` is the commit the chart started on, so the page can say a restart
 // is due even after a `git pull` made in a terminal.
 //
-// No imports from the rest of the camp: the chart (scripts/launch.ts) uses it.
+// No imports from the rest of the camp: the chart (scripts/launch.ts) uses it. (utils/gitsafe.ts
+// knows nothing of the camp either: git here runs nothing the checkout's own config names.)
 
 import { execFile, execFileSync } from "node:child_process";
+import { gitSafe, gitSafeFor } from "../../utils/gitsafe.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -48,16 +50,18 @@ export type Ran = { ok: boolean; out: string };
 export type Run = (cmd: string, args: string[], timeoutMs?: number) => Promise<Ran>;
 
 // A command in the checkout, never waiting on a password (a remote that needs one fails instead).
-export const runIn = (root: string): Run => (cmd, args, timeoutMs = 60_000) => new Promise((done) => {
-  execFile(cmd, args, {
-    cwd: root, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" },
-  }, (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${stderr}`.trim() || (err ? err.message : "") }));
-});
+export const runIn = (root: string): Run => async (cmd, args, timeoutMs = 60_000) => {
+  const mine: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" };
+  const env = cmd === "git" ? await gitSafeFor(root, args, mine, { network: true }) : mine;
+  return new Promise<Ran>((done) => {
+    execFile(cmd, args, { cwd: root, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env },
+      (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${stderr}`.trim() || (err ? err.message : "") }));
+  });
+};
 
 // The checkout's commit as the chart starts (the one it and its outposts run), "" if it isn't one.
 export function headNow(root: string): string {
-  try { return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
+  try { return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafe(process.env) }).trim(); }
   catch { return ""; }
 }
 

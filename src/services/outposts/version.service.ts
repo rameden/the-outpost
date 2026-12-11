@@ -9,6 +9,8 @@
 // without import cycles.
 
 import { execFileSync } from "node:child_process";
+import { gitRepoSettingsSync, gitSafeEnv } from "../run/sandbox.service.js";
+import { gitNeedsOverrides } from "../../utils/gitsafe.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +24,8 @@ export type AppVersion = {
 
 const git = (root: string, args: string[]): string | null => {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 4_000, maxBuffer: 64_000_000, stdio: ["ignore", "pipe", "ignore"] });
+    const env = gitSafeEnv(gitNeedsOverrides(args) ? gitRepoSettingsSync(root) : []);
+    return execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 4_000, maxBuffer: 64_000_000, stdio: ["ignore", "pipe", "ignore"], env });
   } catch { return null; }
 };
 

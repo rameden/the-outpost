@@ -15,10 +15,16 @@ import type { Workspace } from "../run/context.service.js";
 import { checkFailed, gh, githubGitEnv } from "../integrations/github.service.js";
 import { w } from "../crew/words.service.js";
 import { signFlags, signUnpushed } from "./signing.service.js";
+import { gitSafeFor } from "../../utils/gitsafe.js";
 
 const run = promisify(execFile);
-export async function git(cwd: string, args: string[], timeout = 60_000, env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" }): Promise<string> {
-  const { stdout } = await run("git", args, { cwd, timeout, maxBuffer: 20_000_000, env });
+// Under gitSafe (utils/gitsafe.ts), so nothing the repository's own config names runs. What you
+// ask for yourself (a commit, a push, a branch or worktree to switch to) runs the repository's
+// hooks and signs and connects as your own git config says, as it does in your terminal.
+const YOURS = new Set(["commit", "push", "switch", "worktree"]);
+export async function git(cwd: string, args: string[], timeout = 60_000, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  const safe = await gitSafeFor(cwd, args, env, YOURS.has(args[0]) ? { hooks: true, signing: true, network: true } : {});
+  const { stdout } = await run("git", args, { cwd, timeout, maxBuffer: 20_000_000, env: safe });
   return stdout.trim();
 }
 export const tryGit = (cwd: string, args: string[]) => git(cwd, args).catch(() => "");

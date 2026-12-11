@@ -21,6 +21,7 @@
 
 import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { gitSafe } from "../src/utils/gitsafe.ts";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -56,7 +57,7 @@ writeFileSync(join(STAGE, "package.json"), JSON.stringify({ name: "outpost-headl
 copyFileSync(join(DIST, "headless.mjs"), join(STAGE, "headless.mjs"));
 cpSync(join(DIST, "queries"), join(STAGE, "queries"), { recursive: true });
 // The skills git tracks, as the bench copies from a checkout: not ones imported or proposed here since.
-const skills = execFileSync("git", ["ls-files", "-z", "skills"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+const skills = execFileSync("git", ["ls-files", "-z", "skills"], { cwd: ROOT, encoding: "utf8", env: gitSafe(process.env) }).split("\0").filter(Boolean);
 for (const file of skills) { mkdirSync(dirname(join(STAGE, file)), { recursive: true }); copyFileSync(join(ROOT, file), join(STAGE, file)); }
 mkdirSync(join(STAGE, "skills"), { recursive: true });
 

@@ -31,7 +31,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { campGitEnv, SECRETS_OUT, workingTree } from "../run/checkpoints.service.js";
+import { campGitEnvFor, SECRETS_OUT, workingTree } from "../run/checkpoints.service.js";
 import { lockFolders } from "./folderlock.service.js";
 import { replyIn } from "../run/replyin.service.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -42,7 +42,7 @@ export const TREES_SUFFIX = "-outpost-quests";
 export const questBranch = (id: string) => `outpost/quest-${id.slice(0, 8)}`;
 export const questRef = (id: string) => `refs/outpost/quests/${id}`;
 
-const { git, must } = gitRunner({ maxBuffer: 200_000_000, env: () => campGitEnv() }); // (asked for at each run, as before)
+const { git, must } = gitRunner({ maxBuffer: 200_000_000, env: (cwd, args) => campGitEnvFor(cwd, args) }); // (asked for at each run, as before)
 
 // Whether a folder is the top of a git working tree with at least one commit: the only kind a
 // worktree can be cut from. (A folder inside a repository, or a repository with no commit yet,
@@ -239,7 +239,7 @@ async function land(tree: QuestTree, final: string, beforeLanding?: () => Promis
   }
   const names = (await must(root, ["diff", "--name-only", "--no-renames", "-z", now, merged])).split("\0").filter(Boolean);
   if (!names.length) return { files: [] };
-  const patch = await must(root, ["diff", "--binary", "--no-renames", "--full-index", now, merged]);
+  const patch = await must(root, ["diff", "--binary", "--no-ext-diff", "--no-renames", "--full-index", now, merged]);
   const file = join(tmpdir(), `outpost-tree-${randomUUID()}.patch`);
   try {
     writeFileSync(file, patch + "\n");

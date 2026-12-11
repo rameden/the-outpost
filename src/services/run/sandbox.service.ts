@@ -4,7 +4,8 @@
 // and type checks run unattended. Anything that needs more (an install, a push) is asked for the
 // usual way and runs outside the sandbox only if you approve it. Nor can a sandboxed command start
 // something that runs outside it: on macOS nothing is opened through LaunchServices (`open` of an
-// app, a file or a link fails), since launchd would start it unsandboxed.
+// app, a file or a link fails), since launchd would start it unsandboxed, and nothing is mounted
+// (a disk image a command filled itself would otherwise appear in the project unchecked).
 //
 // Turn it on in mission control (Quests tab) or with "shell": { "sandbox": true } in
 // camp/settings.json. On macOS it uses the system's own sandbox-exec. On Linux it uses bubblewrap
@@ -34,9 +35,11 @@
 //    unsandboxed approval; commits, branches, stashes, rebases and gc work. Repositories in temp
 //    folders are left alone. On macOS no .git or commondir can be made where there was none either,
 //    so "git worktree add" needs the approval too (the camp makes its own worktrees outside the
-//    sandbox). On Linux the rules cover the repositories there when the command starts, and the
-//    folders that hold them can't be moved; but bubblewrap can only cover a name that exists, so a
-//    .git or a .git/commondir made where there was none isn't refused there.
+//    sandbox). Nor, on either system, can the folder a repository is in be moved away or swapped
+//    for another: the working folder itself, and each repository found a few levels down in it
+//    when the command starts, with the folders above it. On Linux the rules cover the repositories
+//    there when the command starts; bubblewrap can only cover a name that exists, so a .git or a
+//    .git/commondir made where there was none isn't refused there.
 //  - Nor a linked folder's hook settings (.outpost/, .claude/settings.json and settings.local.json),
 //    whose hooks the camp runs once you trust them: a command could otherwise switch them off
 //    for the rest of a run. A worktree of the folder isn't covered (they aren't read from there).
@@ -47,6 +50,16 @@
 // What it does not do: protect the working folder itself. A sandboxed command can still change or
 // delete files there (that's what running a build or a formatter needs). Use a worktree for work
 // you want kept apart from your own checkout.
+//
+// Nor keep a new repository from appearing in the working folder, where there was none. On macOS
+// a folder made in a temp folder, with a repository and a git config of its own in it, can be
+// moved in whole (one rename, or one clone of the folder: the sandbox is asked about the folder's
+// name, not what is in it, and has no rule that tells such a move from making or removing a
+// folder), to a new place or in place of a folder that held no repository. On Linux a command can
+// make one where there was none. What that config names never runs when the camp runs git there:
+// every git the camp starts switches it off (utils/gitsafe.ts, gitSafeEnv below). Git you run
+// yourself inside such a folder, or an editor that runs it for you, reads that config as usual.
+// The project's own repository and the ones already in it can't be replaced this way.
 //
 // Nor (on macOS) does it keep a command from connecting to mission control's port: localhost is
 // open so test servers work, and sandbox-exec can't reliably carve one port out of that. What
@@ -59,12 +72,13 @@
 // nothing without its key for the same reason (services/outposts/hub.service.ts). On Linux the
 // sandbox has its own localhost.
 
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { CAMP, CODE_ROOT } from "../../config/paths.js";
 import { outpostsHome } from "../../config/outpost.js";
+import { gitRepoOverrides, gitRepoOverridesSync, gitSafe, gitSafeFor, type GitSafe, type GitSetting } from "../../utils/gitsafe.js";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 export type SandboxKind = "seatbelt" | "bwrap";
@@ -173,60 +187,30 @@ export function childEnv(extra: Record<string, string | undefined> = {}): NodeJS
   return { ...env, ...extra };
 }
 
-// The environment for git when the camp itself runs it (the git tool, the Files flyout) in a
-// folder whose git config it can't trust: a sandboxed command may have written that config, and
-// git runs the programs a config names (a file-system monitor, hooks, filters) as you, outside
-// the sandbox. These settings come after the repository's own and win over it. `more` adds
-// settings for one call (see gitFilterOverrides). No secrets are passed on either.
-export function gitSafeEnv(more: [key: string, value: string][] = []): NodeJS.ProcessEnv {
-  const env = childEnv({ GIT_PAGER: "cat", PAGER: "cat", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" });
-  // These would name a program to run, or point git at another repository or config.
-  for (const name of ["GIT_EXTERNAL_DIFF", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_EDITOR"]) delete env[name];
-  const pairs: [string, string][] = [
-    ["core.fsmonitor", "false"],               // a program run on every status and diff
-    ["core.hooksPath", "/dev/null"],           // no hooks (post-index-change runs when the index is refreshed)
-    ["core.pager", "cat"],
-    ["log.showSignature", "false"],            // gpg.program
-    ["status.submoduleSummary", "false"],      // these two make git run itself inside each submodule
-    ["diff.submodule", "short"],
-    ["safe.bareRepository", "explicit"],       // a folder made to look like a bare repository isn't taken for one
-    ...more,
-  ];
-  let n = Number(env.GIT_CONFIG_COUNT) || 0;   // after any you set yourself
-  for (const [key, value] of pairs) { env[`GIT_CONFIG_KEY_${n}`] = key; env[`GIT_CONFIG_VALUE_${n}`] = value; n++; }
-  env.GIT_CONFIG_COUNT = String(n);
-  return env;
+// The environment for git when the camp itself runs it (the git tool, the Files flyout, checkpoints,
+// commits and pushes you ask for) in a folder whose git config it can't trust: a sandboxed command
+// may have brought that config in, and git runs the programs a config names as you, outside the
+// sandbox. What is switched off, and how, is in utils/gitsafe.ts, the one place every git the camp
+// starts goes through; here it is given the camp's environment without its secrets. `more` adds
+// settings for one call (gitRepoSettings); `o` lets your hooks, your signing or your ssh settings
+// through for something you asked for yourself.
+export function gitSafeEnv(more: GitSetting[] = [], o: GitSafe = {}): NodeJS.ProcessEnv {
+  return gitSafe(childEnv(), more, o);
 }
 
-// Settings that switch off every clean/smudge filter the repository's own config defines. status,
-// diff and blame run a file's "clean" filter to compare it with what's committed, and a filter
-// is a program named in the config. Filters set up only in your own git config (~/.gitconfig:
-// git-lfs, say) are yours and stay on; one the repository's config defines or redefines is off.
-// Reading the config runs nothing.
-export function gitFilterOverrides(dir: string): Promise<[string, string][]> {
-  const find = (scoped: boolean) => new Promise<{ out: string; failed: boolean }>((done) => {
-    execFile("git", ["config", ...(scoped ? ["--show-scope"] : []), "-z", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"],
-      { cwd: dir, timeout: 8000, maxBuffer: 1_000_000, encoding: "utf8", env: gitSafeEnv() },
-      (err, stdout) => done({ out: String(stdout ?? ""), failed: !!err && (err as { code?: unknown }).code !== 1 })); // 1: nothing matched
-  });
-  const nameOf = (entry: string) => entry.split("\n")[0].match(/^filter\.(.*)\.[a-z]+$/s)?.[1];
-  return (async () => {
-    const names = new Set<string>();
-    // Each entry is "scope\0key\nvalue\0". (Zero-separated, so a filter's name can't be made to hide another line.)
-    let { out, failed } = await find(true);
-    const parts = out.split("\0");
-    for (let i = 0; i + 1 < parts.length; i += 2) {
-      const name = nameOf(parts[i + 1]);
-      if (name !== undefined && parts[i] !== "global" && parts[i] !== "system") names.add(name);
-    }
-    // A git too old to say where a setting comes from: every filter is switched off.
-    if (failed) { ({ out, failed } = await find(false)); for (const entry of out.split("\0")) { const name = nameOf(entry); if (name !== undefined) names.add(name); } }
-    // An empty command means "no filter"; required=false so the missing filter isn't an error.
-    return [...names].flatMap((name): [string, string][] => [
-      [`filter.${name}.clean`, ""], [`filter.${name}.smudge`, ""], [`filter.${name}.process`, ""], [`filter.${name}.required`, "false"],
-    ]);
-  })();
-}
+// The settings that switch off what the repository's own config in `dir` names for git to run on
+// particular files and remotes: clean/smudge filters (status, diff, blame and add run a file's
+// "clean" filter), textconv and diff drivers, merge drivers, an ssh command, credential helpers, a
+// signing program. The ones set up only in your own git config (~/.gitconfig: git-lfs, say) are
+// yours and stay on. Reading the config runs nothing. `env`: what the git command itself will run
+// under, when that isn't plain gitSafeEnv() (a snapshot's own GIT_DIR).
+export const gitRepoSettings = (dir: string, env: NodeJS.ProcessEnv = gitSafeEnv()): Promise<GitSetting[]> => gitRepoOverrides(dir, env);
+export const gitRepoSettingsSync = (dir: string, env: NodeJS.ProcessEnv = gitSafeEnv()): GitSetting[] => gitRepoOverridesSync(dir, env);
+// (Its first name, from when filters were all it covered: the git tool and the code tools ask by it.)
+export const gitFilterOverrides = (dir: string): Promise<GitSetting[]> => gitRepoSettings(dir);
+// The environment for one git command in `dir`: gitSafeEnv with the repository's settings undone
+// when the command is one that could run them (gitNeedsOverrides).
+export const gitEnvFor = (dir: string, args: string[], o: GitSafe = {}): Promise<NodeJS.ProcessEnv> => gitSafeFor(dir, args, childEnv(), o);
 
 // Git's own config, hooks and submodule repositories, in any repository (nested ones, ones made a
 // moment ago): git runs what they name, and the camp and you run git outside the sandbox. And what
@@ -236,6 +220,25 @@ export function gitFilterOverrides(dir: string): Promise<[string, string][]> {
 // config.worktree; and each worktree's own folder under .git/worktrees, which holds its commondir.
 const GIT_RUNS = "/\\.git(/(config(\\.worktree)?|commondir|hooks(/.*)?|modules(/.*)?|worktrees(/[^/]+(/(commondir|config\\.worktree))?)?))?$";
 const TEMP_DIRS = ["/private/tmp", "/private/var/folders"];
+
+// macOS: the folders that can't be moved away or removed, so none can be swapped for another with a
+// .git of its own (a rename moves a folder and everything in it in one step, and the sandbox is
+// asked about the folder's own name only, never about the .git inside it): each writable folder
+// itself, and for each repository found a few levels down in it (the ones bubblewrap pins on
+// Linux, gitIn), the folder it is in and the folders between that and the writable one. By their
+// exact paths, so files and folders inside them are made, renamed and removed as before.
+function heldFolders(plan: SandboxPlan): string[] {
+  const held = new Set<string>();
+  for (const root of [...plan.writable, ...(plan.writableAgain ?? [])]) {
+    held.add(root);
+    if (basename(root) === ".git") continue; // a worktree's common folder: all of it that matters is refused by name already
+    const { dirs, files } = gitIn(root);
+    for (const g of [...dirs, ...files]) for (let p = dirname(g); p !== root && within(p, root); p = dirname(p)) held.add(p);
+  }
+  return [...held];
+}
+// (No rule at all when nothing is writable: a deny with no paths would cover every file.)
+const heldRule = (plan: SandboxPlan) => { const held = heldFolders(plan); return held.length ? `(deny file-write-unlink ${held.map((p) => `(literal ${q(p)})`).join(" ")})` : ""; };
 
 // A linked folder's own hook settings: .outpost/ (hooks.json) and Claude Code's .claude/settings.json
 // and settings.local.json (hooks.service.ts, claudehooks.service.ts). The camp runs the hooks they
@@ -270,6 +273,10 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // outside this sandbox, with the network and every file. A command could otherwise make a
     // small .app in its own folder and open it. `open` fails with error -54 instead.
     "(deny lsopen)",
+    // Nothing mounted: a command could otherwise fill a disk image in a temp folder (a repository
+    // with a config and hooks of its own, say) and have it mounted over the project or a folder in
+    // it, which no rule about writing files sees. hdiutil and diskutil fail instead.
+    "(deny file-mount)",
     // No network, except talking to itself: test servers on localhost keep working.
     "(deny network*)",
     '(allow network-outbound (remote ip "localhost:*"))',
@@ -286,6 +293,8 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // Not git's config or hooks, wherever a repository is (after the allow, so it wins). Temp
     // folders are left alone: test suites make repositories there, and the camp never runs git there.
     `(deny file-write* (require-all (regex #"${GIT_RUNS}") ${TEMP_DIRS.map((t) => `(require-not (subpath ${q(t)}))`).join(" ")}))`,
+    // Nor may the folders the repositories are in be moved away or removed (heldFolders).
+    heldRule(plan),
     // Nor a linked folder's hook settings (wherever it is, temp folders included).
     hookSettingsRules(plan),
     // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.

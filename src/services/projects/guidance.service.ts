@@ -22,6 +22,7 @@ import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { w } from "../crew/words.service.js";
 import { inside } from "../../utils/paths.js";
+import { gitSafeEnv } from "../run/sandbox.service.js";
 
 const SKILL_RE = /^(?:(.*)\/)?\.(?:claude|agents|github)\/skills\/([^/]+)\/SKILL\.md$/;
 const GUIDE_RE = /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
@@ -92,7 +93,7 @@ function listed(root: string): string[] {
   try {
     return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
       ":(glob)**/SKILL.md", ":(glob)**/AGENTS.md", ":(glob)**/CLAUDE.md"],
-      { cwd: root, encoding: "utf8", timeout: 5000, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
+      { cwd: root, encoding: "utf8", timeout: 5000, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv() }).split("\0").filter(Boolean);
   } catch { return []; } // not a repository, or no git: there's nothing to list
 }
 
