@@ -7,7 +7,7 @@ import { listenLocally } from "./stand-in.ts";
 export type Reply = {
   text?: string;
   tools?: { name: string; input: unknown }[];
-  stop?: "end_turn" | "tool_use" | "max_tokens" | "refusal";
+  stop?: "end_turn" | "tool_use" | "max_tokens" | "refusal" | "pause_turn" | "stop_sequence" | "model_context_window_exceeded" | (string & {}) | null; // null: the reply names no reason
   usage?: { input_tokens: number; output_tokens: number };
   delayMs?: number; // wait before replying (to test parallel runs and Stop)
   drop?: boolean;   // start the reply, then cut the connection (a stream that breaks part-way)
@@ -82,7 +82,7 @@ export async function startFakeApi(respond: (body: any) => Reply | Promise<Reply
         send("content_block_delta", { index: i, delta: { type: "input_json_delta", partial_json: JSON.stringify(t.input) } });
         send("content_block_stop", { index: i++ });
       }
-      const stop = r.stop ?? (r.tools?.length ? "tool_use" : "end_turn");
+      const stop = r.stop !== undefined ? r.stop : r.tools?.length ? "tool_use" : "end_turn";
       send("message_delta", { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: usage.output_tokens, ...(r.iterations ? { iterations: r.iterations } : {}) } });
       send("message_stop", {});
       res.end();

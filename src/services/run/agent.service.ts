@@ -975,13 +975,21 @@ export async function runAgent(
         return finish("refused", "\n\n[Stopped: the model declined this request.]");
       }
 
-      // Cut off at the token limit: any tool call in this response may have truncated input
-      // (a half-written file, say), so don't run it. Ask the character to retry or continue.
-      if (resp.stop_reason === "max_tokens") {
-        if (++cutoffs > MAX_CUTOFFS) {
-          return finish("cut_off", "\n\n[Stopped: responses kept hitting the output token limit.]");
+      // Cut off at the token limit, or where the conversation filled the model's context window:
+      // any tool call in this response may have truncated input (a half-written file, say), so
+      // don't run it. Ask the character to retry or continue. A full context window is made
+      // smaller before the next request (keepInContext); with that turned off, asking again
+      // would only fill it again, so the run says it was cut off.
+      if (resp.stop_reason === "max_tokens" || resp.stop_reason === "model_context_window_exceeded") {
+        const full = resp.stop_reason === "model_context_window_exceeded";
+        const limit = full ? "the model's context window" : "the output token limit";
+        if (full && !compactAt()) {
+          return finish("cut_off", "\n\n[Stopped: the conversation filled the model's context window, and making it smaller is turned off.]");
         }
-        emit({ type: "notice", ...me, text: `✂️  ${spec.name} hit the token limit; asking them to retry.` });
+        if (++cutoffs > MAX_CUTOFFS) {
+          return finish("cut_off", `\n\n[Stopped: responses kept hitting ${limit}.]`);
+        }
+        emit({ type: "notice", ...me, text: `✂️  ${spec.name} hit ${full ? "the context window" : "the token limit"}; asking them to retry.` });
         const cut = live.flatMap((b) => (b.type === "tool_use" ? [b] : []));
         const cutMsg: Anthropic.MessageParam = {
           role: "user",
@@ -991,13 +999,18 @@ export async function runAgent(
                 tool_use_id: b.id,
                 is_error: true,
                 content:
-                  "Not run: your response hit the output token limit, so this call's input may be " +
+                  `Not run: your response hit ${limit}, so this call's input may be ` +
                   "cut off. Retry it, splitting large content into smaller pieces if needed.",
               }))
-            : "Your response was cut off by the output token limit. Continue from where you stopped.",
+            : `Your response was cut off by ${limit}. Continue from where you stopped.`,
         };
         add(cutMsg);
         continue;
+      }
+      // A reason this loop doesn't know (or none at all) is never taken for a finished answer:
+      // the run fails, with the reason named, and any tool call in the reply is left unrun.
+      if (resp.stop_reason !== "tool_use" && resp.stop_reason !== "end_turn" && resp.stop_reason !== "stop_sequence") {
+        throw new Error(`The model's reply stopped for a reason this run doesn't handle (${resp.stop_reason === null ? "none given" : `"${resp.stop_reason}"`}), so the run was ended rather than reported as done.`);
       }
       // No tool requested: this character is done, unless the user said something in the meantime.
       if (resp.stop_reason !== "tool_use") {
