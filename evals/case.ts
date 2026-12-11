@@ -109,7 +109,7 @@ if (lspOn) {
   const allowed = lspAllowed(link);
   if (!allowed.ok) throw new Error(`--lsp on: ${allowed.why}`);
   if (!serversFound(link).typescript) throw new Error("--lsp on: no typescript-language-server for the case's folder");
-  await warmLsp(c.link!.name);
+  await warmLsp(c.link!.name, typeof c.link!.lsp === "string" ? c.link!.lsp : undefined);
 }
 for (const [name, files] of Object.entries(captured?.links ?? {})) await makeLink(name, files);
 const onDisk = (path: string) => {
@@ -244,11 +244,17 @@ for (const check of c.checks) {
   checks.push({ name: check.name, required: !!check.required, pass: outcome === true, detail: outcome === true ? "" : String(outcome) });
 }
 const cost = spent + judgeCost;
-// Everything sent to and got back from the models the crew ran on (the judge is not counted).
+// Everything sent to and got back from the models the crew ran on (the judge is not counted). `in`
+// adds fresh, cache-read and cache-write tokens at full weight, as the baseline always has; the
+// three are kept apart too, since cache reads are most of it at a tenth of the price, so tokens in
+// and cost can move apart.
 const tokens = quests.reduce((t, q) => ({
   in: t.in + (q.usage?.input ?? 0) + (q.usage?.cacheRead ?? 0) + (q.usage?.cacheWrite ?? 0),
   out: t.out + (q.usage?.output ?? 0),
-}), { in: 0, out: 0 });
+  fresh: t.fresh + (q.usage?.input ?? 0),
+  cacheRead: t.cacheRead + (q.usage?.cacheRead ?? 0),
+  cacheWrite: t.cacheWrite + (q.usage?.cacheWrite ?? 0),
+}), { in: 0, out: 0, fresh: 0, cacheRead: 0, cacheWrite: 0 });
 const models = [...new Set(quests.map((q) => `${q.character}: ${q.model.replace(/^claude-/, "")}${q.effort ? ` · ${q.effort}` : ""}`))];
 
 rl.close();

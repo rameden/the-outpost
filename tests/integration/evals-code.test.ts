@@ -9,11 +9,12 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { CaseContext, EvalCase, Moment } from "../../evals/cases.ts";
-import { CODE_CASES, DATES_NEW, LEDGER_FIXED, MONEY_NEW, citedLines, toNewForm } from "../../evals/code.ts";
-import { ACCOUNTS_FILES, BROKEN_LINES, CALLERS, LARGE, ROUNDING_FIXED, largeRepo } from "../../evals/code-repos.ts";
+import { CODE_CASES, DATES_NEW, LEDGER_FIXED, MONEY_NEW, NAMED_FIXED, citedLines, fixedBeforeTsc, toNewForm } from "../../evals/code.ts";
+import { ACCOUNTS_FILES, BROKEN_LINES, CALLERS, LARGE, MONEY, NAMED_CALLERS, ROUNDING_FIXED, VAT, largeRepo } from "../../evals/code-repos.ts";
 import { measure } from "../../evals/measures.ts";
 import { REPO } from "../helpers/sandbox.ts";
 import { sandboxAvailable } from "../../src/services/run/sandbox.service.ts";
+import { extractTags } from "../../src/services/code/tags.service.ts";
 import { lastToolResults, startFakeApi, type Reply } from "../helpers/fake-api.ts";
 
 const put = (root: string, files: Record<string, string>) => {
@@ -44,7 +45,7 @@ const WORK: Record<string, { files: Record<string, string>; undone: string[] }> 
     files: { "src/dates.mjs": DATES_NEW, ...Object.fromEntries(CALLERS.map((c) => [c.file, toNewForm(c.text)])) },
     undone: ["every caller works with the new signature"],
   },
-  "code-typeerror-feedback": { files: LEDGER_FIXED, undone: ["parseAmount returns null, and the callers still add up"] },
+  "code-typeerror-unnamed": { files: LEDGER_FIXED, undone: ["parseAmount returns null, and the callers still add up"] },
 };
 
 for (const c of CODE_CASES.filter((x) => WORK[x.id])) {
@@ -60,16 +61,37 @@ for (const c of CODE_CASES.filter((x) => WORK[x.id])) {
   });
 }
 
-test("code-typeerror-feedback: changing only money.ts breaks tsc in the other files", { timeout: 120_000 }, async () => {
-  const c = CODE_CASES.find((x) => x.id === "code-typeerror-feedback")!;
+test("code-typeerror-unnamed: changing money.ts breaks tsc, and fixing only the callers named parseAmount still does", { timeout: 120_000 }, async () => {
+  const c = CODE_CASES.find((x) => x.id === "code-typeerror-unnamed")!;
   const root = mkdtempSync(join(tmpdir(), "code-eval-"));
   try {
     put(root, c.link!.files);
     const ctx = contextIn(root, "ledger");
     assert.ok(ctx.ok(c.link!.verify![0], "links/ledger"), "tsc passes on the folder as it starts");
-    put(root, { "src/money.ts": MONEY_NEW });
+    put(root, { [MONEY]: MONEY_NEW });
     assert.ok(!ctx.ok(c.link!.verify![0], "links/ledger"), "tsc should fail once only money.ts has changed");
+    put(root, NAMED_FIXED);
+    assert.ok(!ctx.ok(c.link!.verify![0], "links/ledger"), "tsc should still fail in src/tax/vat.ts");
+    // No search by name leads to vat.ts: it never says parseAmount.
+    assert.doesNotMatch(c.link!.files[VAT], /parseAmount/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("code-typeerror-unnamed: the tags index (find_references, the repo map) ties parseAmount to the four callers that name it, never to vat.ts", async () => {
+  const c = CODE_CASES.find((x) => x.id === "code-typeerror-unnamed")!;
+  const named = async (file: string) => (await extractTags(file, c.link!.files[file]))!.some((t) => t.name === "parseAmount");
+  for (const file of Object.keys(NAMED_CALLERS)) assert.ok(await named(file), file);
+  assert.equal(await named(VAT), false);
+});
+
+test("code-typeerror-unnamed: vat.ts counts as found only when it was edited before any tsc ran", () => {
+  const tool = (name: string, input: string): Moment => ({ type: "tool", who: "Artificer", tool: name, input });
+  const edit = tool("mcp__camp__edit_file", `links/ledger/${VAT}`), tsc = tool("mcp__camp__bash", `node "/x/typescript/lib/tsc.js" -p . --pretty false`);
+  assert.equal(fixedBeforeTsc({ trail: [edit, tsc] }), true);
+  assert.equal(fixedBeforeTsc({ trail: [tool("edit_file", `links/ledger/${MONEY}`), edit] }), true);
+  assert.equal(fixedBeforeTsc({ trail: [tsc, edit] }), "only after tsc named it");
+  assert.equal(fixedBeforeTsc({ trail: [{ type: "notice", who: "Artificer", text: "✗ check: tsc" }, edit] }), "only after tsc named it");
+  assert.match(String(fixedBeforeTsc({ trail: [tsc] })), /never edited/);
 });
 
 test("code-rename-callers: one caller left on the old form fails the hidden check", { timeout: 120_000 }, async () => {
@@ -179,8 +201,8 @@ test("code-locate-large runs end to end with code intelligence off, and keeps it
 
 // The language servers (C3) in the type-error case, the whole way through the runner with
 // `--lsp on`: the repository's typescript-language-server, in the sandbox, with the TypeScript 5
-// the eval links in. The Artificer changes only money.ts; the errors that breaks in cart.ts and
-// receipt.ts must come back on that edit's result, before any check runs. It fails if the server
+// the eval links in. The Artificer changes only money.ts; the errors that breaks in the five files
+// that import it, tax/vat.ts among them, must come back on that edit's result, before any check runs. It fails if the server
 // isn't found or doesn't start, rather than measure a run without it.
 const runCode = (args: string[], env: Record<string, string>) => new Promise<{ status: number | null; text: string }>((ok) => {
   const child = spawn(process.execPath, [join(REPO, "node_modules/tsx/dist/cli.mjs"), "evals/run.ts", ...args], {
@@ -191,31 +213,30 @@ const runCode = (args: string[], env: Record<string, string>) => new Promise<{ s
   child.stderr.on("data", (d) => (text += d));
   child.on("close", (status) => ok({ status, text }));
 });
-test("code-typeerror-feedback with --lsp on: the language server's errors come back on the edit", { timeout: 180_000, skip: !sandboxAvailable() && "no sandbox here, and the language servers run only in it" }, async () => {
+test("code-typeerror-unnamed with --lsp on: the language server's errors come back on the edit, vat.ts's among them", { timeout: 180_000, skip: !sandboxAvailable() && "no sandbox here, and the language servers run only in it" }, async () => {
   const LEDGER = "links/ledger";
   let afterEdit = "";
   const script = (body: any): Reply => {
     const done = body.messages.length;
-    if (done === 1) return { text: "Changing parseAmount.", tools: [{ name: "write_file", input: { path: `${LEDGER}/src/money.ts`, content: MONEY_NEW } }] };
+    if (done === 1) return { text: "Changing parseAmount.", tools: [{ name: "write_file", input: { path: `${LEDGER}/${MONEY}`, content: MONEY_NEW } }] };
     if (done === 3) {
       afterEdit = lastToolResults(body);
-      return { text: "Fixing the callers.", tools: [
-        { name: "write_file", input: { path: `${LEDGER}/src/cart.ts`, content: LEDGER_FIXED["src/cart.ts"] } },
-        { name: "write_file", input: { path: `${LEDGER}/src/receipt.ts`, content: LEDGER_FIXED["src/receipt.ts"] } },
-      ] };
+      return { text: "Fixing the callers.", tools: Object.entries(LEDGER_FIXED).filter(([f]) => f !== MONEY).map(([f, content]) => ({ name: "write_file", input: { path: `${LEDGER}/${f}`, content } })) };
     }
-    return { text: "parseAmount returns null now; cart.ts and receipt.ts treat it as 0." };
+    return { text: "parseAmount returns null now; its five callers treat it as 0." };
   };
   const api = await startFakeApi(script);
   const results = mkdtempSync(join(tmpdir(), "code-eval-lsp-"));
   try {
-    const out = await runCode(["code-typeerror-feedback", "--no-judge", "--lsp", "on"], { ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "test-key-not-real", CAMP_RUNTIME: "api", EVAL_PLAIN: "1", EVAL_RESULTS_DIR: results, GITHUB_STEP_SUMMARY: "", GITHUB_SHA: "" });
+    const out = await runCode(["code-typeerror-unnamed", "--no-judge", "--lsp", "on"], { ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "test-key-not-real", CAMP_RUNTIME: "api", EVAL_PLAIN: "1", EVAL_RESULTS_DIR: results, GITHUB_STEP_SUMMARY: "", GITHUB_SHA: "" });
     assert.equal(out.status, 0, out.text);
     assert.match(out.text, /with the language servers on/);
     // The edit's own result names the errors in the two files that import money.ts.
     assert.match(afterEdit, /new errors? after (?:this|the) edit|error/i, afterEdit);
-    assert.match(afterEdit, /src\/cart\.ts:\d+:\d+: .*\(TS\d+\)\s+\[imports the edited file\]/, afterEdit);
-    assert.match(afterEdit, /src\/receipt\.ts:\d+:\d+: .*\(TS\d+\)\s+\[imports the edited file\]/, afterEdit);
+    // Every file that imports money.ts, vat.ts among them, which imports it as toCents and no search by name finds.
+    for (const file of [...Object.keys(NAMED_CALLERS), VAT]) {
+      assert.match(afterEdit, new RegExp(`${file.replace(/[./]/g, "\\$&")}:\\d+:\\d+: .*\\(TS\\d+\\)\\s+\\[imports the edited file\\]`), afterEdit);
+    }
     assert.match(out.text, /PASS .*language server flagged 1×/, out.text);
     const saved = JSON.parse(readFileSync(join(results, readdirSync(results)[0]), "utf8"));
     assert.equal(saved.lsp, "on");

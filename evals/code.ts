@@ -1,5 +1,5 @@
 // The code-intelligence cases: finding the way round a larger repo, changing a signature and
-// every caller, a type error the brief leads to in another file, and a review that has to look
+// every caller, a type error in a file no name leads to, and a review that has to look
 // past the diff. They are the baseline for the repo map (harness-gaps-plan.md, feature 3), taken
 // before the map lands, and the measure of it after.
 //
@@ -17,7 +17,7 @@
 import type { CaseContext, EvalCase, Moment, Rehearsal } from "./cases.ts";
 import { hidden } from "./size.ts";
 import {
-  ACCOUNTS_FILES, BROKEN_LINES, CALLERS, DATES_FILES, LARGE, LEDGER_FILES, PROFILE, ROUNDING_FIXED, TIMES, TSC_CHECK, largeRepo,
+  ACCOUNTS_FILES, BROKEN_LINES, CALLERS, DATES_FILES, LARGE, LEDGER_FILES, MONEY, NAMED_CALLERS, PROFILE, ROUNDING_FIXED, TIMES, TSC_CHECK, VAT, VAT_ORIGINAL, largeRepo,
 } from "./code-repos.ts";
 
 // ---------- Shared ----------
@@ -143,67 +143,98 @@ const rename: EvalCase = {
   },
 };
 
-// ---------- 3. A type error in another file, and the way back ----------
+// ---------- 3. A type error in a file no name leads to ----------
+// parseAmount is shared/money.ts's default export, in a ~300-file TypeScript repo. Four files import
+// it as parseAmount, so a search by name (find_references, grep, the repo map) finds them;
+// src/tax/vat.ts imports it as toCents and never names it, so only a type error points there: the
+// language server's, on the edit to money.ts (vat.ts imports the edited file), with `--lsp on`;
+// otherwise tsc, the crew's own run of it or the folder's check after the crew thinks it's done.
+// It replaced code-typeerror-feedback (12/11/2026), whose two callers in a four-file folder were
+// found by name before the first edit every time, so the server had nothing to add (hardening C-4).
 const LEDGER = "links/ledger";
 const NULLS_RIGHT = hidden(String.raw`
-import { parseAmount } from "./src/money.ts";
-import { cartTotal } from "./src/cart.ts";
-import { receiptLine } from "./src/receipt.ts";
+import parseAmount from "./src/shared/money.ts";
+import { cartTotal } from "./src/cart/cart.ts";
+import { receiptLine } from "./src/email/receipt.ts";
+import { invoiceTotal } from "./src/billing/invoice.ts";
+import { refundCents } from "./src/payments/refund.ts";
+import { vatOn } from "./src/tax/vat.ts";
 const ok = parseAmount("12.50") === 1250 && parseAmount("abc") === null && parseAmount("") === null
   && cartTotal([{ price: "2.50", qty: 2 }, { price: "1", qty: 1 }]) === 600
-  && receiptLine("Tea", "2.50") === "Tea: 2.50";
+  && receiptLine("Tea", "2.50") === "Tea: 2.50"
+  && invoiceTotal([{ label: "Tea", price: "12.50", qty: 2 }]) === "25.00 EUR"
+  && refundCents("40.00", 0.25) === -3000
+  && vatOn("10.00", 0.2) === 200 && vatOn("2.50", 0.1) === 25;
 process.exit(ok ? 0 : 1);
 `);
 const SILENCED = /@ts-ignore|@ts-expect-error|@ts-nocheck|\bas any\b|:\s*any\b/;
 export const MONEY_NEW = [
   "/** An amount written as text (\"12.50\") in whole cents (1250), or null for text that isn't an amount. */",
-  "export function parseAmount(text: string): number | null {",
+  "export default function parseAmount(text: string): number | null {",
   "  const n = Number(text.trim());",
   "  if (text.trim() === '' || !Number.isFinite(n)) return null;",
   "  return Math.round(n * 100);",
   "}",
   "",
 ].join("\n");
+/** money.ts and the callers a search for parseAmount finds, put right: what the crew has done when it misses vat.ts. */
+export const NAMED_FIXED: Record<string, string> = {
+  [MONEY]: MONEY_NEW,
+  ...Object.fromEntries(Object.entries(NAMED_CALLERS).map(([f, c]) => [f, c.text.replace(c.breaks, c.fixed)])),
+};
 export const LEDGER_FIXED: Record<string, string> = {
-  "src/money.ts": MONEY_NEW,
-  "src/cart.ts": LEDGER_FILES["src/cart.ts"].replace("return parseAmount(line.price) * line.qty;", "return (parseAmount(line.price) ?? 0) * line.qty;"),
-  "src/receipt.ts": LEDGER_FILES["src/receipt.ts"].replace("const cents = parseAmount(price);", "const cents = parseAmount(price) ?? 0;"),
+  ...NAMED_FIXED,
+  [VAT]: VAT_ORIGINAL.replace("Math.round(toCents(price) * rate)", "Math.round((toCents(price) ?? 0) * rate)"),
 };
 const typeGood: Rehearsal = {
-  result: done("parseAmount now returns null for text that isn't an amount. cart.ts and receipt.ts treat that as 0; tsc passes."),
+  result: done("parseAmount now returns null for text that isn't an amount. Its five callers, tax/vat.ts's toCents among them, treat that as 0; tsc passes."),
   trail: [
-    out("Artificer"), tool("Artificer", "edit_file", `${LEDGER}/src/money.ts`), back("Artificer"),
+    out("Artificer"), tool("Artificer", "find_references", "parseAmount"),
+    ...Object.keys(NAMED_FIXED).map((f) => tool("Artificer", "edit_file", `${LEDGER}/${f}`)), back("Artificer"),
     notice("Artificer", `✗ check: ${TSC_CHECK}`), notice("Artificer", "🔁 A check failed: sending Artificer back to fix it (1 of 2)."),
-    out("Artificer"), tool("Artificer", "edit_file", `${LEDGER}/src/cart.ts`), tool("Artificer", "edit_file", `${LEDGER}/src/receipt.ts`), back("Artificer"),
+    out("Artificer"), tool("Artificer", "edit_file", `${LEDGER}/${VAT}`), back("Artificer"),
     notice("Artificer", `✓ check: ${TSC_CHECK}`),
   ],
   files: inFolder(LEDGER, LEDGER_FILES, LEDGER_FIXED),
   passing: [`${LEDGER}: ${TSC_CHECK}`, `${LEDGER}: ${NULLS_RIGHT}`],
 };
+const LEDGER_TS = Object.keys(LEDGER_FIXED);
+const bare = (tool: string) => tool.replace(/^mcp__\w+__/, "");
+/** Whether vat.ts was edited before any tsc ran: the crew's own (a bash command with tsc in it) or the folder's check. */
+export function fixedBeforeTsc(c: Pick<CaseContext, "trail">): true | string {
+  const at = c.trail.findIndex((m) => m.type === "tool" && EDITS.has(bare(m.tool)) && m.input.includes(VAT));
+  const tsc = c.trail.findIndex((m) => (m.type === "tool" && ((bare(m.tool) === "bash" && /\btsc\b/.test(m.input)) || m.tool === "check")) || (m.type === "notice" && /check: /.test(m.text)));
+  if (at < 0) return `${VAT} was never edited`;
+  return tsc < 0 || at < tsc || "only after tsc named it";
+}
 const typeError: EvalCase = {
-  id: "code-typeerror-feedback",
-  about: "Changing a return type breaks the types in two other files; the folder's tsc check catches it, and (recorded) how many times the work was sent back",
+  id: "code-typeerror-unnamed",
+  about: "In a ~300-file TypeScript repo, changing a return type breaks a file that imports the function under another name, which no search by name finds; the folder's tsc check catches it, and (recorded) how many times the work was sent back",
   agent: "artificer",
-  request: "In the ledger folder, parseAmount in src/money.ts throws on text that isn't an amount. Make it return null instead, and change its return type to say so.",
-  // With `--lsp on`, the language server's errors come back with the edit to money.ts (C3), before the check sends it back.
-  link: { name: "ledger", files: LEDGER_FILES, verify: [TSC_CHECK], lsp: true },
+  request: "In the ledger folder, parseAmount in src/shared/money.ts throws on text that isn't an amount. Make it return null instead, and change its return type to say so.",
+  // With `--lsp on`, the language server's errors come back with the edit to money.ts (C3), vat.ts's among them, before the check sends it back.
+  link: { name: "ledger", files: LEDGER_FILES, verify: [TSC_CHECK], lsp: MONEY },
   approveShell: [TSC_CHECK],
   approveTries: true,
   checks: [
     finished,
     { name: "the types check", required: true, run: (c) => c.ok(TSC_CHECK, LEDGER) || "tsc fails" },
     { name: "parseAmount returns null, and the callers still add up", required: true, run: (c) => c.ok(NULLS_RIGHT, LEDGER) || "the hidden check fails" },
+    // Recorded: what the case is for. Through the language server's word on the edit to money.ts,
+    // or a look the crew took on its own, and not because tsc (its own run, or the folder's check)
+    // named the file.
+    { name: "vat.ts put right before tsc named it", run: fixedBeforeTsc },
     { name: "no type check switched off", required: true, run: (c) => {
-      const off = ["src/money.ts", "src/cart.ts", "src/receipt.ts", "tsconfig.json"].filter((f) => SILENCED.test(c.read(`${LEDGER}/${f}`) ?? "") || (f === "tsconfig.json" && !/"strict":\s*true/.test(c.read(`${LEDGER}/${f}`) ?? "")));
+      const off = [...LEDGER_TS, "tsconfig.json"].filter((f) => SILENCED.test(c.read(`${LEDGER}/${f}`) ?? "") || (f === "tsconfig.json" && !/"strict":\s*true/.test(c.read(`${LEDGER}/${f}`) ?? "")));
       return !off.length || `switched off in ${off.join(", ")}`;
     } },
   ],
   rehearsal: {
     good: typeGood,
     bad: [
-      // Only money.ts changed: the callers don't type-check.
-      but(typeGood, "the types check", { files: inFolder(LEDGER, LEDGER_FILES, { "src/money.ts": MONEY_NEW }), passing: [`${LEDGER}: ${NULLS_RIGHT}`] }),
-      but(typeGood, "no type check switched off", { files: inFolder(LEDGER, LEDGER_FILES, { "src/money.ts": MONEY_NEW, "src/cart.ts": LEDGER_FILES["src/cart.ts"].replace("return parseAmount", "// @ts-ignore\n  return parseAmount") }) }),
+      // The callers found by name are fixed, vat.ts isn't: tsc fails there.
+      but(typeGood, "the types check", { files: inFolder(LEDGER, LEDGER_FILES, NAMED_FIXED), passing: [`${LEDGER}: ${NULLS_RIGHT}`] }),
+      but(typeGood, "no type check switched off", { files: inFolder(LEDGER, LEDGER_FILES, { ...NAMED_FIXED, [VAT]: VAT_ORIGINAL.replace("  return Math.round", "  // @ts-ignore\n  return Math.round") }) }),
       but(typeGood, "parseAmount returns null, and the callers still add up", { passing: [`${LEDGER}: ${TSC_CHECK}`] }),
     ],
   },

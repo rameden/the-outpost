@@ -17,7 +17,8 @@
 
 import type { Measures } from "./measures.ts";
 
-export type Tokens = { in: number; out: number };
+/** in: fresh + cache read + cache write, at full weight. The three apart are kept since 12/11/2026; older runs and baselines have only in and out. */
+export type Tokens = { in: number; out: number; fresh?: number; cacheRead?: number; cacheWrite?: number };
 /** One run of one case, as evals/case.ts prints it (older saved runs have no tokens). */
 export type Trial = { id: string; pass: boolean; status?: string; seconds?: number; cost?: number; tokens?: Tokens; models?: string[]; turns?: number; measures?: Partial<Measures>; declined?: { kind: string }[] };
 /** The middle of each measure (evals/measures.ts) over the trials: kept beside the rest, never compared. A measure no trial had is left out. */
@@ -55,12 +56,21 @@ export function summarise(trials: Trial[]): Record<string, CaseSummary> {
       trials: ts.length,
       passRate: round(ts.filter((t) => t.pass).length / ts.length, 3),
       cost: round(median(ts.map((t) => t.cost ?? 0)), 4),
-      tokens: { in: Math.round(median(ts.map((t) => t.tokens?.in ?? 0))), out: Math.round(median(ts.map((t) => t.tokens?.out ?? 0))) },
+      tokens: { in: Math.round(median(ts.map((t) => t.tokens?.in ?? 0))), out: Math.round(median(ts.map((t) => t.tokens?.out ?? 0))), ...split(ts) },
       models: [...new Set(ts.flatMap((t) => t.models ?? []))].sort(),
       seconds: Math.round(median(ts.map((t) => t.seconds ?? 0))),
     };
     const m = medians(ts);
     if (Object.keys(m).length) out[id].measures = m;
+  }
+  return out;
+}
+
+// The middle of fresh, cache-read and cache-write tokens in, when every trial kept them apart.
+function split(ts: Trial[]): Partial<Tokens> {
+  const out: Partial<Tokens> = {};
+  for (const k of ["fresh", "cacheRead", "cacheWrite"] as const) {
+    if (ts.every((t) => typeof t.tokens?.[k] === "number")) out[k] = Math.round(median(ts.map((t) => t.tokens![k]!)));
   }
   return out;
 }
