@@ -48,7 +48,8 @@ export type CampEventBody =
   | { type: "quest_tree"; who: string; emoji: string; questId: string; link: string; branch: string; state: "working" | "merged" | "kept" | "unchanged"; reason?: string; files?: number }
   // The plan you approved, as its numbered steps: the feed keeps them as a list that fills in as quests go out and come back.
   // after: the steps a step waits for, when the plan said so ("(after 1, 2)"); the trail map draws them as its edges.
-  | { type: "plan"; steps: { n: number; text: string; after?: number[] }[] }
+  // done: the steps that have already finished and that nobody is sent for (a plan picked up after a restart).
+  | { type: "plan"; steps: { n: number; text: string; after?: number[] }[]; done?: number[] }
   | { type: "return"; who: string; emoji: string; status: string; questId?: string }
   // waiting: on a plan, the plans from its conversation already waiting to start (it asks if it replaces them)
   | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; script?: boolean } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. script: on a job, it carries a script that a yes approves to run unattended

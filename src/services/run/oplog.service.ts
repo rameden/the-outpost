@@ -22,6 +22,7 @@ import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { oncePerCamp } from "../../utils/throttle.js";
 import { campDir } from "../../config/paths.js";
+import type { Work } from "./context.service.js";
 
 export const OPS_DIR = campDir("ops");
 // The tools whose calls change something outside the conversation. tickets and calendar only change
@@ -61,7 +62,9 @@ export function journals(tool: string, input: any): boolean {
 type Rec =
   // exp: the expedition the run belongs to, so two quests of one crew member in one expedition (they
   // share this file) are known to be side by side, not one after the other.
-  | { kind: "run_start"; run: string; at: number; exp?: string }
+  // work, brief: what the run is for (context.service.ts, Work), so the quest that carries the same
+  // work on after a restart picks it up, and no other quest of that crew member does.
+  | { kind: "run_start"; run: string; at: number; exp?: string; work?: string; brief?: string }
   | { kind: "run_end"; run: string; at: number }
   | { kind: "started"; run: string; op: string; tool: string; at: number }
   | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean }
@@ -85,6 +88,19 @@ function openRuns(recs: Rec[], me?: { run: string; exp: string }): string[] {
   const starts = recs.flatMap((r, at) => (r.kind === "run_start" ? [{ run: r.run, exp: r.exp ?? r.run, at }] : []));
   const mine = (s: { run: string; exp: string }) => !!me && (s.run === me.run || s.exp === me.exp);
   return starts.filter((s) => !ended.has(s.run) && !mine(s) && !starts.some((later) => later.at > s.at && later.exp !== s.exp && !mine(later))).map((s) => s.run);
+}
+
+// Which saved records a run picks up, of those it could (its conversation's and crew member's, left
+// by the run it replies to): the ones saved for the same work, and of those the ones with its
+// brief word for word when there are any. So a quest gets back what was saved for that quest, and
+// what was saved for another is left for it. A record written before records said what they were
+// for goes to whichever run comes first, as it always did, when nothing was saved for this work
+// itself. (A run that doesn't say what it is for takes them all, as before.)
+export function savedFor<T extends { work?: string; brief?: string }>(saved: T[], mine?: Work): T[] {
+  if (!mine) return saved;
+  const same = saved.filter((s) => s.work === mine.key);
+  const exact = mine.brief ? same.filter((s) => s.brief === mine.brief) : [];
+  return exact.length ? exact : same.length ? same : saved.filter((s) => s.work === undefined);
 }
 
 // The outpost is closing (queue.service.ts says so as it stops everything). A run stopped by that
@@ -111,11 +127,15 @@ export class OpJournal {
   // continues: the expedition this one replies to. Only that expedition's unfinished work is picked
   // up: its runs of this task that never finished, aren't going now, and that nothing has run after.
   // expedition: the one this run is part of (left out, it's taken to be on its own).
-  constructor(readonly task: string, readonly run: string, continues?: string, private readonly expedition?: string) {
+  // work: what this run is for. Of those runs it picks up the ones that were for the same work
+  // (savedFor): a crew member's quests in one conversation share this file, and each gets its own back.
+  constructor(readonly task: string, readonly run: string, continues?: string, private readonly expedition?: string, private readonly work?: Work) {
     this.path = `${OPS_DIR}/${task.replace(/[^\w.-]+/g, "_").slice(0, 120)}.jsonl`;
     if (!continues) return;
     const recs = readJournal(this.path);
-    this.taken = openRuns(recs, { run, exp: expedition ?? run }).filter((r) => !live.has(r) && r.startsWith(`${continues}:`));
+    const starts = new Map(recs.flatMap((r) => (r.kind === "run_start" ? [[r.run, r] as const] : [])));
+    const open = openRuns(recs, { run, exp: expedition ?? run }).filter((r) => !live.has(r) && r.startsWith(`${continues}:`));
+    this.taken = savedFor(open.map((r) => ({ run: r, work: starts.get(r)?.work, brief: starts.get(r)?.brief })), work).map((s) => s.run);
     if (!this.taken.length) return;
     const from = new Set(this.taken);
     for (const r of recs) {
@@ -136,7 +156,8 @@ export class OpJournal {
   // this one's records are read from then on.
   begin() {
     live.add(this.run);
-    this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}) });
+    this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}),
+      ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}) });
     for (const [op, p] of this.prior) {
       if (p.done) this.done(op, p.tool, p.done.result, p.done.failed);
       else if (p.started) this.started(op, p.tool);

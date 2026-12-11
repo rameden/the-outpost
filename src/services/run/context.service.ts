@@ -24,7 +24,15 @@ type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; sig
   replyTo?: string;     // the run this one replies to, if any: the only run whose unfinished work it may pick up (oplog.service.ts)
   side?: boolean;       // a side question's run (side.service.ts): it reads the conversation and says nothing in the feed
   outside?: string[];   // files and folders outside the outpost that you attached to this run by their own path: it may read exactly those (tools.tool.ts)
-  depth?: number };     // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
+  depth?: number;       // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
+  work?: Work };        // what this quest is for, in words that still hold after a restart (see Work)
+
+// What a quest is for, said so that it still holds after a restart, when every run and quest has a
+// new id: the plan step it carries out ("step:2"), a quest sent without one ("quest"), or a helper
+// one of those sent ("step:2>helper"). brief: its brief, hashed, which tells two quests of one kind
+// apart when they are sent again word for word. It is how a saved transcript and the journal find
+// the quest they were saved for (oplog.service.ts, savedFor).
+export type Work = { key: string; brief?: string };
 
 const store = new AsyncLocalStorage<RunContext>();
 
@@ -38,6 +46,7 @@ export const currentRunKey = () => store.getStore()?.questId ?? store.getStore()
 
 // 0: the run's own agent. 1: a quest. 2: a helper a quest sent (helpers send nobody).
 export const currentDepth = () => store.getStore()?.depth ?? 0;
+export const currentWork = () => store.getStore()?.work;
 
 export const currentWorkspaces = () => store.getStore()?.workspaces ?? {};
 export const currentSteering = () => store.getStore()?.steering;
@@ -82,9 +91,10 @@ export function withExpedition<T>(opts: ExpeditionOpts, fn: () => Promise<T>): P
 // lead: this quest is whoever you're talking to yourself (a direct chat), so the model you picked
 // for the conversation is theirs. A quest the Quartermaster sends out isn't: it keeps its own model.
 // depth: 1 for a quest; a helper sent by a quest is one further out than whoever sent it.
-export function withQuest<T>(questId: string, fn: () => Promise<T>, lead = false, depth = 1): Promise<T> {
+// work: what it is for (see Work). Left out, it is a quest sent without a plan step.
+export function withQuest<T>(questId: string, fn: () => Promise<T>, lead = false, depth = 1, work?: Work): Promise<T> {
   const parent = store.getStore();
-  return store.run({ ...parent, ledger: parent?.ledger ?? { spent: 0 }, questId, model: lead ? parent?.model : undefined, depth }, fn);
+  return store.run({ ...parent, ledger: parent?.ledger ?? { spent: 0 }, questId, model: lead ? parent?.model : undefined, depth, work }, fn);
 }
 
 // The same run, working somewhere else in these linked folders: a quest in its own worktree

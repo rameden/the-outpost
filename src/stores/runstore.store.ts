@@ -8,13 +8,17 @@
 // part-way leaves its file, exactly as the journal leaves that run open. It's restored under the
 // journal's own rule: only by a run that replies to the one that broke off, and never while that
 // one is still going in this process. With no file, a task is picked up the way it always was.
+// A crew member with several quests in one conversation has a file for each, and each says what it
+// was for (the plan step, or a quest off the plan): the quest that carries that work on gets it
+// back, and no other (savedFor, oplog.service.ts).
 
 import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { PRIVATE_FILE, makeStateDir, readJsonFile, writeAtomic } from "../utils/atomic.js";
-import { isLiveRun } from "../services/run/oplog.service.js";
+import { isLiveRun, savedFor } from "../services/run/oplog.service.js";
+import type { Work } from "../services/run/context.service.js";
 import { DAY_MS as DAY } from "../utils/time.js";
 import { textOf } from "../utils/messages.js";
 import { oncePerCamp } from "../utils/throttle.js";
@@ -35,6 +39,8 @@ export type SavedRun = {
   messages: Msg[];
   authors: (string | null)[];   // which model wrote each assistant message (a switch of model keeps reasoning with its author)
   ops: [string, number][];      // the journal's call counts as of these messages
+  work?: string;                // what the run is for (context.service.ts, Work); none in a file saved before this was kept
+  brief?: string;               // and its brief, hashed
 };
 
 const held = new Set<string>(); // files a run in this process is writing to
@@ -52,23 +58,27 @@ export class RunStore {
   readonly restored: SavedRun | null = null;
   private closed = false;
   // continues: the run this one replies to (as for the journal).
-  constructor(thread: string, readonly agent: string, readonly run: string, continues?: string) {
+  // work: what this run is for. Of the files that run left it takes one saved for the same work.
+  constructor(thread: string, readonly agent: string, readonly run: string, continues?: string, private readonly work?: Work) {
     const base = baseOf(thread, agent);
-    const files = candidates(base);
-    if (continues) {
-      for (const path of files) {
-        if (held.has(path)) continue;
-        const saved = readRun(path);
-        if (!valid(saved) || !saved.run.startsWith(`${continues}:`) || isLiveRun(saved.run)) continue;
-        this.restored = saved;
-        this.path = path; // carried on in the same file
-        held.add(path);
-        return;
-      }
+    // What the run it replies to left, and nobody has picked up yet.
+    const left = !continues ? [] : candidates(base).flatMap((path) => {
+      if (held.has(path)) return [];
+      const saved = readRun(path);
+      return valid(saved) && saved.run.startsWith(`${continues}:`) && !isLiveRun(saved.run) ? [{ path, saved, work: saved.work, brief: saved.brief }] : [];
+    });
+    const mine = savedFor(left, work)[0];
+    if (mine) {
+      this.restored = mine.saved;
+      this.path = mine.path; // carried on in the same file
+      held.add(mine.path);
+      return;
     }
-    // A fresh file. One left by a run nobody is continuing is written over, unless a run here holds it.
+    // A fresh file. One left by a run nobody is continuing is written over, unless a run here holds
+    // it. One the run this replies to left for other work is still that work's to pick up: it stays.
+    const theirs = new Set(left.map((l) => l.path));
     let path = `${RUNS_DIR}/${base}.json`;
-    for (let n = 2; held.has(path); n++) path = `${RUNS_DIR}/${base}.${n}.json`;
+    for (let n = 2; held.has(path) || theirs.has(path); n++) path = `${RUNS_DIR}/${base}.${n}.json`;
     this.path = path;
     held.add(path);
   }
@@ -79,7 +89,8 @@ export class RunStore {
     if (this.closed) return;
     try {
       const out: SavedRun = { v: 1, run: this.run, agent: this.agent, model: s.model, turn: s.turn, savedAt: Date.now(),
-        messages: s.messages, authors: s.messages.map((m) => s.authorOf(m) ?? null), ops: s.ops };
+        messages: s.messages, authors: s.messages.map((m) => s.authorOf(m) ?? null), ops: s.ops,
+        ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}) };
       queueWrite(this.path, JSON.stringify(out));
       sweep();
     } catch { /* the run goes on without a saved copy */ }

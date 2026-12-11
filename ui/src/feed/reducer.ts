@@ -43,13 +43,14 @@ export type AskNode = { kind: "ask"; id: string; askId: string; askKind: AskKind
 export type PlanQuest = { node: string; who: string; emoji: string; status: string | null; exp?: string };
 // after: the steps this one waits for, when the plan said so (the trail map, trail/Trail.tsx, draws them as its edges).
 // ended: how this step's own run finished, where a step is a run of its own (a conversation's trail), not one plan's step.
-export type PlanStep = { n: number; text: string; after?: number[]; quests: PlanQuest[]; ended?: string };
+// before: it finished before its run was picked up again (after a restart), so no quest of this run carries it out.
+export type PlanStep = { n: number; text: string; after?: number[]; quests: PlanQuest[]; ended?: string; before?: boolean };
 export type PlanNode = { kind: "plan"; id: string; steps: PlanStep[]; ended?: string };
 export type StepState = "todo" | "out" | "done" | "failed" | "stopped";
 // How a step stands. With no quest of its own it's the Quartermaster's to do: done when the run finishes well.
 export function stepState(step: PlanStep, planEnded?: string): StepState {
   const ended = step.ended ?? planEnded;
-  if (!step.quests.length) return ended === "done" ? "done" : ended ? "stopped" : "todo";
+  if (!step.quests.length) return step.before || ended === "done" ? "done" : ended ? "stopped" : "todo";
   if (step.quests.some((q) => q.status === null)) return ended ? "stopped" : "out";
   return step.quests.every((q) => q.status === "done") ? "done" : "failed";
 }
@@ -334,7 +335,9 @@ function addPlan(s: FeedState, e: EventOf<"plan">) {
     if (x.kind !== "exp") return x;
     const old = x.nodes.find((n): n is PlanNode => n.kind === "plan");
     before = old?.steps ?? [];
-    const node: PlanNode = { kind: "plan", id: `p${e.seq}`, steps: e.steps.map((st) => ({ n: st.n, text: st.text, ...(st.after?.length ? { after: st.after } : {}), quests: before.find((b) => b.n === st.n)?.quests ?? [] })) };
+    // A step that finished before the run was picked up (after a restart) has no quest here: it is listed as done.
+    const node: PlanNode = { kind: "plan", id: `p${e.seq}`, steps: e.steps.map((st) => ({ n: st.n, text: st.text, ...(st.after?.length ? { after: st.after } : {}), quests: before.find((b) => b.n === st.n)?.quests ?? [],
+      ...(e.done?.includes(st.n) ? { before: true } : {}) })) };
     // The card it was approved on folds its text away: the list says it now. (The newest approved plan card.)
     const card = x.nodes.findLastIndex((n) => n.kind === "ask" && n.askKind === "plan" && n.outcome !== null);
     const approved = card >= 0 ? x.nodes[card] : null;
