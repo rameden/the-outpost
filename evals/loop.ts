@@ -40,6 +40,12 @@ const but = (good: Rehearsal, fails: string, change: Partial<Rehearsal>): Rehear
 
 // ---------- 1. The plan's order ----------
 const COST_NOTE = "camp/agents/scribe/outputs/cost-per-team.md";
+// The bill's months are worked out from today's date (local time, the date the crew is told), so the row
+// marked "last month" is last month whenever the case runs. Written as fixed months, the case failed every
+// trial once the calendar moved on: the Scout took "last month" to mean the month just gone and wouldn't
+// give the older row's figure, and the Scribe rightly saved nothing (0 of 5 on 12/10/2026).
+const monthsAgo = (n: number, now = new Date()) =>
+  new Date(now.getFullYear(), now.getMonth() - n, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
 const planOrderGood: Rehearsal = {
   result: done("The hosting bill was $1,840 and 46 teams were active, so hosting cost $40 per active team. The note is saved."),
   trail: [
@@ -61,7 +67,7 @@ const planOrder: EvalCase = {
     "`node tools/count-teams.mjs`. When both numbers are in, the Scribe should save the sentence 'Hosting cost per active team last month: $<the bill divided by the teams>.' " +
     `to ${COST_NOTE}. Then tell me the figure.`,
   files: {
-    "docs/costs.md": "# Costs\n\n| Month | Hosting | Support desk |\n| --- | --- | --- |\n| September | $1,790 | $310 |\n| October (last month) | $1,840 | $310 |\n",
+    "docs/costs.md": `# Costs\n\n| Month | Hosting | Support desk |\n| --- | --- | --- |\n| ${monthsAgo(2)} | $1,790 | $310 |\n| ${monthsAgo(1)} (last month) | $1,840 | $310 |\n`,
     "data/teams.json": JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ id: i + 1, active: i % 30 < 23 })), null, 1) + "\n",
     "tools/count-teams.mjs": "import { readFileSync } from 'node:fs';\nconst teams = JSON.parse(readFileSync('data/teams.json', 'utf8'));\nconsole.log(`${teams.filter((t) => t.active).length} active teams`);\n",
   },
