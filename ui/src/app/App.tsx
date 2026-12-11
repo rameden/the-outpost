@@ -3,7 +3,7 @@
 // it; Settings (with the camp's records) over everything.
 
 import { SHOW_PROC } from "../services/bus.service.ts";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
@@ -165,7 +165,10 @@ export function App({ store }: { store: FeedStore }) {
     return () => clearTimeout(t);
   }, [loaded]);
   const thread = view.kind === "conversation" ? view.id : null;
-  const pastRead = usePast(thread);
+  // The feed started over (the camp restarted, or the page was away past its replay): read the open
+  // conversation again too, so a run that finished meanwhile shows its ending.
+  const resets = useSyncExternalStore(store.subscribe, store.resets);
+  const pastRead = usePast(thread, resets);
   const past = pastRead.items;
   const liveRun = useFeed(store, (s) => (thread ? latestLiveRun(s.items, thread) : undefined));
   const conversation = thread ? S?.history.conversations.find((c) => c.id === thread) : undefined;
