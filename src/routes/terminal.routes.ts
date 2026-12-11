@@ -5,7 +5,7 @@
 import { setTermActions } from "../services/outposts/settings.service.js";
 import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTerminal, closeTerminal, lockTerminal, type ShellAccount } from "../services/outposts/term.service.js";
 import { githubShellEnv } from "../services/integrations/github.service.js";
-import { getProc, listProcs, readOutput, stopProc } from "../services/run/procs.service.js";
+import { forgottenProc, getProc, listProcs, readOutput, stopProc } from "../services/run/procs.service.js";
 import { refuse, send } from "../utils/http.js";
 import { isTrue, sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
@@ -46,14 +46,20 @@ export const terminalRoutes: Route[] = [
   // and the feed's chips: what's there, what one printed (all that's kept of it), and stopping one.
   // Read-only otherwise: nothing here types into one.
   get("/api/term/procs", ({ res }) => send(res, 200, { procs: listProcs() }), { localOnly: true }),
+  // from: only what's kept from that offset on (the page's tab asks for what's new since what it
+  // has); the answer's start says where its text begins, total where it ends.
   get("/api/term/procs/output", ({ res, url }) => {
     const id = String(url.searchParams.get("id") ?? "");
-    const out = readOutput(id, "page", { since: "all" });
+    const from = Number(url.searchParams.get("from"));
+    const out = readOutput(id, "page", url.searchParams.has("from") && Number.isFinite(from) ? { from } : { since: "all" });
+    const old = out ? undefined : forgottenProc(id);
+    if (old) throw refuse(410, `That process has ended and its output is no longer kept here; all of it is in ${old.log}.`);
     if (!out) throw refuse(404, "That process has gone: the outpost restarted since it ran.");
     return send(res, 200, { proc: getProc(id), ...out });
   }, { localOnly: true }),
   post("/api/term/procs/stop", { id: sent }, async ({ res, body }) => {
     const p = await stopProc(String(body.id), "stopped by you");
+    if (!p && forgottenProc(String(body.id))) throw refuse(410, "That process has already ended.");
     if (!p) throw refuse(404, "That process has gone: the outpost restarted since it ran.");
     return send(res, 200, { proc: p });
   }, { localOnly: true }),

@@ -337,3 +337,103 @@ test("the logs of a run untouched for a week are pruned", () => {
   const later = Date.now() + 8 * 86_400_000;
   assert.ok(P.pruneProcLogs(later, true) >= 1);
 });
+
+// ---------- what's kept of ended ones (G4) ----------
+
+// One that prints line and ends, read to its end.
+async function ran(command: string, o: { expedition?: string | null } = {}) {
+  const r = await P.startProc({ command, cwd: process.cwd(), owner: o.expedition === null ? { agent: "artificer" } : owner(o.expedition ?? "e1") });
+  assert.ok(!("refused" in r), "refused" in r ? r.refused : "");
+  const { proc } = r as { proc: import("./procs.service.ts").Proc };
+  await P.waitFor(proc.id, { timeoutSec: 10 });
+  return proc;
+}
+
+test("an ended one is kept while its run goes on and for a while after it ends; one outside a run, for a while after it ended", async () => {
+  await P.resetProcsForTests();
+  const inRun = await ran("echo built", { expedition: "e-keep" });
+  const solo = await ran("echo alone", { expedition: null });
+  const later = Date.now() + 2 * P.KEEP_SOLO_MS;
+  assert.equal(P.forgetEnded(Date.now() + P.KEEP_AFTER_RUN_MS), 0, "a run that goes on keeps it, however long");
+  assert.ok(P.getProc(inRun.id), "kept while its run goes on");
+  assert.equal(P.forgetEnded(later), 1, "one outside any run goes after its time");
+  assert.equal(P.getProc(solo.id), undefined);
+  assert.equal(P.forgottenProc(solo.id)?.exitCode, 0, "a note of it stays");
+  await P.stopProcs({ expedition: "e-keep" });
+  assert.equal(P.forgetEnded(Date.now() + P.KEEP_AFTER_RUN_MS - 1_000), 0, "kept a while after its run ends");
+  assert.equal(P.forgetEnded(Date.now() + P.KEEP_AFTER_RUN_MS), 1);
+  assert.equal(P.getProc(inRun.id), undefined);
+  assert.equal(P.readOutput(inRun.id, "x"), null);
+  assert.equal(P.forgottenProc(inRun.id)?.log, inRun.log, "its note says where its log is");
+  assert.match(readFileSync(inRun.log, "utf8"), /built/, "and the log still has it all");
+});
+
+test("no more than a dozen ended ones are kept, nor 4 MB of their output: the longest-ended go first; a running one always stays", async () => {
+  await P.resetProcsForTests();
+  const live = await start("echo up; sleep 30", { expedition: "e-live" });
+  const ids: string[] = [];
+  for (let i = 0; i < P.KEEP_ENDED + 2; i++) ids.push((await ran(`echo ${i}`, { expedition: `e-cap${i % 4}` })).id);
+  const ended = P.listProcs((p) => p.state !== "running");
+  assert.equal(ended.length, P.KEEP_ENDED);
+  assert.deepEqual(ended.map((p) => p.id), ids.slice(2), "the first two went");
+  assert.ok(P.forgottenProc(ids[0]) && P.forgottenProc(ids[1]));
+  assert.equal(P.getProc(live.proc.id)?.state, "running");
+  // Four that each printed nearly a megabyte, and a fifth: only four megabytes of them stay.
+  const big: string[] = [];
+  for (let i = 0; i < 5; i++) big.push((await ran(`head -c 990000 /dev/zero | tr '\\0' x`, { expedition: `e-big${i % 3}` })).id);
+  const keptNow = P.listProcs((p) => p.state !== "running");
+  assert.ok(!keptNow.some((p) => p.id === big[0]), "the first big one went");
+  assert.ok(big.slice(1).every((id) => keptNow.some((p) => p.id === id)), "the newest four stayed");
+  assert.ok(keptNow.reduce((n, p) => n + P.readOutput(p.id, "x", { since: "all" })!.text.length, 0) <= P.KEEP_ENDED_BYTES);
+  await P.stopProc(live.proc.id, "done", 300);
+});
+
+// Something its command started that detached itself and holds its output, as a daemon does (pg_ctl start without -l).
+writeFileSync("holder.cjs", `const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"] }); c.unref(); console.log("holder " + c.pid);`);
+const holders: number[] = [];
+after(() => { for (const pid of holders) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } });
+const holderIn = (id: string) => { const pid = Number(P.readOutput(id, "test", { since: "all" })?.text.match(/holder (\d+)/)?.[1]); if (pid) holders.push(pid); return pid; };
+
+test("its port goes back once it has gone, even while something it detached still holds its output", async () => {
+  await P.resetProcsForTests();
+  const { proc } = await start(`${NODE} holder.cjs`, { expedition: "e-held" });
+  assert.ok(proc.port, "it was handed one");
+  assert.ok(holderIn(proc.id) > 0);
+  const until = Date.now() + 5_000;
+  while (P.getProc(proc.id)!.state === "running" && Date.now() < until) await new Promise((ok) => setTimeout(ok, 50));
+  const p = P.getProc(proc.id)!;
+  assert.equal(p.state, "exited", "it has ended: its group is gone");
+  assert.match(P.describeEnd(p), /^exited with code 0, leaving something running that detached itself/);
+  assert.ok(!P.handedOutPorts().includes(proc.port), "its port went back");
+  // And one that's stopped while such a thing holds its output.
+  const { proc: two } = await start(`${NODE} holder.cjs; sleep 30`, { expedition: "e-held" });
+  assert.ok(holderIn(two.id) > 0);
+  assert.ok(P.handedOutPorts().includes(two.port!), "held while it runs");
+  await P.stopProc(two.id, "done", 300);
+  assert.ok(!P.handedOutPorts().includes(two.port!), "its port went back when it was stopped");
+});
+
+test("the process tools say a let-go one has ended and where its output is, rather than that there's no such process", async () => {
+  await P.resetProcsForTests();
+  const [output, input, wait, stop, list] = procToolsFor("artificer");
+  await withExpedition({ id: "e-gone" }, async () => {
+    const proc = await ran("echo finished", { expedition: "e-gone" });
+    await P.stopProcs({ expedition: "e-gone" });
+    P.forgetEnded(Date.now() + P.KEEP_AFTER_RUN_MS);
+    for (const tool of [output, input, wait, stop]) {
+      const said = String(await tool.run!({ id: proc.id, text: "x" }));
+      assert.match(said, new RegExp(`^${proc.id} \\(echo finished\\) has ended \\(exited with code 0\\) and its output is no longer kept; all of it is in .*${proc.id}\\.log`), said);
+    }
+    assert.match(String(await list.run!({})), new RegExp(`${proc.id} \\(echo finished\\): exited with code 0; its output is no longer kept`));
+  });
+  await withExpedition({ id: "e-else" }, async () => assert.match(String(await output.run!({ id: "p1" })), /There's no background process p1 in this run/, "another run's isn't anyone else's to hear of"));
+});
+
+test("reading from an offset: what's kept from there on, without moving a reader's place", async () => {
+  await P.resetProcsForTests();
+  const proc = await ran("printf 'one\\ntwo\\n'");
+  assert.deepEqual(P.readOutput(proc.id, "page", { from: 4 }), { text: "two\n", lost: 0, total: 8, start: 4 });
+  assert.deepEqual(P.readOutput(proc.id, "page", { from: 8 }), { text: "", lost: 0, total: 8, start: 8 });
+  assert.equal(P.readOutput(proc.id, "page", { from: 99 })!.text, "one\ntwo\n", "an offset past its end reads it all");
+  assert.equal(P.readOutput(proc.id, "page")!.text, "one\ntwo\n", "a reader's place is its own");
+});

@@ -40,7 +40,7 @@ beforeEach(() => {
     return new Response(JSON.stringify({ ok: true }));
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 // Folded down to one "Crew processes (n)" tab at first; clicking it slides their tabs out.
 const openGroup = async () => fireEvent.click(await screen.findByRole("button", { name: "Crew processes (2)" }));
@@ -99,4 +99,89 @@ test("the feed's Output opens that process's tab, even when it asked before the 
   expect(screen.getByRole("button", { name: "Crew processes (2)" }).getAttribute("aria-expanded")).toBe("true"); // opened out to show it
   act(() => showProc("p1"));
   expect(await screen.findByLabelText("Output of p1")).toBeTruthy();
+});
+
+// ---------- a tab reads only what's new (U8) ----------
+
+const { ProcOutput, addChunk } = await import("./CrewProcs.tsx");
+
+// A camp whose process prints `per` characters between reads (or answers with `status`), and the reads it was asked for.
+function campPrinting(per: number, o: { status?: number } = {}) {
+  let total = 10;
+  const froms: number[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    const from = Number(new URL(path, "http://camp").searchParams.get("from"));
+    froms.push(from);
+    if (o.status) return new Response(JSON.stringify({ error: "That process has ended and its output is no longer kept here; all of it is in camp/procs/e1/p1.log." }), { status: o.status });
+    const start = from > total ? 0 : from;
+    const text = "x".repeat(total - start);
+    const r = new Response(JSON.stringify({ text, lost: 0, total, start }));
+    total += per;
+    return r;
+  }));
+  return froms;
+}
+const hidden = (on: boolean) => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(on);
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+test("a running one's tab asks only for what's new since what it has, and adds it on", async () => {
+  vi.useFakeTimers();
+  try {
+    const froms = campPrinting(5);
+    render(<ProcOutput proc={proc("p1") as any} onChanged={() => {}} />);
+    await tick(0);
+    await tick(1_500);
+    await tick(1_500);
+    expect(froms).toEqual([0, 10, 15]);
+    expect(screen.getByLabelText("Output of p1").textContent).toBe("x".repeat(20));
+  } finally { vi.useRealTimers(); }
+});
+
+test("nothing is asked while the page is hidden; shown again, it carries on from where it was", async () => {
+  vi.useFakeTimers();
+  try {
+    const froms = campPrinting(5);
+    render(<ProcOutput proc={proc("p1") as any} onChanged={() => {}} />);
+    await tick(0);
+    hidden(true);
+    await tick(60_000);
+    expect(froms).toEqual([0]);
+    hidden(false);
+    await tick(0);
+    expect(froms).toEqual([0, 10]);
+    await tick(1_500);
+    expect(froms).toEqual([0, 10, 15]);
+  } finally { vi.useRealTimers(); }
+});
+
+test("an ended one is read to its end once, and then not asked again", async () => {
+  vi.useFakeTimers();
+  try {
+    const froms = campPrinting(0);
+    render(<ProcOutput proc={proc("p2", { state: "exited", exitCode: 0 }) as any} onChanged={() => {}} />);
+    await tick(60_000);
+    expect(froms).toEqual([0]);
+  } finally { vi.useRealTimers(); }
+});
+
+test("one the camp no longer keeps says where its log is, and isn't asked again", async () => {
+  vi.useFakeTimers();
+  try {
+    const froms = campPrinting(0, { status: 410 });
+    render(<ProcOutput proc={proc("p1") as any} onChanged={() => {}} />);
+    await tick(10_000);
+    expect(froms).toEqual([0]);
+    expect(screen.getByRole("alert").textContent).toMatch(/no longer kept here; all of it is in camp\/procs\/e1\/p1\.log/);
+  } finally { vi.useRealTimers(); }
+});
+
+test("a chunk carries on from what the tab has, or replaces it when the part between is no longer kept; a tab keeps a megabyte", () => {
+  const had = { text: "abc", lost: 0, at: 3 };
+  expect(addChunk(had, { text: "de", lost: 0, total: 5, start: 3 })).toEqual({ text: "abcde", lost: 0, at: 5 });
+  expect(addChunk(had, { text: "xyz", lost: 97, total: 103, start: 100 })).toEqual({ text: "xyz", lost: 100, at: 103 });
+  const big = addChunk({ text: "a".repeat(999_999), lost: 0, at: 999_999 }, { text: "bb", lost: 0, total: 1_000_001, start: 999_999 });
+  expect([big.text.length, big.lost, big.text.endsWith("abb")]).toEqual([1_000_000, 1, true]);
 });
