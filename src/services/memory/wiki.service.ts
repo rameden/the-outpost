@@ -12,6 +12,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { writeAtomic } from "../../utils/atomic.js";
 import { posix } from "node:path";
 import type { Tool } from "../../tools/tools.tool.js";
+import type { Reconciled } from "../run/oplog.service.js";
 import { emit } from "../run/events.service.js";
 import { today } from "../../utils/helpers.js";
 import { say, w } from "../crew/words.service.js";
@@ -126,10 +127,37 @@ export function wikiIndex(): string {
   return text;
 }
 
+// What a wiki_write call would write: the page's file, its one-line summary, and the entry's
+// text below its date heading. Or why it can't be written.
+function wikiEntry(sections: WikiSection[], { section, page, summary, content, sources = [] }: any): string | { dir: string; path: string; oneLine: string; text: string } {
+  if (!sections.includes(section)) return `You can't write to ${section}/. Allowed: ${sections.join(", ")}.`;
+  if (!PAGE_RE.test(page)) return `Page names must be kebab-case (got '${page}').`;
+  if (section === "notes" && sources.length === 0) {
+    return "Notes need sources (URLs or file paths) so readers can check the claim. Add them and retry.";
+  }
+  const dir = join(WIKI_DIR, section);
+  // No characters that can't be seen (utils/injection.ts) and no credentials (utils/redact.ts):
+  // summaries load into every prompt and bodies enter the search index. Words aren't checked for
+  // instructions, as a note's are: a finding may quote one, and the wiki is framed as records.
+  const oneLine = redact(stripInvisible(String(summary))).replace(/\s+/g, " ").trim().slice(0, 140);
+  const body = redact(stripInvisible(String(content))).trim();
+  const sourceBlock = sources.length ? `\n\nSources:\n${sources.map((s: string) => `- ${redact(stripInvisible(String(s))).trim()}`).join("\n")}` : "";
+  return { dir, path: join(dir, `${page}.md`), oneLine, text: `${body}${sourceBlock}\n` };
+}
+
 // A wiki_write tool limited to the sections this character may write.
-export function wikiWrite(sections: WikiSection[]): Tool {
+// An append is journaled (oplog.service.ts), so a task picked up after it ran doesn't add the
+// entry again. reconcile: an append that started with no outcome on record looks in the page for
+// its entry (under any date: the task may have been picked up the next day).
+export function wikiWrite(sections: WikiSection[]): Tool & { reconcile: (input: any) => Promise<Reconciled> } {
   const forFacts = sections.includes("facts");
   return {
+    reconcile: async (input: any) => {
+      const e = wikiEntry(sections, input);
+      if (typeof e === "string" || !existsSync(e.path)) return { state: "not_done" };
+      const page = readFileSync(e.path, "utf8");
+      return page.includes(`\n\n${e.text}`) ? { state: "done", result: `Saved to ${e.path}.` } : { state: "not_done" };
+    },
     get def(): Tool["def"] { return { // built as it's asked for: the words are the active pack's
       name: "wiki_write",
       description:
@@ -157,21 +185,12 @@ export function wikiWrite(sections: WikiSection[]): Tool {
         required: ["section", "page", "summary", "content"],
       },
     }; },
-    run: async ({ section, page, summary, content, sources = [], mode = "append" }) => {
-      if (!sections.includes(section)) return `You can't write to ${section}/. Allowed: ${sections.join(", ")}.`;
-      if (!PAGE_RE.test(page)) return `Page names must be kebab-case (got '${page}').`;
-      if (section === "notes" && sources.length === 0) {
-        return "Notes need sources (URLs or file paths) so readers can check the claim. Add them and retry.";
-      }
-      const dir = join(WIKI_DIR, section);
-      const path = join(dir, `${page}.md`);
-      // No characters that can't be seen (utils/injection.ts) and no credentials (utils/redact.ts):
-      // summaries load into every prompt and bodies enter the search index. Words aren't checked for
-      // instructions, as a note's are: a finding may quote one, and the wiki is framed as records.
-      const oneLine = redact(stripInvisible(String(summary))).replace(/\s+/g, " ").trim().slice(0, 140);
-      const body = redact(stripInvisible(String(content))).trim();
-      const sourceBlock = sources.length ? `\n\nSources:\n${sources.map((s: string) => `- ${redact(stripInvisible(String(s))).trim()}`).join("\n")}` : "";
-      const entry = `## ${today()}\n\n${body}${sourceBlock}\n`;
+    run: async (input) => {
+      const { page, mode = "append" } = input;
+      const e = wikiEntry(sections, input);
+      if (typeof e === "string") return e;
+      const { dir, path, oneLine } = e;
+      const entry = `## ${today()}\n\n${e.text}`;
 
       let next: string;
       if (mode === "replace" || !existsSync(path)) {
