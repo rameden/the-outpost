@@ -1,4 +1,5 @@
-# Checks every pull request, and main after a merge: the types and the whole test suite.
+# Checks every pull request, and main after a merge: the types, the builds and the whole test
+# suite, on Linux and, for what's macOS's own, on a Mac.
 # It needs no secrets: the tests talk to stand-ins for the model and for Jira, never the real ones.
 name: CI
 
@@ -18,10 +19,45 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: Typecheck and tests
+  # The product builds: the types, the page, the server and the desktop shell. A change that
+  # breaks one of them fails here, not on the next `npm run prod` or `npm run app`.
+  build:
+    name: Typecheck and builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build the page
+        run: npm run ui:build
+
+      - name: Build the server
+        run: npx tsx scripts/server-build.ts
+
+      - name: Build the desktop shell
+        run: npx tsx scripts/desktop-build.ts
+
+  # The suite in two halves at once: node's runner takes every other file and vitest every other
+  # one of its own, so the six slow browser files land on both sides and the wait about halves.
+  tests:
+    name: Tests (${{ matrix.shard }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
 
@@ -41,23 +77,119 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
+      # node-pty comes ready-built for macOS only; without this the terminal's tests skip on Linux.
+      # It fails if what it builds won't start a shell, so they can't skip quietly.
+      - name: Build the terminal's pseudo-terminal
+        run: npm run pty:build
 
       # Each backend test fails after two minutes unless it sets a timeout of its own, and a file's
       # process ends once its tests have, so a hung test fails by name instead of running into the
       # job's limit. (On Node 22 the runner puts that limit on each file instead of each test.)
       - name: Tests
         run: npm test
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/2
 
       # The Linux sandbox (bubblewrap) isn't on the runner, so the tests above skip what's Linux's own.
       # Here it's installed (and Ubuntu's limit on unprivileged namespaces lifted) for the tests of
       # what runs in it; OUTPOST_EXPECT_BWRAP makes them fail rather than skip if it still won't start.
+      # One half runs it: it's one file.
       - name: Tests in the Linux sandbox
+        if: matrix.shard == 1
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
           sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
           OUTPOST_EXPECT_BWRAP=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit tests/integration/bg-sandbox.test.ts
+
+  # What only a Mac can prove: the tests of macOS's sandbox (Seatbelt) and of what goes its own way
+  # there, picked as the test files that mention the sandbox or darwin, so a new one is picked up
+  # by itself, and the terminal's tests on node-pty's ready-built binary. OUTPOST_EXPECT_SEATBELT
+  # makes a sandbox that won't start a failure, not a skip. Then the app you open from Finder.
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up git for the tests
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
+          git config --global init.defaultBranch main
+
+      - name: Install
+        run: npm ci
+
+      - name: Tests in the macOS sandbox
+        run: |
+          files=$(git grep -lE 'sandboxAvailable|sandboxKind|seatbelt|sandbox-exec|darwin' -- 'src/*.test.ts' 'tests/*.test.ts' 'desktop/*.test.ts')
+          OUTPOST_EXPECT_SEATBELT=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit $files src/services/outposts/term.service.test.ts
+
+      - name: Build Outpost.app
+        run: npm run app:build
+
+  # The real language servers, which the tests above find nowhere and skip: pyright for Python and
+  # gopls for Go, with the references-by-type tests that drive them. (The TypeScript one still
+  # skips: TypeScript 7 has no tsserver.js for typescript-language-server to run.)
+  language-servers:
+    name: Language servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Set up git for the tests
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
+          git config --global init.defaultBranch main
+
+      - name: Install
+        run: npm ci
+
+      # Pinned, so a new release can't change what passes; `command -v` fails the step if either
+      # isn't where the tests look, rather than letting them skip.
+      - name: Install the servers
+        run: |
+          npm install -g pyright@1.1.414
+          go install golang.org/x/tools/gopls@v0.24.0
+          command -v pyright-langserver gopls
+
+      - name: Tests of the real servers
+        run: npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit tests/integration/lsp-nav.test.ts src/services/code/lsp.service.test.ts
+
+  # The check main's ruleset requires, by this name: it passes only when every job above did, so
+  # the builds, both halves, macOS and the language servers all stand behind it. It runs even when
+  # one of them failed (a required check that's skipped counts as passed).
+  check:
+    name: Typecheck and tests
+    if: always()
+    needs: [build, tests, macos, language-servers]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job it waits on passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
 
   # The bench bundle (scripts/headless-build.ts) in a task's container, on a Node image and on a
   # bare Debian: one task run with --bench against a stand-in model (bench/smoke/), never a real
