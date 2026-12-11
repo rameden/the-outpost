@@ -41,7 +41,7 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
   onLinear?: (issue: TicketRef) => void;        // a Linear issue picked to attach
   onConnectJira?: () => void;                 // open Settings to link Jira (or Linear: the same page)
   onClose: () => void;
-  onTalkTo: (id: string | null) => void;          // send straight to this crew member; null is the Quartermaster, as usual
+  onTalkTo: (handle: string | null) => void;      // send straight to this crew member, by what you'd type after @ under the pack that's on; null is the Quartermaster, as usual
   onPick: (what: "files" | "folder" | "zip" | "images") => void;
   onPaste: () => void;
   onUrl: (url: string) => void;
@@ -103,7 +103,7 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
   const crew = S?.characters ?? [];
   const found = crew.filter((c) => `${c.name} ${c.id}`.toLowerCase().includes(q.trim().toLowerCase()));
   useEffect(() => { if (view !== "crew") { setQ(""); setAt(0); } }, [view]);
-  const talkTo = (c: (typeof crew)[number]) => onTalkTo(c.id === crew[0]?.id ? null : c.id);
+  const talkTo = (c: (typeof crew)[number]) => onTalkTo(c.id === crew[0]?.id ? null : handleOf(c)); // @testpilot on the starship, as the row says, not @wizard
   function onCrewKey(ev: KeyboardEvent<HTMLInputElement>) {
     if (ev.key === "ArrowDown") { ev.preventDefault(); setAt((i) => Math.min(i + 1, found.length - 1)); }
     else if (ev.key === "ArrowUp") { ev.preventDefault(); setAt((i) => Math.max(i - 1, 0)); }

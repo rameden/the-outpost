@@ -381,3 +381,19 @@ test("a note the camp puts under the answer doesn't hide the answer's next step"
   });
   await waitFor(() => expect(box().dataset.placeholder).toBe("push"));
 });
+
+test("under a theme pack, @ offers the crew by the names they go by there", async () => {
+  const starship = { ...S, characters: [
+    { id: "quartermaster", name: "Commander", emoji: "🚀" },
+    { id: "wizard", name: "Test Pilot", emoji: "🛸" },
+  ] } as unknown as CampState;
+  Element.prototype.scrollIntoView ??= () => {}; // the list keeps its lit row in view; jsdom has no scrolling
+  const { ref, container } = setup(undefined, "new:", starship);
+  const box = container.querySelector<HTMLElement>(".mi")!;
+  act(() => ref.current!.focus());
+  act(() => { box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "@", bubbles: true, cancelable: true })); });
+  const list = await screen.findByRole("listbox", { name: "Files and crew" });
+  expect([...list.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual([expect.stringContaining("Commander"), expect.stringContaining("Test Pilot")]);
+  fireEvent.mouseDown(list.querySelectorAll("[role=option]")[1]);
+  await waitFor(() => expect(box.textContent).toBe("@testpilot "));
+});
