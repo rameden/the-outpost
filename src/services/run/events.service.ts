@@ -53,7 +53,7 @@ export type CampEventBody =
   | { type: "plan"; steps: { n: number; text: string; after?: number[] }[]; done?: number[] }
   | { type: "return"; who: string; emoji: string; status: string; questId?: string }
   // waiting: on a plan, the plans from its conversation already waiting to start (it asks if it replaces them)
-  | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; script?: boolean } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. script: on a job, it carries a script that a yes approves to run unattended
+  | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; standing?: string } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. standing: a yes keeps commands the camp runs by itself from then on (Question in ask.service.ts)
   | { type: "explained"; id: string; text: string } // an approval, in plain words (explain.service.ts)
   // why: how the card ended, you or something else (AskEnd, shared/askend.ts). lapsed: on events saved before why was
   // sent, a card the camp found open at the next start (now why "closed"); read both through askEnd().

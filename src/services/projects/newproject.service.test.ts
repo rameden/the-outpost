@@ -6,7 +6,9 @@
 // - Through the Quartermaster: the project joins the conversation, and two writers sent there
 //   together each get a worktree, and both land.
 // - Its checks and setup are commands the camp runs by itself from then on, so they're kept only
-//   with the user's say-so: asked once, unless the user's own choices already say they run.
+//   with the user's say-so: asked once, unless the user's own choices already say they run. Since
+//   a yes keeps them, it's taken only on the camp's own machine: from another machine's page (the
+//   real /api/answer route, mounted here) they can only be declined.
 
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +16,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import http from "node:http";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { holdPort } from "../../../tests/helpers/port.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from "../../../tests/helpers/fake-api.ts";
 
 const CAMP = enterSandbox("newproject");
@@ -23,6 +27,9 @@ const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
 const HOME = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-projects-")));
 process.env.OUTPOST_PROJECTS_DIR = HOME;
+// (Held, listening, until the answer route's server below takes it over: tests/helpers/port.ts.)
+const held = await holdPort();
+process.env.CAMP_PORT = String(held.port);
 
 const { startProject, projectSlug, agreeCommands } = await import("./newproject.service.ts");
 const { runExpedition, hadRepo } = await import("../run/quartermaster.service.ts");
@@ -31,18 +38,26 @@ const { isGitTop, questTreesForTests } = await import("./questtrees.service.ts")
 const { folderLocksForTests } = await import("./folderlock.service.ts");
 const { findLink, loadLinks } = await import("./links.service.ts");
 const { allTurns, threadFor } = await import("../../stores/threads.store.ts");
-const { setAsker } = await import("../run/ask.service.ts");
+const { setAsker, askOnThePage, openAsks, refusedFromAway } = await import("../run/ask.service.ts");
+const { listener } = await import("../../routes/router.ts");
+const { runRoutes } = await import("../../routes/run.routes.ts");
+const { TOKEN } = await import("../outposts/key.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 const { setApprovalLevel, setShellLists } = await import("../outposts/settings.service.ts");
 const { withExpedition } = await import("../run/context.service.ts");
 const { sandboxAvailable } = await import("../run/sandbox.service.ts");
-after(async () => { rl.close(); await api.close(); });
+// The page's own route for answering a card, as a browser here or on another machine reaches it
+// (through a relay or tunnel, which says so in its forwarding header).
+const answers = http.createServer(listener(runRoutes));
+await new Promise<void>((ok) => answers.listen(held.server, ok));
+after(async () => { rl.close(); await api.close(); answers.closeAllConnections(); answers.close(); });
 
 // Every plan is approved as it stands; a shell question gets shellAnswer, and is kept.
 const shellAsks: any[] = [];
 let shellAnswer = "n";
-setAsker(async (q) => { if (q.kind !== "shell") return ""; shellAsks.push(q); return shellAnswer; });
+const answerHere = async (q: any) => { if (q.kind !== "shell") return ""; shellAsks.push(q); return shellAnswer; };
+setAsker(answerHere);
 const events: any[] = [];
 onEvent((e) => events.push(e));
 beforeEach(() => {
@@ -234,6 +249,53 @@ test("nobody here to ask (a scheduled job): the project stands, nothing new is k
   assert.equal(findLink("agree-unattended")?.verify, undefined);
   assert.equal(findLink("agree-unattended")?.setup, undefined);
 });
+
+// An answer to the card waiting on the page, as the page sends it: from this machine, or from away.
+async function answer(from: "here" | "away", id: string, said: string) {
+  const r = await fetch(`http://127.0.0.1:${held.port}/api/answer`, {
+    method: "POST",
+    headers: { "x-camp-token": TOKEN, "content-type": "application/json", ...(from === "away" ? { "x-forwarded-for": "203.0.113.9" } : {}) },
+    body: JSON.stringify({ id, answer: said }),
+  });
+  return { status: r.status, json: await r.json().catch(() => null) };
+}
+
+test("checks and setup: a yes from another machine keeps nothing, a no is taken from there, and a yes here keeps them", async () => {
+  askOnThePage();
+  try { await fromAway(); } finally { setAsker(answerHere); }
+});
+async function fromAway() {
+  const { link } = await startProject({ name: "agree-away" });
+  const want = { checks: ["make test"], setup: ["npm ci"] };
+  let said = agreeCommands(link, want);
+  let card = await waitFor(() => openAsks().find((q) => q.body.includes("links/agree-away/")));
+  // Marked as standing: the one rule for answers from away, which the phone's buttons go through too.
+  assert.ok(card.standing);
+  assert.equal(refusedFromAway(card, "y")?.still, "From here you can decline it.");
+  for (const yes of ["y", " Y ", "yes", "a", "always"]) {
+    const r = await answer("away", card.id, yes);
+    assert.equal(r.status, 403, `${yes}: ${JSON.stringify(r.json)}`);
+    assert.match(r.json.error, /Commands the .* runs by itself are kept only on the .*'s own machine.*From here you can decline it\./);
+  }
+  assert.equal(findLink("agree-away")?.setup, undefined, "nothing kept by trying");
+  assert.equal(findLink("agree-away")?.verify, undefined);
+  assert.equal((await answer("away", card.id, "n")).status, 200);
+  assert.match(await said, /not set, because the user declined them/);
+  assert.equal(findLink("agree-away")?.setup, undefined);
+
+  // Here, a yes keeps them as before.
+  said = agreeCommands(findLink("agree-away")!, want);
+  card = await waitFor(() => openAsks().find((q) => q.body.includes("links/agree-away/")));
+  assert.equal((await answer("here", card.id, "y")).status, 200);
+  assert.match(await said, /Checks and setup: set, with the user's say-so/);
+  assert.deepEqual(findLink("agree-away")?.setup, ["npm ci"]);
+  assert.deepEqual(findLink("agree-away")?.verify, ["make test"]);
+}
+
+async function waitFor<T>(find: () => T | undefined): Promise<T> {
+  for (let i = 0; i < 200; i++) { const got = find(); if (got) return got; await new Promise((r) => setTimeout(r, 5)); }
+  throw new Error("never came");
+}
 
 // ---------- 3. Through the Quartermaster ----------
 
