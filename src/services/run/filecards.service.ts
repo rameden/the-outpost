@@ -10,7 +10,7 @@ import { emit } from "./events.service.js";
 // are left to "View changes"; a write that was refused, or left the file as it was, says nothing.
 export function announcingFiles(t: Tool, self: string, me: { who: string; emoji: string; depth: number; questId?: string }): Tool {
   const run = t.run;
-  if (run && "name" in t.def && (t.def.name === "bash" || t.def.name === "browser_screenshot")) return announcingPictures(t, self, me);
+  if (run && "name" in t.def && (t.def.name === "bash" || t.def.name === "browser_screenshot" || t.def.name === "generate_image")) return announcingPictures(t, self, me);
   if (!run || !("name" in t.def) || t.def.name !== "write_file") return t;
   return {
     ...t,
@@ -28,7 +28,7 @@ export function announcingFiles(t: Tool, self: string, me: { who: string; emoji:
   };
 }
 
-// A picture a command made (a screenshot, a chart), or browser_screenshot took, is announced the same way, so the feed shows it
+// A picture a command made (a screenshot, a chart), browser_screenshot took or generate_image drew, is announced the same way, so the feed shows it
 // the moment it's taken instead of leaving it to be found in a folder. What counts: an image that
 // is new or changed after the command, in this crew member's outputs folder, or at a path the
 // command or its output names inside a linked folder. A handful at most per command.
