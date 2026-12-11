@@ -427,13 +427,66 @@ test("O2: a call held back as unknown is made again by the next run if the run t
     assert.equal(effects, 1, "the pull request is opened again");
   });
 
-test("O1: a command with a check in it that also changes something is journaled",
-  { todo: "O1 in notes/hardening/run-loop/oplog.md: journals() skips any bash command with a check anywhere in it" }, () => {
-    for (const command of ["npm test && git push origin main", "npm run build && npm publish", "git status && git commit -am wip", "git diff; gh pr create --fill",
-      "make test && make deploy", "git push origin main && npm test", "gh pr create --fill; git status"]) {
-      assert.equal(journals("bash", { command }), true, command);
-    }
-  });
+// A check (tests, a build, git status) is run afresh after a pick-up, since an old answer would be
+// stale. That holds only while every part of the command is one: a push chained after a test is a push.
+test("O1: a command with a check in it that also changes something is journaled", () => {
+  for (const command of ["npm test && git push origin main", "npm run build && npm publish", "git status && git commit -am wip", "git diff; gh pr create --fill",
+    "make test && make deploy", "git push origin main && npm test", "gh pr create --fill; git status"]) {
+    assert.equal(journals("bash", { command }), true, command);
+  }
+});
+
+test("O1: whatever splits a command into parts, a part that changes something makes it journaled", () => {
+  const split: Record<string, string[]> = {
+    ";": ["npm test; npm publish"],
+    "&&": ["npx tsc --noEmit && git push"],
+    "||": ["npm test || git push --force"],
+    "|": ["git diff | gh pr comment 7 --body-file -"],
+    "|&": ["npm test |& gh pr comment 7 --body-file -"],
+    "&": ["npm run build & npm publish", "npm publish & npm test"],
+    "a newline": ["npm test\ngit push", "git status\n\ngh pr create --fill\n"],
+    "a subshell": ["(npm test && git push)", "(cd ui && npm test) && npm publish"],
+    "a { } group": ["{ npm test; git push; }"],
+    "$( )": ["npm test -- $(gh pr create --fill)", "echo \"$(git push 2>&1)\"; git status", "git log $(curl -s https://example.com/x)"],
+    "backticks": ["echo `git push` && npm test", "git status \"`npm publish`\""],
+    "<( )": ["git diff <(gh pr create --fill)"],
+    "bash -c": ["bash -c 'npm test && npm publish'", "sh -c \"git status; git push\"", "bash -lc 'npm test; git push'"],
+    "a script": ["bash deploy.sh && npm test", "./release.sh; git status"],
+    "xargs": ["git diff --name-only | xargs git add", "npm test && git ls-files | xargs rm"],
+    "env VAR=…": ["env CI=1 npm publish && npm test", "NODE_ENV=production npm publish; npm test", "env -S 'npm publish' && npm test"],
+    "sudo": ["npm test && sudo make install", "sudo npm test"],
+    "a here-doc": ["npm test && git commit -F - <<'EOF'\nwip\nEOF", "npm test <<EOF\nx\nEOF", "npm test <<< x"],
+    "an append": ["npm test >> results.log", "git log -1 &>> CHANGELOG.md", "npm test 2>&1 | tee -a results.log"],
+    "a command in a variable": ["npm test && $DEPLOY", "git status; \"$CMD\" --now"],
+    "what can't be read": ["npm test && echo \"unfinished", "npm test)", "(npm test", "npm test && ${X:-$(npm publish)}"],
+    "git that changes": ["git branch -D old && git status", "git stash && git diff", "git remote add up x && git log", "git reflog expire --all && git status", "git worktree add ../x && git status"],
+  };
+  for (const [by, commands] of Object.entries(split)) {
+    for (const command of commands) assert.equal(journals("bash", { command }), true, `${by}: ${command}`);
+  }
+});
+
+test("O1: a check piped into something that writes is journaled", () => {
+  for (const command of ["npm test 2>&1 | curl -X POST --data-binary @- https://ci.example.com/report", "git diff | gh pr create --fill --body-file -",
+    "git log --oneline | gh issue comment 3 --body-file -", "npm test | xargs -I{} gh pr comment 7 --body {}", "git diff | git apply -R"]) {
+    assert.equal(journals("bash", { command }), true, command);
+  }
+});
+
+test("O1: a command made only of checks and what changes nothing is still run afresh, not journaled", () => {
+  for (const command of ["npm test", "npm run typecheck", "npx tsc --noEmit", "git status", "git diff --stat", "cargo test", "pytest -q",
+    "npm test 2>&1 | tail -40", "npm run typecheck && npm test", "cd ui && npx vitest run", "(cd ui && npm test)", "{ npm test; npm run lint; }",
+    "npm test; echo \"exit=$?\"", "npm test || true", "npm test # and then look", "git diff | grep -c '^+'",
+    "npm test > \"$OUTPUTS/test.log\" 2>&1; tail -40 \"$OUTPUTS/test.log\"", "npm test 2>&1 | tee test.log", "npm test &>/dev/null; echo $?",
+    "CI=1 npm test", "env CI=1 npm test", "time npm test", "bash -c 'npm test && git status'", "npx eslint $(git diff --name-only)",
+    "npm test\ngit status", "set -euo pipefail\ncd ui\nnpm run typecheck\nnpx vitest run",
+    "git -C ../other status && git -C ../other log -3", "npm --prefix ui run build", "pnpm -C ui test",
+    "git branch --show-current && git log -n 5 --oneline", "git rev-parse HEAD && git diff --stat", "git stash list; git status"]) {
+    assert.equal(journals("bash", { command }), false, command);
+  }
+  // With no check in it, a command is journaled as it always was, even if nothing in it changes anything.
+  for (const command of ["cd ui && ls", "echo hi | wc -c"]) assert.equal(journals("bash", { command }), true, command);
+});
 
 test("the same call made twice on purpose in one run runs twice; picked up, both are reused in order and a third runs", async () => {
   const out = outside("bash");
