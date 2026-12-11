@@ -100,13 +100,13 @@ jobs:
       # The Linux sandbox (bubblewrap) isn't on the runner, so the tests above skip what's Linux's own.
       # Here it's installed (and Ubuntu's limit on unprivileged namespaces lifted) for the tests of
       # what runs in it; OUTPOST_EXPECT_BWRAP makes them fail rather than skip if it still won't start.
-      # One half runs it: it's one file.
+      # One half runs them: they're two files.
       - name: Tests in the Linux sandbox
         if: matrix.shard == 1
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
           sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
-          OUTPOST_EXPECT_BWRAP=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit tests/integration/bg-sandbox.test.ts
+          OUTPOST_EXPECT_BWRAP=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit tests/integration/bg-sandbox.test.ts tests/integration/sandbox-reach.test.ts
 
   # What only a Mac can prove: the tests of macOS's sandbox (Seatbelt) and of what goes its own way
   # there, picked as the test files that mention the sandbox or darwin, so a new one is picked up
