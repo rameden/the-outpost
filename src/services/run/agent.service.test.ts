@@ -1,5 +1,6 @@
-// A run stopped by the outpost closing (a restart, an update) against one you stopped yourself:
-// the first is left to be picked up, as a crash would leave it; the second is over.
+// A run stopped by the outpost closing (a restart, an update), and one you stopped yourself: both
+// are left as a crash would leave them, the first for whatever replies to it and the second for its
+// Resume (who may take which up is kept.service.ts's rule, tested beside it).
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -70,11 +71,55 @@ test("a run stopped by the outpost closing keeps its journal and transcript, and
   assert.equal(kinds("t-close").includes("started"), false);
 });
 
-test("a run you stopped yourself is over: nothing of it is kept to pick up", async () => {
+test("a run you stopped keeps its journal and transcript as well: its Resume doesn't push twice, and is told to check the deploy Stop cut off", async () => {
   const { r } = await runUntilStopped("t-stop", "e3", (c) => c.abort());
   assert.equal(r.status, "stopped");
-  assert.deepEqual(kinds("t-stop"), ["run_start", "run_end"]);
-  assert.equal(existsSync(`${RUNS_DIR}/t-stop_scribe.json`), false);
+  assert.deepEqual(kinds("t-stop"), ["run_start", "started", "done", "started", "run_stopped"], "left open, the deploy without an outcome whatever it said as it was cut off, and marked as stopped by you");
+  const file = `${RUNS_DIR}/t-stop_scribe.json`;
+  flushRuns();
+  assert.ok(existsSync(file), "the transcript is kept");
+  const kept = savedRun(file)!;
+  assert.equal(kept.run.startsWith("e3:"), true);
+  assert.equal(JSON.stringify(kept.messages).includes("aborted"), false, "as it stood when Stop landed: nothing the cut-off call said is in it");
+
+  // Resume: a run that replies to it and carries it on (who may is kept.service.ts's to say).
+  api.seen.length = 0;
+  const ran: string[] = [];
+  let turn = 0;
+  script = () => [{ tools: [{ name: "bash", input: { command: "./deploy.sh" } }] }, { text: "Checked: it hadn't deployed." }][turn++] ?? { text: "done" };
+  const next = await withExpedition({ id: "e4", thread: "t-stop", replyTo: "e3" }, () => runAgent(crew(ran, AbortSignal.abort()) as any, "carry on", { plain: true }));
+  assert.equal(next.status, "done");
+  assert.match(JSON.stringify(api.seen[0].body.messages), /Push, then deploy[\s\S]*pushed[\s\S]*Interrupted/, "it carries on from its own transcript: the push made, the deploy cut off");
+  assert.deepEqual(ran, [], "the deploy that may have got half-way isn't run blind a second time");
+  assert.match(JSON.stringify(api.seen[1].body.messages.at(-1)), /its outcome was never recorded/, "it's told to check first");
+  assert.equal(existsSync(file), false, "over now, on its own terms");
+  assert.deepEqual(kinds("t-stop").filter((k) => k !== "run_start" && k !== "run_end"), [], "and the journal is closed, the stopped run's with it");
+});
+
+test("a call that finished before Stop is on record as done, and one Stop kept from starting isn't on record at all", async () => {
+  const c = new AbortController();
+  const ran: string[] = [];
+  const bash = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: { command: { type: "string" } } } },
+    run: async ({ command }: any) => { ran.push(command); if (command === "git tag v1") c.abort(); return `ran ${command}`; } };
+  const spec = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", tools: [bash], skillDirs: [] };
+  let turn = 0;
+  // One turn, three commands one after another: the first finishes, Stop lands as the second comes back, the third never starts.
+  script = () => [{ tools: ["git push", "git tag v1", "gh release create v1"].map((command) => ({ name: "bash", input: { command } })) }][turn++] ?? { text: "done" };
+  const r = await withExpedition({ id: "e5", thread: "t-turn", signal: c.signal }, () => runAgent(spec as any, "Release it", { plain: true }));
+  assert.equal(r.status, "stopped");
+  assert.deepEqual(ran, ["git push", "git tag v1"]);
+  assert.deepEqual(kinds("t-turn"), ["run_start", "started", "done", "started", "run_stopped"], "the push done, the tag cut off, the release never started");
+
+  api.seen.length = 0; turn = 0;
+  const again: string[] = [];
+  const bash2 = { ...bash, run: async ({ command }: any) => { again.push(command); return `ran ${command}`; } };
+  script = () => [{ tools: ["git push", "git tag v1", "gh release create v1"].map((command) => ({ name: "bash", input: { command } })) }][turn++] ?? { text: "done" };
+  const next = await withExpedition({ id: "e6", thread: "t-turn", replyTo: "e5" }, () => runAgent({ ...spec, tools: [bash2] } as any, "carry on", { plain: true }));
+  assert.equal(next.status, "done");
+  assert.deepEqual(again, ["gh release create v1"], "only the one that never started runs");
+  const told = JSON.stringify(api.seen[1].body.messages.at(-1));
+  assert.match(told, /Recorded result reused[^"]*ran git push/, "the push is answered from the journal");
+  assert.match(told, /its outcome was never recorded/, "and the tag is held back until it has checked");
 });
 
 test("a run that fails is over for the browser too: it's nobody's to drive, and nothing holds it open", { skip: NO_CHROME, timeout: 90_000 }, async () => {

@@ -5,10 +5,15 @@
 //
 // One file per conversation: camp/runs/<thread>_plan-board.json, written whole each time the plan
 // stands, a quest comes back or full work goes out, and removed when the run ends on its own terms,
-// as its transcripts are. A run that broke off leaves it, and it's restored under the transcripts'
-// rule: only by a run that replies to the one that broke off, and never while that one is still
-// going in this process. With no file (none was left, or the run broke off before this was kept),
-// a run is picked up the way it always was.
+// as its transcripts are. A run that broke off leaves it, and so does one you stopped (kept.service.ts
+// has the rule, and says who may take it up), and it's restored under the transcripts' rule: only by
+// a run that replies to the one that left it, and never while that one is still going in this
+// process. With no file (none was left, or the run broke off before this was kept), a run is picked
+// up the way it always was.
+//
+// approved: whether you had approved the plan that stands (a small change that went straight out
+// stands as a plan nobody was asked about). A run you stopped and then Resume carries on under the
+// plan you approved, without being asked again; any other pick-up doesn't read it.
 //
 // It also holds what the review before the report needs of the work done so far (review): which runs
 // did it, whether any of it went out as full work, whether the Warden has reviewed it, the folders
@@ -57,11 +62,12 @@ export type SavedBoard = {
   savedAt: number;
   steps: PlanStepLine[];
   done: DoneStep[];
+  approved?: boolean;   // missing from a board saved before it was kept, as the next three are
   review?: KeptReview;  // missing from a board saved before it was kept
   sessions?: KeptSession[]; // these two as well
   named?: Named;
 };
-type Kept = { steps: PlanStepLine[]; done: DoneStep[]; review?: KeptReview; sessions?: KeptSession[]; named?: Named };
+type Kept = { steps: PlanStepLine[]; done: DoneStep[]; approved?: boolean; review?: KeptReview; sessions?: KeptSession[]; named?: Named };
 
 const live = new Set<string>(); // runs going in this process that have a board on disk: never someone else's to take over
 const pathOf = (thread: string) => `${RUNS_DIR}/${`${thread}_plan-board`.replace(/[^\w.-]+/g, "_").slice(0, 140)}.json`;
@@ -77,7 +83,7 @@ const namedOk = (v: any): v is Named => !!v && typeof v.id === "string" && typeo
 // The plan as it stands now. Never a reason for the run to fail: without it, a pick-up is as it was before.
 export function saveBoard(thread: string, run: string, board: Kept) {
   try {
-    const out: SavedBoard = { v: 1, run, savedAt: Date.now(), steps: board.steps, done: board.done, ...(board.review ? { review: board.review } : {}),
+    const out: SavedBoard = { v: 1, run, savedAt: Date.now(), steps: board.steps, done: board.done, ...(board.approved ? { approved: true } : {}), ...(board.review ? { review: board.review } : {}),
       ...(board.sessions?.length ? { sessions: board.sessions } : {}), ...(board.named ? { named: board.named } : {}) };
     writeJsonAtomic(pathOf(thread), out);
     live.add(run);
@@ -91,15 +97,23 @@ export function boardLeftBy(thread: string, run: string): SavedBoard | null {
   if (live.has(run)) return null;
   const saved = readJsonFile<SavedBoard | null>(pathOf(thread), null);
   if (!valid(saved) || saved.run !== run) return null;
-  const { review, sessions, named, ...rest } = saved;
-  return { ...rest, ...(review !== undefined && reviewOk(review) ? { review } : {}),
+  const { review, sessions, named, approved, ...rest } = saved;
+  return { ...rest, ...(approved === true ? { approved } : {}), ...(review !== undefined && reviewOk(review) ? { review } : {}),
     ...(sessions !== undefined && sessionsOk(sessions) ? { sessions } : {}), ...(named !== undefined && namedOk(named) ? { named } : {}) };
 }
 
-// The run is over. On its own terms (done, stopped, out of turns…), nothing of it is continued and
-// its board goes; broken off (it failed, or the outpost closed under it), the board stays for the
-// run that picks it up.
-export function closeBoard(thread: string, run: string, brokeOff: boolean) {
-  if (!live.delete(run) || brokeOff) return;
+// The run is over. On its own terms (done, out of turns…), nothing of it is continued and its board
+// goes; kept (it failed, the outpost closed under it, or you stopped it: kept.service.ts), the board
+// stays for the run that carries it on.
+export function closeBoard(thread: string, run: string, kept: boolean) {
+  if (!live.delete(run) || kept) return;
+  try { rmSync(pathOf(thread), { force: true }); } catch { /* pruned later */ }
+}
+
+// What these runs left is let go of (kept.service.ts): the board goes if it is one of theirs, and
+// none of them is going here.
+export function forgetBoard(thread: string, runs: string[]) {
+  const saved = readJsonFile<SavedBoard | null>(pathOf(thread), null);
+  if (!valid(saved) || !runs.includes(saved.run) || live.has(saved.run)) return;
   try { rmSync(pathOf(thread), { force: true }); } catch { /* pruned later */ }
 }

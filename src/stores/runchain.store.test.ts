@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("runchain");
-const { carryOn, closeCarried, pickUpFrom } = await import("./runchain.store.ts");
+const { carryOn, closeCarried, forgetCarried, pickUpFrom, stoppedByYou } = await import("./runchain.store.ts");
 const { RUNS_DIR } = await import("./runstore.store.ts");
 
 const fileOf = (thread: string) => `${RUNS_DIR}/${thread}_carried-on.json`;
@@ -14,9 +14,9 @@ const fileOf = (thread: string) => `${RUNS_DIR}/${thread}_carried-on.json`;
 test("each run that picks up and breaks off carries what the one before it carried", () => {
   // e1 was cut off; e2 picks it up and is cut off too, and so is e3.
   assert.deepEqual(carryOn("t-chain", "e2", "e1"), ["e1"]);
-  closeCarried("t-chain", "e2", true);
+  closeCarried("t-chain", "e2", "broke-off");
   assert.deepEqual(carryOn("t-chain", "e3", "e2"), ["e2", "e1"]);
-  closeCarried("t-chain", "e3", true);
+  closeCarried("t-chain", "e3", "broke-off");
   assert.deepEqual(pickUpFrom("t-chain", "e3"), ["e3", "e2", "e1"], "a reply to e3 searches all three, nearest first");
   // e4 picks it up and finishes: nothing of the line is carried any more, and the file goes.
   assert.deepEqual(carryOn("t-chain", "e4", "e3"), ["e3", "e2", "e1"]);
@@ -32,7 +32,7 @@ test("a run still going here is never carried through, and isn't let go by a rep
   assert.deepEqual(carryOn("t-live", "e3", "e2"), ["e2"]);
   closeCarried("t-live", "e3", false);
   // e2 then breaks off: what it carried is still there for the run that picks it up.
-  closeCarried("t-live", "e2", true);
+  closeCarried("t-live", "e2", "broke-off");
   assert.deepEqual(pickUpFrom("t-live", "e2"), ["e2", "e1"]);
 });
 
@@ -45,7 +45,42 @@ test("with nothing on record (no file yet, or a run from before this was kept), 
 
 test("a conversation's runs are kept apart from another's", () => {
   carryOn("t-a", "a2", "a1");
-  closeCarried("t-a", "a2", true);
+  closeCarried("t-a", "a2", "broke-off");
   assert.deepEqual(pickUpFrom("t-b", "a2"), ["a2"]);
   assert.deepEqual(pickUpFrom("t-a", "a2"), ["a2", "a1"]);
+});
+
+test("a run you stopped stays, marked as stopped by you, whether or not it replied to anything", () => {
+  // s1 is a conversation's first run (it carries nothing, and was never written in); s3 picked s2 up.
+  closeCarried("t-stop", "s1", "stopped");
+  assert.equal(stoppedByYou("t-stop", "s1"), true);
+  assert.deepEqual(pickUpFrom("t-stop", "s1"), ["s1"]);
+  carryOn("t-stop", "s3", "s2");
+  assert.equal(stoppedByYou("t-stop", "s3"), false, "not while it is going");
+  closeCarried("t-stop", "s3", "stopped");
+  assert.equal(stoppedByYou("t-stop", "s3"), true);
+  assert.deepEqual(pickUpFrom("t-stop", "s3"), ["s3", "s2"], "what it carried is still there for its Resume");
+  // One that broke off, or ended, isn't marked.
+  carryOn("t-stop", "s5", "s4");
+  closeCarried("t-stop", "s5", "broke-off");
+  assert.equal(stoppedByYou("t-stop", "s5"), false);
+  assert.equal(stoppedByYou("t-stop", "never"), false);
+});
+
+test("Resume of a stopped run carries it on, and ending takes the stopped run out with it", () => {
+  closeCarried("t-res", "r1", "stopped");
+  assert.deepEqual(carryOn("t-res", "r2", "r1"), ["r1"]);
+  closeCarried("t-res", "r2", false);
+  assert.equal(stoppedByYou("t-res", "r1"), false);
+  assert.equal(existsSync(fileOf("t-res")), false);
+});
+
+test("a run that starts clean carries nothing, and what the stopped run left is forgotten with what it carried", () => {
+  carryOn("t-clean", "c2", "c1");
+  closeCarried("t-clean", "c2", "stopped"); // c2 carried c1, and you stopped it
+  assert.deepEqual(forgetCarried("t-clean", "c2"), ["c2", "c1"], "the runs whose records go");
+  assert.equal(stoppedByYou("t-clean", "c2"), false);
+  assert.deepEqual(carryOn("t-clean", "c3", "c2", true), [], "the new message's run carries none of it");
+  closeCarried("t-clean", "c3", "broke-off");
+  assert.deepEqual(pickUpFrom("t-clean", "c3"), ["c3"], "and a run that picks that one up reaches no further back");
 });

@@ -6,7 +6,8 @@
 // hold whatever the path, the point and the thing done:
 //   - the run ends or goes on as the outpost says it does (its events, its state, the record on disk);
 //   - each command ran exactly once, and the note was written once;
-//   - a step that finished before a restart isn't sent out again;
+//   - a step that finished before a Stop or a restart isn't sent out again, and after Stop and
+//     Resume the plan you approved isn't put to you a second time;
 //   - no card goes up for a run after it ended, and none is left over;
 //   - nothing is left running: the command that was under way, the background process, the CLI;
 //   - what is on disk can be read, and is what the page was sent.
@@ -19,7 +20,8 @@
 //   bg        the Artificer has a background process going, and its next reply is on the way
 //   between   step 1 is back and the Quartermaster hasn't sent step 2 yet
 // The things done:
-//   stop       Stop, then Resume
+//   stop       Stop, then Resume: the run you stopped keeps its transcripts, its journal and its
+//              plan, as one a restart cut off does, and Resume carries on from them
 //   restart    the outpost stopped from the chart and launched again, and the run picked up by itself
 //   kill       the outpost's process killed outright (as a crash, or a machine that lost power, would
 //              end it), launched again from the chart, and the run picked up by itself
@@ -170,6 +172,19 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     // ---------- The thing done ----------
     let last = first;
     let at = mark();
+    // What the run that carried on (after Resume, or picked up after a restart) must not have done
+    // again, going by what the cut-off run left: its transcripts, its journal and its plan.
+    const carriedOn = (after: string) => {
+      if (aRan) check(`a command that had run before ${after} isn't asked for again`, since(at, (e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(j.a)).length === 0);
+      if (stepOneBack) {
+        check(`a step that finished before ${after} isn't sent out again`, since(at, (e) => e.type === "dispatch" && e.step === 1).length === 0, since(at, (e) => e.type === "dispatch"));
+        const list = since(at, (e) => e.type === "plan").at(-1);
+        check("the plan's list has step 1 as done already", Array.isArray(list?.done) && (list!.done as number[]).includes(1), list);
+      }
+      const heldBack = since(at, (e) => e.type === "notice" && /had started before this task was picked up again/.test(String(e.text)));
+      // The command was under way when the run was cut off: its journal says started, with no outcome.
+      if (cell.point === "tool") check("the cut-off command is held back until the crew has been told it may have taken effect", heldBack.length > 0, since(at, (e) => e.type === "notice").map((e) => e.text));
+    };
     if (cell.action === "stop") {
       const a = await t.outpost.post("/api/stop", { id: first });
       check("the stop is taken, for that one run", a.status === 200 && a.body?.stopped?.length === 1, a);
@@ -186,6 +201,10 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       check("the stopped run does nothing more", since(quiet, (e) => of(first)(e) && ["ask", "tool", "dispatch", "text", "file", "process"].includes(e.type) && !(e.type === "process" && e.state === "exited")).length === 0,
         since(quiet, of(first)).map((e) => e.type));
       check("stopping it again is refused", (await t.outpost.post("/api/stop", { id: first })).status === 409);
+      // What it leaves to carry on from: the plan, once there was one, and the journal with the run still open.
+      const kept = t.outpost.list("camp/runs");
+      if (cell.point !== "plan") check("the stopped run's plan is kept", kept.some((f) => f.endsWith("_plan-board.json")), kept);
+      check("the stopped run is marked as stopped by you", kept.some((f) => f.endsWith("_carried-on.json") && /"stopped":\s*true/.test(t.outpost.read(`camp/runs/${f}`) ?? "")), kept);
 
       at = mark();
       const r = await t.outpost.post("/api/send", { resume: first });
@@ -195,10 +214,15 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       const again = await t.event("the resumed run's start", (e) => e.type === "expedition_start" && e.id === last, at);
       check("in the same conversation", String(again.thread) === thread, again.thread);
       await finish(last);
-      // A run you stopped keeps no transcript and no plan, so the resumed one plans again: what it
-      // doesn't repeat is by the model's care (the stand-in reads before it writes). Said, not checked.
-      const resent = since(at, (e) => e.type === "dispatch" && e.step === 1).length;
-      if (stepOneBack && resent) note("after Stop and Resume, step 1 (finished before the Stop) was sent out again: a stopped run keeps no plan board, so the resumed run starts its plan over");
+      // The plan you approved before the Stop stands: Resume doesn't put it to you again. (Stopped
+      // while the plan was being written, there was none yet, so the resumed run's is its first.)
+      const plans = since(at, (e) => e.type === "ask" && e.kind === "plan");
+      check(cell.point === "plan" ? "the plan is put to you once, by the resumed run" : "the plan approved before the Stop isn't put to you again", plans.length === (cell.point === "plan" ? 1 : 0), plans.map((e) => e.body));
+      carriedOn("the Stop");
+      // Its card was answered by the Stop before the command ran, so the journal has it as not run:
+      // the resumed run asks for it afresh, and isn't told to go looking for what it might have done.
+      if (cell.point === "approval") check("a command Stop kept from running isn't held back as one that may have run",
+        since(at, (e) => e.type === "notice" && /had started before this task was picked up again/.test(String(e.text))).length === 0, since(at, (e) => e.type === "notice").map((e) => e.text));
     } else if (cell.action === "restart" || cell.action === "kill") {
       const pid = t.outpost.pid();
       let left: number[] = [];
@@ -261,17 +285,7 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       check("the run it went down under is on record as ended, not left running", how === "interrupted" || how === "stopped", how);
       if (cell.action === "kill") check("a killed outpost's run is on record as interrupted", how === "interrupted", how);
       await finish(last);
-      if (aRan) check("a command that had run before the restart isn't asked for again", since(at, (e) => e.type === "ask" && e.kind === "shell" && String(e.body).includes(j.a)).length === 0);
-      if (stepOneBack) {
-        check("a step that finished before the restart isn't sent out again", since(at, (e) => e.type === "dispatch" && e.step === 1).length === 0, since(at, (e) => e.type === "dispatch"));
-        const list = since(at, (e) => e.type === "plan").at(-1);
-        check("the plan's list has step 1 as done already", Array.isArray(list?.done) && (list!.done as number[]).includes(1), list);
-      }
-      if (cell.point === "tool") {
-        // The command was under way when the outpost went down: its journal says started, with no outcome.
-        check("the cut-off command is held back until the crew has been told it may have taken effect",
-          since(at, (e) => e.type === "notice" && /had started before this task was picked up again/.test(String(e.text))).length > 0, since(at, (e) => e.type === "notice").map((e) => e.text));
-      }
+      carriedOn("the restart");
     } else {
       const page = new Set(events.map((e) => `${e.seq}|${e.time}|${e.type}`));
       t.outpost.drop();

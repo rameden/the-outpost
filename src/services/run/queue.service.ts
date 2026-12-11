@@ -210,13 +210,13 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   const base = { task, after: r.after, said: r.text, retext, request: r };
   if (r.kind === "chat") return { ...base, label: "chat", run: async (signal, id, steering) => {
     const c = chained();
-    const res = await runChat(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, steering, stillRunning: inFlight, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
+    const res = await runChat(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, steering, stillRunning: inFlight, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
     if (r.isNew) void titleConversation(id, r.text, res.text);
     return res;
   } };
   if (r.kind === "direct") return { ...base, label: `@${r.to}`, run: async (signal, id, steering) => {
     const c = chained();
-    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside });
+    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside, resume: r.resume });
     if (r.isNew && res) void titleConversation(id, r.text, res.text);
     if (res && !r.aside) void afterRun({ run: id, who: r.to!, project: where.project, task: r.text, reply: res.text });
     if (res && !r.aside) void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
@@ -225,7 +225,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   return { ...base, label: "expedition", run: async (signal, id, steering) => {
     const c = chained();
     // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
-    const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
+    const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
       ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}) });
     if (r.isNew) void titleConversation(id, r.text, res.text);
     void afterRun({ run: id, who: "quartermaster", project: where.project, task: r.text, reply: res.text });

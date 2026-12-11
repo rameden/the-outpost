@@ -11,8 +11,8 @@
 // Like the smoke run's, it keeps nothing between calls: a reply is decided from the request alone.
 // A transcript the outpost restored counts, whether it came back as messages (the API loop) or
 // told in words ahead of the task (a CLI: src/stores/runstore.store.ts, transcriptText). With no
-// transcript (after Stop and Resume, where the outpost keeps none) it goes by what the files say,
-// which it reads before it writes.
+// transcript (a run cut off before its first turn was saved) it goes by what the files say, which
+// it reads before it writes.
 //
 // What a cell needs beyond that is to stand a run still at a point of its choosing: hold() keeps
 // back the reply that would move it on, before its first byte or part-way through its text.

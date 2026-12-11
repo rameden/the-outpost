@@ -4,11 +4,12 @@
 // changed; this keeps what the model knew.
 //
 // One file per task: camp/runs/<thread>_<agent>.json, added to (in the background) after every turn and
-// removed when the run ends on its own terms (done, stopped, out of turns…). A run that failed
-// part-way leaves its file, exactly as the journal leaves that run open. It's restored under the
-// journal's own rule: only by a run that replies to the one that broke off (or to a run that picked
-// it up and broke off in turn before it got to this work: runchain.store.ts), and never while that
-// one is still going in this process. With no file, a task is picked up the way it always was.
+// removed when the run ends on its own terms (done, out of turns…). A run that failed part-way
+// leaves its file, exactly as the journal leaves that run open, and so does one the outpost closed
+// under or you stopped (kept.service.ts has the rule, and says who may take it up). It's restored
+// under the journal's own rule: only by a run that replies to the one that left it (or to a run
+// that picked it up and broke off in turn before it got to this work: runchain.store.ts), and never
+// while that one is still going in this process. With no file, a task is picked up the way it always was.
 // A crew member with several quests in one conversation has a file for each, and each says what it
 // was for (the plan step, or a quest off the plan): the quest that carries that work on gets it
 // back, and no other (savedFor, oplog.service.ts).
@@ -140,8 +141,23 @@ export class RunStore {
     dropWrites(this.path);
     try { rmSync(this.path, { force: true }); } catch { /* pruned later */ }
   }
-  // The run failed part-way: its transcript stays for the run that picks it up.
+  // The run failed part-way, the outpost closed under it or you stopped it: its transcript stays for the run that carries it on.
   abandon() { this.closed = true; held.delete(this.path); }
+}
+
+// What these runs left in a conversation is let go of (kept.service.ts): their transcripts go.
+// Never a file a run here is writing to, nor one of a run still going.
+export function forgetRuns(thread: string, expeditions: string[]) {
+  const start = `${thread}_`.replace(/[^\w.-]+/g, "_");
+  for (const name of runNames()) {
+    if (!name.startsWith(start) || !name.endsWith(".json")) continue;
+    const path = `${RUNS_DIR}/${name}`;
+    if (held.has(path)) continue;
+    const saved = readRun(path);
+    if (!valid(saved) || isLiveRun(saved.run) || !expeditions.some((e) => saved.run.startsWith(`${e}:`))) continue;
+    dropWrites(path);
+    try { rmSync(path, { force: true }); } catch { /* pruned later */ }
+  }
 }
 
 const LINES = '{"v":2,'; // how a file of lines starts; one from before starts {"v":1 or, pretty-printed, with a brace alone

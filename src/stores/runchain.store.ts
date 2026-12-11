@@ -1,6 +1,6 @@
-// Which earlier runs a run carries on, kept on disk so the records a broken-off run left (its crew's
-// saved transcripts, runstore.store.ts, and their journal runs, oplog.service.ts) stay within reach
-// through any number of pick-ups, not just the first.
+// Which earlier runs a run carries on, kept on disk so the records a run left to be carried on (its
+// crew's saved transcripts, runstore.store.ts, and their journal runs, oplog.service.ts) stay within
+// reach through any number of pick-ups, not just the first.
 //
 // Those records are found by a run that replies to the run that left them. A run that picks one up
 // and breaks off in its turn before it sends that work again (a plan card waiting, a step waiting
@@ -11,21 +11,24 @@
 //
 // One file per conversation: camp/runs/<thread>_carried-on.json, the runs of it that may still be
 // carried on, each with the runs it carries. A run that replies to another is written in when it
-// starts. One that ends on its own terms (done, stopped, out of turns…) is taken out with every run
-// it carried: nothing of them is continued after it. One that broke off (it failed, or the outpost
-// closed under it) stays. A run still going in this process is never carried through: its own
-// records are its own, and what it carries is still its to pick up. The name starts with the
-// conversation's id, so the file moves and is cleared away with the conversation's transcripts
-// (handover.service.ts, cleanup.service.ts) and one nobody came back for is removed with them
-// (pruneRuns); no crew member's id has a dash in it, so it is never taken for a transcript. With no
-// file (none written yet, or a run that broke off before this was kept), a run picks up from the run
-// it replies to and no other, as it always did.
+// starts. One that ends on its own terms (done, out of turns…) is taken out with every run it
+// carried: nothing of them is continued after it. One that broke off (it failed, or the outpost
+// closed under it) stays. So does one you stopped, written in then if it wasn't, and marked: that
+// mark is how a reply knows the run it follows was stopped by you, and so is Resume's alone to
+// carry on (kept.service.ts has the rule). A run still going in this process is never carried
+// through: its own records are its own, and what it carries is still its to pick up. The name starts
+// with the conversation's id, so the file moves and is cleared away with the conversation's
+// transcripts (handover.service.ts, cleanup.service.ts) and one nobody came back for is removed with
+// them (pruneRuns); no crew member's id has a dash in it, so it is never taken for a transcript. With
+// no file (none written yet, or a run that broke off before this was kept), a run picks up from the
+// run it replies to and no other, as it always did.
 
 import { rmSync } from "node:fs";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { RUNS_DIR } from "./runstore.store.js";
 
-type Carried = { carries: string[]; at: number };
+// stopped: you stopped it, and what it left is kept for Resume.
+type Carried = { carries: string[]; at: number; stopped?: true };
 type SavedChain = { v: 1; runs: Record<string, Carried> };
 
 const MOST_RUNS = 50; // a conversation's runs kept here, newest first: past that, an old break nobody came back for is let go
@@ -37,7 +40,8 @@ const ids = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => ty
 function read(thread: string): Record<string, Carried> {
   const saved = readJsonFile<SavedChain | null>(pathOf(thread), null) as SavedChain | null;
   if (!saved || saved.v !== 1 || !saved.runs || typeof saved.runs !== "object") return {};
-  return Object.fromEntries(Object.entries(saved.runs).filter(([, c]) => !!c && ids(c.carries) && typeof c.at === "number"));
+  return Object.fromEntries(Object.entries(saved.runs).filter(([, c]) => !!c && ids(c.carries) && typeof c.at === "number")
+    .map(([run, c]) => [run, { carries: c.carries, at: c.at, ...(c.stopped === true ? { stopped: true as const } : {}) }]));
 }
 function write(thread: string, runs: Record<string, Carried>) {
   const kept = Object.entries(runs).sort((a, b) => b[1].at - a[1].at).slice(0, MOST_RUNS);
@@ -55,8 +59,9 @@ export function pickUpFrom(thread: string, replyTo: string): string[] {
 // A run in a conversation starts, replying to `replyTo`: what it may pick up from, written down as
 // what it carries, for the run that replies to it if it breaks off too. Never a reason for the run
 // to fail: without the file it picks up from `replyTo` alone.
-export function carryOn(thread: string, run: string, replyTo: string): string[] {
-  const carries = pickUpFrom(thread, replyTo);
+// clean: it picks nothing up (it follows a run you stopped, and isn't its Resume): it carries none.
+export function carryOn(thread: string, run: string, replyTo: string, clean = false): string[] {
+  const carries = clean ? [] : pickUpFrom(thread, replyTo);
   try {
     write(thread, { ...read(thread), [run]: { carries, at: Date.now() } });
     live.add(run);
@@ -64,13 +69,36 @@ export function carryOn(thread: string, run: string, replyTo: string): string[] 
   return carries;
 }
 
-// The run is over. On its own terms, nothing it carried is continued: it goes, with them (but for
-// one still going here, which may yet break off). Broken off, it stays for the run that picks it up.
-export function closeCarried(thread: string, run: string, brokeOff: boolean) {
-  if (!live.delete(run) || brokeOff) return;
+// The run is over, and what it left is: nothing (it ended on its own terms), so it goes, with the
+// runs it carried (but for one still going here, which may yet break off); or what whoever replies
+// picks up ("broke-off"), so it stays; or what only Resume picks up ("stopped"), so it stays, marked
+// (and is written in now if it replied to nothing, so there is a mark to find).
+export function closeCarried(thread: string, run: string, left: false | "broke-off" | "stopped") {
+  const mine = live.delete(run);
   try {
+    if (left === "stopped") {
+      const runs = read(thread);
+      write(thread, { ...runs, [run]: { carries: runs[run]?.carries ?? [], at: Date.now(), stopped: true } });
+      return;
+    }
+    if (!mine || left) return;
     const runs = read(thread);
     for (const r of [run, ...(runs[run]?.carries ?? [])]) if (!live.has(r)) delete runs[r];
     write(thread, runs);
   } catch { /* pruned later */ }
+}
+
+// Whether this run was stopped by you, with what it left kept for Resume (never one still going here).
+export const stoppedByYou = (thread: string, run: string): boolean => !live.has(run) && read(thread)[run]?.stopped === true;
+
+// What a run left is let go of: it, and the runs it carried, are no longer anyone's to carry on.
+// Says which runs those were, so their transcripts, journals and board can go too (kept.service.ts).
+export function forgetCarried(thread: string, run: string): string[] {
+  const runs = read(thread);
+  const gone = [run, ...(runs[run]?.carries ?? [])].filter((r) => !live.has(r));
+  try {
+    for (const r of gone) delete runs[r];
+    write(thread, runs);
+  } catch { /* pruned later */ }
+  return gone;
 }

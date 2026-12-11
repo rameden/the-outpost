@@ -5,12 +5,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO, enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("runstore");
-const { RunStore, RUNS_DIR, runsSettled, flushRuns, savedRun, keptMessages } = await import("./runstore.store.ts");
+const { RunStore, RUNS_DIR, runsSettled, flushRuns, savedRun, keptMessages, forgetRuns } = await import("./runstore.store.ts");
 
 type Store = InstanceType<typeof RunStore>;
 const save = (s: Store, said: string) => s.save({ model: "m", turn: 1, messages: [{ role: "user", content: said }], authorOf: () => undefined, ops: [] });
@@ -82,6 +82,31 @@ test("a transcript is picked up once, and only by a reply to the run that left i
   const other = new RunStore("t-rule", "artificer", "e9:q2:artificer:1", "e0", { key: "step:2" });
   assert.equal(other.restored, null, "the same step, in a reply to some other run");
   other.finish();
+});
+
+test("F4: a run's transcripts are let go of by name: its own and no other run's, and never one a run has in hand", async () => {
+  await brokeOff("t-forget", ["e1:q1:artificer:1", { key: "step:1" }, "e1's step 1"], ["e1:q2:artificer:2", { key: "step:2" }, "e1's step 2"]);
+  await brokeOff("t-forgetful", ["e1:q1:artificer:1", { key: "step:1" }, "another conversation's"]);
+  // Another run of the same conversation, with another crew member (so in a file of its own).
+  const scribe = new RunStore("t-forget", "scribe", "e5:q1:scribe:1", undefined, { key: "step:9" });
+  save(scribe, "another run's"); scribe.abandon();
+  await runsSettled();
+  const files = () => readdirSync(RUNS_DIR).filter((n) => n.startsWith("t-forget_") && n.endsWith(".json")).length;
+  assert.equal(files(), 3);
+  // A run that has picked one up holds it: letting go leaves that file alone.
+  const holder = new RunStore("t-forget", "artificer", "e2:q2:artificer:1", "e1", { key: "step:2" });
+  assert.equal(saidIn(holder), "e1's step 2");
+  forgetRuns("t-forget", ["e1"]);
+  assert.equal(files(), 2, "e1's step 1 is gone, and nothing else");
+  const after = new RunStore("t-forget", "artificer", "e9:q1:artificer:1", "e1", { key: "step:1" });
+  assert.equal(after.restored, null);
+  after.finish(); holder.abandon();
+  const others = new RunStore("t-forget", "scribe", "e9:q9:scribe:1", "e5", { key: "step:9" });
+  assert.equal(saidIn(others), "another run's");
+  others.finish();
+  const elsewhere = new RunStore("t-forgetful", "artificer", "e9:q1:artificer:1", "e1", { key: "step:1" });
+  assert.equal(saidIn(elsewhere), "another conversation's");
+  elsewhere.finish();
 });
 
 test("a transcript is still found after a run that picked its run up broke off in turn before getting to that work", async () => {

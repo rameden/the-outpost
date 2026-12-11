@@ -85,8 +85,8 @@ function quartermaster(body: any): Reply {
 }
 
 // The Artificer starts a brief the way a careful crew member does: by reading what is there. A
-// brief it has a transcript of carries on from the transcript; one it's handed fresh (as after
-// Stop and Resume, where the outpost keeps no transcript) goes by what the files say.
+// brief it has a transcript of carries on from the transcript; one it's handed fresh (a step sent
+// for the first time, or after a new message that left a stopped run behind) goes by what the files say.
 function artificer(body: any): Reply {
   // The brief it's on: the last one it was handed. (A transcript restored to it can open with another.)
   const step = briefsIn(body).at(-1) ?? 0;

@@ -30,7 +30,9 @@ export const RESTARTED = "restarted";
 // be reworded while it waits. plan: a plan approved to start later, being started. goal: the goal
 // it set on its conversation (which, and when it was set), so a reword rewords the goal too.
 // after: the run it was chained to when it was sent (what it's told about, whatever it waits for
-// now). inThread: the conversation it was sent in, if any.
+// now). inThread: the conversation it was sent in, if any. resume: it is a Resume of the run it
+// replies to (yours, or the outpost's own after a restart), not a new message after it: a run you
+// stopped is carried on only by one (kept.service.ts).
 export type SentRequest = {
   kind: "chat" | "direct" | "expedition";
   to?: string;
@@ -38,6 +40,7 @@ export type SentRequest = {
   text: string;
   attachments: Attachment[];
   replyTo?: string;
+  resume?: boolean;
   after?: string;
   inThread?: string;
   isNew: boolean;

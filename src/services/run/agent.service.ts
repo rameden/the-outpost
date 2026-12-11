@@ -33,6 +33,7 @@ import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, cur
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
+import { leftBy } from "./kept.service.js";
 import { hooked, preCompactHooks, stopBrief, stopHooksFor } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
 import { compact, tokensOf } from "./compaction.service.js";
@@ -439,7 +440,7 @@ export async function runAgent(
     : prior ? resumeMessages(prior, task, SENT_BACK_NOTE, true) : [{ role: "user", content: task }];
   if (restored) {
     journal!.seedCounts(restored.ops);
-    notice(`⏪ Picked up from the saved transcript of the run that broke off (${restored.messages.length} messages), so finished steps aren't done again.`);
+    notice(`⏪ Picked up from the saved transcript of the run that was cut off (${restored.messages.length} messages), so finished steps aren't done again.`);
   }
   // What the model is sent and what comes back is kept turn by turn (trace.store.ts), and this run's
   // records are stamped with what it ran on: the build of the app, its prompt, tools and skills.
@@ -589,11 +590,11 @@ export async function runAgent(
   }
   // Saved after every message added (written in the background: what's on disk may be a save or two
   // behind, which the journal covers, as runstore.store.ts says).
-  // Once the outpost is closing nothing more is saved: what's on disk is the run as it stood when
-  // it was cut off, which is what gets picked up. (Saved after that, it would hold "aborted" as the
-  // result of a call that was under way, and the same call made again would no longer be known to
-  // the journal as the one that may have got half-way.)
-  const saveRun = () => { trace.sync(messages); if (campClosing()) return; store?.save({ model, turn, messages, authorOf: (m) => authorOf.get(m), ops: journal?.callCounts() ?? [] }); };
+  // Once the run is cut off (the outpost is closing, or you pressed Stop) nothing more is saved:
+  // what's on disk is the run as it stood then, which is what gets picked up or resumed. (Saved
+  // after that, it would hold "aborted" as the result of a call that was under way, and the same
+  // call made again would no longer be known to the journal as the one that may have got half-way.)
+  const saveRun = () => { trace.sync(messages); if (campClosing() || signal?.aborted) return; store?.save({ model, turn, messages, authorOf: (m) => authorOf.get(m), ops: journal?.callCounts() ?? [] }); };
   const add = (m: Anthropic.MessageParam) => { messages.push(m); sizer.addMessage(m); saveRun(); };
 
   // ---------- Keeping within the context ----------
@@ -1124,13 +1125,15 @@ export async function runAgent(
     } catch { /* the log is a record, never a reason to fail a run */ }
   };
   // The run is over on its own terms: its journal and transcript are closed, and nothing of it is
-  // continued. Except when what stopped it was the outpost closing (a restart, an update): then
-  // both are left as a crash would leave them, so a reply after the restart carries on from here
-  // and doesn't make the same change twice. Nothing is written now (see saveRun): the journal is
+  // continued. Except when it was cut off: by the outpost closing (a restart, an update), or by you
+  // pressing Stop (kept.service.ts has the rule). Then both are left as a crash would leave them, so
+  // the run that carries on from here (a reply after the restart; Resume after a Stop) doesn't make
+  // the same change twice. Nothing of the transcript is written now (see saveRun): the journal is
   // already there if the process goes this instant, and the transcript's last saves are written as it exits.
   const close = (r: AgentResult) => {
     crewDone(spec.id); // (they're no longer using the browser, and nothing waits to be given back to them)
-    if (r.status === "stopped" && campClosing()) { journal?.abandon(); store?.abandon(); return; }
+    const left = leftBy(r.status);
+    if (left) { journal?.abandon(left === "stopped"); store?.abandon(); return; }
     journal?.end();
     store?.finish();
   };
