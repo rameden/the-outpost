@@ -100,6 +100,6 @@ export function Log({ nodes, live, view }: { nodes: FeedNode[]; live?: boolean; 
         </div>
       );
     })}
-    {files.length > 0 && <ItemBoundary><ResultBox files={files} view={view} /></ItemBoundary>}
+    {files.length > 0 && <ItemBoundary><ResultBox files={files} /></ItemBoundary>}
   </>;
 }
