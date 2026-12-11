@@ -20,13 +20,13 @@ const S = {
 
 const repo = { link: "web", branch: "main", access: "write", worktrees: [{ path: "/w/web/fix-nav", branch: "fix-nav" }] } as unknown as RepoInfo;
 
-function show(repos: RepoInfo[] = []) {
+function show(repos: RepoInfo[] = [], state: CampState = S) {
   const onTalkTo = vi.fn();
   const onWork = vi.fn();
   const noop = () => {};
   function Harness() {
     const [view, setView] = useState<MenuView>("main");
-    return <AttachMenu S={S} view={view} setView={setView} repos={repos} work={{}} workLocked={false} onWork={onWork} onClose={noop} onTalkTo={onTalkTo} onPick={noop} onPaste={noop}
+    return <AttachMenu S={state} view={view} setView={setView} repos={repos} work={{}} workLocked={false} onWork={onWork} onClose={noop} onTalkTo={onTalkTo} onPick={noop} onPaste={noop}
       onUrl={noop} />;
   }
   render(<Harness />);
@@ -53,6 +53,18 @@ test("typing narrows the crew, and the Quartermaster means no one in particular"
   fireEvent.change(search, { target: { value: "" } });
   fireEvent.click(screen.getAllByRole("option")[0]);
   expect(onTalkTo).toHaveBeenCalledWith(null);
+});
+
+test("under a theme pack, picking someone puts in the handle the row shows, not their id", () => {
+  const starship = { ...S, characters: [
+    { id: "quartermaster", name: "Commander", emoji: "🚀", role: "Plans" },
+    { id: "wizard", name: "Test Pilot", emoji: "🛸", role: "Tests" },
+  ] } as unknown as CampState;
+  const { onTalkTo } = show([], starship);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Crew" }));
+  expect(screen.getAllByRole("option")[1].textContent).toContain("@testpilot");
+  fireEvent.click(screen.getAllByRole("option")[1]);
+  expect(onTalkTo).toHaveBeenCalledWith("testpilot");
 });
 
 test("URL opens its own panel; folders are linked in Settings, and there are no prompt snippets here", () => {

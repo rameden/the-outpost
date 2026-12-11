@@ -775,7 +775,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
             setWorkChoice((c) => { const next = { ...c }; if (kept) next[link] = kept; else delete next[link]; return next; });
             if (everyFolder.length === 1) { closeMenu(); focus(); } // with several, you may want to set the others too
           }}
-          onTalkTo={(id) => { setText((id ? `@${id} ` : "") + text.replace(/^@\w+\s*/, "")); closeMenu(); focus(); }}
+          onTalkTo={(handle) => { setText((handle ? `@${handle} ` : "") + text.replace(/^@\w+\s*/, "")); closeMenu(); focus(); }}
           onPick={pick}
           onPaste={() => { closeMenu(); void pasteFromClipboard(); }}
           onUrl={(url) => { addUrl(url); closeMenu(); focus(); }}
