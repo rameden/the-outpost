@@ -272,6 +272,15 @@ test("a comment is posted only after you approve its exact words, and never with
   assert.equal(asked.length, 2);
 });
 
+test("a comment declined, whose card came down as the outpost closed, or with nobody to approve it is on record as not posted, and asked about again on the pick-up", async () => {
+  const { refusedThenPickedUp, REFUSALS } = await import("../../../tests/helpers/refusals.ts");
+  const posts = () => seen.filter((s) => s.method === "POST").length;
+  const before = posts();
+  for (const how of REFUSALS) {
+    await refusedThenPickedUp({ tool: f.figmaCommentTool(), input: { url: LINK, message: "Refused words." }, how, didNothing: () => assert.equal(posts(), before) });
+  }
+});
+
 test("a token without the scope says so in plain words", async () => {
   f.useFigmaFetch(async () => new Response(JSON.stringify({ status: 403, err: "Token lacks required scopes" }), { status: 403 }));
   f.forgetFigmaTriesForTests();

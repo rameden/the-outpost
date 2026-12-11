@@ -217,6 +217,15 @@ test("adding an event is journaled so a resumed task never adds it twice; readin
   for (const action of ["events", "calendars", "busy"]) assert.equal(journals("calendar", { action }), false);
 });
 
+test("an event declined, whose card came down as the outpost closed, or with nobody to approve it is on record as not added, and asked about again on the pick-up", async () => {
+  const { refusedThenPickedUp, REFUSALS } = await import("../../../tests/helpers/refusals.ts");
+  const added = () => seen.filter((s) => s.method === "POST" && s.url.includes("/events")).length;
+  const before = added();
+  for (const how of REFUSALS) {
+    await refusedThenPickedUp({ tool, input: { action: "add", summary: "Refused time", start: "2026-11-28T13:00" }, how, didNothing: () => assert.equal(added(), before) });
+  }
+});
+
 test("a sign-in Google stops taking says so, and unlinking revokes it and forgets it here", async () => {
   refreshOk = false;
   // A fresh process has no access token in memory: the next read has to refresh.

@@ -47,6 +47,14 @@ export type ToolOutput = string | Exclude<Anthropic.ToolResultBlockParam["conten
 // ctx.refused: for a journaled tool that asks before it acts, to say this call was refused (you said
 // no, or nobody was there to ask) and so did nothing: a run that picks the task up has nothing to look for.
 export type Handler = (input: any, ctx?: { opId?: string; refused?: () => void }) => Promise<ToolOutput>;
+// A journaled tool's answer for a call it refused before doing anything: a card answered no (by you,
+// or by Stop or the outpost closing while it waited), nobody there to ask, a rule that says no. The
+// journal has it as not run, so a run that picks the task up asks again instead of holding it back.
+// Never for a call that acted and then failed: that one did something.
+export function refuse(ctx: Parameters<Handler>[1], text: string): string {
+  ctx?.refused?.();
+  return text;
+}
 // outputsOnly: a write_file that is kept to the agent's own outputs folder (it can't change a linked folder).
 // offered: whether a run that starts now is sent this tool at all (Figma only once it's linked, the
 // browser only where there's a Chrome). Asked once as a run starts, so its list never changes mid-run
@@ -702,8 +710,8 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       const env = { OUTPUTS: outputs, OUTPOST: CAMP_ROOT };
       const startDir = shellStartDir(String(command), dir, self);
       if (strayWorkspacePath(String(command), startDir)) {
-        return `Not run: this command runs in ${displayPath(startDir)}, where camp/agents/… is a folder inside that project, not your workspace. ` +
-          `Name your outputs folder "$OUTPUTS" instead (e.g. > "$OUTPUTS/test.log"), or a teammate's as "$OUTPOST/camp/agents/<name>/outputs".`;
+        return refuse(ctx, `Not run: this command runs in ${displayPath(startDir)}, where camp/agents/… is a folder inside that project, not your workspace. ` +
+          `Name your outputs folder "$OUTPUTS" instead (e.g. > "$OUTPUTS/test.log"), or a teammate's as "$OUTPOST/camp/agents/<name>/outputs".`);
       }
       const signal = currentSignal();
       // In the background: refused now if it couldn't start anyway, before anyone is asked.
@@ -729,7 +737,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       await snapshotFolderBeforeShell(outputs, outputsDir(self));
       // Your rules first: a denied command never runs; an "ask" one always waits for you.
       const rule = shellRule(String(command));
-      if (rule?.verdict === "deny") return `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`;
+      if (rule?.verdict === "deny") return refuse(ctx, `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`);
       // Simple, read-only commands (ls, git status…) run without asking; see shell.service.ts.
       // Commands the user allowed themselves ("Always allow", their allow list) run as approved.
       // A leading "cd <folder>" counts as harmless only where cwd could have named the same folder.
@@ -760,8 +768,8 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + SANDBOX_HINT;
       }
       if (campMode.unattended) {
-        return "Not run: this run was started by a scheduled job or a trigger, with nobody here to approve that command. " + (leaves ? LISTEN_WHY + " " : "") +
-          "Only simple read-only commands (ls, git status, git diff…) run unattended. Report what you would have run.";
+        return refuse(ctx, "Not run: this run was started by a scheduled job or a trigger, with nobody here to approve that command. " + (leaves ? LISTEN_WHY + " " : "") +
+          "Only simple read-only commands (ls, git status, git diff…) run unattended. Report what you would have run.");
       }
       // The reviewer (if you turned it on) may clear a routine command; otherwise it says why you're being asked.
       let note = "";
@@ -796,8 +804,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         // Nothing ran: the journal has this call as not run, not as one that may have got half-way.
         // (Stop, and the outpost closing, answer a waiting card with a no as well: the run that
         // carries on then asks for the command afresh instead of being told to look for what it did.)
-        ctx?.refused?.();
-        return "The user declined to run this command." + (leaves ? " If it doesn't need to serve on a port (a watcher, a build), start it again with listens: false and it runs in the sandbox." : "");
+        return refuse(ctx, "The user declined to run this command." + (leaves ? " If it doesn't need to serve on a port (a watcher, a build), start it again with listens: false and it runs in the sandbox." : ""));
       }
       return go({ env });
     },

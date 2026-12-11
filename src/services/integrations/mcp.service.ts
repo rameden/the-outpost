@@ -56,7 +56,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { randomBytes } from "node:crypto";
 import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
-import { campMode } from "../../tools/tools.tool.js";
+import { campMode, refuse } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
 import { emit } from "../run/events.service.js";
 import { childEnv } from "../run/sandbox.service.js";
@@ -553,9 +553,9 @@ export async function mcpToolsFor(agentId: string, web?: WebSetting): Promise<To
         },
         run: async (input, ctx) => {
           if (write) {
-            if (campMode.unattended) { ctx?.refused?.(); return `Not run: ${t.name} makes changes, and nobody is here to approve it.`; }
+            if (campMode.unattended) return refuse(ctx, `Not run: ${t.name} makes changes, and nobody is here to approve it.`);
             const ok = await ask({ kind: "tool", title: `🔌 Allow ${server} → ${t.name}?`, body: JSON.stringify(input, null, 2) });
-            if (ok.toLowerCase() !== "y") { ctx?.refused?.(); return "The user declined this call."; }
+            if (ok.toLowerCase() !== "y") return refuse(ctx, "The user declined this call.");
           }
           return toOutput(await callTool(server, cfg, t.name, input ?? {}, !write), from);
         },

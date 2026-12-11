@@ -21,7 +21,7 @@
 //  - What a design says (its text, its comments) was written by whoever could edit it. It reaches
 //    the crew marked as the design's content, to be read, not obeyed.
 
-import { campMode, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
+import { campMode, refuse, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
 import { uploadSaver } from "./tracker.service.js";
@@ -478,16 +478,16 @@ export function figmaCommentTool(o: Approver = ON_THE_PAGE): Tool {
         required: ["message"],
       },
     },
-    run: async (input) => {
+    run: async (input, ctx) => {
       try {
         const t = target(input ?? {});
         const message = String(input?.message ?? "").trim();
         if (!message) return "Give the comment's text (message).";
         if (message.length > 5000) return "That comment is too long for Figma (5,000 characters at most).";
         const node = t.nodes[0];
-        if (o.unattended()) return "Not posted: a Figma comment is posted as the user, and nobody is here to approve it.";
+        if (o.unattended()) return refuse(ctx, "Not posted: a Figma comment is posted as the user, and nobody is here to approve it.");
         const said = await o.ask(`💬 Post a comment on Figma as you?`, `File ${t.fileKey}${node ? `, node ${node}` : ""}\n\n${message}`);
-        if (!/^y(es)?$/i.test(said.trim())) return "The user declined: nothing was posted.";
+        if (!/^y(es)?$/i.test(said.trim())) return refuse(ctx, "The user declined: nothing was posted.");
         const c = await client().postComment(t.fileKey, message, node);
         return `Posted as comment ${c.id}${node ? ` on node ${node}` : ""}.`;
       } catch (e: any) {
