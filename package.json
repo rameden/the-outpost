@@ -39,6 +39,7 @@
     "eval:codemap": "tsx evals/codemap.ts",
     "eval:replay": "tsx --import ./scripts/env.mjs evals/replay.ts",
     "routing:report": "tsx scripts/routing-report.ts",
+    "prompt:sizes": "tsx scripts/prompt-sizes.ts",
     "extension:build": "tsx scripts/extension-build.ts",
     "extension:pack": "tsx scripts/extension-build.ts --zip",
     "recorder:build": "tsx scripts/recorder-build.ts",
