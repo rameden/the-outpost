@@ -141,6 +141,15 @@ test("requests waiting when the camp stops are there when it starts again: same 
   assert.deepEqual(loadQueue(join(camp, "camp", "queue.json")).queued.map((q) => q.id), [a, d], "and that's kept too");
 
   assert.equal(fake.seen.length, 0, "nothing ran while paused");
+  // One at a time, so which went first shows in what the model was asked: with several at once the
+  // two set out together, and the one that reads its attachment first can be asked second.
+  assert.equal((await post(c, "/api/parallel", { parallel: 1 })).status, 200);
+  t.after(() => { // (as it was, for the tests after this one, which share the camp)
+    const file = join(camp, "camp", "settings.json");
+    const settings = JSON.parse(readFileSync(file, "utf8"));
+    delete settings.parallel;
+    writeFileSync(file, JSON.stringify(settings, null, 2));
+  });
   assert.equal((await post(c, "/api/pause", { on: false })).status, 200);
   await until(() => firstAsked(fake, "Then sweep the floor").length > 0 && firstAsked(fake, "Read the notes").length > 0);
   const notes = firstAsked(fake, "Read the notes I attached");

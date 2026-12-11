@@ -5,7 +5,7 @@ import { w } from "../crew/words.service.js";
 import { getProject } from "../projects/conversations.service.js";
 import { isDoc } from "../projects/verify.service.js";
 import { reviewChangesOn } from "../outposts/settings.service.js";
-import { changedFiles } from "./checkpoints.service.js";
+import { changedFiles, checkpointDiff, type ChangedFile } from "./checkpoints.service.js";
 import { currentExpeditionId } from "./context.service.js";
 
 // Whether changes are reviewed before the report in this project: its own default if it set one, else the camp's.
@@ -36,7 +36,23 @@ export const REVIEW_RULE =
 // doesn't report before a review ran: if the Quartermaster finished without one, the camp sends
 // the Warden itself (this brief, written here rather than by a model) and the report goes under
 // the summary. Nothing is fixed on this path: the findings go to the user to decide.
-export const codeChanged = () => changedFiles(currentExpeditionId() ?? "").filter((f) => f.path.startsWith("links/") && !isDoc(f.path));
+// earlier: the runs this one picked its work up from (they broke off with the same plan standing;
+// planboard.store.ts). Their changes are part of what's reviewed: each run's are in its own
+// checkpoints, so every file is taken once, as the earliest of them found it (created, if it was
+// created before the break and changed after).
+const runsOf = (earlier: string[] = []) => [...earlier, currentExpeditionId() ?? ""];
+function changedAcross(earlier?: string[]): ChangedFile[] {
+  const seen = new Map<string, ChangedFile>();
+  for (const run of runsOf(earlier)) for (const f of changedFiles(run)) if (!seen.has(f.path)) seen.set(f.path, f);
+  return [...seen.values()];
+}
+export const codeChanged = (earlier?: string[]) => changedAcross(earlier).filter((f) => f.path.startsWith("links/") && !isDoc(f.path));
+// Everything the work changed, for measuring whether it was small: the files once each, and every
+// run's diff. A file changed both before and after a break has the later change counted twice,
+// which can only make a change look bigger, never small when it isn't.
+export function workChanged(earlier?: string[]): { files: number; diff: string } {
+  return { files: changedAcross(earlier).length, diff: runsOf(earlier).map((run) => checkpointDiff(run).diff).join("\n") };
+}
 export function campReviewBrief(asked: string, changed: { path: string; change: string }[]): string {
   const files = changed.slice(0, 60).map((f) => `- ${f.path} (${f.change})`).join("\n") + (changed.length > 60 ? `\n- … and ${changed.length - 60} more` : "");
   return `Review a change the ${w("crew")} just made, before the user is told it's done. Don't change any files.\n\n` +
