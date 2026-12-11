@@ -40,6 +40,9 @@
 //  - Nor a linked folder's hook settings (.outpost/, .claude/settings.json and settings.local.json),
 //    whose hooks the camp runs once you trust them: a command could otherwise switch them off
 //    for the rest of a run. A worktree of the folder isn't covered (they aren't read from there).
+//  - Nor can it read or write anything of another outpost's camp/ (its model keys, connectors,
+//    conversations, runs and browser) or the star chart's, on either system (otherCamps below):
+//    the ones in ~/Outposts and the code's own folder.
 //
 // What it does not do: protect the working folder itself. A sandboxed command can still change or
 // delete files there (that's what running a build or a formatter needs). Use a worktree for work
@@ -50,16 +53,18 @@
 // keeps a command from driving the camp is the access token, which it can't read (camp/.token is
 // hidden from the sandbox and from the file tools). The same goes for every other way to a key on
 // this machine, since the command can connect to those ports too: another outpost's camp/.token
-// and the star chart's camp/.chart-key wherever those folders are (KEY_FILES below), the desktop
-// app's storage, where its pages keep their keys, and your browsers'. The star chart answers
+// and the star chart's camp/.chart-key (the whole of those camp/ folders, otherCamps below, and on
+// macOS those two names wherever they are, KEY_FILES), the desktop app's storage, where its pages
+// keep their keys, and your browsers'. The star chart answers
 // nothing without its key for the same reason (services/outposts/hub.service.ts). On Linux the
 // sandbox has its own localhost.
 
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { CAMP } from "../../config/paths.js";
+import { CAMP, CODE_ROOT } from "../../config/paths.js";
+import { outpostsHome } from "../../config/outpost.js";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 export type SandboxKind = "seatbelt" | "bwrap";
@@ -108,9 +113,41 @@ export const privateHome = () => PRIVATE_HOME.map((p) => join(HOME, p));
 // An outpost's key and the star chart's, in any outpost's folder on this machine (and their
 // set-aside and half-written forms): with one, a command that can reach localhost could drive that
 // outpost, or have the chart sign it in to any of them. A plan hides the private files of the
-// outpost the command runs in (sandboxUnreadable in tools.tool.ts); these are hidden in the rest
-// too, by name, since on macOS a command can read anywhere it isn't told not to.
+// outpost the command runs in (sandboxUnreadable in tools.tool.ts), and otherCamps the whole camp/
+// of the outposts in ~/Outposts and the code's folder; on macOS these two are hidden by name as
+// well, wherever an outpost's folder is (a pattern bubblewrap can't follow).
 export const KEY_FILES = `/${CAMP}/\\.(token|chart-key)(\\.[^/]*)?$`;
+
+// Every other outpost's camp/ on this machine, and the star chart's: its model keys (providers.json),
+// connector settings, every conversation and run, its browser's cookies, its key. A plan hides
+// this outpost's own private files (sandboxUnreadable in tools.tool.ts); the others' are hidden
+// whole, for reading and writing. Outposts live in ~/Outposts/<name>/ (outpostsHome()) and in the
+// code's own folder, whose camp/ is the star chart's too (src/config/outpost.ts, scripts/launch.ts):
+// by folder, not by a list of the outposts there now, so on macOS one made later is covered as well
+// (on Linux, every one there when the command starts). Their .env files are hidden with every other
+// .env on macOS; on Linux the ones at the top of each outpost's folder are covered here.
+export type OtherCamps = { homes: string[]; code: string[]; own: string };
+export function otherCamps(o: { home?: string; code?: string; here?: string } = {}): OtherCamps {
+  const real = (p: string) => { try { return realpathSync.native(p); } catch { return p; } };
+  const both = (p: string) => [...new Set([p, real(p)])];
+  const own = real(o.here ?? process.cwd());
+  const code = o.code ?? CODE_ROOT;
+  return { homes: both(o.home ?? outpostsHome()), code: real(code) === own ? [] : both(code), own };
+}
+function otherCampsRule(c: OtherCamps): string {
+  const ownCamp = `(require-not (subpath ${q(join(c.own, CAMP))}))`;
+  const rules = [
+    ...c.homes.map((h) => `(require-all (regex ${q(`^${reEscape(h.replace(/\/+$/, ""))}/[^/]+/${CAMP}(/|$)`)}) ${ownCamp})`),
+    ...c.code.map((root) => `(subpath ${q(join(root, CAMP))})`),
+  ];
+  return `(deny file-read* file-write* ${rules.join(" ")})`;
+}
+function otherCampPaths(c: OtherCamps): string[] {
+  const outposts = c.homes.flatMap((h) => {
+    try { return readdirSync(h, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => join(h, e.name)); } catch { return []; }
+  }).filter((dir) => { try { return realpathSync.native(dir) !== c.own; } catch { return false; } });
+  return [...new Set([...outposts, ...c.code])].flatMap((dir) => [join(dir, CAMP), ...namedIn(dir, /^\.env/, 0)]);
+}
 
 export type SandboxPlan = {
   writable: string[];      // folders the command may write in (real paths)
@@ -223,7 +260,7 @@ function hookSettingsRules(plan: SandboxPlan): string {
   return rules.length ? `(deny file-write* ${rules.join(" ")})` : "";
 }
 
-export function sandboxProfile(plan: SandboxPlan): string {
+export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
   return [
     "(version 1)",
@@ -253,6 +290,8 @@ export function sandboxProfile(plan: SandboxPlan): string {
     hookSettingsRules(plan),
     // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.
     `(deny file-read* ${sub([...PRIVATE_HOME.map((p) => join(HOME, p)), ...(plan.unreadable ?? [])])} (regex #"/\\.env[^/]*$") (regex #"${KEY_FILES}"))`,
+    // Nor anything of another outpost's camp/ or the star chart's.
+    otherCampsRule(camps),
   ].filter(Boolean).join("\n");
 }
 
@@ -280,7 +319,7 @@ export function busSockets(env: NodeJS.ProcessEnv = process.env, uid: number | n
 // Linux: everything read-only, then the writable folders (and /tmp) bound back writable, the
 // read-only ones inside them bound read-only again, and what mustn't be read covered over.
 // --unshare-net: no network but its own localhost. --die-with-parent: Stop ends it.
-export function bwrapArgs(plan: SandboxPlan, command: string): string[] {
+export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps = otherCamps()): string[] {
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--new-session"];
   const writable = [...plan.writable, "/tmp", "/var/tmp"].filter((p) => existsSync(p));
   const readOnly = (plan.readOnly ?? []).filter((p) => existsSync(p));
@@ -329,7 +368,7 @@ export function bwrapArgs(plan: SandboxPlan, command: string): string[] {
     if (statSync(p).isDirectory()) args.push("--tmpfs", p);
     else args.push("--ro-bind", "/dev/null", p);
   };
-  for (const p of [...PRIVATE_HOME.map((x) => join(HOME, x)), ...(plan.unreadable ?? []), ...busSockets()]) hide(p);
+  for (const p of [...PRIVATE_HOME.map((x) => join(HOME, x)), ...(plan.unreadable ?? []), ...busSockets(), ...otherCampPaths(camps)]) hide(p);
   for (const root of plan.envRoots ?? plan.writable) for (const env of envFilesIn(root)) hide(env);
   return [...args, "/bin/sh", "-c", command];
 }
@@ -380,7 +419,8 @@ function hookSettingsIn(roots: string[]): string[] {
 
 // The command line that runs `command` inside the sandbox. env: what to add to its environment
 // (the allowed-hosts proxy, when there is one).
-export function sandboxed(command: string, plan: SandboxPlan, kind: SandboxKind | null = sandboxKind()): { file: string; args: string[] } {
-  if (kind === "bwrap") return { file: findBwrap() ?? "bwrap", args: bwrapArgs(plan, command) };
-  return { file: SANDBOX_EXEC, args: ["-p", sandboxProfile(plan), "/bin/sh", "-c", command] };
+// camps: where the other outposts are (otherCamps), named only by tests.
+export function sandboxed(command: string, plan: SandboxPlan, kind: SandboxKind | null = sandboxKind(), camps: OtherCamps = otherCamps()): { file: string; args: string[] } {
+  if (kind === "bwrap") return { file: findBwrap() ?? "bwrap", args: bwrapArgs(plan, command, camps) };
+  return { file: SANDBOX_EXEC, args: ["-p", sandboxProfile(plan, camps), "/bin/sh", "-c", command] };
 }

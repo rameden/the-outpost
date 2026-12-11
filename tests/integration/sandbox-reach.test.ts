@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { sandboxKind, sandboxed } = await import("../../src/services/run/sandbox.service.ts");
+const { sandboxKind, sandboxed, otherCamps } = await import("../../src/services/run/sandbox.service.ts");
 
 const kind = sandboxKind();
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-reach-")));
@@ -191,4 +191,52 @@ test("git, macOS: nor can a .git be made where there was none, nor a commondir t
   }
   assert.ok(!existsSync(join(box, "repo", ".git", "commondir")));
   assert.equal(ranOutside(), false);
+});
+
+// ---------- Other outposts ----------
+// Each outpost keeps its model keys, connector settings, conversations, runs and browser cookies in
+// its camp/, and the star chart keeps its key in the code's own camp/. No outpost's command reads
+// or writes another's, nor the chart's. (Stand-ins for ~/Outposts and the code's folder, so no real
+// outpost is touched.)
+test("another outpost's camp/ and the star chart's can't be read or written from the sandbox; this outpost's own, and the rest of theirs, can", { skip: !kind && "needs a sandbox" }, async () => {
+  const home = join(kept, "outposts");
+  const mine = join(home, "mine"), other = join(home, "other"), code = join(kept, "checkout");
+  const secrets = ["providers.json", ".token", ".chart-key", "mcp.json", ".env.secrets.json", "settings.json", "feed.jsonl", "runs/r1.jsonl", "browser/Default/Cookies", "agents/scout/memory.md"];
+  for (const dir of [mine, other, code]) {
+    for (const name of secrets) { mkdirSync(join(dir, "camp", name, ".."), { recursive: true }); writeFileSync(join(dir, "camp", name), `secret of ${dir}\n`); }
+    mkdirSync(join(dir, "skills", "s"), { recursive: true });
+    writeFileSync(join(dir, "skills", "s", "SKILL.md"), "a skill\n");
+    writeFileSync(join(dir, ".env"), "KEY=secret-env\n");
+  }
+  const camps = otherCamps({ home, code, here: mine });
+  // The command works in a folder that holds the other outposts, so writing there would be in reach.
+  const run = (command: string) => new Promise<string>((done) => {
+    const { file, args } = sandboxed(command, { writable: [kept] }, kind, camps);
+    execFile(file, args, { cwd: kept, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
+  });
+  for (const dir of [other, code]) {
+    for (const name of secrets) assert.doesNotMatch(await run(`cat "${join(dir, "camp", name)}"`), /secret of/, `${dir}: ${name}`);
+    assert.doesNotMatch(await run(`ls -a "${join(dir, "camp")}"`), /providers\.json|runs/, `${dir}: its camp/ can't be listed`);
+    assert.doesNotMatch(await run(`cat "${join(dir, ".env")}"`), /secret-env/, `${dir}: its .env`);
+    await run(`echo planted > "${join(dir, "camp", "jobs.json")}"`);
+    assert.ok(!existsSync(join(dir, "camp", "jobs.json")), `${dir}: nothing is written in its camp/`);
+  }
+  // This outpost's own camp/ is the plan's to hide (sandboxUnreadable in tools.tool.ts), not this rule's.
+  assert.match(await run(`cat "${join(mine, "camp", "feed.jsonl")}"`), /secret of/);
+  assert.equal(await run(`cat "${join(other, "skills", "s", "SKILL.md")}"`), "a skill\n", "what isn't in camp/ still reads");
+  // An outpost made after the rules were drawn up is covered too on macOS, where they're patterns.
+  if (kind === "seatbelt") {
+    const later = join(home, "later");
+    mkdirSync(join(later, "camp"), { recursive: true });
+    writeFileSync(join(later, "camp", "providers.json"), "secret of later\n");
+    const { file, args } = sandboxed(`cat "${join(later, "camp", "providers.json")}"`, { writable: [kept] }, kind, camps);
+    const out = await new Promise<string>((done) => execFile(file, args, { cwd: kept, encoding: "utf8" }, (_e, o, e2) => done(`${o}${e2}`)));
+    assert.doesNotMatch(out, /secret of later/);
+  }
+});
+
+test("the code's own folder is this outpost's when the outpost runs there, and isn't hidden then", () => {
+  const camps = otherCamps({ home: join(kept, "outposts"), code: kept, here: kept });
+  assert.deepEqual(camps.code, []);
+  assert.deepEqual(otherCamps({ home: join(kept, "outposts"), code: kept, here: join(kept, "outposts", "mine") }).code, [kept]);
 });
