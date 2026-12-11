@@ -15,6 +15,10 @@
 //     the held-back call in the run that was told, and is saved with the transcript in the same
 //     line as the answer that told it; a run picked up from a transcript without that answer
 //     counts from before it, asks under the same id, and is told again.
+// A run that is cut off keeps its journal open for the run that carries it on: one that failed, one
+// the outpost closed under, and one you stopped (kept.service.ts has the rule, and says who may take
+// it up). A call under way when the run was cut off, by the closing or by Stop, is left as started
+// with no outcome, whatever it said as it came back.
 // The journal lives in camp/ops/<task>.jsonl. One that nothing can be picked up from any more is
 // removed once it has sat untouched for a week (pruneJournals, below).
 
@@ -27,7 +31,7 @@ import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { oncePerCamp } from "../../utils/throttle.js";
 import { campDir } from "../../config/paths.js";
-import type { Work } from "./context.service.js";
+import { currentSignal, type Work } from "./context.service.js";
 
 export const OPS_DIR = campDir("ops");
 // The tools whose calls change something outside the conversation. tickets, calendar and wiki_write
@@ -213,6 +217,9 @@ type Rec =
   // work on after a restart picks it up, and no other quest of that crew member does.
   | { kind: "run_start"; run: string; at: number; exp?: string; work?: string; brief?: string }
   | { kind: "run_end"; run: string; at: number }
+  // You stopped the run. It stays open, for Resume to carry on; but a journal whose open runs were
+  // all stopped by you is not kept for ever waiting for that (pruneJournals).
+  | { kind: "run_stopped"; run: string; at: number }
   | { kind: "started"; run: string; op: string; tool: string; at: number }
   | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean }
   // Started, then refused before it did anything (you said no, or nobody was there to ask): as if
@@ -333,8 +340,12 @@ export class OpJournal {
     this.write({ kind: "run_end", run: this.run, at: Date.now() });
     compactJournal(this.path);
   }
-  // A run that failed part-way: left open, so a run that continues it can reuse what it did.
-  abandon() { live.delete(this.run); }
+  // A run that failed part-way, or was cut off (the outpost closed under it, or you stopped it):
+  // left open, so a run that continues it can reuse what it did. stopped: it was you who stopped it.
+  abandon(stopped = false) {
+    live.delete(this.run);
+    if (stopped) try { this.write({ kind: "run_stopped", run: this.run, at: Date.now() }); } catch { /* it is kept as one that broke off */ }
+  }
   private idOf(base: string, n: number) { return `op_${hash(`${this.task}\n${base}\n${n}`)}`; }
   opId(tool: string, input: unknown): string {
     const base = `${tool}\n${canonical(input)}`;
@@ -376,6 +387,28 @@ export function compactJournal(path: string) {
   } catch { /* a fat journal is no loss next time */ }
 }
 
+// What these runs (expeditions) left in a conversation is let go of (kept.service.ts): their runs
+// that never ended are ended in every journal of the conversation, so nothing is picked up from
+// them any more. Never one that's going now.
+export function endRunsOf(thread: string, expeditions: string[]) {
+  const start = `${thread}:`.replace(/[^\w.-]+/g, "_");
+  let names: string[];
+  try { names = readdirSync(OPS_DIR); } catch { return; } // none yet
+  for (const name of names) {
+    if (!name.startsWith(start) || !name.endsWith(".jsonl")) continue;
+    const path = `${OPS_DIR}/${name}`;
+    try {
+      const recs = readJournal(path);
+      const ended = new Set(recs.filter((r) => r.kind === "run_end").map((r) => r.run));
+      const theirs = [...new Set(recs.filter((r) => r.kind === "run_start").map((r) => r.run))]
+        .filter((run) => !ended.has(run) && !live.has(run) && expeditions.some((e) => run.startsWith(`${e}:`)));
+      if (!theirs.length) continue;
+      for (const run of theirs) appendLine(path, JSON.stringify({ kind: "run_end", run, at: Date.now() } satisfies Rec));
+      compactJournal(path);
+    } catch { /* left open: pruned later */ }
+  }
+}
+
 // ---------- Old journals ----------
 // There's a journal for every task a crew member is given, and each is read for one thing only:
 // what its latest runs did, if they never ended. So a journal whose latest run ended, or broke
@@ -386,9 +419,12 @@ export function compactJournal(path: string) {
 export const JOURNAL_KEEP_DAYS = 7;
 const SWEEP_EVERY = 6 * 3_600_000; // how often old journals are looked for (as a run begins)
 
-// Whether a later run could still pick something up from this journal.
+// Whether a later run could still pick something up from this journal, however long after. A run
+// you stopped isn't waited for like that: Resume carries it on while its journal is here, and once
+// the journal has sat untouched for the keeping time it goes, as that run's transcript does (pruneRuns).
 function resumable(recs: Rec[]): boolean {
-  const open = new Set(openRuns(recs));
+  const stopped = new Set(recs.filter((r) => r.kind === "run_stopped").map((r) => r.run));
+  const open = new Set(openRuns(recs).filter((r) => !stopped.has(r)));
   return recs.some((r) => open.has(r.run) && "op" in r);
 }
 // Remove the journals nothing can be picked up from. Never one that was written to within the
@@ -464,25 +500,26 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
         }
       }
       j.started(op, name);
-      // A call that comes back while the outpost is closing was cut off by it, however it says so:
-      // some tools throw, others answer in words (bash's "Stopped by the user.", a replay that "was
-      // stopped", a review "not posted"). It's left as started with no outcome, as a crash would
-      // leave it, so the run that picks this up checks whether it took effect instead of being
-      // handed what the call said as it was cut off. One that came back before the closing began
-      // is on record as it finished.
-      // One the tool says was refused before it acted did nothing, closing or not (a card the closing
-      // answered "no" included): it's on record as not run, so no run is told to look for its effect.
+      // A call that comes back once its run has been cut off (the outpost is closing, or you
+      // stopped the run) was cut off by that, however it says so: some tools throw, others answer in
+      // words (bash's "Stopped by the user.", a replay that "was stopped", a review "not posted").
+      // It's left as started with no outcome, as a crash would leave it, so the run that carries
+      // this on checks whether it took effect instead of being handed what the call said as it
+      // was cut off. One that came back before that is on record as it finished.
+      // One the tool says was refused before it acted did nothing, cut off or not (a card the closing
+      // or Stop answered "no" included): it's on record as not run, so no run is told to look for its effect.
+      const cutOff = () => closing || !!currentSignal()?.aborted;
       let refused = false;
       let out: ToolOutput;
       try {
         out = await run(input, { opId: op, refused: () => { refused = true; } });
       } catch (err: any) {
         if (refused) j.notRun(op, name);
-        else if (!closing) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
+        else if (!cutOff()) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
         throw err;
       }
       if (refused) j.notRun(op, name);
-      else if (!closing) j.done(op, name, out);
+      else if (!cutOff()) j.done(op, name, out);
       return out;
     },
   };

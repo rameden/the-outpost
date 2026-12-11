@@ -792,7 +792,13 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       // "always": run it, and stop asking about this exact command. "like:": stop asking about commands the pattern covers.
       if (ok === "a" || ok === "always") allowShellCommand(String(command));
       else if (ok.startsWith(LIKE)) allowShellPattern(said.slice(LIKE.length));
-      else if (ok !== "y") return "The user declined to run this command." + (leaves ? " If it doesn't need to serve on a port (a watcher, a build), start it again with listens: false and it runs in the sandbox." : "");
+      else if (ok !== "y") {
+        // Nothing ran: the journal has this call as not run, not as one that may have got half-way.
+        // (Stop, and the outpost closing, answer a waiting card with a no as well: the run that
+        // carries on then asks for the command afresh instead of being told to look for what it did.)
+        ctx?.refused?.();
+        return "The user declined to run this command." + (leaves ? " If it doesn't need to serve on a port (a watcher, a build), start it again with listens: false and it runs in the sandbox." : "");
+      }
       return go({ env });
     },
   };

@@ -135,6 +135,30 @@ test("a scheduled job the last camp closed under has its slot handed back at the
   await a.finish();
 });
 
+test("F4: a run you stopped is marked so in the queue's file while it winds down and gone from it once it has ended, so a restart at either point picks nothing up", async () => {
+  const { loadQueue, planRestore } = await import("../../stores/queuefile.store.ts");
+  setParallelLimit(1); // (the queue is kept on disk from the test above on)
+  const request = { text: "Build it", thread: "t-stop" };
+  let ended!: () => void;
+  // A run that takes a moment to wind down after Stop, as one with a command to kill does.
+  const w = enqueue({ label: "build", thread: "t-stop", request, run: () => new Promise<void>((resolve) => { ended = resolve; }) } as any);
+  await soon();
+  const record = { began: () => true, endedAs: () => "running" };
+  try {
+    const going = loadQueue();
+    assert.deepEqual(going.running.map((r) => [r.id, !!r.stopped]), [[w.id, false]]);
+    assert.deepEqual(planRestore(going, record).pickUp.map((p) => p.id), [w.id], "killed while it runs, it is picked up");
+    stopWork(w.id);
+    const winding = loadQueue();
+    assert.deepEqual(winding.running.map((r) => [r.id, r.stopped]), [[w.id, true]]);
+    // The outpost is killed here: the start after it leaves the run alone, though its turn still reads "running".
+    assert.deepEqual(planRestore(winding, record).pickUp, []);
+  } finally { ended(); await soon(); await soon(); }
+  const over = loadQueue();
+  assert.deepEqual([over.running, over.queued], [[], []]);
+  assert.deepEqual(planRestore(over, record).pickUp, []);
+});
+
 test("closing stops what's running, empties the queue and says how many of each", async () => {
   setParallelLimit(1);
   const started: string[] = [];

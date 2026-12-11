@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync, statSync, utimesSync, writeFileS
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("planboard-store");
-const { saveBoard, boardLeftBy, closeBoard } = await import("./planboard.store.ts");
+const { saveBoard, boardLeftBy, closeBoard, forgetBoard } = await import("./planboard.store.ts");
 const { RunStore, RUNS_DIR, RUN_KEEP_DAYS, liveTranscripts, keptMessages, pruneRuns } = await import("./runstore.store.ts");
 
 const steps = [{ n: 1, text: "Draft it" }, { n: 2, text: "Polish it", after: [1] }];
@@ -89,4 +89,28 @@ test("the board is never taken for a transcript, and one nobody came back for is
   utimesSync(file("t-kind"), old, old);
   pruneRuns();
   assert.deepEqual(readdirSync(RUNS_DIR).filter((n) => n.startsWith("t-kind_")), []);
+});
+
+test("whether you had approved the plan is kept with the board; a board saved before that was kept reads as not approved", () => {
+  saveBoard("t-appr", "run-a", { steps, done, approved: true });
+  closeBoard("t-appr", "run-a", true);
+  assert.equal(boardLeftBy("t-appr", "run-a")?.approved, true);
+  saveBoard("t-appr2", "run-a", { steps, done, approved: false }); // a small change that stood as a plan nobody was asked about
+  closeBoard("t-appr2", "run-a", true);
+  assert.equal(boardLeftBy("t-appr2", "run-a")?.approved, undefined);
+  const older = JSON.parse(readFileSync(file("t-appr"), "utf8"));
+  writeFileSync(file("t-appr"), JSON.stringify({ ...older, approved: "yes" }));
+  assert.equal(boardLeftBy("t-appr", "run-a")?.approved, undefined, "anything but true isn't an approval");
+});
+
+test("a board is let go with the runs it was left by: not another run's, and not one still going here", () => {
+  saveBoard("t-forget", "run-a", { steps, done });
+  forgetBoard("t-forget", ["run-a"]);
+  assert.equal(existsSync(file("t-forget")), true, "run-a is still going");
+  closeBoard("t-forget", "run-a", true);
+  forgetBoard("t-forget", ["run-b"]);
+  assert.equal(existsSync(file("t-forget")), true, "it isn't run-b's");
+  forgetBoard("t-forget", ["run-b", "run-a"]);
+  assert.equal(existsSync(file("t-forget")), false);
+  forgetBoard("t-forget", ["run-a"]); // nothing there: nothing happens
 });

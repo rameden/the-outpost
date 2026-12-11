@@ -6,7 +6,7 @@ import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("oplog");
-const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
+const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, endRunsOf, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
 const { runShell, rl } = await import("../../tools/tools.tool.ts");
 after(() => { markCampClosing(false); rl.close(); });
 
@@ -104,6 +104,42 @@ test("two quests that both broke off are both picked up, and both are closed whe
   assert.equal(existsSync(journalOf("t2:scribe")), false);
 });
 
+test("a run you stopped stays open for its Resume, but its journal isn't kept for ever: it goes once it has sat untouched for the keeping time", () => {
+  const old = new Date(Date.now() - (JOURNAL_KEEP_DAYS + 1) * 86_400_000);
+  // One that broke off part-way through its changes is what a reply picks up from, however long after.
+  ran("t-brk:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon();
+  // One you stopped is picked up the same way while it is here…
+  ran("t-stp:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon(true);
+  assert.equal(reused(new OpJournal("t-stp:scribe", "e2:q1:scribe:2", "e1", "e2"), push), "pushed");
+  // …and not removed while it's fresh.
+  assert.equal(pruneJournals().files, 0);
+  utimesSync(journalOf("t-brk:scribe"), old, old);
+  utimesSync(journalOf("t-stp:scribe"), old, old);
+  assert.equal(pruneJournals().files, 1);
+  assert.equal(existsSync(journalOf("t-brk:scribe")), true, "the one that broke off is never removed");
+  assert.equal(existsSync(journalOf("t-stp:scribe")), false, "the one you stopped and never resumed is");
+  // A journal holding both keeps both: the run that broke off still has something to hand on.
+  ran("t-mix:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon(true);
+  ran("t-mix:scribe", "e1:q2:scribe:2", "e1", tag, "tagged").abandon();
+  utimesSync(journalOf("t-mix:scribe"), old, old);
+  assert.equal(pruneJournals().files, 0);
+});
+
+test("what runs left is let go of: their open runs are ended in every journal of the conversation, and no other's", () => {
+  ran("t-go:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon(true);
+  ran("t-go:artificer", "e1:q2:artificer:1", "e1", tag, "tagged").abandon(true);
+  ran("t-go:artificer", "e9:q1:artificer:2", "e9", push, "pushed").abandon(); // another run's, in the same journal
+  ran("t-go-too:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon(true); // another conversation's
+  const going = ran("t-go:scout", "e1:q3:scout:1", "e1", push, "pushed"); // one of its runs is still going
+  endRunsOf("t-go", ["e1"]);
+  assert.equal(reused(new OpJournal("t-go:scribe", "e2:q1:scribe:2", "e1", "e2"), push), undefined);
+  assert.equal(reused(new OpJournal("t-go:artificer", "e2:q2:artificer:3", "e1", "e2"), tag), undefined);
+  assert.equal(reused(new OpJournal("t-go:artificer", "e10:q1:artificer:4", "e9", "e10"), push), "pushed", "e9's run is still e9's reply's to pick up");
+  assert.equal(reused(new OpJournal("t-go-too:scribe", "e2:q1:scribe:2", "e1", "e2"), push), "pushed");
+  going.abandon();
+  assert.equal(reused(new OpJournal("t-go:scout", "e2:q3:scout:2", "e1", "e2"), push), "pushed", "a run that was going is left alone");
+});
+
 test("a run beside this one in the same reply doesn't hide the run they both continue; a later conversation turn does", () => {
   ran("t3:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon();
   const beside = new OpJournal("t3:scribe", "e2:q2:scribe:2", "e1", "e2");
@@ -141,6 +177,69 @@ test("a call cut off as the outpost closes is left without an outcome, so it's c
   const next = new OpJournal("t6:scribe", "e2:q1:scribe:2", "e1", "e2");
   next.begin();
   await assert.rejects(journaled(shell as any, next, () => {}).run!(push), /its outcome was never recorded/);
+  next.end();
+});
+
+test("F4: a call cut off by your Stop is left without an outcome as well, so its Resume checks it; one that finished before the Stop is on record", async () => {
+  const { withExpedition } = await import("./context.service.ts");
+  const stop = new AbortController();
+  const shell = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: {} } }, run: (input: any) => runShell(input.command, { signal: stop.signal, cwd: process.cwd() }) };
+  const first = { command: "touch f4-first.txt && echo made" };
+  const long = { command: "touch f4-half.txt && sleep 20 && touch f4-whole.txt" };
+  const kinds = (task: string) => readFileSync(journalOf(task), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+
+  const j = new OpJournal("t-f4:scribe", "e1:q1:scribe:1", undefined, "e1");
+  await withExpedition({ id: "e1", signal: stop.signal }, async () => {
+    j.begin();
+    const tool = journaled(shell as any, j, () => {});
+    assert.equal(await tool.run!(first), "made");
+    // You press Stop while the long one is going. The outpost isn't closing.
+    const going = tool.run!(long);
+    for (let i = 0; i < 200 && !existsSync("f4-half.txt"); i++) await new Promise((ok) => setTimeout(ok, 25));
+    stop.abort();
+    assert.match(String(await going), /^Stopped by the user\./);
+    j.abandon(true);
+  });
+  assert.equal(campClosing(), false);
+  assert.deepEqual(kinds("t-f4:scribe"), ["run_start", "started", "done", "started", "run_stopped"], "the cut-off call has no outcome, and the run is marked as stopped by you");
+
+  // Resume: the finished call is reused, the cut-off one is to be checked, and it isn't run again.
+  const notices: string[] = [];
+  const next = new OpJournal("t-f4:scribe", "e2:q1:scribe:2", "e1", "e2");
+  next.begin();
+  const again = journaled(shell as any, next, (t) => notices.push(t));
+  assert.match(String(await again.run!(first)), /^\[Recorded result reused[^\n]*\]\nmade$/);
+  await assert.rejects(again.run!(long), /its outcome was never recorded/);
+  assert.match(notices.at(-1)!, /whether it took effect isn't known/);
+  assert.equal(existsSync("f4-whole.txt"), false, "not run again");
+  next.end();
+});
+
+test("F4: a call whose card your Stop answered never ran, so its Resume asks again instead of holding it back", async () => {
+  const { withExpedition } = await import("./context.service.ts");
+  const stop = new AbortController();
+  let ran = 0, cards = 0;
+  // A tool that asks first, as bash does: Stop answers its card "n", and it says it was refused.
+  const asks = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: {} } },
+    run: async (_input: any, ctx: any) => { cards++; if (stop.signal.aborted) { ctx?.refused?.(); return "The user declined to run this command."; } ran++; return "pushed"; } };
+  const kinds = (task: string) => readFileSync(journalOf(task), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+
+  const j = new OpJournal("t-f4-card:scribe", "e1:q1:scribe:1", undefined, "e1");
+  await withExpedition({ id: "e1", signal: stop.signal }, async () => {
+    j.begin();
+    stop.abort();
+    assert.match(String(await journaled(asks as any, j, () => {}).run!(push)), /declined/);
+    j.abandon(true);
+  });
+  assert.deepEqual(kinds("t-f4-card:scribe"), ["run_start", "started", "not_run", "run_stopped"]);
+  const counts = j.callCounts();
+
+  const next = new OpJournal("t-f4-card:scribe", "e2:q1:scribe:2", "e1", "e2");
+  next.begin();
+  next.seedCounts(counts.map(([k]) => [k, 0]));
+  const fresh = { ...asks, run: async () => { cards++; ran++; return "pushed"; } };
+  assert.equal(await journaled(fresh as any, next, () => {}).run!(push), "pushed");
+  assert.deepEqual([cards, ran], [2, 1], "asked again, and run once");
   next.end();
 });
 

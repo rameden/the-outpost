@@ -46,7 +46,9 @@ export async function sendMessage(body: Sent): Promise<Answer> {
   return body.resume ? resumeCutOff(body.resume, { said: body }) : send(body);
 }
 
-// { resume: <expedition id> }: pick up a run that was cut off or stopped, from what it had done.
+// { resume: <expedition id> }: pick up a run that was cut off or stopped, from what it had done:
+// its crew's transcripts, their journal and its plan are kept for this (kept.service.ts). A run you
+// stopped is carried on only from here; a new message after it starts clean.
 // Resume on the page comes here, and so does the outpost itself for a run a restart cut off
 // (queue.service.ts: restoreQueue), so the two start the same run. said: what was sent with it, if
 // anything was. auto: the outpost is doing it, and how many times in a row that makes for this work.
@@ -193,7 +195,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   const request: SentRequest = {
     kind: plain ? "chat" : target && target.id !== "quartermaster" ? "direct" : "expedition",
     ...(target && target.id !== "quartermaster" ? { to: target.id } : {}), ...(direct ? { named: direct[1] } : {}),
-    text, attachments, ...(replyTo ? { replyTo } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
+    text, attachments, ...(replyTo ? { replyTo } : {}), ...(resume && replyTo === resume ? { resume: true } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
     isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
     ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside, ...(hookContext ? { hookContext } : {}),
   };
