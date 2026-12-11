@@ -176,7 +176,7 @@ export const runRoutes: Route[] = [
     // Withdrawn: its run was stopped or ended, or what asked it is gone, so nothing waits on the answer.
     if (!isWaiting(String(body.id))) throw refuse(404, wasWithdrawn(String(body.id)) ? "That question was withdrawn: the run that asked it was stopped or has ended, so nothing was done" : "That question was already answered");
     // From another machine, what may be answered is the rule a phone's button goes through as well
-    // (refusedFromAway, ask.service.ts): no pattern, no "always", no yes to a job that carries a script.
+    // (refusedFromAway, ask.service.ts): no pattern, no "always", no yes that keeps commands to run by itself.
     const asked = openAsks().find((q) => q.id === String(body.id));
     const no = !fromHere(req) && asked ? refusedFromAway(asked, body.answer) : null;
     if (no) throw refuse(403, onlyHere(no.what, no.still));

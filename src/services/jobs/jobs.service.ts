@@ -408,8 +408,8 @@ export const scheduleJob: Tool = {
     const existing = loadJobs().some((j) => j.name === name);
     const ok = await ask({
       kind: "job",
-      // A yes approves the script to run unattended: run.routes.ts takes that yes only from this machine.
-      ...(extras.script ? { script: true } : {}),
+      // A yes approves the script to run unattended, so it's taken only from this machine (refusedFromAway).
+      ...(extras.script ? { standing: "A job with a script is approved" } : {}),
       title: `⏰ ${existing ? "Replace" : "New"} scheduled job "${name}" (${schedule}${extras.timezone ? `, ${extras.timezone}` : ""}):`,
       body: [
         task,

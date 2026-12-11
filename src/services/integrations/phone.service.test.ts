@@ -5,7 +5,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { getEventListeners } from "node:events";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { holdPort } from "../../../tests/helpers/port.ts";
@@ -19,6 +21,8 @@ const { sleep, ntfyOrigin, startPhoneBridge } = await import("./phone.service.ts
 const { ask, askOnThePage, answerAsk } = await import("../run/ask.service.ts");
 const { setPhoneSettings } = await import("../outposts/settings.service.ts");
 const { scheduleJob, loadJobs } = await import("../jobs/jobs.service.ts");
+const { agreeCommands } = await import("../projects/newproject.service.ts");
+const { addLink, findLink } = await import("../projects/links.service.ts");
 const { listener } = await import("../../routes/router.ts");
 const { runRoutes } = await import("../../routes/run.routes.ts");
 const { TOKEN } = await import("../outposts/key.service.ts");
@@ -108,7 +112,7 @@ after(() => {
 
 // An ask put up as the crew puts one up, and the notification the phone got for it.
 let raised = 0;
-async function raise(q: { kind: AskKind; script?: boolean }) {
+async function raise(q: { kind: AskKind; standing?: string }) {
   let id = "";
   const body = `Ask number ${++raised}.`;
   const said = ask({ title: `A ${q.kind}`, body, ...q }, (i) => (id = i));
@@ -150,8 +154,33 @@ test("a job without a script is still approved from the phone", async () => {
   assert.deepEqual(loadJobs().map((j) => j.name), ["plain"]);
 });
 
+// A new project's checks and setup: kept, a yes runs them by itself from then on, so it's a
+// standing question (newproject.service.ts). Even with shell commands on the phone's list, only a no.
+test("a new project's checks and setup: no Approve button on the phone, a yes pushed by hand keeps nothing, and a no is taken", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "phone-project-"));
+  after(() => rmSync(folder, { recursive: true, force: true }));
+  const link = addLink(folder, "write");
+  setPhoneSettings({ topic: TOPIC, server: NTFY, approve: ["plan", "shell"] });
+  try {
+    const said = agreeCommands(link, { checks: ["make test"], setup: ["npm ci"] });
+    const notice = await until("the commands' notification", () => published.find((n) => n.message.includes(`links/${link.name}/`)));
+    assert.deepEqual(notice.actions?.map((a) => a.label), ["Decline"], "only a no is offered");
+    assert.match(notice.message, /Commands the .* runs by itself are kept only at .*'s own machine/);
+    const decline = notice.actions![0].body;
+    const id = decline.match(/(ask_\d+)/)![1];
+    assert.equal(await fromPhone(id, "y", said), false, "a yes from the phone isn't taken");
+    assert.equal(findLink(link.name)?.setup, undefined);
+    assert.equal(findLink(link.name)?.verify, undefined);
+    press(decline);
+    assert.match(await said, /not set, because the user declined them/);
+    assert.equal(findLink(link.name)?.setup, undefined);
+  } finally {
+    setPhoneSettings({ topic: TOPIC, server: NTFY });
+  }
+});
+
 test("the page from another machine still refuses a yes to a job with a script, and takes a no", async () => {
-  const yes = await raise({ kind: "job", script: true });
+  const yes = await raise({ kind: "job", standing: "A job with a script is approved" });
   assert.equal(await fromAway(yes.id, "y"), 403);
   assert.equal(await fromAway(yes.id, "n"), 200);
   assert.equal(await yes.said, "n");
@@ -166,7 +195,8 @@ const PAGE_ONLY: AskKind[] = ["question", "post", "describe"];
 test("every kind of ask, through both doors from away: the phone takes what the page takes, and offers just what it takes", async () => {
   setPhoneSettings({ topic: TOPIC, server: NTFY, approve: Object.keys(KINDS) }); // every kind: only the phone's own narrowing is left
   try {
-    const cases = (Object.keys(KINDS) as AskKind[]).flatMap((kind): { kind: AskKind; script?: boolean }[] => (kind === "job" ? [{ kind }, { kind, script: true }] : [{ kind }]));
+    // Each kind plain, and standing (a yes keeps commands to run later: a job's script, a new project's commands).
+    const cases = (Object.keys(KINDS) as AskKind[]).flatMap((kind): { kind: AskKind; standing?: string }[] => [{ kind }, { kind, standing: "Something kept is approved" }]);
     const seen: string[] = [];
     for (const q of cases) for (const answer of ["y", "n"] as const) {
       const viaPage = await raise(q);
@@ -176,15 +206,15 @@ test("every kind of ask, through both doors from away: the phone takes what the 
       const phoneTook = await fromPhone(viaPhone.id, answer, viaPhone.said);
       if (!phoneTook) answerAsk(viaPhone.id, "n");
       const offered = !!viaPhone.notice.actions?.some((a) => a.body.endsWith(` ${answer}`));
-      const name = `${q.kind}${q.script ? " with a script" : ""}, ${answer}`;
+      const name = `${q.kind}${q.standing ? " standing" : ""}, ${answer}`;
       seen.push(`${name}: page ${pageTakes}, phone ${phoneTook}`);
       assert.equal(offered, phoneTook, `${name}: the phone offers a button exactly when it takes the press`);
       if (phoneTook) assert.ok(pageTakes, `${name}: the phone takes what the page refuses from away`);
       if (PAGE_ONLY.includes(q.kind)) assert.equal(phoneTook, false, `${name}: answered at the desk only`);
       else assert.equal(phoneTook, pageTakes, `${name}: the two doors disagree`);
     }
-    // The case this was written for, as the walk saw it.
-    assert.ok(seen.includes("job with a script, y: page false, phone false"), seen.join("\n"));
+    // The cases this was written for, as the walk saw them.
+    for (const kind of ["job", "shell"]) assert.ok(seen.includes(`${kind} standing, y: page false, phone false`), seen.join("\n"));
   } finally {
     setPhoneSettings({ topic: TOPIC, server: NTFY });
   }

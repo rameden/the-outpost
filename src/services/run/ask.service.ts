@@ -12,8 +12,10 @@ import type { AskEnd } from "../../shared/askend.js";
 
 // waiting: on a plan, the plans from its conversation already waiting to start.
 // like: on a shell command, the pattern "Always allow commands like this" offers (shell.service.ts), if there is one.
-// script: on a job, it carries a shell script, and a yes approves that script to run unattended (so only from this machine).
-export type Question = { kind: AskKind; title: string; body: string; waiting?: { ask: string; held: string }[]; like?: string; script?: boolean };
+// standing: a yes keeps commands the camp will go on running by itself, without asking again (a job's
+// script, a new project's setup and checks), so it's taken only from this machine. Said as what a yes
+// from away would do ("A job with a script is approved"), for the refusal and the phone's note.
+export type Question = { kind: AskKind; title: string; body: string; waiting?: { ask: string; held: string }[]; like?: string; standing?: string };
 // The answer that keeps a pattern: "like:" and then the pattern as you left it (you can change what was offered).
 export const LIKE = "like:";
 
@@ -23,12 +25,15 @@ export const LIKE = "like:";
 // card as it waits here, so no kind of ask is refused through one and let through the other. From
 // away the rules only get stricter:
 //  - a pattern ("like:…"), or "always" on a shell command, is a new line on the allow-list;
-//  - a yes to a job that carries a script approves that script to run unattended, outside the
-//    sandbox (jobs.service.ts), so the only answer it takes from away is a no.
-export function refusedFromAway(q: Pick<Question, "kind" | "script">, answer: string): { what: string; still: string } | null {
+//  - a yes to a standing question keeps commands the camp then runs by itself, without asking: a
+//    job's script, run unattended and outside the sandbox (jobs.service.ts), or a new project's
+//    setup and checks (newproject.service.ts). Whoever asks marks it; the only answer it takes
+//    from away is a no.
+export function refusedFromAway(q: Pick<Question, "kind" | "standing">, answer: string): { what: string; still: string } | null {
   const said = answer.trim().toLowerCase();
+  // A standing question first: it takes no yes of any sort, so "run it this once" isn't on offer.
+  if (q.standing && !["n", "no", ""].includes(said)) return { what: q.standing, still: "From here you can decline it." };
   if (said.startsWith(LIKE) || (q.kind === "shell" && (said === "a" || said === "always"))) return { what: "A pattern is added to the allow-list", still: "From here you can run the command this once, or decline it." };
-  if (q.kind === "job" && q.script && !["n", "no", ""].includes(said)) return { what: "A job with a script is approved", still: "From here you can decline it." };
   return null;
 }
 

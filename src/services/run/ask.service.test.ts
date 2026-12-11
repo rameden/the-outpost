@@ -1,5 +1,6 @@
 // Approvals answered from the page: a question waits until it's answered, is answered once, and
-// a stopped run's questions are declined without touching another run's. A question asked for a
+// a stopped run's questions are declined without touching another run's. A standing question
+// (a yes keeps commands to run later) takes only a no from away, whatever its kind. A question asked for a
 // call that's gone (askingFor) is withdrawn, and a yes that comes after runs nothing.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("ask");
 
-const { ask, askOnThePage, openAsks, isWaiting, answerAsk, declineAsksOf, wasWithdrawn } = await import("./ask.service.ts");
+const { ask, askOnThePage, openAsks, isWaiting, answerAsk, declineAsksOf, wasWithdrawn, refusedFromAway } = await import("./ask.service.ts");
 const { onEvent } = await import("./events.service.ts");
 const { withExpedition, askingFor } = await import("./context.service.ts");
 const { rl } = await import("./terminal.service.ts");
@@ -194,4 +195,24 @@ test("a card up when the outpost closes says the outpost closed, not declined", 
   declineAsksOf("run-closing-no-signal"); // what the close's stop does for a card asked outside its run's signal
   assert.equal(await off, "n");
   assert.equal(endedAs(other.id).why, "closed");
+});
+
+// What an answer from away may not do (refusedFromAway): the rule the page on another machine and
+// the phone both go through. A standing question is one whose yes keeps commands the camp runs by
+// itself from then on; it's the mark that counts, not the kind, so the next asker of the sort is
+// covered by marking its question.
+test("a standing question, of any kind, takes only a no from away; the refusal says what and that it can be declined", () => {
+  const yeses = ["y", " Y ", "yes", "a", "always", "like:npm *", "sure"];
+  for (const kind of ["job", "shell", "tool"] as const) {
+    const q = { kind, standing: "Commands the camp runs by itself are kept" };
+    // Every yes, a pattern and "always" too, gets the standing refusal: "run it once" isn't on offer.
+    for (const answer of yeses) assert.equal(refusedFromAway(q, answer)?.what, q.standing, `${kind} ${answer}`);
+    for (const answer of ["n", " No ", ""]) assert.equal(refusedFromAway(q, answer), null, `${kind} ${answer}`);
+  }
+  const no = refusedFromAway({ kind: "shell", standing: "Commands the camp runs by itself are kept" }, "y")!;
+  assert.deepEqual(no, { what: "Commands the camp runs by itself are kept", still: "From here you can decline it." });
+  // Unmarked: a yes from away is taken, as before (a shell command run once, a job without a script).
+  assert.equal(refusedFromAway({ kind: "shell" }, "y"), null);
+  assert.equal(refusedFromAway({ kind: "job" }, "y"), null);
+  assert.match(refusedFromAway({ kind: "shell" }, "always")!.what, /allow-list/);
 });

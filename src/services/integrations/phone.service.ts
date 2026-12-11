@@ -43,7 +43,7 @@ type Bridge = { started: Map<string, number>; notified: Map<string, { title: str
 // (refusedFromAway, ask.service.ts); then the phone's own, narrower: only the kinds "approve" lists,
 // never a question (it needs typing) and never what goes on GitHub as you. The buttons a notification
 // carries and the presses the bridge takes are both read from here, so it never offers what it refuses.
-function phoneTakes(q: Pick<Question, "kind" | "script">, answer: "y" | "n", approve: string[]): boolean {
+function phoneTakes(q: Pick<Question, "kind" | "standing">, answer: "y" | "n", approve: string[]): boolean {
   return approve.includes(q.kind) && q.kind !== "question" && !AT_YOUR_DESK.includes(q.kind) && !refusedFromAway(q, answer);
 }
 
@@ -97,7 +97,7 @@ function askNotice(e: Extract<CampEvent, { type: "ask" }>, cfg: NonNullable<Retu
   const reply = `${cfg.server}/${cfg.topic}-reply`;
   const button = (label: string, a: "y" | "n") => ({ action: "http", label, url: reply, method: "POST", body: `${NONCE}:${e.id} ${a}`, clear: true });
   const actions = [...(phoneTakes(e, "y", cfg.approve) ? [button("Approve", "y")] : []), ...(phoneTakes(e, "n", cfg.approve) ? [button("Decline", "n")] : [])];
-  // A no is taken from here but a yes isn't (a job with a script): say where the yes is given.
+  // A no is taken from here but a yes isn't (a standing question): say where the yes is given.
   const yesThere = actions.length && !phoneTakes(e, "y", cfg.approve) ? refusedFromAway(e, "y") : null;
   const note = yesThere ? `\n\n(${yesThere.what} only at ${OUTPOST.name}'s own machine: say yes there. You can decline it here.)`
     : actions.length ? "" : `\n\n(Answer this one from ${w("hq")}.)`;

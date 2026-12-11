@@ -160,7 +160,9 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 //   here, or every command on your allow list. (Sandbox mode still asks: a kept check would go on
 //   running by itself if you later chose a stricter level, where nothing would hold it in.)
 // - with nobody here to ask (a scheduled job), nothing new is kept;
-// - else you're asked once, about all of them together.
+// - else you're asked once, about all of them together, and since a yes keeps them for good, it's
+//   taken only from this machine (a standing question: refusedFromAway in ask.service.ts); from a
+//   page on another machine or a phone they can only be declined.
 // The same commands asked for again, already kept, aren't asked about again.
 // Returns what the Quartermaster is told about it ("" when no commands were given).
 export async function agreeCommands(link: Link, want: { checks?: unknown[]; setup?: unknown[] }): Promise<string> {
@@ -191,7 +193,7 @@ export async function agreeCommands(link: Link, want: { checks?: unknown[]; setu
       : `\nSetup: run in each new worktree made there, before anyone works in it, outside the sandbox (installs need the network):`) +
       x.list.map((c) => `\n  ${c}${shellRule(c) ? `  (your rule "${shellRule(c)!.rule}" says to ask about this)` : ""}`).join("")),
       `\nFrom now on the ${w("camp")} runs these by itself, without asking you each time. You can change them on the project's page.`].join("\n");
-    const ok = (await ask({ kind: "shell", title: `📁 The ${CREW.quartermaster.name} wants commands for the new project that the ${w("camp")} will run by itself:`, body })).toLowerCase();
+    const ok = (await ask({ kind: "shell", standing: `Commands the ${w("camp")} runs by itself are kept`, title: `📁 The ${CREW.quartermaster.name} wants commands for the new project that the ${w("camp")} will run by itself:`, body })).toLowerCase();
     if (!["y", "yes", "a", "always"].includes(ok)) {
       lines.push(`${labels}: not set, because the user declined them. Say so in your summary; they can add them on the project's page.`);
       return lines.join("\n");
