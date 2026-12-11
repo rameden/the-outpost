@@ -1,6 +1,6 @@
 // A second start in a folder whose outpost is already running finds the port taken and goes. It
 // must go having written nothing: reloading the feed closes off what looks open in camp/feed.jsonl
-// (as "interrupted" and "lapsed"), and to the outpost that's up those runs are still going.
+// (as "interrupted", and its card as ended by the camp closing), and to the outpost that's up those runs are still going.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
@@ -58,5 +58,5 @@ test("the start that gets the port closes off what was open, as it always did", 
   });
   const events = readFileSync(feed, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.ok(events.some((e) => e.type === "expedition_end" && e.id === "run-1" && e.status === "interrupted"));
-  assert.ok(events.some((e) => e.type === "answered" && e.id === "ask-1" && e.lapsed));
+  assert.ok(events.some((e) => e.type === "answered" && e.id === "ask-1" && e.why === "closed"));
 });

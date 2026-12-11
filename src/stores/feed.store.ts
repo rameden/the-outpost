@@ -1,7 +1,7 @@
 // The feed on disk: mission control appends every event to camp/feed.jsonl, so the feed (what
 // each expedition did, the approvals, the results) is still there after a restart.
 // On start the newest events are loaded back. Anything that was still open when the camp went
-// down is closed off: an unanswered approval is marked as lapsed, and an unfinished expedition as
+// down is closed off: an unanswered approval is marked as ended by the camp closing, and an unfinished expedition as
 // interrupted, so nothing in the reloaded feed looks like it's still waiting or running.
 
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
@@ -11,6 +11,7 @@ import { a } from "../services/crew/words.service.js";
 import { archiveText } from "./archive.store.js";
 import { redact } from "../utils/redact.js";
 import { campFile } from "../config/paths.js";
+import { askEnd } from "../shared/askend.js";
 
 export const FEED_PATH = campFile("feed.jsonl");
 // History reads conversations back from this file, so it keeps a lot before trimming.
@@ -47,7 +48,7 @@ export function loadFeed(limit: number): CampEvent[] {
     else if (e.type === "return" && e.questId) openQuests.delete(e.questId);
   }
   const closing: CampEvent[] = [];
-  for (const a of openAsks.values()) closing.push({ type: "answered", id: (a as any).id, answer: "n", lapsed: true, expeditionId: a.expeditionId, time, seq: ++seq } as CampEvent);
+  for (const a of openAsks.values()) closing.push({ type: "answered", id: (a as any).id, answer: "n", why: "closed", expeditionId: a.expeditionId, time, seq: ++seq } as CampEvent);
   for (const q of openQuests.values()) closing.push({ type: "return", who: q.who, emoji: q.emoji, status: "interrupted", questId: q.questId, expeditionId: q.expeditionId, time, seq: ++seq } as CampEvent);
   for (const id of openExps) closing.push({ type: "expedition_end", id, status: "interrupted", text: "The {camp} was restarted while this was running.", expeditionId: id, time, seq: ++seq } as CampEvent);
   const all = [...recent, ...closing];
@@ -193,7 +194,7 @@ export function expeditionDigest(id: string, maxChars = 14_000): string {
     else if (e.type === "return") lines.push(`${e.who} came back (${e.status}).`);
     else if (e.type === "steer") lines.push(`The user added: ${clip(e.text, 600)}`);
     else if (e.type === "ask") { asks.set(e.id, e.kind); if (e.kind === "plan") lines.push(`Plan submitted:\n${clip(e.body, 2000)}`); }
-    else if (e.type === "answered" && asks.get(e.id) === "plan" && !e.lapsed) lines.push(e.answer === "" || /^y$/i.test(e.answer) ? "The user approved that plan." : `The user's answer to the plan: ${e.answer}`);
+    else if (e.type === "answered" && asks.get(e.id) === "plan" && askEnd(e) === "you") lines.push(e.answer === "" || /^y$/i.test(e.answer) ? "The user approved that plan." : `The user's answer to the plan: ${e.answer}`);
   }
   const text = lines.join("\n");
   return text.length > maxChars ? "…(earlier steps left out)\n" + text.slice(-maxChars) : text;

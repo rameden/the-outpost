@@ -1,6 +1,7 @@
 // Approval cards: the wording for each kind of question the camp asks, and for how it ended.
 
 import type { AskKind } from "../types/camp.ts";
+import type { AskEnd } from "../../../src/shared/askend.ts";
 
 import { leadName } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
@@ -35,9 +36,18 @@ export const REPLACE_LATER = "later+replace";
 export const LIKE = "like:";
 export const heldAnswer = (answer: string) => [START_LATER, REPLACE_LATER].includes(answer.trim().toLowerCase());
 
-// What to show once an approval has been answered (from the page, the terminal, or a phone).
-export function askOutcome(kind: AskKind, answer: string, lapsed?: boolean): string {
-  if (lapsed) return `Not answered (the ${w("camp")} was restarted)`;
+// A card that ended without your answer, in words that can't be taken for your no (each is answered "n").
+const NOT_YOURS: Record<Exclude<AskEnd, "you">, () => string> = {
+  stopped: () => `Not answered (the ${w("expedition")} was stopped)`,
+  closed: () => `Not answered (the ${w("camp")} was restarted)`, // read after the next start, whether it closed or was killed
+  gone: () => "Not answered (what asked it had ended)",
+  lapsed: () => "Lapsed (not answered in time)",
+};
+
+// What to show once an approval has closed: your answer (from the page, the terminal, or a phone),
+// or how it ended without one.
+export function askOutcome(kind: AskKind, answer: string, why: AskEnd = "you"): string {
+  if (why !== "you") return NOT_YOURS[why]();
   const a = answer.toLowerCase();
   if (kind === "plan") {
     if (a === REPLACE_START) return "✓ Plan approved, in place of the one that was waiting";

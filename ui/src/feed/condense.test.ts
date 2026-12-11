@@ -38,6 +38,12 @@ test("the folded line counts the work, what you allowed and turned down, and who
   expect(s.who).toEqual(["Scout", "Warden"]);
 });
 
+test("a command whose card came down without your answer is counted as neither allowed nor turned down (A7)", () => {
+  const withdrawn: FeedNode = { ...(ask("6", "Not answered (the expedition was stopped)") as AskNode), ended: "stopped" };
+  const s = summarize([tool("1", "bash"), ask("4", "✓ Command allowed"), withdrawn]);
+  expect([s.allowed, s.declined, s.unanswered]).toEqual([1, 0, 1]);
+});
+
 test("condensed is the default view", () => {
   expect(parseDetail(null)).toBe("condensed");
   expect(parseDetail("junk")).toBe("condensed");

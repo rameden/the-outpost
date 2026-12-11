@@ -104,3 +104,94 @@ test("a stopped run's question comes down with its signal, and Stop's decline co
   assert.equal(await answered, "y");
   assert.equal(wasWithdrawn(a.id), false);
 });
+
+// ---------- Why a card ended (A7) ----------
+// Every way a card comes down is answered "n" but one, and the page and the phone have to tell those
+// apart from your own no: the "answered" event says why. A run stopped and the outpost closing are
+// told apart by campClosing() (oplog.service.ts), which closeQueue sets before it stops anything.
+const { enqueue, stopWork, closeQueue } = await import("./queue.service.ts");
+const { markCampClosing } = await import("./oplog.service.ts");
+after(() => markCampClosing(false));
+
+const endedAs = (id: string) => events.find((e) => e.type === "answered" && e.id === id);
+// A card put up by a run on the queue, as a run puts one up: in its expedition, under its stop signal.
+async function cardOnTheQueue(body: string) {
+  let said!: Promise<string>;
+  const w = enqueue({ label: body, run: (signal, id) => (said = withExpedition({ id, signal }, () => ask({ kind: "shell", title: "Run it?", body }))) });
+  await soon();
+  const card = openAsks().find((q) => q.body === body)!;
+  assert.ok(card, `the card for ${body} is up`);
+  return { w, card, said: () => said };
+}
+
+test("a card you answer says it was you", async () => {
+  const answer = ask({ kind: "shell", title: "Run it?", body: "yours" });
+  await soon();
+  const [card] = openAsks();
+  answerAsk(card.id, "n");
+  assert.equal(await answer, "n");
+  assert.equal(endedAs(card.id).why, "you");
+});
+
+test("a card whose run is stopped says it was stopped, not declined", async () => {
+  const { w, card, said } = await cardOnTheQueue("stopped");
+  stopWork(w.id);
+  assert.equal(await said(), "n");
+  assert.equal(endedAs(card.id).why, "stopped");
+  assert.equal(wasWithdrawn(card.id), true);
+});
+
+test("Stop's decline of a card asked outside the run's signal says stopped too", async () => {
+  const declined = withExpedition({ id: "run-no-signal" }, () => ask({ kind: "shell", title: "D?", body: "no signal" }));
+  await soon();
+  const [card] = openAsks();
+  declineAsksOf("run-no-signal");
+  assert.equal(await declined, "n");
+  assert.equal(endedAs(card.id).why, "stopped");
+});
+
+test("a card whose call is gone says so", async () => {
+  const call = new AbortController();
+  const answer = askingFor(call.signal, () => ask({ kind: "shell", title: "Run it?", body: "gone" }));
+  await soon();
+  const [card] = openAsks();
+  call.abort();
+  assert.equal(await answer, "n");
+  assert.equal(endedAs(card.id).why, "gone");
+});
+
+test("a card whose run was stopped while its call was also given up says stopped: the first end wins", async () => {
+  const stop = new AbortController();
+  const call = new AbortController();
+  const answer = withExpedition({ id: "run-both", signal: stop.signal }, () => askingFor(AbortSignal.any([stop.signal, call.signal]), () => ask({ kind: "shell", title: "Run it?", body: "both" })));
+  await soon();
+  const [card] = openAsks();
+  stop.abort();
+  assert.equal(await answer, "n");
+  assert.equal(endedAs(card.id).why, "stopped");
+});
+
+test("an answer given in the same moment its run is stopped is yours, and says so", async () => {
+  const stop = new AbortController();
+  const answer = withExpedition({ id: "run-same-moment", signal: stop.signal }, () => ask({ kind: "shell", title: "Run it?", body: "same moment" }));
+  await soon();
+  const [card] = openAsks();
+  answerAsk(card.id, "y");
+  stop.abort();
+  assert.equal(await answer, "y");
+  assert.equal(endedAs(card.id).why, "you");
+});
+
+// Last in the file: once the queue is closed nothing more starts on it.
+test("a card up when the outpost closes says the outpost closed, not declined", async () => {
+  const { card, said } = await cardOnTheQueue("closing");
+  const off = withExpedition({ id: "run-closing-no-signal" }, () => ask({ kind: "shell", title: "D?", body: "closing, no signal" }));
+  await soon();
+  const other = openAsks().find((q) => q.body === "closing, no signal")!;
+  closeQueue();
+  assert.equal(await said(), "n");
+  assert.equal(endedAs(card.id).why, "closed");
+  declineAsksOf("run-closing-no-signal"); // what the close's stop does for a card asked outside its run's signal
+  assert.equal(await off, "n");
+  assert.equal(endedAs(other.id).why, "closed");
+});

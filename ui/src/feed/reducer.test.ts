@@ -272,6 +272,45 @@ describe("the rest of the feed", () => {
   });
 });
 
+describe("a card that ended without your answer (A7)", () => {
+  const ended = (why?: string, extra: object = {}) => {
+    const s = feedOf([
+      start("A", "One"),
+      { type: "ask", id: "ask1", kind: "plan", title: "📋 Plan", body: "1.", expeditionId: "A" },
+      { type: "answered", id: "ask1", answer: "n", ...(why ? { why } : {}), ...extra } as Body,
+    ]);
+    expect(s.asks).toEqual([]);
+    return findNodes(s.items, "ask")[0];
+  };
+
+  test("each way it ends says so, and is kept as how it ended so the words follow the pack", () => {
+    expect(ended("stopped")).toMatchObject({ outcome: "Not answered (the expedition was stopped)", ended: "stopped" });
+    expect(ended("closed")).toMatchObject({ outcome: "Not answered (the camp was restarted)", ended: "closed" });
+    expect(ended("gone")).toMatchObject({ outcome: "Not answered (what asked it had ended)", ended: "gone" });
+    expect(ended("lapsed")).toMatchObject({ outcome: "Lapsed (not answered in time)", ended: "lapsed" });
+  });
+
+  test("your own no reads as a no, and carries no end of its own", () => {
+    const n = ended("you");
+    expect(n.outcome).toBe("✕ Plan stopped");
+    expect(n.ended).toBeUndefined();
+  });
+
+  test("a plan withdrawn with the answer that holds one for later isn't held", () => {
+    const s = feedOf([
+      start("A", "One"),
+      { type: "ask", id: "ask1", kind: "plan", title: "📋 Plan", body: "1.", expeditionId: "A" },
+      { type: "answered", id: "ask1", answer: "later", why: "stopped" } as Body,
+    ]);
+    expect(findNodes(s.items, "ask")[0].held).toBeUndefined();
+  });
+
+  test("events saved before the reason was sent still read: a kill's lapsed card as a restart, anything else as before", () => {
+    expect(ended(undefined, { lapsed: true })).toMatchObject({ outcome: "Not answered (the camp was restarted)", ended: "closed" });
+    expect(ended(undefined).outcome).toBe("✕ Plan stopped");
+  });
+});
+
 describe("working in linked repositories", () => {
   const ws = { link: "site", path: "/repos/site-wt", branch: "camp/fix-nav", base: "abc123", created: true, changed: 2, commits: 0 };
   const s = feedOf([
