@@ -165,7 +165,8 @@ export function App({ store }: { store: FeedStore }) {
     return () => clearTimeout(t);
   }, [loaded]);
   const thread = view.kind === "conversation" ? view.id : null;
-  const past = usePast(thread);
+  const pastRead = usePast(thread);
+  const past = pastRead.items;
   const liveRun = useFeed(store, (s) => (thread ? latestLiveRun(s.items, thread) : undefined));
   const conversation = thread ? S?.history.conversations.find((c) => c.id === thread) : undefined;
   // The address bar follows the page, and Back and Forward move it. A conversation the address
@@ -434,7 +435,7 @@ export function App({ store }: { store: FeedStore }) {
                       <div className="feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
                         <button type="button" className="linkish" onClick={goHome}>Go to Today</button></div></div></>
                   ) : (
-                    <ConversationPane S={S} store={store} view={view} setView={setView} patch={patch} project={project} conversation={conversation} past={past} liveRun={liveRun}
+                    <ConversationPane S={S} store={store} view={view} setView={setView} patch={patch} project={project} conversation={conversation} past={pastRead} liveRun={liveRun}
                       detail={detail} setDetail={setDetail} showStatus={showStatus} onStatus={setStatusFor} worktrees={worktrees} mergedPaths={mergedPaths} running={convRunning}
                       stepLooks={stepLooks} stepChanged={stepChanged} onShowRepos={showFiles} onReply={onReply} onExample={onExample} onOpenTicket={setTicketOpen} />
                   )}

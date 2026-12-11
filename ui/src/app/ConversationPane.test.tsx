@@ -28,7 +28,7 @@ function show(o: Partial<ConversationPaneProps> = {}) {
   const store = createFeedStore();
   const fns = { setView: vi.fn(), patch: vi.fn(), setDetail: vi.fn(), onStatus: vi.fn(), onOpenTicket: vi.fn() };
   const props: ConversationPaneProps = {
-    S: camp(), store, view: { kind: "conversation", id: "c1" }, project: undefined, conversation: conv(), past: [], liveRun: undefined, detail: "condensed",
+    S: camp(), store, view: { kind: "conversation", id: "c1" }, project: undefined, conversation: conv(), past: { items: [], state: "loaded", retry: () => {} }, liveRun: undefined, detail: "condensed",
     showStatus: false, worktrees: [], mergedPaths: new Set(), running: false, stepLooks: 0, stepChanged: vi.fn(), onShowRepos: vi.fn(),
     onReply: vi.fn(), onExample: vi.fn(), ...fns, ...o,
   };

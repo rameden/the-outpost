@@ -4,10 +4,9 @@
 import { useCallback } from "react";
 import { complain } from "../components/StatusLine.tsx";
 import type { FeedDetail } from "../feed/condense.ts";
-import type { View } from "../feed/conversation.ts";
+import type { Past, View } from "../feed/conversation.ts";
 import { Feed } from "../feed/Feed.tsx";
 import { WorkStrip, type Place } from "../feed/NextStep.tsx";
-import type { FeedNode } from "../feed/reducer.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { ThreadStatus } from "../feed/ThreadStatus.tsx";
 import { api, errorText } from "../services/api.service.ts";
@@ -25,7 +24,7 @@ export type ConversationPaneProps = {
   patch: (fn: (s: CampState) => CampState) => void;
   project: Project | undefined;
   conversation: Conversation | undefined;
-  past: FeedNode[];
+  past: Past; // its earlier runs, read back from history, and how that read is going
   liveRun: string | undefined;
   detail: FeedDetail;
   setDetail: (d: FeedDetail) => void;
@@ -95,7 +94,7 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
           refresh={stepLooks} onChanged={stepChanged} onShowRepos={onShowRepos} />
       )}
       {showStatus && conversation ? <ThreadStatus thread={conversation.id} version={`${conversation.expeditions.length}:${conversation.status}`} /> :
-      <Feed key={S?.pack /* its cards are memoised: a new pack draws them again in its words */} store={store} onReply={onReply} onExample={onExample} view={view} past={past} waiting={waiting} plain={plainPage} stopInBox={view.kind === "conversation" ? liveRun : undefined} detail={detail}
+      <Feed key={S?.pack /* its cards are memoised: a new pack draws them again in its words */} store={store} onReply={onReply} onExample={onExample} view={view} past={past.items} reading={past} waiting={waiting} plain={plainPage} stopInBox={view.kind === "conversation" ? liveRun : undefined} detail={detail}
         project={project && project.id !== "general" ? project.id : undefined} merged={mergedPaths} />}
     </>
   );

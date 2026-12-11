@@ -11,7 +11,7 @@ import { MergedWork } from "./context/MergedWork.tsx";
 import { Detail } from "./context/Detail.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
 import { Resend, type ResendFrom } from "./context/Resend.tsx";
-import { cardsFor, type View } from "./conversation.ts";
+import { cardsFor, type Past, type View } from "./conversation.ts";
 import type { FeedDetail } from "./condense.ts";
 import { worksInRepo, type FeedNode } from "./reducer.ts";
 import { WorksInRepo } from "./context/WorksInRepo.tsx";
@@ -57,12 +57,13 @@ const NO_PAST: FeedNode[] = [];
 const NO_MERGED: ReadonlySet<string> = new Set();
 
 // view: everything (the default), a blank page for a new conversation, or one conversation.
-// past: that conversation's earlier runs, read back from history. waiting: a line for a blank page.
+// past: that conversation's earlier runs, read back from history; reading: how that read is going
+// (still loading, loaded, failed, or the conversation is gone). waiting: a line for a blank page.
 // plain: a blank page outside any project, where a message is a plain chat with a model.
 // stopInBox: the run whose Stop is the message box's button.
 // project: the conversation's project (a changed first message starts a new conversation there).
-export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_PAST, waiting, plain, stopInBox, detail = "condensed", project, merged = NO_MERGED }: {
-  store: FeedStore; onReply: OnReply; onExample: (text: string) => void; view?: View; past?: FeedNode[]; waiting?: string; plain?: boolean; stopInBox?: string;
+export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_PAST, reading, waiting, plain, stopInBox, detail = "condensed", project, merged = NO_MERGED }: {
+  store: FeedStore; onReply: OnReply; onExample: (text: string) => void; view?: View; past?: FeedNode[]; reading?: Omit<Past, "items">; waiting?: string; plain?: boolean; stopInBox?: string;
   detail?: FeedDetail; // condensed (behind-the-scenes work folded) or detailed (every line)
   project?: string;
   merged?: ReadonlySet<string>; // worktrees (by path) whose pull request is merged
@@ -154,7 +155,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     <>
     <div className="feed" id="feed" aria-live="polite" ref={box}>
       {items.length === 0 && view.kind === "conversation" ? (
-        <div className="empty-feed"><div>{waiting ?? "Loading this conversation…"}</div></div>
+        <div className="empty-feed">{waiting ? <div>{waiting}</div> : <PastNote reading={reading} />}</div>
       ) : items.length === 0 ? (
         <div className="empty-feed">
           {/* The camp at rest: the camp's crew circling the Quartermaster, taking turns with a quest. Outside a project, the orbits are empty. */}
@@ -177,6 +178,17 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     )}
     </>
   );
+}
+
+// An open conversation with nothing to show yet: still being read, read and empty, or not read at all.
+function PastNote({ reading }: { reading?: Omit<Past, "items"> }) {
+  if (reading?.state === "gone") return <div>There's no conversation at this address. It may have been removed from your history.</div>;
+  if (reading?.state === "failed") return (
+    <div role="alert" title={reading.error}>This conversation couldn't be loaded.{" "}
+      <button type="button" className="linkish" onClick={reading.retry}>Try again</button></div>
+  );
+  if (reading?.state === "loaded") return <div>Nothing has been said in this conversation yet.</div>;
+  return <div>Loading this conversation…</div>;
 }
 
 // Who has said what since you scrolled up: the last two to speak, a review by its findings.
