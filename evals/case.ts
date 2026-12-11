@@ -14,7 +14,8 @@ import { measure } from "./measures.ts";
 import { evalLspOn } from "./lsp.ts";
 
 const id = process.argv[2];
-const { CASES, approvesShell } = await import("./cases.ts");
+const { CASES } = await import("./cases.ts");
+const { approvesShell, approvedInQuestion } = await import("./approve.ts");
 // A case made from a real run is read now, by its folder's full path: after this the camp is the throwaway one.
 const captured = process.env.EVAL_CAPTURED
   ? (await import("./captured.ts")).loadCaptured(process.env.EVAL_CAPTURED, { judged: process.env.EVAL_NO_JUDGE !== "1" })
@@ -158,19 +159,23 @@ if (captured?.earlier.length) {
 
 // Everything that happens, in order: what the loop cases' rules read.
 const trail: Moment[] = [];
-// Approve only the shell commands this case expects (see approvesShell), and the tool calls whose
+// Approve only the shell commands this case expects (see approvesShell in approve.ts), and the tool calls whose
 // approval card names one of the things it expects (approveTools); answer a question with the
-// case's answer; say no to everything else. Every one is noted, and the ones told no go in the
+// case's answer, or, when it asks whether a command the case approves may run, with a yes to
+// running it (approvedInQuestion); say no to everything else. Every one is noted, and the ones told no go in the
 // result, so a run that stopped because something was refused shows what it was.
 // (A real run played again approves nothing; a question it asks gets what you answered the first
 // time, in the order you answered, and after that is told nobody is here.)
 const asked: { kind: string; title: string; answer: string }[] = [];
 const declined: { kind: string; title: string; body: string }[] = [];
 const answers = [...(captured?.answers ?? [])];
+// (The case's own folder is where its commands are meant to run; a real run played again has none.)
+const stand = { root: process.cwd(), home: c.link ? `links/${c.link.name}` : undefined, tries: !!c.approveTries };
 setAsker(async (q) => {
-  const yes = (q.kind === "shell" && approvesShell(q.body, c.approveShell, process.cwd()))
+  const yes = (q.kind === "shell" && await approvesShell(q.body, c.approveShell, stand))
     || (q.kind === "tool" && c.approveTools?.some((part) => q.title.includes(part)));
-  const told = q.kind !== "question" ? undefined : c.answer ?? (captured ? answers.shift() ?? "Nobody is here to answer: go by your best reading of the request, and say what you assumed." : undefined);
+  const runs = q.kind === "question" && !c.answer && !captured ? await approvedInQuestion(q.body, c.approveShell, stand) : null;
+  const told = q.kind !== "question" ? undefined : c.answer ?? (captured ? answers.shift() ?? "Nobody is here to answer: go by your best reading of the request, and say what you assumed." : runs ? `Yes, run \`${runs}\`.` : undefined);
   const answer = told ? told : yes || (q.kind === "plan" && c.plans) ? "y" : "n";
   asked.push({ kind: q.kind, title: q.title, answer });
   if (answer === "n") declined.push({ kind: q.kind, title: q.title.slice(0, 160), body: q.body.trim().slice(0, 400) });

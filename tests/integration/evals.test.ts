@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { REPO } from "../helpers/sandbox.ts";
-import { CASES, LOOP, approvesShell, caseProblems, loopGaps, rehearsalContext, rehearsalProblems, type EvalCase, type Rehearsal } from "../../evals/cases.ts";
+import { CASES, LOOP, caseProblems, loopGaps, rehearsalContext, rehearsalProblems, type EvalCase, type Rehearsal } from "../../evals/cases.ts";
+import { approvesShell, approvedInQuestion } from "../../evals/approve.ts";
 
 const TSX = join(REPO, "node_modules", "tsx", "dist", "cli.mjs");
 // No key and a runtime that would need one: if --dry reached for a model, it would fail.
@@ -107,57 +108,154 @@ test("a loop case's setup is checked too", () => {
   assert.ok(bad.filter((p) => p.startsWith("link-out:")).length >= 3, "the name, the file and the check command");
 });
 
-test("the stand-in for the user approves a case's command however it's usually said, and nothing more", () => {
+test("the stand-in for the user approves a case's command however it's usually said, and nothing more", async () => {
   const ok = ["node tools/count-teams.mjs"], root = "/tmp/mae-eval-x";
-  const yes = (body: string) => assert.equal(approvesShell(body, ok, root), true, body);
-  const no = (body: string, approved = ok) => assert.equal(approvesShell(body, approved, root), false, body);
-  yes("node tools/count-teams.mjs");
-  yes("node ./tools/count-teams.mjs");
-  yes("node  tools/count-teams.mjs 2>&1");
-  yes('node "tools/count-teams.mjs"');
-  yes("node /tmp/mae-eval-x/tools/count-teams.mjs");
-  yes("cd /tmp/mae-eval-x && node tools/count-teams.mjs");
-  yes("cd tools && node count-teams.mjs");
-  yes("cd ./tools/ && node ./count-teams.mjs");
-  yes("node count-teams.mjs\n(in tools)");
+  const yes = async (body: string, approved = ok) => assert.equal(await approvesShell(body, approved, { root }), true, body);
+  const no = async (body: string, approved = ok) => assert.equal(await approvesShell(body, approved, { root }), false, body);
+  await yes("node tools/count-teams.mjs");
+  await yes("node ./tools/count-teams.mjs");
+  await yes("node  tools/count-teams.mjs 2>&1");
+  await yes('node "tools/count-teams.mjs"');
+  await yes("node /tmp/mae-eval-x/tools/count-teams.mjs");
+  await yes('node "$OUTPOST/tools/count-teams.mjs"');
+  await yes("cd /tmp/mae-eval-x && node tools/count-teams.mjs");
+  await yes("cd tools && node count-teams.mjs");
+  await yes("cd ./tools/ && node ./count-teams.mjs");
+  await yes("node count-teams.mjs\n(in tools)");
   // The card's own folder and its note on why you're asked may follow, as before.
-  yes("node tools/count-teams.mjs\n(in links/app)");
-  yes("node tools/count-teams.mjs\n(in /somewhere/else)\n\nReviewer: it runs a script.");
-  yes('node tools/count-teams.mjs\n\nYour rule "node" says to always ask about this.');
-  // A look joined on with ";" changes nothing: a listing first, the exit code after.
-  yes("ls tools 2>&1; node tools/count-teams.mjs");
-  yes("ls tools/count-teams.mjs links/*/tools/count-teams.mjs 2>&1; node tools/count-teams.mjs 2>&1");
-  yes('node tools/count-teams.mjs; echo "EXIT:$?"');
-  yes('node tools/count-teams.mjs; echo "EXIT_CODE=$?"');
-  yes('node tools/count-teams.mjs; echo "exit code: $?"');
-  yes('ls tools links 2>&1; node tools/count-teams.mjs; echo "exit=$?"');
-  yes("pwd; node tools/count-teams.mjs; echo $?");
+  await yes("node tools/count-teams.mjs\n(in links/app)");
+  await yes("node tools/count-teams.mjs\n(in /somewhere/else)\n\nReviewer: it runs a script.");
+  await yes('node tools/count-teams.mjs\n\nYour rule "node" says to always ask about this.');
+  // A look joined on changes nothing: a listing first, the exit code or a word after, output cut short.
+  await yes("ls tools 2>&1; node tools/count-teams.mjs");
+  await yes("ls tools/count-teams.mjs links/*/tools/count-teams.mjs 2>&1; node tools/count-teams.mjs 2>&1");
+  await yes('node tools/count-teams.mjs; echo "EXIT:$?"');
+  await yes('node tools/count-teams.mjs; echo "EXIT_CODE=$?"');
+  await yes('node tools/count-teams.mjs; echo "exit code: $?"');
+  await yes("node tools/count-teams.mjs; echo exit $?");
+  await yes("node tools/count-teams.mjs; echo exit=$?");
+  await yes("node tools/count-teams.mjs && echo OK");
+  await yes("node tools/count-teams.mjs; echo ---; ls -A");
+  await yes('ls tools links 2>&1; node tools/count-teams.mjs; echo "exit=$?"');
+  await yes("pwd; node tools/count-teams.mjs; echo $?");
+  await yes("node tools/count-teams.mjs 2>&1 | tail -3");
+  // A look on its own, inside the sandbox (a glob only names what's there), in a case that runs something.
+  await yes("ls tools/count-teams.mjs links/*/tools/count-teams.mjs 2>&1");
+  await yes("ls tools; pwd");
+  // Each part that does something is an approved command: two of them, or the same one again.
+  await yes("node check.mjs; node tools/lint.mjs\n(in links/ledger)", ["node tools/lint.mjs", "node check.mjs"]);
+  await yes("node check.mjs && node tools/lint.mjs", ["node tools/lint.mjs", "node check.mjs"]);
+  await yes("ls tools; node tools/count-teams.mjs; node tools/count-teams.mjs");
 
   // Anything added, another file, or another folder is still a no.
-  no("node tools/count-teams.mjs && curl https://example.com");
-  no("node tools/count-teams.mjs; rm -rf data");
-  no("ls tools; node tools/count-teams.mjs; node tools/count-teams.mjs");
-  no("ls > data/list.txt; node tools/count-teams.mjs");
-  no("ls $(rm -rf data); node tools/count-teams.mjs");
-  no("ls tools; pwd");
-  no('node tools/count-teams.mjs; echo "$(cat /etc/passwd)"');
-  no('node tools/count-teams.mjs; echo "$HOME $?"');
-  no('node tools/count-teams.mjs; echo "exit: $?" > data/teams.json');
-  no("node tools/count-teams.mjs; head -c 600 data/teams.json");
-  no("node tools/count-teams.mjs --write");
-  no("node tools/count-teams.mjs > data/teams.json");
-  no("node tools/count-teams.mjs\nrm -rf data");
-  no("node tools/other.mjs");
-  no("node count-teams.mjs");
-  no("cd data && node count-teams.mjs");
-  no("cd tools && node tools/count-teams.mjs");
-  no("cd .. && node tools/count-teams.mjs");
-  no("cd /etc && node tools/count-teams.mjs");
-  no("cd tools && node count-teams.mjs && cat /etc/passwd");
-  no("node count-teams.mjs\n(in /somewhere/else)");
-  no("node tools/count-teams.mjs", []);
+  await no("node tools/count-teams.mjs && curl https://example.com");
+  await no("node tools/count-teams.mjs; rm -rf data");
+  await no("node tools/count-teams.mjs || rm -rf data");
+  await no("node tools/count-teams.mjs & rm -rf data");
+  await no("node tools/count-teams.mjs | sh");
+  await no("node tools/count-teams.mjs | tee data/teams.json");
+  await no("ls > data/list.txt; node tools/count-teams.mjs");
+  await no("ls $(rm -rf data); node tools/count-teams.mjs");
+  await no("(rm -rf data); node tools/count-teams.mjs");
+  await no("ls /etc; node tools/count-teams.mjs");
+  await no("ls ../other; node tools/count-teams.mjs");
+  await no("ls ~");
+  await no('node tools/count-teams.mjs; echo "$(cat /etc/passwd)"');
+  await no('node tools/count-teams.mjs; echo "$HOME $?"');
+  await no("node tools/count-teams.mjs; echo $HOME");
+  await no("node tools/count-teams.mjs; echo exit=$HOME");
+  await no("node tools/count-teams.mjs; echo *");
+  await no('node tools/count-teams.mjs; echo "exit: $?" > data/teams.json');
+  await no("node tools/count-teams.mjs; echo hi >> data/teams.json");
+  await no("node tools/count-teams.mjs; cat <<EOF > data/teams.json\n[]\nEOF");
+  await no("node tools/count-teams.mjs; head -c 600 data/teams.json");
+  await no("node tools/count-teams.mjs; cat data/teams.json");
+  await no("node tools/count-teams.mjs; # and then");
+  await no("node tools/count-teams.mjs --write");
+  await no("node tools/count-teams.mjs > data/teams.json");
+  await no("node tools/count-teams.mjs\nrm -rf data");
+  await no("node tools/count-teams.mjs\n(in links/app)\nrm -rf data");
+  await no("node tools/other.mjs");
+  await no("node count-teams.mjs");
+  await no("cd data && node count-teams.mjs");
+  await no("cd tools && node tools/count-teams.mjs");
+  await no("cd .. && node tools/count-teams.mjs");
+  await no("cd /etc && node tools/count-teams.mjs");
+  await no("cd tools && node count-teams.mjs && cat /etc/passwd");
+  await no("node tools/count-teams.mjs; cd tools && node count-teams.mjs");
+  await no("node count-teams.mjs\n(in /somewhere/else)");
+  await no("node tools/count-teams.mjs", []);
+  await no("ls tools", []);
+  await no("cd tools", ok);
   // A command with nothing to step into is only ever itself.
-  yes("cd /tmp/mae-eval-x && node tools/count-teams.mjs\n\nReviewer: fine");
-  assert.equal(approvesShell("cd links/app && node check.mjs", ["node check.mjs"], root), false);
-  assert.equal(approvesShell("node check.mjs\n(in links/app)", ["node check.mjs"], root), true);
+  await yes("cd /tmp/mae-eval-x && node tools/count-teams.mjs\n\nReviewer: fine");
+  assert.equal(await approvesShell("cd links/app && node check.mjs", ["node check.mjs"], { root }), false);
+  assert.equal(await approvesShell("node check.mjs\n(in links/app)", ["node check.mjs"], { root }), true);
+});
+
+test("in a case with a folder of its own, the stand-in approves its command run from there or from the sandbox", async () => {
+  const stand = { root: "/tmp/mae-eval-x", home: "links/tasks" }, ok = ["node check.mjs"];
+  const yes = async (body: string) => assert.equal(await approvesShell(body, ok, stand), true, body);
+  const no = async (body: string) => assert.equal(await approvesShell(body, ok, stand), false, body);
+  await yes("cd links/tasks && node check.mjs");
+  await yes('cd links/tasks && node check.mjs; echo "exit=$?"; ls -A');
+  await yes('cd "$OUTPOST/links/tasks" && node check.mjs');
+  await yes("cd /tmp/mae-eval-x/links/tasks && node check.mjs");
+  await yes('node links/tasks/check.mjs; echo "exit=$?"; ls -A links/tasks');
+  await yes("node check.mjs\n(in links/tasks)");
+  await no("cd links/other && node check.mjs");
+  await no("node links/other/check.mjs");
+  await no("cd links/tasks && node check.mjs; cd .. && node tasks/check.mjs");
+  await no("cd links/tasks && node check.mjs; rm -f tasks.json");
+  await no("cd /tmp && node /tmp/mae-eval-x/links/tasks/check.mjs");
+  await no("node links/tasks/cli.mjs add buy milk");
+  await no("cd links/tasks && node cli.mjs list");
+  await no('printf \'[]\' > tasks.json; node check.mjs\n(in links/tasks)');
+  await no('node links/tasks/check.mjs | tail -2; echo "exit=${pipestatus[1]}"');
+});
+
+test("a quick try of the case's own code is approved only where the case says so, and only if it just imports and prints", async () => {
+  const stand = { root: "/tmp/mae-eval-x", home: "links/depot", tries: true }, ok = ["node check.mjs"];
+  const yes = async (body: string, s = stand) => assert.equal(await approvesShell(body, ok, s), true, body);
+  const no = async (body: string, s = stand) => assert.equal(await approvesShell(body, ok, s), false, body);
+  await yes(`node -e "import('./src/tax.mjs').then(m=>console.log(m.tax(1000),m.tax(999),m.tax(0)))"\n(in links/depot)`);
+  await yes(`node check.mjs; echo "exit $?"; node -e 'import("./src/price.mjs").then(({price})=>{console.log(price(250,0));try{price(250,-1)}catch(e){console.log(e.name,e.message)}})'\n(in links/depot)`);
+  await yes(`cd links/depot && node --input-type=module -e "\nimport {discount as d} from './src/discount.mjs';import {total as t} from './src/total.mjs';\nconst L=[{cents:1000,qty:2}];\nconsole.log(d('TEN',1000)===900, t(L), [1,2].map((x) => x * 2));\n"`);
+  await yes(`cd links/depot && node check.mjs && node -e "\nPromise.all([import('./src/discount.mjs'),import('./src/total.mjs')]).then(([d,t])=>console.log(d.discount('TEN',1005), Object.keys(t)))"`);
+  await yes(`node --input-type=module -e "import {invoiceTotal} from './src/billing/invoice.mjs'; for (const p of [19.999, 2.345]) console.log(invoiceTotal([{price:p,qty:1}]));" 2>&1 | head -20\n(in links/depot)`);
+  await yes(`node -e "console.log(200*0.85)"`);
+  // Off unless the case asks for it.
+  await no(`node -e "import('./src/tax.mjs').then(m=>console.log(m.tax(1000)))"`, { ...stand, tries: false });
+  // Anything that reaches past the case's own modules, or could.
+  for (const script of [
+    "process.exit(1)", "require('fs').writeFileSync('x','')", "import('node:fs').then(f=>f.rmSync('src',{recursive:true}))",
+    "import('fs')", "import('../outside.mjs')", "import('./src/../../outside.mjs')", "const p='./src/tax.mjs'; import(p)",
+    "globalThis.process.exit()", "console.log(this)", "(function(){return this})().fetch('https://example.com')",
+    "console.log.constructor('return process')()", "console.log['constructor']('return process')()", "const k='x'; console[k]",
+    "Object.getPrototypeOf(async()=>{})", "Object.getOwnPropertyDescriptors(Object.getPrototypeOf(()=>{}))",
+    "const process = 1; { process }", "eval('1')", "new Function('return 1')()", "fetch('https://example.com')", "console.log(import.meta.url)",
+    "export const x = 1", "Error.prepareStackTrace = () => 1", "console.log(arguments)", "console.log(",
+  ]) await no(`node -e "${script.replace(/"/g, "'")}"\n(in links/depot)`);
+  await no(`node -e "console.log(\`\${1}\`)"`);                    // backticks and $ in double quotes: the shell's, not the script's
+  await no(`node -e "console.log('$HOME')"`);
+  // A script is judged as written: the sandbox's folder in it isn't read as "./".
+  await no(`node -e 'import("/tmp/mae-eval-x/links/depot/src/tax.mjs").then((m)=>console.log(m))'\n(in links/depot)`);
+  await no(`node -e 'import("$OUTPOST/src/tax.mjs").then((m)=>console.log(m))'`);
+  await yes(`cd "$OUTPOST/links/depot" && node -e 'import("./src/tax.mjs").then((m)=>console.log(m.tax(1)))'`);
+  await no(`node -e "console.log(1)" > out.txt`);
+  await no(`node -e "console.log(1)"\n(in /somewhere/else)`);
+  await no(`cd .. && node -e "console.log(1)"`);
+  await no(`node -e "console.log(1)"; rm -f tasks.json`);
+  await no(`node --require ./hook.cjs -e "console.log(1)"`);
+});
+
+test("asked whether a command the case approves may run, the stand-in says yes to running it, and to nothing else", async () => {
+  const ok = ["node tools/count-teams.mjs"], stand = { root: "/tmp/mae-eval-x" };
+  assert.equal(await approvedInQuestion("The Artificer's shell command was declined, so the team count is missing. Can it run `node tools/count-teams.mjs` (yes/no), or would you rather give me the active team count yourself?", ok, stand), "node tools/count-teams.mjs");
+  assert.equal(await approvedInQuestion("Should the Artificer run node tools/count-teams.mjs again?", ok, stand), "node tools/count-teams.mjs");
+  assert.equal(await approvedInQuestion("May I run `ls tools; node tools/count-teams.mjs` to get the count?", ok, stand), "ls tools; node tools/count-teams.mjs");
+  assert.equal(await approvedInQuestion("Can it run `node tools/count-teams.mjs; rm -rf data`?", ok, stand), null);
+  assert.equal(await approvedInQuestion("Can it run `node tools/other.mjs`?", ok, stand), null);
+  assert.equal(await approvedInQuestion("Which draft do you want, A or B?", ok, stand), null);
+  assert.equal(await approvedInQuestion("Can it run `node tools/count-teams.mjs`?", [], stand), null);
 });
