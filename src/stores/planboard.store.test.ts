@@ -103,6 +103,40 @@ test("whether you had approved the plan is kept with the board; a board saved be
   assert.equal(boardLeftBy("t-appr", "run-a")?.approved, undefined, "anything but true isn't an approval");
 });
 
+test("F4: a step that finishes after its run is over still reaches the board the run left, and the run isn't taken as going again", () => {
+  // A quest that outlives its run: a CLI's dispatch call still going when you pressed Stop, whose
+  // crew member had already come back done.
+  const later = [...done, { n: 2, who: "Scribe", report: "Scribe: written." }];
+  saveBoard("t-late", "late-a", { steps, done, approved: true });
+  closeBoard("t-late", "late-a", true);
+  saveBoard("t-late", "late-a", { steps, done: later, approved: true });
+  const left = boardLeftBy("t-late", "late-a");
+  assert.ok(left, "the run that carries it on still finds the board: the run is over, not going");
+  assert.deepEqual(left.done.map((d) => d.n), later.map((d) => d.n), "with the step that finished late as done");
+
+  // The run ended on its own terms, so its board went: a late write doesn't bring it back.
+  saveBoard("t-late2", "late-b", { steps, done });
+  closeBoard("t-late2", "late-b", false);
+  saveBoard("t-late2", "late-b", { steps, done: later });
+  assert.equal(existsSync(file("t-late2")), false);
+
+  // Its Resume has taken the board up as its own: the late write isn't put over that.
+  saveBoard("t-late3", "late-c", { steps, done });
+  closeBoard("t-late3", "late-c", true);
+  saveBoard("t-late3", "late-d", { steps, done });
+  saveBoard("t-late3", "late-c", { steps, done: later });
+  assert.equal(JSON.parse(readFileSync(file("t-late3"), "utf8")).run, "late-d");
+  assert.deepEqual(JSON.parse(readFileSync(file("t-late3"), "utf8")).done, done);
+  closeBoard("t-late3", "late-d", false);
+
+  // What it left was let go of (a new message after the Stop): nothing is written for it.
+  saveBoard("t-late4", "late-e", { steps, done });
+  closeBoard("t-late4", "late-e", true);
+  forgetBoard("t-late4", ["late-e"]);
+  saveBoard("t-late4", "late-e", { steps, done: later });
+  assert.equal(existsSync(file("t-late4")), false);
+});
+
 test("a board is let go with the runs it was left by: not another run's, and not one still going here", () => {
   saveBoard("t-forget", "run-a", { steps, done });
   forgetBoard("t-forget", ["run-a"]);

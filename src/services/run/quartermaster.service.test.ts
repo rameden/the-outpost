@@ -428,6 +428,42 @@ test("a new message after a run you stopped starts clean: nothing of the stopped
   assert.doesNotMatch(firstSent("Quartermaster"), RESTORED);
 });
 
+test("Stop, and the outpost closes while the run winds down: it is still the run you stopped, so a new message starts clean and Resume alone would carry it on", async () => {
+  const { youStopped } = await import("./kept.service.ts");
+  const { markCampClosing, OPS_DIR } = await import("./oplog.service.ts");
+  const { stoppedByYou } = await import("../../stores/runchain.store.ts");
+  const c = new AbortController();
+  const qm = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up", step: 1 } }] }),
+    // Stop is pressed (queue.service.ts, stopWork, says whose doing it is), and before the run has
+    // come back the outpost starts to close.
+    () => { youStopped(c.signal); c.abort(); markCampClosing(); return { delayMs: 40, text: "never heard" }; },
+  ]);
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it." } : qm.reply(b));
+  try {
+    assert.equal((await runExpedition("Look it up and write it up", { id: "wind-a", signal: c.signal })).status, "stopped");
+  } finally { markCampClosing(false); }
+  await runsSettled();
+  assert.equal(stoppedByYou("wind-a", "wind-a"), true, "marked as stopped by you, not left as a break");
+  const kinds = readFileSync(`${OPS_DIR}/wind-a_quartermaster.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+  assert.equal(kinds.at(-1), "run_stopped", "and so is its journal, which then isn't kept for ever");
+  assert.equal(boardOn("wind-a")?.approved, true);
+
+  events.length = 0; api.seen.length = 0; asked.length = 0;
+  const next = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up", step: 1 } }] }),
+  ]);
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it afresh." } : next.reply(b));
+  assert.equal((await runExpedition("Never mind that. Look it up from scratch.", { id: "wind-b", replyTo: "wind-a" })).status, "done");
+  assert.doesNotMatch(firstSent("Quartermaster"), RESTORED, "no transcript is restored to it");
+  assert.equal(asked.filter((q) => q.kind === "plan").length, 1, "its own plan is asked about");
+  assert.equal(went("Scout"), 1, "and step 1 is sent: it isn't taken as done");
+  await runsSettled();
+  assert.deepEqual(keptFor("wind-a"), [], "what the stopped run left is let go");
+});
+
 test("a run you stopped that had itself picked up a run that broke off: a new message lets go of both", async () => {
   // late-a breaks off after step 1; late-b picks it up and is stopped before it sends anyone.
   await brokeOffAfterStep1("late-a");

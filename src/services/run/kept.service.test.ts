@@ -2,12 +2,12 @@
 // here against the four records it covers (the transcripts, the journal, the board, the chain).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("kept");
-const { leftBy, LEFT_BY_FAILURE, closeRun, replyingTo, letGoOf } = await import("./kept.service.ts");
-const { OpJournal, OPS_DIR, markCampClosing } = await import("./oplog.service.ts");
+const { leftBy, LEFT_BY_FAILURE, closeRun, replyingTo, letGoOf, youStopped, stoppedBeforeItClosed } = await import("./kept.service.ts");
+const { OpJournal, OPS_DIR, JOURNAL_KEEP_DAYS, markCampClosing, pruneJournals } = await import("./oplog.service.ts");
 const { RunStore, RUNS_DIR, runsSettled } = await import("../../stores/runstore.store.ts");
 const { saveBoard, boardLeftBy } = await import("../../stores/planboard.store.ts");
 const { carryOn, pickUpFrom, stoppedByYou } = await import("../../stores/runchain.store.ts");
@@ -25,6 +25,64 @@ test("the rule: only a run that was cut off leaves anything, and who cut it off 
   markCampClosing(false);
   // It threw part-way: kept, for whatever replies.
   assert.equal(LEFT_BY_FAILURE, "broke-off");
+});
+
+test("that it was you is said when Stop is pressed: the outpost closing while the run winds down doesn't make it a break", () => {
+  const stop = new AbortController(), other = new AbortController();
+  youStopped(stop.signal);
+  stop.abort(); other.abort();
+  markCampClosing(); // the outpost closes before the stopped run has got to its end
+  assert.equal(leftBy("stopped", stop.signal), "stopped", "you stopped it, whatever happened to the outpost after");
+  assert.equal(leftBy("stopped", other.signal), "broke-off", "a run the closing itself stopped is still a break");
+  assert.equal(leftBy("done", stop.signal), false, "a run that finished as Stop landed finished");
+  markCampClosing(false);
+});
+
+test("Stop marks the run in its conversation there and then: a message that arrives while it winds down starts clean, and the mark survives the outpost being killed", async () => {
+  // A run that replied to an earlier one, so it is on record as going here.
+  carryOn("t-wind", "w2", "w1");
+  assert.equal(stoppedByYou("t-wind", "w2"), false);
+  const stop = new AbortController();
+  youStopped(stop.signal, "t-wind", "w2");
+  assert.equal(stoppedByYou("t-wind", "w2"), true, "before the run has closed");
+  assert.deepEqual(replyingTo("t-wind", "w2"), { picksUp: false, resumed: false }, "a reply sent meanwhile takes nothing of it up");
+  assert.equal(stoppedByYou("t-wind", "w2"), true, "and the run, still going, keeps its mark");
+  // Killed here, the next start reads the same file: nothing more has to be written for a new message to start clean.
+  assert.match(readFileSync(`${RUNS_DIR}/t-wind_carried-on.json`, "utf8"), /"stopped":\s*true/);
+  // It gets to its end after all, as done (Stop landed as it finished): nothing is kept, and no mark is left behind.
+  closeRun("t-wind", "w2", leftBy("done", stop.signal));
+  assert.equal(stoppedByYou("t-wind", "w2"), false);
+  // The same for a run that replied to nothing.
+  youStopped(new AbortController().signal, "t-wind2", "w9");
+  assert.equal(stoppedByYou("t-wind2", "w9"), true);
+  closeRun("t-wind2", "w9", false);
+  assert.equal(stoppedByYou("t-wind2", "w9"), false);
+});
+
+test("a run you had stopped that the outpost went down under before it closed is marked at the next start: a new message starts clean, and its journal isn't kept for ever", async () => {
+  // As a kill leaves it: the transcript saved, the journal with a call done and the run open, no
+  // mark anywhere but the queue's file (queue.service.ts reads that, and calls this).
+  await cutOff("t-kill", "k1", "broke-off");
+  assert.deepEqual(replyingTo("t-kill", "k1", { aside: true }), { picksUp: true, resumed: false }, "unmarked, it reads as a break");
+  const journal = `${OPS_DIR}/t-kill_scribe.jsonl`;
+  const old = (Date.now() - (JOURNAL_KEEP_DAYS + 1) * 24 * 3600_000) / 1000;
+  utimesSync(journal, old, old);
+  pruneJournals();
+  assert.equal(existsSync(journal), true, "and its journal waits for a pick-up, however long");
+
+  stoppedBeforeItClosed("t-kill", "k1");
+  assert.equal(stoppedByYou("t-kill", "k1"), true);
+  assert.deepEqual(replyingTo("t-kill", "k1", { resume: true }), { picksUp: true, resumed: true }, "Resume still carries it on");
+  assert.deepEqual(found("t-kill", "k1", pickUpFrom("t-kill", "k1")), { transcript: true, call: true, board: true });
+  utimesSync(journal, old, old);
+  pruneJournals();
+  assert.equal(existsSync(journal), false, "left alone, the journal goes after the keeping time, as a stopped run's does");
+
+  await cutOff("t-kill2", "k2", "broke-off");
+  stoppedBeforeItClosed("t-kill2", "k2");
+  assert.deepEqual(replyingTo("t-kill2", "k2"), { picksUp: false, resumed: false }, "a new message starts clean");
+  assert.deepEqual(files("t-kill2"), [], "and what the run left is let go");
+  assert.deepEqual(openIn("t-kill2"), []);
 });
 
 // A run of the Scribe's in a conversation that made one change and was then cut off: its
