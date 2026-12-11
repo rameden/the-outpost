@@ -19,8 +19,11 @@ process.env.ANTHROPIC_BASE_URL = claude.url;
 // broke: an error sent part-way through the reply, after its words and calls, the way OpenRouter
 // sends one (with finish_reason "error"); wrapped: in a list, as Google's own errors come; groq: as
 // the reason Groq gives for stopping early (x_groq.error).
+// For the Responses API (OpenAI's): sealed is the reasoning item's encrypted content (think, its
+// summary); incomplete, why it stopped short; refusal, what it said instead; cut, a stream that ends
+// before the reply says it's done.
 type Said = { text?: string; think?: string; calls?: { name: string; args: string; id?: string; signature?: string }[]; finish?: string; status?: number; error?: string; code?: string; usage?: object;
-  broke?: unknown; wrapped?: true; groq?: true };
+  broke?: unknown; wrapped?: true; groq?: true; sealed?: string; incomplete?: string; refusal?: string; cut?: true };
 let say: (body: any) => Said = () => ({ text: "ok" });
 const seen: { path: string; auth: string; body: any }[] = [];
 let models: any = { data: [{ id: "llama-fast", name: "Llama Fast" }, { id: "text-embedding-1" }, { id: "whisper-large" }] };
@@ -35,6 +38,7 @@ const provider = http.createServer((req, res) => {
     const r = say(body);
     if (r.status) { res.writeHead(r.status, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: { message: r.error ?? "nope", ...(r.code ? { code: r.code } : {}) } })); }
     res.writeHead(200, { "content-type": "text/event-stream" });
+    if (req.url === "/responses") return responses(r, res);
     const send = (j: object) => res.write(`data: ${JSON.stringify(j)}\n\n`);
     // Words and tool-call arguments arrive in pieces, as they do for real.
     if (r.think) res.write(": keep-alive\n\n"); // what DeepSeek sends while a request waits its turn
@@ -57,6 +61,25 @@ const provider = http.createServer((req, res) => {
     res.end();
   });
 });
+// The Responses API's stream: each output item opened, filled in pieces and closed, then how it ended.
+function responses(r: Said, res: http.ServerResponse) {
+  const send = (j: { type: string; [k: string]: any }) => res.write(`event: ${j.type}\ndata: ${JSON.stringify(j)}\n\n`);
+  const items: any[] = [];
+  if (r.sealed) items.push({ type: "reasoning", id: "rs_1", summary: r.think ? [{ type: "summary_text", text: r.think }] : [], encrypted_content: r.sealed });
+  if (r.text || r.refusal) items.push({ type: "message", id: "msg_1", role: "assistant", status: "completed", content: [r.text ? { type: "output_text", text: r.text, annotations: [] } : { type: "refusal", refusal: r.refusal }] });
+  (r.calls ?? []).forEach((c, i) => items.push({ type: "function_call", id: `fc_${i}`, call_id: c.id ?? `call_${i}`, name: c.name, arguments: c.args, status: "completed" }));
+  send({ type: "response.created", response: { status: "in_progress" } });
+  items.forEach((item, i) => {
+    send({ type: "response.output_item.added", output_index: i, item: { ...item, ...(item.type === "message" ? { content: [] } : item.type === "function_call" ? { arguments: "" } : {}) } });
+    if (item.type === "message" && r.text) for (const piece of r.text.match(/.{1,7}/gs) ?? []) send({ type: "response.output_text.delta", item_id: item.id, output_index: i, content_index: 0, delta: piece });
+    if (item.type === "function_call") for (const piece of item.arguments.match(/.{1,9}/gs) ?? []) send({ type: "response.function_call_arguments.delta", item_id: item.id, output_index: i, delta: piece });
+    if (!r.cut) send({ type: "response.output_item.done", output_index: i, item });
+  });
+  if (r.broke !== undefined) { send({ type: "error", ...(r.broke as object) }); return res.end(); }
+  if (!r.cut) send({ type: r.incomplete ? "response.incomplete" : "response.completed", response: { status: r.incomplete ? "incomplete" : "completed",
+    incomplete_details: r.incomplete ? { reason: r.incomplete } : null, usage: r.usage ?? { input_tokens: 321, input_tokens_details: { cached_tokens: 0 }, output_tokens: 45 } } });
+  res.end();
+}
 const base = await listenLocally(provider);
 for (const id of ["DEEPSEEK", "GEMINI", "GROQ", "OPENAI", "OPENROUTER"]) process.env[`PROVIDER_BASE_URL_${id}`] = base;
 for (const k of ["DEEPSEEK_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
@@ -709,13 +732,13 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
   assert.match(rateModel({ id: "openai:gpt-5", name: "GPT-5", provider: "OpenAI" }).fit, /many-step/);
   assert.equal(rateModel({ id: "openai:gpt-5-nano", name: "GPT-5-nano", provider: "OpenAI" }).speed, "Fastest");
 
-  // GPT-6: Luna calls tools with its thinking off; Terra can't call them through chat completions at all.
+  // GPT-6: Luna calls tools with its thinking off; Sol and Terra call them only through the Responses API.
   say = () => ({ text: "Done." });
   const work = (model: string, effort?: any) => p.providerChat({ provider: "openai", model, system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }], effort });
   await work("gpt-6-luna");
   assert.equal(seen.at(-1)!.body.reasoning_effort, "none");
   await work("gpt-6.2-sol");
-  assert.equal(seen.at(-1)!.body.reasoning_effort, "medium", "Sol reasons with its tools now (it refuses none since December 2026)");
+  assert.equal(seen.at(-1)!.path, "/responses", "Sol refuses tools on chat completions either way since December 2026");
   // A model that's sent none and refuses it is asked again at its effort (medium when none was
   // picked), and later turns go that way straight off.
   const noNone = "Unsupported value: 'reasoning_effort' does not support 'none' with this model. Supported values are: 'low', 'medium', 'high', and 'xhigh'.";
@@ -725,6 +748,7 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
   await work("gpt-6-luna", "high");
   assert.deepEqual(seen.slice(before).map((s) => s.body.reasoning_effort), ["none", "medium", "high"]);
   // One not on the list that answers that 400 is asked once more, with its reasoning off.
+  say = (body) => (body.reasoning_effort === "none" ? { text: "Done." } : { status: 400, error: refuses });
   const refuses = "Function tools with reasoning_effort are not supported for gpt-6.3-nova in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
   say = (body) => (body.reasoning_effort === "none" ? { text: "Done." } : { status: 400, error: refuses });
   before = seen.length;
@@ -737,14 +761,12 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
   await assert.rejects(work("gpt-6.3-nova"), /no such model/);
   assert.equal(seen.length - before, 1);
   say = () => ({ text: "Done." });
-  const sent = seen.length;
-  await assert.rejects(work("gpt-6.1-terra"), /can only call tools through OpenAI's Responses API/);
-  assert.equal(seen.length, sent, "nothing is sent that would fail");
+  await work("gpt-6.1-terra");
+  assert.equal(seen.at(-1)!.path, "/responses");
   await p.providerAsk({ provider: "openai", model: "gpt-6.1-terra" }, "S", "name this", 40);
-  assert.equal(seen.at(-1)!.body.reasoning_effort, "low", "a small job without tools is fine");
+  assert.deepEqual([seen.at(-1)!.path, seen.at(-1)!.body.reasoning_effort], ["/chat/completions", "low"], "a small job without tools stays on chat completions");
   assert.deepEqual(["openai:gpt-6.2-astra", "openai:gpt-6.2-sol", "openai:gpt-6-luna", "openai:gpt-5.6-luna"].map(tierOf), ["open-strong", "open-strong", "open-fast", "open-fast"]);
-  assert.equal(PROVIDER_CAPS.openai.tools!("gpt-6.1-terra"), false);
-  assert.equal(PROVIDER_CAPS.openai.tools!("gpt-6-luna"), true);
+  assert.equal(PROVIDER_CAPS.openai.tools, undefined, "every OpenAI model calls tools, one way or another");
   // Its listed prices count; one not listed yet is counted at the dearest.
   const u = { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 };
   assert.equal(costOf("openai:gpt-6-luna", u), 0.6);
@@ -754,10 +776,108 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
   assert.equal(priceLabel("openai:gpt-4o"), "$2.50 / $10");
   assert.equal(priceLabel("openai:gpt-7-sol"), undefined);
   assert.match(rateModel({ id: "openai:gpt-6.2-sol", name: "GPT-6.2-sol", provider: "OpenAI" }).cost, /^\$\$ \(\$2 in \/ \$10 out/);
-  assert.match(rateModel({ id: "openai:gpt-6.1-terra", name: "GPT-6.1-terra", provider: "OpenAI" }).fit, /Can't call tools here/);
+  assert.match(rateModel({ id: "openai:gpt-6.1-terra", name: "GPT-6.1-terra", provider: "OpenAI" }).fit, /Everyday work/, "it calls tools now, through the Responses API");
 
   assert.equal(p.disconnectProvider("openai"), true);
   assert.ok(!(await listModels()).models.some((m) => m.provider === "OpenAI"));
+});
+
+test("OpenAI's Responses API: Sol and Terra call tools through it, with their reasoning carried from turn to turn, and a model that refuses tools both ways on chat completions moves to it", async () => {
+  await p.connectProvider("openai", "good-key-123456");
+  const tools = [{ name: "read_file", description: "Read a file", input_schema: { type: "object", properties: { path: { type: "string" } } } }, { name: "web_search", type: "web_search_20250305" }];
+  const deltas: string[] = [];
+  say = () => ({ sealed: "SEALED-1", think: "Look at the file first.", text: "Reading it.", calls: [{ name: "read_file", args: '{"path":"a.md"}', id: "call_a" }],
+    usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 600 }, output_tokens: 80 } });
+  const first = await p.providerChat({ provider: "openai", model: "gpt-6.2-sol", system: "You are the Designer.", messages: [{ role: "user", content: "Draw five pictures." }], tools, effort: "high", onDelta: (d) => deltas.push(d) });
+  const sent = seen.at(-1)!;
+  assert.equal(sent.path, "/responses");
+  assert.deepEqual([sent.body.instructions, sent.body.input, sent.body.max_output_tokens, sent.body.reasoning, sent.body.store, sent.body.include, sent.body.stream],
+    ["You are the Designer.", [{ role: "user", content: "Draw five pictures." }], 8192, { effort: "high" }, false, ["reasoning.encrypted_content"], true]);
+  assert.deepEqual(sent.body.tools, [{ type: "function", name: "read_file", description: "Read a file", parameters: tools[0].input_schema, strict: false }], "Claude's server tools are left out");
+  assert.equal(deltas.join(""), "Reading it.", "its words stream as they come");
+  assert.deepEqual(first, { stop_reason: "tool_use", usage: { input_tokens: 400, output_tokens: 80, cache_read_input_tokens: 600 }, content: [
+    { type: "thinking", thinking: "Look at the file first.", openai_reasoning: { encrypted_content: "SEALED-1", summary: [{ type: "summary_text", text: "Look at the file first." }] } },
+    { type: "text", text: "Reading it." },
+    { type: "tool_use", id: "call_a", name: "read_file", input: { path: "a.md" } }] });
+
+  // The next turn sends it all back, its reasoning sealed as it came, without the ids nothing stored can name.
+  say = () => ({ text: "Done." });
+  const second = await p.providerChat({ provider: "openai", model: "gpt-6.2-sol", system: "S", tools, messages: [
+    { role: "user", content: "Draw five pictures." },
+    { role: "assistant", content: first.content },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "call_a", content: [{ type: "text", text: "# A" }] }, { type: "text", text: "Go on." },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0K" } }] }] });
+  assert.deepEqual(seen.at(-1)!.body.input, [
+    { role: "user", content: "Draw five pictures." },
+    { type: "reasoning", summary: [{ type: "summary_text", text: "Look at the file first." }], encrypted_content: "SEALED-1" },
+    { role: "assistant", content: "Reading it." },
+    { type: "function_call", call_id: "call_a", name: "read_file", arguments: '{"path":"a.md"}' },
+    { type: "function_call_output", call_id: "call_a", output: "# A" },
+    { role: "user", content: [{ type: "input_text", text: "Go on." }, { type: "input_image", image_url: "data:image/png;base64,iVBORw0K" }] }]);
+  assert.deepEqual([second.stop_reason, second.content], ["end_turn", [{ type: "text", text: "Done." }]]);
+  assert.equal(seen.at(-1)!.body.reasoning.effort, "medium", "medium when no effort is picked");
+  // Thinking another model wrote (DeepSeek's, kept as words) isn't sent: there's nothing sealed to send.
+  await p.providerChat({ provider: "openai", model: "gpt-6.1-terra", system: "S", tools, messages: [{ role: "user", content: "a" }, { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "b" }] }, { role: "user", content: "c" }] });
+  assert.deepEqual(seen.at(-1)!.body.input, [{ role: "user", content: "a" }, { role: "assistant", content: "b" }, { role: "user", content: "c" }]);
+  assert.equal(seen.at(-1)!.path, "/responses");
+
+  // A model that refuses tools both ways on chat completions is asked through the Responses API,
+  // and later turns go there straight off.
+  const toolsOff = "Function tools with reasoning_effort are not supported for gpt-6.4-vega in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
+  const noNone = "Unsupported value: 'reasoning_effort' does not support 'none' with this model.";
+  say = (body) => (body.input ? { text: "Done." } : { status: 400, error: body.reasoning_effort === "none" ? noNone : toolsOff });
+  const vega = () => p.providerChat({ provider: "openai", model: "gpt-6.4-vega", system: "S", messages: [{ role: "user", content: "go" }], tools });
+  let before = seen.length;
+  assert.equal((await vega()).stop_reason, "end_turn");
+  await vega();
+  assert.deepEqual(seen.slice(before).map((s) => s.path), ["/chat/completions", "/chat/completions", "/responses", "/responses"]);
+  // Another provider has no Responses API: its refusal stands.
+  const groqWas = stateOf("groq").connected;
+  await p.connectProvider("groq", "good-key-123456");
+  say = (body) => ({ status: 400, error: body.reasoning_effort === "none" ? noNone : toolsOff });
+  before = seen.length;
+  await assert.rejects(p.providerChat({ provider: "groq", model: "odd-one", system: "S", messages: [{ role: "user", content: "go" }], tools }), /does not support 'none'/);
+  assert.deepEqual(seen.slice(before).map((s) => s.path), ["/chat/completions", "/chat/completions"]);
+  if (!groqWas) p.disconnectProvider("groq"); // as it was found: the tests after this one use it
+
+  // A crew member's whole run on Sol: its effort goes with every request, and its sealed reasoning
+  // comes back on the turn after.
+  mkdirSync("docs", { recursive: true });
+  writeFileSync("docs/circus.md", "Five routines: juggling, tightrope, clowns, lions, trapeze.\n");
+  setAgentSettings("scout", { model: "openai:gpt-6.2-sol", effort: "high" });
+  say = (body) => (body.input.some((i: any) => i.type === "function_call_output")
+    ? { sealed: "SEALED-2", text: "Five routines: juggling, tightrope, clowns, lions and trapeze." }
+    : { sealed: "SEALED-1", text: "Let me look.", calls: [{ name: "read_file", args: '{"path":"docs/circus.md"}', id: "call_c" }] });
+  before = seen.length;
+  const run = await runDirect("scout", "Which routines are there?");
+  setAgentSettings("scout", { model: null, effort: null });
+  assert.equal(run?.status, "done");
+  assert.match(run!.text, /trapeze/);
+  const asked = seen.slice(before).filter((x) => x.path === "/responses");
+  assert.equal(asked.length, 2);
+  assert.deepEqual(asked.map((x) => x.body.reasoning), [{ effort: "high" }, { effort: "high" }]);
+  assert.ok(asked[0].body.tools.some((t: any) => t.name === "read_file"));
+  const back = asked[1].body.input;
+  assert.deepEqual(back.find((i: any) => i.type === "reasoning"), { type: "reasoning", summary: [], encrypted_content: "SEALED-1" });
+  assert.match(back.find((i: any) => i.type === "function_call_output" && i.call_id === "call_c")?.output ?? "", /juggling, tightrope/);
+
+  // How a reply can end: short of its allowance, refused, broken off, cut off.
+  const sol = () => p.providerChat({ provider: "openai", model: "gpt-6.2-sol", system: "S", messages: [{ role: "user", content: "go" }], tools });
+  say = () => ({ text: "Half a", incomplete: "max_output_tokens" });
+  assert.equal((await sol()).stop_reason, "max_tokens");
+  say = () => ({ calls: [{ name: "read_file", args: '{"path":"a' }] });
+  assert.equal((await sol()).stop_reason, "max_tokens", "a call whose arguments don't parse isn't run");
+  say = () => ({ refusal: "I can't help with that." });
+  assert.deepEqual(await sol(), { stop_reason: "refusal", content: [{ type: "text", text: "I can't help with that." }], usage: { input_tokens: 321, output_tokens: 45 } });
+  say = () => ({ text: "Partly", broke: { code: "server_error", message: "The server had an error." } });
+  await assert.rejects(sol(), (e: any) => /OpenAI broke off its reply part-way: The server had an error/.test(e.message) && e.passing);
+  say = () => ({ text: "Partly", broke: { code: "context_length_exceeded", message: "Too long." } });
+  await assert.rejects(sol(), (e: any) => /won't take it as it is/.test(e.message) && !e.passing);
+  say = () => ({ text: "Partly", cut: true });
+  await assert.rejects(sol(), (e: any) => /cut off part-way/.test(e.message) && e.passing);
+  say = () => ({ status: 429, error: "You exceeded your current quota.", code: "insufficient_quota" });
+  await assert.rejects(sol(), /no credit left/);
+  p.disconnectProvider("openai");
 });
 
 test("Gemini: the signature on a reply's tool call goes back with it, and a call it didn't make gets the stand-in", async () => {
