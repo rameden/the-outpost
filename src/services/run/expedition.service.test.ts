@@ -10,7 +10,7 @@ import type { PlanBoard } from "./planboard.service.ts";
 enterSandbox("expedition");
 const { backWith, boardsFor, keepBoard, pickUp, planEvent, standPlan } = await import("./expedition.service.ts");
 const { boardLeftBy } = await import("../../stores/planboard.store.ts");
-const { LEFT_BY_FAILURE, closeRun, leftBy, replyingTo, youStopped } = await import("./kept.service.ts");
+const { LEFT_BY_FAILURE, cardLapsed, closeRun, leftBy, replyingTo, youStopped } = await import("./kept.service.ts");
 const { recordSession } = await import("../memory/memory.service.ts");
 const { ROSTER } = await import("../../config/roster.ts");
 
@@ -129,6 +129,18 @@ test("a run you stopped, then Resume: everything comes back, the plan's yes with
   assert.deepEqual(follows, { picksUp: true, resumed: true });
   compare(was, now, { resumed: true });
   for (const k of Object.keys(NOT_CARRIED)) if (k !== "thread" && k !== "id") assert.equal(now[k as keyof Expedition], undefined, k);
+});
+
+test("a run whose card lapsed (A5, #652): left as a break, so whatever replies picks everything up but the plan's yes", () => {
+  const was = everyField("t-lapse", "l1");
+  keepBoard(was);
+  const run = new AbortController();
+  cardLapsed(run.signal);
+  run.abort();
+  closeRun("t-lapse", "l1", leftBy("stopped", run.signal));
+  const { now, follows } = replyTo("t-lapse", "l1", "l2", { resume: true });
+  assert.deepEqual(follows, { picksUp: true, resumed: false }, "Resume of a lapsed run is a reply to a break, not the Resume of a run you stopped");
+  compare(was, now, { resumed: false });
 });
 
 test("a run you stopped whose plan you hadn't approved: Resume doesn't approve it", () => {
