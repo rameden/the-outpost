@@ -24,6 +24,8 @@ import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
 import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
 import { procsFull, startProc, type ProcScope } from "../services/run/procs.service.js";
+import { foregroundEnded, foundAtStart, noteForeground } from "../services/run/foreground.service.js";
+import type { Reconciled } from "../services/run/oplog.service.js";
 import { questTreeOpen } from "../services/projects/questtrees.service.js";
 
 // How a real path is shown to agents: relative inside the camp, links/<name>/… inside a linked folder.
@@ -321,8 +323,10 @@ const SHELL_MAX_BYTES = 2_000_000;
 // onExit: told how the command ended, with what it printed to stdout alone, for a caller that has
 // to tell output from complaint and one exit code from another (a job's script: see scheduler.service.ts).
 // input: what the command reads on stdin (a hook's JSON: hooks.service.ts); without it, stdin is closed.
+// op: the journal's operation id a bash call runs under (oplog.service.ts), kept with the record of
+// the command while it runs (foreground.service.ts), so a run picked up after a kill is told what became of it.
 export type ShellExit = { code: number | null; stdout: string; stderr?: string; ended: string | null };
-export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: Record<string, string>; input?: string; onExit?: (exit: ShellExit) => void };
+export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: Record<string, string>; input?: string; onExit?: (exit: ShellExit) => void; op?: string };
 // Starts a command the way every crew command starts: in a process group of its own, with the
 // camp's environment without its secrets, in the sandbox if it's given one. stdin: "pipe" for a
 // command that's written to (a hook's input, a background process), else closed.
@@ -367,6 +371,8 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     let stdout = "";
     // (a dev server it starts is one the browser can suggest, and is stopped when its run ends)
     noteShell(child.pid, command, cwd, { expedition: currentExpeditionId(), quest: currentQuestId() });
+    // (and kept on disk while it runs: an outpost killed outright has the next start stop it)
+    noteForeground(child.pid, { command, cwd, op: o.op });
     let settled = false;
     const take = (chunk: Buffer) => { if (!settled && out.length < SHELL_MAX_BYTES) out += chunk.toString("utf8"); };
     child.stdout!.on("data", take);
@@ -396,11 +402,12 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
       signal?.removeEventListener("abort", onAbort);
       done(text);
     };
-    child.on("error", (err) => { if (settled) return; settled = true; o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
+    child.on("error", (err) => { if (settled) return; settled = true; foregroundEnded(child.pid); o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
     const settle = (code: number | null, left: LeftRunning | null) => {
       if (settled) return;
       settled = true;
       shellEnded(child.pid);
+      foregroundEnded(child.pid);
       o.onExit?.({ code, stdout, stderr, ended });
       // Stopped: what still holds the pipes is let go of. Otherwise what it printed from here on is
       // read and dropped, so the pipe never fills and stalls what it left running (or kills it, as
@@ -630,9 +637,27 @@ export function bashFor(self: string, was = "Artificer"): Tool {
     },
   };
 }
-function shellFor(self: string, was: string): Tool {
+// What became of a command that started before the outpost went down and has no outcome on record,
+// asked by the journal when the run is picked up (oplog.service.ts): if the outpost was killed
+// outright, the start's sweep (foreground.service.ts) found it still running and stopped it, or
+// found it already ended. Answered once that stop is done, so whoever looks finds it settled. How
+// it went is never known: why says what is.
+export async function reconcileShell(op: string): Promise<Reconciled & { why?: string }> {
+  const found = foundAtStart(op);
+  if (!found) return { state: "unknown" };
+  await found.done;
+  return {
+    state: "unknown",
+    why: found.how === "stopped"
+      ? `It was still running when the ${w("camp")} came back after going down, and was stopped then, part-way through.`
+      : `It had ended by the time the ${w("camp")} came back after going down, but how it ended wasn't recorded.`,
+  };
+}
+
+function shellFor(self: string, was: string): Tool & { reconcile: (input: unknown, op: string) => Promise<Reconciled & { why?: string }> } {
   const called = () => CREW[self]?.name ?? was; // what they're called now (the theme pack can change it)
   return {
+    reconcile: (_input, op) => reconcileShell(op),
     def: {
       name: "bash",
       description:
@@ -661,7 +686,7 @@ function shellFor(self: string, was: string): Tool {
         required: ["command"],
       },
     },
-    run: async ({ command, cwd, unsandboxed, background, scope, listens }) => {
+    run: async ({ command, cwd, unsandboxed, background, scope, listens }, ctx) => {
       const dir = shellDir(cwd, self);
       const where = dir === CAMP_ROOT ? "" : `\n(in ${displayPath(dir)})`;
       const outputs = resolve(CAMP_ROOT, outputsDir(self));
@@ -686,7 +711,7 @@ function shellFor(self: string, was: string): Tool {
       // nothing else reaches, so it asks to run outside it (decision 25), saying why.
       const leaves = sandboxOn() && !unsandboxed && mustLeaveSandbox({ background, listens });
       const go = (o: { sandbox?: SandboxPlan; env: Record<string, string> }): Promise<string> =>
-        bg ? startInBackground(String(command), dir, o, self, lasting) : runShell(String(command), { signal, cwd: dir, ...o });
+        bg ? startInBackground(String(command), dir, o, self, lasting) : runShell(String(command), { signal, cwd: dir, op: ctx?.opId, ...o });
       // Record a linked repository's working tree before the expedition's first command there, so
       // View changes and Undo cover what commands change too (see checkpoints.service.ts).
       await snapshotBeforeShell(dir, linkedDisplayPath);

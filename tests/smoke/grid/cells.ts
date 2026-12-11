@@ -49,7 +49,6 @@ export type CellOutcome = { cell: Cell; ok: boolean; ms: number; checks: number;
 // cell passes. So a fix shows as the mark no longer being hit, and the mark can go.
 export const KNOWN: Record<string, string> = {
   F1: "a run the outpost went down under stays \"running\" in the conversation's record on disk, after the feed has closed it and another run has picked it up and finished",
-  F2: "a shell command that was running when the outpost was killed outright is left running, with nothing to stop it",
   F3: "a Claude Code CLI that is waiting on the model when the outpost is killed outright stays until that reply has come",
 };
 
@@ -202,7 +201,7 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       if (stepOneBack && resent) note("after Stop and Resume, step 1 (finished before the Stop) was sent out again: a stopped run keeps no plan board, so the resumed run starts its plan over");
     } else if (cell.action === "restart" || cell.action === "kill") {
       const pid = t.outpost.pid();
-      let orphan = false;
+      let left: number[] = [];
       if (cell.action === "restart") {
         const stopped = await t.outpost.stop();
         check("the chart stopped the outpost", stopped.status === 200, stopped);
@@ -226,9 +225,11 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
           note(`the CLI left by the killed outpost went once its reply came, having asked the model ${model.seen.length - before} more time${model.seen.length - before === 1 ? "" : "s"}`);
         } else if (held) await t.until("the reply being waited for to be hung up on once the outpost is killed", () => held.gone, 8_000).catch(() => check("the model request that was under way is dropped once the outpost is killed", false, { who: held.who }));
         if (cell.point === "tool") {
+          // Nothing of the outpost is left to stop it until it starts again (on Linux a sandboxed one
+          // goes with it: bubblewrap's --die-with-parent).
           await wait(1_500);
-          orphan = running(j.go).length > 0;
-          known("F2", "the command that was running is gone once the outpost is killed", !orphan, running(j.go));
+          left = running(j.go);
+          if (left.length) note("the command that was running when the outpost was killed was still running 1.5s later, as expected until the next start");
         }
       }
       check("the first command ran no more than it had", lines(j.log).join() === (aRan ? "a" : ""), lines(j.log));
@@ -240,16 +241,13 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       if (cell.action === "kill") {
         if (cell.point === "bg") await goneSoon("the background process the killed outpost left is stopped by the next start", () => running(j.bgLog), 12_000);
         if (cell.point === "tool") {
-          await wait(1_000);
-          if (orphan) note(running(j.go).length ? "the command the killed outpost left running was still running after the outpost came back: it ran on until the cell let it finish" : "the command the killed outpost left running was stopped when the outpost came back");
-          // Left running, it is let finish now, and the crew finds it finished; stopped, it's made again.
-          const letAt = Date.now();
-          const stillThere = running(j.go).length > 0;
+          // The very processes it left (the crew may already be making the command again, which
+          // matches the same marker), stopped by the start before the run is picked up; then let the
+          // one made again finish.
+          const alive = () => left.filter((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
+          await goneSoon("the command the killed outpost left running is stopped by the next start", alive);
+          check("and never got to finish", !lines(j.slowLog).includes("end"), lines(j.slowLog));
           touch(j.go);
-          if (stillThere) {
-            await t.until("the command the killed outpost left running to finish, once it's let", () => lines(j.slowLog).includes("end"), 15_000);
-            if (Date.now() - letAt > 1_500) note(`the command the killed outpost left running took ${((Date.now() - letAt) / 1000).toFixed(1)}s to finish once it was let (it looks for the file every 0.2s)`);
-          }
         }
       }
       const picked = await t.until("the run picked up after the restart", async () => (await t.outpost.state()).running.find((r) => r.id !== first));
@@ -301,7 +299,7 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     check("each command ran exactly once", lines(j.log).join() === "a,b", lines(j.log));
     check("the note is as it was written", t.outpost.read(j.note) === "one\n", t.outpost.read(j.note));
     if (variant === "slow") check("the slow command finished once", lines(j.slowLog).filter((l) => l === "end").length === 1, lines(j.slowLog));
-    if (variant === "slow" && (cell.action === "stop" || cell.action === "restart")) check("and was started again only because it was cut off", lines(j.slowLog).join() === "start,start,end", lines(j.slowLog));
+    if (variant === "slow" && cell.action !== "reconnect") check("and was started again only because it was cut off", lines(j.slowLog).join() === "start,start,end", lines(j.slowLog));
     await goneSoon("no command of the cell is left running", () => running(`${j.dir}/`));
     await goneSoon("no CLI started for a run is left", () => path.alive());
     const state = await t.until("the state to settle", async () => { const st = await t.outpost.state(); return st.running.length === 0 ? st : null; });

@@ -6,7 +6,7 @@
 // macOS: `ps -o lstart=` is the start as the kernel recorded it, to the second, read in UTC.
 // Neither moves when the machine sleeps or its clock is changed.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 
@@ -39,12 +39,23 @@ export function processName(pid: number): string | null {
   return comm ? basename(comm) : null;
 }
 
+// The same as processStart, without holding the process up while ps runs (macOS): for a start
+// read once per command, where the synchronous one would stall everything else each time.
+export function processStartLater(pid: number): Promise<string | null> {
+  if (!Number.isInteger(pid) || pid <= 0) return Promise.resolve(null);
+  if (process.platform === "linux") return Promise.resolve(processStart(pid));
+  return new Promise((done) => {
+    execFile("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: PS_ENV(), timeout: 5_000 }, (err, out) => done(err ? null : out.trim().replace(/\s+/g, " ") || null));
+  });
+}
+
+// The same words and time zone whoever asks: a server and a background watcher started with
+// different settings must read the same start for the same process.
+const PS_ENV = () => ({ ...process.env, LC_ALL: "C", TZ: "UTC" });
+
 function ps(pid: number, field: string): string | null {
   try {
-    // The same words and time zone whoever asks: a server and a background watcher started with
-    // different settings must read the same start for the same process.
-    const env = { ...process.env, LC_ALL: "C", TZ: "UTC" };
-    const out = execFileSync("ps", ["-o", `${field}=`, "-p", String(pid)], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
+    const out = execFileSync("ps", ["-o", `${field}=`, "-p", String(pid)], { encoding: "utf8", env: PS_ENV(), stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
     return out.trim().replace(/\s+/g, " ") || null;
   } catch { return null; } // ps exits 1 when there's no such process
 }
