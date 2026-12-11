@@ -20,7 +20,15 @@
 // work ends. Where plans are asked for, nobody is sent to change a file before one stands, so where
 // there is work to review there is a board (a run with no plan, where plans aren't asked for, is
 // still reviewed on its own changes alone). A board saved without it is picked up as before: only
-// the run's own changes count. The name starts with the conversation's id, so the file moves
+// the run's own changes count.
+//
+// Two more things of the run go with it, for the same reason. sessions: for each step that came back,
+// who did it and where their transcript of it was kept (camp/agents/<id>/sessions/, memory.service.ts),
+// so a fix that follows that step goes back with it: the step's own saved run (runstore) is gone once
+// it finished. Only the file's name is here, never the transcript. named: the crew member the user asked
+// for by name in the message that started the work, since the reply that picks it up doesn't say it
+// again. A board saved without them is picked up as before: the fix starts cold, and only the reply's
+// own message names anyone. The name starts with the conversation's id, so the file moves
 // and is cleared away with the conversation's transcripts (handover.service.ts, cleanup.service.ts),
 // and one nobody came back for is removed with them (pruneRuns); no crew member's id has a dash in
 // it, so it is never taken for a transcript.
@@ -40,6 +48,9 @@ export type DoneStep = { n: number; who: string; report: string };
 // changed that had no checks to run, with the likely ones found there. authors: the models that
 // changed a linked folder (the review is given to another, when that's on).
 export type KeptReview = { runs: string[]; full?: boolean; reviewed?: boolean; unchecked?: { link: string; found: string[] }[]; authors?: string[] };
+// A step's transcript: the step, the crew member who did it (their id) and the file it is in.
+export type KeptSession = { n: number; who: string; file: string };
+export type Named = { id: string; name: string };
 export type SavedBoard = {
   v: 1;
   run: string;          // the run (expedition) whose plan this is
@@ -47,7 +58,10 @@ export type SavedBoard = {
   steps: PlanStepLine[];
   done: DoneStep[];
   review?: KeptReview;  // missing from a board saved before it was kept
+  sessions?: KeptSession[]; // these two as well
+  named?: Named;
 };
+type Kept = { steps: PlanStepLine[]; done: DoneStep[]; review?: KeptReview; sessions?: KeptSession[]; named?: Named };
 
 const live = new Set<string>(); // runs going in this process that have a board on disk: never someone else's to take over
 const pathOf = (thread: string) => `${RUNS_DIR}/${`${thread}_plan-board`.replace(/[^\w.-]+/g, "_").slice(0, 140)}.json`;
@@ -57,25 +71,29 @@ const valid = (v: any): v is SavedBoard => !!v && v.v === 1 && typeof v.run === 
 const strings = (v: any) => Array.isArray(v) && v.every((x) => typeof x === "string");
 const reviewOk = (r: any): r is KeptReview => !!r && strings(r.runs) && (r.authors === undefined || strings(r.authors))
   && (r.unchecked === undefined || (Array.isArray(r.unchecked) && r.unchecked.every((u: any) => !!u && typeof u.link === "string" && strings(u.found))));
+const sessionsOk = (v: any): v is KeptSession[] => Array.isArray(v) && v.every((s: any) => !!s && Number.isInteger(s.n) && typeof s.who === "string" && typeof s.file === "string");
+const namedOk = (v: any): v is Named => !!v && typeof v.id === "string" && typeof v.name === "string";
 
 // The plan as it stands now. Never a reason for the run to fail: without it, a pick-up is as it was before.
-export function saveBoard(thread: string, run: string, board: { steps: PlanStepLine[]; done: DoneStep[]; review?: KeptReview }) {
+export function saveBoard(thread: string, run: string, board: Kept) {
   try {
-    const out: SavedBoard = { v: 1, run, savedAt: Date.now(), steps: board.steps, done: board.done, ...(board.review ? { review: board.review } : {}) };
+    const out: SavedBoard = { v: 1, run, savedAt: Date.now(), steps: board.steps, done: board.done, ...(board.review ? { review: board.review } : {}),
+      ...(board.sessions?.length ? { sessions: board.sessions } : {}), ...(board.named ? { named: board.named } : {}) };
     writeJsonAtomic(pathOf(thread), out);
     live.add(run);
   } catch { /* the run goes on without a saved copy */ }
 }
 
-// What the run this one replies to left, if it broke off with a plan standing. A review record that
-// doesn't read right is left out, as if the board had been saved before it was kept: the steps still count.
+// What the run this one replies to left, if it broke off with a plan standing. A review record (or
+// the sessions, or who was named) that doesn't read right is left out, as if the board had been saved
+// before it was kept: the steps still count.
 export function boardLeftBy(thread: string, run: string): SavedBoard | null {
   if (live.has(run)) return null;
   const saved = readJsonFile<SavedBoard | null>(pathOf(thread), null);
   if (!valid(saved) || saved.run !== run) return null;
-  if (saved.review === undefined || reviewOk(saved.review)) return saved;
-  const { review: _, ...rest } = saved;
-  return rest;
+  const { review, sessions, named, ...rest } = saved;
+  return { ...rest, ...(review !== undefined && reviewOk(review) ? { review } : {}),
+    ...(sessions !== undefined && sessionsOk(sessions) ? { sessions } : {}), ...(named !== undefined && namedOk(named) ? { named } : {}) };
 }
 
 // The run is over. On its own terms (done, stopped, out of turns…), nothing of it is continued and

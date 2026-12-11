@@ -3,11 +3,12 @@
 // back with lands on the board that stands, as long as the revision kept that step (same number,
 // same words): a step after it sees it done, the board on disk has it, and a run that picks this
 // one up doesn't send it again. A step the revision reworded or dropped finishes without coming back.
+// Below those: what a run picked up after a break still has of the one that broke off (SP-4).
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
-import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from "../../../tests/helpers/fake-api.ts";
+import { startFakeApi, isFirstTurn, lastToolResults, systemText, whoAsks, type Reply } from "../../../tests/helpers/fake-api.ts";
 
 enterSandbox("quartermaster");
 process.env.OUTPOST_STEP_SETTLE_MS = "40"; // how long a step waits for the rest of its turn's dispatches before it's refused
@@ -196,4 +197,122 @@ test("a step still out when the plan is revised is still out on the plan that st
     assert.match(String(await warden), /Warden's report:\nWarden: done\./, "and goes once it's back");
   });
   assert.ok(events.some((e) => e.type === "notice" && /Step 3 is ready, and starts by itself once step 1 is back/.test(e.text)));
+});
+
+// ---------- What a run picked up after a break still has of the one that broke off (SP-4) ----------
+// The run breaks off (its own turn fails) after a step came back done, and a reply picks it up. That
+// step's quest ended on its own terms, so its saved transcript (runstore) went with it: what a fix
+// that follows it goes back with has to come from somewhere that outlives the run.
+
+test("a fix that follows a step finished before the break goes back with that step's transcript", async () => {
+  const sentBack = (b: any) => /Outpost note: you finished this work/.test(JSON.stringify(b.messages.at(-1).content));
+  const first = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up", step: 1 } }] }),
+    () => ({ status: 400 }), // the Quartermaster's own turn fails: the run breaks off with step 1 done
+  ]);
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it in the changelog." } : first.reply(b));
+  await assert.rejects(runExpedition("Look it up, then write it up", { id: "follows-a" }));
+  await runsSettled();
+  assert.deepEqual(boardOn("follows-a")?.done.map((d: any) => d.n), [1]);
+
+  events.length = 0; api.seen.length = 0;
+  const again = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "the version is wrong: look again", follows: 1 } }] }),
+  ]);
+  let kept: any;
+  script = (b) => {
+    if (whoAsks(b) !== "Scout") return again.reply(b);
+    kept = boardOn("follows-a"); // as this run left it, were it to break off too
+    return { text: sentBack(b) ? "Scout: fixed the version." : "Scout: started over." };
+  };
+  assert.equal((await runExpedition("Carry on", { id: "follows-b", replyTo: "follows-a" })).status, "done");
+  assert.equal(kept?.run, "follows-b");
+  assert.deepEqual(kept?.sessions?.map((s: any) => [s.n, s.who]), [[1, "scout"]], "the pick-up keeps where the transcript is, for the run after it");
+  const scout = api.seen.filter((s) => s.who === "Scout").map((s) => s.body.messages);
+  assert.equal(scout.length, 1);
+  assert.equal(scout[0].length, 3, "the brief, the report, and why it's back");
+  assert.match(JSON.stringify(scout[0][0].content), /look it up/, "starting from the brief it was first given");
+  assert.match(JSON.stringify(scout[0][1].content), /Scout: found it in the changelog\./, "its own report is still there");
+  assert.match(JSON.stringify(scout[0][2].content), /you finished this work[\s\S]*the version is wrong: look again/);
+  assert.ok(events.some((e) => e.type === "notice" && /↩ Scout picks step 1's work back up/.test(e.text)));
+  assert.match(again.answers.join("\n"), /Scout's report:\nScout: fixed the version\./);
+});
+
+test("the member the user named is still the one they asked for after the run is picked up", async () => {
+  const first = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: "1. Wizard audits pull request 42\n2. (after 1) Scribe writes it up" } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "wizard", brief: "audit it", step: 1 } }] }),
+    () => ({ status: 400 }),
+  ]);
+  script = (b) => (whoAsks(b) === "Wizard" ? { text: "Wizard: audited." } : first.reply(b));
+  await assert.rejects(runExpedition("Can we have our @wizard audit pull request 42?", { id: "named-a" }));
+  await runsSettled();
+
+  events.length = 0; api.seen.length = 0;
+  const again = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: "1. Wizard audits pull request 42\n2. (after 1) Scribe writes it up" } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "wizard", brief: "look at the tests too", follows: 1 } }] }),
+  ]);
+  let kept: any;
+  script = (b) => {
+    if (whoAsks(b) !== "Wizard") return again.reply(b);
+    kept = boardOn("named-a");
+    return { text: "That's the Warden's job." };
+  };
+  assert.equal((await runExpedition("Carry on", { id: "named-b", replyTo: "named-a" })).status, "done");
+  assert.deepEqual(kept?.named, { id: "wizard", name: "Wizard" }, "and keeps it for the run after it");
+  const qm = api.seen.find((s) => s.who === "Quartermaster")!;
+  assert.match(systemText(qm.body), /## Who the user asked for\nThe user named Wizard in their message/, "the Quartermaster is still told who was asked for");
+  assert.match(again.answers.join("\n"), /The user asked for Wizard by name, so don't send it to Warden on your own\. Ask the user/,
+    "their turning it down goes to the user, not on to the Warden");
+});
+
+// The first run of each of the two below: @scout named, step 1 done by the Scout, then the break.
+async function brokeOffAfterStep1(id: string) {
+  const first = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up", step: 1 } }] }),
+    () => ({ status: 400 }),
+  ]);
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it." } : first.reply(b));
+  await assert.rejects(runExpedition("Can our @scout look it up, then write it up?", { id }));
+  await runsSettled();
+  events.length = 0; api.seen.length = 0;
+}
+async function pickUpWithFix(id: string, replyTo: string) {
+  const again = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look again", follows: 1 } }] }),
+  ]);
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: looked again." } : again.reply(b));
+  assert.equal((await runExpedition("Carry on", { id, replyTo })).status, "done");
+  return {
+    scout: api.seen.filter((s) => s.who === "Scout").map((s) => s.body.messages.length),
+    system: systemText(api.seen.find((s) => s.who === "Quartermaster")!.body),
+    backWith: events.some((e) => e.type === "notice" && /↩ Scout picks step 1's work back up/.test(e.text)),
+  };
+}
+
+test("a board saved before these were kept is picked up as it always was: the fix starts cold, and nobody is taken as named", async () => {
+  await brokeOffAfterStep1("older-a");
+  const path = `${RUNS_DIR}/older-a_plan-board.json`;
+  const { sessions, named, ...older } = JSON.parse(readFileSync(path, "utf8"));
+  assert.ok(sessions?.length && named, "this run kept both");
+  writeFileSync(path, JSON.stringify(older));
+  const r = await pickUpWithFix("older-b", "older-a");
+  assert.deepEqual(r.scout, [1], "the brief alone, as before");
+  assert.equal(r.backWith, false);
+  assert.doesNotMatch(r.system, /## Who the user asked for/);
+});
+
+test("a step's transcript that is no longer where it was kept: the fix starts cold instead of failing", async () => {
+  await brokeOffAfterStep1("gone-a");
+  const board = boardOn("gone-a");
+  rmSync(board.sessions[0].file);
+  const r = await pickUpWithFix("gone-b", "gone-a");
+  assert.deepEqual(r.scout, [1]);
+  assert.equal(r.backWith, false, "nobody is told it went back with what isn't there");
+  assert.match(r.system, /## Who the user asked for\nThe user named Scout/);
 });

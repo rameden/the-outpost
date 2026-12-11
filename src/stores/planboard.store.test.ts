@@ -1,7 +1,7 @@
 // A run's plan board on disk: who may restore it, when it goes, and that it is never taken for a transcript.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("planboard-store");
@@ -53,6 +53,26 @@ test("what review needs of the work is kept with the board; a record of it that 
   const left = boardLeftBy("t-review", "run-a");
   assert.equal(left?.review, undefined, "as if it were saved before this was kept");
   assert.deepEqual(left?.done, done);
+});
+
+test("where each step's transcript is and who the user named go with the board; ones that don't read right are left out, and the rest still counts", () => {
+  const sessions = [{ n: 1, who: "scribe", file: "/camp/agents/scribe/sessions/2026-12-11.json" }];
+  const named = { id: "wizard", name: "Wizard" };
+  saveBoard("t-kept", "run-a", { steps, done, sessions, named });
+  closeBoard("t-kept", "run-a", true);
+  const left = boardLeftBy("t-kept", "run-a");
+  assert.deepEqual([left?.sessions, left?.named], [sessions, named]);
+  assert.equal(statSync(file("t-kept")).mode & 0o777, 0o600, "the board is the owner's alone");
+  assert.equal(statSync(RUNS_DIR).mode & 0o777, 0o700, "and so is its folder");
+  // Nothing to keep: neither is written.
+  saveBoard("t-kept", "run-b", { steps, done, sessions: [] });
+  closeBoard("t-kept", "run-b", true);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(file("t-kept"), "utf8"))).sort(), ["done", "run", "savedAt", "steps", "v"]);
+  writeFileSync(file("t-kept"), JSON.stringify({ v: 1, run: "run-a", steps, done, sessions: [{ n: "1", who: "scribe" }], named: "Wizard" }));
+  const odd = boardLeftBy("t-kept", "run-a");
+  assert.equal(odd?.sessions, undefined, "as if it were saved before these were kept");
+  assert.equal(odd?.named, undefined);
+  assert.deepEqual(odd?.done, done);
 });
 
 test("the board is never taken for a transcript, and one nobody came back for is removed with them", () => {
