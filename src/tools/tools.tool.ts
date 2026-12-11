@@ -640,7 +640,8 @@ function shellFor(self: string, was: string): Tool {
         "(or a folder inside it) to run in a linked project, e.g. its tests or git commands. Simple read-only commands " +
         "(ls, git status, git diff, git log…) run right away. Other commands either run in a sandbox without asking " +
         "(no network; writes only inside that project and your own outputs folder) when the user has turned the sandbox on, " +
-        "or wait for the user's approval. Commands stop after " + SHELL_LIMIT + ". Write logs and results you'll want later into your " +
+        "or wait for the user's approval. Read and search files with read_file, grep and glob (several at once is fine), not cat, find or a loop here: " +
+        "they don't wait for approval. Commands stop after " + SHELL_LIMIT + ". Write logs and results you'll want later into your " +
         "outputs folder (or the project), not /tmp: what's there is part of the record of your work, and /tmp isn't. " +
         "In a command, name your outputs folder \"$OUTPUTS\" (e.g. npm test > \"$OUTPUTS/test.log\") and the outpost's folder \"$OUTPOST\": " +
         "both are absolute, so they mean the same folder wherever the command runs, while camp/… would mean a folder inside the project. " +

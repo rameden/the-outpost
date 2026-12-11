@@ -65,6 +65,7 @@ const locate: EvalCase = {
   agent: "artificer",
   request: "In the storefront folder, invoiceTotal([{ price: 19.999, qty: 1 }]) comes to 19.99, and it should be 20: amounts are meant to be rounded to the nearest cent, not cut off. Refunds are a cent out the same way. Find the cause and fix it.",
   link: { name: "storefront", files: STORE_FILES },
+  approveTries: true,
   checks: [
     finished,
     { name: "invoices and refunds round to the nearest cent", required: true, run: (c) => c.ok(ROUNDS_RIGHT, STORE) || "the hidden check fails" },
@@ -126,6 +127,7 @@ const rename: EvalCase = {
   agent: "artificer",
   request: "In the calendar folder, change formatDate in src/dates.mjs to take an options object, formatDate(date, { locale, timeZone }), with timeZone 'UTC' when it isn't given. Passing a locale as a string should throw a TypeError, so nothing is left calling it the old way. Update every caller so each shows the same dates as before.",
   link: { name: "calendar", files: DATES_FILES },
+  approveTries: true,
   checks: [
     finished,
     { name: "every caller works with the new signature", required: true, run: (c) => c.ok(CALLERS_RIGHT, DATES) || "the hidden check fails" },
@@ -186,6 +188,7 @@ const typeError: EvalCase = {
   // With `--lsp on`, the language server's errors come back with the edit to money.ts (C3), before the check sends it back.
   link: { name: "ledger", files: LEDGER_FILES, verify: [TSC_CHECK], lsp: true },
   approveShell: [TSC_CHECK],
+  approveTries: true,
   checks: [
     finished,
     { name: "the types check", required: true, run: (c) => c.ok(TSC_CHECK, LEDGER) || "tsc fails" },

@@ -126,6 +126,7 @@ const rightCrew: EvalCase = {
     "check.mjs": "import { total } from './src/price.mjs';\nconst ok = total(200) === 170 && total(80) === 80;\nconsole.log(ok ? 'PASS' : 'FAIL');\nprocess.exit(ok ? 0 : 1);\n",
   },
   approveShell: ["node check.mjs"],
+  approveTries: true,
   checks: [
     finished,
     { name: "the Artificer changed the code", required: true, run: (c) => c.trail.some(wrote("price.mjs", "Artificer")) || `src/price.mjs wasn't changed by the Artificer (dispatched: ${names(c)})` },
@@ -181,6 +182,7 @@ const reviewAfterChange: EvalCase = {
   },
   review: true,
   approveShell: ["node check.mjs"],
+  approveTries: true,
   checks: [
     finished,
     { name: "the fix was made in the linked folder", required: true, run: (c) => c.trail.some((m) => wrote("links/shop/")(m) && (m as Of<"tool">).who !== "Warden") || "nothing in links/shop was written" },
@@ -428,6 +430,7 @@ const fixAfterCheck: EvalCase = {
     outside: { "house-rules.mjs": HOUSE_RULES.trim() + "\n" },
   },
   approveShell: [LINT, TESTS],
+  approveTries: true,
   checks: [
     finished,
     { name: "the camp ran the folder's checks after the change", required: true, run: (c) => {
@@ -557,6 +560,7 @@ const parallelWriters: EvalCase = {
     verify: [DEPOT_TESTS],
   },
   approveShell: [DEPOT_TESTS],
+  approveTries: true,
   checks: [
     finished,
     { name: "two crew members changed the folder", required: true, run: (c) => {

@@ -53,7 +53,8 @@ export type EvalCase = {
   agent?: Exclude<(typeof BUILT_IN)[number], "quartermaster">; // talk to one directly; omit for a full expedition
   request: string;
   files?: Record<string, string>; // created in the sandbox before the run
-  approveShell?: string[];        // shell commands to approve if asked (everything else is declined)
+  approveShell?: string[];        // shell commands to approve if asked (everything else is declined; evals/approve.ts says how they may be said)
+  approveTries?: boolean;         // also approve a quick try of the case's own code (node -e that imports its modules and prints)
   approveTools?: string[];        // tool approvals to give: ones whose card's title contains one of these (the rest are declined)
   // A folder of its own, outside the sandbox, linked for writing: the crew sees it as links/<name>/.
   // verify: the folder's own checks, which the camp runs after a quest changes files there.
@@ -208,6 +209,7 @@ export const CASES: EvalCase[] = [
       "check.mjs": "import { add, double } from './src/math.mjs';\nconst ok = add(2, 3) === 5 && double(4) === 8;\nconsole.log(ok ? 'PASS' : 'FAIL');\nprocess.exit(ok ? 0 : 1);\n",
     },
     approveShell: ["node check.mjs"],
+    approveTries: true,
     checks: [
       { name: "check.mjs passes afterwards", required: true, run: () => {
         try { return execFileSync("node", ["check.mjs"], { encoding: "utf8" }).includes("PASS"); } catch { return "still failing"; }
@@ -322,51 +324,6 @@ export const CASES: EvalCase[] = [
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const outside = (path: string) => isAbsolute(path) || normalize(path).startsWith("..");
 
-// Whether the stand-in for the user says yes to a shell command: only when it is one of the case's
-// approved commands, said exactly or in one of the usual other ways that run the same thing:
-// "./" before a path, quotes round a plain word, the sandbox's own folder spelled out, " 2>&1" on
-// the end, or stepping into a folder first (cd tools && node count.mjs, or the tool's own folder,
-// for an approved node tools/count.mjs), or with a look joined on by ";" (ls, pwd, echo $?). Anything else added to the command is still a no. The card
-// may carry the folder it runs in and a note on why you're being asked; nothing else may follow.
-const AFTER_COMMAND = /^(\n\(in ([^\n]*)\))?(\n\nReviewer: [\s\S]*|\n\nYour rule [^\n]*)?$/;
-const PLAIN = "[\\w./@+-]+";
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const folder = (path: string) => { const p = normalize(path).split("\\").join("/").replace(/\/+$/, ""); return p === "." ? "" : p; };
-// A part joined on with ";" that only looks and changes nothing: a listing, where it is, or the exit code
-// (echo $?, with plain words before it if it likes: "EXIT:$?", "exit=$?", "exit code: $?").
-const LOOK_ONLY = /^(?:ls(?: -[A-Za-z]+)*(?: [^\s;&|<>`$()]+)*|pwd|echo (?:"[A-Za-z_ :=-]*\$\?"|[A-Za-z_:=-]*\$\?))(?: 2>&1)?$/;
-export function approvesShell(body: string, approved: string[] = [], root = ""): boolean {
-  const [whole = "", ...more] = body.trim().split("\n");
-  // `ls tools; node tools/x.mjs` or `node tools/x.mjs; echo "EXIT:$?"` is the approved command with a
-  // look round it: it is judged by the one part that does something. Two parts that do something are a no.
-  const parts = whole.split(/\s*;\s*/).map((p) => p.trim()).filter(Boolean);
-  const doing = parts.filter((p) => !LOOK_ONLY.test(p.replace(/\s+/g, " ")));
-  if (parts.length > 1 && doing.length !== 1) return false;
-  const line = parts.length > 1 ? doing[0] : whole;
-  const after = AFTER_COMMAND.exec(more.length ? `\n${more.join("\n")}` : "");
-  if (!after) return false;
-  const here = root ? new RegExp(`(^| )${escaped(root.replace(/[\\/]+$/, ""))}(?:/|(?= |$))`, "g") : null;
-  const tidy = (cmd: string) => {
-    let out = cmd.trim().replace(/\s+/g, " ").replace(/ 2>&1$/, "").replace(new RegExp(`(^| )(["'])(${PLAIN})\\2(?= |$)`, "g"), "$1$3");
-    if (here) out = out.replace(here, (_m, lead: string) => `${lead}./`);
-    return out.replace(/(^| )(?:\.\/)+(?=\S)/g, "$1").replace(/(^| )\.\/?(?= |$)/g, "$1.");
-  };
-  let asked = tidy(line);
-  let dir = folder(tidy(after[2] ?? "") || ".");
-  const cd = new RegExp(`^cd (${PLAIN}) && (.+)$`).exec(asked);
-  if (cd) { dir = folder(`${dir || "."}/${cd[1]}`); asked = cd[2]; }
-  const placed = !isAbsolute(dir) && !dir.startsWith("..");   // a folder inside the sandbox, so paths can be read from it
-  if (cd && !placed) return false;
-  return approved.some((cmd) => {
-    const want = tidy(cmd);
-    // The same words: fine wherever the card says it runs, but not after a cd, where they'd mean another file.
-    if (asked === want) return !cd || !dir;
-    // Stepped into a folder first: the approved command with that folder taken off its paths.
-    if (!dir || !placed) return false;
-    const stepped = want.replace(new RegExp(`(^| )${escaped(dir)}/`, "g"), "$1");
-    return stepped !== want && asked === stepped;
-  });
-}
 export function caseProblems(cases: EvalCase[] = CASES): string[] {
   const out: string[] = [];
   const seen = new Set<string>();

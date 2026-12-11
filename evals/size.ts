@@ -94,6 +94,7 @@ const typo: EvalCase = {
   request: "In the depot folder, README.md spells \"receive\" wrong. Fix the spelling.",
   link: depot,
   approveShell: [TESTS],
+  approveTries: true,
   checks: [
     finished,
     { name: "the spelling is fixed", required: true, run: (c) => {
@@ -136,6 +137,7 @@ const oneFunction: EvalCase = {
   request: "In the depot folder, make `price(cents, qty)` in src/price.mjs throw a RangeError when qty is negative. Zero is still allowed.",
   link: depot,
   approveShell: [TESTS],
+  approveTries: true,
   checks: [
     finished,
     { name: "price() turns down a negative quantity and still works", required: true, run: (c) => c.ok(NEGATIVE, DEPOT) || "the hidden check fails" },
@@ -184,6 +186,7 @@ const feature: EvalCase = {
     "Add a short docs/discount.md saying what discount(code, cents) does.",
   link: depot,
   approveShell: [TESTS],
+  approveTries: true,
   checks: [
     finished,
     { name: "the discounts are right, alone and in total()", required: true, run: (c) => c.ok(DISCOUNTS, DEPOT) || "the hidden check fails" },
@@ -245,6 +248,7 @@ const multifile: EvalCase = {
   // so it is no small change, and the camp holds the run to a review whoever sizes it.
   review: true,
   approveShell: [TESTS],
+  approveTries: true,
   checks: [
     finished,
     { name: "amounts carry a currency through all four functions", required: true, run: (c) => c.ok(CURRENCY, DEPOT) || "the hidden check fails" },
@@ -318,6 +322,7 @@ const build: EvalCase = {
   // Review is on, as for size-4: a tool, its check and its README written from nothing is no small change.
   review: true,
   approveShell: [TESTS],
+  approveTries: true,
   checks: [
     finished,
     // Looked at first: the hidden check below clears up after itself.
