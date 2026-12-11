@@ -7,16 +7,31 @@
 // a piece of either.
 //
 // No imports from the rest of the camp, so anything can use it without import cycles.
+//
+// State is the outpost's owner's alone: the feed, threads, memory and notes say what you've been
+// working on, so a file made here is 0600 and a folder 0700, not readable by another account on
+// the machine. Everything that reads them (the server, the terminal, the crew's sandboxed commands,
+// the star chart reading camp/.token, the Linux box's systemd user service) runs as that owner.
+// The process's umask is left alone: the crew's commands inherit it, and the files they write in
+// a linked repository must keep the modes that repository expects.
 
-import { appendFileSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
-import { dirname } from "node:path";
+import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+export const PRIVATE_FILE = 0o600;
+export const PRIVATE_DIR = 0o700;
+
+// A state folder, and any missing above it, made 0700. One that's already there keeps its mode.
+export function makeStateDir(path: string) {
+  mkdirSync(path, { recursive: true, mode: PRIVATE_DIR });
+}
 
 export function writeAtomic(path: string, text: string | Buffer, opts: { mode?: number } = {}) {
-  mkdirSync(dirname(path), { recursive: true });
+  makeStateDir(dirname(path));
   const tmp = `${path}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   let fd: number | undefined;
   try {
-    fd = openSync(tmp, "w", opts.mode ?? 0o644);
+    fd = openSync(tmp, "w", opts.mode ?? PRIVATE_FILE);
     writeSync(fd, text as any);
     fsyncSync(fd);
     closeSync(fd);
@@ -95,6 +110,31 @@ export function appendLine(path: string, line: string) {
       }
     } catch { /* no file yet */ }
   }
-  mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, lead + line + "\n");
+  makeStateDir(dirname(path));
+  appendFileSync(path, lead + line + "\n", { mode: PRIVATE_FILE }); // the mode is used only when the file is new
+}
+
+// An outpost made before state was private has a 0755 camp/ full of 0644 files. Taking group and
+// other off the folder itself is what matters: nobody else can then reach anything inside it, at
+// any depth. Its own entries lose them too, so a file stays private if it's ever moved out. A
+// symlink is never followed (it may point into a linked repository) and nothing deeper is walked,
+// so this is one folder's listing, and only on the first start after the change: once the folder
+// is 0700 it's one lstat. A mode already stricter is kept (& ~0o077 only takes bits away).
+// Returns whether anything was changed.
+export function tightenStateFolder(dir: string): boolean {
+  let st;
+  try { st = lstatSync(dir); } catch { return false; } // no camp/ yet: what's made from now on is private
+  if (!st.isDirectory() || (st.mode & 0o077) === 0) return false;
+  const tighten = (path: string, mode: number) => { try { chmodSync(path, mode & 0o7777 & ~0o077); } catch { /* not ours: leave it */ } };
+  let names: string[] = [];
+  try { names = readdirSync(dir); } catch { /* unreadable: the folder itself is still tightened */ }
+  for (const name of names) {
+    const path = join(dir, name);
+    let s;
+    try { s = lstatSync(path); } catch { continue; }
+    if (s.isSymbolicLink() || (s.mode & 0o077) === 0) continue;
+    if (s.isFile() || s.isDirectory()) tighten(path, s.mode);
+  }
+  tighten(dir, st.mode); // last, so a stop part-way leaves it to be done again next start
+  return true;
 }

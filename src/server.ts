@@ -45,6 +45,8 @@ import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
 import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
 import { takesSignal } from "./utils/signals.js";
+import { tightenStateFolder } from "./utils/atomic.js";
+import { CAMP, outpostPath } from "./config/paths.js";
 import { listener } from "./routes/router.js";
 import { ACCESS, HERE, PORT, fromElsewhere, linkAt } from "./services/outposts/here.service.js";
 import { TOKEN } from "./services/outposts/key.service.js";
@@ -71,6 +73,9 @@ attachConsole(() => ({ lead: CREW.quartermaster.name, back: word("back"), say })
 // running finds the port taken and goes, having written nothing to the running one's record.
 // It all runs in one go as the port opens, before the first request can be answered.
 function startCamp() {
+  // An outpost from before state was private: its camp/ made 0700, and what's at its top 0600/0700, once (atomic.ts).
+  tightenStateFolder(outpostPath(CAMP));
+
   // ---------- Event buffer + live streams (livefeed.service.ts) ----------
   startLiveFeed();
 

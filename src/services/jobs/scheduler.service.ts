@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, 
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
-import { writeJsonAtomic } from "../../utils/atomic.js";
+import { PRIVATE_FILE, makeStateDir, writeJsonAtomic } from "../../utils/atomic.js";
 import { giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
 import { turnsOf } from "../../stores/threads.store.js";
@@ -273,8 +273,8 @@ export function underEntry(body: string): string {
 }
 
 export function toInbox(heading: string, body: string) {
-  mkdirSync(campDir(), { recursive: true });
-  appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${underEntry(body)}\n`);
+  makeStateDir(campDir());
+  appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${underEntry(body)}\n`, { mode: PRIVATE_FILE });
   emit({ type: "changed", what: "inbox" });
 }
 

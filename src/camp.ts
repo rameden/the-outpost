@@ -14,6 +14,8 @@ import { isAutoChoice } from "./services/routing/routing.service.js";
 import { adhdRepliesOn, setAdhdReplies, agentSettings, setAgentSettings, budgetUsd, setBudgetUsd, campRuntime, setRuntime, TURNS_MIN, TURNS_MAX, type Effort } from "./services/outposts/settings.service.js";
 import { claudeLogin } from "./providers/claude-code.provider.js";
 import { ROSTER } from "./config/roster.js";
+import { CAMP, outpostPath } from "./config/paths.js";
+import { tightenStateFolder } from "./utils/atomic.js";
 import { QM_DEFAULTS } from "./services/run/quartermaster.service.js";
 import type { CrewId } from "./services/crew/crew.service.js";
 import { runExpedition, runDirect } from "./services/run/quartermaster.service.js";
@@ -401,6 +403,7 @@ async function stoppable<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T
 }
 
 async function main() {
+  tightenStateFolder(outpostPath(CAMP)); // camp/ private, once, for an outpost from before it was (atomic.ts)
   console.log(`${sign()}  ${w("ready")}. Type a request for the ${CREW.quartermaster.name}, or /help.`);
   await describeRuntime();
   await joinPrompts();
