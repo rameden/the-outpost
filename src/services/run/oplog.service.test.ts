@@ -279,3 +279,302 @@ test("a run that picked up and broke off before it got to the work leaves that w
   ranFor("t-moved:artificer", "e7:q1:artificer:1", "e7", { key: "quest" }, tag, "tagged").end();
   assert.equal(reused(new OpJournal("t-moved:artificer", "e8:q2:artificer:1", ["e2", "e1"], "e8", { key: "step:2" }), push), undefined);
 });
+
+// ---------- Under repeated failure ----------
+// Every journaled tool, broken off at each point a call can be in, and picked up three times in a
+// row: what it changes outside must change at most once, and each run that doesn't redo a call
+// says so. The tools are stand-ins: what matters is the name (journals() decides by it) and an
+// effect counted outside the run, as a remote would count pushes or comments.
+const { JOURNALED } = await import("./oplog.service.ts");
+const { writeFileSync, statSync } = await import("node:fs");
+
+// A change for each journaled tool (tickets and calendar journal only their changes).
+const CHANGES: Record<string, object> = {
+  tickets: { action: "create", title: "Login fails" },
+  calendar: { action: "add", summary: "Standup", start: "2026-12-12T09:00" },
+  bash: { command: "gh pr create --fill" },
+  write_file: { path: "notes.md", content: "hello" },
+  edit_file: { path: "notes.md", old_string: "hello", new_string: "hi" },
+  post_review: { number: 7, event: "COMMENT", body: "Looks fine" },
+  describe_pull_request: { number: 7 },
+  generate_image: { prompt: "a fox", path: "fox.png" },
+  browser_click: { ref: "ref_12" },
+  browser_type: { ref: "ref_5", text: "hello" },
+  browser_key: { key: "Enter" },
+  figma_comment: { file: "abc", message: "Spacing is off" },
+  bug_report_replay: { id: "r1" },
+};
+// Where a run breaks off, as a crash leaves it.
+const STAGES = ["before started", "after started", "after the effect", "after done"] as const;
+type Stage = (typeof STAGES)[number];
+type Journal = InstanceType<typeof OpJournal>;
+
+// Something outside the run, made by one tool: it counts its effects, and a call can be held at a
+// stage forever (the outpost died there: the promise never settles, nothing more is written).
+function outside(name: string, o: { reconcile?: boolean } = {}) {
+  const s = { effects: 0, hold: null as null | "before" | "after" };
+  const never = new Promise<never>(() => {});
+  const tool: any = {
+    def: { name, description: name, input_schema: { type: "object" as const, properties: {} } },
+    run: async () => {
+      if (s.hold === "before") return never;
+      s.effects++;
+      if (s.hold === "after") return never;
+      return `${name} made change ${s.effects}`;
+    },
+  };
+  // A tool that can look for its own effect (generate_image looks for the file it would have written).
+  if (o.reconcile) tool.reconcile = async () => (s.effects ? { state: "done", result: `${name} made change ${s.effects}` } : { state: "not_done" });
+  return { s, tool };
+}
+const tick = () => new Promise((ok) => setImmediate(ok));
+
+// The crew as it's told to act: it makes the call; told the outcome isn't known, it looks (here,
+// at the effect count) and makes the call again only if nothing was done.
+async function crewCalls(tool: ReturnType<typeof journaled>, input: object, s: { effects: number }): Promise<string> {
+  try {
+    return String(await tool.run!(input));
+  } catch (err: any) {
+    if (!/its outcome was never recorded/.test(err.message)) return `failed: ${err.message}`;
+    if (s.effects > 0) return "checked: it had taken effect";
+    return String(await tool.run!(input));
+  }
+}
+
+// One run of the crew member: picks up the run before (if any), makes the call, and breaks off at
+// the stage given (or finishes). seed: the call counts its transcript held when it was last saved.
+// call: false for a crew member whose restored transcript already has the call's answer, so it
+// doesn't ask for it again.
+async function oneRun(task: string, n: number, name: string, input: object, out: ReturnType<typeof outside>, stage: Stage | "finish", seed: [string, number][], call = true) {
+  const j: Journal = new OpJournal(task, `e${n}:q1:scribe:${n}`, n > 1 ? `e${n - 1}` : undefined, `e${n}`);
+  j.begin();
+  j.seedCounts(seed);
+  const saved = j.callCounts(); // the transcript as saved with the call asked for, before its result
+  const notices: string[] = [];
+  const tool = journaled(out.tool, j, (t) => notices.push(t));
+  if (stage === "before started" || !call) { if (stage === "finish") j.end(); else j.abandon(); return { notices, saved, said: undefined, after: saved }; }
+  out.s.hold = stage === "after started" ? "before" : stage === "after the effect" ? "after" : null;
+  let said: string | undefined;
+  const going = crewCalls(tool, input, out.s).then((t) => { said = t; });
+  if (out.s.hold) { for (let i = 0; i < 5; i++) await tick(); } else await going; // held: it never comes back
+  out.s.hold = null;
+  const after = j.callCounts(); // the transcript as saved once the call's answer is in it
+  if (stage === "finish") j.end(); else j.abandon();
+  return { notices, saved, said, after };
+}
+
+test("the matrix covers every journaled tool", () => {
+  assert.deepEqual(Object.keys(CHANGES).sort(), [...JOURNALED].sort(), "a tool added to JOURNALED needs a change here");
+  for (const [name, input] of Object.entries(CHANGES)) assert.ok(journals(name, input), name);
+});
+
+// answered: whether a run that was handed an answer (reused, or "not run: check first") had its
+// transcript saved with that answer in it before it broke off.
+async function brokenOff(name: string, input: object, stage: Stage, answered: boolean, o: { reconcile?: boolean } = {}) {
+  const out = outside(name, o);
+  const task = `t-m-${stage.replace(/\s+/g, "-")}-${answered ? "saved" : "lost"}-${name}${o.reconcile ? "-r" : ""}:scribe`;
+  let seed: [string, number][] = [];
+  let known = false; // a transcript saved with the call's answer in it
+  const told: string[] = [];
+  // Run 1 breaks off; runs 2 to 4 pick it up and break off at the same point; run 5 finishes.
+  for (let n = 1; n <= 4; n++) {
+    const r = await oneRun(task, n, name, input, out, stage, seed, !known);
+    told.push(...r.notices);
+    if (!known) seed = answered && r.said !== undefined ? r.after : r.saved;
+    known ||= answered && r.said !== undefined;
+  }
+  const last = await oneRun(task, 5, name, input, out, "finish", seed, !known);
+  told.push(...last.notices);
+  return { effects: out.s.effects, told, last };
+}
+
+for (const stage of ["before started", "after started", "after done"] as const) {
+  test(`every journaled tool broken off ${stage}, three times in a row: the change is made at most once, and what wasn't redone is said`, async () => {
+    for (const [name, input] of Object.entries(CHANGES)) {
+      // after done: each run breaks off before its transcript is saved with the reused answer, so
+      // the next one is asked for the same call again under the same id.
+      const { effects, told, last } = await brokenOff(name, input, stage, false);
+      assert.equal(effects, 1, `${name} broken off ${stage}: made once, and only once`);
+      if (stage === "after done") {
+        assert.match(last.said!, /Recorded result reused[\s\S]*made change 1/, `${name}: the last run is handed what was done`);
+        assert.equal(told.filter((t) => /isn't run a second time/.test(t)).length, 4, `${name}: each run after the first says it didn't redo it`);
+      }
+      if (stage === "after started") assert.ok(told.some((t) => /whether it took effect isn't known/.test(t)), `${name}: the run says it held the call back`);
+    }
+  });
+}
+
+test("every journaled tool broken off after its effect, picked up three times, each run saving its answer before it breaks off: made once", async () => {
+  for (const [name, input] of Object.entries(CHANGES)) {
+    const { effects, told, last } = await brokenOff(name, input, "after the effect", true);
+    assert.equal(effects, 1, `${name}: made once`);
+    assert.equal(told.filter((t) => /whether it took effect isn't known/.test(t)).length, 1, `${name}: held back and said so`);
+    assert.equal(last.said, undefined, "nothing left to call: the transcript has the answer");
+  }
+});
+
+test("a tool that can look for its own effect settles a call broken off after it, however often the run breaks off", async () => {
+  for (const answered of [true, false]) {
+    const { effects, told } = await brokenOff("generate_image", CHANGES.generate_image, "after the effect", answered, { reconcile: true });
+    assert.equal(effects, 1);
+    assert.ok(told.some((t) => /confirmed to have taken effect/.test(t)));
+  }
+});
+
+test("O2: a call held back as unknown is made again by the next run if the run that held it back broke off before saving that answer",
+  { todo: "O2 in notes/hardening/run-loop/oplog.md: the surfaced mark lets the next identical call run, though no transcript has the warning" }, async () => {
+    const { effects } = await brokenOff("bash", CHANGES.bash, "after the effect", false);
+    assert.equal(effects, 1, "the pull request is opened again");
+  });
+
+test("O1: a command with a check in it that also changes something is journaled",
+  { todo: "O1 in notes/hardening/run-loop/oplog.md: journals() skips any bash command with a check anywhere in it" }, () => {
+    for (const command of ["npm test && git push origin main", "npm run build && npm publish", "git status && git commit -am wip", "git diff; gh pr create --fill",
+      "make test && make deploy", "git push origin main && npm test", "gh pr create --fill; git status"]) {
+      assert.equal(journals("bash", { command }), true, command);
+    }
+  });
+
+test("the same call made twice on purpose in one run runs twice; picked up, both are reused in order and a third runs", async () => {
+  const out = outside("bash");
+  const one = new OpJournal("t-twice-on-purpose:artificer", "e1:q1:artificer:1", undefined, "e1");
+  one.begin();
+  const tool = journaled(out.tool, one, () => {});
+  const deploy = { command: "./deploy.sh staging" };
+  assert.equal(await tool.run!(deploy), "bash made change 1");
+  assert.equal(await tool.run!(deploy), "bash made change 2", "a second deploy is a second deploy");
+  one.abandon(); // broke off before the transcript saved either answer
+  const two = new OpJournal("t-twice-on-purpose:artificer", "e2:q1:artificer:2", "e1", "e2");
+  two.begin();
+  const notes: string[] = [];
+  const again = journaled(out.tool, two, (t) => notes.push(t));
+  assert.match(String(await again.run!(deploy)), /Recorded result reused[\s\S]*made change 1$/);
+  assert.match(String(await again.run!(deploy)), /Recorded result reused[\s\S]*made change 2$/);
+  assert.equal(await again.run!(deploy), "bash made change 3", "one more than the run before made");
+  assert.equal(notes.length, 2);
+  two.end();
+});
+
+test("two crew members making the same call each make it; picked up, each gets its own back and neither repeats", async () => {
+  const out = outside("bash");
+  const push2 = { command: "git push origin feature" };
+  for (const who of ["scribe", "artificer"]) {
+    const j = new OpJournal(`t-both:${who}`, `e1:q-${who}:${who}:1`, undefined, "e1");
+    j.begin();
+    await journaled(out.tool, j, () => {}).run!(push2);
+    j.abandon();
+  }
+  assert.equal(out.s.effects, 2, "one each: two crew members, two calls");
+  for (const who of ["scribe", "artificer"]) {
+    const j = new OpJournal(`t-both:${who}`, `e2:q-${who}:${who}:2`, "e1", "e2");
+    j.begin();
+    assert.match(String(await journaled(out.tool, j, () => {}).run!(push2)), /Recorded result reused/, who);
+    j.end();
+  }
+  assert.equal(out.s.effects, 2);
+});
+
+test("two quests of one crew member make the same call side by side: each picks up its own, neither repeats", async () => {
+  const out = outside("bash");
+  const pr = { command: "gh pr create --fill" };
+  // Same crew member, same expedition, one journal file, the same operation id for both calls.
+  const a = new OpJournal("t-side:artificer", "e1:q1:artificer:1", undefined, "e1", { key: "step:1" });
+  const b = new OpJournal("t-side:artificer", "e1:q2:artificer:2", undefined, "e1", { key: "step:2" });
+  a.begin(); b.begin();
+  await journaled(out.tool, a, () => {}).run!(pr);
+  out.s.hold = "after"; // b's is cut off after it took effect
+  void journaled(out.tool, b, () => {}).run!(pr);
+  for (let i = 0; i < 5; i++) await tick();
+  out.s.hold = null;
+  a.abandon(); b.abandon();
+  assert.equal(out.s.effects, 2);
+  const a2 = new OpJournal("t-side:artificer", "e2:q1:artificer:1", "e1", "e2", { key: "step:1" });
+  a2.begin();
+  assert.match(String(await journaled(out.tool, a2, () => {}).run!(pr)), /Recorded result reused[\s\S]*made change 1$/, "a's own, not b's");
+  a2.end();
+  const b2 = new OpJournal("t-side:artificer", "e2:q2:artificer:2", "e1", "e2", { key: "step:2" });
+  b2.begin();
+  await assert.rejects(journaled(out.tool, b2, () => {}).run!(pr), /its outcome was never recorded/, "b's is held back, not handed a's result");
+  b2.end();
+  assert.equal(out.s.effects, 2);
+});
+
+test("a journal whose last line was torn by a crash: the torn record is skipped on the safe side, and what's written after it reads back", async () => {
+  const task = "t-torn:scribe";
+  const out = outside("bash");
+  const pr = { command: "gh pr create --fill" };
+  // Run 1 made the call, and the crash came as its "done" line was being written: half of it is on
+  // disk, with no newline. (Written by hand: this process has never appended to the file, as a
+  // process started after the crash hasn't. One that had would have checked its end already.)
+  const op = new OpJournal(task, "x").opId("bash", pr);
+  out.s.effects = 1;
+  const done = JSON.stringify({ kind: "done", run: "e1:q1:scribe:1", op, tool: "bash", at: 3, result: "bash made change 1" });
+  writeFileSync(journalOf(task), [{ kind: "run_start", run: "e1:q1:scribe:1", at: 1, exp: "e1" }, { kind: "started", run: "e1:q1:scribe:1", op, tool: "bash", at: 2 }]
+    .map((r) => JSON.stringify(r)).join("\n") + "\n" + done.slice(0, 40));
+  // Picked up (in a new process: the first write checks for a torn end): the call is started
+  // with no outcome, so it's held back, not run again and not taken as done.
+  const two = new OpJournal(task, "e2:q1:scribe:2", "e1", "e2");
+  two.begin();
+  const notes: string[] = [];
+  await assert.rejects(journaled(out.tool, two, (t) => notes.push(t)).run!(pr), /its outcome was never recorded/);
+  assert.equal(out.s.effects, 1);
+  two.abandon();
+  // Run 2's lines sit on lines of their own after the torn one, so run 3 still finds them.
+  const three = new OpJournal(task, "e3:q1:scribe:3", "e2", "e3");
+  assert.deepEqual(three.priorOf(three.opId("bash", pr)), { tool: "bash", started: true, surfaced: true });
+  const back = readFileSync(journalOf(task), "utf8").split("\n").filter(Boolean);
+  assert.equal(back.filter((l) => { try { JSON.parse(l); return false; } catch { return true; } }).length, 1, "only the torn line is unreadable");
+});
+
+test("a large journal: a call costs an append, not a read of the file; the file is read whole only as a run starts and ends", async (ctx) => {
+  const task = "t-large:artificer";
+  const big = "x".repeat(2_000);
+  // Three runs that broke off in turn, each with 1,000 finished calls of 2 KB each, carried on.
+  for (let n = 1; n <= 3; n++) {
+    const j = new OpJournal(task, `e${n}:q1:artificer:${n}`, n > 1 ? `e${n - 1}` : undefined, `e${n}`);
+    j.begin();
+    for (let i = 0; i < 1_000; i++) { const op = j.opId("bash", { command: `step ${n}.${i}` }); j.started(op, "bash"); j.done(op, "bash", big); }
+    j.abandon();
+  }
+  const size = statSync(journalOf(task)).size;
+  assert.ok(size > 10_000_000, `a big journal (${size} bytes)`);
+  let t = performance.now();
+  const four = new OpJournal(task, "e4:q1:artificer:4", "e3", "e4");
+  four.begin();
+  const opening = performance.now() - t;
+  const out = outside("bash");
+  const tool = journaled(out.tool, four, () => {});
+  t = performance.now();
+  for (let i = 0; i < 200; i++) await tool.run!({ command: `new ${i}` });
+  const perCall = (performance.now() - t) / 200;
+  t = performance.now();
+  four.end();
+  const ending = performance.now() - t;
+  // Loose: a read of the file on every call would be tens of milliseconds each.
+  assert.ok(perCall < 5, `a call took ${perCall.toFixed(2)} ms`);
+  ctx.diagnostic(`large journal: ${(size / 1e6).toFixed(1)} MB; picked up in ${opening.toFixed(0)} ms, ${perCall.toFixed(2)} ms a call, ended and compacted in ${ending.toFixed(0)} ms, ${statSync(journalOf(task)).size} bytes after`);
+});
+
+test("O3: once a line of runs that broke off in turn ends, nothing of what they did is left in the journal",
+  { todo: "O3 in notes/hardening/run-loop/oplog.md: only the run picked up directly is closed, so the runs before it keep their records" }, () => {
+    const task = "t-chain-left:artificer";
+    for (let n = 1; n <= 3; n++) {
+      const j = new OpJournal(task, `e${n}:q1:artificer:${n}`, n > 1 ? `e${n - 1}` : undefined, `e${n}`);
+      j.begin();
+      const op = j.opId("bash", { command: `step ${n}` }); j.started(op, "bash"); j.done(op, "bash", "ok");
+      j.abandon();
+    }
+    const four = new OpJournal(task, "e4:q1:artificer:4", "e3", "e4");
+    four.begin(); four.end();
+    const kinds = readFileSync(journalOf(task), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+    assert.deepEqual(kinds.filter((k) => k !== "run_start" && k !== "run_end"), [], "e1's and e2's calls are still there");
+  });
+
+test("O5: a connector (MCP) tool that makes changes is journaled",
+  { todo: "O5 in notes/hardening/run-loop/oplog.md: JOURNALED names only the camp's own tools" }, async () => {
+    const out = outside("mcp__linear__create_issue");
+    const j = new OpJournal("t-mcp:scribe", "e1:q1:scribe:1", undefined, "e1");
+    j.begin();
+    assert.notEqual(journaled(out.tool, j, () => {}), out.tool, "wrapped");
+    j.end();
+  });
