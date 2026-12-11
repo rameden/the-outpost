@@ -5,7 +5,7 @@
 import type http from "node:http";
 import { logError } from "../stores/errlog.store.js";
 import { fromHere, hostOk, notFromHere } from "../services/outposts/here.service.js";
-import { isKey } from "../services/outposts/key.service.js";
+import { PROOF_HEADER, checkProof, isKey } from "../services/outposts/key.service.js";
 import { readJson, refuse, Refusal, send } from "../utils/http.js";
 import { fields, type Body, type Reader, type Shape } from "../utils/body.js";
 
@@ -21,6 +21,8 @@ export interface Ctx<B = undefined> {
   // What a POST sent, read into the fields its route names (utils/body.ts) before the handler
   // runs. Nothing for a route that names none: a GET, a public route, a raw one.
   body: B;
+  // Asked with a proof of the key rather than the key (byProof): what its answer is sealed under.
+  sealKey?: Buffer;
 }
 export type Handler<B = undefined> = (ctx: Ctx<B>) => unknown;
 // What to answer when a handler throws something that isn't a refusal: a status, or a rule that picks one.
@@ -44,6 +46,11 @@ export interface Flags {
   // answered exactly as one with no key is anywhere else, so there's nothing there to find. Only an exact POST that reads its own body, within a limit it names, may have one,
   // and it can be nothing else at once: not public, not for this machine only.
   byLink?: (req: http.IncomingMessage) => unknown;
+  // A tool on this machine may ask it with a proof that it holds the key (x-camp-proof,
+  // utils/keyedask.ts) instead of the key, so the key never goes to whatever has the port: the
+  // handler then seals its answer (ctx.sealKey). Only an exact POST behind the key that reads no
+  // body, as the proof is made over none, and nothing else besides.
+  byProof?: boolean;
 }
 export interface Route extends Flags {
   method: Method;
@@ -88,6 +95,7 @@ export function router(routes: Route[]): Find {
     if ((r.bodyLimit !== undefined || r.raw) && r.method !== "POST") throw new Error(`routes: ${r.method} ${r.path} says how its body is read, which only a POST may`);
     if (r.body && (r.method !== "POST" || r.raw || r.public)) throw new Error(`routes: ${r.method} ${r.path} names its body's fields, which only a POST behind the key that has its body read may`);
     if (r.byLink && (r.method !== "POST" || !r.raw || r.bodyLimit === undefined || !r.handler || r.public || r.localOnly || r.keyInAddress || (r.match ?? "exact") !== "exact")) throw new Error(`routes: ${r.method} ${r.path} is let in by a link, which only an exact POST that reads its own body within a limit may be, and nothing else besides`);
+    if (r.byProof && (r.method !== "POST" || !r.raw || !r.handler || r.public || r.localOnly || r.keyInAddress || r.byLink || r.bodyLimit !== undefined || (r.match ?? "exact") !== "exact")) throw new Error(`routes: ${r.method} ${r.path} takes a proof of the key, which only an exact POST behind the key that reads no body may, and nothing else besides`);
     if (r.method === "ANY" && (r.handler || !r.localOnly)) throw new Error(`routes: ${r.path} is for any method, which only a this-machine guard may be`);
     if ((r.match ?? "exact") !== "exact") { rest.push(r); continue; }
     const key = `${r.method} ${r.path}`;
@@ -127,8 +135,12 @@ export function listener(routes: Route[]): http.RequestListener {
       // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
       // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
       // link never changes anything.
-      const authed = isKey(req.headers["x-camp-token"]) || (!!route?.keyInAddress && isKey(url.searchParams.get("t")));
+      let authed = isKey(req.headers["x-camp-token"]) || (!!route?.keyInAddress && isKey(url.searchParams.get("t")));
       const ctx: Ctx<unknown> = { req, res, url, body: undefined };
+      if (!authed && route?.byProof && req.headers[PROOF_HEADER] !== undefined) {
+        const sealKey = checkProof(req.headers[PROOF_HEADER], { method: req.method ?? "", path: req.url ?? "", host: String(req.headers.host ?? "") });
+        if (sealKey) { authed = true; ctx.sealKey = sealKey; }
+      }
       const run = async (handler: Handler<any>) => { rule = route?.fails; await handler(ctx); };
 
       if (route?.public && route.handler) return await run(route.handler);

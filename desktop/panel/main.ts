@@ -38,7 +38,8 @@ import os from "node:os";
 import { join, resolve } from "node:path";
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, shell, type MenuItemConstructorOptions } from "electron";
 import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
-import { CHART_KEY_FILE, chartKeyIn, chartLinkIn } from "../quitting.ts";
+import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn } from "../quitting.ts";
+import { askWithKey } from "../../src/utils/keyedask.ts";
 import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, refreshedLine, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
 import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
@@ -67,11 +68,15 @@ const systemctl = (verb: Verb, ids: string[]) => run("systemctl", systemctlArgs(
 // the panel runs as you, on the chart's own machine. None until the chart has started once.
 const chartKey = () => { try { return chartKeyIn(readFileSync(join(HERE, ...CHART_KEY_FILE), "utf8")); } catch { return null; } };
 
-async function chartFetch(path: string, init: RequestInit = {}): Promise<Response | null> {
+// Asked with a proof of the key, never the key (src/utils/keyedask.ts): whatever has the chart's
+// port is sent nothing usable. What the chart answered, or null when nothing that holds the key did.
+type Answer = { ok: boolean; status: number; body: unknown };
+async function chartFetch(path: string, post = false): Promise<Answer | null> {
   try {
     const key = chartKey();
     if (!key) return null;
-    return await fetch(`${CHART}${path}`, { ...init, headers: { ...init.headers, "x-hub-token": key, "content-type": "application/json" }, signal: AbortSignal.timeout(path === "/api/update" && init.method === "POST" ? 15 * 60_000 : 10_000) });
+    const r = await askWithKey({ port: PORT, key, header: CHART_PROOF, path, ...(post ? { body: {} } : {}), timeoutMs: path === "/api/update" && post ? 15 * 60_000 : 10_000 });
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, body: r.body };
   } catch { return null; }
 }
 
@@ -123,7 +128,7 @@ const isStatus = (x: unknown): x is UpdateStatus => !!x && typeof (x as UpdateSt
 async function readCode(root: string, answering: boolean, fresh = false): Promise<UpdateStatus | null> {
   if (answering) {
     const res = await chartFetch(`/api/update${fresh ? "?fresh=1" : ""}`);
-    const body = res?.ok ? await res.json().catch(() => null) : null;
+    const body = res?.ok ? res.body : null;
     if (isStatus(body)) return body;
   }
   try { return await localUpdater(root).status(fresh); } catch { return null; }
@@ -148,7 +153,7 @@ function refresh(o: { code?: boolean; fresh?: boolean } = {}): Promise<void> {
     const root = units.find((u) => u.role === "chart")?.dir || HERE;
     const outRes = await chartFetch("/api/outposts");
     const answering = !!outRes?.ok;
-    const outposts = answering ? withRuns(outpostsFrom(await outRes!.json().catch(() => null))) : [];
+    const outposts = answering ? withRuns(outpostsFrom(outRes!.body)) : [];
     let code = state.code;
     if (o.code || o.fresh || !code || Date.now() - codeAt > CODE_EVERY || answering !== state.answering) {
       code = await readCode(root, answering, o.fresh);
@@ -324,7 +329,7 @@ async function restartOutpost(): Promise<Said> {
   const units = appUnits(state.units);
   if (state.answering) {
     // The chart notes the outposts it started, so they start again with it; systemd starts it again.
-    const res = await chartFetch("/api/restart", { method: "POST", body: "{}" });
+    const res = await chartFetch("/api/restart", true);
     if (res?.ok) {
       const others = units.filter((u) => u.role !== "chart" && u.active === "active").map((u) => u.id);
       if (others.length) { const r = await systemctl("restart", others); if (!r.ok) return { ok: false, text: r.out }; }
@@ -340,8 +345,8 @@ async function pull(): Promise<Said> {
   if (why) return { ok: false, text: why };
   let result: UpdateResult;
   if (state.answering) {
-    const res = await chartFetch("/api/update", { method: "POST", body: "{}" });
-    const body = res ? await res.json().catch(() => null) as { error?: string; did?: string[]; appAgain?: string } | null : null;
+    const res = await chartFetch("/api/update", true);
+    const body = res ? res.body as { error?: string; did?: string[]; appAgain?: string } | null : null;
     if (!res) return { ok: false, text: "The star chart stopped answering." };
     if (!res.ok || !body?.did) return { ok: false, text: body?.error ?? `The star chart said ${res.status}.` };
     result = body as UpdateResult;
@@ -408,7 +413,7 @@ async function act(a: Action, asked = false) {
       return;
     }
     // Signed in, with a one-time link asked of the chart: the browser it opens in may never have been handed one.
-    case "open-chart": void chartFetch("/api/login/link", { method: "POST", body: "{}" }).then(async (r) => shell.openExternal(chartLinkIn(r?.ok ? await r.json().catch(() => null) : null, PORT) ?? `${CHART}/`)); return;
+    case "open-chart": void chartFetch("/api/login/link", true).then((r) => shell.openExternal(chartLinkIn(r?.ok ? r.body : null, PORT) ?? `${CHART}/`)); return;
     case "show-log": {
       const chart = state.units.find((u) => u.role === "chart");
       const file = chart ? logFileIn((await run("systemctl", ["--user", "cat", chart.id])).out) : null;

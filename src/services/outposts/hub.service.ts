@@ -7,7 +7,8 @@
 // server and passes on the one-time sign-in link that server prints (signin.service.ts, "Signing
 // in"), exactly as you'd have copied it from the terminal. For an outpost started elsewhere it
 // reads that outpost's key just long enough to ask it for a one-time link (as npm run outpost --
-// link does), and neither keeps the key nor sends it to the page.
+// link does, with a proof of the key rather than the key: src/utils/keyedask.ts), and neither
+// keeps the key nor sends it to the page or the port.
 //
 // Who it answers: whoever has the chart's own key, kept in camp/.chart-key, and nobody else, from
 // this machine as from any other. The page it serves has nothing in it, and a request with no key

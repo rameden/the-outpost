@@ -6,6 +6,7 @@ import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE
 import { withOutpost } from "../config/outpost.js";
 import { newSignInCode, takeSignInCode } from "../services/outposts/signin.service.js";
 import { send, readJson } from "../utils/http.js";
+import { seal } from "../utils/keyedask.js";
 import { ACCESS, fromElsewhere, linkAt } from "../services/outposts/here.service.js";
 import { TOKEN } from "../services/outposts/key.service.js";
 import { isLocal, relayedOrigin } from "../services/outposts/access.service.js";
@@ -56,13 +57,17 @@ export const pageRoutes: Route[] = [
   // { } → { link, lasts }: a one-time sign-in link for another device, from a browser that's
   // already signed in. For the address that device will use: a proxy's when it was asked for
   // through one, this machine's name on the network in LAN mode, else the one this request came to.
-  post("/api/login/link", ({ req, res }) => {
+  // A tool on this machine asks with a proof of the key instead (byProof), and has the answer
+  // sealed: whatever has the port gets neither the key nor the link.
+  post("/api/login/link", ({ req, res, sealKey }) => {
     // Through a proxy that rewrites the Host header to this machine's own, the address is the one
-    // the proxy says the browser used. Only a proxy on this machine is taken at its word.
-    const relay = isLocal(req.socket.remoteAddress) ? relayedOrigin(req.headers) : null;
+    // the proxy says the browser used. Only a proxy on this machine is taken at its word, and never
+    // for a tool's proof, which covers the Host and nothing a proxy adds.
+    const relay = isLocal(req.socket.remoteAddress) && !sealKey ? relayedOrigin(req.headers) : null;
     // A proxy's name (CAMP_PROXY_NAMES) is reached over HTTPS, on the standard port.
     const host = String(req.headers.host ?? "").toLowerCase().replace(/:443$/, "");
     const origin = relay ?? fromElsewhere() ?? (ACCESS.proxied.includes(host) ? `https://${host}/` : `http://${req.headers.host}/`);
-    return send(res, 200, { link: linkAt(origin, newSignInCode(10)), minutes: 10 });
-  }, { raw: true }),
+    const answer = { link: linkAt(origin, newSignInCode(10)), minutes: 10 };
+    return send(res, 200, sealKey ? seal(sealKey, 200, answer) : answer);
+  }, { raw: true, byProof: true }),
 ];

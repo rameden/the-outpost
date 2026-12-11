@@ -28,9 +28,12 @@
 // by a one-time sign-in link: this command opens the chart with one, the desktop app asks for one
 // with the key it reads from the checkout, and for any other browser (one that opens the plain
 // address without having signed in, or one on another machine in LAN mode, CAMP_LAN=1 as for an
-// outpost) there's --link. What runs here as you (--restart, scripts/keep/keep.sh, the panel) reads
-// the key from its file. An outpost it sends you into is at its port on the name you came in on. A
-// request a proxy passed on is turned away. See hub.service.ts.
+// outpost) there's --link. What runs here as you (--link, --restart, --launch, scripts/keep/keep.sh,
+// the desktop app, the panel) reads the key from its file and never sends it: it asks with a proof
+// of it and gets its answer sealed (src/utils/keyedask.ts, askChart below), so whatever has the
+// port when it asks (a process that took it while the chart was down) is sent nothing usable. An
+// outpost it sends you into is at its port on the name you came in on. A request a proxy passed on
+// is turned away. See hub.service.ts.
 //
 //   npm start -- --link     a one-time sign-in link for the running chart: for a browser here that
 //                           hasn't signed in, and (in LAN mode) for another machine
@@ -50,6 +53,7 @@
 // again whenever the chart does (the machine started up, its job was stopped and started).
 //
 //   npm start -- --restart  ask the running chart to start again, as its page's Restart does
+//   npm start -- --launch <id>  have the running chart start an outpost (keep.sh start asks this)
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -67,6 +71,7 @@ import { campFile } from "../src/config/paths.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
 import { readJsonFile } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
+import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { headNow, updater } from "../src/services/outposts/update.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
@@ -118,6 +123,11 @@ export function startHub({
   // The chart's key, which everything asked of it takes: read (or made) as it starts to listen.
   let kept: string | null = null;
   const key = () => (kept ??= chartKey(keyFile)!);
+  // What asks from this machine without sending the key (desktop app, panel, --link, --restart,
+  // keep.sh): a proof of it, each once and none from before this start, answered sealed under it
+  // (src/utils/keyedask.ts), so whatever had taken the port would have been sent nothing usable.
+  const checkProof = proofChecker(key);
+  const sealing = new WeakMap<http.ServerResponse, Buffer>(); // the answers to seal, and under what
   const codes = new Map<string, number>(); // one-time sign-in codes → when each lapses
   const newCode = () => {
     const code = randomBytes(16).toString("hex");
@@ -240,14 +250,18 @@ export function startHub({
   }
 
   const send = (res: http.ServerResponse, status: number, body: unknown, type = "application/json") => {
+    const sealKey = sealing.get(res);
+    if (sealKey && type === "application/json") body = seal(sealKey, status, body);
     res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-chart-boot": boot });
     res.end(type === "application/json" ? JSON.stringify(body) : String(body));
   };
-  const readJson = async (req: http.IncomingMessage) => {
+  // A POST's body as sent (a proof is made over it), and read as JSON.
+  const readRaw = async (req: http.IncomingMessage) => {
     const chunks: Buffer[] = []; let size = 0;
     for await (const c of req) { size += c.length; if (size > 10_000) throw new Error("Request too large"); chunks.push(c); }
-    try { return chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) ?? {} : {}; } catch { return {}; }
+    return Buffer.concat(chunks).toString("utf8");
   };
+  const parsed = (raw: string): Record<string, unknown> => { try { return raw ? JSON.parse(raw) ?? {} : {}; } catch { return {}; } };
 
   const answer = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     try {
@@ -269,15 +283,21 @@ export function startHub({
         res.writeHead(200, { "content-type": asset.type, "cache-control": ASSET_CACHE, vary: "accept-encoding", ...(asset.encoding ? { "content-encoding": asset.encoding } : {}), "x-content-type-options": "nosniff" });
         return res.end(asset.body);
       }
+      const raw = req.method === "POST" ? await readRaw(req) : "";
+      const body = parsed(raw);
       // A sign-in code for the chart's key: once. { code } → { key }.
       if (req.method === "POST" && path === "/api/login") {
-        const code = String((await readJson(req)).code ?? "");
+        const code = String(body.code ?? "");
         if (!takeCode(code)) return send(res, 401, { error: `That sign-in link has been used or has lapsed. Make a new one on the chart's machine: ${linkHow}` });
         return send(res, 200, { key: key() });
       }
       // Everything else takes the key, from this machine too: being here is no reason to answer
-      // (hub.service.ts). signIn: the page then asks for a sign-in link.
-      if (!sameSecret(req.headers["x-hub-token"], key())) return send(res, 401, { error: `Sign in to the star chart with a link made on its machine: ${linkHow}`, signIn: true });
+      // (hub.service.ts). signIn: the page then asks for a sign-in link. Or a proof of the key, from
+      // a tool here, whose answer is sealed: one that doesn't hold is told no more than a wrong key.
+      const proof = req.headers["x-hub-proof"];
+      const sealKey = proof === undefined ? null : checkProof(proof, { method: req.method ?? "", path: req.url ?? "", host: String(req.headers.host ?? ""), body: raw });
+      if (sealKey) sealing.set(res, sealKey);
+      else if (!sameSecret(req.headers["x-hub-token"], key())) return send(res, 401, { error: `Sign in to the star chart with a link made on its machine: ${linkHow}`, signIn: true });
       if (req.method === "GET" && path === "/api/outposts") return send(res, 200, await chart(route));
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
@@ -288,7 +308,6 @@ export function startHub({
       if (req.method === "GET" && path === "/api/update") return send(res, 200, await updates.status(new URL(req.url ?? "/", "http://x").searchParams.has("fresh")));
       if (req.method === "GET" && path === "/api/quitting") return send(res, 200, { stops: outposts().filter((o) => kids.has(idOf(o))).map((o) => ({ name: o.name, runs: runsGoing(o.dir) })) });
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });
-      const body = await readJson(req);
       const pick = () => outposts().find((o) => idOf(o) === String(body.id ?? ""));
       // { } → { link, minutes }: a one-time sign-in link for another browser, at the address it was
       // asked through (a name on the network), else this machine's (npm start -- --link puts the
@@ -424,42 +443,56 @@ function keyHere(): string {
   return key;
 }
 
+// Ask the chart on this machine's port, the way its page asks but with a proof of its key rather
+// than the key (src/utils/keyedask.ts): whatever answers there may not be the chart (something
+// that took the port while it was down, or got in front of it), and is then sent nothing usable.
+// What the chart answered (status and body), or an error that says why there's none.
+export async function askChart(port: number, key: string, path: string, body?: unknown, timeoutMs = 10_000): Promise<{ status: number; body: Record<string, unknown> }> {
+  try {
+    const a = await askWithKey({ port, key, header: "x-hub-proof", path, body, timeoutMs });
+    return { status: a.status, body: (a.body ?? {}) as Record<string, unknown> };
+  } catch (e) {
+    if (e instanceof AskError && e.why === "unproven") throw new Error(`What answered on port ${port} didn't show it holds this checkout's star chart key, so it was asked nothing more. A chart started before it took asks like this, or from another checkout, doesn't: stop it where it runs and start it again.`);
+    throw new Error(`The star chart isn't running on port ${port}: start it with npm start.`);
+  }
+}
+
 // npm start -- --link: a one-time sign-in link, asked of the chart that's running here with its
 // key: for a browser on this machine, and in LAN mode at each address it's reached by from
 // elsewhere. Good once, for ten minutes.
 async function printLink(port: number) {
-  const key = keyHere();
+  const r = await askChart(port, keyHere(), "/api/login/link", {});
   const access = hubAccess(hubLanSettings(ROOT));
-  let r: Response;
-  try { r = await fetch(`http://127.0.0.1:${port}/api/login/link`, { method: "POST", headers: { "x-hub-token": key, "content-type": "application/json" }, body: "{}" }); }
-  catch { throw new Error(`The star chart isn't running on port ${port}: start it with npm start.`); }
-  const j = (await r.json().catch(() => ({}))) as { link?: string; error?: string };
-  if (!r.ok || !j.link) throw new Error(j.error ?? `The star chart answered ${r.status}.`);
+  const link = typeof r.body.link === "string" ? r.body.link : null;
+  if (r.status !== 200 || !link) throw new Error(typeof r.body.error === "string" ? r.body.error : `The star chart answered ${r.status}.`);
   const at = access.lan ? access.names.map((n) => addressOf(n, port)) : [];
   console.log("Sign in to the star chart (one browser, once, within ten minutes). On this machine, or pasted into the desktop app's window on a machine that reaches this one through a tunnel:");
-  console.log(`   ${j.link}`);
+  console.log(`   ${link}`);
   if (at.length) console.log("From another machine on the network, at whichever address it reaches:");
-  for (const a of at) console.log(`   ${atAddress(j.link, a)}`);
+  for (const a of at) console.log(`   ${atAddress(link, a)}`);
 }
 
 // npm start -- --restart: asked on the chart's machine (over SSH, say), the way its page asks,
 // with the chart's key read from its file. A run going in one of its outposts would be cut off, so
 // that waits for --anyway.
 async function askRestart(port: number, anyway: boolean) {
-  const at = `http://127.0.0.1:${port}/`;
   const key = keyHere();
-  const ask = (path: string, post = false) => fetch(`${at}${path}`, { method: post ? "POST" : "GET", headers: { "x-hub-token": key, "content-type": "application/json" }, ...(post ? { body: "{}" } : {}) });
-  let asked: Response;
-  try { asked = await ask("api/quitting"); }
-  catch { throw new Error(`The star chart isn't running on port ${port}: start it with npm start.`); }
-  if (asked.status === 401) throw new Error(`The star chart on port ${port} doesn't take this checkout's key: it was started before it asked for one, or from another checkout. Stop it where it runs and start it again.`);
-  const stops = stopsIn(await asked.json().catch(() => null));
+  const asked = await askChart(port, key, "/api/quitting");
+  const stops = stopsIn(asked.body);
   const runs = stops.reduce((n, x) => n + x.runs, 0);
   if (runs && !anyway) throw new Error(`${runs} run${runs === 1 ? " is" : "s are"} going (${stops.filter((x) => x.runs).map((x) => x.name).join(", ")}), and restarting now would cut ${runs === 1 ? "it" : "them"} off. Wait, or: npm start -- --restart --anyway`);
-  const r = await ask("api/restart", true);
-  const j = (await r.json().catch(() => ({}))) as { error?: string };
-  if (!r.ok) throw new Error(j.error ?? `The star chart answered ${r.status}.`);
+  const r = await askChart(port, key, "/api/restart", {});
+  if (r.status !== 200) throw new Error(typeof r.body.error === "string" ? r.body.error : `The star chart answered ${r.status}.`);
   console.log(`The star chart is starting again${stops.length ? `, and with it ${stops.map((x) => x.name).join(", ")}` : ""}.`);
+}
+
+// npm start -- --launch <id>: have the chart running here start an outpost (by its id on the
+// chart: _here for this checkout's, else its folder's name), as Enter on its page does. What
+// scripts/keep/keep.sh start asks with.
+async function askLaunch(port: number, id: string) {
+  if (!id) throw new Error("--launch takes the outpost's id on the chart: _here for this checkout's, else its folder's name.");
+  const r = await askChart(port, keyHere(), "/api/launch", { id }, 150_000);
+  if (r.status !== 200) throw new Error(typeof r.body.error === "string" ? r.body.error : `The star chart answered ${r.status}.`);
 }
 
 async function main(args: string[]) {
@@ -467,6 +500,7 @@ async function main(args: string[]) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("HUB_PORT takes a number from 1024 to 65535.");
   if (args.includes("--link")) return printLink(port);
   if (args.includes("--restart")) return askRestart(port, args.includes("--anyway"));
+  if (args.includes("--launch")) return askLaunch(port, args[args.indexOf("--launch") + 1] ?? "");
   const taken = outposts().find((o) => o.port === port);
   if (taken) throw new Error(`Port ${port} is Outpost ${taken.name}'s. Set HUB_PORT to another.`);
   const mode: RunMode = args.includes("--dev") ? "dev" : args.includes("--prod") ? "prod" : "src";

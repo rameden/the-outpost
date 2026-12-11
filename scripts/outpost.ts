@@ -22,12 +22,12 @@
 
 import { spawn, spawnSync, type ChildProcess, type StdioOptions } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
 import { createConnection } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, readOutpost, type Outpost } from "../src/config/outpost.ts";
 import { campFile, campOf } from "../src/config/paths.ts";
+import { AskError, askWithKey } from "../src/utils/keyedask.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -136,27 +136,25 @@ async function start(o: Place, mode: RunMode) {
 }
 
 // A sign-in link from the running outpost itself, asked for with its key (camp/.token, which is
-// yours to read), as Settings → Devices & uploads does. Printed here, never to a log.
-export function signInLink(o: Place): Promise<string> {
+// yours to read), as Settings → Devices & uploads does. Printed here, never to a log. The key
+// itself never goes to the port: whatever answers there may not be the outpost (one that took the
+// port while it was down, or got in front of it), so the ask carries a proof of the key and the
+// link comes back sealed under it (src/utils/keyedask.ts). An outpost from before that, or
+// anything else on the port, is told nothing and gives nothing.
+export async function signInLink(o: Place): Promise<string> {
   let token = "";
   try { token = readFileSync(join(o.dir, campFile(".token")), "utf8").trim(); } catch { /* none yet */ }
-  if (!token) return Promise.reject(new Error(`Outpost ${o.name} has no key yet: start it once first.`));
-  return new Promise((done, fail) => {
-    // To 127.0.0.1, but as localhost: the link names the address the request came to, and a browser keeps the key for that one.
-    const req = request({ host: "127.0.0.1", port: o.port, method: "POST", path: "/api/login/link", headers: { host: `localhost:${o.port}`, "x-camp-token": token, "content-type": "application/json" } }, (res) => {
-      let body = "";
-      res.on("data", (d) => { body += d; });
-      res.on("end", () => {
-        try {
-          const j = JSON.parse(body);
-          if (res.statusCode === 200 && typeof j.link === "string") return done(j.link);
-          fail(new Error(`Outpost ${o.name} said no: ${j.error ?? res.statusCode}`));
-        } catch { fail(new Error(`Outpost ${o.name} answered with something that isn't a link.`)); }
-      });
-    });
-    req.on("error", () => fail(new Error(`Outpost ${o.name} isn't running on port ${o.port}.`)));
-    req.end("{}");
-  });
+  if (!token) throw new Error(`Outpost ${o.name} has no key yet: start it once first.`);
+  // To 127.0.0.1, but as localhost: the link names the address the request came to, and a browser keeps the key for that one.
+  let answer: { status: number; body: unknown };
+  try { answer = await askWithKey({ port: o.port, key: token, header: "x-camp-proof", method: "POST", path: "/api/login/link" }); }
+  catch (e) {
+    if (e instanceof AskError && e.why === "unproven") throw new Error(`What answered on port ${o.port} didn't show it holds Outpost ${o.name}'s key, so it was asked nothing more. If Outpost ${o.name} is running, it was started before it took asks like this: stop it and start it again.`);
+    throw new Error(`Outpost ${o.name} isn't running on port ${o.port}.`);
+  }
+  const j = (answer.body ?? {}) as { link?: unknown; error?: unknown };
+  if (answer.status === 200 && typeof j.link === "string") return j.link;
+  throw new Error(`Outpost ${o.name} said no: ${typeof j.error === "string" ? j.error : answer.status}`);
 }
 
 async function list() {

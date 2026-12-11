@@ -120,7 +120,7 @@
   {"method":"POST","path":"/api/links/setup","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/links/verify","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/login","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":false},
-  {"method":"POST","path":"/api/login/link","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/login/link","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false,"byProof":true},
   {"method":"POST","path":"/api/mcp/accept","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"GET","path":"/api/mcp/changes","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/mcp/context","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
