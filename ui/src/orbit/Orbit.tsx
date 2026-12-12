@@ -49,7 +49,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { contour, contourPoints, LAP, stretch, TAIL } from "../components/OutpostSystem.tsx";
-import { markOf } from "../components/CrewPicture.tsx";
+import { markFor } from "../components/CrewPicture.tsx";
 import { Icon } from "../components/bits.tsx";
 import { CostumeArt } from "../components/Costume.tsx";
 import { useSeason } from "../stores/themes.store.ts";
@@ -795,7 +795,7 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
             <circle className="orb-sun-core" ref={core} r={SUN_R} />
           </g>
           {planets.map((p, i) => {
-            const r = orbitOf(i), a = angleAt(i, 0), st = statusOf(p), out = outOf(p), mark = markOf(p.id);
+            const r = orbitOf(i), a = angleAt(i, 0), st = statusOf(p), out = outOf(p), mark = markFor(p.id, p.emoji);
             return (
               <g key={p.id} className={cx("orb-planet", cClass(p.name), `st-${st.status}`, says.get(p.id)?.quiet && "st-stalled", focus === p.id && "focused")} data-who={p.id}>
                 <radialGradient id={`orb-halo-${p.id}`}><stop offset="0" className="orb-g0" /><stop offset=".45" className="orb-g1" /><stop offset="1" className="orb-g2" /></radialGradient>

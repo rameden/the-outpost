@@ -351,6 +351,15 @@ test("a crew member with no drawing keeps their emoji", () => {
   expect(picture.querySelector(".avatar-mark")).toBeNull();
 });
 
+test("someone you added whose emoji has a drawing is drawn like the rest", () => {
+  const mine = { ...S, characters: [...S.characters, { id: "designer", name: "Design Officer", emoji: "🎨", role: "Art for the apps", model: "claude-sonnet-5-5", effort: "medium", maxTurns: 20, defaultMaxTurns: 20, custom: true }] } as unknown as CampState;
+  render(<Crew S={mine} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
+  const picture = screen.getByRole("button", { name: "Open Design Officer's page" }).querySelector(".avatar")!;
+  // A pair of compasses (the hinge, the legs and the arc), and no emoji.
+  expect(picture.textContent).toBe("");
+  expect(picture.querySelectorAll("svg.avatar-mark > circle, svg.avatar-mark > path").length).toBe(3);
+});
+
 test("the rows of who's running carry the same marks", () => {
   const store = createFeedStore();
   let seq = 0;

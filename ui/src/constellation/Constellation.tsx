@@ -24,7 +24,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { contour } from "../components/OutpostSystem.tsx";
-import { markOf } from "../components/CrewPicture.tsx";
+import { markFor } from "../components/CrewPicture.tsx";
 import { crewNow, cx, date, plural } from "../utils/format.ts";
 import type { GraphNode, GraphRun, MemoryGraph } from "../types/camp.ts";
 import { PLANET_R, STARS, wrap } from "../orbit/scene.ts";
@@ -91,7 +91,7 @@ function Owner({ where, id, emoji, name }: { where: string; id: string; emoji?: 
       <circle className="orb-sun-core" r={16} />
     </g>
   );
-  const mark = markOf(who);
+  const mark = markFor(who, emoji);
   return <>
     <radialGradient id={id}><stop offset="0" className="orb-g0" /><stop offset=".45" className="orb-g1" /><stop offset="1" className="orb-g2" /></radialGradient>
     <circle className="orb-halo" r={PLANET_R * 3.6} fill={`url(#${id})`} />

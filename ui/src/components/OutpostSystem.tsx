@@ -28,7 +28,7 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { cClass } from "../utils/format.ts";
-import { markOf } from "./CrewPicture.tsx";
+import { markFor } from "./CrewPicture.tsx";
 import { motionOK } from "../utils/motion.ts";
 
 export type Orbiter = { id: string; name: string; emoji?: string };
@@ -146,7 +146,7 @@ export function OutpostSystem({ crew = BUILT_IN, className }: { crew?: Orbiter[]
       <circle className="sys-glow" r="30" />
       <circle className="sys-sun" r="13" />
       {planets.map((p, i) => {
-        const r = orbit(i), from = startOf(i), mark = markOf(p.id); // their mark under the pack that's on; anyone without one shows their emoji
+        const r = orbit(i), from = startOf(i), mark = markFor(p.id, p.emoji); // their mark under the pack that's on, or their emoji's; anyone without one shows their emoji
         return (
           // Where it starts is set here, as an attribute; the turning is the stylesheet's, and it turns
           // the planet and its line as one. The planet's own mark is turned back by as much, so it

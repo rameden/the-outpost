@@ -4,7 +4,7 @@
 // member's colour (the stylesheet's .avatar-mark, .orb-mark and .sys-mark say so). It is the picture
 // in their ring wherever the crew is shown (components/CrewPicture.tsx) and the mark on their planet
 // in Orbit and the camp at rest. A pack of your own has no drawings, and nor does anyone you add:
-// they keep their emoji.
+// they keep their emoji, unless it is one EMOJI_MARKS has a drawing for.
 
 import type { ReactNode } from "react";
 
@@ -117,4 +117,19 @@ export const PACK_MARKS: Record<string, Record<string, ReactNode>> = {
     warden: <><path d="M5 3 V21.4" /><path d="M5 4.4 H19.4 V13.6 H5" /><path d="M12.2 4.4 V13.6 M5 9 H19.4" /></>,
     wizard: <><rect x="2.6" y="7" width="18.8" height="10.6" rx="5.3" /><path d="M7.6 10.2 V14.4 M5.5 12.3 H9.7" /><path d="M15 13.6 V13.7 M17.8 11 V11.1" /></>,
   },
+};
+
+// A drawing for an emoji, for whoever has no mark of their own: a member you added, or one of the
+// six under a pack of yours. If their emoji is one of these it is drawn in the same line, in their
+// colour; any other emoji is shown as it is. Keyed by the emoji without its variation selector
+// (written as its code, so none can slip in unseen).
+export const EMOJI_MARKS: Record<string, ReactNode> = {
+  // 🎨 the palette is drawn as a designer's pair of compasses: the hinge, the two legs and the arc they draw.
+  "\u{1F3A8}": <><circle cx="12" cy="5" r="2" /><path d="M11 6.8 L6.4 20.6 M13 6.8 L17.6 20.6" /><path d="M5.6 15.4 C9.4 17.6 14.6 17.6 18.4 15.4" /></>,
+  // 🖌️ a paintbrush: the handle, the band and the tip.
+  "\u{1F58C}": <g transform="rotate(40 12 12)"><path d="M12 2.4 V10.6" /><rect x="9.3" y="10.6" width="5.4" height="3.6" rx="1" /><path d="M9.3 14.2 C9.3 17.8 10.6 20 12 21.8 C13.4 20 14.7 17.8 14.7 14.2" /></g>,
+  // 🖍️ a crayon, with its wrapper.
+  "\u{1F58D}": <g transform="rotate(40 12 12)"><path d="M9 2.6 H15 V15.4 L12 21.6 L9 15.4 Z" /><path d="M9 6.6 H15 M9 11.8 H15" /></g>,
+  // 🪵 a log, cut end towards you.
+  "\u{1FAB5}": <g transform="rotate(-18 12 12)"><ellipse cx="6.6" cy="12" rx="3.2" ry="5.4" /><path d="M6.6 6.6 H17.4 A3.2 5.4 0 0 1 17.4 17.4 H6.6" /><path d="M6.6 11 V13" /><path d="M11.6 10.4 H15.4" /></g>,
 };
