@@ -1,0 +1,607 @@
+/* ---------- Standup view (ui/src/standup/Standup.tsx imports this with the lazy view) ----------
+   Follows the page's own tokens (tokens.css, palettes.css) so it wears light, dark and every
+   palette. Flat surfaces, app shadows, no blur, solid 2px borders on selected/focused controls. */
+
+.standup {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 var(--sans);
+}
+
+.standup i { font-style: normal; }
+.standup button { font: inherit; color: inherit; cursor: pointer; }
+.standup input { font: inherit; }
+.standup :is(button, input, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* A person's colour: the crew's seven tokens, in turn. */
+.su-c0 { --su-c: var(--c-quartermaster); }
+.su-c1 { --su-c: var(--c-scout); }
+.su-c2 { --su-c: var(--c-scribe); }
+.su-c3 { --su-c: var(--c-artificer); }
+.su-c4 { --su-c: var(--c-warden); }
+.su-c5 { --su-c: var(--c-wizard); }
+.su-c6 { --su-c: var(--c-other); }
+
+.su-clock {
+  font: 500 13px var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.su-clock small { font-size: 11px; opacity: .65; }
+.su-key, .su-pts { font: 500 11px var(--mono); white-space: nowrap; }
+a.su-key { color: inherit; text-decoration: none; }
+a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
+
+/* Ticket type mark: story a green square, bug a red diamond, task an info square. */
+.su-ty {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  align-self: center;
+  background: var(--good);
+}
+.su-ty-bug { background: var(--bad); transform: rotate(45deg) scale(.82); }
+.su-ty-task { background: var(--info); }
+
+/* ---------- Top bar ---------- */
+.su-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.su-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.su-title h2 { margin: 0; font: 700 19px var(--display); white-space: nowrap; }
+.su-title span {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.su-read { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.su-read-err { color: var(--bad); font-weight: 600; }
+
+.su-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 12px var(--sans);
+  white-space: nowrap;
+}
+.su-btn:hover:not(:disabled) { background: var(--surface-2); }
+.su-btn:disabled { opacity: .5; cursor: default; }
+.su-btn.su-go,
+.su-btn[aria-pressed="true"] {
+  padding: 4px 11px;
+  border: 2px solid var(--accent);
+  color: var(--accent-deep);
+}
+.su-btn-sm { padding: 3px 8px; font-size: 11px; }
+
+.su-park {
+  width: 200px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.su-banner-err {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--bad);
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* ---------- People manager popover ---------- */
+.su-people {
+  position: absolute;
+  top: 52px;
+  right: 16px;
+  z-index: 20;
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 76px);
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.su-people-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.su-people-head h3 { margin: 0; font: 700 15px var(--display); }
+.su-people-sec { display: flex; flex-direction: column; gap: 6px; }
+.su-people-label {
+  font: 600 11px/1.2 var(--sans);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.su-people-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.su-people-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.su-mini-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--su-c, var(--border-strong));
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--su-c, var(--text));
+  font: 700 10px/1 var(--sans);
+}
+.su-people-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.su-people-muted { color: var(--muted); }
+.su-people-actions { display: inline-flex; gap: 4px; }
+.su-people-input {
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.su-people-note { margin: 0; font-size: 12px; color: var(--faint); }
+.su-people-err {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 12px;
+}
+
+/* ---------- Empty / setup / failing states ---------- */
+.su-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px 24px;
+  text-align: center;
+}
+.su-state h3 { margin: 0; font: 700 20px var(--display); }
+.su-state p { margin: 0; max-width: 440px; color: var(--muted); font-size: 14px; }
+.su-state-actions { display: flex; gap: 8px; margin-top: 6px; }
+
+/* ---------- The route: a stop for each person, then the parking lot ---------- */
+.su-route {
+  position: relative;
+  flex: none;
+  height: 126px;
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+}
+.su-route svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.su-contour {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.su-path {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 2.5;
+  stroke-dasharray: 2 7;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.su-walked {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.su-stop {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1.5px solid var(--su-c, var(--border-strong));
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--su-c, var(--text));
+  font: 700 11px/1 var(--sans);
+}
+.su-stop:hover { background: var(--surface-2); }
+.su-stop.su-said {
+  border-color: var(--good);
+  background: var(--good-soft);
+  color: var(--good);
+}
+.su-stop.su-on {
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  box-shadow: var(--shadow);
+  z-index: 2;
+}
+.su-stop em {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  font: normal 600 10.5px/1.2 var(--sans);
+  white-space: nowrap;
+  color: var(--muted);
+}
+.su-stop em.su-need { color: var(--accent-deep); }
+.su-stop em.su-flag { color: var(--bad); }
+.su-stop.su-lot-stop {
+  width: auto;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.su-stop.su-lot-stop.su-on { height: 40px; }
+
+/* ---------- Main split: who is on screen + open work ---------- */
+.su-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+.su-who {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 20px 16px 24px;
+  overflow: auto;
+}
+.su-who > header { display: flex; align-items: center; gap: 14px; }
+.su-who-id { min-width: 0; }
+.su-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 2px solid var(--su-c, var(--border-strong));
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--su-c, var(--text));
+  font: 700 15px var(--sans);
+}
+.su-badge.su-sq { border-radius: var(--radius-sm); }
+.su-who h3 { margin: 0; font: 700 22px/1.1 var(--display); }
+.su-who > header p { margin: 3px 0 0; color: var(--muted); }
+.su-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.su-right .su-clock { margin-right: 6px; color: var(--muted); }
+
+/* ---------- Waypoints table ---------- */
+.su-wtable {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: 14px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.su-whead,
+.su-wrow {
+  display: grid;
+  grid-template-columns: minmax(240px, 38%) minmax(0, 1fr);
+  align-items: center;
+}
+.su-whead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  font: 600 11px/1.2 var(--sans);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.su-whead > span { padding: 9px 14px; }
+.su-track-h {
+  display: grid;
+  grid-template-columns: repeat(var(--su-cols, 5), 1fr);
+  text-align: center;
+}
+.su-track-h b {
+  padding: 9px 4px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.su-wempty {
+  padding: 20px 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.su-wrow {
+  min-height: 64px;
+  border-bottom: 1px solid var(--border);
+  --su-s: var(--accent);
+}
+.su-wrow:last-child { border-bottom: 0; }
+.su-wrow.su-tone-todo { --su-s: var(--muted); }
+.su-wrow.su-tone-prog { --su-s: var(--info); }
+.su-wrow.su-tone-qa { --su-s: var(--c-scribe); }
+.su-wrow.su-tone-ready { --su-s: var(--good); }
+.su-wrow.su-tone-done { --su-s: var(--faint); }
+.su-wrow.su-blk { --su-s: var(--bad); background: var(--bad-soft); }
+.su-wrow.su-done .su-wl { opacity: .6; }
+
+.su-wl { display: grid; gap: 5px; min-width: 0; padding: 10px 14px; }
+.su-wl .su-tt { font: 500 13.5px/1.35 var(--sans); }
+.su-wl .su-why { margin: 0; font-size: 12px; color: var(--bad); }
+.su-wl .su-ft { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); }
+.su-epc {
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.su-track { position: relative; height: 64px; }
+.su-track .su-base {
+  position: absolute;
+  top: 25px;
+  border-top: 2px dotted var(--border-strong);
+}
+.su-track .su-track-walked {
+  position: absolute;
+  top: 24.5px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--su-s);
+}
+.su-wp {
+  position: absolute;
+  top: 26px;
+  transform: translate(-50%, -50%);
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.su-wrow.su-blk .su-wp:not(.su-past, .su-here) { background: var(--bad-soft); }
+.su-wp.su-past { border-color: var(--su-s); background: var(--su-s); }
+.su-wp.su-here {
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--surface);
+  background: var(--su-s);
+  outline: 2px solid var(--su-s);
+}
+.su-wp em {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  font: normal 600 11px/1 var(--sans);
+  white-space: nowrap;
+  color: var(--su-s);
+}
+
+.su-earlier { margin: 8px 2px 0; font-size: 12px; color: var(--faint); }
+.su-slot {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--faint);
+  font-size: 12px;
+  text-align: center;
+}
+.su-slot.su-need {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+/* ---------- Open work panel ---------- */
+.su-open {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+.su-open > header { padding: 14px 16px 8px; }
+.su-open h3 { margin: 0; font: 700 16px var(--display); }
+.su-open > header p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.su-epics { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 16px 8px; }
+.su-ep-b {
+  padding: 3px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 11px var(--sans);
+}
+.su-ep-b:hover { background: var(--surface-2); }
+.su-ep-b[aria-pressed="true"] {
+  padding: 2px 8px;
+  border: 2px solid var(--accent);
+  color: var(--accent-deep);
+}
+.su-ows {
+  list-style: none;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 16px 16px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  overflow: auto;
+}
+.su-open-empty {
+  padding: 12px 2px;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+.su-ow {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  gap: 3px 9px;
+  align-items: baseline;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+}
+.su-ow .su-tt { font: 500 13px/1.35 var(--sans); }
+.su-ow .su-tm {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.su-ow .su-to {
+  grid-row: 1 / 3;
+  grid-column: 3;
+  align-self: center;
+  padding: 4px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: 600 11px var(--sans);
+  white-space: nowrap;
+}
+.su-ow:hover:not(:disabled):not(.su-ow-ro) {
+  padding: 8px 9px;
+  border: 2px solid var(--accent);
+}
+.su-ow:hover:not(:disabled):not(.su-ow-ro) .su-to {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.su-ow.su-ow-ro { cursor: default; }
+.su-ow:disabled { opacity: .5; cursor: default; }
+.su-open > footer {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- Parking lot ---------- */
+.su-lot {
+  list-style: none;
+  max-width: 720px;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.su-lot li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: 14px;
+}
+.su-lot small { color: var(--muted); }
+.su-lot button { padding: 0 2px; border: 0; background: none; opacity: .6; }
+.su-lot button:hover { opacity: 1; }
+.su-lot-empty { margin: 16px 0 0; font-size: 13.5px; color: var(--muted); }
+.su-hint { margin: 12px 0 0; font-size: 12px; color: var(--faint); }

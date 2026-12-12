@@ -34,23 +34,28 @@ export function useNavigation(composer: RefObject<ComposerHandle | null>) {
   // The memory map (constellation/Constellation.tsx) is Memory's Map view, drawn in that page. This is whether it's
   // over the whole page: its own "Full screen" does that, and /constellation opens it that way.
   const [mapFull, setMapFull] = useState(false);
-  // One of the three is over the page at a time, and all three are in the Views menu in the top bar. The trail map
-  // also opens from a plan card (or /trail), the memory map from Memory → Map (or /constellation).
-  const toggleOrbit = useCallback(() => { setTrail(false); setMapFull(false); setOrbit((on) => (on ? false : "live")); }, []);
+  // Standup (standup/Standup.tsx): the team's daily standup from Jira, over the whole page.
+  const [standup, setStandup] = useState(false);
+  // One of the four is over the page at a time, and all four are in the Views menu in the top bar. The trail map
+  // also opens from a plan card (or /trail), the memory map from Memory → Map (or /constellation), Standup from /standup.
+  const toggleOrbit = useCallback(() => { setTrail(false); setMapFull(false); setStandup(false); setOrbit((on) => (on ? false : "live")); }, []);
   const closeOrbit = useCallback(() => setOrbit(false), []);
   // From the Views menu it opens on the latest plan, not on the one a card last named.
-  const toggleTrail = useCallback(() => { setOrbit(false); setMapFull(false); setTrailPick(undefined); setTrail((on) => !on); }, []);
+  const toggleTrail = useCallback(() => { setOrbit(false); setMapFull(false); setStandup(false); setTrailPick(undefined); setTrail((on) => !on); }, []);
   const closeTrail = useCallback(() => setTrail(false), []);
   // Leaving full screen leaves you on Memory → Map, with the map as you left it.
-  const openMap = useCallback(() => { setSettings(null); setOrbit(false); setTrail(false); setViewState({ kind: "memory", tab: "map" }); storeSet("camp-view", JSON.stringify({ kind: "memory", tab: "map" })); setMapFull(true); }, []);
+  const openMap = useCallback(() => { setSettings(null); setOrbit(false); setTrail(false); setStandup(false); setViewState({ kind: "memory", tab: "map" }); storeSet("camp-view", JSON.stringify({ kind: "memory", tab: "map" })); setMapFull(true); }, []);
   // The Views menu's row: over the page it's on only while Memory → Map is what's under it.
   const mapOpen = mapFull && view.kind === "memory" && view.tab === "map";
   const toggleMap = useCallback(() => { if (mapOpen) setMapFull(false); else openMap(); }, [mapOpen, openMap]);
+  const toggleStandup = useCallback(() => { setOrbit(false); setTrail(false); setMapFull(false); setStandup((on) => !on); }, []);
+  const closeStandup = useCallback(() => setStandup(false), []);
 
   const setView = useCallback((v: View) => {
     setOrbit(false);
     setTrail(false);
     setMapFull(false);
+    setStandup(false);
     setViewState(v);
     storeSet("camp-view", JSON.stringify(v));
     if (v.kind !== "memory" && v.kind !== "activity") composer.current?.focus(); // (their tabs keep the focus they were given)
@@ -59,7 +64,7 @@ export function useNavigation(composer: RefObject<ComposerHandle | null>) {
   return {
     settings, setSettings, openSettings, setSection, closeSettings, view, setView,
     orbit, setOrbit, toggleOrbit, closeOrbit, trail, setTrail, trailPick, setTrailPick, toggleTrail, closeTrail,
-    mapFull, setMapFull, openMap, mapOpen, toggleMap,
+    mapFull, setMapFull, openMap, mapOpen, toggleMap, standup, setStandup, toggleStandup, closeStandup,
   };
 }
 export type Navigation = ReturnType<typeof useNavigation>;

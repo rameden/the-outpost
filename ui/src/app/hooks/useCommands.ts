@@ -43,7 +43,7 @@ export type CommandsFor = {
 };
 
 export function useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard }: CommandsFor) {
-  const { setSettings, openSettings, setView, setOrbit, setTrail, setTrailPick, setMapFull, openMap } = nav;
+  const { setSettings, openSettings, setView, setOrbit, setTrail, setTrailPick, setMapFull, openMap, setStandup } = nav;
   const { hasNotes, showNotes, toggleNotes, toggleFiles, toggleTerminal, toggleHistory, toggleFocus, setLayoutEditor, toggleBrowser } = panels;
 
   // /good and /bad: rate the latest finished answer in this conversation.
@@ -94,8 +94,9 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     help: () => setPalette({ start: "/" }),
     shortcuts: () => setKeysOpen(true),
     today: () => goHome(),
-    orbit: (arg) => { setTrail(false); setMapFull(false); setOrbit(arg.trim().toLowerCase() === "demo" ? "demo" : "live"); },
-    trail: (arg) => { setOrbit(false); setMapFull(false); setTrailPick(arg.trim() || undefined); setTrail(true); },
+    orbit: (arg) => { setTrail(false); setMapFull(false); setStandup(false); setOrbit(arg.trim().toLowerCase() === "demo" ? "demo" : "live"); },
+    trail: (arg) => { setOrbit(false); setMapFull(false); setStandup(false); setTrailPick(arg.trim() || undefined); setTrail(true); },
+    standup: () => { setOrbit(false); setTrail(false); setMapFull(false); setStandup(true); },
     new: () => setView(project && project.id !== "general" ? { kind: "new", project: project.id } : { kind: "new" }),
     focus: () => toggleFocus(),
     files: () => { if (hasFiles) toggleFiles(); else tell(store, "No folder is attached here, so there are no files to show."); },

@@ -83,6 +83,7 @@ const TerminalPanel = lazyView(() => import("../components/Terminal.tsx").then((
 const BrowserPanel = lazyView(() => import("../browser/BrowserPanel.tsx").then((m) => ({ default: m.BrowserPanel })));
 const Orbit = lazyView(() => import("../orbit/Orbit.tsx").then((m) => ({ default: m.Orbit })));
 const Trail = lazyView(() => import("../trail/Trail.tsx").then((m) => ({ default: m.Trail })));
+const Standup = lazyView(() => import("../standup/Standup.tsx").then((m) => ({ default: m.Standup })));
 const Settings = lazyView(() => import("../settings/Settings.tsx").then((m) => ({ default: m.Settings })));
 const TicketsPage = lazyView(() => import("../components/TicketsPage.tsx").then((m) => ({ default: m.TicketsPage })));
 const TicketWizard = lazyView(() => import("../components/TicketWizard.tsx").then((m) => ({ default: m.TicketWizard })));
@@ -129,7 +130,7 @@ export function App({ store }: { store: FeedStore }) {
   const composer = useRef<ComposerHandle>(null);
   // Where the page is: Settings, the conversation or page in the middle, and the full-screen views (useNavigation.ts).
   const nav = useNavigation(composer);
-  const { settings, setSettings, openSettings, setSection, closeSettings, view, setView, orbit, setOrbit, toggleOrbit, closeOrbit, trail, setTrail, trailPick, toggleTrail, closeTrail, mapFull, setMapFull, mapOpen, toggleMap } = nav;
+  const { settings, setSettings, openSettings, setSection, closeSettings, view, setView, orbit, setOrbit, toggleOrbit, closeOrbit, trail, setTrail, trailPick, toggleTrail, closeTrail, mapFull, setMapFull, mapOpen, toggleMap, standup, toggleStandup, closeStandup } = nav;
   // The camp's records (memories, the wiki, the quest log…) come along while something that shows them is open.
   const [palette, setPalette] = useState<{ start: string } | null>(null); // the command palette (below)
   const [keysOpen, setKeysOpen] = useState(false); // the shortcut sheet (?)
@@ -388,7 +389,7 @@ export function App({ store }: { store: FeedStore }) {
         <ConnectionLoop conn={conn} />
         <ZoneBoundary name="The top bar">
           <Header S={S} store={store} conn={conn} stale={stale} refresh={refresh} onOpenSettings={openSettings} onOpenActivity={openActivity} onRate={openRate} focused={focused} onToggleFocus={onToggleFocus}
-            onOpenLayout={openLayout} browser={browserOpen} browserOut={browserOut} onBrowser={toggleBrowser} inbox={inbox} barnstorm={barnstorm} onBarnstorm={barnstormIs.toggle} whiteout={whiteout} onWhiteout={whiteoutIs.toggle} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
+            onOpenLayout={openLayout} browser={browserOpen} browserOut={browserOut} onBrowser={toggleBrowser} inbox={inbox} barnstorm={barnstorm} onBarnstorm={barnstormIs.toggle} whiteout={whiteout} onWhiteout={whiteoutIs.toggle} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} standup={standup} onStandup={toggleStandup} />
         </ZoneBoundary>
         {/* The layout, and beside it the browser's stage while the browser is open (browser/BrowserStage.tsx). */}
         <div className={browserOpen ? "stage-row staged" : "stage-row"}>
@@ -507,6 +508,11 @@ export function App({ store }: { store: FeedStore }) {
       <Presence>{trail && (
         <OverlayBoundary name="The trail map" onClose={closeTrail}>
           <Suspense fallback={<LazyWait />}><Trail S={S} store={store} pick={trailPick} onClose={closeTrail} onOpenQuest={(q) => { setTrail(false); openQuest(q); }} /></Suspense>
+        </OverlayBoundary>
+      )}</Presence>
+      <Presence>{standup && (
+        <OverlayBoundary name="Standup" onClose={closeStandup}>
+          <Suspense fallback={<LazyWait />}><Standup S={S} onClose={closeStandup} onOpenConnectors={() => { closeStandup(); openSettings("connectors"); }} onRefreshCamp={refresh} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       {/* What opens over the page. One that can't be drawn leaves a small dialog to close, not a blank page. */}

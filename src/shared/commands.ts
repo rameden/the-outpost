@@ -59,6 +59,7 @@ export const COMMAND_REGISTRY = [
   { name: "orbit", args: "[demo]", brief: "Watch the {crew} at work", description: "Watch the {crew} at work as a solar system, full screen (/orbit demo plays a pretend {camp})", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "trail", brief: "The plan as a trail", description: "See the plan as a trail: each step, who's on it, and what it waits for, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "constellation", brief: "Memory as a star map", description: "See everything the {crew} remembers as a map of stars, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "standup", brief: "Run the daily standup", description: "Run the team's daily standup from Jira, one person at a time, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "tickets", brief: "Open Tickets", description: "Open Tickets: the Outpost's own, Jira's and Linear's, and which of theirs show", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "ticket", brief: "Start a ticket", description: "Start a ticket: pick it, check it, say where and who", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "settings", args: "[section]", brief: "Open Settings", description: "Open Settings (on a section, if you name one: /settings models)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },

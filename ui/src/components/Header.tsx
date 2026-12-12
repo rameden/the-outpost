@@ -175,7 +175,7 @@ function ToolMenu({ name, title, icon, groups, className, waiting, foot }: {
 // inbox: how many things are waiting on you (inbox.ts). The chip says it and opens Activity → Inbox,
 // the one place they're listed and answered.
 // stale: the panels' last reload failed (useCampState.ts), so what they show may be behind.
-export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, browser, browserOut, onBrowser, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, whiteout = "off", onWhiteout, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
+export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, browser, browserOut, onBrowser, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, whiteout = "off", onWhiteout, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation, standup, onStandup }: {
   onHome?: () => void; // the logo takes you to Today
   inbox?: InboxCount;
   onRate?: () => void; // the status menu's "to rate" row: the To rate page
@@ -187,10 +187,11 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   // The browser, on its stage beside the layout (browser/BrowserStage.tsx): open or not, and the ··· row that turns it.
   // browserOut: it's in a window of its own (browser/popout.ts), and the row brings that window forward.
   browser?: boolean; browserOut?: boolean; onBrowser?: () => void;
-  // The Views menu's three. Each is left out of the menu when it has no way to be opened.
+  // The Views menu's four. Each is left out of the menu when it has no way to be opened.
   orbit?: boolean; onOrbit?: () => void; // the crew at work as a solar system, full screen (orbit/Orbit.tsx)
   trail?: boolean; onTrail?: () => void; // the plan as a trail of steps, full screen (trail/Trail.tsx)
   constellation?: boolean; onConstellation?: () => void; // Memory's Map, a map of stars, over the whole page (constellation/Constellation.tsx)
+  standup?: boolean; onStandup?: () => void; // the team's daily standup from Jira, full screen (standup/Standup.tsx)
   // The game (egg/Barnstorm.tsx): fly a plane over the page. Its row starts it, then is play and pause.
   barnstorm?: "off" | "on" | "paused"; onBarnstorm?: () => void;
   // The other game (whiteout/Whiteout.tsx): ski down the page under a haze. Its row works the same way.
@@ -294,7 +295,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         <StatusMenu S={S} refresh={refresh} onOpenSettings={onOpenSettings} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} chart={chart} running={running} questsOut={questsOut} queued={queued} />
         {/* The full-screen views are in Views; the page's occasional switches, and the game, are behind ···. */}
         <ToolMenu name="Views" icon="views"
-          title="Views: Orbit, the trail map and the constellation, each full screen"
+          title="Views: Orbit, the trail map, the constellation and Standup, each full screen"
           groups={[
             [
               onOrbit && { label: orbit ? "Leave Orbit" : "Orbit", icon: "orbit", checked: !!orbit, onClick: onOrbit, says: `The ${w("crew")} at work, as a solar system`,
@@ -303,6 +304,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
                 title: "Trail map: the plan step by step, and who's on each, full screen" },
               onConstellation && { label: constellation ? "Leave the constellation" : "Constellation", icon: "constellation", checked: !!constellation, onClick: onConstellation, says: "The memory, as a map of stars",
                 title: `Constellation: every line the ${w("crew")} remembers as a star, to pin, forget or merge, full screen` },
+              onStandup && { label: standup ? "Leave Standup" : "Standup", icon: "standup", checked: !!standup, onClick: onStandup, says: "The team's sprint, person by person",
+                title: "Standup: run the daily standup from Jira, one person at a time, full screen" },
             ],
           ]} />
         <ToolMenu name="More" icon="more" className="top-more" waiting={barnstorm === "paused" || whiteout === "paused"}
