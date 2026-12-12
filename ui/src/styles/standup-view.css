@@ -410,6 +410,11 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
 .su-wrow.su-tone-ready { --su-s: var(--good); }
 .su-wrow.su-tone-done { --su-s: var(--faint); }
 .su-wrow.su-blk { --su-s: var(--bad); background: var(--bad-soft); }
+.su-wrow.su-fresh { animation: su-fresh 1.8s ease-out; }
+@keyframes su-fresh { from { background: var(--accent-soft); } }
+@media (prefers-reduced-motion: reduce) {
+  .su-wrow.su-fresh { animation: none; }
+}
 .su-wrow.su-done .su-wl { opacity: .6; }
 
 .su-wl { display: grid; gap: 5px; min-width: 0; padding: 10px 14px; }
@@ -660,3 +665,39 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
 .su-lot button:hover { opacity: 1; }
 .su-lot-empty { margin: 16px 0 0; font-size: 13.5px; color: var(--muted); }
 .su-hint { margin: 12px 0 0; font-size: 12px; color: var(--faint); }
+
+/* ---------- Assigned confirmation / error line ---------- */
+.su-told {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  max-width: calc(100% - 32px);
+  padding: 9px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+.su-told button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-deep);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.su-told button:disabled { opacity: .5; cursor: default; }
+.su-told.su-told-err {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.su-told.su-told-err button { color: var(--bad); }

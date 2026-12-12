@@ -1,8 +1,8 @@
 // Talking to the camp server for the Standup view: reading the active sprint, searching
-// assignable people in the board's project, and saving the route's people/order/hidden list.
+// assignable people in the board's project, saving route settings, and assigning tickets in Jira.
 
-import { api } from "./api.service.ts";
-import type { Standup, StandupPerson, StandupSettings } from "../types/camp.ts";
+import { api, newKey } from "./api.service.ts";
+import type { Standup, StandupAssignResult, StandupPerson, StandupSettings } from "../types/camp.ts";
 
 export type StandupSettingsPatch = {
   boardId?: number | null;
@@ -23,4 +23,12 @@ export async function searchStandupPeople(query: string): Promise<StandupPerson[
 
 export function saveStandupSettings(patch: StandupSettingsPatch): Promise<StandupSettings> {
   return api<StandupSettings>("/api/jira/standup/settings", patch);
+}
+
+export function assignStandupTicket(
+  key: string,
+  to: string | null,
+  idempotencyKey = newKey(),
+): Promise<StandupAssignResult> {
+  return api<StandupAssignResult>("/api/jira/standup/assign", { key, to }, { key: idempotencyKey });
 }

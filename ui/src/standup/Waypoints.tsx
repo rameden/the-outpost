@@ -12,9 +12,10 @@ export interface WaypointsProps {
   doneEarlier: number;
   summary: PersonSummary;
   now: Date;
+  freshKey?: string | null;
 }
 
-export function Waypoints({ columns, rows, doneEarlier, summary, now }: WaypointsProps) {
+export function Waypoints({ columns, rows, doneEarlier, summary, now, freshKey = null }: WaypointsProps) {
   const colCount = Math.max(1, columns.length);
   const halfStep = 50 / colCount;
   const tableStyle = { "--su-cols": colCount } as CSSProperties;
@@ -44,7 +45,7 @@ export function Waypoints({ columns, rows, doneEarlier, summary, now }: Waypoint
             return (
               <div
                 key={t.key}
-                className={cx("su-wrow", `su-tone-${tone}`, t.flagged && "su-blk", isDone && "su-done")}
+                className={cx("su-wrow", `su-tone-${tone}`, t.flagged && "su-blk", isDone && "su-done", t.key === freshKey && "su-fresh")}
               >
                 <div className="su-wl">
                   <span className="su-tt">{t.summary}</span>

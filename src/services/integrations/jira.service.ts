@@ -291,6 +291,8 @@ export function jiraClient(creds: JiraCredentials) {
       if (query.trim()) q.set("query", query.trim());
       return call<JiraUser[]>("GET", `/rest/api/3/user/assignable/search?${q}`);
     },
+    assign: (key: string, accountId: string | null) =>
+      call<void>("PUT", `/rest/api/3/issue/${encodeURIComponent(key)}/assignee`, { accountId }),
   };
 }
 

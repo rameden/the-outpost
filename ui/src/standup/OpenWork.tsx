@@ -1,7 +1,7 @@
 // Open work panel: the sprint's unassigned tickets, filterable by epic.
 // Sub-tasks are grouped as indented rows directly below their parent Story when the parent is
 // also in Open work; otherwise they stay top-level with a small "↳ PARENT-KEY" hint.
-// In Part 2 the list is read-only (buttons do not assign in Jira yet; Part 3 wires onAssign).
+// One click assigns a ticket to whoever is on screen via Jira.
 
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";

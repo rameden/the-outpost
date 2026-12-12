@@ -4,6 +4,7 @@
 
 import { setStandupSettings, standupSettings, type StandupSettings } from "../outposts/settings.service.js";
 import {
+  JIRA_KEY,
   JiraError,
   adfToText,
   cacheJiraFields,
@@ -49,6 +50,11 @@ export type StandupBoard = {
   type: string;
   projectKey: string | null;
   projectName: string | null;
+};
+
+export type StandupAssignResult = {
+  ticket: StandupTicket;
+  previousAssignee: string | null;
 };
 
 // Initials for a person's stop on the route: first and last word, or first two letters of one word.
@@ -184,8 +190,53 @@ function directEpic(issue: JiraSprintIssue): { key: string; name: string } | nul
   return null;
 }
 
-// Build the full Standup snapshot fresh from Jira for the saved board.
-export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
+function buildRoutePeople(issues: JiraSprintIssue[], cfg: StandupSettings): StandupPerson[] {
+  const jiraNames = new Map<string, string>();
+  for (const issue of issues) {
+    const id = issue.fields.assignee?.accountId?.trim();
+    const display = issue.fields.assignee?.displayName?.trim();
+    if (id && display) jiraNames.set(id, display);
+  }
+  // Route order: saved people first (excluding hidden), then newly discovered sprint assignees alphabetically.
+  const hidden = new Set(cfg.hidden);
+  const seenPeople = new Set<string>();
+  const people: StandupPerson[] = [];
+  for (const saved of cfg.people) {
+    if (hidden.has(saved.id) || seenPeople.has(saved.id)) continue;
+    seenPeople.add(saved.id);
+    const name = jiraNames.get(saved.id) ?? (saved.name || saved.id);
+    people.push({ id: saved.id, name, initials: initialsOf(name) });
+  }
+  const extra = [...jiraNames.entries()]
+    .filter(([id]) => !hidden.has(id) && !seenPeople.has(id))
+    .sort((a, b) => a[1].localeCompare(b[1], undefined, { sensitivity: "base" }));
+  for (const [id, name] of extra) {
+    seenPeople.add(id);
+    people.push({ id, name, initials: initialsOf(name) });
+  }
+  return people;
+}
+
+function isTruncatedChangelog(issue: JiraSprintIssue): boolean {
+  return !issue.changelog || (typeof issue.changelog.total === "number" && issue.changelog.total > (issue.changelog.histories?.length ?? 0));
+}
+
+function isIssueFlagged(issue: JiraSprintIssue, flaggedFieldId: string | null): boolean {
+  return issue.fields.flagged === true || (flaggedFieldId !== null && isFlaggedValue(issue.fields[flaggedFieldId]));
+}
+
+type SprintContext = {
+  client: ReturnType<typeof connectedJiraClient>;
+  cfg: StandupSettings;
+  active: JiraSprint;
+  columns: { name: string; statuses: string[] }[];
+  colByStatus: Map<string, number>;
+  pointsFieldId: string | null;
+  flaggedFieldId: string | null;
+  issues: JiraSprintIssue[];
+};
+
+async function loadSprintContext(): Promise<SprintContext> {
   const cfg = standupSettings();
   if (cfg.boardId === null) {
     throw new JiraError("Pick a Jira board in Settings → Connectors first.", 400, true);
@@ -233,11 +284,47 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
   ];
   const uniqueFields = [...new Set(issueFields)];
   const issues = await c.sprintIssues(boardId, active.id, uniqueFields, { expand: ["changelog"] });
+  return { client: c, cfg, active, columns, colByStatus, pointsFieldId, flaggedFieldId, issues };
+}
+
+function shapeTicket(
+  issue: JiraSprintIssue,
+  ctx: SprintContext,
+  histories: JiraChangelogHistory[] | undefined,
+  flagged: boolean,
+  flagNote: string | null,
+): StandupTicket {
+  const f = issue.fields;
+  const assigneeId = f.assignee?.accountId?.trim() || null;
+  const since = latestStatusChange(histories) ?? f.created ?? f.statuscategorychangedate ?? f.updated ?? "";
+  const rawPoints = ctx.pointsFieldId ? f[ctx.pointsFieldId] : null;
+  const points = typeof rawPoints === "number" && Number.isFinite(rawPoints) ? rawPoints : null;
+  // Sub-tasks carry their parent Story/Task/Bug key instead of inheriting an epic chip.
+  const parent = subtaskParentKey(issue);
+  return {
+    key: issue.key,
+    url: ctx.client.issueUrl(issue.key),
+    summary: (f.summary ?? "").trim(),
+    type: f.issuetype?.name ?? "Task",
+    column: resolveColumn(f.status, ctx.colByStatus, ctx.columns.length),
+    status: f.status?.name ?? "",
+    since,
+    assignee: assigneeId,
+    points,
+    epic: parent ? null : directEpic(issue),
+    parent,
+    flagged,
+    flagNote: flagged ? flagNote : null,
+  };
+}
+
+// Build the full Standup snapshot fresh from Jira for the saved board.
+export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
+  const ctx = await loadSprintContext();
+  const { client: c, cfg, active, columns, flaggedFieldId, issues } = ctx;
 
   // Fetch per-issue changelog only when expand=changelog was missing or truncated.
-  const needsChangelog = issues.filter(
-    (i) => !i.changelog || (typeof i.changelog.total === "number" && i.changelog.total > (i.changelog.histories?.length ?? 0)),
-  );
+  const needsChangelog = issues.filter(isTruncatedChangelog);
   const fetchedChangelogs = new Map<string, JiraChangelogHistory[]>();
   if (needsChangelog.length) {
     const histories = await mapPool(needsChangelog, 6, (i) => c.changelog(i.key));
@@ -246,11 +333,7 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
 
   // Flagged detection uses both Agile's built-in boolean and the site's Flagged custom field.
   const flaggedByKey = new Map<string, boolean>();
-  for (const issue of issues) {
-    const f = issue.fields;
-    const isFlagged = f.flagged === true || (flaggedFieldId !== null && isFlaggedValue(f[flaggedFieldId]));
-    flaggedByKey.set(issue.key, isFlagged);
-  }
+  for (const issue of issues) flaggedByKey.set(issue.key, isIssueFlagged(issue, flaggedFieldId));
 
   // Fetch REST v3 ADF comments only for flagged tickets (Agile comments are v2 wiki markup).
   const flaggedIssues = issues.filter((i) => flaggedByKey.get(i.key));
@@ -260,52 +343,16 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
     flaggedIssues.forEach((issue, idx) => flagNotes.set(issue.key, notes[idx]));
   }
 
-  const jiraNames = new Map<string, string>();
-  const tickets: StandupTicket[] = issues.map((issue) => {
-    const f = issue.fields;
-    const assigneeId = f.assignee?.accountId?.trim() || null;
-    if (assigneeId && f.assignee?.displayName?.trim()) jiraNames.set(assigneeId, f.assignee.displayName.trim());
-    const histories = fetchedChangelogs.get(issue.key) ?? issue.changelog?.histories;
-    const since = latestStatusChange(histories) ?? f.created ?? f.statuscategorychangedate ?? f.updated ?? "";
-    const rawPoints = pointsFieldId ? f[pointsFieldId] : null;
-    const points = typeof rawPoints === "number" && Number.isFinite(rawPoints) ? rawPoints : null;
-    const flagged = flaggedByKey.get(issue.key) === true;
-    // Sub-tasks carry their parent Story/Task/Bug key instead of inheriting an epic chip.
-    const parent = subtaskParentKey(issue);
-    return {
-      key: issue.key,
-      url: c.issueUrl(issue.key),
-      summary: (f.summary ?? "").trim(),
-      type: f.issuetype?.name ?? "Task",
-      column: resolveColumn(f.status, colByStatus, columns.length),
-      status: f.status?.name ?? "",
-      since,
-      assignee: assigneeId,
-      points,
-      epic: parent ? null : directEpic(issue),
-      parent,
-      flagged,
-      flagNote: flagged ? (flagNotes.get(issue.key) ?? null) : null,
-    };
-  });
-
-  // Route order: saved people first (excluding hidden), then newly discovered sprint assignees alphabetically.
-  const hidden = new Set(cfg.hidden);
-  const seenPeople = new Set<string>();
-  const people: StandupPerson[] = [];
-  for (const saved of cfg.people) {
-    if (hidden.has(saved.id) || seenPeople.has(saved.id)) continue;
-    seenPeople.add(saved.id);
-    const name = jiraNames.get(saved.id) ?? (saved.name || saved.id);
-    people.push({ id: saved.id, name, initials: initialsOf(name) });
-  }
-  const extra = [...jiraNames.entries()]
-    .filter(([id]) => !hidden.has(id) && !seenPeople.has(id))
-    .sort((a, b) => a[1].localeCompare(b[1], undefined, { sensitivity: "base" }));
-  for (const [id, name] of extra) {
-    seenPeople.add(id);
-    people.push({ id, name, initials: initialsOf(name) });
-  }
+  const tickets: StandupTicket[] = issues.map((issue) =>
+    shapeTicket(
+      issue,
+      ctx,
+      fetchedChangelogs.get(issue.key) ?? issue.changelog?.histories,
+      flaggedByKey.get(issue.key) === true,
+      flagNotes.get(issue.key) ?? null,
+    ),
+  );
+  const people = buildRoutePeople(issues, cfg);
 
   // Done-earlier count per person: tickets in the last column that entered Done before the last working day.
   const doneEarlier: Record<string, number> = {};
@@ -323,6 +370,50 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
     people,
     tickets,
     doneEarlier,
+  };
+}
+
+// Assign (or unassign when `to` is null) a ticket in the board's active sprint to someone on the route.
+// Not a jiraWrite moment: triggered directly by the person running standup, using the linked account.
+export async function assignStandupTicket(rawKey: unknown, rawTo: unknown): Promise<StandupAssignResult> {
+  const key = typeof rawKey === "string" ? rawKey.trim().toUpperCase() : "";
+  if (!JIRA_KEY.test(key)) {
+    throw new JiraError(`"${String(rawKey ?? "")}" isn't a Jira ticket key. A key looks like APP-123.`, 400, true);
+  }
+  let to: string | null;
+  if (rawTo === null) {
+    to = null;
+  } else if (typeof rawTo === "string" && rawTo.trim()) {
+    to = rawTo.trim();
+  } else {
+    throw new JiraError("Say who to assign the ticket to (a Jira accountId, or null to unassign).", 400, true);
+  }
+
+  const ctx = await loadSprintContext();
+  const target = ctx.issues.find((i) => i.key === key);
+  if (!target) {
+    throw new JiraError(`${key} isn't in this board's active sprint.`, 400, true);
+  }
+
+  if (to !== null) {
+    const people = buildRoutePeople(ctx.issues, ctx.cfg);
+    if (!people.some((p) => p.id === to)) {
+      throw new JiraError("That person isn't on this standup's route.", 400, true);
+    }
+  }
+
+  const flagged = isIssueFlagged(target, ctx.flaggedFieldId);
+  const [histories, flagNote] = await Promise.all([
+    isTruncatedChangelog(target) ? ctx.client.changelog(target.key) : Promise.resolve(target.changelog?.histories),
+    flagged ? ctx.client.issueComments(target.key).then(firstCommentLine) : Promise.resolve(null),
+  ]);
+  const before = shapeTicket(target, ctx, histories, flagged, flagNote);
+  const previousAssignee = before.assignee;
+
+  await ctx.client.assign(target.key, to);
+  return {
+    ticket: { ...before, assignee: to },
+    previousAssignee,
   };
 }
 

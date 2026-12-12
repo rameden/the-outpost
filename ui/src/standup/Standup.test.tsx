@@ -1,10 +1,11 @@
 // Standup view: moving between people, spoken state, parking lot, clocks, People manager,
-// read-only Open work, the four empty/failing states, and modal focus trap.
+// Open work assigning + Undo + Jira failure rollback, the four empty/failing states, and focus trap.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../services/api.service.ts";
 import * as standupService from "../services/standup.service.ts";
+import type { StandupAssignResult } from "../types/camp.ts";
 import { clearStandupDay } from "../stores/standup.store.ts";
 import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { STANDUP_NOW, makeStandup, makeStandupCamp, makeTicket } from "./standup.fixtures.ts";
@@ -14,11 +15,13 @@ vi.mock("../services/standup.service.ts", () => ({
   fetchStandup: vi.fn(),
   searchStandupPeople: vi.fn(),
   saveStandupSettings: vi.fn(),
+  assignStandupTicket: vi.fn(),
 }));
 
 const mockedFetch = vi.mocked(standupService.fetchStandup);
 const mockedSearch = vi.mocked(standupService.searchStandupPeople);
 const mockedSave = vi.mocked(standupService.saveStandupSettings);
+const mockedAssign = vi.mocked(standupService.assignStandupTicket);
 
 beforeEach(() => {
   localStorage.clear();
@@ -26,6 +29,7 @@ beforeEach(() => {
   mockedFetch.mockReset();
   mockedSearch.mockReset();
   mockedSave.mockReset();
+  mockedAssign.mockReset();
 });
 
 afterEach(() => {
@@ -104,23 +108,139 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(screen.getByText("Nothing parked yet.")).toBeTruthy();
   });
 
-  test("filters Open work by epic and keeps Open work buttons read-only in Part 2", async () => {
+  test("filters Open work by epic and shows active assign footer", async () => {
     mockedFetch.mockResolvedValue(makeStandup());
     render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
     await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
 
     const openPanel = screen.getByRole("complementary", { name: "Open work" });
     expect(within(openPanel).getByText("9 unassigned in this sprint")).toBeTruthy();
+    expect(within(openPanel).getByText((_, el) => el?.tagName === "FOOTER" && el.textContent === "One click gives a ticket to Ryley Ameden")).toBeTruthy();
 
     fireEvent.click(within(openPanel).getByRole("button", { name: "Skills Library" }));
     expect(within(openPanel).getByText("MP-863")).toBeTruthy();
     expect(within(openPanel).queryByText("MP-862")).toBeNull();
 
-    // Clicking an Open work button does not move the ticket out of Open work (Part 3 assigns).
     const card = within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ });
-    expect(card.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(card);
+    expect(card.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  test("assigning moves the ticket at once, highlights it, shows Undo, and clears Undo on next assignment or moving person", async () => {
+    const fixture = makeStandup();
+    mockedFetch.mockResolvedValue(fixture);
+    const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
+    const mp862 = fixture.tickets.find((t) => t.key === "MP-862")!;
+    let resolveAssign!: (val: StandupAssignResult) => void;
+    mockedAssign
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveAssign = resolve; }))
+      .mockResolvedValueOnce({ ticket: { ...mp862, assignee: "acc-ra" }, previousAssignee: null });
+
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const whoSection = screen.getByRole("region", { name: "Ryley Ameden" });
+
+    // Click MP-863 in Open work: moves optimistically before the server answers.
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ }));
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+    expect(within(openPanel).getByText("8 unassigned in this sprint")).toBeTruthy();
+    const movedSummary = within(whoSection).getByText("Skill builder: preview pane");
+    expect(movedSummary.closest(".su-wrow")?.className).toContain("su-fresh");
+    expect(screen.getByText((_, el) => el?.className === "su-told" && (el.textContent?.includes("MP-863 assigned to Ryley Ameden") ?? false))).toBeTruthy();
+    expect(mockedAssign).toHaveBeenCalledWith("MP-863", "acc-ra");
+
+    // Undo button is enabled once Jira confirms.
+    const undoBtn = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    expect(undoBtn.disabled).toBe(true);
+    await act(async () => {
+      resolveAssign({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: null });
+    });
+    expect(undoBtn.disabled).toBe(false);
+
+    // Next assignment replaces the previous Undo line.
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Library: move prompt card actions into a kebab menu/ }));
+    await waitFor(() => expect(mockedAssign).toHaveBeenCalledWith("MP-862", "acc-ra"));
+    expect(screen.queryByText(/MP-863 assigned to/)).toBeNull();
+    expect(screen.getByText((_, el) => el?.className === "su-told" && (el.textContent?.includes("MP-862 assigned to Ryley Ameden") ?? false))).toBeTruthy();
+
+    // Moving to another person clears Undo and fresh highlight.
+    fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
+    expect(screen.getByRole("heading", { level: 3, name: "Dana Alvarez" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  test("Jira refusal puts the ticket back in Open work and shows the reason", async () => {
+    mockedFetch.mockResolvedValue(makeStandup());
+    let rejectAssign!: (err: unknown) => void;
+    mockedAssign.mockImplementationOnce(() => new Promise((_, reject) => { rejectAssign = reject; }));
+
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const whoSection = screen.getByRole("region", { name: "Ryley Ameden" });
+
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ }));
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+    expect(within(whoSection).getByText("Skill builder: preview pane")).toBeTruthy();
+
+    await act(async () => {
+      rejectAssign(new ApiError("Jira refused the request. User cannot be assigned.", 400));
+    });
+
+    // Ticket is back in Open work, gone from Ryley's rows, and the alert states the reason.
     expect(within(openPanel).getByText("MP-863")).toBeTruthy();
+    expect(within(whoSection).queryByText("Skill builder: preview pane")).toBeNull();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("MP-863");
+    expect(alert.textContent).toContain("Jira refused the request. User cannot be assigned.");
+  });
+
+  test("Undo sends the previous assignee (null returns to Open work; non-null restores previous owner)", async () => {
+    const fixture = makeStandup();
+    const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
+    const mp864 = fixture.tickets.find((t) => t.key === "MP-864")!;
+    mockedFetch.mockResolvedValue(fixture);
+    mockedAssign
+      // 1st assign: unassigned -> Ryley
+      .mockResolvedValueOnce({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: null })
+      // 1st undo: sends null
+      .mockResolvedValueOnce({ ticket: { ...mp863, assignee: null }, previousAssignee: "acc-ra" })
+      // 2nd assign: Jira reports Dana actually owned MP-864 before our click
+      .mockResolvedValueOnce({ ticket: { ...mp864, assignee: "acc-ra" }, previousAssignee: "acc-da" })
+      // 2nd undo: sends "acc-da"
+      .mockResolvedValueOnce({ ticket: { ...mp864, assignee: "acc-da" }, previousAssignee: "acc-ra" });
+
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const whoSection = screen.getByRole("region", { name: "Ryley Ameden" });
+
+    // Assign MP-863 then click Undo (previousAssignee: null).
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ }));
+    const undoBtn = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undoBtn.disabled).toBe(false));
+    fireEvent.click(undoBtn);
+
+    await waitFor(() => expect(mockedAssign).toHaveBeenNthCalledWith(2, "MP-863", null));
+    expect(within(openPanel).getByText("MP-863")).toBeTruthy();
+    expect(within(whoSection).queryByText("Skill builder: preview pane")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+
+    // Assign MP-864 where server reports previousAssignee "acc-da", then click Undo.
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Artifact link expires a day early/ }));
+    const undoBtn2 = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undoBtn2.disabled).toBe(false));
+    fireEvent.click(undoBtn2);
+
+    await waitFor(() => expect(mockedAssign).toHaveBeenNthCalledWith(4, "MP-864", "acc-da"));
+    expect(within(openPanel).queryByText("MP-864")).toBeNull();
+    expect(within(whoSection).queryByText("Artifact link expires a day early")).toBeNull();
+    // Moving to Dana shows MP-864 back on Dana's rows.
+    fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
+    expect(screen.getByText("Artifact link expires a day early")).toBeTruthy();
   });
 
   test("groups sub-tasks as indented rows under their parent in Open work and hints orphan sub-tasks", async () => {
@@ -182,6 +302,54 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     fireEvent.click(within(openPanel).getByRole("button", { name: "Mira Studio" }));
     const filteredKeys = within(list).getAllByRole("button").map((b) => b.querySelector(".su-key")?.textContent);
     expect(filteredKeys).toEqual(["MP-866", "MP-871", "MP-872"]);
+  });
+
+  test("assigning and Undoing indented sub-tasks and their parent updates grouping cleanly", async () => {
+    const epicStudio = { key: "MP-10", name: "Mira Studio" };
+    const parent = makeTicket({ key: "MP-866", summary: "Studio: keyboard shortcuts sheet", column: 0, status: "To Do", assignee: null, points: 3, epic: epicStudio });
+    const child = makeTicket({ key: "MP-871", type: "Sub-task", summary: "Wire Escape and arrow keys", column: 0, status: "To Do", assignee: null, points: 1, epic: null, parent: "MP-866" });
+    mockedFetch.mockResolvedValue(makeStandup({ tickets: [parent, child] }));
+    mockedAssign
+      // 1st assign: indented sub-task MP-871 -> Ryley
+      .mockResolvedValueOnce({ ticket: { ...child, assignee: "acc-ra" }, previousAssignee: null })
+      // 1st undo: MP-871 -> null
+      .mockResolvedValueOnce({ ticket: { ...child, assignee: null }, previousAssignee: "acc-ra" })
+      // 2nd assign: parent MP-866 -> Ryley
+      .mockResolvedValueOnce({ ticket: { ...parent, assignee: "acc-ra" }, previousAssignee: null })
+      // 2nd undo: MP-866 -> null
+      .mockResolvedValueOnce({ ticket: { ...parent, assignee: null }, previousAssignee: "acc-ra" });
+
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const whoSection = screen.getByRole("region", { name: "Ryley Ameden" });
+
+    // Assign indented sub-task MP-871, then Undo back into indented position under MP-866.
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ }));
+    expect(within(whoSection).getByText("Wire Escape and arrow keys")).toBeTruthy();
+    expect(within(openPanel).queryByText("MP-871")).toBeNull();
+    const undoSub = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undoSub.disabled).toBe(false));
+    fireEvent.click(undoSub);
+    await waitFor(() => expect(mockedAssign).toHaveBeenNthCalledWith(2, "MP-871", null));
+    const childBtnRestored = within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ });
+    expect(childBtnRestored.className).toContain("su-ow-sub");
+
+    // Assign parent MP-866: remaining sub-task MP-871 promotes to top-level with "↳ MP-866" hint.
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Studio: keyboard shortcuts sheet/ }));
+    const promotedBtn = within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ });
+    expect(promotedBtn.className).not.toContain("su-ow-sub");
+    expect(promotedBtn.textContent).toContain("↳ MP-866");
+
+    // Undo parent MP-866: MP-871 regroups as an indented row beneath MP-866.
+    const undoParent = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undoParent.disabled).toBe(false));
+    fireEvent.click(undoParent);
+    await waitFor(() => expect(mockedAssign).toHaveBeenNthCalledWith(4, "MP-866", null));
+    const regroupedBtn = within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ });
+    expect(regroupedBtn.className).toContain("su-ow-sub");
+    expect(regroupedBtn.textContent).not.toContain("↳ MP-866");
   });
 
   test("ticks total and per-person clocks once a second while open", async () => {
