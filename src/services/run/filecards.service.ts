@@ -31,7 +31,10 @@ export function announcingFiles(t: Tool, self: string, me: { who: string; emoji:
 // A picture a command made (a screenshot, a chart), browser_screenshot took or generate_image drew, is announced the same way, so the feed shows it
 // the moment it's taken instead of leaving it to be found in a folder. What counts: an image that
 // is new or changed after the command, in this crew member's outputs folder, or at a path the
-// command or its output names inside a linked folder. A handful at most per command.
+// command or its output names inside a linked folder. A handful at most per command. Not what a
+// checkout brought in: a folder under the outputs that holds .git is only looked in for a picture
+// the command or its output names, and a command that turned up more new pictures than it may
+// show (a clone, an unpack, a copy) shows none of those it didn't name.
 const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i;
 const NAMED_PICTURE = /[^\s"'`<>|;=()]+\.(?:png|jpe?g|gif|webp)\b/gi;
 const SHOWN_FROM = /^(?:camp\/agents\/[^/]+\/outputs|links\/[^/]+)\/./; // where the page can open a file from
@@ -42,7 +45,10 @@ function picturesIn(dir: string, found: string[] = [], depth = 0): string[] {
   try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return found; }
   for (const e of entries) {
     if (found.length >= 500) break;
-    if (e.isDirectory()) { if (depth < 5 && !LOOK_PAST.has(e.name)) picturesIn(resolve(dir, e.name), found, depth + 1); }
+    if (e.isDirectory()) {
+      const sub = resolve(dir, e.name);
+      if (depth < 5 && !LOOK_PAST.has(e.name) && !existsSync(resolve(sub, ".git"))) picturesIn(sub, found, depth + 1);
+    }
     else if (e.isFile() && PICTURE.test(e.name)) found.push(resolve(dir, e.name));
   }
   return found;
@@ -64,17 +70,19 @@ function announcingPictures(t: Tool, self: string, me: { who: string; emoji: str
       const from = Date.now();
       const out = await run(input, ctx);
       try {
-        const looked = new Set([...picturesIn(outputs), ...namedPictures(command, dir)]); // where a file that wasn't there before is new
-        let shown = 0;
-        for (const abs of new Set([...looked, ...namedPictures(resultText(out), dir)])) {
+        const found = picturesIn(outputs);
+        const named = new Set([...namedPictures(command, dir), ...namedPictures(resultText(out), dir)]);
+        const looked = new Set([...found, ...namedPictures(command, dir)]); // where a file that wasn't there before is new
+        const changed = [...new Set([...looked, ...named])].flatMap((abs) => {
           const s = stamp(abs), was = before.get(abs);
-          if (!s || !s.bytes || was === s.key) continue;
-          if (!was && !looked.has(abs) && s.at < from) continue; // only its output names it, and it's older than the command
+          if (!s || !s.bytes || was === s.key) return [];
+          if (!was && !looked.has(abs) && s.at < from) return []; // only its output names it, and it's older than the command
           const path = displayPath(abs);
-          if (!SHOWN_FROM.test(path)) continue;
-          if (++shown > MAX_PICTURES) break;
-          emit({ type: "file", ...me, path, change: was ? "updated" : "created", bytes: s.bytes });
-        }
+          return SHOWN_FROM.test(path) ? [{ abs, path, was, bytes: s.bytes }] : [];
+        });
+        const unnamed = changed.filter((c) => !named.has(c.abs)).length;
+        const shown = unnamed > MAX_PICTURES ? changed.filter((c) => named.has(c.abs)) : changed;
+        for (const c of shown.slice(0, MAX_PICTURES)) emit({ type: "file", ...me, path: c.path, change: c.was ? "updated" : "created", bytes: c.bytes });
       } catch { /* a picture that can't be found is only not shown */ }
       return out;
     },

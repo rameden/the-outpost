@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import { PictureGrid } from "./PictureGrid.tsx";
+import { FIRST_PICTURES, PictureGrid } from "./PictureGrid.tsx";
 import { ResultBox } from "./log/ResultBox.tsx";
 import type { FileNode } from "./reducer.ts";
 
@@ -26,4 +26,19 @@ test("a run's Result box shows its pictures once, as one grid, and its other fil
   expect(screen.getAllByRole("img")).toHaveLength(2); // no card repeats a picture
   expect(screen.getByText("3 files")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Open notes.md, created by designer" })).toBeTruthy();
+});
+
+test("past the first few, a +N more tile shows the rest", () => {
+  const many = Array.from({ length: FIRST_PICTURES + 3 }, (_, i) => file(out(`shot-${i}.png`)));
+  render(<PictureGrid files={many} />);
+  expect(screen.getAllByRole("img")).toHaveLength(FIRST_PICTURES);
+  fireEvent.click(screen.getByRole("button", { name: "+3 more" }));
+  expect(screen.getAllByRole("img")).toHaveLength(FIRST_PICTURES + 3);
+  expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
+});
+
+test("one past the first few shows it instead of a +1 more tile", () => {
+  render(<PictureGrid files={Array.from({ length: FIRST_PICTURES + 1 }, (_, i) => file(out(`shot-${i}.png`)))} />);
+  expect(screen.getAllByRole("img")).toHaveLength(FIRST_PICTURES + 1);
+  expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
 });
