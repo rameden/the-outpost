@@ -1,6 +1,8 @@
 // Standup view: moving between people, spoken state, parking lot, clocks, People manager,
 // Open work assigning + Undo + Jira failure rollback, the four empty/failing states, and focus trap.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../services/api.service.ts";
@@ -1080,5 +1082,33 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     );
     // Board 10's saved groups were not overwritten.
     expect(loadStandupGroups(10).groups[0].name).toBe("Core");
+  });
+
+  test("People popover overrides global .popover bottom/left so it is never clipped under the header", async () => {
+    const stylesDir = join(__dirname, "..", "styles");
+    const sheet = (file: string) => readFileSync(join(stylesDir, file), "utf8");
+    const style = document.createElement("style");
+    style.textContent = [sheet("attachments.css"), sheet("motion.css"), sheet("standup-view.css")].join("\n");
+    document.head.appendChild(style);
+    try {
+      mockedFetch.mockResolvedValue(makeStandup());
+      mockedSearch.mockResolvedValue([]);
+      render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+      await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+      fireEvent.click(screen.getByRole("button", { name: "People" }));
+      const panel = await screen.findByRole("dialog", { name: "People on the route" });
+      const computed = getComputedStyle(panel);
+
+      expect(computed.position).toBe("absolute");
+      expect(computed.bottom).toBe("auto");
+      expect(computed.left).toBe("auto");
+      expect(computed.top).toBe("58px");
+      expect(computed.right).toBe("16px");
+      expect(computed.overflow).toBe("auto");
+      expect(computed.maxHeight).toContain("calc(");
+    } finally {
+      style.remove();
+    }
   });
 });
