@@ -124,7 +124,7 @@ const view = (n: FeedNode) => (n.kind === "msg" ? <p className="update">{n.text}
 const showSaid = (q: QuestNode) => render(<Detail.Provider value="condensed"><LogRow quest={q} view={view}><p>what it did</p></LogRow></Detail.Provider>);
 const updates = () => [...document.querySelectorAll(".lg-said .update")].map((u) => u.textContent);
 
-test("a closed row keeps the quest's newest update under it, whole, with a line that opens the earlier ones; its calls stay folded", () => {
+test("a closed row keeps every update of a working quest under it, whole and in order; its calls stay folded", () => {
   showSaid(quest({ nodes: [
     said("m1", "Cloning the branch"),
     tool("t1", "bash", "git clone", "2026-12-10T21:54:05.000Z"),
@@ -132,11 +132,9 @@ test("a closed row keeps the quest's newest update under it, whole, with a line 
     said("m3", "Rebase applied cleanly.\n\nTypecheck and tests passed."),
     tool("t2", "bash", "gh pr view", "2026-12-10T21:54:58.000Z"),
   ] }));
-  expect(updates()).toEqual(["Rebase applied cleanly.\n\nTypecheck and tests passed."]);
+  expect(updates()).toEqual(["Cloning the branch", "Still rebasing", "Rebase applied cleanly.\n\nTypecheck and tests passed."]);
   expect(doing()).toEqual([["so far", "Ran 2 commands", "2 actions"], ["run", "gh pr view", "now"]]); // said once, above
   expect(screen.queryByText("what it did")).toBeNull();
-  fireEvent.click(screen.getByText("2 earlier updates"));
-  expect(updates()).toEqual(["Cloning the branch", "Still rebasing", "Rebase applied cleanly.\n\nTypecheck and tests passed."]);
 });
 
 test("when the quest ends, what was under its closed row folds away and is gone: the row is one line", () => {
