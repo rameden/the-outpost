@@ -53,7 +53,7 @@ Twelve 16:9 wallpapers for The Outpost at 8K (7680×4320), in `desktop/8k/` as `
 - `wild-agate` — warped bands in loud colours rippling out from the logo.
 - `wild-flow` — thousands of fine strokes following a flow field round the logo.
 
-`desktop.html` draws them, and eight more that were not taken to 8K (all twelve of the first round are on
+`desktop.html` draws them with the scenes in `scenes.js`, and eight more that were not taken to 8K (all twelve of the first round are on
 `desktop/sheet.png`; `desktop/thumbs/` keeps the thumbnails of the five chosen from it):
 `?scene=<name>` for one, `?scene=sheet` for all of them numbered. `&k=6` is the output size (1280×720 times `k`).
 `&d=2` draws the art in a space twice as wide without enlarging it, so an 8K screen gets finer art and more of the
@@ -84,3 +84,31 @@ at `d=1`, not 2, so the art and the logo are big enough to read on a screen that
   --force-device-scale-factor=1 --window-size=800,480 --virtual-time-budget=180000 \
   --screenshot="$PWD/desktop/800x480/outpost-neo-split-800x480.png" "file://$PWD/desktop.html?scene=neo-split&w=800&h=480&d=1"
 ```
+
+## Moving
+
+The twelve move. On the panel's kiosk screen each is played live over its still once the still has faded in
+(`desktop/panel/preload.ts`, which bundles `scenes.js`); a folder of your own pictures (`--wallpapers=<dir>`) stands still.
+What each does is in a comment above its scene: the paper map's route is walked, Neo Split's crew swing on their rings,
+a Neo Blocks tile makes a quarter turn every few seconds, the sunrise's bands widen, the HUD's rings turn and its traces
+carry a light, the weave's dots ride its lines, the radar's rings turn, the survey grid is swept and pinged, the agate
+ripples and the flow runs.
+
+A scene draws a whole frame for a time `TM` in seconds, and at 0 it is the still exactly, so the files above are still
+made the same way. What doesn't move is drawn once and kept (`still`), and what's worked out once is kept too (`memo`).
+`moving.html` plays all twelve side by side at the kiosk screen's shape; click one to fill the window with it. Open it
+as it is, it takes nothing in its address:
+
+```bash
+open moving.html
+```
+
+`desktop.html` takes `&play=1` to play one scene, `&t=<seconds>` to draw it as it stands at a time, and `&bench=1` to say
+what a frame costs to draw. `open` drops what follows the `?` of a file's address, so hand these to Chrome itself:
+
+```bash
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "file://$PWD/desktop.html?scene=neo-radar&w=800&h=480&play=1"
+```
+
+A still in `desktop/800x480/` has to be the one its scene draws now, or the picture jumps when it starts to move: render
+it again after changing a scene. `desktop/panel/kiosk.test.ts` checks that every still there has a scene that moves.
