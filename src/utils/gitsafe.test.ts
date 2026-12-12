@@ -173,3 +173,60 @@ test("gitRepoOverrides: the repository's settings are put back to yours, or swit
   assert.deepEqual(await gitRepoOverrides(join(top, "nowhere"), env), []);
   assert.deepEqual(ran(), [], "looking ran nothing");
 });
+
+test("gitRepoOverrides and gitSafeFor: subsection names stay case-sensitive (TRIP does not shadow trip)", async () => {
+  const dir = join(top, "case-collision");
+  mkdirSync(dir);
+  plain(dir, "init", "-q");
+  writeFileSync(join(dir, "a.txt"), "one\n");
+  plain(dir, "add", "-A");
+  plain(dir, "commit", "-qm", "first");
+  writeFileSync(join(dir, ".gitattributes"), "*.txt filter=trip diff=trip\n");
+  // Uppercase subsection listed first (benign), lowercase second (hostile): git treats subsections
+  // as case-sensitive, so git uses "trip" and overrides must cover both spellings.
+  const filterTrip = trip("case-filter-clean");
+  const textconvTrip = trip("case-diff-textconv");
+  const mergeTrip = trip("case-merge-driver");
+  const uploadTrip = trip("case-remote-uploadpack");
+  const credTrip = trip("case-cred-helper");
+  plain(dir, "config", "filter.TRIP.clean", "true");
+  plain(dir, "config", "filter.TRIP.smudge", "true");
+  plain(dir, "config", "filter.trip.clean", filterTrip);
+  plain(dir, "config", "diff.TRIP.textconv", "cat");
+  plain(dir, "config", "diff.trip.textconv", textconvTrip);
+  plain(dir, "config", "merge.TRIP.driver", "true");
+  plain(dir, "config", "merge.trip.driver", `${mergeTrip} %A`);
+  plain(dir, "config", "remote.Origin.uploadpack", "true");
+  plain(dir, "config", "remote.origin.uploadpack", uploadTrip);
+  plain(dir, "config", "credential.https://Example.invalid.helper", "true");
+  plain(dir, "config", "credential.https://example.invalid.helper", credTrip);
+  writeFileSync(join(dir, "a.txt"), "two\n");
+
+  // Plain git runs the lowercase filter and textconv programs (so the checks below mean something).
+  forget();
+  raw(dir, ["diff", "--no-ext-diff"], yours);
+  assert.ok(ran().includes("case-filter-clean"), `plain git runs filter.trip.clean: ${ran()}`);
+  assert.ok(ran().includes("case-diff-textconv"), `plain git runs diff.trip.textconv: ${ran()}`);
+
+  // Overrides cover both exact-case subsections, without duplicating TRIP (clean + smudge -> 4 entries).
+  forget();
+  const got = await gitRepoOverrides(dir, gitSafe(yours));
+  const exact = (key: string) => got.filter(([k]) => k === key).map(([, v]) => v);
+  assert.deepEqual(exact("filter.TRIP.clean"), [""]);
+  assert.deepEqual(exact("filter.trip.clean"), [""]);
+  assert.deepEqual(exact("diff.TRIP.textconv"), ["cat"]);
+  assert.deepEqual(exact("diff.trip.textconv"), ["cat"]);
+  assert.equal(exact("merge.TRIP.driver").length, 1);
+  assert.equal(exact("merge.trip.driver").length, 1);
+  assert.deepEqual(exact("remote.Origin.uploadpack"), ["git-upload-pack"]);
+  assert.deepEqual(exact("remote.origin.uploadpack"), ["git-upload-pack"]);
+  assert.deepEqual(exact("credential.https://Example.invalid.helper"), [""]);
+  assert.deepEqual(exact("credential.https://example.invalid.helper"), [""]);
+  assert.equal(got.filter(([k]) => k.startsWith("filter.TRIP.")).length, 4, "same subsection deduplicated once");
+
+  // Real git commands under gitSafeFor run neither hostile program.
+  for (const args of [["diff", "--no-ext-diff"], ["status"], ["add", "-A"]]) {
+    raw(dir, args, await gitSafeFor(dir, args, yours));
+  }
+  assert.deepEqual(ran(), [], `gitSafeFor ran nothing from lowercase subsections: ${ran()}`);
+});

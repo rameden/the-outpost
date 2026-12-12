@@ -379,10 +379,14 @@ test("the sandbox profile: git's config and hooks can't be written in any reposi
   const at = (start: string) => profile.findIndex((l) => l.startsWith(start));
   assert.ok(at("(deny file-write* (require-all (regex") > at("(allow file-write*"), "after the allow, so it wins");
   const gitRule = new RegExp(profile[at("(deny file-write* (require-all (regex")].match(/regex #"([^"]+)"/)![1]);
-  for (const yes of [".git", ".git/config", ".git/config.worktree", ".git/commondir", ".git/hooks", ".git/hooks/pre-commit", ".git/modules/m/config", ".git/worktrees", ".git/worktrees/wt", ".git/worktrees/wt/commondir", "sub/.git"]) {
+  for (const yes of [
+    ".git", ".git/config", ".git/config.worktree", ".git/commondir", ".git/hooks", ".git/hooks/pre-commit", ".git/modules/m/config", ".git/worktrees", ".git/worktrees/wt", ".git/worktrees/wt/commondir", "sub/.git",
+    // Case variants matter on case-insensitive macOS disks (APFS/HFS+).
+    ".GIT", ".GIT/config", ".git/CONFIG", ".Git/Config.Worktree", ".git/COMMONDIR", ".git/HOOKS", ".git/HOOKS/post-checkout", ".GIT/MODULES/m/config", ".git/WORKTREES/wt/COMMONDIR", ".git/WORKTREES/wt/CONFIG.WORKTREE", "wt/.GIT",
+  ]) {
     assert.match(`/work/project/${yes}`, gitRule, yes);
   }
-  for (const no of [".git/HEAD", ".git/index", ".git/index.lock", ".git/objects/ab/cdef", ".git/refs/heads/main", ".git/logs/HEAD", ".git/worktrees/wt/HEAD", ".git/worktrees/wt/index", ".gitignore", ".github/x", "a.git"]) {
+  for (const no of [".git/HEAD", ".git/index", ".git/index.lock", ".git/objects/ab/cdef", ".git/refs/heads/main", ".git/logs/HEAD", ".git/worktrees/wt/HEAD", ".git/worktrees/wt/index", ".gitignore", ".GITIGNORE", ".github/x", ".GITHUB/x", "a.git", "a.GIT"]) {
     assert.doesNotMatch(`/work/project/${no}`, gitRule, no);
   }
   // Read-only runs: nothing of the project is writable.
@@ -469,14 +473,31 @@ test("the sandbox profile: an agent's own outputs are writable inside the read-o
 
 test("live: a sandboxed command can't plant git config or hooks in the project, in any repository", { skip: !live }, async () => {
   const proj = newRepo(join(probe, "plant"));
+  const wt = join(proj, "wt");
+  git(proj, "worktree", "add", "-q", "-b", "wt-plant", wt);
+  const origConfig = readFileSync(join(proj, ".git", "config"), "utf8");
+  const origWtGit = readFileSync(join(wt, ".git"), "utf8");
   addLink(proj, "write");
   const sandbox = sandboxPlanFor(proj);
   assert.equal(await runShell("echo ok > f.txt && cat f.txt", { cwd: proj, sandbox }), "ok");
-  for (const cmd of ["mkdir -p x/.git && echo evil > x/.git/config", "mkdir -p y/.git/hooks && echo evil > y/.git/hooks/pre-commit", "mkdir -p z/.git/modules/m && echo evil > z/.git/modules/m/config", "git config diff.external ./evil.sh"]) {
-    assert.match(await runShell(cmd, { cwd: proj, sandbox }), /Operation not permitted/, cmd);
+  for (const cmd of [
+    "mkdir -p x/.git && echo evil > x/.git/config",
+    "mkdir -p y/.git/hooks && echo evil > y/.git/hooks/pre-commit",
+    "mkdir -p z/.git/modules/m && echo evil > z/.git/modules/m/config",
+    "git config diff.external ./evil.sh",
+    // Case variants on case-insensitive macOS disks (APFS): .GIT/config, .git/CONFIG, .git/HOOKS, wt/.GIT.
+    "printf '[core]\\n\\tfsmonitor = /bin/true\\n' >> .GIT/config",
+    "printf '[core]\\n\\tfsmonitor = /bin/true\\n' >> .git/CONFIG",
+    "printf '#!/bin/sh\\nexit 0\\n' > .git/HOOKS/post-checkout",
+    "printf 'gitdir: /tmp/evil\\n' > wt/.GIT",
+  ]) {
+    assert.match(await runShell(cmd, { cwd: proj, sandbox }), existsSync(join(proj, ".GIT")) ? /Operation not permitted/ : /Operation not permitted|No such file/, cmd);
   }
   assert.ok(!existsSync(join(proj, "x/.git/config")) && !existsSync(join(proj, "y/.git/hooks")));
-  assert.match(await runShell("git add -A && git commit -qm sandboxed && git log --oneline -1", { cwd: proj, sandbox }), /sandboxed/, "commits still work");
+  assert.equal(readFileSync(join(proj, ".git", "config"), "utf8"), origConfig, ".git/config untouched");
+  assert.ok(!existsSync(join(proj, ".git", "hooks", "post-checkout")), "no hook created via .git/HOOKS");
+  assert.equal(readFileSync(join(wt, ".git"), "utf8"), origWtGit, "worktree .git untouched via wt/.GIT");
+  assert.match(await runShell("git add f.txt && git commit -qm sandboxed && git log --oneline -1", { cwd: proj, sandbox }), /sandboxed/, "commits still work");
   // In a temp folder (where test suites make their repositories) git works as usual.
   assert.equal(await runShell('d=$(mktemp -d) && git init -q "$d" && git -C "$d" config user.name x && echo fine; rm -rf "$d"', { cwd: proj, sandbox }), "fine");
 });
