@@ -107,6 +107,9 @@ test("gitNeedsOverrides: every command but the plumbing that never reads a worki
   for (const yes of [["status"], ["diff", "HEAD"], ["add", "-A"], ["write-tree"], ["ls-files", "-m"], ["commit", "-m", "x"], ["push"], ["fetch"], ["merge", "x"], ["-C", "/x", "status"], ["-c", "a=b", "checkout", "x"], []]) assert.ok(gitNeedsOverrides(yes), yes.join(" "));
   for (const no of [["rev-parse", "HEAD"], ["cat-file", "commit", "x"], ["update-ref", "a", "b"], ["-C", "/x", "rev-parse", "--show-toplevel"], ["config", "--get", "user.name"], ["merge-base", "a", "b"], ["commit-tree", "x", "-m", "m"]]) assert.ok(!gitNeedsOverrides(no), no.join(" "));
   for (const yes of [["commit-tree", "-S", "x"], ["commit-tree", "--gpg-sign=key", "x"], ["cat-file", "--textconv", "HEAD:a"], ["cat-file", "--filters", "HEAD:a"]]) assert.ok(gitNeedsOverrides(yes), yes.join(" "));
+  assert.ok(gitNeedsOverrides(["commit-tree", "x", "-m", "m"], { signing: true }), "commit-tree with signing: true");
+  assert.ok(gitNeedsOverrides(["-C", "/x", "commit-tree", "x", "-m", "m"], { signing: true }), "-C commit-tree with signing: true");
+  assert.ok(!gitNeedsOverrides(["rev-parse", "HEAD"], { signing: true }), "other plumbing with signing: true stays plain");
 });
 
 test("the camp's git in a repository whose config is hostile runs nothing the config names", async () => {
@@ -229,4 +232,14 @@ test("gitRepoOverrides and gitSafeFor: subsection names stay case-sensitive (TRI
     raw(dir, args, await gitSafeFor(dir, args, yours));
   }
   assert.deepEqual(ran(), [], `gitSafeFor ran nothing from lowercase subsections: ${ran()}`);
+});
+
+test("gitSafeFor with signing: true applies repo overrides to commit-tree even without -S", async () => {
+  const dir = hostileRepo("commit-tree-signing");
+  forget();
+  const env = await gitSafeFor(dir, ["commit-tree", "HEAD^{tree}", "-m", "x"], yours, { signing: true });
+  assert.equal(raw(dir, ["config", "--get", "gpg.program"], env).out.trim(), "gpg");
+  assert.equal(raw(dir, ["config", "--get", "gpg.ssh.program"], env).out.trim(), "ssh-keygen");
+  assert.equal(raw(dir, ["config", "--get", "gpg.ssh.defaultKeyCommand"], env).out.trim(), "");
+  assert.deepEqual(ran(), [], "nothing hostile ran");
 });
