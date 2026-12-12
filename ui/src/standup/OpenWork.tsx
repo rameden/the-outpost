@@ -14,11 +14,22 @@ export interface OpenWorkProps {
   epic: string;
   onEpicChange: (epic: string) => void;
   onAssign?: (key: string) => void;
+  onPickPerson?: (personId: string) => void; // in All view: choose who receives the next assign
   onPopOut?: () => void; // in the standup: move the panel to a window of its own
   onDock?: () => void;   // in that window: put it back
 }
 
-export function OpenWork({ tickets, people, currentPerson, epic, onEpicChange, onAssign, onPopOut, onDock }: OpenWorkProps) {
+export function OpenWork({
+  tickets,
+  people,
+  currentPerson,
+  epic,
+  onEpicChange,
+  onAssign,
+  onPickPerson,
+  onPopOut,
+  onDock,
+}: OpenWorkProps) {
   const allOpen = openWorkTickets(tickets, "All");
   const epics = openWorkEpics(tickets);
   const activeEpic = epics.includes(epic) ? epic : "All";
@@ -47,6 +58,20 @@ export function OpenWork({ tickets, people, currentPerson, epic, onEpicChange, o
           </button>
         ) : null}
       </header>
+      {onPickPerson && people.length > 0 && (
+        <label className="su-open-target">
+          <span>Assign to</span>
+          <select
+            aria-label="Assign open work to"
+            value={currentPerson?.id ?? ""}
+            onChange={(ev) => onPickPerson(ev.target.value)}
+          >
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {epics.length > 1 && (
         <div className="su-epics" role="group" aria-label="Filter open work by epic">
           {epics.map((name) => (
