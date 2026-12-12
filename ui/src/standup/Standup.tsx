@@ -27,6 +27,7 @@ import {
   saveStandupGroups,
   saveStandupNotes,
   setPersonGroup,
+  setStandupGroupPinLast,
   tickStandupClocks,
   updateStandupNote,
   type StandupDayState,
@@ -560,6 +561,13 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     keepFocusAfterGroupChange(next);
   }, [activeGroups, boardId, keepFocusAfterGroupChange]);
 
+  const handleToggleGroupPinLast = useCallback((groupId: string, pinLast: boolean) => {
+    const next = setStandupGroupPinLast(activeGroups, groupId, pinLast);
+    if (next === activeGroups) return;
+    setGroupsState({ boardId, state: next });
+    keepFocusAfterGroupChange(next);
+  }, [activeGroups, boardId, keepFocusAfterGroupChange]);
+
   const handleAssignGroup = useCallback((personId: string, groupId: string | null) => {
     const next = setPersonGroup(activeGroups, personId, groupId);
     setGroupsState({ boardId, state: next });
@@ -891,6 +899,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             onCreateGroup={handleCreateGroup}
             onRenameGroup={handleRenameGroup}
             onDeleteGroup={handleDeleteGroup}
+            onToggleGroupPinLast={handleToggleGroupPinLast}
             onAssignGroup={handleAssignGroup}
             onClose={closePeople}
           />

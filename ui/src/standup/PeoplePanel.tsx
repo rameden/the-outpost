@@ -1,7 +1,7 @@
 // People & Team groups popover for the Standup view:
-// create/rename/delete per-board groups (with one-click Engineers/QA/UX suggestions),
-// assign each member to one group, reorder within groups (or reorder whole groups),
-// hide/show people, and search Jira to add assignable teammates.
+// create/rename/delete per-board groups (with one-click Engineers/QA/UX/Exec suggestions),
+// configure "Keep last on shuffle" per group, assign each member to one group, reorder within
+// groups (or reorder whole groups), hide/show people, and search Jira to add assignable teammates.
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { errorText } from "../services/api.service.ts";
@@ -18,6 +18,7 @@ import {
   personGroup,
   routeGroupRuns,
   UNGROUPED_LABEL,
+  type RouteGroupRun,
 } from "./standup.ts";
 
 export interface PeoplePanelProps {
@@ -35,6 +36,7 @@ export interface PeoplePanelProps {
   onCreateGroup: (name: string) => boolean;
   onRenameGroup: (groupId: string, name: string) => boolean;
   onDeleteGroup: (groupId: string) => void;
+  onToggleGroupPinLast: (groupId: string, pinLast: boolean) => void;
   onAssignGroup: (personId: string, groupId: string | null) => void;
   onClose: () => void;
 }
@@ -54,6 +56,7 @@ export function PeoplePanel({
   onCreateGroup,
   onRenameGroup,
   onDeleteGroup,
+  onToggleGroupPinLast,
   onAssignGroup,
   onClose,
 }: PeoplePanelProps) {
@@ -114,7 +117,10 @@ export function PeoplePanel({
     () => (groupedOrder ? routeGroupRuns(people, groupsState) : []),
     [groupedOrder, people, groupsState],
   );
-  const namedRunCount = useMemo(() => runs.filter((r) => r.id !== null).length, [runs]);
+  const namedRunIds = useMemo(
+    () => runs.filter((r): r is RouteGroupRun & { id: string } => r.id !== null).map((r) => r.id),
+    [runs],
+  );
 
   const submitNewGroup = (ev: FormEvent) => {
     ev.preventDefault();
@@ -302,9 +308,20 @@ export function PeoplePanel({
                     </>
                   ) : (
                     <>
-                      <span className="su-people-name">{group.name}</span>
+                      <span className="su-people-name" title={group.name}>{group.name}</span>
                       <span className="su-group-count" title={`${count} visible on route`}>{count}</span>
                       <span className="su-people-actions">
+                        <button
+                          type="button"
+                          className="su-btn su-btn-sm su-group-pin"
+                          aria-pressed={group.pinLast}
+                          aria-label={`Keep ${group.name} last on shuffle`}
+                          title="Keep last on shuffle"
+                          onClick={() => onToggleGroupPinLast(group.id, !group.pinLast)}
+                        >
+                          <span className="su-pin-mark" aria-hidden="true">{group.pinLast ? "✓" : ""}</span>
+                          Keep last
+                        </button>
                         <button
                           type="button"
                           className="su-btn su-btn-sm"
@@ -345,22 +362,23 @@ export function PeoplePanel({
           <p className="su-people-note">Nobody on the route yet. Add someone below or unhide someone hidden.</p>
         ) : groupedOrder ? (
           <div className="su-people-grouped">
-            {runs.map((run, runIdx) => {
+            {runs.map((run) => {
               const groupId = run.id;
+              const namedIdx = groupId !== null ? namedRunIds.indexOf(groupId) : -1;
               const groupClass = run.color !== null ? `su-g${run.color}` : "su-g-none";
               return (
                 <div key={`${groupId ?? "ungrouped"}-${run.start}`} className={cx("su-people-group-block", groupClass)}>
                   <div className="su-people-group-head">
                     <span className="su-group-dot" aria-hidden="true" />
                     <span className="su-people-group-name">{run.name}</span>
-                    {groupId !== null && namedRunCount > 1 && (
+                    {groupId !== null && namedRunIds.length > 1 && (
                       <span className="su-people-actions">
                         <button
                           type="button"
                           className="su-btn su-btn-sm"
                           aria-label={`Move group ${run.name} up`}
                           title="Move group up"
-                          disabled={saving || runIdx === 0}
+                          disabled={saving || namedIdx <= 0}
                           onClick={() => onMoveGroup(groupId, -1)}
                         >
                           ↑
@@ -370,7 +388,7 @@ export function PeoplePanel({
                           className="su-btn su-btn-sm"
                           aria-label={`Move group ${run.name} down`}
                           title="Move group down"
-                          disabled={saving || runIdx >= namedRunCount - 1}
+                          disabled={saving || namedIdx >= namedRunIds.length - 1}
                           onClick={() => onMoveGroup(groupId, 1)}
                         >
                           ↓

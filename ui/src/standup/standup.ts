@@ -331,7 +331,8 @@ export function hasGroupedPeople(
 }
 
 // Reorder visible people so each named group forms one contiguous run (ordered by each group's
-// first appearance in `people`) and all ungrouped visible people sit together at the end.
+// first appearance in `people`) and all ungrouped visible people sit together after unpinned groups
+// (preserving Ungrouped ahead of trailing pinned groups that already sit after it).
 // Never mutates input; returns an identical copy when nobody on the route is grouped.
 export function orderPeopleByGroups(
   people: readonly StandupPerson[],
@@ -340,12 +341,16 @@ export function orderPeopleByGroups(
   if (people.length <= 1 || groupsState.groups.length === 0) return [...people];
   const byId = groupLookup(groupsState);
   const groupOrder: string[] = [];
+  const groupFirstIndex = new Map<string, number>();
   const buckets = new Map<string, StandupPerson[]>();
   const ungrouped: StandupPerson[] = [];
+  let firstUngroupedIndex = -1;
 
-  for (const p of people) {
+  for (let i = 0; i < people.length; i++) {
+    const p = people[i];
     const g = personGroup(p.id, groupsState, byId);
     if (!g) {
+      if (firstUngroupedIndex < 0) firstUngroupedIndex = i;
       ungrouped.push(p);
       continue;
     }
@@ -354,17 +359,34 @@ export function orderPeopleByGroups(
       list = [];
       buckets.set(g.id, list);
       groupOrder.push(g.id);
+      groupFirstIndex.set(g.id, i);
     }
     list.push(p);
   }
 
   if (groupOrder.length === 0) return [...people];
+
+  let split = groupOrder.length;
+  if (firstUngroupedIndex >= 0) {
+    while (split > 0) {
+      const gId = groupOrder[split - 1];
+      const g = byId.get(gId);
+      const firstIdx = groupFirstIndex.get(gId) ?? -1;
+      if (!g?.pinLast || firstIdx < firstUngroupedIndex) break;
+      split--;
+    }
+  }
+
   const out: StandupPerson[] = [];
-  for (const gId of groupOrder) {
-    const list = buckets.get(gId);
+  for (let i = 0; i < split; i++) {
+    const list = buckets.get(groupOrder[i]);
     if (list) out.push(...list);
   }
   out.push(...ungrouped);
+  for (let i = split; i < groupOrder.length; i++) {
+    const list = buckets.get(groupOrder[i]);
+    if (list) out.push(...list);
+  }
   return out;
 }
 
@@ -402,9 +424,11 @@ export function routeGroupRuns(
 }
 
 // Seedable grouped shuffle:
-// - Shuffles the order of named groups AND shuffles the members within each group, so every
-//   group stays contiguous on the route.
-// - Keeps Ungrouped members together in a contiguous bucket at the end, shuffling their order too.
+// - Shuffles the order of unpinned named groups AND shuffles the members within each group,
+//   so every group stays contiguous on the route.
+// - Places Ungrouped (members shuffled) after all unpinned groups and before pinned groups.
+// - Places pinned groups (`pinLast: true`) last, preserving their current relative order among
+//   themselves while shuffling members inside each pinned group.
 // - Only operates on the passed visible `people` (hidden people stay hidden).
 // - When nobody is assigned to a group, behaves identically to `shuffleOrder(people, random)`.
 export function shuffleGroupedPeople(
@@ -414,7 +438,8 @@ export function shuffleGroupedPeople(
 ): StandupPerson[] {
   if (people.length < 2) return [...people];
   const byId = groupLookup(groupsState);
-  const groupOrder: string[] = [];
+  const unpinnedOrder: string[] = [];
+  const pinnedOrder: string[] = [];
   const buckets = new Map<string, StandupPerson[]>();
   const ungrouped: StandupPerson[] = [];
 
@@ -428,23 +453,28 @@ export function shuffleGroupedPeople(
     if (!list) {
       list = [];
       buckets.set(g.id, list);
-      groupOrder.push(g.id);
+      if (g.pinLast) pinnedOrder.push(g.id);
+      else unpinnedOrder.push(g.id);
     }
     list.push(p);
   }
 
-  if (groupOrder.length === 0) {
+  if (unpinnedOrder.length === 0 && pinnedOrder.length === 0) {
     return shuffleOrder(people, random);
   }
 
-  const shuffledGroupIds = shuffleOrder(groupOrder, random);
+  const shuffledUnpinnedIds = shuffleOrder(unpinnedOrder, random);
   const out: StandupPerson[] = [];
-  for (const gId of shuffledGroupIds) {
+  for (const gId of shuffledUnpinnedIds) {
     const list = buckets.get(gId);
     if (list) out.push(...shuffleOrder(list, random));
   }
   if (ungrouped.length > 0) {
     out.push(...shuffleOrder(ungrouped, random));
+  }
+  for (const gId of pinnedOrder) {
+    const list = buckets.get(gId);
+    if (list) out.push(...shuffleOrder(list, random));
   }
   return out;
 }
@@ -470,7 +500,7 @@ export function movePersonWithinGroup(
   return next;
 }
 
-// Move a whole named group run one slot earlier or later among named groups (keeping Ungrouped at the end).
+// Move a whole named group run one slot earlier or later among named groups.
 export function moveGroupRun(
   people: readonly StandupPerson[],
   groupId: string,
@@ -480,13 +510,14 @@ export function moveGroupRun(
   const normalized = orderPeopleByGroups(people, groupsState);
   const runs = routeGroupRuns(normalized, groupsState);
   const named = runs.filter((r) => r.id !== null);
-  const ungrouped = runs.filter((r) => r.id === null);
   const idx = named.findIndex((r) => r.id === groupId);
   const target = idx + delta;
   if (idx < 0 || target < 0 || target >= named.length) return normalized;
   const reordered = [...named];
   [reordered[idx], reordered[target]] = [reordered[target], reordered[idx]];
-  return [...reordered, ...ungrouped].flatMap((r) => r.people);
+  let namedCursor = 0;
+  const merged = runs.flatMap((r) => (r.id === null ? r.people : reordered[namedCursor++].people));
+  return orderPeopleByGroups(merged, groupsState);
 }
 
 // Aggregate active sprint counts across all visible people (for the All view header).
