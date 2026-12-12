@@ -61,6 +61,7 @@ const ICONS = {
   focus: "M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4M9.500 9.500h5v5h-5z",
   expand: "M14 4h6v6M20 4l-6.500 6.500M10 20H4v-6M4 20l6.500-6.500", // open in a window of its own (the files view)
   refresh: "M19.500 12a7.500 7.500 0 11-2.200-5.300M19.500 4v3.500H16",
+  shuffle: "M17 4l3 3-3 3M4 17h4.5l7-10H20M17 14l3 3-3 3M4 7h4.5l2.1 3M13.4 14l2.1 3H20", // randomize order
   diff: "M12 4v8M8 8h8M8 18h8", // a plus over a minus: what changed
   filter: "M4 7h16M7 12h10M10 17h4",
   plane: "M12 3.500v16M3.500 14l8.500-4.500 8.500 4.500M8.500 20.500l3.500-2 3.500 2", // seen from above, nose up

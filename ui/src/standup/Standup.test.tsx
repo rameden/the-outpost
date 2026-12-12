@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../services/api.service.ts";
 import * as standupService from "../services/standup.service.ts";
 import type { Standup as StandupData, StandupAssignResult } from "../types/camp.ts";
-import { clearStandupDay } from "../stores/standup.store.ts";
+import { clearStandupDay, clearStandupNotes, loadStandupNotes, saveStandupNotes, createStandupNote } from "../stores/standup.store.ts";
+import { newNote as newSidebarNote, notesNow, resetNotes as resetSidebarNotes } from "../stores/notes.store.ts";
 import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { STANDUP_NOW, makeStandup, makeStandupCamp, makeTicket } from "./standup.fixtures.ts";
 import { Standup } from "./Standup.tsx";
@@ -26,6 +27,9 @@ const mockedAssign = vi.mocked(standupService.assignStandupTicket);
 beforeEach(() => {
   localStorage.clear();
   clearStandupDay();
+  clearStandupNotes(10);
+  clearStandupNotes(20);
+  resetSidebarNotes();
   mockedFetch.mockReset();
   mockedSearch.mockReset();
   mockedSave.mockReset();
@@ -35,6 +39,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  resetSidebarNotes();
   localStorage.clear();
 });
 
@@ -580,5 +586,175 @@ describe("focus-return refresh", () => {
     await act(async () => { vi.advanceTimersByTime(120_000); });
     act(() => { window.dispatchEvent(new Event("focus")); });
     expect(mockedFetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("shuffle button next to the crew trail", () => {
+  test("shuffles people order via saved-order persistence, keeps hidden people excluded, and starts at the new first speaker", async () => {
+    const team = [
+      { id: "acc-ra", name: "Ryley Ameden", initials: "RA" },
+      { id: "acc-da", name: "Dana Alvarez", initials: "DA" },
+      { id: "acc-kw", name: "Kira Wu", initials: "KW" },
+    ];
+    mockedFetch.mockResolvedValue(makeStandup({ people: team }));
+    mockedSave.mockImplementation(async (patch) => ({
+      boardId: 10,
+      people: patch.people ?? [],
+      hidden: patch.hidden ?? [],
+    }));
+    // Deterministic Fisher-Yates with random = 0: [RA, DA, KW] -> [DA, KW, RA]
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const onRefreshCamp = vi.fn();
+    render(
+      <Standup
+        S={makeStandupCamp({ hidden: ["acc-hidden"] })}
+        onClose={() => {}}
+        onRefreshCamp={onRefreshCamp}
+        now={STANDUP_NOW}
+      />,
+    );
+    expect(await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" })).toBeTruthy();
+
+    const shuffleBtn = screen.getByRole("button", { name: "Shuffle order" }) as HTMLButtonElement;
+    expect(shuffleBtn.getAttribute("title")).toBe("Shuffle order");
+    expect(shuffleBtn.textContent?.trim()).toBe("");
+    expect(shuffleBtn.disabled).toBe(false);
+
+    fireEvent.click(shuffleBtn);
+
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledWith({
+      people: [
+        { id: "acc-da", name: "Dana Alvarez" },
+        { id: "acc-kw", name: "Kira Wu" },
+        { id: "acc-ra", name: "Ryley Ameden" },
+      ],
+      hidden: ["acc-hidden"],
+    }));
+    expect(onRefreshCamp).toHaveBeenCalled();
+    // Nobody has spoken yet, so focus moves to the new first person on the route.
+    expect(await screen.findByRole("heading", { level: 3, name: "Dana Alvarez" })).toBeTruthy();
+  });
+
+  test("disables shuffle with fewer than 2 people and surfaces save errors when People panel is closed", async () => {
+    mockedFetch.mockResolvedValue(makeStandup({
+      people: [{ id: "acc-ra", name: "Ryley Ameden", initials: "RA" }],
+    }));
+    const { unmount } = render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+    expect((screen.getByRole("button", { name: "Shuffle order" }) as HTMLButtonElement).disabled).toBe(true);
+    unmount();
+
+    mockedFetch.mockResolvedValue(makeStandup({
+      people: [
+        { id: "acc-ra", name: "Ryley Ameden", initials: "RA" },
+        { id: "acc-da", name: "Dana Alvarez", initials: "DA" },
+      ],
+    }));
+    mockedSave.mockRejectedValueOnce(new ApiError("Disk full", 500));
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle order" }));
+    expect(await screen.findByText(/Couldn't save standup order: Disk full/)).toBeTruthy();
+  });
+});
+
+describe("Parking Lot board notes (separate from sidebar notes)", () => {
+  test("adds, edits, previews, filters, and deletes board notes alongside parked topics without touching sidebar notes", async () => {
+    // Seed a sidebar note to confirm it never leaks onto the Parking Lot board.
+    newSidebarNote({ title: "Sidebar secret", text: "Only in sidebar" });
+    expect(notesNow().notes.map((n) => n.title)).toEqual(["Sidebar secret"]);
+
+    mockedFetch.mockResolvedValue(makeStandup());
+    render(<Standup S={makeStandupCamp({ boardId: 10 })} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    // Park a daily topic from the top bar.
+    const parkInput = screen.getByLabelText("Park a topic for the parking lot");
+    fireEvent.change(parkInput, { target: { value: "Deploy freeze window" } });
+    fireEvent.keyDown(parkInput, { key: "Enter" });
+
+    // Go to Parking lot.
+    fireEvent.click(screen.getByRole("button", { name: "Parking lot: 1 topic" }));
+    expect(screen.getByRole("heading", { level: 3, name: "Parking lot" })).toBeTruthy();
+    // Sidebar note must NOT appear on the board.
+    expect(screen.queryByText("Sidebar secret")).toBeNull();
+
+    // Existing parked topic is shown in its own section with distinct marker.
+    const topicsSec = screen.getByRole("region", { name: "Parked topics" });
+    expect(within(topicsSec).getByText("Deploy freeze window")).toBeTruthy();
+    expect(within(topicsSec).getByText("Parked")).toBeTruthy();
+
+    // Add a new board note in the Board notes section.
+    const notesSec = screen.getByRole("region", { name: "Board notes" });
+    fireEvent.click(within(notesSec).getByRole("button", { name: /New note/ }));
+    const titleInput = within(notesSec).getByLabelText("Note title") as HTMLInputElement;
+    const bodyBox = within(notesSec).getByLabelText("Board note") as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(bodyBox);
+
+    fireEvent.change(titleInput, { target: { value: "Release checklist" } });
+    fireEvent.change(bodyBox, { target: { value: "- [ ] Cut branch\n- [ ] Tag build" } });
+
+    // Toggle Checklist view and tick the first item.
+    fireEvent.click(within(notesSec).getByRole("button", { name: "Checklist" }));
+    const boxes = within(notesSec).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes).toHaveLength(2);
+    fireEvent.click(boxes[0]);
+    expect(within(notesSec).getByText("1 of 2 done")).toBeTruthy();
+
+    // Return to board notes list: card appears with title, Note marker, and checklist count.
+    fireEvent.click(within(notesSec).getByRole("button", { name: "All board notes" }));
+    expect(within(notesSec).getByText("Release checklist")).toBeTruthy();
+    expect(within(notesSec).getByText("1/2 done")).toBeTruthy();
+    expect(within(notesSec).getByText("Note")).toBeTruthy();
+
+    // Route stop reflects both 1 topic and 1 note.
+    expect(screen.getByRole("button", { name: "Parking lot: 1 topic, 1 note" })).toBeTruthy();
+
+    // Sidebar notes store was never touched by board notes.
+    expect(notesNow().notes.map((n) => n.title)).toEqual(["Sidebar secret"]);
+    expect(loadStandupNotes(10).map((n) => n.title)).toEqual(["Release checklist"]);
+
+    // Blank note created and closed immediately is discarded.
+    fireEvent.click(within(notesSec).getByRole("button", { name: /New note/ }));
+    fireEvent.click(within(notesSec).getByRole("button", { name: "All board notes" }));
+    expect(loadStandupNotes(10)).toHaveLength(1);
+
+    // Filter board notes by words.
+    fireEvent.change(within(notesSec).getByLabelText("Narrow board notes"), { target: { value: "zzz" } });
+    expect(within(notesSec).getByText(/Nothing matches/)).toBeTruthy();
+    fireEvent.click(within(notesSec).getByRole("button", { name: "Show them all" }));
+    expect(within(notesSec).getByText("Release checklist")).toBeTruthy();
+
+    // Delete the board note from its card.
+    fireEvent.click(within(notesSec).getByRole("button", { name: "Delete Release checklist" }));
+    expect(within(notesSec).queryByText("Release checklist")).toBeNull();
+    expect(loadStandupNotes(10)).toEqual([]);
+    // Parked topic is still intact.
+    expect(within(topicsSec).getByText("Deploy freeze window")).toBeTruthy();
+  });
+
+  test("stores Parking Lot notes separately per Jira board", async () => {
+    const n10 = createStandupNote([], { title: "Board 10 note", text: "Alpha board details" }, STANDUP_NOW);
+    saveStandupNotes(10, n10.notes);
+    const n20 = createStandupNote([], { title: "Board 20 note", text: "Beta board details" }, STANDUP_NOW);
+    saveStandupNotes(20, n20.notes);
+
+    mockedFetch.mockResolvedValue(makeStandup());
+    const { rerender } = render(
+      <Standup S={makeStandupCamp({ boardId: 10 })} onClose={() => {}} initialAt={11} now={STANDUP_NOW} />,
+    );
+    expect(await screen.findByText("Board 10 note")).toBeTruthy();
+    expect(screen.queryByText("Board 20 note")).toBeNull();
+
+    // Switching to Jira board 20 shows only board 20's notes without clobbering board 10's.
+    rerender(
+      <Standup S={makeStandupCamp({ boardId: 20 })} onClose={() => {}} initialAt={11} now={STANDUP_NOW} />,
+    );
+    expect(await screen.findByText("Board 20 note")).toBeTruthy();
+    expect(screen.queryByText("Board 10 note")).toBeNull();
+    expect(loadStandupNotes(10).map((n) => n.title)).toEqual(["Board 10 note"]);
+    expect(loadStandupNotes(20).map((n) => n.title)).toEqual(["Board 20 note"]);
   });
 });

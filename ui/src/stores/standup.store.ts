@@ -109,3 +109,127 @@ export function addParkingTopic(state: StandupDayState, text: string, by: string
 export function removeParkingTopic(state: StandupDayState, id: string): StandupDayState {
   return { ...state, lot: state.lot.filter((t) => t.id !== id) };
 }
+
+// ---------- Per-board Parking Lot notes ----------
+// Kept in this browser per Jira board (separate from the sidebar's camp/notes.json),
+// persisted across calendar days so follow-ups and board notes survive between standups.
+
+export type StandupNote = {
+  id: string;
+  title: string;
+  text: string;
+  created: string;
+  updated: string;
+};
+
+const NOTES_KEY_PREFIX = "camp-standup-notes-";
+const MAX_NOTE_TITLE = 120;
+
+export function standupNotesKey(boardId: number | null | undefined): string {
+  const suffix = typeof boardId === "number" && Number.isInteger(boardId) && boardId > 0
+    ? String(boardId)
+    : "default";
+  return `${NOTES_KEY_PREFIX}${suffix}`;
+}
+
+export function isStandupNoteEmpty(note: Pick<StandupNote, "title" | "text">): boolean {
+  return !note.title.trim() && !note.text.trim();
+}
+
+function newStandupNoteId(): string {
+  const bytes = new Uint8Array(6);
+  try {
+    crypto.getRandomValues(bytes);
+  } catch {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return `sn-${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function parseStandupNote(raw: unknown): StandupNote | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === "string" ? r.id.trim() : "";
+  if (!id) return null;
+  const title = typeof r.title === "string" ? r.title.slice(0, MAX_NOTE_TITLE) : "";
+  const text = typeof r.text === "string" ? r.text : "";
+  if (!title.trim() && !text.trim()) return null;
+  const fallback = new Date(0).toISOString();
+  const created = typeof r.created === "string" && r.created ? r.created : fallback;
+  const updated = typeof r.updated === "string" && r.updated ? r.updated : created;
+  return { id, title, text, created, updated };
+}
+
+const newestUpdatedFirst = (a: StandupNote, b: StandupNote) => b.updated.localeCompare(a.updated);
+
+export function loadStandupNotes(boardId: number | null | undefined): StandupNote[] {
+  const raw = storeGet(standupNotesKey(boardId));
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const notes: StandupNote[] = [];
+    for (const item of parsed) {
+      const n = parseStandupNote(item);
+      if (n && !seen.has(n.id)) {
+        seen.add(n.id);
+        notes.push(n);
+      }
+    }
+    return notes.toSorted(newestUpdatedFirst);
+  } catch {
+    return [];
+  }
+}
+
+export function saveStandupNotes(boardId: number | null | undefined, notes: readonly StandupNote[]): void {
+  const key = standupNotesKey(boardId);
+  const kept = notes.filter((n) => !isStandupNoteEmpty(n));
+  if (kept.length === 0) {
+    storeRemove(key);
+    return;
+  }
+  storeSet(key, JSON.stringify(kept));
+}
+
+export function clearStandupNotes(boardId?: number | null): void {
+  storeRemove(standupNotesKey(boardId));
+}
+
+export function createStandupNote(
+  notes: readonly StandupNote[],
+  init: { title?: string; text?: string } = {},
+  now = new Date(),
+): { notes: StandupNote[]; note: StandupNote } {
+  const stamp = now.toISOString();
+  const note: StandupNote = {
+    id: newStandupNoteId(),
+    title: (init.title ?? "").slice(0, MAX_NOTE_TITLE),
+    text: init.text ?? "",
+    created: stamp,
+    updated: stamp,
+  };
+  return { notes: [note, ...notes], note };
+}
+
+export function updateStandupNote(
+  notes: readonly StandupNote[],
+  id: string,
+  change: { title?: string; text?: string },
+  now = new Date(),
+): StandupNote[] {
+  const existing = notes.find((n) => n.id === id);
+  if (!existing) return [...notes];
+  const updatedNote: StandupNote = {
+    ...existing,
+    ...(change.title !== undefined ? { title: change.title.slice(0, MAX_NOTE_TITLE) } : {}),
+    ...(change.text !== undefined ? { text: change.text } : {}),
+    updated: now.toISOString(),
+  };
+  return [updatedNote, ...notes.filter((n) => n.id !== id)];
+}
+
+export function deleteStandupNote(notes: readonly StandupNote[], id: string): StandupNote[] {
+  return notes.filter((n) => n.id !== id);
+}

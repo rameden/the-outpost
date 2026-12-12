@@ -5,11 +5,19 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   addParkingTopic,
   clearStandupDay,
+  clearStandupNotes,
+  createStandupNote,
+  deleteStandupNote,
+  isStandupNoteEmpty,
   loadStandupDay,
+  loadStandupNotes,
   markPersonSpoken,
   removeParkingTopic,
   saveStandupDay,
+  saveStandupNotes,
+  standupNotesKey,
   tickStandupClocks,
+  updateStandupNote,
 } from "../stores/standup.store.ts";
 import { FIVE_COLUMNS, STANDUP_NOW, THREE_COLUMNS, makeStandup, makeTicket } from "./standup.fixtures.ts";
 import {
@@ -28,6 +36,7 @@ import {
   personRows,
   personSummary,
   shortName,
+  shuffleOrder,
   summaryLine,
   ticketMark,
   trackLabel,
@@ -268,5 +277,101 @@ describe("formatting, names, open work, and daily store", () => {
     expect(nextDay.spoken).toEqual([]);
     expect(nextDay.total).toBe(0);
     expect(nextDay.lot).toEqual([]);
+  });
+});
+
+describe("shuffleOrder (Fisher-Yates)", () => {
+  test("shuffles deterministically with an injectable random source without mutating input", () => {
+    const input = ["A", "B", "C", "D"];
+    const snapshot = [...input];
+
+    // random() => 0 always picks j = 0:
+    // i=3: swap(3,0) -> [D,B,C,A]; i=2: swap(2,0) -> [C,B,D,A]; i=1: swap(1,0) -> [B,C,D,A]
+    expect(shuffleOrder(input, () => 0)).toEqual(["B", "C", "D", "A"]);
+    // random() near 1 picks j = i every time (identity order).
+    expect(shuffleOrder(input, () => 0.999999)).toEqual(["A", "B", "C", "D"]);
+
+    // Fixed sequence of random draws.
+    const seq = [0.25, 0.5, 0]; // i=3 -> j=1; i=2 -> j=1; i=1 -> j=0
+    let idx = 0;
+    expect(shuffleOrder(input, () => seq[idx++] ?? 0)).toEqual(["C", "A", "D", "B"]);
+
+    // Original array is untouched.
+    expect(input).toEqual(snapshot);
+  });
+
+  test("handles empty, single-element, and out-of-range random values safely", () => {
+    let calls = 0;
+    const countRandom = () => { calls++; return 0.5; };
+    expect(shuffleOrder([], countRandom)).toEqual([]);
+    expect(shuffleOrder(["only"], countRandom)).toEqual(["only"]);
+    expect(calls).toBe(0);
+
+    // Clamps NaN, negative, and >= 1 random values without producing undefined entries.
+    const weird = [Number.NaN, -5, 1, 2];
+    let i = 0;
+    const result = shuffleOrder(["A", "B", "C", "D", "E"], () => weird[i++] ?? 0);
+    expect(result).toHaveLength(5);
+    expect([...result].sort()).toEqual(["A", "B", "C", "D", "E"]);
+  });
+});
+
+describe("per-board Parking Lot notes store", () => {
+  test("keys storage per Jira board, isolates boards, and supports create, edit, delete", () => {
+    expect(standupNotesKey(6982)).toBe("camp-standup-notes-6982");
+    expect(standupNotesKey(null)).toBe("camp-standup-notes-default");
+    expect(standupNotesKey(undefined)).toBe("camp-standup-notes-default");
+
+    const t1 = new Date("2026-12-11T09:00:00.000Z");
+    const t2 = new Date("2026-12-11T09:05:00.000Z");
+    const t3 = new Date("2026-12-11T09:10:00.000Z");
+
+    const first = createStandupNote([], { title: "Release freeze", text: "- [ ] Confirm QA sign-off" }, t1);
+    const second = createStandupNote(first.notes, { title: "On-call handoff", text: "Dana covers Friday" }, t2);
+    saveStandupNotes(10, second.notes);
+
+    // Board 20 has its own separate notes.
+    const board20 = createStandupNote([], { title: "Board 20 retro", text: "Different board" }, t1);
+    saveStandupNotes(20, board20.notes);
+
+    expect(loadStandupNotes(10).map((n) => n.title)).toEqual(["On-call handoff", "Release freeze"]);
+    expect(loadStandupNotes(20).map((n) => n.title)).toEqual(["Board 20 retro"]);
+
+    // Editing updates timestamp and moves the edited note to the top.
+    const edited = updateStandupNote(loadStandupNotes(10), first.note.id, { text: "- [x] Confirm QA sign-off" }, t3);
+    saveStandupNotes(10, edited);
+    expect(loadStandupNotes(10).map((n) => n.title)).toEqual(["Release freeze", "On-call handoff"]);
+    expect(loadStandupNotes(10)[0].text).toBe("- [x] Confirm QA sign-off");
+
+    // Deleting removes only that note; clearing removes the board's key.
+    const afterDelete = deleteStandupNote(loadStandupNotes(10), second.note.id);
+    saveStandupNotes(10, afterDelete);
+    expect(loadStandupNotes(10).map((n) => n.title)).toEqual(["Release freeze"]);
+    expect(loadStandupNotes(20).map((n) => n.title)).toEqual(["Board 20 retro"]);
+
+    clearStandupNotes(10);
+    expect(loadStandupNotes(10)).toEqual([]);
+    expect(loadStandupNotes(20)).toHaveLength(1);
+  });
+
+  test("omits blank notes on save and ignores malformed localStorage entries on load", () => {
+    const empty = createStandupNote([], {}, STANDUP_NOW);
+    expect(isStandupNoteEmpty(empty.note)).toBe(true);
+    saveStandupNotes(10, empty.notes);
+    expect(localStorage.getItem(standupNotesKey(10))).toBeNull();
+
+    localStorage.setItem(standupNotesKey(10), JSON.stringify([
+      null,
+      { id: "", title: "No id", text: "bad" },
+      { id: "n1", title: "   ", text: "   " },
+      { id: "n2", title: "Valid note", text: "Body", created: "2026-12-10T00:00:00.000Z", updated: "2026-12-11T00:00:00.000Z" },
+      { id: "n2", title: "Duplicate id", text: "Ignored" },
+    ]));
+    const loaded = loadStandupNotes(10);
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0].title).toBe("Valid note");
+
+    localStorage.setItem(standupNotesKey(10), "{not valid json");
+    expect(loadStandupNotes(10)).toEqual([]);
   });
 });
