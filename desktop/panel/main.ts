@@ -231,7 +231,9 @@ function makeKiosk() {
   const b = DEMO ? { ...(MODE.screen ?? KIOSK_SIZE), x: undefined, y: undefined } : kioskBounds();
   const win = new BrowserWindow({
     x: b.x, y: b.y, width: b.width, height: b.height, useContentSize: true, show: false, title: "Outpost", backgroundColor: "#1a1714",
-    frame: DEMO, resizable: DEMO, closable: DEMO, minimizable: false, maximizable: false, fullscreenable: !DEMO,
+    // Resizable even in kiosk mode: GNOME won't make a fixed-size window fullscreen, and left as an
+    // ordinary frameless window Chromium pads it with its shadow and the screen cuts it off.
+    frame: DEMO, resizable: true, closable: DEMO, minimizable: false, maximizable: false, fullscreenable: !DEMO,
     skipTaskbar: !DEMO, alwaysOnTop: !DEMO, autoHideMenuBar: true, webPreferences,
   });
   panel = win;
