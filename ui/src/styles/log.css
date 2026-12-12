@@ -72,9 +72,17 @@ button.lg-act-file:focus-visible { outline: 2px solid var(--accent); outline-off
 .lg-act-other { min-width: 0; font-family: var(--sans); }
 
 /* What the run wrote: a box with a row per file. */
-.lg-result { padding: 4px 20px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.lg-result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 0 8px; border-bottom: 1px solid var(--border); font-size: 14px; }
+/* It starts closed: the head is a button that opens it. */
+.lg-result { padding: 0 20px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.lg-result.open { padding-bottom: 8px; }
+.lg-result-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 10px 0; border: 0; background: none; color: var(--text); font: 14px var(--sans); text-align: left; cursor: pointer; }
+.lg-result.open .lg-result-head { border-bottom: 1px solid var(--border); }
 .lg-result-head b { font-weight: 600; }
+.lg-result-head .lg-meta { margin-left: auto; }
+.lg-result-head .icon { flex: none; width: 14px; height: 14px; color: var(--muted); transition: transform .15s ease; }
+.lg-result.open .lg-result-head .icon { transform: rotate(90deg); }
+.lg-result-head:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.lg-result-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lg-file { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .lg-result > :last-child { border-bottom: 0; }
 .lg-file-icon { flex: none; display: flex; color: var(--muted); }

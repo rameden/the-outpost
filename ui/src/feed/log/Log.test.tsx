@@ -146,6 +146,7 @@ test("a file the crew wrote is a row of the Result box, which opens it; the fini
 
   const result = screen.getByRole("group", { name: "Result" });
   expect(result.querySelector(".lg-result-head")!.textContent).toBe("Result1 file");
+  fireEvent.click(within(result).getByRole("button", { name: /Result/ })); // it starts closed
   const row = result.querySelector<HTMLElement>(".lg-file")!;
   expect([...row.querySelectorAll(".lg-file-path, .lg-meta")].map((x) => x.textContent)).toEqual([path, "Created · Markdown · 4 KB"]);
   expect(document.querySelector(".artifact")).toBeNull(); // not the feed's card as well

@@ -275,6 +275,7 @@ test("a file the crew wrote is a row of the run's Result box in place of its too
     { type: "file", ...scribe, path, change: "created", bytes: 2300, expeditionId: "exp-f" },
   );
   const result = within(screen.getByRole("group", { name: "Result" }));
+  fireEvent.click(result.getByRole("button", { name: /Result/ })); // it starts closed
   const art = result.getByRole("button", { name: "Open release-notes.md, created by Scribe" });
   expect(art.textContent).toBe("Read"); // a note opens to be read
   expect(result.getByTitle(path).textContent).toBe(path);
