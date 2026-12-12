@@ -120,6 +120,13 @@ export function tickStandupClocks(
   return { ...state, total: state.total + 1, secs };
 }
 
+export function resetPersonClock(state: StandupDayState, personId: string): StandupDayState {
+  if (!personId || (state.secs[personId] ?? 0) <= 0) return state;
+  const secs = { ...state.secs };
+  delete secs[personId];
+  return { ...state, secs };
+}
+
 export function addParkingTopic(state: StandupDayState, text: string, by: string): StandupDayState {
   const clean = text.trim();
   if (!clean) return state;
