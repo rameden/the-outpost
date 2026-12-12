@@ -132,13 +132,15 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
 }
 
 /* ---------- People manager popover ---------- */
-.su-people {
+.popover.su-people {
   position: absolute;
-  top: 52px;
+  top: 58px;
   right: 16px;
+  bottom: auto;
+  left: auto;
   z-index: 20;
   width: min(440px, calc(100vw - 32px));
-  max-height: calc(100vh - 76px);
+  max-height: calc(100% - 74px);
   overflow: auto;
   padding: 14px 16px;
   border: 1px solid var(--border-strong);
@@ -148,6 +150,13 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.popover.su-people > * { flex-shrink: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .popover.su-people {
+    animation-name: pop-down;
+    transform-origin: top right;
+  }
 }
 .su-people-head {
   display: flex;
