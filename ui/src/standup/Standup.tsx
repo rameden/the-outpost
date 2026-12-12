@@ -1,33 +1,44 @@
 // Standup view: full-screen daily standup read from the chosen Jira board's active sprint.
-// Goes round the team one person at a time with Waypoints, Open work (one-click Jira assigning
-// with optimistic move and Undo), Parking lot, clocks, and People management (add, order, hide).
+// Goes round the team one person at a time (or all visible teammates together in View All) with
+// Waypoints, Open work (one-click Jira assigning with optimistic move and Undo), Parking lot,
+// clocks, and People & Team groups management.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Dialog } from "../components/Dialog.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
-import { assignStandupTicket, fetchStandup, saveStandupSettings, searchStandupPeople } from "../services/standup.service.ts";
+import { assignStandupTicket, fetchStandup, saveStandupSettings } from "../services/standup.service.ts";
 import {
   addParkingTopic,
+  createStandupGroup,
   createStandupNote,
+  deleteStandupGroup,
   deleteStandupNote,
+  emptyStandupGroups,
   isStandupNoteEmpty,
   loadStandupDay,
+  loadStandupGroups,
   loadStandupNotes,
   markPersonSpoken,
-  restartStandupRound,
   removeParkingTopic,
+  renameStandupGroup,
+  restartStandupRound,
   saveStandupDay,
+  saveStandupGroups,
   saveStandupNotes,
+  setPersonGroup,
   tickStandupClocks,
   updateStandupNote,
   type StandupDayState,
+  type StandupGroupsState,
   type StandupNote,
 } from "../stores/standup.store.ts";
 import type { CampState, Standup as StandupData, StandupPerson, StandupTicket } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
+import { AllView } from "./AllView.tsx";
 import { OpenWork } from "./OpenWork.tsx";
 import { ParkingLot } from "./ParkingLot.tsx";
+import { PeoplePanel } from "./PeoplePanel.tsx";
 import { useOpenWorkWindow } from "./popout.ts";
 import { Route } from "./Route.tsx";
 import {
@@ -38,10 +49,13 @@ import {
   formatReadAge,
   formatStandupDate,
   isReadStale,
+  moveGroupRun,
+  movePersonWithinGroup,
+  orderPeopleByGroups,
   personRows,
   personSummary,
   shortName,
-  shuffleOrder,
+  shuffleGroupedPeople,
   summaryLine,
 } from "./standup.ts";
 import { Waypoints } from "./Waypoints.tsx";
@@ -93,182 +107,6 @@ function classifyInitialError(err: unknown): Exclude<LoadState, { kind: "loading
   return { kind: "error", message };
 }
 
-interface PeoplePanelProps {
-  people: readonly StandupPerson[];
-  hiddenIds: readonly string[];
-  knownNames: ReadonlyMap<string, string>;
-  saving: boolean;
-  error: string | null;
-  onMove: (index: number, delta: -1 | 1) => void;
-  onHide: (person: StandupPerson) => void;
-  onUnhide: (id: string) => void;
-  onAdd: (person: StandupPerson) => void;
-  onClose: () => void;
-}
-
-function PeoplePanel({
-  people,
-  hiddenIds,
-  knownNames,
-  saving,
-  error,
-  onMove,
-  onHide,
-  onUnhide,
-  onAdd,
-  onClose,
-}: PeoplePanelProps) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<StandupPerson[]>([]);
-  const [searching, setSearching] = useState(true);
-  const [searchError, setSearchError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    setSearching(true);
-    setSearchError(null);
-    const timer = setTimeout(() => {
-      searchStandupPeople(query).then(
-        (list) => {
-          if (!active) return;
-          setResults(list);
-          setSearching(false);
-        },
-        (err) => {
-          if (!active) return;
-          setResults([]);
-          setSearchError(errorText(err));
-          setSearching(false);
-        },
-      );
-    }, query ? 200 : 0);
-    return () => { active = false; clearTimeout(timer); };
-  }, [query]);
-
-  const onRoute = useMemo(() => new Set(people.map((p) => p.id)), [people]);
-  const addable = useMemo(() => results.filter((p) => !onRoute.has(p.id)), [results, onRoute]);
-
-  return (
-    <div className="popover su-people" role="dialog" aria-label="People on the route">
-      <div className="su-people-head">
-        <h3>People on the route</h3>
-        <button type="button" className="su-btn su-btn-sm" onClick={onClose}>Done</button>
-      </div>
-      {error && <p className="su-people-err" role="alert">{error}</p>}
-
-      <div className="su-people-sec">
-        <div className="su-people-label">Order ({people.length})</div>
-        {people.length === 0 ? (
-          <p className="su-people-note">Nobody on the route yet. Add someone below or unhide someone hidden.</p>
-        ) : (
-          <ul className="su-people-list">
-            {people.map((person, idx) => (
-              <li key={person.id}>
-                <span className={cx("su-mini-badge", `su-c${colorSlot(idx)}`)} aria-hidden="true">{person.initials}</span>
-                <span className="su-people-name">{person.name}</span>
-                <span className="su-people-actions">
-                  <button
-                    type="button"
-                    className="su-btn su-btn-sm"
-                    aria-label={`Move ${person.name} up`}
-                    title="Move up"
-                    disabled={saving || idx === 0}
-                    onClick={() => onMove(idx, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className="su-btn su-btn-sm"
-                    aria-label={`Move ${person.name} down`}
-                    title="Move down"
-                    disabled={saving || idx === people.length - 1}
-                    onClick={() => onMove(idx, 1)}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    className="su-btn su-btn-sm"
-                    aria-label={`Hide ${person.name}`}
-                    disabled={saving}
-                    onClick={() => onHide(person)}
-                  >
-                    Hide
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {hiddenIds.length > 0 && (
-        <div className="su-people-sec">
-          <div className="su-people-label">Hidden ({hiddenIds.length})</div>
-          <ul className="su-people-list">
-            {hiddenIds.map((id) => {
-              const name = knownNames.get(id) ?? id;
-              return (
-                <li key={id}>
-                  <span className="su-people-name su-people-muted">{name}</span>
-                  <button
-                    type="button"
-                    className="su-btn su-btn-sm"
-                    aria-label={`Show ${name}`}
-                    disabled={saving}
-                    onClick={() => onUnhide(id)}
-                  >
-                    Show
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      <div className="su-people-sec">
-        <label className="su-people-label" htmlFor="su-add-person">Add someone from Jira</label>
-        <input
-          id="su-add-person"
-          className="su-people-input"
-          type="search"
-          value={query}
-          placeholder="Search assignable people…"
-          onChange={(ev) => setQuery(ev.target.value)}
-        />
-        {searchError && <p className="su-people-err" role="alert">{searchError}</p>}
-        {searching ? (
-          <p className="su-people-note">Searching Jira…</p>
-        ) : addable.length === 0 ? (
-          <p className="su-people-note">
-            {query.trim() ? "No matching people to add." : "Everyone assignable here is already on the route."}
-          </p>
-        ) : (
-          <ul className="su-people-list su-people-add">
-            {addable.slice(0, 8).map((person) => (
-              <li key={person.id}>
-                <span className="su-mini-badge" aria-hidden="true">{person.initials}</span>
-                <span className="su-people-name">{person.name}</span>
-                <button
-                  type="button"
-                  className="su-btn su-btn-sm"
-                  aria-label={`Add ${person.name}`}
-                  disabled={saving}
-                  onClick={() => onAdd(person)}
-                >
-                  Add
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt = 0, now }: StandupProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const peopleBtnRef = useRef<HTMLButtonElement>(null);
@@ -284,6 +122,8 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     initialSetup === "no-jira" ? { kind: "no-jira" } : initialSetup === "no-board" ? { kind: "no-board" } : { kind: "loading" },
   );
   const [at, setAt] = useState(initialAt);
+  const [viewAll, setViewAll] = useState(false);
+  const [allAssignId, setAllAssignId] = useState<string | null>(null);
   const [epic, setEpic] = useState("All");
   const [parkText, setParkText] = useState("");
   const [peopleOpen, setPeopleOpen] = useState(false);
@@ -301,6 +141,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const [notesState, setNotesState] = useState<{ boardId: number | null; notes: StandupNote[] }>(() => ({
     boardId,
     notes: loadStandupNotes(boardId),
+  }));
+  const [groupsState, setGroupsState] = useState<{ boardId: number | null; state: StandupGroupsState }>(() => ({
+    boardId,
+    state: loadStandupGroups(boardId),
   }));
   const [fresh, setFresh] = useState<{ key: string; seq: number } | null>(null);
   const [notice, setNotice] = useState<AssignNotice | null>(null);
@@ -361,6 +205,18 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       saveStandupNotes(notesState.boardId, notesState.notes);
     }
   }, [notesState, boardId]);
+
+  // Reload per-board Team groups whenever the selected Jira board changes.
+  useEffect(() => {
+    setGroupsState((prev) => (prev.boardId === boardId ? prev : { boardId, state: loadStandupGroups(boardId) }));
+  }, [boardId]);
+
+  // Persist per-board Team groups only against the matching boardId.
+  useEffect(() => {
+    if (groupsState.boardId === boardId) {
+      saveStandupGroups(groupsState.boardId, groupsState.state);
+    }
+  }, [groupsState, boardId]);
 
   const loadData = useCallback(async (isRefresh: boolean) => {
     if (initialSetup === "no-jira") { setLoad({ kind: "no-jira" }); return; }
@@ -436,24 +292,49 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     };
   }, [initialSetup, currentTimeMs]);
 
-  const data = load.kind === "ready" ? load.data : null;
-  const people = data?.people ?? [];
+  const rawData = load.kind === "ready" ? load.data : null;
+  const activeGroups = useMemo(
+    () => (groupsState.boardId === boardId ? groupsState.state : emptyStandupGroups()),
+    [groupsState, boardId],
+  );
+  const people = useMemo(
+    () => (rawData ? orderPeopleByGroups(rawData.people, activeGroups) : []),
+    [rawData, activeGroups],
+  );
+  const data = useMemo(
+    () => (rawData ? { ...rawData, people } : null),
+    [rawData, people],
+  );
   const lotIndex = people.length;
   const clampedAt = clampStop(at, lotIndex);
   const currentPerson = clampedAt < lotIndex ? people[clampedAt] ?? null : null;
   const currentPersonId = currentPerson?.id ?? null;
 
+  // Who receives one-click Open work assignments: in per-person view it's the active speaker
+  // (null on Parking lot); in View All it defaults to the active speaker (or first visible person)
+  // and can be switched right in Open work.
+  const assignTarget = useMemo(() => {
+    if (!viewAll) return currentPerson;
+    if (allAssignId) {
+      const picked = people.find((p) => p.id === allAssignId);
+      if (picked) return picked;
+    }
+    return currentPerson ?? people[0] ?? null;
+  }, [viewAll, currentPerson, allAssignId, people]);
+
   // Live 1-second clock tick while the standup view has an active sprint open.
+  // In View All, the total standup clock keeps running while individual speaker clocks pause.
   const isReady = load.kind === "ready";
+  const tickedPersonId = viewAll ? null : currentPersonId;
   useEffect(() => {
     if (!isReady) return;
     const id = setInterval(() => {
       const tickNow = new Date(currentTimeMs());
       setClockNow(tickNow);
-      setDay((prev) => tickStandupClocks(prev, currentPersonId, tickNow));
+      setDay((prev) => tickStandupClocks(prev, tickedPersonId, tickNow));
     }, 1000);
     return () => clearInterval(id);
-  }, [isReady, currentPersonId, currentTimeMs]);
+  }, [isReady, tickedPersonId, currentTimeMs]);
 
   // Re-read Jira when returning to the window if the last read is over a minute old.
   const readAt = load.kind === "ready" ? load.readAt : null;
@@ -491,6 +372,15 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       : target === "prev"
         ? clampStop(clampedAt - 1, total)
         : clampStop(target, total);
+    if (viewAll) {
+      // Jumping from View All to any stop exits All without falsely marking anyone spoken.
+      noticeOpRef.current = ++opSeqRef.current;
+      setFresh(null);
+      setNotice(null);
+      setViewAll(false);
+      setAt(next);
+      return;
+    }
     if (next === clampedAt) return;
     // Moving forward from a person marks them as having spoken; moving back does not.
     if (clampedAt < total && next > clampedAt) {
@@ -501,7 +391,16 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     setFresh(null);
     setNotice(null);
     setAt(next);
-  }, [data, clampedAt]);
+  }, [data, clampedAt, viewAll]);
+
+  const handleToggleAll = useCallback(() => {
+    setViewAll((wasAll) => {
+      if (!wasAll) {
+        setAllAssignId(currentPerson?.id ?? people[0]?.id ?? null);
+      }
+      return !wasAll;
+    });
+  }, [currentPerson?.id, people]);
 
   const setTicketAssignee = useCallback((key: string, assignee: string | null) => {
     setLoad((prev) => (prev.kind === "ready" ? {
@@ -524,11 +423,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   }, []);
 
   const handleAssign = useCallback((key: string) => {
-    if (!data || !currentPerson) return;
+    if (!data || !assignTarget) return;
     const existing = data.tickets.find((t) => t.key === key);
     if (!existing) return;
-    const targetId = currentPerson.id;
-    const targetName = currentPerson.name;
+    const targetId = assignTarget.id;
+    const targetName = assignTarget.name;
     const localPrev = existing.assignee;
     const seq = ++opSeqRef.current;
     ticketOpRef.current.set(key, seq);
@@ -565,7 +464,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
         setNotice({ kind: "error", key, action: "assign", message: errorText(err) });
       },
     );
-  }, [data, currentPerson, setTicketAssignee, replaceTicket]);
+  }, [data, assignTarget, setTicketAssignee, replaceTicket]);
 
   const handleUndo = useCallback(() => {
     if (!notice || notice.kind !== "assigned" || notice.pending) return;
@@ -592,10 +491,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const parkTopic = useCallback(() => {
     const clean = parkText.trim();
     if (!clean) return;
-    const by = currentPerson ? currentPerson.name : "the team";
+    const by = !viewAll && currentPerson ? currentPerson.name : "the team";
     setDay((prev) => addParkingTopic(prev, clean, by));
     setParkText("");
-  }, [parkText, currentPerson]);
+  }, [parkText, viewAll, currentPerson]);
 
   const removeTopic = useCallback((id: string) => {
     setDay((prev) => removeParkingTopic(prev, id));
@@ -634,6 +533,39 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     }));
   }, []);
 
+  const keepFocusAfterGroupChange = useCallback((nextGroups: StandupGroupsState) => {
+    if (!rawData || !currentPerson) return;
+    const nextOrdered = orderPeopleByGroups(rawData.people, nextGroups);
+    const idx = nextOrdered.findIndex((p) => p.id === currentPerson.id);
+    if (idx >= 0) setAt(idx);
+  }, [rawData, currentPerson]);
+
+  const handleCreateGroup = useCallback((name: string): boolean => {
+    const { state: next, group } = createStandupGroup(activeGroups, name);
+    if (!group) return false;
+    setGroupsState({ boardId, state: next });
+    return true;
+  }, [activeGroups, boardId]);
+
+  const handleRenameGroup = useCallback((groupId: string, name: string): boolean => {
+    const { state: next, renamed } = renameStandupGroup(activeGroups, groupId, name);
+    if (!renamed) return false;
+    setGroupsState({ boardId, state: next });
+    return true;
+  }, [activeGroups, boardId]);
+
+  const handleDeleteGroup = useCallback((groupId: string) => {
+    const next = deleteStandupGroup(activeGroups, groupId);
+    setGroupsState({ boardId, state: next });
+    keepFocusAfterGroupChange(next);
+  }, [activeGroups, boardId, keepFocusAfterGroupChange]);
+
+  const handleAssignGroup = useCallback((personId: string, groupId: string | null) => {
+    const next = setPersonGroup(activeGroups, personId, groupId);
+    setGroupsState({ boardId, state: next });
+    keepFocusAfterGroupChange(next);
+  }, [activeGroups, boardId, keepFocusAfterGroupChange]);
+
   const persistPeople = useCallback(async (
     nextPeople: StandupPerson[],
     nextHidden: string[],
@@ -669,10 +601,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
 
   const handleShufflePeople = useCallback(() => {
     if (!data || data.people.length < 2 || peopleSaving) return;
-    const next = shuffleOrder(data.people);
+    const next = shuffleGroupedPeople(data.people, activeGroups);
     const resetToStart = currentPerson !== null && day.spoken.length === 0;
     void persistPeople(next, hiddenIds, false, resetToStart);
-  }, [data, peopleSaving, currentPerson, day.spoken.length, hiddenIds, persistPeople]);
+  }, [data, activeGroups, peopleSaving, currentPerson, day.spoken.length, hiddenIds, persistPeople]);
 
   // Start over: nobody has spoken, the clocks are at zero, and the route is back at its first stop.
   const handleStartOver = useCallback(() => {
@@ -680,18 +612,23 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     setFresh(null);
     setNotice(null);
     setDay(restartStandupRound);
+    setViewAll(false);
     setAt(0);
   }, []);
 
   const handleMovePerson = useCallback((index: number, delta: -1 | 1) => {
     if (!data) return;
-    const target = index + delta;
-    if (target < 0 || target >= data.people.length) return;
-    const next = [...data.people];
-    const [moved] = next.splice(index, 1);
-    next.splice(target, 0, moved);
+    const next = movePersonWithinGroup(data.people, index, delta, activeGroups);
+    if (next.every((p, i) => p.id === data.people[i]?.id)) return;
     void persistPeople(next, hiddenIds);
-  }, [data, hiddenIds, persistPeople]);
+  }, [data, activeGroups, hiddenIds, persistPeople]);
+
+  const handleMoveGroup = useCallback((groupId: string, delta: -1 | 1) => {
+    if (!data) return;
+    const next = moveGroupRun(data.people, groupId, delta, activeGroups);
+    if (next.every((p, i) => p.id === data.people[i]?.id)) return;
+    void persistPeople(next, hiddenIds);
+  }, [data, activeGroups, hiddenIds, persistPeople]);
 
   const handleHidePerson = useCallback((person: StandupPerson) => {
     if (!data) return;
@@ -710,17 +647,21 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       ? Array.from(parts[0] ?? "?").slice(0, 2).join("").toUpperCase()
       : `${Array.from(parts[0])[0] ?? ""}${Array.from(parts[parts.length - 1])[0] ?? ""}`.toUpperCase();
     const restored: StandupPerson = { id, name, initials: initials || "?" };
-    const nextPeople = data.people.some((p) => p.id === id) ? data.people : [...data.people, restored];
+    const nextPeople = data.people.some((p) => p.id === id)
+      ? data.people
+      : orderPeopleByGroups([...data.people, restored], activeGroups);
     void persistPeople(nextPeople, nextHidden, true);
-  }, [data, hiddenIds, knownNames, persistPeople]);
+  }, [data, hiddenIds, knownNames, activeGroups, persistPeople]);
 
   const handleAddPerson = useCallback((person: StandupPerson) => {
     if (!data) return;
     setKnownNames((prev) => new Map(prev).set(person.id, person.name));
     const nextHidden = hiddenIds.filter((h) => h !== person.id);
-    const nextPeople = data.people.some((p) => p.id === person.id) ? data.people : [...data.people, person];
+    const nextPeople = data.people.some((p) => p.id === person.id)
+      ? data.people
+      : orderPeopleByGroups([...data.people, person], activeGroups);
     void persistPeople(nextPeople, nextHidden);
-  }, [data, hiddenIds, persistPeople]);
+  }, [data, hiddenIds, activeGroups, persistPeople]);
 
   const closePeople = useCallback(() => {
     setPeopleOpen(false);
@@ -751,10 +692,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       return;
     }
     if (peopleOpen) return;
-    if (ev.key === "ArrowRight") {
+    if (ev.key === "ArrowRight" && !viewAll) {
       ev.preventDefault();
       go("next");
-    } else if (ev.key === "ArrowLeft") {
+    } else if (ev.key === "ArrowLeft" && !viewAll) {
       ev.preventDefault();
       go("prev");
     } else if ((ev.key === "r" || ev.key === "R") && load.kind === "ready" && !load.refreshing) {
@@ -766,10 +707,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const openWorkProps = {
     tickets: data?.tickets ?? [],
     people,
-    currentPerson,
+    currentPerson: assignTarget,
     epic,
     onEpicChange: setEpic,
     onAssign: handleAssign,
+    onPickPerson: viewAll ? setAllAssignId : undefined,
   };
   // What an assign or an undo came to: said beside Open work, wherever that is.
   const told = notice && notice.kind === "assigned" ? (
@@ -821,6 +763,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     () => (data && currentPerson ? doneEarlierFor(data, currentPerson.id, clockNow) : 0),
     [data, currentPerson, clockNow],
   );
+
+  const returnLabel = currentPerson
+    ? `Back to ${shortName(currentPerson, people)}`
+    : "Back to Parking lot";
 
   const readLabel = load.kind === "ready"
     ? load.refreshing
@@ -876,7 +822,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                 aria-expanded={peopleOpen}
                 aria-haspopup="dialog"
                 aria-pressed={peopleOpen}
-                title="Who is on the route, and in what order"
+                title="Who is on the route, team groups, and order"
                 onClick={() => { setPeopleError(null); setPeopleOpen((o) => !o); }}
               >
                 People
@@ -934,12 +880,18 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             people={people}
             hiddenIds={hiddenIds}
             knownNames={knownNames}
+            groupsState={activeGroups}
             saving={peopleSaving}
             error={peopleError}
             onMove={handleMovePerson}
+            onMoveGroup={handleMoveGroup}
             onHide={handleHidePerson}
             onUnhide={handleUnhidePerson}
             onAdd={handleAddPerson}
+            onCreateGroup={handleCreateGroup}
+            onRenameGroup={handleRenameGroup}
+            onDeleteGroup={handleDeleteGroup}
+            onAssignGroup={handleAssignGroup}
             onClose={closePeople}
           />
         )}
@@ -1021,9 +973,24 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               shuffling={peopleSaving}
               onStartOver={handleStartOver}
               canStartOver={day.spoken.length > 0 || clampedAt > 0}
+              groups={activeGroups}
+              viewAll={viewAll}
+              onToggleAll={handleToggleAll}
             />
             <div className={cx("su-main", openWorkWindow.out && "su-main-wide")}>
-              {currentPerson && currentRows && currentSummary ? (
+              {viewAll ? (
+                <AllView
+                  data={data}
+                  groups={activeGroups}
+                  spoken={spokenSet}
+                  now={clockNow}
+                  freshKey={fresh?.key ?? null}
+                  assignTargetId={assignTarget?.id ?? null}
+                  onFocusPerson={go}
+                  onExitAll={handleToggleAll}
+                  returnLabel={returnLabel}
+                />
+              ) : currentPerson && currentRows && currentSummary ? (
                 <section className={cx("su-who", `su-c${colorSlot(clampedAt)}`)} aria-label={currentPerson.name}>
                   <header>
                     <span className="su-badge" aria-hidden="true">{currentPerson.initials}</span>

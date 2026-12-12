@@ -144,13 +144,21 @@ export type StandupNote = {
 };
 
 const NOTES_KEY_PREFIX = "camp-standup-notes-";
+const GROUPS_KEY_PREFIX = "camp-standup-groups-";
 const MAX_NOTE_TITLE = 120;
+const MAX_GROUP_NAME = 40;
 
-export function standupNotesKey(boardId: number | null | undefined): string {
-  const suffix = typeof boardId === "number" && Number.isInteger(boardId) && boardId > 0
+export const GROUP_PALETTE_SIZE = 6;
+export const SUGGESTED_STANDUP_GROUPS = ["Engineers", "QA", "UX"] as const;
+
+function boardKeySuffix(boardId: number | null | undefined): string {
+  return typeof boardId === "number" && Number.isInteger(boardId) && boardId > 0
     ? String(boardId)
     : "default";
-  return `${NOTES_KEY_PREFIX}${suffix}`;
+}
+
+export function standupNotesKey(boardId: number | null | undefined): string {
+  return `${NOTES_KEY_PREFIX}${boardKeySuffix(boardId)}`;
 }
 
 export function isStandupNoteEmpty(note: Pick<StandupNote, "title" | "text">): boolean {
@@ -253,4 +261,202 @@ export function updateStandupNote(
 
 export function deleteStandupNote(notes: readonly StandupNote[], id: string): StandupNote[] {
   return notes.filter((n) => n.id !== id);
+}
+
+// ---------- Per-board Team groups ----------
+// Kept in this browser per Jira board (same board-id keying as Parking Lot notes),
+// one group per person; deleting a group moves its members back to Ungrouped.
+
+export type StandupGroup = {
+  id: string;
+  name: string;
+  color: number; // fixed palette index 0..GROUP_PALETTE_SIZE-1
+};
+
+export type StandupGroupsState = {
+  groups: StandupGroup[];
+  members: Record<string, string>; // Jira accountId -> StandupGroup.id
+};
+
+export function standupGroupsKey(boardId: number | null | undefined): string {
+  return `${GROUPS_KEY_PREFIX}${boardKeySuffix(boardId)}`;
+}
+
+export function emptyStandupGroups(): StandupGroupsState {
+  return { groups: [], members: {} };
+}
+
+function newStandupGroupId(): string {
+  const bytes = new Uint8Array(5);
+  try {
+    crypto.getRandomValues(bytes);
+  } catch {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return `sg-${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function normalizeGroupColor(raw: unknown, fallbackIndex: number): number {
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw < GROUP_PALETTE_SIZE) {
+    return raw;
+  }
+  return ((fallbackIndex % GROUP_PALETTE_SIZE) + GROUP_PALETTE_SIZE) % GROUP_PALETTE_SIZE;
+}
+
+function pickNextGroupColor(groups: readonly StandupGroup[]): number {
+  const used = new Set(groups.map((g) => g.color));
+  for (let i = 0; i < GROUP_PALETTE_SIZE; i++) {
+    if (!used.has(i)) return i;
+  }
+  return groups.length % GROUP_PALETTE_SIZE;
+}
+
+function pruneMembers(
+  members: Record<string, string>,
+  validIds: ReadonlySet<string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [personId, groupId] of Object.entries(members)) {
+    if (personId && validIds.has(groupId)) out[personId] = groupId;
+  }
+  return out;
+}
+
+export function loadStandupGroups(boardId: number | null | undefined): StandupGroupsState {
+  const raw = storeGet(standupGroupsKey(boardId));
+  if (!raw) return emptyStandupGroups();
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return emptyStandupGroups();
+    const obj = parsed as Record<string, unknown>;
+
+    const groups: StandupGroup[] = [];
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
+    if (Array.isArray(obj.groups)) {
+      for (const item of obj.groups) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+        const r = item as Record<string, unknown>;
+        const id = typeof r.id === "string" ? r.id.trim() : "";
+        const name = typeof r.name === "string" ? r.name.trim().slice(0, MAX_GROUP_NAME) : "";
+        if (!id || !name) continue;
+        const lower = name.toLowerCase();
+        if (seenIds.has(id) || seenNames.has(lower)) continue;
+        seenIds.add(id);
+        seenNames.add(lower);
+        groups.push({ id, name, color: normalizeGroupColor(r.color, groups.length) });
+      }
+    }
+
+    const members: Record<string, string> = {};
+    if (obj.members && typeof obj.members === "object" && !Array.isArray(obj.members)) {
+      for (const [personId, groupId] of Object.entries(obj.members as Record<string, unknown>)) {
+        if (personId && typeof groupId === "string" && seenIds.has(groupId)) {
+          members[personId] = groupId;
+        }
+      }
+    }
+
+    return { groups, members };
+  } catch {
+    return emptyStandupGroups();
+  }
+}
+
+export function saveStandupGroups(boardId: number | null | undefined, state: StandupGroupsState): void {
+  const key = standupGroupsKey(boardId);
+  if (state.groups.length === 0) {
+    storeRemove(key);
+    return;
+  }
+  const validIds = new Set(state.groups.map((g) => g.id));
+  const clean: StandupGroupsState = {
+    groups: state.groups.map((g, i) => ({
+      id: g.id,
+      name: g.name.trim().slice(0, MAX_GROUP_NAME),
+      color: normalizeGroupColor(g.color, i),
+    })),
+    members: pruneMembers(state.members, validIds),
+  };
+  storeSet(key, JSON.stringify(clean));
+}
+
+export function clearStandupGroups(boardId?: number | null): void {
+  storeRemove(standupGroupsKey(boardId));
+}
+
+export function createStandupGroup(
+  state: StandupGroupsState,
+  rawName: string,
+  id?: string,
+): { state: StandupGroupsState; group: StandupGroup | null } {
+  const name = rawName.trim().slice(0, MAX_GROUP_NAME);
+  if (!name) return { state, group: null };
+  const lower = name.toLowerCase();
+  if (state.groups.some((g) => g.name.toLowerCase() === lower)) {
+    return { state, group: null };
+  }
+  const groupId = id && id.trim() ? id.trim() : newStandupGroupId();
+  if (state.groups.some((g) => g.id === groupId)) {
+    return { state, group: null };
+  }
+  const group: StandupGroup = {
+    id: groupId,
+    name,
+    color: pickNextGroupColor(state.groups),
+  };
+  return {
+    state: { groups: [...state.groups, group], members: { ...state.members } },
+    group,
+  };
+}
+
+export function renameStandupGroup(
+  state: StandupGroupsState,
+  groupId: string,
+  rawName: string,
+): { state: StandupGroupsState; renamed: boolean } {
+  const name = rawName.trim().slice(0, MAX_GROUP_NAME);
+  if (!name) return { state, renamed: false };
+  const existing = state.groups.find((g) => g.id === groupId);
+  if (!existing) return { state, renamed: false };
+  const lower = name.toLowerCase();
+  if (state.groups.some((g) => g.id !== groupId && g.name.toLowerCase() === lower)) {
+    return { state, renamed: false };
+  }
+  if (existing.name === name) return { state, renamed: true };
+  return {
+    state: {
+      groups: state.groups.map((g) => (g.id === groupId ? { ...g, name } : g)),
+      members: { ...state.members },
+    },
+    renamed: true,
+  };
+}
+
+export function deleteStandupGroup(state: StandupGroupsState, groupId: string): StandupGroupsState {
+  if (!state.groups.some((g) => g.id === groupId)) return state;
+  const groups = state.groups.filter((g) => g.id !== groupId);
+  const members: Record<string, string> = {};
+  for (const [personId, gId] of Object.entries(state.members)) {
+    if (gId !== groupId) members[personId] = gId;
+  }
+  return { groups, members };
+}
+
+export function setPersonGroup(
+  state: StandupGroupsState,
+  personId: string,
+  groupId: string | null,
+): StandupGroupsState {
+  if (!personId) return state;
+  const nextMembers = { ...state.members };
+  if (!groupId || !state.groups.some((g) => g.id === groupId)) {
+    if (!(personId in nextMembers)) return state;
+    delete nextMembers[personId];
+    return { groups: state.groups, members: nextMembers };
+  }
+  if (nextMembers[personId] === groupId) return state;
+  nextMembers[personId] = groupId;
+  return { groups: state.groups, members: nextMembers };
 }

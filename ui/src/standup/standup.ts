@@ -2,6 +2,7 @@
 // needs work, Done cut-off, column colours, names, and route navigation.
 
 import { date, weekday } from "../../../src/shared/dates.ts";
+import type { StandupGroup, StandupGroupsState } from "../stores/standup.store.ts";
 import type { Standup, StandupPerson, StandupTicket } from "../types/camp.ts";
 
 export type ColumnTone = "todo" | "prog" | "qa" | "ready" | "done";
@@ -288,4 +289,221 @@ export function shuffleOrder<T>(items: readonly T[], random: () => number = Math
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
+}
+
+// ---------- Team groups: contiguous runs, grouped shuffle, and group-safe manual reorder ----------
+
+export const UNGROUPED_LABEL = "Ungrouped";
+
+export type RouteGroupRun = {
+  id: string | null; // null = Ungrouped bucket
+  name: string;
+  color: number | null; // palette index 0..GROUP_PALETTE_SIZE-1, or null for Ungrouped
+  start: number; // inclusive index into people
+  end: number;   // inclusive index into people
+  people: StandupPerson[];
+};
+
+function groupLookup(groupsState: StandupGroupsState): Map<string, StandupGroup> {
+  const map = new Map<string, StandupGroup>();
+  for (const g of groupsState.groups) map.set(g.id, g);
+  return map;
+}
+
+export function personGroup(
+  personId: string,
+  groupsState: StandupGroupsState,
+  byId: ReadonlyMap<string, StandupGroup> = groupLookup(groupsState),
+): StandupGroup | null {
+  const gId = groupsState.members[personId];
+  if (!gId) return null;
+  return byId.get(gId) ?? null;
+}
+
+// True when at least one visible person on the route belongs to an existing group.
+export function hasGroupedPeople(
+  people: readonly StandupPerson[],
+  groupsState: StandupGroupsState,
+): boolean {
+  if (groupsState.groups.length === 0) return false;
+  const byId = groupLookup(groupsState);
+  return people.some((p) => personGroup(p.id, groupsState, byId) !== null);
+}
+
+// Reorder visible people so each named group forms one contiguous run (ordered by each group's
+// first appearance in `people`) and all ungrouped visible people sit together at the end.
+// Never mutates input; returns an identical copy when nobody on the route is grouped.
+export function orderPeopleByGroups(
+  people: readonly StandupPerson[],
+  groupsState: StandupGroupsState,
+): StandupPerson[] {
+  if (people.length <= 1 || groupsState.groups.length === 0) return [...people];
+  const byId = groupLookup(groupsState);
+  const groupOrder: string[] = [];
+  const buckets = new Map<string, StandupPerson[]>();
+  const ungrouped: StandupPerson[] = [];
+
+  for (const p of people) {
+    const g = personGroup(p.id, groupsState, byId);
+    if (!g) {
+      ungrouped.push(p);
+      continue;
+    }
+    let list = buckets.get(g.id);
+    if (!list) {
+      list = [];
+      buckets.set(g.id, list);
+      groupOrder.push(g.id);
+    }
+    list.push(p);
+  }
+
+  if (groupOrder.length === 0) return [...people];
+  const out: StandupPerson[] = [];
+  for (const gId of groupOrder) {
+    const list = buckets.get(gId);
+    if (list) out.push(...list);
+  }
+  out.push(...ungrouped);
+  return out;
+}
+
+// Contiguous group runs across the current route order (one run per consecutive span of the
+// same group or Ungrouped). When `people` has been normalized with `orderPeopleByGroups`,
+// every group appears once and Ungrouped sits at the end.
+export function routeGroupRuns(
+  people: readonly StandupPerson[],
+  groupsState: StandupGroupsState,
+): RouteGroupRun[] {
+  if (people.length === 0) return [];
+  const byId = groupLookup(groupsState);
+  const runs: RouteGroupRun[] = [];
+
+  for (let i = 0; i < people.length; i++) {
+    const p = people[i];
+    const g = personGroup(p.id, groupsState, byId);
+    const id = g ? g.id : null;
+    const prev = runs[runs.length - 1];
+    if (prev && prev.id === id) {
+      prev.end = i;
+      prev.people.push(p);
+    } else {
+      runs.push({
+        id,
+        name: g ? g.name : UNGROUPED_LABEL,
+        color: g ? g.color : null,
+        start: i,
+        end: i,
+        people: [p],
+      });
+    }
+  }
+  return runs;
+}
+
+// Seedable grouped shuffle:
+// - Shuffles the order of named groups AND shuffles the members within each group, so every
+//   group stays contiguous on the route.
+// - Keeps Ungrouped members together in a contiguous bucket at the end, shuffling their order too.
+// - Only operates on the passed visible `people` (hidden people stay hidden).
+// - When nobody is assigned to a group, behaves identically to `shuffleOrder(people, random)`.
+export function shuffleGroupedPeople(
+  people: readonly StandupPerson[],
+  groupsState: StandupGroupsState,
+  random: () => number = Math.random,
+): StandupPerson[] {
+  if (people.length < 2) return [...people];
+  const byId = groupLookup(groupsState);
+  const groupOrder: string[] = [];
+  const buckets = new Map<string, StandupPerson[]>();
+  const ungrouped: StandupPerson[] = [];
+
+  for (const p of people) {
+    const g = personGroup(p.id, groupsState, byId);
+    if (!g) {
+      ungrouped.push(p);
+      continue;
+    }
+    let list = buckets.get(g.id);
+    if (!list) {
+      list = [];
+      buckets.set(g.id, list);
+      groupOrder.push(g.id);
+    }
+    list.push(p);
+  }
+
+  if (groupOrder.length === 0) {
+    return shuffleOrder(people, random);
+  }
+
+  const shuffledGroupIds = shuffleOrder(groupOrder, random);
+  const out: StandupPerson[] = [];
+  for (const gId of shuffledGroupIds) {
+    const list = buckets.get(gId);
+    if (list) out.push(...shuffleOrder(list, random));
+  }
+  if (ungrouped.length > 0) {
+    out.push(...shuffleOrder(ungrouped, random));
+  }
+  return out;
+}
+
+// Move a person one step up or down without breaking group contiguity.
+// When groups are in use, refuses to cross a group boundary (use `moveGroupRun` to reorder groups).
+export function movePersonWithinGroup(
+  people: readonly StandupPerson[],
+  index: number,
+  delta: -1 | 1,
+  groupsState: StandupGroupsState,
+): StandupPerson[] {
+  const target = index + delta;
+  if (index < 0 || index >= people.length || target < 0 || target >= people.length) {
+    return [...people];
+  }
+  const byId = groupLookup(groupsState);
+  const fromGroup = personGroup(people[index].id, groupsState, byId)?.id ?? null;
+  const toGroup = personGroup(people[target].id, groupsState, byId)?.id ?? null;
+  if (fromGroup !== toGroup) return [...people];
+  const next = [...people];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
+// Move a whole named group run one slot earlier or later among named groups (keeping Ungrouped at the end).
+export function moveGroupRun(
+  people: readonly StandupPerson[],
+  groupId: string,
+  delta: -1 | 1,
+  groupsState: StandupGroupsState,
+): StandupPerson[] {
+  const normalized = orderPeopleByGroups(people, groupsState);
+  const runs = routeGroupRuns(normalized, groupsState);
+  const named = runs.filter((r) => r.id !== null);
+  const ungrouped = runs.filter((r) => r.id === null);
+  const idx = named.findIndex((r) => r.id === groupId);
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= named.length) return normalized;
+  const reordered = [...named];
+  [reordered[idx], reordered[target]] = [reordered[target], reordered[idx]];
+  return [...reordered, ...ungrouped].flatMap((r) => r.people);
+}
+
+// Aggregate active sprint counts across all visible people (for the All view header).
+export function teamSummary(
+  tickets: readonly StandupTicket[],
+  people: readonly StandupPerson[],
+  columnCount: number,
+  now = new Date(),
+): PersonSummary {
+  let inFlight = 0;
+  let blocked = 0;
+  let upNext = 0;
+  for (const p of people) {
+    const s = personSummary(tickets, p.id, columnCount, now);
+    inFlight += s.inFlight;
+    blocked += s.blocked;
+    upNext += s.upNext;
+  }
+  return { inFlight, blocked, upNext, needsWork: false };
 }

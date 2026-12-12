@@ -5,24 +5,35 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   addParkingTopic,
   clearStandupDay,
+  clearStandupGroups,
   clearStandupNotes,
+  createStandupGroup,
   createStandupNote,
+  deleteStandupGroup,
   deleteStandupNote,
+  emptyStandupGroups,
+  GROUP_PALETTE_SIZE,
   isStandupNoteEmpty,
   loadStandupDay,
-  restartStandupRound,
-  ROUND_LAPSE_MS,
-  todayKey,
+  loadStandupGroups,
   loadStandupNotes,
   markPersonSpoken,
   removeParkingTopic,
+  renameStandupGroup,
+  restartStandupRound,
+  ROUND_LAPSE_MS,
   saveStandupDay,
+  saveStandupGroups,
   saveStandupNotes,
+  setPersonGroup,
+  standupGroupsKey,
   standupNotesKey,
+  SUGGESTED_STANDUP_GROUPS,
   tickStandupClocks,
+  todayKey,
   updateStandupNote,
 } from "../stores/standup.store.ts";
-import { FIVE_COLUMNS, STANDUP_NOW, THREE_COLUMNS, makeStandup, makeTicket } from "./standup.fixtures.ts";
+import { FIVE_COLUMNS, FIXTURE_PEOPLE, STANDUP_NOW, THREE_COLUMNS, makeStandup, makeTicket } from "./standup.fixtures.ts";
 import {
   columnTone,
   daysInStatus,
@@ -30,17 +41,24 @@ import {
   formatClock,
   formatReadAge,
   formatStandupDate,
+  hasGroupedPeople,
   isDoneEarlier,
   isReadStale,
   lastWorkingDayStart,
+  moveGroupRun,
+  movePersonWithinGroup,
   openWorkEpics,
   openWorkRows,
   openWorkTickets,
+  orderPeopleByGroups,
   personRows,
   personSummary,
+  routeGroupRuns,
   shortName,
+  shuffleGroupedPeople,
   shuffleOrder,
   summaryLine,
+  teamSummary,
   ticketMark,
   trackLabel,
 } from "./standup.ts";
@@ -416,5 +434,244 @@ describe("per-board Parking Lot notes store", () => {
 
     localStorage.setItem(standupNotesKey(10), "{not valid json");
     expect(loadStandupNotes(10)).toEqual([]);
+  });
+});
+
+// Deterministic LCG PRNG for seeded shuffle tests.
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 0x1_0000_0000;
+  };
+}
+
+describe("per-board team groups store", () => {
+  test("keys storage per board, isolates boards, picks palette colours by index, and supports create/rename/assign/delete", () => {
+    expect(standupGroupsKey(6982)).toBe("camp-standup-groups-6982");
+    expect(standupGroupsKey(null)).toBe("camp-standup-groups-default");
+    expect(standupGroupsKey(undefined)).toBe("camp-standup-groups-default");
+    expect(SUGGESTED_STANDUP_GROUPS).toEqual(["Engineers", "QA", "UX"]);
+
+    let st = emptyStandupGroups();
+    const gEng = createStandupGroup(st, "Engineers", "g-eng");
+    st = gEng.state;
+    const gQa = createStandupGroup(st, "QA", "g-qa");
+    st = gQa.state;
+    const gUx = createStandupGroup(st, "UX", "g-ux");
+    st = gUx.state;
+
+    // Default colours picked from the fixed palette by index (0, 1, 2).
+    expect(st.groups.map((g) => [g.name, g.color])).toEqual([
+      ["Engineers", 0],
+      ["QA", 1],
+      ["UX", 2],
+    ]);
+
+    // Rejects blank and case-insensitive duplicates.
+    expect(createStandupGroup(st, "   ").group).toBeNull();
+    expect(createStandupGroup(st, "engineers").group).toBeNull();
+
+    // One group per member: reassigning moves the member cleanly.
+    st = setPersonGroup(st, "acc-ra", "g-eng");
+    st = setPersonGroup(st, "acc-da", "g-qa");
+    st = setPersonGroup(st, "acc-ra", "g-ux");
+    expect(st.members).toEqual({ "acc-ra": "g-ux", "acc-da": "g-qa" });
+
+    // Rename preserves members and colour; allows case-only rename on self, rejects collision with another group.
+    const renamed = renameStandupGroup(st, "g-qa", "Quality");
+    expect(renamed.renamed).toBe(true);
+    st = renamed.state;
+    expect(st.groups.find((g) => g.id === "g-qa")).toEqual({ id: "g-qa", name: "Quality", color: 1 });
+    expect(renameStandupGroup(st, "g-qa", "quality").renamed).toBe(true);
+    expect(renameStandupGroup(st, "g-qa", "engineers").renamed).toBe(false);
+    expect(renameStandupGroup(st, "g-qa", "  ").renamed).toBe(false);
+
+    // Persists per board and isolates other boards.
+    saveStandupGroups(10, st);
+    const b20 = createStandupGroup(emptyStandupGroups(), "Platform", "g-plat").state;
+    saveStandupGroups(20, b20);
+    expect(loadStandupGroups(10)).toEqual(st);
+    expect(loadStandupGroups(20).groups.map((g) => g.name)).toEqual(["Platform"]);
+
+    // Deleting a group moves its members back to Ungrouped without touching other groups.
+    const afterDelete = deleteStandupGroup(st, "g-ux");
+    expect(afterDelete.groups.map((g) => g.id)).toEqual(["g-eng", "g-qa"]);
+    expect(afterDelete.members).toEqual({ "acc-da": "g-qa" });
+
+    // Creating a new group after deletion reuses the freed palette slot (2) instead of colliding.
+    const gOps = createStandupGroup(afterDelete, "Ops", "g-ops");
+    expect(gOps.group?.color).toBe(2);
+    expect(gOps.group!.color).toBeLessThan(GROUP_PALETTE_SIZE);
+
+    clearStandupGroups(10);
+    expect(loadStandupGroups(10)).toEqual(emptyStandupGroups());
+    expect(loadStandupGroups(20).groups).toHaveLength(1);
+  });
+
+  test("sanitizes malformed localStorage payloads and removes empty state on save", () => {
+    saveStandupGroups(10, emptyStandupGroups());
+    expect(localStorage.getItem(standupGroupsKey(10))).toBeNull();
+
+    localStorage.setItem(standupGroupsKey(10), JSON.stringify({
+      groups: [
+        null,
+        { id: "", name: "Bad", color: 0 },
+        { id: "g1", name: "Engineers", color: 999 },
+        { id: "g1", name: "DupId", color: 1 },
+        { id: "g2", name: "engineers", color: 2 },
+        { id: "g3", name: "QA", color: 3 },
+      ],
+      members: {
+        "acc-ra": "g1",
+        "acc-da": "missing-group",
+        "acc-kw": 42,
+      },
+    }));
+
+    const loaded = loadStandupGroups(10);
+    expect(loaded).toEqual({
+      groups: [
+        { id: "g1", name: "Engineers", color: 0 },
+        { id: "g3", name: "QA", color: 3 },
+      ],
+      members: { "acc-ra": "g1" },
+    });
+
+    localStorage.setItem(standupGroupsKey(10), "{broken");
+    expect(loadStandupGroups(10)).toEqual(emptyStandupGroups());
+  });
+});
+
+describe("grouped ordering, grouped shuffle, and group-safe manual reorder", () => {
+  const six = FIXTURE_PEOPLE.slice(0, 6); // ra, da, kw, kg, ny, st
+
+  function sampleGroups() {
+    let st = emptyStandupGroups();
+    st = createStandupGroup(st, "Engineers", "g-eng").state;
+    st = createStandupGroup(st, "QA", "g-qa").state;
+    st = createStandupGroup(st, "UX", "g-ux").state;
+    // Deliberately interleaved assignments across `six`, plus one hidden member in `members`
+    st = setPersonGroup(st, "acc-ra", "g-eng");
+    st = setPersonGroup(st, "acc-kw", "g-eng");
+    st = setPersonGroup(st, "acc-da", "g-qa");
+    st = setPersonGroup(st, "acc-st", "g-qa");
+    st = setPersonGroup(st, "acc-eb", "g-ux"); // hidden: NOT in `six`
+    // acc-kg and acc-ny remain Ungrouped
+    return st;
+  }
+
+  test("orderPeopleByGroups makes every group contiguous and places Ungrouped at the end", () => {
+    const groups = sampleGroups();
+    const ordered = orderPeopleByGroups(six, groups);
+    expect(ordered.map((p) => p.id)).toEqual([
+      "acc-ra", "acc-kw", // Engineers (first seen at index 0)
+      "acc-da", "acc-st", // QA (first seen at index 1)
+      "acc-kg", "acc-ny", // Ungrouped at the end
+    ]);
+
+    const runs = routeGroupRuns(ordered, groups);
+    expect(runs.map((r) => ({ id: r.id, name: r.name, color: r.color, start: r.start, end: r.end }))).toEqual([
+      { id: "g-eng", name: "Engineers", color: 0, start: 0, end: 1 },
+      { id: "g-qa", name: "QA", color: 1, start: 2, end: 3 },
+      { id: null, name: "Ungrouped", color: null, start: 4, end: 5 },
+    ]);
+
+    // When nobody visible is grouped, order is unchanged and hasGroupedPeople is false.
+    const onlyHiddenGrouped = setPersonGroup(
+      createStandupGroup(emptyStandupGroups(), "UX", "g-ux").state,
+      "acc-eb",
+      "g-ux",
+    );
+    expect(hasGroupedPeople(six, onlyHiddenGrouped)).toBe(false);
+    expect(orderPeopleByGroups(six, onlyHiddenGrouped).map((p) => p.id)).toEqual(six.map((p) => p.id));
+  });
+
+  test("shuffleGroupedPeople shuffles both group order and members within each group while keeping every group contiguous and Ungrouped at the end", () => {
+    let st = emptyStandupGroups();
+    st = createStandupGroup(st, "Engineers", "g-eng").state;
+    st = createStandupGroup(st, "QA", "g-qa").state;
+    st = createStandupGroup(st, "UX", "g-ux").state;
+    // 9 visible people: 3 Engineers, 2 QA, 2 UX, 2 Ungrouped + 1 hidden Engineer (acc-eb)
+    const visible = FIXTURE_PEOPLE.slice(0, 9);
+    for (const id of ["acc-ra", "acc-da", "acc-kw", "acc-eb"]) st = setPersonGroup(st, id, "g-eng");
+    for (const id of ["acc-kg", "acc-ny"]) st = setPersonGroup(st, id, "g-qa");
+    for (const id of ["acc-st", "acc-ss"]) st = setPersonGroup(st, id, "g-ux");
+    // acc-jp, acc-ml are Ungrouped
+
+    const snapshot = visible.map((p) => p.id);
+    const seenGroupOrders = new Set<string>();
+    const seenEngOrders = new Set<string>();
+    const seenUngroupedOrders = new Set<string>();
+
+    for (let seed = 1; seed <= 25; seed++) {
+      const shuffled = shuffleGroupedPeople(visible, st, seededRandom(seed));
+
+      // Same visible people, hidden person never leaked in, input untouched.
+      expect(shuffled).toHaveLength(visible.length);
+      expect(shuffled.map((p) => p.id).sort()).toEqual([...snapshot].sort());
+      expect(shuffled.some((p) => p.id === "acc-eb")).toBe(false);
+
+      // Every group appears in exactly ONE contiguous run, and Ungrouped is always last.
+      const runs = routeGroupRuns(shuffled, st);
+      expect(runs).toHaveLength(4);
+      expect(runs.map((r) => r.id).slice(0, 3).sort()).toEqual(["g-eng", "g-qa", "g-ux"]);
+      expect(runs[3].id).toBeNull();
+      expect(runs[3].people.map((p) => p.id).sort()).toEqual(["acc-jp", "acc-ml"]);
+
+      seenGroupOrders.add(runs.slice(0, 3).map((r) => r.id).join(","));
+      seenEngOrders.add(runs.find((r) => r.id === "g-eng")!.people.map((p) => p.id).join(","));
+      seenUngroupedOrders.add(runs[3].people.map((p) => p.id).join(","));
+    }
+
+    // Confirmed both group order and intra-group member order (including Ungrouped) actually vary across seeds.
+    expect(seenGroupOrders.size).toBeGreaterThan(1);
+    expect(seenEngOrders.size).toBeGreaterThan(1);
+    expect(seenUngroupedOrders.size).toBeGreaterThan(1);
+    expect(visible.map((p) => p.id)).toEqual(snapshot);
+
+    // Deterministic with the same seed.
+    const a = shuffleGroupedPeople(visible, st, seededRandom(42));
+    const b = shuffleGroupedPeople(visible, st, seededRandom(42));
+    expect(a.map((p) => p.id)).toEqual(b.map((p) => p.id));
+
+    // When no one is grouped, matches plain shuffleOrder with the same random source.
+    expect(shuffleGroupedPeople(visible, emptyStandupGroups(), seededRandom(7)).map((p) => p.id))
+      .toEqual(shuffleOrder(visible, seededRandom(7)).map((p) => p.id));
+  });
+
+  test("movePersonWithinGroup blocks cross-group moves and moveGroupRun reorders whole named groups ahead of Ungrouped", () => {
+    const groups = sampleGroups();
+    const ordered = orderPeopleByGroups(six, groups); // [ra, kw (eng), da, st (qa), kg, ny (ungrouped)]
+
+    // Within Engineers: swap kw up.
+    expect(movePersonWithinGroup(ordered, 1, -1, groups).map((p) => p.id)).toEqual([
+      "acc-kw", "acc-ra", "acc-da", "acc-st", "acc-kg", "acc-ny",
+    ]);
+    // Crossing boundary (kw down into QA) is a no-op so contiguity cannot break.
+    expect(movePersonWithinGroup(ordered, 1, 1, groups).map((p) => p.id)).toEqual(ordered.map((p) => p.id));
+    // Within Ungrouped: swap ny up.
+    expect(movePersonWithinGroup(ordered, 5, -1, groups).map((p) => p.id)).toEqual([
+      "acc-ra", "acc-kw", "acc-da", "acc-st", "acc-ny", "acc-kg",
+    ]);
+
+    // Move QA group above Engineers; Ungrouped stays at the end.
+    const qaFirst = moveGroupRun(ordered, "g-qa", -1, groups);
+    expect(qaFirst.map((p) => p.id)).toEqual([
+      "acc-da", "acc-st", "acc-ra", "acc-kw", "acc-kg", "acc-ny",
+    ]);
+    // Moving QA further up is a no-op.
+    expect(moveGroupRun(qaFirst, "g-qa", -1, groups).map((p) => p.id)).toEqual(qaFirst.map((p) => p.id));
+  });
+
+  test("teamSummary aggregates in-flight, blocked, and up-next counts across visible people only", () => {
+    const data = makeStandup();
+    const subset = data.people.slice(0, 2); // Ryley + Dana
+    const agg = teamSummary(data.tickets, subset, data.columns.length, STANDUP_NOW);
+    const s0 = personSummary(data.tickets, subset[0].id, data.columns.length, STANDUP_NOW);
+    const s1 = personSummary(data.tickets, subset[1].id, data.columns.length, STANDUP_NOW);
+    expect(agg.inFlight).toBe(s0.inFlight + s1.inFlight);
+    expect(agg.blocked).toBe(s0.blocked + s1.blocked);
+    expect(agg.upNext).toBe(s0.upNext + s1.upNext);
   });
 });

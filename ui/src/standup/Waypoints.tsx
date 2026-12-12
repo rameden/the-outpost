@@ -13,9 +13,10 @@ export interface WaypointsProps {
   summary: PersonSummary;
   now: Date;
   freshKey?: string | null;
+  hideSlot?: boolean;
 }
 
-export function Waypoints({ columns, rows, doneEarlier, summary, now, freshKey = null }: WaypointsProps) {
+export function Waypoints({ columns, rows, doneEarlier, summary, now, freshKey = null, hideSlot = false }: WaypointsProps) {
   const colCount = Math.max(1, columns.length);
   const halfStep = 50 / colCount;
   const tableStyle = { "--su-cols": colCount } as CSSProperties;
@@ -97,9 +98,11 @@ export function Waypoints({ columns, rows, doneEarlier, summary, now, freshKey =
       {doneEarlier > 0 && (
         <p className="su-earlier">{doneEarlier} done earlier this sprint</p>
       )}
-      <div className={cx("su-slot", summary.needsWork && "su-need")}>
-        {summary.needsWork ? "Needs work. Pick from Open work →" : "More from Open work →"}
-      </div>
+      {!hideSlot && (
+        <div className={cx("su-slot", summary.needsWork && "su-need")}>
+          {summary.needsWork ? "Needs work. Pick from Open work →" : "More from Open work →"}
+        </div>
+      )}
     </>
   );
 }

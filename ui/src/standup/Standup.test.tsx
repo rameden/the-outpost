@@ -6,7 +6,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../services/api.service.ts";
 import * as standupService from "../services/standup.service.ts";
 import type { Standup as StandupData, StandupAssignResult } from "../types/camp.ts";
-import { clearStandupDay, clearStandupNotes, loadStandupNotes, saveStandupNotes, createStandupNote } from "../stores/standup.store.ts";
+import {
+  clearStandupDay,
+  clearStandupGroups,
+  clearStandupNotes,
+  createStandupGroup,
+  createStandupNote,
+  emptyStandupGroups,
+  loadStandupGroups,
+  loadStandupNotes,
+  saveStandupGroups,
+  saveStandupNotes,
+  setPersonGroup,
+} from "../stores/standup.store.ts";
 import { newNote as newSidebarNote, notesNow, resetNotes as resetSidebarNotes } from "../stores/notes.store.ts";
 import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { STANDUP_NOW, makeStandup, makeStandupCamp, makeTicket } from "./standup.fixtures.ts";
@@ -30,6 +42,8 @@ beforeEach(() => {
   clearStandupDay();
   clearStandupNotes(10);
   clearStandupNotes(20);
+  clearStandupGroups(10);
+  clearStandupGroups(20);
   resetSidebarNotes();
   mockedFetch.mockReset();
   mockedSearch.mockReset();
@@ -851,5 +865,220 @@ describe("Open work in a window of its own", () => {
     unmount();
     expect(close).toHaveBeenCalled();
     frame.remove();
+  });
+});
+
+describe("View All mode", () => {
+  test("shows every visible person's tickets together, excludes hidden people, keeps trail state sensible, and supports assign + Undo", async () => {
+    const base = makeStandup();
+    // Hide Elena Brooks (excluded from `people` as the server sends it).
+    const visiblePeople = base.people.slice(0, 3); // Ryley, Dana, Kira
+    const fixture: StandupData = { ...base, people: visiblePeople };
+    mockedFetch.mockResolvedValue(fixture);
+
+    const mp862 = fixture.tickets.find((t) => t.key === "MP-862")!;
+    mockedAssign.mockImplementation(async (_key, to) => ({
+      ticket: { ...mp862, assignee: to },
+      previousAssignee: null,
+    }));
+
+    render(<Standup S={makeStandupCamp({ hidden: ["acc-eb"] })} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    // Advance to Dana Alvarez so Ryley is spoken and current speaker is Dana (index 1).
+    fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
+    expect(screen.getByRole("heading", { level: 3, name: "Dana Alvarez" })).toBeTruthy();
+
+    // Toggle View All: shows all visible people, hides Elena Brooks, doesn't mark Dana spoken.
+    const allBtn = screen.getByRole("button", { name: "All team" });
+    fireEvent.click(allBtn);
+    expect(allBtn.getAttribute("aria-pressed")).toBe("true");
+    const allSection = screen.getByRole("region", { name: "All team members" });
+    expect(within(allSection).getByRole("heading", { level: 3, name: "All team" })).toBeTruthy();
+    expect(within(allSection).getByRole("article", { name: "Ryley Ameden" })).toBeTruthy();
+    expect(within(allSection).getByRole("article", { name: "Dana Alvarez" })).toBeTruthy();
+    expect(within(allSection).getByRole("article", { name: "Kira Wu" })).toBeTruthy();
+    expect(within(allSection).queryByRole("article", { name: "Elena Brooks" })).toBeNull();
+    // Still only 1 of 3 spoken (Dana was NOT marked spoken by switching to All).
+    expect(screen.getByText(/1 of 3 have spoken/)).toBeTruthy();
+    // Tickets are rendered with the same details (flags, keys).
+    expect(within(allSection).getByText("MP-810")).toBeTruthy();
+    expect(within(allSection).getByText("MP-829")).toBeTruthy();
+    expect(within(allSection).getByText("MP-838")).toBeTruthy();
+
+    // Open work defaults to the active speaker (Dana), can switch target, and assign + Undo works.
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const targetSelect = within(openPanel).getByLabelText("Assign open work to") as HTMLSelectElement;
+    expect(targetSelect.value).toBe("acc-da");
+    fireEvent.change(targetSelect, { target: { value: "acc-kw" } });
+
+    const mp862Btn = within(openPanel).getAllByRole("button").find((b) => b.textContent?.includes("MP-862"))!;
+    fireEvent.click(mp862Btn);
+    await waitFor(() => expect(mockedAssign).toHaveBeenCalledWith("MP-862", "acc-kw"));
+    const kiraCard = within(allSection).getByRole("article", { name: "Kira Wu" });
+    expect(within(kiraCard).getByText("MP-862")).toBeTruthy();
+
+    // Undo rolls it back to Open work.
+    const undoBtn = await screen.findByRole("button", { name: "Undo" });
+    await waitFor(() => expect((undoBtn as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(undoBtn);
+    await waitFor(() => expect(mockedAssign).toHaveBeenLastCalledWith("MP-862", null));
+    expect(within(kiraCard).queryByText("MP-862")).toBeNull();
+
+    // Toggling All off returns straight to Dana Alvarez (spoken count still 1).
+    fireEvent.click(allBtn);
+    expect(allBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("heading", { level: 3, name: "Dana Alvarez" })).toBeTruthy();
+    expect(screen.getByText(/1 of 3 have spoken/)).toBeTruthy();
+
+    // Toggling All on and clicking Focus on Kira exits All to Kira without marking Dana spoken.
+    fireEvent.click(allBtn);
+    fireEvent.click(screen.getByRole("button", { name: "Focus Kira Wu" }));
+    expect(screen.getByRole("heading", { level: 3, name: "Kira Wu" })).toBeTruthy();
+    expect(screen.getByText(/1 of 3 have spoken/)).toBeTruthy();
+  });
+});
+
+describe("Team groups management, trail shading, grouped View All, and grouped shuffle", () => {
+  test("creates groups via seed suggestions and custom input, renames, assigns members, shades the trail, groups View All, shuffles contiguously, and deletes back to Ungrouped", async () => {
+    const base = makeStandup();
+    const four = base.people.slice(0, 4); // Ryley, Dana, Kira, Kenji
+    mockedFetch.mockResolvedValue({ ...base, people: four });
+    mockedSearch.mockResolvedValue([]);
+    mockedSave.mockImplementation(async (patch) => ({
+      boardId: 10,
+      people: patch.people ?? [],
+      hidden: patch.hidden ?? [],
+    }));
+
+    render(<Standup S={makeStandupCamp({ boardId: 10 })} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    // No shaded group bands on the route before any groups are assigned.
+    expect(document.querySelector(".su-group-bands")).toBeNull();
+
+    // Open People panel and create Engineers & QA via one-click seed suggestions, plus a custom group.
+    fireEvent.click(screen.getByRole("button", { name: "People" }));
+    const panel = await screen.findByRole("dialog", { name: "People on the route" });
+    fireEvent.click(within(panel).getByRole("button", { name: "+ Engineers" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "+ QA" }));
+    // Created suggestions disappear; UX remains offered.
+    expect(within(panel).queryByRole("button", { name: "+ Engineers" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "+ UX" })).toBeTruthy();
+
+    // Custom group creation + duplicate rejection.
+    const newInput = within(panel).getByLabelText("New group name") as HTMLInputElement;
+    fireEvent.change(newInput, { target: { value: "Design" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Add group" }));
+    const groupList = panel.querySelector(".su-group-list") as HTMLElement;
+    expect(within(groupList).getByText("Design")).toBeTruthy();
+    fireEvent.change(newInput, { target: { value: "design" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Add group" }));
+    expect(within(panel).getByRole("alert").textContent).toMatch(/already exists/i);
+
+    // Rename "Design" -> "Product Design".
+    fireEvent.click(within(panel).getByRole("button", { name: "Rename group Design" }));
+    const renameInput = within(panel).getByLabelText("Rename Design") as HTMLInputElement;
+    fireEvent.change(renameInput, { target: { value: "Product Design" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save" }));
+    expect(within(groupList).getByText("Product Design")).toBeTruthy();
+
+    // Assign Ryley + Kira to Engineers, Dana to QA; Kenji stays Ungrouped.
+    const savedGroups = loadStandupGroups(10);
+    const engId = savedGroups.groups.find((g) => g.name === "Engineers")!.id;
+    const qaId = savedGroups.groups.find((g) => g.name === "QA")!.id;
+    const pdId = savedGroups.groups.find((g) => g.name === "Product Design")!.id;
+
+    fireEvent.change(within(panel).getByLabelText("Group for Ryley Ameden"), { target: { value: engId } });
+    fireEvent.change(within(panel).getByLabelText("Group for Kira Wu"), { target: { value: engId } });
+    fireEvent.change(within(panel).getByLabelText("Group for Dana Alvarez"), { target: { value: qaId } });
+
+    // Persisted per Jira board in localStorage.
+    expect(loadStandupGroups(10).members).toEqual({
+      "acc-ra": engId,
+      "acc-kw": engId,
+      "acc-da": qaId,
+    });
+    expect(loadStandupGroups(20).groups).toEqual([]);
+
+    // Trail now renders shaded bands with text labels for Engineers, QA, and Ungrouped (not empty Product Design).
+    const route = screen.getByRole("navigation", { name: "Standup route" });
+    const bands = route.querySelectorAll(".su-group-band");
+    expect(bands).toHaveLength(3);
+    expect([...bands].map((b) => b.textContent?.trim())).toEqual(["Engineers", "QA", "Ungrouped"]);
+    expect(bands[0].className).toContain("su-g0");
+    expect(bands[1].className).toContain("su-g1");
+    expect(bands[2].className).toContain("su-g-none");
+    // Stop aria-label includes the group name (colour is not the only cue).
+    expect(within(route).getByRole("button", { name: /Ryley Ameden \(Engineers\):/ })).toBeTruthy();
+
+    // Manual reorder within People panel: Ryley cannot move down out of Engineers? Wait: Ryley is 0, Kira is 1 in Engineers,
+    // so Kira's Move down (into QA) is disabled, while Move group QA up reorders whole groups!
+    expect((within(panel).getByRole("button", { name: "Move Kira Wu down" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(panel).getByRole("button", { name: "Move group QA up" }));
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledWith({
+      people: [
+        { id: "acc-da", name: "Dana Alvarez" },
+        { id: "acc-ra", name: "Ryley Ameden" },
+        { id: "acc-kw", name: "Kira Wu" },
+        { id: "acc-kg", name: "Kenji Goto" },
+      ],
+      hidden: [],
+    }));
+
+    // Close People panel and open View All: sections are grouped by team group with Ungrouped at the end.
+    fireEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "All team" }));
+    const allSection = screen.getByRole("region", { name: "All team members" });
+    const groupSections = allSection.querySelectorAll(".su-all-group");
+    expect([...groupSections].map((s) => s.getAttribute("aria-label"))).toEqual(["QA", "Engineers", "Ungrouped"]);
+    expect(within(groupSections[0] as HTMLElement).getByRole("article", { name: "Dana Alvarez" })).toBeTruthy();
+    expect(within(groupSections[1] as HTMLElement).getByRole("article", { name: "Ryley Ameden" })).toBeTruthy();
+    expect(within(groupSections[1] as HTMLElement).getByRole("article", { name: "Kira Wu" })).toBeTruthy();
+    expect(within(groupSections[2] as HTMLElement).getByRole("article", { name: "Kenji Goto" })).toBeTruthy();
+
+    // Shuffle button keeps Engineers contiguous and Ungrouped at the end.
+    mockedSave.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle order" }));
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledTimes(1));
+    const savedOrder = mockedSave.mock.calls[0][0].people!.map((p) => p.id);
+    expect(savedOrder[3]).toBe("acc-kg"); // Ungrouped stays at the end
+    const engIndices = [savedOrder.indexOf("acc-ra"), savedOrder.indexOf("acc-kw")].sort((a, b) => a - b);
+    expect(engIndices[1] - engIndices[0]).toBe(1); // Engineers stay contiguous
+
+    // Deleting QA moves Dana back to Ungrouped (and deleting unused Product Design works cleanly).
+    fireEvent.click(screen.getByRole("button", { name: "People" }));
+    const panel2 = await screen.findByRole("dialog", { name: "People on the route" });
+    fireEvent.click(within(panel2).getByRole("button", { name: "Delete group Product Design" }));
+    fireEvent.click(within(panel2).getByRole("button", { name: "Delete group QA" }));
+    expect(loadStandupGroups(10).groups.map((g) => g.id)).toEqual([engId]);
+    expect(loadStandupGroups(10).members).toEqual({ "acc-ra": engId, "acc-kw": engId });
+    expect(pdId).not.toBe(engId);
+    const bandsAfter = screen.getByRole("navigation", { name: "Standup route" }).querySelectorAll(".su-group-band");
+    expect([...bandsAfter].map((b) => b.textContent?.trim())).toEqual(["Engineers", "Ungrouped"]);
+  });
+
+  test("reloads per-board groups cleanly when switching Jira boards", async () => {
+    let g10 = createStandupGroup(emptyStandupGroups(), "Core", "g-core").state;
+    g10 = setPersonGroup(g10, "acc-ra", "g-core");
+    saveStandupGroups(10, g10);
+
+    let g20 = createStandupGroup(emptyStandupGroups(), "Platform", "g-plat").state;
+    g20 = setPersonGroup(g20, "acc-ra", "g-plat");
+    saveStandupGroups(20, g20);
+
+    const base = makeStandup();
+    mockedFetch.mockResolvedValue({ ...base, people: base.people.slice(0, 2) });
+
+    const { rerender } = render(<Standup S={makeStandupCamp({ boardId: 10 })} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+    expect(screen.getByRole("navigation", { name: "Standup route" }).textContent).toContain("Core");
+
+    rerender(<Standup S={makeStandupCamp({ boardId: 20 })} onClose={() => {}} now={STANDUP_NOW} />);
+    await waitFor(() =>
+      expect(screen.getByRole("navigation", { name: "Standup route" }).textContent).toContain("Platform"),
+    );
+    // Board 10's saved groups were not overwritten.
+    expect(loadStandupGroups(10).groups[0].name).toBe("Core");
   });
 });
