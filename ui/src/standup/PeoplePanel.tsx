@@ -150,51 +150,55 @@ export function PeoplePanel({
     const assigned = personGroup(person.id, groupsState)?.id ?? "";
     return (
       <li key={person.id}>
-        <span className={cx("su-mini-badge", `su-c${colorSlot(idx)}`)} aria-hidden="true">{person.initials}</span>
-        <span className="su-people-name">{person.name}</span>
-        {groupsState.groups.length > 0 && (
-          <select
-            className="su-people-group-select"
-            aria-label={`Group for ${person.name}`}
-            value={assigned}
-            onChange={(ev) => onAssignGroup(person.id, ev.target.value || null)}
-          >
-            <option value="">{UNGROUPED_LABEL}</option>
-            {groupsState.groups.map((g) => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </select>
-        )}
-        <span className="su-people-actions">
-          <button
-            type="button"
-            className="su-btn su-btn-sm"
-            aria-label={`Move ${person.name} up`}
-            title="Move up"
-            disabled={saving || !canMoveUp}
-            onClick={() => onMove(idx, -1)}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            className="su-btn su-btn-sm"
-            aria-label={`Move ${person.name} down`}
-            title="Move down"
-            disabled={saving || !canMoveDown}
-            onClick={() => onMove(idx, 1)}
-          >
-            ↓
-          </button>
-          <button
-            type="button"
-            className="su-btn su-btn-sm"
-            aria-label={`Hide ${person.name}`}
-            disabled={saving}
-            onClick={() => onHide(person)}
-          >
-            Hide
-          </button>
+        <span className="su-people-id">
+          <span className={cx("su-mini-badge", `su-c${colorSlot(idx)}`)} aria-hidden="true">{person.initials}</span>
+          <span className="su-people-name" title={person.name}>{person.name}</span>
+        </span>
+        <span className="su-people-controls">
+          {groupsState.groups.length > 0 && (
+            <select
+              className="su-people-group-select"
+              aria-label={`Group for ${person.name}`}
+              value={assigned}
+              onChange={(ev) => onAssignGroup(person.id, ev.target.value || null)}
+            >
+              <option value="">{UNGROUPED_LABEL}</option>
+              {groupsState.groups.map((g) => (
+                <option key={g.id} value={g.id}>{g.name}</option>
+              ))}
+            </select>
+          )}
+          <span className="su-people-actions">
+            <button
+              type="button"
+              className="su-btn su-btn-sm"
+              aria-label={`Move ${person.name} up`}
+              title="Move up"
+              disabled={saving || !canMoveUp}
+              onClick={() => onMove(idx, -1)}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              className="su-btn su-btn-sm"
+              aria-label={`Move ${person.name} down`}
+              title="Move down"
+              disabled={saving || !canMoveDown}
+              onClick={() => onMove(idx, 1)}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              className="su-btn su-btn-sm"
+              aria-label={`Hide ${person.name}`}
+              disabled={saving}
+              onClick={() => onHide(person)}
+            >
+              Hide
+            </button>
+          </span>
         </span>
       </li>
     );
@@ -400,7 +404,7 @@ export function PeoplePanel({
               const name = knownNames.get(id) ?? id;
               return (
                 <li key={id}>
-                  <span className="su-people-name su-people-muted">{name}</span>
+                  <span className="su-people-name su-people-muted" title={name}>{name}</span>
                   <button
                     type="button"
                     className="su-btn su-btn-sm"
@@ -439,7 +443,7 @@ export function PeoplePanel({
             {addable.slice(0, 8).map((person) => (
               <li key={person.id}>
                 <span className="su-mini-badge" aria-hidden="true">{person.initials}</span>
-                <span className="su-people-name">{person.name}</span>
+                <span className="su-people-name" title={person.name}>{person.name}</span>
                 <button
                   type="button"
                   className="su-btn su-btn-sm"
