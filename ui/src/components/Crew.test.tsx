@@ -1,6 +1,6 @@
 // The crew bar: a slim strip by default, which opens up into the full cards and remembers which
 // you chose. Either way a crew member opens their page, and shows what they're doing.
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
@@ -92,148 +92,8 @@ test("a crew member with two quests out says so: a count by their name, and each
   expect(card().querySelector(".member-status")!.textContent).toBe("2 quests out · one needs your OK");
   send({ type: "return", ...scout, status: "done", questId: "q1", expeditionId: "A" });
   expect(card().querySelector(".member-count")).toBeNull();
-});
-
-test("under the crew bar, while anyone is out: one row per quest, and a row takes you to it", () => {
-  const store = createFeedStore();
-  let seq = 0;
-  const send = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); vi.advanceTimersByTime(20); });
-  const onOpenQuest = vi.fn();
-  render(<Crew S={S} store={store} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} onOpenQuest={onOpenQuest} />);
-  const scout = { who: "Scout", emoji: "🏹", depth: 1 };
-  send({ type: "expedition_start", id: "A", task: "Two things", source: "user" });
-  // Nobody's out: the right half of the roster says so, and keeps its place.
-  expect(screen.getByRole("group", { name: "Quests out now" }).textContent).toBe("No quests out");
-  expect(screen.getByRole("group", { name: "Quests out now" }).parentElement!.className).toBe("crew-area");
-  send({ type: "dispatch", ...scout, questId: "q1", expeditionId: "A", brief: "Backend: thread links" },
-    { type: "dispatch", ...scout, questId: "q2", expeditionId: "A", brief: "Studio UI: Share in the menu" },
-    { type: "tool", ...scout, tool: "grep", input: "{}", questId: "q1", expeditionId: "A" });
-  const tray = screen.getByRole("group", { name: "Quests out now" });
-  const rows = () => [...tray.querySelectorAll<HTMLElement>("button.co-row")].map((b) => [...b.children].map((c) => c.textContent!.trim()).join(" | "));
-  expect(tray.querySelector(".co-head")!.textContent).toBe("2 out");
-  expect(rows()).toEqual(["Scout | Backend: thread links | Using grep | 0s", "Scout | Studio UI: Share in the menu | Setting out | 0s"]);
-  // It's the other half of the roster: beside the crew, in the same area.
-  expect([...tray.parentElement!.children].map((c) => c.className)).toEqual(["crew-half", "crew-line", "crew-out"]);
-  act(() => { vi.advanceTimersByTime(65_000); });
-  expect(rows()[0]).toMatch(/\| 1m 05s$/);
-
-  fireEvent.click(within(tray).getAllByRole("button")[1]);
-  expect(onOpenQuest).toHaveBeenCalledWith(expect.objectContaining({ id: "q2", expId: "A", brief: "Studio UI: Share in the menu" }));
-
-  send({ type: "ask", id: "k", kind: "shell", title: "Run?", body: "", questId: "q2", expeditionId: "A" });
-  expect(tray.querySelector(".co-head")!.textContent).toBe("2 out· 1 needs your OK");
-  expect(rows()[1]).toMatch(/\| Waiting for your OK \|/);
-  send({ type: "return", ...scout, status: "done", questId: "q1", expeditionId: "A" });
-  expect(rows().length).toBe(1);
-  send({ type: "expedition_end", id: "A", status: "done", text: "Done." });
-  expect(screen.getByRole("group", { name: "Quests out now" }).textContent).toBe("No quests out");
-});
-
-test("the clock that counts how long each quest has been out only runs while someone is out", () => {
-  const store = createFeedStore();
-  let seq = 0;
-  const send = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); vi.advanceTimersByTime(20); });
-  const ticking = vi.spyOn(globalThis, "setInterval");
-  const stopped = vi.spyOn(globalThis, "clearInterval");
-  render(<Crew S={S} store={store} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
-  act(() => { vi.advanceTimersByTime(5000); });
-  expect(ticking).not.toHaveBeenCalled(); // nobody's out: nothing to count
-  send({ type: "expedition_start", id: "A", task: "One thing", source: "user" },
-    { type: "dispatch", who: "Scout", emoji: "🏹", depth: 1, questId: "q1", expeditionId: "A", brief: "Look into it" });
-  expect(ticking).toHaveBeenCalledTimes(1);
-  send({ type: "expedition_end", id: "A", status: "done", text: "Done." });
-  expect(stopped).toHaveBeenCalledTimes(1);
-  ticking.mockRestore(); stopped.mockRestore();
-});
-
-// ---------- The two halves: the line between them, and folding either away ----------
-const areaOf = (c: HTMLElement) => c.querySelector<HTMLElement>(".crew-area")!;
-
-test("the halves start the same width; the line between them resizes them, and that's remembered", () => {
-  const first = show();
-  const area = areaOf(first.container);
-  expect(area.style.getPropertyValue("--crew-share")).toBe("0.5");
-  const line = screen.getByRole("separator", { name: "Resize the crew and who's running" });
-  // Between the two halves.
-  expect([...area.children].map((c) => c.className)).toEqual(["crew-half", "crew-line", "crew-out idle"]);
-  fireEvent.keyDown(line, { key: "ArrowRight" });
-  fireEvent.keyDown(line, { key: "ArrowRight" });
-  expect(area.style.getPropertyValue("--crew-share")).toBe("0.54");
-  expect(localStorage.getItem("camp-crew-share")).toBe("0.54");
-  for (let i = 0; i < 30; i++) fireEvent.keyDown(line, { key: "ArrowLeft" });
-  expect(area.style.getPropertyValue("--crew-share")).toBe("0.2"); // neither half can be squeezed to nothing
-  first.unmount();
-  expect(areaOf(show().container).style.getPropertyValue("--crew-share")).toBe("0.2");
-});
-
-test("dragging the line puts it where the pointer is, as a share of the roster's width", () => {
-  const { container } = show();
-  const area = areaOf(container);
-  area.getBoundingClientRect = () => ({ left: 100, width: 1000, top: 0, height: 40, right: 1100, bottom: 40, x: 100, y: 0, toJSON: () => ({}) });
-  fireEvent.pointerDown(screen.getByRole("separator", { name: "Resize the crew and who's running" }), { clientX: 600 });
-  act(() => { window.dispatchEvent(new MouseEvent("pointermove", { clientX: 450 })); });
-  expect(area.style.getPropertyValue("--crew-share")).toBe("0.35");
-  expect(localStorage.getItem("camp-crew-share")).toBeNull(); // kept when you let go
-  act(() => { window.dispatchEvent(new MouseEvent("pointerup")); });
-  expect(localStorage.getItem("camp-crew-share")).toBe("0.35");
-});
-
-test("either half folds away to a rail that brings it back; folding the second opens the first", () => {
-  const first = show();
-  const area = areaOf(first.container);
-  fireEvent.click(screen.getByRole("button", { name: "Hide who's running" }));
-  expect(area.className).toBe("crew-area fold-out");
   expect(screen.queryByRole("group", { name: "Quests out now" })).toBeNull();
-  expect(screen.queryByRole("separator")).toBeNull(); // nothing to resize with one half away
-  expect(screen.getByRole("button", { name: "Show who's running" }).className).toContain("zone-rail");
-  expect(localStorage.getItem("camp-crew-fold")).toBe("out");
-
-  // The crew folds away too, and who's running comes back: one half is always open.
-  fireEvent.click(screen.getByRole("button", { name: "Hide the crew" }));
-  expect(area.className).toBe("crew-area fold-crew");
-  expect(first.container.querySelector(".crew")).toBeNull();
-  expect(screen.getByRole("group", { name: "Quests out now" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Show who's running" })).toBeNull();
-  first.unmount();
-
-  // Remembered. With the crew away, the Crew rail under the roster brings it back, as its own rail does.
-  const again = show();
-  expect(areaOf(again.container).className).toBe("crew-area fold-crew");
-  const back = screen.getAllByRole("button", { name: "Show the crew" });
-  expect(back.map((b) => b.className)).toEqual(["zone-rail half-rail", "zone-rail crew-rail"]);
-  fireEvent.click(back[1]);
-  expect(areaOf(again.container).className).toBe("crew-area");
-  expect(again.bar().classList.contains("slim")).toBe(true); // it came back as it was, not opened into cards
-  expect(localStorage.getItem("camp-crew-fold")).toBe("");
-  fireEvent.click(screen.getByRole("button", { name: "Hide the crew" }));
-  fireEvent.click(screen.getAllByRole("button", { name: "Show the crew" })[0]);
-  expect(areaOf(again.container).className).toBe("crew-area");
-});
-
-test("a folded half's rail still counts: crew who are busy, and quests that are out", () => {
-  const store = createFeedStore();
-  let seq = 0;
-  const send = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); vi.advanceTimersByTime(20); });
-  show(store);
-  const scout = { who: "Scout", emoji: "🏹", depth: 1 };
-  fireEvent.click(screen.getByRole("button", { name: "Hide who's running" }));
-  const out = () => screen.getByRole("button", { name: "Show who's running" });
-  expect(out().textContent).toBe("");
-  expect(out().title).toContain("No quests out");
-  send({ type: "expedition_start", id: "A", task: "Two things", source: "user" },
-    { type: "dispatch", ...scout, questId: "q1", expeditionId: "A", brief: "Backend: thread links" },
-    { type: "dispatch", ...scout, questId: "q2", expeditionId: "A", brief: "Studio UI: Share in the menu" });
-  expect(out().textContent).toBe("2");
-  expect(out().classList.contains("waiting")).toBe(false);
-  send({ type: "ask", id: "k", kind: "shell", title: "Run?", body: "", questId: "q2", expeditionId: "A" });
-  expect(out().classList.contains("waiting")).toBe(true);
-  expect(out().title).toContain("2 out, 1 needs your OK");
-
-  fireEvent.click(screen.getByRole("button", { name: "Hide the crew" }));
-  const crew = screen.getAllByRole("button", { name: "Show the crew" })[0];
-  expect(crew.textContent).toBe("2"); // the Quartermaster and the Scout
-  expect(crew.title).toContain("2 of the crew are busy");
-  expect(within(screen.getByRole("group", { name: "Quests out now" })).getAllByRole("listitem").length).toBe(2);
+  expect(screen.queryByRole("separator")).toBeNull();
 });
 
 test("with a decoration on, each crew member wears its costume over their icon, and nothing they announce changes", () => {
@@ -302,16 +162,6 @@ test.each(LOOKS)("in %s the cards have a line over them with the tally, the + as
   expect(screen.getByRole("button", { name: "Show more about the crew" }).className).toBe("zone-rail crew-rail");
 });
 
-test.each(LOOKS)("in %s, with the crew folded away, the rail under the roster still brings it back", (_look, wear) => {
-  wear();
-  const { container } = show();
-  fireEvent.click(screen.getByRole("button", { name: "Hide the crew" }));
-  expect(container.querySelector(".crew")).toBeNull();
-  fireEvent.click(container.querySelector<HTMLElement>(".crew-rail")!);
-  expect(container.querySelector(".crew.slim")).not.toBeNull();
-  expect(container.querySelectorAll(".crew-rail").length).toBe(1);
-});
-
 test("a crew member's picture is the mark drawn for them, in either look", () => {
   const { container } = show();
   const picture = (name: string) => screen.getByRole("button", { name: `Open ${name}'s page` }).querySelector(".avatar")!;
@@ -360,19 +210,7 @@ test("someone you added whose emoji has a drawing is drawn like the rest", () =>
   expect(picture.querySelectorAll("svg.avatar-mark > circle, svg.avatar-mark > path").length).toBe(3);
 });
 
-test("the rows of who's running carry the same marks", () => {
-  const store = createFeedStore();
-  let seq = 0;
-  const send = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); vi.advanceTimersByTime(20); });
-  render(<Crew S={S} store={store} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
-  send({ type: "expedition_start", id: "A", task: "One thing", source: "user" },
-    { type: "dispatch", who: "Scout", emoji: "🏹", depth: 1, questId: "q1", expeditionId: "A", brief: "Backend: thread links" });
-  const who = () => screen.getByRole("group", { name: "Quests out now" }).querySelector(".co-who")!;
-  expect(who().textContent!.trim()).toBe("Scout");
-  expect(who().querySelector("svg.avatar-mark")).not.toBeNull();
-});
-
-// ---------- Centering the slim strip when who's running is folded away ----------
+// ---------- Centering the slim strip ----------
 function stubBarLayout(el: HTMLElement, width: number, items: { left: number; width: number }[], padRight = 6) {
   Object.defineProperty(el, "clientWidth", { configurable: true, value: width });
   el.style.paddingRight = `${padRight}px`;
@@ -400,34 +238,22 @@ test("crewCenterOffset centers the occupied chips inside .crew's available width
   expect(crewCenterOffset(el)).toBe(0);
 });
 
-test("minimized crew centers only when who's running is closed, and floats back left when opened or activity re-opens", () => {
+test("minimized crew centers when slim and floats back left when opened into cards", () => {
   const { bar } = show();
   const el = bar() as HTMLElement;
   stubBarLayout(el, 1000, [{ left: 20, width: 200 }, { left: 222, width: 200 }]);
 
-  // Activity open + slim: left-aligned (no --crew-center).
-  expect(el.style.getPropertyValue("--crew-center")).toBe("");
-
-  // Close activity (fold = "out") + slim: centered, and motion is armed for the transition.
-  fireEvent.click(screen.getByRole("button", { name: "Hide who's running" }));
-  expect(el.style.getPropertyValue("--crew-center")).toBe("279px");
-  expect(el.hasAttribute("data-center-motion")).toBe(true);
-
-  // Open crew bar into cards while activity stays closed: floats back left.
+  // Open crew bar into cards: floats back left, and motion is armed for the transition.
   fireEvent.click(screen.getByRole("button", { name: "Show more about the crew" }));
   expect(el.style.getPropertyValue("--crew-center")).toBe("");
+  expect(el.hasAttribute("data-center-motion")).toBe(true);
 
-  // Minimize back to slim while activity is still closed: centers again.
+  // Minimize back to slim: centers again.
   fireEvent.click(screen.getByRole("button", { name: "Show less about the crew" }));
   expect(el.style.getPropertyValue("--crew-center")).toBe("279px");
-
-  // Re-open activity while minimized: floats back left.
-  fireEvent.click(screen.getByRole("button", { name: "Show who's running" }));
-  expect(el.style.getPropertyValue("--crew-center")).toBe("");
 });
 
-test("mounting already closed + slim centers immediately without arming motion before first frame", () => {
-  localStorage.setItem("camp-crew-fold", "out");
+test("mounting slim centers immediately without arming motion before first frame", () => {
   const { bar } = show();
   const el = bar() as HTMLElement;
   expect(el.hasAttribute("data-center-motion")).toBe(false);

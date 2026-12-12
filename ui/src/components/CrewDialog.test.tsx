@@ -32,9 +32,9 @@ test("the crew bar has a + in its corner that opens the dialog; added crew membe
   const onAdd = vi.fn(), onEdit = vi.fn(), onOpenAgent = vi.fn();
   render(<Crew S={S} store={createFeedStore()} pickerFor={null} onOpenAgent={onOpenAgent} onOpenPicker={() => {}} onAdd={onAdd} onEdit={onEdit} />);
   const bar = screen.getByRole("region", { name: "The crew" });
-  // The crew's half of the roster: the crew, then the + in the corner, and the arrow that folds the half away.
-  expect([...bar.parentElement!.children]).toEqual([bar, screen.getByRole("button", { name: "Add a crew member" }), screen.getByRole("button", { name: "Hide the crew" })]);
-  // Under the whole roster area (the crew and who's running), the "Crew" rail: it opens the bar up, or folds it down.
+  // The roster: the crew, then the + in the corner.
+  expect([...bar.parentElement!.children]).toEqual([bar, screen.getByRole("button", { name: "Add a crew member" })]);
+  // Under the roster area, the "Crew" rail: it opens the bar up, or folds it down.
   const rail = screen.getByRole("button", { name: "Show more about the crew" });
   expect(rail.textContent).toBe("Crew");
   expect(rail.className).toContain("zone-rail"); // the same rail History, Files and the terminal have

@@ -400,7 +400,7 @@ export function App({ store }: { store: FeedStore }) {
               // and the rest of the page (the message box above all) carries on.
               case "roster": return (
                 <ZoneBoundary name={`The ${w("crew")} bar`}>
-                  <Crew S={S} store={store} pickerFor={picker?.id ?? null} onOpenAgent={setAgentId} onOpenPicker={openPicker} onOpenQuest={openQuest}
+                  <Crew S={S} store={store} pickerFor={picker?.id ?? null} onOpenAgent={setAgentId} onOpenPicker={openPicker}
                     onAdd={() => setCrewDialog({ member: null })} onEdit={(c) => setCrewDialog({ member: c })} />
                 </ZoneBoundary>
               );

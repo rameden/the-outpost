@@ -33,10 +33,9 @@
   .top-chips { flex: 1; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .top-chips > .chip-status { order: -1; }
   .top-chips > :is(.chip.needs, .chip.news, .chip.paused, .chip.credit, .chip.offline) { order: -2; }
-  /* The crew is one line that scrolls sideways, and "No agents running" is left to the header's "Idle". */
+  /* The crew is one line that scrolls sideways. */
   .crew { padding: 8px 12px; }
   .crew-half > .crew.slim { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 200px; overflow-x: auto; scrollbar-width: none; }
-  .crew-out.idle { display: none; }
   /* A page's title has the line to itself, and its buttons the next. */
   .proj-head { flex-wrap: wrap; gap: 10px; }
   .proj-actions { margin-left: 0; justify-content: flex-start; flex: 1 1 100%; }

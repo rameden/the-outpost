@@ -36,7 +36,7 @@
    (Not everything with the class .meta: a good many of those are a sentence under a heading.) */
 :root[data-look="ledger"] :is(.section-label, .menu-label, .set-group-title, .ask-plain-head, .hist-pop-label, .home-date, .jira-body h3),
 :root[data-look="ledger"] :is(.outpost-sub, .count, .hist-count, .hist-project-count, .hist-agent-count, .hist-needs, .hist-project-name),
-:root[data-look="ledger"] :is(.co-head, .co-time, .co-doing, .half-rail > b, .meter-btn),
+:root[data-look="ledger"] .meter-btn,
 :root[data-look="ledger"] :is(.zone-rail > span, .rail-main > span),
 :root[data-look="ledger"] .zone-rail.changes-rail > .rail-counts { font-family: var(--mono); }
 
@@ -52,7 +52,6 @@
    Ledger's own is its type: the label over the cards, a card's level and its model are in mono. */
 :root[data-look="ledger"] .crew-head { font: 600 11px var(--mono); letter-spacing: .1em; }
 :root[data-look="ledger"] .crew :is(.member-level, .kit-btn) { font-family: var(--mono); }
-:root[data-look="ledger"] .co-who .avatar-mark { width: 12px; height: 12px; vertical-align: -1px; }
 
 /* ---------- Workspace list ---------- */
 /* New conversation: an outlined button, not a raised one. */
