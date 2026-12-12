@@ -1084,7 +1084,7 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     expect(loadStandupGroups(10).groups[0].name).toBe("Core");
   });
 
-  test("People popover overrides global .popover bottom/left so it is never clipped under the header", async () => {
+  test("People popover overrides global .popover bottom/left and constrains list rows without horizontal overflow", async () => {
     const stylesDir = join(__dirname, "..", "styles");
     const sheet = (file: string) => readFileSync(join(stylesDir, file), "utf8");
     const style = document.createElement("style");
@@ -1092,12 +1092,15 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     document.head.appendChild(style);
     try {
       mockedFetch.mockResolvedValue(makeStandup());
-      mockedSearch.mockResolvedValue([]);
+      mockedSearch.mockResolvedValue([
+        { id: "acc-long", name: "Maximiliano Bartholomew-Fitzgerald", initials: "MB" },
+      ]);
       render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
       await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
 
       fireEvent.click(screen.getByRole("button", { name: "People" }));
       const panel = await screen.findByRole("dialog", { name: "People on the route" });
+      await within(panel).findByText("Maximiliano Bartholomew-Fitzgerald");
       const computed = getComputedStyle(panel);
 
       expect(computed.position).toBe("absolute");
@@ -1105,8 +1108,29 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
       expect(computed.left).toBe("auto");
       expect(computed.top).toBe("58px");
       expect(computed.right).toBe("16px");
-      expect(computed.overflow).toBe("auto");
+      expect(computed.boxSizing).toBe("border-box");
+      expect(computed.overflowX).toBe("hidden");
+      expect(computed.overflowY).toBe("auto");
       expect(computed.maxHeight).toContain("calc(");
+
+      const lists = panel.querySelectorAll(".su-people-list");
+      expect(lists.length).toBeGreaterThanOrEqual(2);
+      for (const list of lists) {
+        const listStyle = getComputedStyle(list);
+        expect(listStyle.gridTemplateColumns).toMatch(/^minmax\(0(px)?, 1fr\)$/);
+      }
+
+      const row = panel.querySelector(".su-people-list li")!;
+      const rowStyle = getComputedStyle(row);
+      expect(rowStyle.minWidth).toMatch(/^0(px)?$/);
+      expect(rowStyle.flexWrap).toBe("wrap");
+      expect(rowStyle.boxSizing).toBe("border-box");
+
+      const name = row.querySelector(".su-people-name")!;
+      const nameStyle = getComputedStyle(name);
+      expect(nameStyle.minWidth).toMatch(/^0(px)?$/);
+      expect(nameStyle.overflow).toBe("hidden");
+      expect(nameStyle.textOverflow).toBe("ellipsis");
     } finally {
       style.remove();
     }
