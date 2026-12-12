@@ -20,11 +20,9 @@
 .crew:not(.slim) .member:is(.active, .waiting) { border-width: 2px; padding: 8px 10px; }
 .avatar { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--c); position: relative; }
 /* The picture in the ring is the member's mark under the theme pack that's on (CrewPicture.tsx): a
-   line drawing in their colour, sized to the ring. Anyone with no drawing has their emoji there. Beside
-   a name in a line of text (who's out) it is the size of the text. */
+   line drawing in their colour, sized to the ring. Anyone with no drawing has their emoji there. */
 .avatar-mark { flex: none; width: 58%; height: 58%; overflow: visible; }
 .avatar-mark * { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.co-who .avatar-mark { width: 13px; height: 13px; vertical-align: -2px; }
 /* In the bar it sits in a thin ring of the member's colour, the same size slim or opened up, with no fill. */
 .member .avatar { width: 22px; height: 22px; font-size: 12px; background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
 .member-edit { border: 0; background: none; padding: 0 4px; border-radius: var(--radius-xs); color: var(--faint); font-size: 12px; visibility: hidden; }
