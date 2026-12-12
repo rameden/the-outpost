@@ -60,6 +60,19 @@ import { announcingFiles } from "./filecards.service.js";
 import { runTurnTools } from "./turntools.service.js";
 import { RouteTranscript } from "./transcript.service.js";
 import { crewBegan, crewDone, crewPage } from "../browser/browser.service.js";
+
+// A crew member on a long quest is watched through its words: the feed keeps a quest that's out
+// as one closed row, with the last thing it said under it. One that only makes calls says nothing
+// for as long as it works, which reads as hung. So it's asked for a line where the work changes,
+// in the turn that makes the next calls: a turn of words alone would end the quest there.
+// Not the Quartermaster's: what it says is the conversation itself.
+const SAYING_WHERE_YOU_ARE =
+  "## Saying where you are\n" +
+  "Whoever is waiting on this sees your words, not your tool calls. On work that takes many calls, write one short line each time the work changes: " +
+  "from reading to changing, from changing to checking, onto the next of several items, or when you find something that matters. " +
+  "Say what's done and what you're on now (\"12 of 42 reviewed, one problem so far; running the sandbox tests\"). " +
+  "Write it in the same turn as the calls it leads into, never as a turn by itself, and not before every call: a few lines over a long task, none on a short one.";
+
 export type { Effort } from "../outposts/settings.service.js";
 
 const MAX_TOKENS = 32_000; // replies stream, so long ones can't time out; thinking counts against this too
@@ -343,6 +356,7 @@ export async function runAgent(
         identityBlock(spec.id),
         `## How you work\n${spec.persona}`,
         USING_MEMORY,
+        ...(spec.id === "quartermaster" ? [] : [SAYING_WHERE_YOU_ARE]),
         `## Your skills\nBefore you start, go down this list. If a skill fits the task or any part of it (a commit, a review, a write-up along the way), ` +
           "open its SKILL.md and follow it: it's how this user wants that work done, and working from habit instead is the usual reason work comes back.\n" +
           `${skillIndex(spec.skillDirs, always.map((s) => s.dir))}` + alwaysBlock(spec.id, spec.skillDirs),

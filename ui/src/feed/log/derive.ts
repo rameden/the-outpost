@@ -3,8 +3,8 @@
 // waiting plan's text as numbered rows. Only what the feed already holds: no counts or results the
 // server doesn't send.
 
-import { sortOf } from "../condense.ts";
-import { stepState, type FeedNode, type FileNode, type PlanNode, type PlanStep, type QuestNode, type StepState } from "../reducer.ts";
+import { sortOf, summarize } from "../condense.ts";
+import { stepState, type FeedNode, type FileNode, type PlanNode, type PlanStep, type QuestNode, type StepState, type ToolNode } from "../reducer.ts";
 
 // How a row stands. past: work that's over and has no outcome of its own (a stretch of the lead's own calls).
 export type RowState = "queued" | "working" | "waiting" | "done" | "failed" | "stopped" | "past";
@@ -34,6 +34,20 @@ export function secondsBetween(from: string | undefined, to: string | number | u
 // The verb an action line opens with, from what sort of call it was (condense.ts).
 const VERB: Record<ReturnType<typeof sortOf>, string> = { read: "read", search: "search", list: "list", edit: "edit", command: "run", web: "web", other: "tool" };
 export const verbOf = (tool: string): string => VERB[sortOf(tool)];
+
+// What a step that's out is doing, from what it holds so far: the last thing it said (its first
+// line, as plain words), what its calls add up to, how many there were, and the newest call.
+// Nothing said and nothing called yet: null.
+export type Doing = { note?: string; sum: string; count: number; tool?: ToolNode };
+const NOTE_MAX = 200;
+const plain = (text: string) => (text.split("\n").find((l) => l.trim()) ?? "").replace(/[#*`>|]/g, "").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX);
+export function doingOf(nodes: FeedNode[]): Doing | null {
+  const tools = nodes.filter((n): n is ToolNode => n.kind === "tool");
+  const said = nodes.findLast((n) => n.kind === "msg" && n.text.trim());
+  const note = said?.kind === "msg" ? plain(said.text) : "";
+  if (!tools.length && !note) return null;
+  return { ...(note ? { note } : {}), sum: tools.length ? summarize(tools).text : "", count: tools.length, tool: tools.at(-1) };
+}
 
 // Every file a run wrote, its quests' included, once each in the order first written. A file
 // written again keeps its latest size, and stays "created" if this run made it.

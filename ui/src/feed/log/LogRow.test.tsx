@@ -84,3 +84,37 @@ test("where it works, a helper, and its background processes stay with the row",
   expect(screen.getByText("npm run dev")).toBeTruthy(); // in sight though the row is closed
   expect(screen.queryByText("what it did")).toBeNull();
 });
+
+// What a closed row's quest is doing now (NowLines.tsx).
+const tool = (id: string, name: string, input: string, time: string): FeedNode => ({ kind: "tool", id, who: "Scout", tool: name, input, time });
+const said = (id: string, text: string): FeedNode => ({ kind: "msg", id, who: "Scout", emoji: "🔭", text, streaming: false });
+const doing = () => [...document.querySelectorAll(".lg-doing .lg-act")].map((l) => [...l.children].map((c) => c.textContent));
+
+test("a closed row whose quest is working says under it what it last said, what it's done so far and the call it's on, counting up", () => {
+  show(quest({ nodes: [
+    tool("t1", "read_file", "src/a.ts", "2026-12-10T21:54:05.000Z"),
+    said("m1", "**12 of 42 reviewed**, one problem so far; running the sandbox tests\n\nmore"),
+    tool("t2", "bash", "npm test", "2026-12-10T21:54:58.000Z"),
+  ] }));
+  expect(doing()).toEqual([
+    ["said", "12 of 42 reviewed, one problem so far; running the sandbox tests"],
+    ["so far", "Read 1 file, ran 1 command", "2 actions"],
+    ["run", "npm test", "now"],
+  ]);
+  act(() => { vi.advanceTimersByTime(70_000); });
+  expect(doing().at(-1)).toEqual(["run", "npm test", "1m 12s"]);
+});
+
+test("the lines make way when the row is open, and a quest that's back or has done nothing yet has none", () => {
+  const nodes = [tool("t1", "bash", "npm test", "2026-12-10T21:54:58.000Z")];
+  show(quest({ nodes }));
+  expect(doing()).toEqual([["run", "npm test", "now"]]); // one call: nothing to add up yet
+  fireEvent.click(row());
+  expect(doing()).toEqual([]);
+  cleanup();
+  show(quest({ nodes, status: "done", ended: "2026-12-10T21:56:10.000Z" }));
+  expect(doing()).toEqual([]);
+  cleanup();
+  show(quest());
+  expect(document.querySelector(".lg-doing")).toBeNull();
+});

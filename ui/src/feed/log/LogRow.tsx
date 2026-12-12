@@ -2,7 +2,8 @@
 // it took. The row opens to everything the quest did. Condensed, every row starts closed, a quest
 // that's out as much as one that's back; Detailed opens them all; either way a click on the row is
 // yours to override. A quest waiting on your answer is open whichever it is, so the approval is
-// never folded out of sight.
+// never folded out of sight. A row that's closed while its quest works says under it what the quest is
+// doing right now (NowLines.tsx).
 
 import { useContext, useState, type ReactNode } from "react";
 import { cap, w } from "../../utils/words.ts";
@@ -11,6 +12,7 @@ import { Detail } from "../context/Detail.tsx";
 import type { FeedDetail } from "../condense.ts";
 import type { QuestNode } from "../reducer.ts";
 import { InStep } from "./InStep.tsx";
+import { NowLines } from "./NowLines.tsx";
 import { Row } from "./Row.tsx";
 import { questState, secondsBetween, type RowState } from "./derive.ts";
 import { useNow } from "./useNow.ts";
@@ -45,6 +47,7 @@ export function LogRow({ quest, trees, procs, children }: { quest: QuestNode; tr
         onToggle={() => setMine({ under: detail, open: !open })}
         title={open ? "Hide what this step did" : "Show what this step did"}
       />
+      {!open && state === "working" && <NowLines nodes={quest.nodes} />}
       {procs}
       {open && <div className="lg-body"><InStep.Provider value={true}>{children}</InStep.Provider></div>}
     </div>
