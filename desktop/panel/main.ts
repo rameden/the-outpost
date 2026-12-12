@@ -45,7 +45,7 @@ import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLin
 import { demoState } from "./demo.ts";
 import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
 import { panelPage, PANEL_WIDTH } from "./page.ts";
-import { LABEL, lightOf, logFileIn, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said } from "./state.ts";
+import { keyDirs, LABEL, lightOf, logFileIn, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said, type Unit } from "./state.ts";
 import { dotPixels, tooltipOf, trayItems, type Item } from "./tray.ts";
 
 const DEMO = process.argv.includes("--demo");
@@ -65,16 +65,22 @@ const systemctl = (verb: Verb, ids: string[]) => run("systemctl", systemctlArgs(
 
 // --- Reading ---------------------------------------------------------------------------------
 
-// The chart is asked with its key, read from this checkout's file each time (desktop/quitting.ts):
-// the panel runs as you, on the chart's own machine. None until the chart has started once.
-const chartKey = () => { try { return chartKeyIn(readFileSync(join(HERE, ...CHART_KEY_FILE), "utf8")); } catch { return null; } };
+// The chart is asked with its key, read each time from the file in the checkout the chart's job runs
+// (desktop/quitting.ts), which needn't be the panel's own, and failing that the panel's: the panel
+// runs as you, on the chart's own machine. None until the chart has started once.
+const chartKey = (units: Unit[]) => {
+  for (const dir of keyDirs(units, HERE)) {
+    try { const key = chartKeyIn(readFileSync(join(dir, ...CHART_KEY_FILE), "utf8")); if (key) return key; } catch { /* not in this one */ }
+  }
+  return null;
+};
 
 // Asked with a proof of the key, never the key (src/utils/keyedask.ts): whatever has the chart's
 // port is sent nothing usable. What the chart answered, or null when nothing that holds the key did.
 type Answer = { ok: boolean; status: number; body: unknown };
-async function chartFetch(path: string, post = false): Promise<Answer | null> {
+async function chartFetch(path: string, post = false, units = state.units): Promise<Answer | null> {
   try {
-    const key = chartKey();
+    const key = chartKey(units);
     if (!key) return null;
     const r = await askWithKey({ port: PORT, key, header: CHART_PROOF, path, ...(post ? { body: {} } : {}), timeoutMs: path === "/api/update" && post ? 15 * 60_000 : 10_000 });
     return { ok: r.status >= 200 && r.status < 300, status: r.status, body: r.body };
@@ -152,7 +158,7 @@ function refresh(o: { code?: boolean; fresh?: boolean } = {}): Promise<void> {
   reading = (async () => {
     const units = await readUnits();
     const root = units.find((u) => u.role === "chart")?.dir || HERE;
-    const outRes = await chartFetch("/api/outposts");
+    const outRes = await chartFetch("/api/outposts", false, units);
     const answering = !!outRes?.ok;
     const outposts = answering ? withRuns(outpostsFrom(outRes!.body)) : [];
     let code = state.code;
