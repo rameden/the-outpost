@@ -8,12 +8,19 @@ import { errorText, statusOf } from "../services/api.service.ts";
 import { assignStandupTicket, fetchStandup, saveStandupSettings, searchStandupPeople } from "../services/standup.service.ts";
 import {
   addParkingTopic,
+  createStandupNote,
+  deleteStandupNote,
+  isStandupNoteEmpty,
   loadStandupDay,
+  loadStandupNotes,
   markPersonSpoken,
   removeParkingTopic,
   saveStandupDay,
+  saveStandupNotes,
   tickStandupClocks,
+  updateStandupNote,
   type StandupDayState,
+  type StandupNote,
 } from "../stores/standup.store.ts";
 import type { CampState, Standup as StandupData, StandupPerson, StandupTicket } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
@@ -31,6 +38,7 @@ import {
   personRows,
   personSummary,
   shortName,
+  shuffleOrder,
   summaryLine,
 } from "./standup.ts";
 import { Waypoints } from "./Waypoints.tsx";
@@ -286,6 +294,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   });
   const [clockNow, setClockNow] = useState<Date>(() => now ?? new Date());
   const [day, setDay] = useState<StandupDayState>(() => loadStandupDay(now ?? new Date()));
+  const boardId = S?.settings?.standup?.boardId ?? null;
+  const [notesState, setNotesState] = useState<{ boardId: number | null; notes: StandupNote[] }>(() => ({
+    boardId,
+    notes: loadStandupNotes(boardId),
+  }));
   const [fresh, setFresh] = useState<{ key: string; seq: number } | null>(null);
   const [notice, setNotice] = useState<AssignNotice | null>(null);
   const opSeqRef = useRef(0);
@@ -330,6 +343,18 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   useEffect(() => {
     saveStandupDay(day);
   }, [day]);
+
+  // Reload per-board Parking Lot notes whenever the selected Jira board changes.
+  useEffect(() => {
+    setNotesState((prev) => (prev.boardId === boardId ? prev : { boardId, notes: loadStandupNotes(boardId) }));
+  }, [boardId]);
+
+  // Persist per-board Parking Lot notes only against the matching boardId.
+  useEffect(() => {
+    if (notesState.boardId === boardId) {
+      saveStandupNotes(notesState.boardId, notesState.notes);
+    }
+  }, [notesState, boardId]);
 
   const loadData = useCallback(async (isRefresh: boolean) => {
     if (initialSetup === "no-jira") { setLoad({ kind: "no-jira" }); return; }
@@ -569,10 +594,44 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     setDay((prev) => removeParkingTopic(prev, id));
   }, []);
 
+  const boardNotes = useMemo(
+    () => (notesState.boardId === boardId ? notesState.notes : []),
+    [notesState, boardId],
+  );
+  const boardNoteCount = useMemo(
+    () => boardNotes.filter((n) => !isStandupNoteEmpty(n)).length,
+    [boardNotes],
+  );
+
+  const handleAddBoardNote = useCallback((): string => {
+    const { note } = createStandupNote([], {}, new Date(currentTimeMs()));
+    setNotesState((prev) => ({
+      boardId: prev.boardId,
+      notes: [note, ...prev.notes],
+    }));
+    return note.id;
+  }, [currentTimeMs]);
+
+  const handleEditBoardNote = useCallback((id: string, change: { title?: string; text?: string }) => {
+    const stamp = new Date(currentTimeMs());
+    setNotesState((prev) => ({
+      boardId: prev.boardId,
+      notes: updateStandupNote(prev.notes, id, change, stamp),
+    }));
+  }, [currentTimeMs]);
+
+  const handleDeleteBoardNote = useCallback((id: string) => {
+    setNotesState((prev) => ({
+      boardId: prev.boardId,
+      notes: deleteStandupNote(prev.notes, id),
+    }));
+  }, []);
+
   const persistPeople = useCallback(async (
     nextPeople: StandupPerson[],
     nextHidden: string[],
     reloadAfter = false,
+    resetToStart = false,
   ) => {
     setPeopleSaving(true);
     setPeopleError(null);
@@ -584,7 +643,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       });
       setHiddenIds(saved.hidden);
       setLoad((prev) => (prev.kind === "ready" ? { ...prev, data: { ...prev.data, people: nextPeople } } : prev));
-      if (keepId) {
+      if (resetToStart && nextPeople.length > 0) {
+        setAt(0);
+      } else if (keepId) {
         const idx = nextPeople.findIndex((p) => p.id === keepId);
         setAt(idx >= 0 ? idx : clampStop(clampedAt, nextPeople.length));
       } else {
@@ -598,6 +659,13 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       setPeopleSaving(false);
     }
   }, [currentPerson?.id, clampedAt, onRefreshCamp, loadData]);
+
+  const handleShufflePeople = useCallback(() => {
+    if (!data || data.people.length < 2 || peopleSaving) return;
+    const next = shuffleOrder(data.people);
+    const resetToStart = currentPerson !== null && day.spoken.length === 0;
+    void persistPeople(next, hiddenIds, false, resetToStart);
+  }, [data, peopleSaving, currentPerson, day.spoken.length, hiddenIds, persistPeople]);
 
   const handleMovePerson = useCallback((index: number, delta: -1 | 1) => {
     if (!data) return;
@@ -800,6 +868,13 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
           </div>
         )}
 
+        {peopleError && !peopleOpen && (
+          <div className="su-banner-err" role="alert">
+            <span>Couldn&apos;t save standup order: {peopleError}</span>
+            <button type="button" className="su-btn su-btn-sm" onClick={() => setPeopleError(null)}>Dismiss</button>
+          </div>
+        )}
+
         {peopleOpen && data && (
           <PeoplePanel
             people={people}
@@ -885,8 +960,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               at={clampedAt}
               spoken={spokenSet}
               lotCount={day.lot.length}
+              noteCount={boardNoteCount}
               now={clockNow}
               onGo={go}
+              onShuffle={handleShufflePeople}
+              shuffling={peopleSaving}
             />
             <div className="su-main">
               {currentPerson && currentRows && currentSummary ? (
@@ -917,8 +995,13 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                 </section>
               ) : (
                 <ParkingLot
+                  key={boardId ?? "default"}
                   topics={day.lot}
                   onRemove={removeTopic}
+                  notes={boardNotes}
+                  onAddNote={handleAddBoardNote}
+                  onEditNote={handleEditBoardNote}
+                  onDeleteNote={handleDeleteBoardNote}
                   navButtons={navButtons}
                 />
               )}

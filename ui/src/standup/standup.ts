@@ -276,3 +276,16 @@ export function colorSlot(index: number): number {
 export function safeHttpUrl(url: string): string | null {
   return /^https?:\/\//i.test(url) ? url : null;
 }
+
+// Fisher-Yates shuffle returning a new array without mutating input.
+// Accepts an injectable random source (returning [0, 1)) so callers and tests can seed it.
+export function shuffleOrder<T>(items: readonly T[], random: () => number = Math.random): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const raw = random();
+    const r = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1 - Number.EPSILON) : 0;
+    const j = Math.floor(r * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
