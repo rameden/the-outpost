@@ -10,6 +10,9 @@ import {
   deleteStandupNote,
   isStandupNoteEmpty,
   loadStandupDay,
+  restartStandupRound,
+  ROUND_LAPSE_MS,
+  todayKey,
   loadStandupNotes,
   markPersonSpoken,
   removeParkingTopic,
@@ -257,12 +260,13 @@ describe("formatting, names, open work, and daily store", () => {
   test("persists spoken, clocks, and parking lot for today and resets on a new day", () => {
     let day = loadStandupDay(STANDUP_NOW);
     day = markPersonSpoken(day, "acc-ra");
-    day = tickStandupClocks(day, "acc-ra");
-    day = tickStandupClocks(day, "acc-ra");
+    day = tickStandupClocks(day, "acc-ra", STANDUP_NOW);
+    day = tickStandupClocks(day, "acc-ra", STANDUP_NOW);
     day = addParkingTopic(day, "Holiday on-call", "Kira Wu");
-    saveStandupDay(day);
+    saveStandupDay(day, STANDUP_NOW.getTime());
 
-    const sameDay = loadStandupDay(new Date(2026, 11, 11, 14, 0, 0));
+    // A reload a few minutes on is the same round.
+    const sameDay = loadStandupDay(new Date(STANDUP_NOW.getTime() + 5 * 60 * 1000));
     expect(sameDay.spoken).toEqual(["acc-ra"]);
     expect(sameDay.total).toBe(2);
     expect(sameDay.secs["acc-ra"]).toBe(2);
@@ -277,6 +281,45 @@ describe("formatting, names, open work, and daily store", () => {
     expect(nextDay.spoken).toEqual([]);
     expect(nextDay.total).toBe(0);
     expect(nextDay.lot).toEqual([]);
+  });
+
+  test("starts a new round once the view has been closed a while, keeping the parking lot", () => {
+    let day = loadStandupDay(STANDUP_NOW);
+    day = markPersonSpoken(day, "acc-ra");
+    day = tickStandupClocks(day, "acc-ra", STANDUP_NOW);
+    day = addParkingTopic(day, "Holiday on-call", "Kira Wu");
+    saveStandupDay(day, STANDUP_NOW.getTime());
+
+    const atLimit = loadStandupDay(new Date(STANDUP_NOW.getTime() + ROUND_LAPSE_MS));
+    expect(atLimit.spoken).toEqual(["acc-ra"]);
+
+    const later = loadStandupDay(new Date(STANDUP_NOW.getTime() + ROUND_LAPSE_MS + 1000));
+    expect(later.spoken).toEqual([]);
+    expect(later.secs).toEqual({});
+    expect(later.total).toBe(0);
+    expect(later.lot.map((t) => t.text)).toEqual(["Holiday on-call"]);
+
+    // State saved before the view kept a time has no round to carry on.
+    localStorage.setItem("camp-standup-day", JSON.stringify({ ...day, seen: undefined }));
+    expect(loadStandupDay(STANDUP_NOW).spoken).toEqual([]);
+    expect(loadStandupDay(STANDUP_NOW).lot).toHaveLength(1);
+  });
+
+  test("Start over clears the round, and a tick past midnight starts the new day", () => {
+    let day = loadStandupDay(STANDUP_NOW);
+    day = markPersonSpoken(day, "acc-ra");
+    day = tickStandupClocks(day, "acc-ra", STANDUP_NOW);
+    day = addParkingTopic(day, "Holiday on-call", "Kira Wu");
+
+    const again = restartStandupRound(day);
+    expect(again.spoken).toEqual([]);
+    expect(again.secs).toEqual({});
+    expect(again.total).toBe(0);
+    expect(again.lot).toHaveLength(1);
+
+    const tomorrow = new Date(STANDUP_NOW.getTime() + 24 * 60 * 60 * 1000);
+    const rolled = tickStandupClocks(day, "acc-ra", tomorrow);
+    expect(rolled).toEqual({ day: todayKey(tomorrow), spoken: [], secs: {}, total: 0, lot: [] });
   });
 });
 

@@ -74,6 +74,12 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(screen.getByRole("heading", { level: 3, name: "Dana Alvarez" })).toBeTruthy();
     expect(screen.getByText(/2 of 11 have spoken/)).toBeTruthy();
 
+    // Start over clears who has spoken and goes back to the first person.
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(screen.getByRole("heading", { level: 3, name: "Ryley Ameden" })).toBeTruthy();
+    expect(screen.getByText(/0 of 11 have spoken/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Start over" }) as HTMLButtonElement).disabled).toBe(true);
+
     // Jumping to Parking lot disables Open work buttons and shows End standup.
     fireEvent.click(screen.getByRole("button", { name: /^Parking lot:/ }));
     expect(screen.getByRole("heading", { level: 3, name: "Parking lot" })).toBeTruthy();

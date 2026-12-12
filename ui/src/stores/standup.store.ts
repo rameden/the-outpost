@@ -1,5 +1,7 @@
 // Today's standup state, kept in this browser for the calendar day: who has spoken,
 // the clocks (total and per person), and the parking lot. Resets automatically on a new day.
+// Who has spoken and the clocks are one round of the standup: they also start again once the
+// view has been closed for ROUND_LAPSE_MS, so a later look doesn't open on an earlier one's ticks.
 
 import { storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 
@@ -16,6 +18,9 @@ export type StandupDayState = {
   total: number; // total elapsed seconds
   lot: ParkingTopic[];
 };
+
+// How long the view can be closed before the round (who has spoken, the clocks) starts again.
+export const ROUND_LAPSE_MS = 30 * 60 * 1000;
 
 const STORAGE_KEY = "camp-standup-day";
 
@@ -73,14 +78,24 @@ export function loadStandupDay(now = new Date()): StandupDayState {
       });
     }
 
+    // `seen` is when the view last saved, which it does every second while it's open.
+    const seen = typeof obj.seen === "number" && Number.isFinite(obj.seen) ? obj.seen : null;
+    const lapsed = seen === null || now.getTime() - seen > ROUND_LAPSE_MS;
+    if (lapsed) return { day: today, spoken: [], secs: {}, total: 0, lot };
+
     return { day: today, spoken, secs, total, lot };
   } catch {
     return emptyStandupDay(now);
   }
 }
 
-export function saveStandupDay(state: StandupDayState): void {
-  storeSet(STORAGE_KEY, JSON.stringify(state));
+export function saveStandupDay(state: StandupDayState, nowMs = Date.now()): void {
+  storeSet(STORAGE_KEY, JSON.stringify({ ...state, seen: nowMs }));
+}
+
+// A new round: nobody has spoken and the clocks are at zero. The parking lot stays.
+export function restartStandupRound(state: StandupDayState): StandupDayState {
+  return { ...state, spoken: [], secs: {}, total: 0 };
 }
 
 export function clearStandupDay(): void {
@@ -92,7 +107,13 @@ export function markPersonSpoken(state: StandupDayState, personId: string): Stan
   return { ...state, spoken: [...state.spoken, personId] };
 }
 
-export function tickStandupClocks(state: StandupDayState, currentPersonId: string | null): StandupDayState {
+export function tickStandupClocks(
+  state: StandupDayState,
+  currentPersonId: string | null,
+  now = new Date(),
+): StandupDayState {
+  // A view left open past midnight starts the new day's state.
+  if (state.day !== todayKey(now)) return emptyStandupDay(now);
   const secs = currentPersonId
     ? { ...state.secs, [currentPersonId]: (state.secs[currentPersonId] ?? 0) + 1 }
     : state.secs;

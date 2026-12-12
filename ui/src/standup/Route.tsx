@@ -47,6 +47,8 @@ export interface RouteProps {
   onGo: (index: number) => void;
   onShuffle?: () => void;
   shuffling?: boolean;
+  onStartOver?: () => void;
+  canStartOver?: boolean;
 }
 
 export function Route({
@@ -61,6 +63,8 @@ export function Route({
   onGo,
   onShuffle,
   shuffling = false,
+  onStartOver,
+  canStartOver = false,
 }: RouteProps) {
   const lotIndex = people.length;
   const totalStops = people.length + 1;
@@ -73,18 +77,32 @@ export function Route({
 
   return (
     <div className="su-route-wrap">
-      {onShuffle && (
+      {(onShuffle || onStartOver) && (
         <div className="su-route-tools">
-          <button
-            type="button"
-            className="su-shuffle-btn"
-            aria-label="Shuffle order"
-            title="Shuffle order"
-            disabled={shuffling || people.length < 2}
-            onClick={onShuffle}
-          >
-            <Icon name="shuffle" />
-          </button>
+          {onStartOver && (
+            <button
+              type="button"
+              className="su-shuffle-btn"
+              aria-label="Start over"
+              title="Start over: clear who has spoken and the clocks"
+              disabled={!canStartOver}
+              onClick={onStartOver}
+            >
+              <Icon name="back" />
+            </button>
+          )}
+          {onShuffle && (
+            <button
+              type="button"
+              className="su-shuffle-btn"
+              aria-label="Shuffle order"
+              title="Shuffle order"
+              disabled={shuffling || people.length < 2}
+              onClick={onShuffle}
+            >
+              <Icon name="shuffle" />
+            </button>
+          )}
         </div>
       )}
       <nav className="su-route" aria-label="Standup route">

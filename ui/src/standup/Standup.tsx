@@ -15,6 +15,7 @@ import {
   loadStandupDay,
   loadStandupNotes,
   markPersonSpoken,
+  restartStandupRound,
   removeParkingTopic,
   saveStandupDay,
   saveStandupNotes,
@@ -346,8 +347,8 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
 
   // Persist today's standup state (spoken, clocks, parking lot) whenever it changes.
   useEffect(() => {
-    saveStandupDay(day);
-  }, [day]);
+    saveStandupDay(day, currentTimeMs());
+  }, [day, currentTimeMs]);
 
   // Reload per-board Parking Lot notes whenever the selected Jira board changes.
   useEffect(() => {
@@ -447,8 +448,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   useEffect(() => {
     if (!isReady) return;
     const id = setInterval(() => {
-      setClockNow(new Date(currentTimeMs()));
-      setDay((prev) => tickStandupClocks(prev, currentPersonId));
+      const tickNow = new Date(currentTimeMs());
+      setClockNow(tickNow);
+      setDay((prev) => tickStandupClocks(prev, currentPersonId, tickNow));
     }, 1000);
     return () => clearInterval(id);
   }, [isReady, currentPersonId, currentTimeMs]);
@@ -671,6 +673,15 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     const resetToStart = currentPerson !== null && day.spoken.length === 0;
     void persistPeople(next, hiddenIds, false, resetToStart);
   }, [data, peopleSaving, currentPerson, day.spoken.length, hiddenIds, persistPeople]);
+
+  // Start over: nobody has spoken, the clocks are at zero, and the route is back at its first stop.
+  const handleStartOver = useCallback(() => {
+    noticeOpRef.current = ++opSeqRef.current;
+    setFresh(null);
+    setNotice(null);
+    setDay(restartStandupRound);
+    setAt(0);
+  }, []);
 
   const handleMovePerson = useCallback((index: number, delta: -1 | 1) => {
     if (!data) return;
@@ -1008,6 +1019,8 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               onGo={go}
               onShuffle={handleShufflePeople}
               shuffling={peopleSaving}
+              onStartOver={handleStartOver}
+              canStartOver={day.spoken.length > 0 || clampedAt > 0}
             />
             <div className={cx("su-main", openWorkWindow.out && "su-main-wide")}>
               {currentPerson && currentRows && currentSummary ? (
