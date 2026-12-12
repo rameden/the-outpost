@@ -68,10 +68,10 @@ import { crewBegan, crewDone, crewPage } from "../browser/browser.service.js";
 // Not the Quartermaster's: what it says is the conversation itself.
 const SAYING_WHERE_YOU_ARE =
   "## Saying where you are\n" +
-  "Whoever is waiting on this sees your words, not your tool calls. On work that takes many calls, write one short line each time the work changes: " +
-  "from reading to changing, from changing to checking, onto the next of several items, or when you find something that matters. " +
-  "Say what's done and what you're on now (\"12 of 42 reviewed, one problem so far; running the sandbox tests\"). " +
-  "Write it in the same turn as the calls it leads into, never as a turn by itself, and not before every call: a few lines over a long task, none on a short one.";
+  "Whoever is waiting sees your words, not your tool calls. On long work, write one short line when the work changes " +
+  "(reading to changing, changing to checking, the next of several items, a find that matters): what's done and what you're on " +
+  "(\"12 of 42 reviewed, one problem so far; running the sandbox tests\"). " +
+  "Write it in the same turn as the calls it leads into, never as a turn by itself. A few lines over a long task, none on a short one.";
 
 export type { Effort } from "../outposts/settings.service.js";
 
