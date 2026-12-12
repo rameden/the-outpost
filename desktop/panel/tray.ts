@@ -19,14 +19,11 @@ export function trayItems(s: PanelState): Item[] {
   const facts: string[] = [];
   if (chart?.since) facts.push(`Up ${howLong(s.at - chart.since)}`);
   if (s.outposts.some((o) => o.running)) facts.push(`${s.outposts.filter((o) => o.running).length} running, ${runs} ${runs === 1 ? "run" : "runs"} going`);
-  // Which outposts are up, by name, as the panel's Now card lists them.
-  const now = s.outposts.filter((o) => o.running || o.starting).map((o) => (o.starting ? `${o.name} (starting)` : o.name));
   const code = s.code;
   const busy = !!s.doing;
   return [
     { label: light.line, enabled: false },
     ...(facts.length ? [{ label: facts.join(" · "), enabled: false }] : []),
-    ...(now.length ? [{ label: `Now: ${now.join(", ")}`, enabled: false }] : []),
     ...(code?.head ? [{ label: `${code.branch || "no branch"} @ ${code.head.slice(0, 7)}${code.behind ? ` · ${code.behind} behind` : ""}`, enabled: false }] : []),
     { separator: true },
     { label: "Open panel", action: "panel" },

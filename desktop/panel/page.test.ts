@@ -21,6 +21,14 @@ test("panelBody: every service, the code, the outposts, the machine; names are t
   assert.match(panelPage(), /Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"/);
 });
 
+test("panelBody: the Now card names the outposts running in a line, with any starting marked, and none when none are", () => {
+  assert.ok(panelBody(s).includes('<div class="muted running">Running: Meltwater, Mainframe</div>'));
+  const starting = { ...s, outposts: s.outposts.map((o) => (o.id === "drift" ? { ...o, starting: true } : o)) };
+  assert.ok(panelBody(starting, { kiosk: true }).includes("Running: Meltwater, Mainframe, Drift (starting)"));
+  const none = panelBody({ ...s, outposts: s.outposts.map((o) => ({ ...o, running: false })) });
+  assert.ok(!none.includes("Running:") && none.includes("No outpost running."));
+});
+
 test("panelBody on the kiosk's screen: two columns, machine tiles, no links that open other windows", () => {
   const html = panelBody(s, { kiosk: true });
   assert.ok(html.includes('class="cols"') && html.includes('class="tiles"'));
