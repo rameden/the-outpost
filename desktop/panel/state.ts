@@ -48,6 +48,11 @@ export type PanelState = {
   asking: Asking | null;      // on the kiosk's screen: the question waiting for a tap (actions.ts, askingFor)
 };
 
+// Where the chart's key may be (camp/.chart-key under each): the checkout the chart's job runs, then
+// the panel's own. They differ when the panel was installed from another checkout than the chart's.
+export const keyDirs = (units: Unit[], here: string): string[] =>
+  [...new Set([units.find((u) => u.role === "chart")?.dir, here].filter((d): d is string => !!d))];
+
 export const roleOf = (id: string) => id.replace(/\.service$/, "").slice(LABEL.length + 1);
 
 // `systemctl --user list-unit-files --no-legend --plain 'app.outpostmae.*'`: the jobs this machine

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { demoState } from "./demo.ts";
-import { howLong, lightOf, logFileIn, memoryFrom, outpostsFrom, queueFrom, temperatureFrom, unitFilesFrom, unitsFrom } from "./state.ts";
+import { howLong, keyDirs, lightOf, logFileIn, memoryFrom, outpostsFrom, queueFrom, temperatureFrom, unitFilesFrom, unitsFrom } from "./state.ts";
 
 test("unitFilesFrom: the Outpost jobs this machine has, loaded or not", () => {
   const out = "app.outpostmae.camp.service   enabled enabled\napp.outpostmae.chart.service enabled enabled\nother.service enabled enabled\n\n";
@@ -72,3 +72,11 @@ test("howLong", () => {
   assert.equal(howLong(-5), "0m");
 });
 
+
+test("keyDirs: the chart job's checkout first, then the panel's own, each once", () => {
+  const chart = { id: "app.outpostmae.chart.service", role: "chart", active: "active", sub: "running", since: 1, dir: "/home/mae/code/the-outpost" };
+  assert.deepEqual(keyDirs([chart], "/home/mae/Documents/github/the-outpost"), ["/home/mae/code/the-outpost", "/home/mae/Documents/github/the-outpost"]);
+  assert.deepEqual(keyDirs([chart], "/home/mae/code/the-outpost"), ["/home/mae/code/the-outpost"]);
+  assert.deepEqual(keyDirs([{ ...chart, dir: "" }], "/here"), ["/here"]);
+  assert.deepEqual(keyDirs([], "/here"), ["/here"]);
+});
