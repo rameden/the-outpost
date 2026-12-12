@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
 import { assignStandupTicket, fetchStandup, saveStandupSettings } from "../services/standup.service.ts";
@@ -22,6 +23,7 @@ import {
   markPersonSpoken,
   removeParkingTopic,
   renameStandupGroup,
+  resetPersonClock,
   restartStandupRound,
   saveStandupDay,
   saveStandupGroups,
@@ -624,6 +626,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     setAt(0);
   }, []);
 
+  const handleResetPersonClock = useCallback(() => {
+    if (!currentPersonId) return;
+    setDay((prev) => resetPersonClock(prev, currentPersonId));
+  }, [currentPersonId]);
+
   const handleMovePerson = useCallback((index: number, delta: -1 | 1) => {
     if (!data) return;
     const next = movePersonWithinGroup(data.people, index, delta, activeGroups);
@@ -1008,10 +1015,22 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                       <p>{summaryLine(currentSummary)}</p>
                     </div>
                     <div className="su-right">
-                      <span className="su-clock">
-                        <output aria-label={`${currentPerson.name}'s time`}>
-                          {formatClock(day.secs[currentPerson.id] ?? 0)}
-                        </output>
+                      <span className="su-clock-group">
+                        <span className="su-clock">
+                          <output aria-label={`${currentPerson.name}'s time`}>
+                            {formatClock(day.secs[currentPerson.id] ?? 0)}
+                          </output>
+                        </span>
+                        <button
+                          type="button"
+                          className="su-clock-reset"
+                          aria-label="Reset timer"
+                          title={`Reset ${currentPerson.name}'s timer`}
+                          disabled={(day.secs[currentPerson.id] ?? 0) === 0}
+                          onClick={handleResetPersonClock}
+                        >
+                          <Icon name="refresh" />
+                        </button>
                       </span>
                       {navButtons}
                     </div>

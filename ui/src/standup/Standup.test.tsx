@@ -395,6 +395,52 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(screen.getByLabelText("Total standup time").textContent).toBe("00:03");
     expect(screen.getByLabelText("Ryley Ameden's time").textContent).toBe("00:03");
   });
+
+  test("Reset timer clears only the current speaker's clock, persists it, and stays disabled at 00:00", async () => {
+    vi.useFakeTimers();
+    mockedFetch.mockResolvedValue(makeStandup());
+    const { unmount } = render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+
+    await act(async () => { await Promise.resolve(); });
+    const resetBtn = () => screen.getByRole("button", { name: "Reset timer" }) as HTMLButtonElement;
+    expect(resetBtn().disabled).toBe(true);
+    expect(resetBtn().title).toBe("Reset Ryley Ameden's timer");
+
+    // Tick Ryley for 4s, move forward to Dana (marking Ryley spoken), tick Dana for 2s.
+    await act(async () => { vi.advanceTimersByTime(4000); });
+    expect(resetBtn().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect(screen.getByLabelText("Total standup time").textContent).toBe("00:06");
+    expect(screen.getByLabelText("Dana Alvarez's time").textContent).toBe("00:02");
+
+    // Return to Ryley (still marked spoken) and reset only Ryley's clock.
+    fireEvent.click(screen.getByRole("button", { name: "← Ryley" }));
+    expect(screen.getByLabelText("Ryley Ameden's time").textContent).toBe("00:04");
+    fireEvent.click(resetBtn());
+    expect(screen.getByLabelText("Ryley Ameden's time").textContent).toBe("00:00");
+    expect(resetBtn().disabled).toBe(true);
+    // Total clock, spoken state, and Dana's clock stay untouched.
+    expect(screen.getByLabelText("Total standup time").textContent).toBe("00:06");
+    expect(screen.getByText(/1 of 11 have spoken/)).toBeTruthy();
+
+    // View All has no per-person clock or Reset timer button; leaving restores the speaker view.
+    fireEvent.click(screen.getByRole("button", { name: "All team" }));
+    expect(screen.queryByRole("button", { name: "Reset timer" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Ryley" }));
+    expect(screen.getByLabelText("Ryley Ameden's time").textContent).toBe("00:00");
+    expect(resetBtn().disabled).toBe(true);
+
+    // Reset persists across remount, while total and Dana's time remain persisted.
+    unmount();
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByLabelText("Total standup time").textContent).toBe("00:06");
+    expect(screen.getByLabelText("Ryley Ameden's time").textContent).toBe("00:00");
+    expect(resetBtn().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
+    expect(screen.getByLabelText("Dana Alvarez's time").textContent).toBe("00:02");
+  });
 });
 
 describe("People management (add, order, hide)", () => {
