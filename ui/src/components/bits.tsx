@@ -75,6 +75,7 @@ const ICONS = {
   views: "M4 5.500h16v13H4zM4 10h16M9.500 10v8.500", // a window with panes: the Views menu
   layers: "M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4", // stacked sheets: Memory
   constellation: "M6 15.500a1.500 1.500 0 110 3 1.500 1.500 0 010-3zM10 8.500a1.500 1.500 0 110 3 1.500 1.500 0 010-3zM15 12.500a1.500 1.500 0 110 3 1.500 1.500 0 010-3zM18 4.500a1.500 1.500 0 110 3 1.500 1.500 0 010-3zM7 15.500l2.200-4M11.300 11l2.500 2M15.800 12.800l1.600-4.800", // stars joined by lines: the memory map
+  standup: "M4 13a2 2 0 104 0 2 2 0 10-4 0M9.500 9.500a2.500 2.500 0 105 0 2.500 2.500 0 10-5 0M16 13a2 2 0 104 0 2 2 0 10-4 0M7.800 11.900L9.800 10.700M14.200 10.700L16.200 11.900M4 19h16", // three stops on a route: Standup
   activity: "M3 12h4l3-7 4 14 3-7h4", // a pulse: what the camp has been doing
   cpu: "M8 8h8v8H8zM10 4v4M14 4v4M10 16v4M14 16v4M4 10h4M4 14h4M16 10h4M16 14h4", // a chip: Models
   bolt: "M13 3L5 13.500h6L10 21l8-10.500h-6z", // done without being asked

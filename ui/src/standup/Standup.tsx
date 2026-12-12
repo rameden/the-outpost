@@ -1,0 +1,764 @@
+// Standup view: full-screen daily standup read from the chosen Jira board's active sprint.
+// Goes round the team one person at a time with Waypoints, Open work (read-only in Part 2),
+// Parking lot, clocks, and People management (add, order, hide).
+
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Dialog } from "../components/Dialog.tsx";
+import { errorText, statusOf } from "../services/api.service.ts";
+import { fetchStandup, saveStandupSettings, searchStandupPeople } from "../services/standup.service.ts";
+import {
+  addParkingTopic,
+  loadStandupDay,
+  markPersonSpoken,
+  removeParkingTopic,
+  saveStandupDay,
+  tickStandupClocks,
+  type StandupDayState,
+} from "../stores/standup.store.ts";
+import type { CampState, Standup as StandupData, StandupPerson } from "../types/camp.ts";
+import { cx } from "../utils/format.ts";
+import { OpenWork } from "./OpenWork.tsx";
+import { ParkingLot } from "./ParkingLot.tsx";
+import { Route } from "./Route.tsx";
+import {
+  clampStop,
+  colorSlot,
+  doneEarlierFor,
+  formatClock,
+  formatReadAge,
+  formatStandupDate,
+  personRows,
+  personSummary,
+  shortName,
+  summaryLine,
+} from "./standup.ts";
+import { Waypoints } from "./Waypoints.tsx";
+
+// Full-screen Standup stylesheet, loaded with the lazy view rather than the main page.
+import "../styles/standup-view.css";
+
+export interface StandupProps {
+  S: CampState | null;
+  onClose: () => void;
+  onOpenConnectors?: () => void;
+  onRefreshCamp?: () => void;
+  initialAt?: number;
+  now?: Date;
+}
+
+type LoadKind = "loading" | "ready" | "no-jira" | "no-board" | "no-sprint" | "error";
+
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "ready"; data: StandupData; readAt: number; refreshing: boolean; refreshError: string | null }
+  | { kind: "no-jira" }
+  | { kind: "no-board" }
+  | { kind: "no-sprint"; message: string }
+  | { kind: "error"; message: string };
+
+function classifyInitialError(err: unknown): Exclude<LoadState, { kind: "loading" | "ready" }> {
+  const message = errorText(err);
+  const status = statusOf(err);
+  if (/jira isn['’]t (linked|connected)|connect jira/i.test(message)) return { kind: "no-jira" };
+  if (/pick a jira board|no (standup )?board/i.test(message)) return { kind: "no-board" };
+  if (status === 404 || /no active sprint/i.test(message)) return { kind: "no-sprint", message };
+  return { kind: "error", message };
+}
+
+interface PeoplePanelProps {
+  people: readonly StandupPerson[];
+  hiddenIds: readonly string[];
+  knownNames: ReadonlyMap<string, string>;
+  saving: boolean;
+  error: string | null;
+  onMove: (index: number, delta: -1 | 1) => void;
+  onHide: (person: StandupPerson) => void;
+  onUnhide: (id: string) => void;
+  onAdd: (person: StandupPerson) => void;
+  onClose: () => void;
+}
+
+function PeoplePanel({
+  people,
+  hiddenIds,
+  knownNames,
+  saving,
+  error,
+  onMove,
+  onHide,
+  onUnhide,
+  onAdd,
+  onClose,
+}: PeoplePanelProps) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<StandupPerson[]>([]);
+  const [searching, setSearching] = useState(true);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setSearching(true);
+    setSearchError(null);
+    const timer = setTimeout(() => {
+      searchStandupPeople(query).then(
+        (list) => {
+          if (!active) return;
+          setResults(list);
+          setSearching(false);
+        },
+        (err) => {
+          if (!active) return;
+          setResults([]);
+          setSearchError(errorText(err));
+          setSearching(false);
+        },
+      );
+    }, query ? 200 : 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [query]);
+
+  const onRoute = useMemo(() => new Set(people.map((p) => p.id)), [people]);
+  const addable = useMemo(() => results.filter((p) => !onRoute.has(p.id)), [results, onRoute]);
+
+  return (
+    <div className="popover su-people" role="dialog" aria-label="People on the route">
+      <div className="su-people-head">
+        <h3>People on the route</h3>
+        <button type="button" className="su-btn su-btn-sm" onClick={onClose}>Done</button>
+      </div>
+      {error && <p className="su-people-err" role="alert">{error}</p>}
+
+      <div className="su-people-sec">
+        <div className="su-people-label">Order ({people.length})</div>
+        {people.length === 0 ? (
+          <p className="su-people-note">Nobody on the route yet. Add someone below or unhide someone hidden.</p>
+        ) : (
+          <ul className="su-people-list">
+            {people.map((person, idx) => (
+              <li key={person.id}>
+                <span className={cx("su-mini-badge", `su-c${colorSlot(idx)}`)} aria-hidden="true">{person.initials}</span>
+                <span className="su-people-name">{person.name}</span>
+                <span className="su-people-actions">
+                  <button
+                    type="button"
+                    className="su-btn su-btn-sm"
+                    aria-label={`Move ${person.name} up`}
+                    title="Move up"
+                    disabled={saving || idx === 0}
+                    onClick={() => onMove(idx, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="su-btn su-btn-sm"
+                    aria-label={`Move ${person.name} down`}
+                    title="Move down"
+                    disabled={saving || idx === people.length - 1}
+                    onClick={() => onMove(idx, 1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="su-btn su-btn-sm"
+                    aria-label={`Hide ${person.name}`}
+                    disabled={saving}
+                    onClick={() => onHide(person)}
+                  >
+                    Hide
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {hiddenIds.length > 0 && (
+        <div className="su-people-sec">
+          <div className="su-people-label">Hidden ({hiddenIds.length})</div>
+          <ul className="su-people-list">
+            {hiddenIds.map((id) => {
+              const name = knownNames.get(id) ?? id;
+              return (
+                <li key={id}>
+                  <span className="su-people-name su-people-muted">{name}</span>
+                  <button
+                    type="button"
+                    className="su-btn su-btn-sm"
+                    aria-label={`Show ${name}`}
+                    disabled={saving}
+                    onClick={() => onUnhide(id)}
+                  >
+                    Show
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      <div className="su-people-sec">
+        <label className="su-people-label" htmlFor="su-add-person">Add someone from Jira</label>
+        <input
+          id="su-add-person"
+          className="su-people-input"
+          type="search"
+          value={query}
+          placeholder="Search assignable people…"
+          onChange={(ev) => setQuery(ev.target.value)}
+        />
+        {searchError && <p className="su-people-err" role="alert">{searchError}</p>}
+        {searching ? (
+          <p className="su-people-note">Searching Jira…</p>
+        ) : addable.length === 0 ? (
+          <p className="su-people-note">
+            {query.trim() ? "No matching people to add." : "Everyone assignable here is already on the route."}
+          </p>
+        ) : (
+          <ul className="su-people-list su-people-add">
+            {addable.slice(0, 8).map((person) => (
+              <li key={person.id}>
+                <span className="su-mini-badge" aria-hidden="true">{person.initials}</span>
+                <span className="su-people-name">{person.name}</span>
+                <button
+                  type="button"
+                  className="su-btn su-btn-sm"
+                  aria-label={`Add ${person.name}`}
+                  disabled={saving}
+                  onClick={() => onAdd(person)}
+                >
+                  Add
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt = 0, now }: StandupProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const peopleBtnRef = useRef<HTMLButtonElement>(null);
+  const parkRef = useRef<HTMLInputElement>(null);
+
+  const initialSetup: LoadKind | null = S && !S.jira?.connected
+    ? "no-jira"
+    : S && S.jira?.connected && S.settings?.standup?.boardId == null
+      ? "no-board"
+      : null;
+
+  const [load, setLoad] = useState<LoadState>(() =>
+    initialSetup === "no-jira" ? { kind: "no-jira" } : initialSetup === "no-board" ? { kind: "no-board" } : { kind: "loading" },
+  );
+  const [at, setAt] = useState(initialAt);
+  const [epic, setEpic] = useState("All");
+  const [parkText, setParkText] = useState("");
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const [peopleSaving, setPeopleSaving] = useState(false);
+  const [peopleError, setPeopleError] = useState<string | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => S?.settings?.standup?.hidden ?? []);
+  const [knownNames, setKnownNames] = useState<Map<string, string>>(() => {
+    const m = new Map<string, string>();
+    for (const p of S?.settings?.standup?.people ?? []) if (p.name) m.set(p.id, p.name);
+    return m;
+  });
+  const [clockNow, setClockNow] = useState<Date>(() => now ?? new Date());
+  const [day, setDay] = useState<StandupDayState>(() => loadStandupDay(now ?? new Date()));
+
+  // Sync hidden list and saved names when CampState updates.
+  const campHidden = S?.settings?.standup?.hidden;
+  const campPeople = S?.settings?.standup?.people;
+  useEffect(() => {
+    if (campHidden) setHiddenIds(campHidden);
+    if (campPeople?.length) {
+      setKnownNames((prev) => {
+        const next = new Map(prev);
+        for (const p of campPeople) if (p.name) next.set(p.id, p.name);
+        return next;
+      });
+    }
+  }, [campHidden, campPeople]);
+
+  // Persist today's standup state (spoken, clocks, parking lot) whenever it changes.
+  useEffect(() => {
+    saveStandupDay(day);
+  }, [day]);
+
+  const loadData = useCallback(async (isRefresh: boolean) => {
+    if (initialSetup === "no-jira") { setLoad({ kind: "no-jira" }); return; }
+    if (initialSetup === "no-board") { setLoad({ kind: "no-board" }); return; }
+
+    setLoad((prev) => {
+      if (isRefresh && prev.kind === "ready") {
+        return { ...prev, refreshing: true, refreshError: null };
+      }
+      return { kind: "loading" };
+    });
+
+    try {
+      const data = await fetchStandup();
+      setKnownNames((prev) => {
+        const next = new Map(prev);
+        for (const p of data.people) next.set(p.id, p.name);
+        return next;
+      });
+      setAt((prev) => clampStop(prev, data.people.length));
+      setLoad({ kind: "ready", data, readAt: (now ?? new Date()).getTime(), refreshing: false, refreshError: null });
+    } catch (err) {
+      setLoad((prev) => {
+        if (prev.kind === "ready") {
+          return { ...prev, refreshing: false, refreshError: errorText(err) };
+        }
+        return classifyInitialError(err);
+      });
+    }
+  }, [initialSetup, now]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (initialSetup === "no-jira") { setLoad({ kind: "no-jira" }); return; }
+    if (initialSetup === "no-board") { setLoad({ kind: "no-board" }); return; }
+    setLoad({ kind: "loading" });
+    fetchStandup().then(
+      (data) => {
+        if (cancelled) return;
+        setKnownNames((prev) => {
+          const next = new Map(prev);
+          for (const p of data.people) next.set(p.id, p.name);
+          return next;
+        });
+        setAt((prev) => clampStop(prev, data.people.length));
+        setLoad({ kind: "ready", data, readAt: (now ?? new Date()).getTime(), refreshing: false, refreshError: null });
+      },
+      (err) => {
+        if (cancelled) return;
+        setLoad(classifyInitialError(err));
+      },
+    );
+    return () => { cancelled = true; };
+  }, [initialSetup, now]);
+
+  const data = load.kind === "ready" ? load.data : null;
+  const people = data?.people ?? [];
+  const lotIndex = people.length;
+  const clampedAt = clampStop(at, lotIndex);
+  const currentPerson = clampedAt < lotIndex ? people[clampedAt] ?? null : null;
+  const currentPersonId = currentPerson?.id ?? null;
+
+  // Live 1-second clock tick while the standup view has an active sprint open.
+  const isReady = load.kind === "ready";
+  useEffect(() => {
+    if (!isReady) return;
+    const id = setInterval(() => {
+      setClockNow((prev) => new Date(prev.getTime() + 1000));
+      setDay((prev) => tickStandupClocks(prev, currentPersonId));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isReady, currentPersonId]);
+
+  const spokenSet = useMemo(() => new Set(day.spoken), [day.spoken]);
+  const spokenCount = useMemo(
+    () => people.filter((p) => spokenSet.has(p.id)).length,
+    [people, spokenSet],
+  );
+
+  const go = useCallback((target: number | "prev" | "next") => {
+    if (!data) return;
+    const total = data.people.length;
+    const next = target === "next"
+      ? clampStop(clampedAt + 1, total)
+      : target === "prev"
+        ? clampStop(clampedAt - 1, total)
+        : clampStop(target, total);
+    if (next === clampedAt) return;
+    // Moving forward from a person marks them as having spoken; moving back does not.
+    if (clampedAt < total && next > clampedAt) {
+      const leaving = data.people[clampedAt];
+      if (leaving) setDay((prev) => markPersonSpoken(prev, leaving.id));
+    }
+    setAt(next);
+  }, [data, clampedAt]);
+
+  const parkTopic = useCallback(() => {
+    const clean = parkText.trim();
+    if (!clean) return;
+    const by = currentPerson ? currentPerson.name : "the team";
+    setDay((prev) => addParkingTopic(prev, clean, by));
+    setParkText("");
+  }, [parkText, currentPerson]);
+
+  const removeTopic = useCallback((id: string) => {
+    setDay((prev) => removeParkingTopic(prev, id));
+  }, []);
+
+  const persistPeople = useCallback(async (
+    nextPeople: StandupPerson[],
+    nextHidden: string[],
+    reloadAfter = false,
+  ) => {
+    setPeopleSaving(true);
+    setPeopleError(null);
+    const keepId = currentPerson?.id ?? null;
+    try {
+      const saved = await saveStandupSettings({
+        people: nextPeople.map((p) => ({ id: p.id, name: p.name })),
+        hidden: nextHidden,
+      });
+      setHiddenIds(saved.hidden);
+      setLoad((prev) => (prev.kind === "ready" ? { ...prev, data: { ...prev.data, people: nextPeople } } : prev));
+      if (keepId) {
+        const idx = nextPeople.findIndex((p) => p.id === keepId);
+        setAt(idx >= 0 ? idx : clampStop(clampedAt, nextPeople.length));
+      } else {
+        setAt(nextPeople.length);
+      }
+      onRefreshCamp?.();
+      if (reloadAfter) void loadData(true);
+    } catch (err) {
+      setPeopleError(errorText(err));
+    } finally {
+      setPeopleSaving(false);
+    }
+  }, [currentPerson?.id, clampedAt, onRefreshCamp, loadData]);
+
+  const handleMovePerson = useCallback((index: number, delta: -1 | 1) => {
+    if (!data) return;
+    const target = index + delta;
+    if (target < 0 || target >= data.people.length) return;
+    const next = [...data.people];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    void persistPeople(next, hiddenIds);
+  }, [data, hiddenIds, persistPeople]);
+
+  const handleHidePerson = useCallback((person: StandupPerson) => {
+    if (!data) return;
+    setKnownNames((prev) => new Map(prev).set(person.id, person.name));
+    const nextPeople = data.people.filter((p) => p.id !== person.id);
+    const nextHidden = hiddenIds.includes(person.id) ? hiddenIds : [...hiddenIds, person.id];
+    void persistPeople(nextPeople, nextHidden);
+  }, [data, hiddenIds, persistPeople]);
+
+  const handleUnhidePerson = useCallback((id: string) => {
+    if (!data) return;
+    const nextHidden = hiddenIds.filter((h) => h !== id);
+    const name = knownNames.get(id) ?? id;
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    const initials = parts.length <= 1
+      ? Array.from(parts[0] ?? "?").slice(0, 2).join("").toUpperCase()
+      : `${Array.from(parts[0])[0] ?? ""}${Array.from(parts[parts.length - 1])[0] ?? ""}`.toUpperCase();
+    const restored: StandupPerson = { id, name, initials: initials || "?" };
+    const nextPeople = data.people.some((p) => p.id === id) ? data.people : [...data.people, restored];
+    void persistPeople(nextPeople, nextHidden, true);
+  }, [data, hiddenIds, knownNames, persistPeople]);
+
+  const handleAddPerson = useCallback((person: StandupPerson) => {
+    if (!data) return;
+    setKnownNames((prev) => new Map(prev).set(person.id, person.name));
+    const nextHidden = hiddenIds.filter((h) => h !== person.id);
+    const nextPeople = data.people.some((p) => p.id === person.id) ? data.people : [...data.people, person];
+    void persistPeople(nextPeople, nextHidden);
+  }, [data, hiddenIds, persistPeople]);
+
+  const closePeople = useCallback(() => {
+    setPeopleOpen(false);
+    setPeopleError(null);
+    peopleBtnRef.current?.focus();
+  }, []);
+
+  const onKey = (ev: KeyboardEvent<HTMLElement>) => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.target instanceof HTMLElement && ev.target.closest("input, textarea, select")) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (peopleOpen) closePeople();
+        else rootRef.current?.focus();
+      }
+      return;
+    }
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (peopleOpen) closePeople();
+      else onClose();
+      return;
+    }
+    if (peopleOpen) return;
+    if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      go("next");
+    } else if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      go("prev");
+    } else if ((ev.key === "r" || ev.key === "R") && load.kind === "ready" && !load.refreshing) {
+      ev.preventDefault();
+      void loadData(true);
+    }
+  };
+
+  const prevPerson = clampedAt > 0 ? people[clampedAt - 1] ?? null : null;
+  const nextPerson = clampedAt < lotIndex - 1 ? people[clampedAt + 1] ?? null : null;
+
+  const navButtons = (
+    <>
+      {prevPerson && (
+        <button type="button" className="su-btn" onClick={() => go("prev")}>
+          ← {shortName(prevPerson, people)}
+        </button>
+      )}
+      {clampedAt < lotIndex ? (
+        <button type="button" className="su-btn su-go" onClick={() => go("next")}>
+          {nextPerson ? `Next · ${shortName(nextPerson, people)} →` : "Parking lot →"}
+        </button>
+      ) : (
+        <button type="button" className="su-btn su-go" onClick={onClose}>
+          End standup
+        </button>
+      )}
+    </>
+  );
+
+  const currentRows = useMemo(
+    () => (data && currentPerson ? personRows(data.tickets, currentPerson.id, data.columns.length, clockNow) : null),
+    [data, currentPerson, clockNow],
+  );
+  const currentSummary = useMemo(
+    () => (data && currentPerson ? personSummary(data.tickets, currentPerson.id, data.columns.length, clockNow) : null),
+    [data, currentPerson, clockNow],
+  );
+  const currentDoneEarlier = useMemo(
+    () => (data && currentPerson ? doneEarlierFor(data, currentPerson.id, clockNow) : 0),
+    [data, currentPerson, clockNow],
+  );
+
+  const readLabel = load.kind === "ready"
+    ? load.refreshing
+      ? "Refreshing…"
+      : load.refreshError
+        ? "Last read failed"
+        : formatReadAge(load.readAt, clockNow.getTime())
+    : "";
+
+  return (
+    <Dialog
+      className="whole-page"
+      backdropClass="no-veil"
+      label="Standup: the team's sprint, person by person"
+      onClose={onClose}
+      onKeyDown={onKey}
+    >
+      <div className="standup" ref={rootRef} tabIndex={-1} data-autofocus>
+        <header className="su-top">
+          <div className="su-title">
+            <h2>Standup</h2>
+            {data ? (
+              <span>
+                {data.sprint.name} · {formatStandupDate(clockNow)} · {spokenCount} of {people.length} have spoken
+              </span>
+            ) : (
+              <span>{formatStandupDate(clockNow)}</span>
+            )}
+          </div>
+          {readLabel && (
+            <span
+              className={cx("su-read", load.kind === "ready" && load.refreshError && "su-read-err")}
+              role={load.kind === "ready" && load.refreshError ? "alert" : "status"}
+            >
+              {readLabel}
+            </span>
+          )}
+          {load.kind === "ready" && (
+            <>
+              <button
+                type="button"
+                className="su-btn"
+                title="Read Jira again (R)"
+                disabled={load.refreshing}
+                onClick={() => void loadData(true)}
+              >
+                Refresh
+              </button>
+              <button
+                ref={peopleBtnRef}
+                type="button"
+                className="su-btn"
+                aria-expanded={peopleOpen}
+                aria-haspopup="dialog"
+                aria-pressed={peopleOpen}
+                title="Who is on the route, and in what order"
+                onClick={() => { setPeopleError(null); setPeopleOpen((o) => !o); }}
+              >
+                People
+              </button>
+              <span className="su-clock">
+                <output aria-label="Total standup time">{formatClock(day.total)}</output>
+                <small> / 15:00</small>
+              </span>
+              <input
+                ref={parkRef}
+                className="su-park"
+                type="text"
+                value={parkText}
+                placeholder="Park a topic…"
+                aria-label="Park a topic for the parking lot"
+                onChange={(ev) => setParkText(ev.target.value)}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter") {
+                    ev.preventDefault();
+                    parkTopic();
+                  }
+                }}
+              />
+            </>
+          )}
+          <button type="button" className="su-btn" onClick={onClose}>Close</button>
+        </header>
+
+        {load.kind === "ready" && load.refreshError && (
+          <div className="su-banner-err" role="alert">
+            <span>Last read from Jira failed: {load.refreshError}</span>
+            <button type="button" className="su-btn su-btn-sm" onClick={() => void loadData(true)}>Try again</button>
+          </div>
+        )}
+
+        {peopleOpen && data && (
+          <PeoplePanel
+            people={people}
+            hiddenIds={hiddenIds}
+            knownNames={knownNames}
+            saving={peopleSaving}
+            error={peopleError}
+            onMove={handleMovePerson}
+            onHide={handleHidePerson}
+            onUnhide={handleUnhidePerson}
+            onAdd={handleAddPerson}
+            onClose={closePeople}
+          />
+        )}
+
+        {load.kind === "loading" && (
+          <div className="su-state" role="status">
+            <h3>Reading the sprint from Jira…</h3>
+            <p>Fetching the active sprint, board columns, and tickets.</p>
+          </div>
+        )}
+
+        {load.kind === "no-jira" && (
+          <div className="su-state">
+            <h3>Jira isn&apos;t linked yet</h3>
+            <p>Link your Jira account and pick a board in Settings → Connectors to run standup from here.</p>
+            {onOpenConnectors && (
+              <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
+                Open Settings → Connectors
+              </button>
+            )}
+          </div>
+        )}
+
+        {load.kind === "no-board" && (
+          <div className="su-state">
+            <h3>No standup board picked</h3>
+            <p>Pick which Jira board to read the active sprint and columns from in Settings → Connectors.</p>
+            {onOpenConnectors && (
+              <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
+                Open Settings → Connectors
+              </button>
+            )}
+          </div>
+        )}
+
+        {load.kind === "no-sprint" && (
+          <div className="su-state">
+            <h3>No active sprint on this board</h3>
+            <p>{load.message || "Start a sprint in Jira or pick a different board in Settings → Connectors."}</p>
+            <div className="su-state-actions">
+              <button type="button" className="su-btn" onClick={() => void loadData(false)}>Refresh</button>
+              {onOpenConnectors && (
+                <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
+                  Open Settings → Connectors
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {load.kind === "error" && (
+          <div className="su-state" role="alert">
+            <h3>Couldn&apos;t read the standup from Jira</h3>
+            <p>{load.message}</p>
+            <div className="su-state-actions">
+              <button type="button" className="su-btn su-go" onClick={() => void loadData(false)}>Try again</button>
+              {onOpenConnectors && (
+                <button type="button" className="su-btn" onClick={onOpenConnectors}>
+                  Open Settings → Connectors
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {data && (
+          <>
+            <Route
+              people={people}
+              tickets={data.tickets}
+              columnCount={data.columns.length}
+              at={clampedAt}
+              spoken={spokenSet}
+              lotCount={day.lot.length}
+              now={clockNow}
+              onGo={go}
+            />
+            <div className="su-main">
+              {currentPerson && currentRows && currentSummary ? (
+                <section className={cx("su-who", `su-c${colorSlot(clampedAt)}`)} aria-label={currentPerson.name}>
+                  <header>
+                    <span className="su-badge" aria-hidden="true">{currentPerson.initials}</span>
+                    <div className="su-who-id">
+                      <h3>{currentPerson.name}</h3>
+                      <p>{summaryLine(currentSummary)}</p>
+                    </div>
+                    <div className="su-right">
+                      <span className="su-clock">
+                        <output aria-label={`${currentPerson.name}'s time`}>
+                          {formatClock(day.secs[currentPerson.id] ?? 0)}
+                        </output>
+                      </span>
+                      {navButtons}
+                    </div>
+                  </header>
+                  <Waypoints
+                    columns={data.columns}
+                    rows={currentRows.rows}
+                    doneEarlier={currentDoneEarlier}
+                    summary={currentSummary}
+                    now={clockNow}
+                  />
+                </section>
+              ) : (
+                <ParkingLot
+                  topics={day.lot}
+                  onRemove={removeTopic}
+                  navButtons={navButtons}
+                />
+              )}
+              <OpenWork
+                tickets={data.tickets}
+                people={people}
+                currentPerson={currentPerson}
+                epic={epic}
+                onEpicChange={setEpic}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}

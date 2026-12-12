@@ -36,7 +36,7 @@ const fns = <T extends string>(...names: T[]) => Object.fromEntries(names.map((n
 function setup(o: { project?: ReturnType<typeof project>; conversation?: ReturnType<typeof conv>; convRunning?: boolean; adhdOn?: boolean; hasFiles?: boolean; hasNotes?: boolean; layout?: Layout; asks?: unknown[]; needs?: Need[] } = {}) {
   const store = createFeedStore();
   const { ref, handle } = fakeComposer();
-  const nav = fns("setSettings", "openSettings", "setView", "setOrbit", "setTrail", "setTrailPick", "setMapFull", "openMap");
+  const nav = fns("setSettings", "openSettings", "setView", "setOrbit", "setTrail", "setTrailPick", "setMapFull", "openMap", "setStandup");
   const panels = { ...fns("showNotes", "toggleNotes", "toggleFiles", "toggleTerminal", "toggleHistory", "toggleFocus", "setLayoutEditor", "showBrowser", "toggleBrowser", "setLayout"),
     hasNotes: o.hasNotes ?? true, layout: o.layout ?? defaultLayout() };
   const h = fns("refresh", "nextDecision", "goToNeed", "noteIt", "goHome", "setPalette", "setKeysOpen", "setWizard");
@@ -56,6 +56,7 @@ test("orbit opens Orbit live, and orbit demo opens its demo, each leaving the ot
   expect(nav.setOrbit).toHaveBeenLastCalledWith("demo");
   expect(nav.setTrail).toHaveBeenCalledWith(false);
   expect(nav.setMapFull).toHaveBeenCalledWith(false);
+  expect(nav.setStandup).toHaveBeenCalledWith(false);
 });
 
 test("trail opens the trail map on the run picked, or on the latest", () => {
@@ -64,8 +65,18 @@ test("trail opens the trail map on the run picked, or on the latest", () => {
   expect(nav.setTrailPick).toHaveBeenLastCalledWith("r4");
   expect(nav.setTrail).toHaveBeenLastCalledWith(true);
   expect(nav.setOrbit).toHaveBeenLastCalledWith(false);
+  expect(nav.setStandup).toHaveBeenLastCalledWith(false);
   command("trail");
   expect(nav.setTrailPick).toHaveBeenLastCalledWith(undefined);
+});
+
+test("standup opens Standup and closes the other full-screen views", () => {
+  const { command, nav } = setup();
+  command("standup");
+  expect(nav.setStandup).toHaveBeenLastCalledWith(true);
+  expect(nav.setOrbit).toHaveBeenLastCalledWith(false);
+  expect(nav.setTrail).toHaveBeenLastCalledWith(false);
+  expect(nav.setMapFull).toHaveBeenLastCalledWith(false);
 });
 
 test("new starts a conversation in the project you're in, or a plain one outside any", () => {

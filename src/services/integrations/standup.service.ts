@@ -28,6 +28,7 @@ export type StandupTicket = {
   assignee: string | null; // accountId; null is open work
   points: number | null;
   epic: { key: string; name: string } | null;
+  parent: string | null; // parent Story/Task/Bug key for sub-tasks; null otherwise
   flagged: boolean;
   flagNote: string | null;
 };
@@ -153,12 +154,27 @@ function resolveColumn(
   return 0;
 }
 
+function isEpicRef(parent: NonNullable<JiraSprintIssue["fields"]["parent"]>): boolean {
+  const typeName = parent.fields?.issuetype?.name?.toLowerCase();
+  return typeName === "epic" || parent.fields?.issuetype?.hierarchyLevel === 1;
+}
+
+function subtaskParentKey(issue: JiraSprintIssue): string | null {
+  const parent = issue.fields.parent;
+  const key = parent?.key?.trim();
+  if (!key || !parent || isEpicRef(parent)) return null;
+  const it = issue.fields.issuetype;
+  const isSubtask =
+    it?.subtask === true
+    || it?.hierarchyLevel === -1
+    || /sub[- ]?task/i.test(it?.name ?? "");
+  return isSubtask ? key : null;
+}
+
 function directEpic(issue: JiraSprintIssue): { key: string; name: string } | null {
   const parent = issue.fields.parent;
-  if (parent?.key) {
-    const typeName = parent.fields?.issuetype?.name?.toLowerCase();
-    const isEpic = typeName === "epic" || parent.fields?.issuetype?.hierarchyLevel === 1;
-    if (isEpic) return { key: parent.key, name: parent.fields?.summary?.trim() || parent.key };
+  if (parent?.key && isEpicRef(parent)) {
+    return { key: parent.key, name: parent.fields?.summary?.trim() || parent.key };
   }
   const epic = issue.fields.epic;
   if (epic?.key) {
@@ -244,16 +260,6 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
     flaggedIssues.forEach((issue, idx) => flagNotes.set(issue.key, notes[idx]));
   }
 
-  // Resolve epics in two passes so Sub-tasks inherit their parent Story's epic when the Story is in the sprint.
-  const epicByKey = new Map<string, { key: string; name: string } | null>();
-  for (const issue of issues) epicByKey.set(issue.key, directEpic(issue));
-  for (const issue of issues) {
-    if (epicByKey.get(issue.key)) continue;
-    const parentKey = issue.fields.parent?.key;
-    const parentEpic = parentKey ? epicByKey.get(parentKey) : null;
-    if (parentEpic) epicByKey.set(issue.key, parentEpic);
-  }
-
   const jiraNames = new Map<string, string>();
   const tickets: StandupTicket[] = issues.map((issue) => {
     const f = issue.fields;
@@ -264,6 +270,8 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
     const rawPoints = pointsFieldId ? f[pointsFieldId] : null;
     const points = typeof rawPoints === "number" && Number.isFinite(rawPoints) ? rawPoints : null;
     const flagged = flaggedByKey.get(issue.key) === true;
+    // Sub-tasks carry their parent Story/Task/Bug key instead of inheriting an epic chip.
+    const parent = subtaskParentKey(issue);
     return {
       key: issue.key,
       url: c.issueUrl(issue.key),
@@ -274,7 +282,8 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
       since,
       assignee: assigneeId,
       points,
-      epic: epicByKey.get(issue.key) ?? null,
+      epic: parent ? null : directEpic(issue),
+      parent,
       flagged,
       flagNote: flagged ? (flagNotes.get(issue.key) ?? null) : null,
     };

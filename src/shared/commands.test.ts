@@ -28,7 +28,7 @@ test("each surface gets its own commands, with its own args and descriptions", (
   const cli = commandsOn("cli").map((c) => c.name);
   const ui = commandsOn("ui").map((c) => c.name);
   for (const n of ["link", "budget", "model", "turns", "reply", "undo", "review", "exit"]) assert.ok(cli.includes(n) && !ui.includes(n), n);
-  for (const n of ["today", "orbit", "focus", "files", "note", "next"]) assert.ok(ui.includes(n) && !cli.includes(n), n);
+  for (const n of ["today", "orbit", "trail", "constellation", "standup", "focus", "files", "note", "next"]) assert.ok(ui.includes(n) && !cli.includes(n), n);
   for (const n of ["help", "good", "bad", "memory"]) assert.ok(cli.includes(n) && ui.includes(n), n);
   // The terminal's /memory needs a name; the page's opens Memory without one.
   assert.equal(findCommand("memory", "cli")?.args, "<name>");

@@ -76,7 +76,7 @@ test("the trail map and the constellation are in the Views menu too: it or /trai
   render(<App store={createFeedStore()} />);
   await waitFor(() => expect(screen.queryByText("Connecting…")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Views" }));
-  expect(within(screen.getByRole("menu", { name: "Views" })).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-label"))).toEqual(["Orbit", "Trail map", "Constellation"]);
+  expect(within(screen.getByRole("menu", { name: "Views" })).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-label"))).toEqual(["Orbit", "Trail map", "Constellation", "Standup"]);
   // From the menu: each takes the whole page, one at a time, and its row leaves it again.
   fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Trail map" }));
   expect(await screen.findByRole("dialog", { name: /^Trail map/ })).toBeTruthy();
@@ -119,6 +119,15 @@ test("the trail map and the constellation are in the Views menu too: it or /trai
   fireEvent.click(screen.getByRole("tab", { name: "By member", hidden: true }));
   expect(screen.queryByRole("dialog", { name: /^Memory constellation/ })).toBeNull();
   expect(screen.queryByRole("region", { name: /^Memory constellation/ })).toBeNull();
+
+  // /standup opens Standup over the page and closes other full-screen views.
+  act(() => say({ do: "command", name: "trail" }));
+  expect(screen.getByRole("dialog", { name: /^Trail map/ })).toBeTruthy();
+  act(() => say({ do: "command", name: "standup" }));
+  expect(screen.queryByRole("dialog", { name: /^Trail map/ })).toBeNull();
+  const su = await screen.findByRole("dialog", { name: /^Standup:/ });
+  fireEvent.keyDown(su, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: /^Standup:/ })).toBeNull();
 });
 
 test("Ctrl+K (⌘K on a Mac) opens the command palette and closes it again, but not from the terminal; /help opens it on the commands", () => {
