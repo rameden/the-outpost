@@ -1,11 +1,10 @@
 // Standup view: full-screen daily standup read from the chosen Jira board's active sprint.
 // Goes round the team one person at a time (or all visible teammates together in View All) with
 // Waypoints, Open work (one-click Jira assigning with optimistic move and Undo), Parking lot,
-// clocks, and People & Team groups management.
+// and People & Team groups management.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
 import { assignStandupTicket, fetchStandup, saveStandupSettings } from "../services/standup.service.ts";
@@ -15,6 +14,7 @@ import {
   createStandupNote,
   deleteStandupGroup,
   deleteStandupNote,
+  emptyStandupDay,
   emptyStandupGroups,
   isStandupNoteEmpty,
   loadStandupDay,
@@ -23,14 +23,13 @@ import {
   markPersonSpoken,
   removeParkingTopic,
   renameStandupGroup,
-  resetPersonClock,
   restartStandupRound,
   saveStandupDay,
   saveStandupGroups,
   saveStandupNotes,
   setPersonGroup,
   setStandupGroupPinLast,
-  tickStandupClocks,
+  todayKey,
   updateStandupNote,
   type StandupDayState,
   type StandupGroupsState,
@@ -48,7 +47,6 @@ import {
   clampStop,
   colorSlot,
   doneEarlierFor,
-  formatClock,
   formatReadAge,
   formatStandupDate,
   isReadStale,
@@ -138,8 +136,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     for (const p of S?.settings?.standup?.people ?? []) if (p.name) m.set(p.id, p.name);
     return m;
   });
-  const [clockNow, setClockNow] = useState<Date>(() => now ?? new Date());
+  const [viewNow, setViewNow] = useState<Date>(() => now ?? new Date());
   const [day, setDay] = useState<StandupDayState>(() => loadStandupDay(now ?? new Date()));
+  const dayRef = useRef(day);
+  dayRef.current = day;
   const boardId = S?.settings?.standup?.boardId ?? null;
   const [notesState, setNotesState] = useState<{ boardId: number | null; notes: StandupNote[] }>(() => ({
     boardId,
@@ -159,17 +159,17 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const noticeOpRef = useRef(0);
   const refreshingRef = useRef(false);
   const mountedRef = useRef(true);
-  const clockBaseRef = useRef<{ nowRef: Date | undefined; baseMs: number; realMs: number }>({
+  const timeBaseRef = useRef<{ nowRef: Date | undefined; baseMs: number; realMs: number }>({
     nowRef: now,
     baseMs: (now ?? new Date()).getTime(),
     realMs: Date.now(),
   });
-  if (clockBaseRef.current.nowRef !== now) {
-    clockBaseRef.current = { nowRef: now, baseMs: (now ?? new Date()).getTime(), realMs: Date.now() };
+  if (timeBaseRef.current.nowRef !== now) {
+    timeBaseRef.current = { nowRef: now, baseMs: (now ?? new Date()).getTime(), realMs: Date.now() };
   }
   const currentTimeMs = useCallback(() => {
     if (!now) return Date.now();
-    const { baseMs, realMs } = clockBaseRef.current;
+    const { baseMs, realMs } = timeBaseRef.current;
     return baseMs + (Date.now() - realMs);
   }, [now]);
 
@@ -192,10 +192,15 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     }
   }, [campHidden, campPeople]);
 
-  // Persist today's standup state (spoken, clocks, parking lot) whenever it changes.
+  // Persist today's standup state (spoken, parking lot) whenever it changes.
   useEffect(() => {
     saveStandupDay(day, currentTimeMs());
   }, [day, currentTimeMs]);
+
+  // Stamp `seen` when the view closes so ROUND_LAPSE_MS runs from close time.
+  useEffect(() => {
+    return () => { saveStandupDay(dayRef.current, currentTimeMs()); };
+  }, [currentTimeMs]);
 
   // Reload per-board Parking Lot notes whenever the selected Jira board changes.
   useEffect(() => {
@@ -238,7 +243,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       const data = await fetchStandup();
       if (!mountedRef.current) return;
       const stamp = currentTimeMs();
-      setClockNow(new Date(stamp));
+      const nowDate = new Date(stamp);
+      setViewNow(nowDate);
+      setDay((prev) => (prev.day === todayKey(nowDate) ? prev : emptyStandupDay(nowDate)));
       setKnownNames((prev) => {
         const next = new Map(prev);
         for (const p of data.people) next.set(p.id, p.name);
@@ -274,7 +281,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
         if (cancelled) return;
         refreshingRef.current = false;
         const stamp = currentTimeMs();
-        setClockNow(new Date(stamp));
+        setViewNow(new Date(stamp));
         setKnownNames((prev) => {
           const next = new Map(prev);
           for (const p of data.people) next.set(p.id, p.name);
@@ -311,7 +318,6 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const lotIndex = people.length;
   const clampedAt = clampStop(at, lotIndex);
   const currentPerson = clampedAt < lotIndex ? people[clampedAt] ?? null : null;
-  const currentPersonId = currentPerson?.id ?? null;
 
   // Who receives one-click Open work assignments: in per-person view it's the active speaker
   // (null on Parking lot); in View All it defaults to the active speaker (or first visible person)
@@ -325,20 +331,6 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     return currentPerson ?? people[0] ?? null;
   }, [viewAll, currentPerson, allAssignId, people]);
 
-  // Live 1-second clock tick while the standup view has an active sprint open.
-  // In View All, the total standup clock keeps running while individual speaker clocks pause.
-  const isReady = load.kind === "ready";
-  const tickedPersonId = viewAll ? null : currentPersonId;
-  useEffect(() => {
-    if (!isReady) return;
-    const id = setInterval(() => {
-      const tickNow = new Date(currentTimeMs());
-      setClockNow(tickNow);
-      setDay((prev) => tickStandupClocks(prev, tickedPersonId, tickNow));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [isReady, tickedPersonId, currentTimeMs]);
-
   // Re-read Jira when returning to the window if the last read is over a minute old.
   const readAt = load.kind === "ready" ? load.readAt : null;
   const isRefreshing = load.kind === "ready" && load.refreshing;
@@ -346,7 +338,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     if (readAt === null) return;
     const refreshIfStale = () => {
       const nowMs = currentTimeMs();
-      setClockNow(new Date(nowMs));
+      const nowDate = new Date(nowMs);
+      setViewNow(nowDate);
+      setDay((prev) => (prev.day === todayKey(nowDate) ? prev : emptyStandupDay(nowDate)));
       if (refreshingRef.current || isRefreshing) return;
       if (isReadStale(readAt, nowMs)) void loadData(true);
     };
@@ -616,7 +610,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     void persistPeople(next, hiddenIds, false, resetToStart);
   }, [data, activeGroups, peopleSaving, currentPerson, day.spoken.length, hiddenIds, persistPeople]);
 
-  // Start over: nobody has spoken, the clocks are at zero, and the route is back at its first stop.
+  // Start over: nobody has spoken, and the route is back at its first stop.
   const handleStartOver = useCallback(() => {
     noticeOpRef.current = ++opSeqRef.current;
     setFresh(null);
@@ -625,11 +619,6 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     setViewAll(false);
     setAt(0);
   }, []);
-
-  const handleResetPersonClock = useCallback(() => {
-    if (!currentPersonId) return;
-    setDay((prev) => resetPersonClock(prev, currentPersonId));
-  }, [currentPersonId]);
 
   const handleMovePerson = useCallback((index: number, delta: -1 | 1) => {
     if (!data) return;
@@ -767,16 +756,16 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   );
 
   const currentRows = useMemo(
-    () => (data && currentPerson ? personRows(data.tickets, currentPerson.id, data.columns.length, clockNow) : null),
-    [data, currentPerson, clockNow],
+    () => (data && currentPerson ? personRows(data.tickets, currentPerson.id, data.columns.length, viewNow) : null),
+    [data, currentPerson, viewNow],
   );
   const currentSummary = useMemo(
-    () => (data && currentPerson ? personSummary(data.tickets, currentPerson.id, data.columns.length, clockNow) : null),
-    [data, currentPerson, clockNow],
+    () => (data && currentPerson ? personSummary(data.tickets, currentPerson.id, data.columns.length, viewNow) : null),
+    [data, currentPerson, viewNow],
   );
   const currentDoneEarlier = useMemo(
-    () => (data && currentPerson ? doneEarlierFor(data, currentPerson.id, clockNow) : 0),
-    [data, currentPerson, clockNow],
+    () => (data && currentPerson ? doneEarlierFor(data, currentPerson.id, viewNow) : 0),
+    [data, currentPerson, viewNow],
   );
 
   const returnLabel = currentPerson
@@ -788,7 +777,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       ? "Refreshing…"
       : load.refreshError
         ? "Last read failed"
-        : formatReadAge(load.readAt, clockNow.getTime())
+        : formatReadAge(load.readAt, viewNow.getTime())
     : "";
 
   return (
@@ -805,10 +794,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             <h2>Standup</h2>
             {data ? (
               <span>
-                {data.sprint.name} · {formatStandupDate(clockNow)} · {spokenCount} of {people.length} have spoken
+                {data.sprint.name} · {formatStandupDate(viewNow)} · {spokenCount} of {people.length} have spoken
               </span>
             ) : (
-              <span>{formatStandupDate(clockNow)}</span>
+              <span>{formatStandupDate(viewNow)}</span>
             )}
           </div>
           {readLabel && (
@@ -852,10 +841,6 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                   Dock Open work
                 </button>
               )}
-              <span className="su-clock">
-                <output aria-label="Total standup time">{formatClock(day.total)}</output>
-                <small> / 15:00</small>
-              </span>
               <input
                 ref={parkRef}
                 className="su-park"
@@ -983,7 +968,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               spoken={spokenSet}
               lotCount={day.lot.length}
               noteCount={boardNoteCount}
-              now={clockNow}
+              now={viewNow}
               onGo={go}
               onShuffle={handleShufflePeople}
               shuffling={peopleSaving}
@@ -999,7 +984,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                   data={data}
                   groups={activeGroups}
                   spoken={spokenSet}
-                  now={clockNow}
+                  now={viewNow}
                   freshKey={fresh?.key ?? null}
                   assignTargetId={assignTarget?.id ?? null}
                   onFocusPerson={go}
@@ -1015,23 +1000,6 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                       <p>{summaryLine(currentSummary)}</p>
                     </div>
                     <div className="su-right">
-                      <span className="su-clock-group">
-                        <span className="su-clock">
-                          <output aria-label={`${currentPerson.name}'s time`}>
-                            {formatClock(day.secs[currentPerson.id] ?? 0)}
-                          </output>
-                        </span>
-                        <button
-                          type="button"
-                          className="su-clock-reset"
-                          aria-label="Reset timer"
-                          title={`Reset ${currentPerson.name}'s timer`}
-                          disabled={(day.secs[currentPerson.id] ?? 0) === 0}
-                          onClick={handleResetPersonClock}
-                        >
-                          <Icon name="refresh" />
-                        </button>
-                      </span>
                       {navButtons}
                     </div>
                   </header>
@@ -1040,7 +1008,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                     rows={currentRows.rows}
                     doneEarlier={currentDoneEarlier}
                     summary={currentSummary}
-                    now={clockNow}
+                    now={viewNow}
                     freshKey={fresh?.key ?? null}
                   />
                 </section>

@@ -30,7 +30,6 @@ import {
   standupGroupsKey,
   standupNotesKey,
   SUGGESTED_STANDUP_GROUPS,
-  tickStandupClocks,
   todayKey,
   updateStandupNote,
 } from "../stores/standup.store.ts";
@@ -39,7 +38,6 @@ import {
   columnTone,
   daysInStatus,
   doneEarlierFor,
-  formatClock,
   formatReadAge,
   formatStandupDate,
   hasGroupedPeople,
@@ -191,10 +189,8 @@ describe("Done cut-off (previous weekday in local time)", () => {
 });
 
 describe("formatting, names, open work, and daily store", () => {
-  test("formats month-first dates, clocks, read age, ticket marks, and disambiguated short names", () => {
+  test("formats month-first dates, read age, ticket marks, and disambiguated short names", () => {
     expect(formatStandupDate(STANDUP_NOW)).toBe("Fri 12/11/2026");
-    expect(formatClock(0)).toBe("00:00");
-    expect(formatClock(167)).toBe("02:47");
     expect(formatReadAge(1_000_000, 1_030_000)).toBe("Read from Jira just now");
     expect(formatReadAge(1_000_000, 1_180_000)).toBe("Read from Jira 3 min ago");
     expect(isReadStale(null, 2_000_000)).toBe(false);
@@ -276,21 +272,35 @@ describe("formatting, names, open work, and daily store", () => {
     expect(openWorkEpics(withStaleEpic)).toEqual(["All", "Mira Studio", "Design Compliance"]);
   });
 
-  test("persists spoken, clocks, and parking lot for today and resets on a new day", () => {
+  test("persists spoken and parking lot for today, ignores legacy clock fields, and resets on a new day", () => {
     let day = loadStandupDay(STANDUP_NOW);
     day = markPersonSpoken(day, "acc-ra");
-    day = tickStandupClocks(day, "acc-ra", STANDUP_NOW);
-    day = tickStandupClocks(day, "acc-ra", STANDUP_NOW);
     day = addParkingTopic(day, "Holiday on-call", "Kira Wu");
     saveStandupDay(day, STANDUP_NOW.getTime());
 
     // A reload a few minutes on is the same round.
     const sameDay = loadStandupDay(new Date(STANDUP_NOW.getTime() + 5 * 60 * 1000));
     expect(sameDay.spoken).toEqual(["acc-ra"]);
-    expect(sameDay.total).toBe(2);
-    expect(sameDay.secs["acc-ra"]).toBe(2);
     expect(sameDay.lot).toHaveLength(1);
     expect(sameDay.lot[0].text).toBe("Holiday on-call");
+
+    // Legacy saved state that still has clock fields loads safely and drops them.
+    localStorage.setItem("camp-standup-day", JSON.stringify({
+      day: todayKey(STANDUP_NOW),
+      spoken: ["acc-ra"],
+      secs: { "acc-ra": 95 },
+      total: 180,
+      lot: [{ id: "lot-1", text: "Legacy topic", by: "Kira Wu" }],
+      seen: STANDUP_NOW.getTime(),
+    }));
+    const fromLegacy = loadStandupDay(new Date(STANDUP_NOW.getTime() + 60_000));
+    expect(fromLegacy).toEqual({
+      day: todayKey(STANDUP_NOW),
+      spoken: ["acc-ra"],
+      lot: [{ id: "lot-1", text: "Legacy topic", by: "Kira Wu" }],
+    });
+    expect("secs" in fromLegacy).toBe(false);
+    expect("total" in fromLegacy).toBe(false);
 
     const afterRemove = removeParkingTopic(sameDay, sameDay.lot[0].id);
     expect(afterRemove.lot).toHaveLength(0);
@@ -298,14 +308,12 @@ describe("formatting, names, open work, and daily store", () => {
     // Next calendar day starts clean.
     const nextDay = loadStandupDay(new Date(2026, 11, 12, 9, 0, 0));
     expect(nextDay.spoken).toEqual([]);
-    expect(nextDay.total).toBe(0);
     expect(nextDay.lot).toEqual([]);
   });
 
   test("starts a new round once the view has been closed a while, keeping the parking lot", () => {
     let day = loadStandupDay(STANDUP_NOW);
     day = markPersonSpoken(day, "acc-ra");
-    day = tickStandupClocks(day, "acc-ra", STANDUP_NOW);
     day = addParkingTopic(day, "Holiday on-call", "Kira Wu");
     saveStandupDay(day, STANDUP_NOW.getTime());
 
@@ -314,8 +322,6 @@ describe("formatting, names, open work, and daily store", () => {
 
     const later = loadStandupDay(new Date(STANDUP_NOW.getTime() + ROUND_LAPSE_MS + 1000));
     expect(later.spoken).toEqual([]);
-    expect(later.secs).toEqual({});
-    expect(later.total).toBe(0);
     expect(later.lot.map((t) => t.text)).toEqual(["Holiday on-call"]);
 
     // State saved before the view kept a time has no round to carry on.
@@ -324,21 +330,14 @@ describe("formatting, names, open work, and daily store", () => {
     expect(loadStandupDay(STANDUP_NOW).lot).toHaveLength(1);
   });
 
-  test("Start over clears the round, and a tick past midnight starts the new day", () => {
+  test("Start over clears who has spoken while keeping the parking lot", () => {
     let day = loadStandupDay(STANDUP_NOW);
     day = markPersonSpoken(day, "acc-ra");
-    day = tickStandupClocks(day, "acc-ra", STANDUP_NOW);
     day = addParkingTopic(day, "Holiday on-call", "Kira Wu");
 
     const again = restartStandupRound(day);
     expect(again.spoken).toEqual([]);
-    expect(again.secs).toEqual({});
-    expect(again.total).toBe(0);
     expect(again.lot).toHaveLength(1);
-
-    const tomorrow = new Date(STANDUP_NOW.getTime() + 24 * 60 * 60 * 1000);
-    const rolled = tickStandupClocks(day, "acc-ra", tomorrow);
-    expect(rolled).toEqual({ day: todayKey(tomorrow), spoken: [], secs: {}, total: 0, lot: [] });
   });
 });
 

@@ -235,14 +235,6 @@ export function shortName(person: StandupPerson, people: readonly StandupPerson[
   return lastInitial ? `${first} ${lastInitial}.` : first;
 }
 
-// Clock display as MM:SS.
-export function formatClock(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
-}
-
 // Month-first header date: "Fri 12/11/2026".
 export function formatStandupDate(now = new Date()): string {
   return `${weekday(now, true)} ${date(now)}`;

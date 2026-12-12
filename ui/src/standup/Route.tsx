@@ -124,7 +124,7 @@ export function Route({
               type="button"
               className="su-shuffle-btn"
               aria-label="Start over"
-              title="Start over: clear who has spoken and the clocks"
+              title="Start over: clear who has spoken"
               disabled={!canStartOver}
               onClick={onStartOver}
             >

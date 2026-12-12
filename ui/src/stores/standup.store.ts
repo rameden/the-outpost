@@ -1,7 +1,7 @@
-// Today's standup state, kept in this browser for the calendar day: who has spoken,
-// the clocks (total and per person), and the parking lot. Resets automatically on a new day.
-// Who has spoken and the clocks are one round of the standup: they also start again once the
-// view has been closed for ROUND_LAPSE_MS, so a later look doesn't open on an earlier one's ticks.
+// Today's standup state, kept in this browser for the calendar day: who has spoken
+// and the parking lot. Resets automatically on a new day.
+// Who has spoken is one round of the standup: it also starts again once the view has been
+// closed for ROUND_LAPSE_MS, so a later look doesn't carry over an earlier round.
 
 import { storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 
@@ -14,12 +14,10 @@ export type ParkingTopic = {
 export type StandupDayState = {
   day: string;
   spoken: string[]; // Jira accountIds who have spoken today
-  secs: Record<string, number>; // elapsed seconds per person accountId
-  total: number; // total elapsed seconds
   lot: ParkingTopic[];
 };
 
-// How long the view can be closed before the round (who has spoken, the clocks) starts again.
+// How long the view can be closed before the round (who has spoken) starts again.
 export const ROUND_LAPSE_MS = 30 * 60 * 1000;
 
 const STORAGE_KEY = "camp-standup-day";
@@ -32,7 +30,7 @@ export function todayKey(now = new Date()): string {
 }
 
 export function emptyStandupDay(now = new Date()): StandupDayState {
-  return { day: todayKey(now), spoken: [], secs: {}, total: 0, lot: [] };
+  return { day: todayKey(now), spoken: [], lot: [] };
 }
 
 function parseTopic(raw: unknown, idx: number): ParkingTopic | null {
@@ -59,17 +57,6 @@ export function loadStandupDay(now = new Date()): StandupDayState {
       ? [...new Set(obj.spoken.filter((s): s is string => typeof s === "string" && s.length > 0))]
       : [];
 
-    const secs: Record<string, number> = {};
-    if (obj.secs && typeof obj.secs === "object" && !Array.isArray(obj.secs)) {
-      for (const [k, v] of Object.entries(obj.secs as Record<string, unknown>)) {
-        if (typeof v === "number" && Number.isFinite(v) && v >= 0) secs[k] = Math.floor(v);
-      }
-    }
-
-    const total = typeof obj.total === "number" && Number.isFinite(obj.total) && obj.total >= 0
-      ? Math.floor(obj.total)
-      : 0;
-
     const lot: ParkingTopic[] = [];
     if (Array.isArray(obj.lot)) {
       obj.lot.forEach((item, idx) => {
@@ -78,12 +65,12 @@ export function loadStandupDay(now = new Date()): StandupDayState {
       });
     }
 
-    // `seen` is when the view last saved, which it does every second while it's open.
+    // `seen` is when the view last saved; legacy clock fields (`secs`, `total`) are ignored.
     const seen = typeof obj.seen === "number" && Number.isFinite(obj.seen) ? obj.seen : null;
     const lapsed = seen === null || now.getTime() - seen > ROUND_LAPSE_MS;
-    if (lapsed) return { day: today, spoken: [], secs: {}, total: 0, lot };
+    if (lapsed) return { day: today, spoken: [], lot };
 
-    return { day: today, spoken, secs, total, lot };
+    return { day: today, spoken, lot };
   } catch {
     return emptyStandupDay(now);
   }
@@ -93,9 +80,9 @@ export function saveStandupDay(state: StandupDayState, nowMs = Date.now()): void
   storeSet(STORAGE_KEY, JSON.stringify({ ...state, seen: nowMs }));
 }
 
-// A new round: nobody has spoken and the clocks are at zero. The parking lot stays.
+// A new round: nobody has spoken. The parking lot stays.
 export function restartStandupRound(state: StandupDayState): StandupDayState {
-  return { ...state, spoken: [], secs: {}, total: 0 };
+  return { ...state, spoken: [] };
 }
 
 export function clearStandupDay(): void {
@@ -105,26 +92,6 @@ export function clearStandupDay(): void {
 export function markPersonSpoken(state: StandupDayState, personId: string): StandupDayState {
   if (!personId || state.spoken.includes(personId)) return state;
   return { ...state, spoken: [...state.spoken, personId] };
-}
-
-export function tickStandupClocks(
-  state: StandupDayState,
-  currentPersonId: string | null,
-  now = new Date(),
-): StandupDayState {
-  // A view left open past midnight starts the new day's state.
-  if (state.day !== todayKey(now)) return emptyStandupDay(now);
-  const secs = currentPersonId
-    ? { ...state.secs, [currentPersonId]: (state.secs[currentPersonId] ?? 0) + 1 }
-    : state.secs;
-  return { ...state, total: state.total + 1, secs };
-}
-
-export function resetPersonClock(state: StandupDayState, personId: string): StandupDayState {
-  if (!personId || (state.secs[personId] ?? 0) <= 0) return state;
-  const secs = { ...state.secs };
-  delete secs[personId];
-  return { ...state, secs };
 }
 
 export function addParkingTopic(state: StandupDayState, text: string, by: string): StandupDayState {
