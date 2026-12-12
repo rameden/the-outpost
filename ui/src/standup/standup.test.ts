@@ -22,6 +22,7 @@ import {
   isDoneEarlier,
   lastWorkingDayStart,
   openWorkEpics,
+  openWorkRows,
   openWorkTickets,
   personRows,
   personSummary,
@@ -191,6 +192,52 @@ describe("formatting, names, open work, and daily store", () => {
     const design = openWorkTickets(s.tickets, "Design Compliance");
     expect(design.every((t) => t.assignee === null && t.epic?.name === "Design Compliance")).toBe(true);
     expect(design.length).toBe(3);
+  });
+
+  test("groups open-work sub-tasks directly under their parent Story and preserves order", () => {
+    const epicStudio = { key: "MP-10", name: "Mira Studio" };
+    const epicDesign = { key: "MP-11", name: "Design Compliance" };
+    const tickets = [
+      // Sub-task appearing before its parent still groups beneath it
+      makeTicket({ key: "MP-901", type: "Sub-task", summary: "First child of 900", assignee: null, epic: null, parent: "MP-900" }),
+      // Assigned parent Story (not in Open work)
+      makeTicket({ key: "MP-800", summary: "Assigned story", assignee: "acc-ra", epic: epicStudio }),
+      // Top-level Story A (in Open work)
+      makeTicket({ key: "MP-900", summary: "Story A", assignee: null, epic: epicStudio }),
+      // Orphan sub-task whose parent MP-800 is assigned (not in Open work)
+      makeTicket({ key: "MP-801", type: "Sub-task", summary: "Orphan of assigned story", assignee: null, epic: null, parent: "MP-800" }),
+      // Top-level Story B
+      makeTicket({ key: "MP-910", summary: "Story B", assignee: null, epic: epicDesign }),
+      // Second sub-task of Story A (interleaved after Story B)
+      makeTicket({ key: "MP-902", type: "Sub-task", summary: "Second child of 900", assignee: null, epic: null, parent: "MP-900", flagged: true, flagNote: "Waiting on spec" }),
+      // Orphan sub-task whose parent is out of the sprint altogether
+      makeTicket({ key: "MP-777", type: "Sub-task", summary: "Orphan of done/out-of-sprint story", assignee: null, epic: null, parent: "MP-700" }),
+    ];
+
+    const all = openWorkRows(tickets, "All");
+    expect(all.map((r) => ({ key: r.ticket.key, indented: r.indented, orphanParent: r.orphanParent }))).toEqual([
+      { key: "MP-900", indented: false, orphanParent: null },
+      { key: "MP-901", indented: true, orphanParent: null },
+      { key: "MP-902", indented: true, orphanParent: null },
+      { key: "MP-801", indented: false, orphanParent: "MP-800" },
+      { key: "MP-910", indented: false, orphanParent: null },
+      { key: "MP-777", indented: false, orphanParent: "MP-700" },
+    ]);
+
+    // Filtering by a parent's epic keeps its indented sub-tasks grouped beneath it.
+    const studioOnly = openWorkRows(tickets, "Mira Studio");
+    expect(studioOnly.map((r) => ({ key: r.ticket.key, indented: r.indented }))).toEqual([
+      { key: "MP-900", indented: false },
+      { key: "MP-901", indented: true },
+      { key: "MP-902", indented: true },
+    ]);
+
+    // Sub-tasks do not contribute epic filter chips even if epic is present on a malformed payload.
+    const withStaleEpic = [
+      ...tickets,
+      makeTicket({ key: "MP-903", type: "Sub-task", summary: "Stale epic on subtask", assignee: null, epic: { key: "MP-99", name: "Ghost Epic" }, parent: "MP-700" }),
+    ];
+    expect(openWorkEpics(withStaleEpic)).toEqual(["All", "Mira Studio", "Design Compliance"]);
   });
 
   test("persists spoken, clocks, and parking lot for today and resets on a new day", () => {

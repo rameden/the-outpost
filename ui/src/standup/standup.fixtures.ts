@@ -47,6 +47,7 @@ export function makeTicket(over: Partial<StandupTicket> & Pick<StandupTicket, "k
     assignee: null,
     points: 2,
     epic: { key: "MP-10", name: "Mira Studio" },
+    parent: null,
     flagged: false,
     flagNote: null,
     ...over,

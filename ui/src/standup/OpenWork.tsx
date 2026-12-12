@@ -1,9 +1,11 @@
 // Open work panel: the sprint's unassigned tickets, filterable by epic.
+// Sub-tasks are grouped as indented rows directly below their parent Story when the parent is
+// also in Open work; otherwise they stay top-level with a small "↳ PARENT-KEY" hint.
 // In Part 2 the list is read-only (buttons do not assign in Jira yet; Part 3 wires onAssign).
 
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
-import { openWorkEpics, openWorkTickets, shortName, ticketMark } from "./standup.ts";
+import { openWorkEpics, openWorkRows, openWorkTickets, shortName, ticketMark } from "./standup.ts";
 
 export interface OpenWorkProps {
   tickets: readonly StandupTicket[];
@@ -18,7 +20,7 @@ export function OpenWork({ tickets, people, currentPerson, epic, onEpicChange, o
   const allOpen = openWorkTickets(tickets, "All");
   const epics = openWorkEpics(tickets);
   const activeEpic = epics.includes(epic) ? epic : "All";
-  const shown = openWorkTickets(tickets, activeEpic);
+  const shown = openWorkRows(tickets, activeEpic);
   const targetLabel = currentPerson ? shortName(currentPerson, people) : null;
 
   return (
@@ -48,22 +50,25 @@ export function OpenWork({ tickets, people, currentPerson, epic, onEpicChange, o
             {allOpen.length === 0 ? "No unassigned tickets in this sprint." : `No unassigned tickets in ${activeEpic}.`}
           </li>
         ) : (
-          shown.map((t) => {
+          shown.map(({ ticket: t, indented, orphanParent }) => {
             const mark = ticketMark(t.type);
             const readOnly = !!currentPerson && !onAssign;
+            const isSubtask = indented || orphanParent !== null;
+            const showStatus = !!t.status && (isSubtask || t.column > 0);
+            const subNote = t.parent ? ` (sub-task of ${t.parent})` : "";
             return (
-              <li key={t.key}>
+              <li key={t.key} className={cx("su-ow-item", indented && "su-ow-sub-item")}>
                 <button
                   type="button"
-                  className={cx("su-ow", readOnly && "su-ow-ro")}
+                  className={cx("su-ow", indented && "su-ow-sub", t.flagged && "su-ow-blk", readOnly && "su-ow-ro")}
                   disabled={!currentPerson}
                   aria-disabled={readOnly || undefined}
                   title={
                     !currentPerson
                       ? "Pick someone on the route first"
                       : onAssign
-                        ? `Assign ${t.key} to ${currentPerson.name}`
-                        : `Assigning ${t.key} to ${currentPerson.name} isn't enabled yet`
+                        ? `Assign ${t.key}${subNote} to ${currentPerson.name}`
+                        : `Assigning ${t.key}${subNote} to ${currentPerson.name} isn't enabled yet`
                   }
                   onClick={() => { if (currentPerson && onAssign) onAssign(t.key); }}
                 >
@@ -72,8 +77,15 @@ export function OpenWork({ tickets, people, currentPerson, epic, onEpicChange, o
                   <span className="su-tt">{t.summary}</span>
                   <span className="su-tm">
                     <b className="su-key">{t.key}</b>
-                    {t.epic && <span>{t.epic.name}</span>}
+                    {orphanParent && (
+                      <span className="su-ow-parent" title={`Sub-task of ${orphanParent}`}>↳ {orphanParent}</span>
+                    )}
+                    {!isSubtask && t.epic && <span>{t.epic.name}</span>}
+                    {showStatus && <span className="su-ow-status">{t.status}</span>}
                     {t.points !== null && <span className="su-pts">{t.points} pt</span>}
+                    {t.flagged && (
+                      <span className="su-ow-flag" title={t.flagNote ?? "Flagged"}>⚑ Flagged</span>
+                    )}
                   </span>
                   <span className="su-to">{targetLabel ? `Assign to ${targetLabel}` : "–"}</span>
                 </button>

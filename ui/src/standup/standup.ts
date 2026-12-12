@@ -19,6 +19,14 @@ export type PersonRows = {
   doneEarlier: number;
 };
 
+export type OpenWorkRow = {
+  ticket: StandupTicket;
+  // True when this sub-task is grouped visually directly below its parent Story in Open work.
+  indented: boolean;
+  // Set when this sub-task's parent is not in Open work (rendered as a top-level row with "↳ KEY").
+  orphanParent: string | null;
+};
+
 const DAY_MS = 86_400_000;
 
 // Start of the previous weekday (00:00:00 in the browser's local time; no holidays).
@@ -149,17 +157,63 @@ export function ticketMark(type: string): TicketMark {
   return "task";
 }
 
-// Unassigned tickets in the sprint, optionally filtered by epic name ("All" = unfiltered).
-export function openWorkTickets(tickets: readonly StandupTicket[], epic = "All"): StandupTicket[] {
-  return tickets.filter((t) => t.assignee === null && (epic === "All" || t.epic?.name === epic));
+// Open work rows grouped for display: sub-tasks whose parent is also in Open work appear as
+// indented rows directly beneath their parent (preserving relative order); sub-tasks whose parent
+// is not in Open work stay as normal top-level rows with an orphanParent key hint.
+export function openWorkRows(tickets: readonly StandupTicket[], epic = "All"): OpenWorkRow[] {
+  const unassigned = tickets.filter((t) => t.assignee === null);
+  const unassignedByKey = new Map<string, StandupTicket>();
+  for (const t of unassigned) unassignedByKey.set(t.key, t);
+
+  const isAttachedChild = (t: StandupTicket): boolean => {
+    if (!t.parent || t.parent === t.key) return false;
+    const parent = unassignedByKey.get(t.parent);
+    if (!parent) return false;
+    return !parent.parent || parent.parent === parent.key || !unassignedByKey.has(parent.parent);
+  };
+
+  const childrenByParent = new Map<string, StandupTicket[]>();
+  const topLevel: StandupTicket[] = [];
+  for (const t of unassigned) {
+    if (isAttachedChild(t)) {
+      const parentKey = t.parent!;
+      const list = childrenByParent.get(parentKey);
+      if (list) list.push(t);
+      else childrenByParent.set(parentKey, [t]);
+    } else {
+      topLevel.push(t);
+    }
+  }
+
+  const rows: OpenWorkRow[] = [];
+  for (const t of topLevel) {
+    if (epic !== "All" && (t.parent || t.epic?.name !== epic)) continue;
+    rows.push({
+      ticket: t,
+      indented: false,
+      orphanParent: t.parent && t.parent !== t.key ? t.parent : null,
+    });
+    const children = childrenByParent.get(t.key);
+    if (children) {
+      for (const child of children) {
+        rows.push({ ticket: child, indented: true, orphanParent: null });
+      }
+    }
+  }
+  return rows;
 }
 
-// Distinct epic names present in the sprint's open work, in first-seen order, preceded by "All".
+// Unassigned tickets in the sprint in visual order, optionally filtered by epic name ("All" = unfiltered).
+export function openWorkTickets(tickets: readonly StandupTicket[], epic = "All"): StandupTicket[] {
+  return openWorkRows(tickets, epic).map((r) => r.ticket);
+}
+
+// Distinct epic names present in the sprint's open work (excluding sub-tasks), in first-seen order, preceded by "All".
 export function openWorkEpics(tickets: readonly StandupTicket[]): string[] {
   const seen = new Set<string>();
   const epics: string[] = ["All"];
   for (const t of tickets) {
-    if (t.assignee !== null || !t.epic?.name) continue;
+    if (t.assignee !== null || t.parent || !t.epic?.name) continue;
     if (!seen.has(t.epic.name)) {
       seen.add(t.epic.name);
       epics.push(t.epic.name);

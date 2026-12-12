@@ -312,6 +312,7 @@ test("maps board columns dynamically (not 5), flagged comments, unassigned ticke
     assignee: "acc-alice",
     points: 3,
     epic: { key: "MP-10", name: "Auth Overhaul" },
+    parent: null,
     flagged: true,
     flagNote: "Waiting on Okta callback allowlist",
   });
@@ -320,12 +321,14 @@ test("maps board columns dynamically (not 5), flagged comments, unassigned ticke
   assert.equal(byKey.get("MP-102")?.flagged, true);
   assert.equal(byKey.get("MP-102")?.flagNote, null);
   assert.equal(byKey.get("MP-102")?.column, 2);
+  assert.equal(byKey.get("MP-102")?.parent, null);
 
-  // Unassigned sub-task: assignee null, inherits parent Story's epic, falls back to created when no status transitions
+  // Unassigned sub-task: assignee null, carries parent Story key instead of inheriting parent's epic, falls back to created
   assert.equal(byKey.get("MP-103")?.assignee, null);
   assert.equal(byKey.get("MP-103")?.column, 0);
   assert.equal(byKey.get("MP-103")?.since, "2026-12-05T11:00:00.000Z");
-  assert.deepEqual(byKey.get("MP-103")?.epic, { key: "MP-10", name: "Auth Overhaul" });
+  assert.equal(byKey.get("MP-103")?.parent, "MP-101");
+  assert.equal(byKey.get("MP-103")?.epic, null);
 
   // Ticket whose status isn't on the board: valid column index by statusCategory, keeps real status name
   assert.equal(byKey.get("MP-104")?.status, "On Hold");

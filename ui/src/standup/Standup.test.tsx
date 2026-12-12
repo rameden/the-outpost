@@ -123,6 +123,67 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(within(openPanel).getByText("MP-863")).toBeTruthy();
   });
 
+  test("groups sub-tasks as indented rows under their parent in Open work and hints orphan sub-tasks", async () => {
+    const epicStudio = { key: "MP-10", name: "Mira Studio" };
+    const epicDesign = { key: "MP-11", name: "Design Compliance" };
+    const standup = makeStandup({
+      tickets: [
+        // Assigned parent Story (not in Open work)
+        makeTicket({ key: "MP-810", summary: "Update Landing Page", column: 1, status: "In Progress", assignee: "acc-ra", epic: epicStudio }),
+        // Unassigned parent Story in Open work
+        makeTicket({ key: "MP-866", summary: "Studio: keyboard shortcuts sheet", column: 0, status: "To Do", assignee: null, points: 3, epic: epicStudio }),
+        // Unassigned top-level Story
+        makeTicket({ key: "MP-862", summary: "Library: kebab menu", column: 0, status: "To Do", assignee: null, points: 2, epic: epicDesign }),
+        // Two unassigned sub-tasks of MP-866 (one in progress and flagged)
+        makeTicket({ key: "MP-871", type: "Sub-task", summary: "Wire Escape and arrow keys", column: 0, status: "To Do", assignee: null, points: 1, epic: null, parent: "MP-866" }),
+        makeTicket({ key: "MP-872", type: "Sub-task", summary: "Document shortcuts in footer", column: 1, status: "In Progress", assignee: null, points: 0.5, epic: null, parent: "MP-866", flagged: true, flagNote: "Needs copy review" }),
+        // Orphan sub-task whose parent MP-810 is assigned (not in Open work)
+        makeTicket({ key: "MP-873", type: "Sub-task", summary: "Swap hero illustration", column: 0, status: "To Do", assignee: null, points: 1, epic: null, parent: "MP-810" }),
+      ],
+    });
+    mockedFetch.mockResolvedValue(standup);
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const list = within(openPanel).getByRole("list");
+    const items = within(list).getAllByRole("listitem");
+    const buttons = items.map((li) => within(li).getByRole("button"));
+
+    // Visual and DOM/keyboard focus order: MP-866 followed directly by its two sub-tasks, then MP-862, then orphan MP-873.
+    expect(buttons.map((b) => b.querySelector(".su-key")?.textContent)).toEqual([
+      "MP-866",
+      "MP-871",
+      "MP-872",
+      "MP-862",
+      "MP-873",
+    ]);
+
+    // Indented sub-tasks have sub-item styling, keep their own status/flag info, and do not show parent's epic chip.
+    expect(items[0].className).not.toContain("su-ow-sub-item");
+    expect(items[1].className).toContain("su-ow-sub-item");
+    expect(items[2].className).toContain("su-ow-sub-item");
+    expect(buttons[1].className).toContain("su-ow-sub");
+    expect(buttons[1].textContent).not.toContain("Mira Studio");
+    expect(buttons[1].textContent).toContain("To Do");
+    expect(buttons[2].className).toContain("su-ow-sub");
+    expect(buttons[2].className).toContain("su-ow-blk");
+    expect(buttons[2].textContent).toContain("In Progress");
+    expect(buttons[2].textContent).toContain("⚑ Flagged");
+    expect(buttons[2].textContent).not.toContain("Mira Studio");
+
+    // Orphan sub-task stays top-level (not indented) and shows "↳ MP-810" instead of an epic chip.
+    expect(items[4].className).not.toContain("su-ow-sub-item");
+    expect(buttons[4].className).not.toContain("su-ow-sub");
+    expect(buttons[4].textContent).toContain("↳ MP-810");
+    expect(buttons[4].textContent).not.toContain("Mira Studio");
+
+    // Filtering by parent's epic keeps the parent and its indented sub-tasks together.
+    fireEvent.click(within(openPanel).getByRole("button", { name: "Mira Studio" }));
+    const filteredKeys = within(list).getAllByRole("button").map((b) => b.querySelector(".su-key")?.textContent);
+    expect(filteredKeys).toEqual(["MP-866", "MP-871", "MP-872"]);
+  });
+
   test("ticks total and per-person clocks once a second while open", async () => {
     vi.useFakeTimers();
     mockedFetch.mockResolvedValue(makeStandup());
