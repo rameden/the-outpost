@@ -1,11 +1,11 @@
 // Standup view: full-screen daily standup read from the chosen Jira board's active sprint.
-// Goes round the team one person at a time with Waypoints, Open work (read-only in Part 2),
-// Parking lot, clocks, and People management (add, order, hide).
+// Goes round the team one person at a time with Waypoints, Open work (one-click Jira assigning
+// with optimistic move and Undo), Parking lot, clocks, and People management (add, order, hide).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Dialog } from "../components/Dialog.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
-import { fetchStandup, saveStandupSettings, searchStandupPeople } from "../services/standup.service.ts";
+import { assignStandupTicket, fetchStandup, saveStandupSettings, searchStandupPeople } from "../services/standup.service.ts";
 import {
   addParkingTopic,
   loadStandupDay,
@@ -15,7 +15,7 @@ import {
   tickStandupClocks,
   type StandupDayState,
 } from "../stores/standup.store.ts";
-import type { CampState, Standup as StandupData, StandupPerson } from "../types/camp.ts";
+import type { CampState, Standup as StandupData, StandupPerson, StandupTicket } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
 import { OpenWork } from "./OpenWork.tsx";
 import { ParkingLot } from "./ParkingLot.tsx";
@@ -55,6 +55,22 @@ type LoadState =
   | { kind: "no-board" }
   | { kind: "no-sprint"; message: string }
   | { kind: "error"; message: string };
+
+type AssignNotice =
+  | {
+      kind: "assigned";
+      key: string;
+      personId: string;
+      personName: string;
+      previousAssignee: string | null;
+      pending: boolean;
+    }
+  | {
+      kind: "error";
+      key: string;
+      action: "assign" | "undo";
+      message: string;
+    };
 
 function classifyInitialError(err: unknown): Exclude<LoadState, { kind: "loading" | "ready" }> {
   const message = errorText(err);
@@ -269,6 +285,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   });
   const [clockNow, setClockNow] = useState<Date>(() => now ?? new Date());
   const [day, setDay] = useState<StandupDayState>(() => loadStandupDay(now ?? new Date()));
+  const [fresh, setFresh] = useState<{ key: string; seq: number } | null>(null);
+  const [notice, setNotice] = useState<AssignNotice | null>(null);
+  const opSeqRef = useRef(0);
+  const ticketOpRef = useRef<Map<string, number>>(new Map());
+  const noticeOpRef = useRef(0);
 
   // Sync hidden list and saved names when CampState updates.
   const campHidden = S?.settings?.standup?.hidden;
@@ -308,6 +329,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
         return next;
       });
       setAt((prev) => clampStop(prev, data.people.length));
+      noticeOpRef.current = ++opSeqRef.current;
+      ticketOpRef.current.clear();
+      setFresh(null);
+      setNotice(null);
       setLoad({ kind: "ready", data, readAt: (now ?? new Date()).getTime(), refreshing: false, refreshError: null });
     } catch (err) {
       setLoad((prev) => {
@@ -381,8 +406,97 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       const leaving = data.people[clampedAt];
       if (leaving) setDay((prev) => markPersonSpoken(prev, leaving.id));
     }
+    noticeOpRef.current = ++opSeqRef.current;
+    setFresh(null);
+    setNotice(null);
     setAt(next);
   }, [data, clampedAt]);
+
+  const setTicketAssignee = useCallback((key: string, assignee: string | null) => {
+    setLoad((prev) => (prev.kind === "ready" ? {
+      ...prev,
+      data: {
+        ...prev.data,
+        tickets: prev.data.tickets.map((t) => (t.key === key ? { ...t, assignee } : t)),
+      },
+    } : prev));
+  }, []);
+
+  const replaceTicket = useCallback((ticket: StandupTicket) => {
+    setLoad((prev) => (prev.kind === "ready" ? {
+      ...prev,
+      data: {
+        ...prev.data,
+        tickets: prev.data.tickets.map((t) => (t.key === ticket.key ? ticket : t)),
+      },
+    } : prev));
+  }, []);
+
+  const handleAssign = useCallback((key: string) => {
+    if (!data || !currentPerson) return;
+    const existing = data.tickets.find((t) => t.key === key);
+    if (!existing) return;
+    const targetId = currentPerson.id;
+    const targetName = currentPerson.name;
+    const localPrev = existing.assignee;
+    const seq = ++opSeqRef.current;
+    ticketOpRef.current.set(key, seq);
+    noticeOpRef.current = seq;
+
+    setTicketAssignee(key, targetId);
+    setFresh({ key, seq });
+    setNotice({
+      kind: "assigned",
+      key,
+      personId: targetId,
+      personName: targetName,
+      previousAssignee: localPrev,
+      pending: true,
+    });
+
+    void assignStandupTicket(key, targetId).then(
+      (res) => {
+        if (ticketOpRef.current.get(key) === seq) replaceTicket(res.ticket);
+        if (noticeOpRef.current === seq) {
+          setNotice({
+            kind: "assigned",
+            key,
+            personId: targetId,
+            personName: targetName,
+            previousAssignee: res.previousAssignee,
+            pending: false,
+          });
+        }
+      },
+      (err) => {
+        if (ticketOpRef.current.get(key) === seq) setTicketAssignee(key, localPrev);
+        setFresh((prev) => (prev && prev.key === key && prev.seq === seq ? null : prev));
+        setNotice({ kind: "error", key, action: "assign", message: errorText(err) });
+      },
+    );
+  }, [data, currentPerson, setTicketAssignee, replaceTicket]);
+
+  const handleUndo = useCallback(() => {
+    if (!notice || notice.kind !== "assigned" || notice.pending) return;
+    const { key, personId, previousAssignee } = notice;
+    const seq = ++opSeqRef.current;
+    ticketOpRef.current.set(key, seq);
+    noticeOpRef.current = seq;
+
+    setTicketAssignee(key, previousAssignee);
+    setFresh((prev) => (prev && prev.key === key ? null : prev));
+    setNotice(null);
+
+    void assignStandupTicket(key, previousAssignee).then(
+      (res) => {
+        if (ticketOpRef.current.get(key) === seq) replaceTicket(res.ticket);
+      },
+      (err) => {
+        if (ticketOpRef.current.get(key) === seq) setTicketAssignee(key, personId);
+        setNotice({ kind: "error", key, action: "undo", message: errorText(err) });
+      },
+    );
+  }, [notice, setTicketAssignee, replaceTicket]);
 
   const parkTopic = useCallback(() => {
     const clean = parkText.trim();
@@ -739,6 +853,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                     doneEarlier={currentDoneEarlier}
                     summary={currentSummary}
                     now={clockNow}
+                    freshKey={fresh?.key ?? null}
                   />
                 </section>
               ) : (
@@ -754,8 +869,24 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                 currentPerson={currentPerson}
                 epic={epic}
                 onEpicChange={setEpic}
+                onAssign={handleAssign}
               />
             </div>
+            {notice && notice.kind === "assigned" && (
+              <div className="su-told" role="status" aria-live="polite">
+                <span><b>{notice.key}</b> assigned to <b>{notice.personName}</b></span>
+                <button type="button" disabled={notice.pending} onClick={handleUndo}>Undo</button>
+              </div>
+            )}
+            {notice && notice.kind === "error" && (
+              <div className="su-told su-told-err" role="alert">
+                <span>
+                  {notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}
+                  <b>{notice.key}</b>: {notice.message}
+                </span>
+                <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
+              </div>
+            )}
           </>
         )}
       </div>

@@ -33,6 +33,8 @@ let changelogByKey: Record<string, unknown[]> = {};
 let boardsPages: { values: unknown[]; isLast: boolean; total: number }[] | null = null;
 let boardLocation: { projectKey?: string; projectName?: string } | null = { projectKey: "MP", projectName: "Mira Platform" };
 let assignableList: unknown[] = [];
+let assignStatus: number | null = null;
+let assignErrorBody: unknown = { errorMessages: ["User cannot be assigned to this issue."] };
 
 const DEFAULT_COLUMNS = [
   { name: "To Do", statuses: [{ id: "100" }, { id: "101" }] },
@@ -235,6 +237,13 @@ const server = http.createServer((req, res) => {
       return json(200, { startAt: 0, maxResults: 100, total: values.length, isLast: true, values });
     }
 
+    const assignMatch = path.match(/^\/rest\/api\/3\/issue\/([^/]+)\/assignee$/);
+    if (assignMatch && req.method === "PUT") {
+      if (assignStatus !== null) return json(assignStatus, assignErrorBody);
+      res.writeHead(204);
+      return res.end();
+    }
+
     const issueMatch = path.match(/^\/rest\/api\/3\/issue\/([^/]+)$/);
     if (issueMatch) {
       const key = decodeURIComponent(issueMatch[1]);
@@ -270,6 +279,8 @@ beforeEach(async () => {
   boardsPages = null;
   boardLocation = { projectKey: "MP", projectName: "Mira Platform" };
   assignableList = [];
+  assignStatus = null;
+  assignErrorBody = { errorMessages: ["User cannot be assigned to this issue."] };
   changelogByKey = {};
   commentsByKey = {
     "MP-101": [
@@ -460,7 +471,9 @@ test("boards paginates scrum boards and assignable search filters active Atlassi
   assert.ok(searchReq && searchReq.url.includes("project=MP") && searchReq.url.includes("query=ada"));
 });
 
-test("standup routes serve boards, settings, standup snapshot, assignable people, and map Agile 403 to 400", async () => {
+let routeServer: { base: string; token: string; close: () => Promise<void> } | null = null;
+async function getRouteServer() {
+  if (routeServer) return routeServer;
   const { holdPort } = await import("../../../tests/helpers/port.ts");
   const held = await holdPort();
   process.env.CAMP_PORT = String(held.port);
@@ -469,40 +482,186 @@ test("standup routes serve boards, settings, standup snapshot, assignable people
   const { TOKEN: CAMP_TOKEN } = await import("../outposts/key.service.ts");
   const app = http.createServer(listener(connectorsRoutes));
   await new Promise<void>((ok) => app.listen(held.server, ok));
-  const base = `http://127.0.0.1:${held.port}`;
-  const headers = { "x-camp-token": CAMP_TOKEN, "content-type": "application/json" };
+  routeServer = {
+    base: `http://127.0.0.1:${held.port}`,
+    token: CAMP_TOKEN,
+    close: () => new Promise<void>((ok) => app.close(() => ok())),
+  };
+  return routeServer;
+}
 
-  try {
-    const rBoards = await fetch(`${base}/api/jira/boards`, { headers });
-    assert.equal(rBoards.status, 200);
-    const bJson = await rBoards.json() as { boards: { id: number }[] };
-    assert.deepEqual(bJson.boards.map((b) => b.id), [6982]);
+after(async () => {
+  if (routeServer) await routeServer.close();
+});
 
-    const rSet = await fetch(`${base}/api/jira/standup/settings`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ boardId: 6982, people: [{ id: "acc-bob", name: "Bob" }], hidden: [] }),
-    });
-    assert.equal(rSet.status, 200);
-    assert.equal(((await rSet.json()) as { boardId: number }).boardId, 6982);
+test("standup routes serve boards, settings, standup snapshot, assignable people, and map Agile 403 to 400", async () => {
+  const { base, token } = await getRouteServer();
+  const headers = { "x-camp-token": token, "content-type": "application/json" };
 
-    const rStandup = await fetch(`${base}/api/jira/standup`, { headers });
-    assert.equal(rStandup.status, 200);
-    const sJson = await rStandup.json() as { sprint: { id: number }; tickets: unknown[] };
-    assert.equal(sJson.sprint.id, 21067);
-    assert.equal(sJson.tickets.length, 6);
+  const rBoards = await fetch(`${base}/api/jira/boards`, { headers });
+  assert.equal(rBoards.status, 200);
+  const bJson = await rBoards.json() as { boards: { id: number }[] };
+  assert.deepEqual(bJson.boards.map((b) => b.id), [6982]);
 
-    assignableList = [{ accountId: "acc-9", displayName: "Grace Hopper", active: true, accountType: "atlassian" }];
-    const rPeople = await fetch(`${base}/api/jira/standup/people?q=grace`, { headers });
-    assert.equal(rPeople.status, 200);
-    assert.deepEqual(await rPeople.json(), { people: [{ id: "acc-9", name: "Grace Hopper", initials: "GH" }] });
+  const rSet = await fetch(`${base}/api/jira/standup/settings`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ boardId: 6982, people: [{ id: "acc-bob", name: "Bob" }], hidden: [] }),
+  });
+  assert.equal(rSet.status, 200);
+  assert.equal(((await rSet.json()) as { boardId: number }).boardId, 6982);
 
-    agileStatus = 403;
-    const rDenied = await fetch(`${base}/api/jira/standup`, { headers });
-    assert.equal(rDenied.status, 400);
-    const errJson = await rDenied.json() as { error: string };
-    assert.match(errJson.error, /Agile API/);
-  } finally {
-    await new Promise((ok) => app.close(ok));
-  }
+  const rStandup = await fetch(`${base}/api/jira/standup`, { headers });
+  assert.equal(rStandup.status, 200);
+  const sJson = await rStandup.json() as { sprint: { id: number }; tickets: unknown[] };
+  assert.equal(sJson.sprint.id, 21067);
+  assert.equal(sJson.tickets.length, 6);
+
+  assignableList = [{ accountId: "acc-9", displayName: "Grace Hopper", active: true, accountType: "atlassian" }];
+  const rPeople = await fetch(`${base}/api/jira/standup/people?q=grace`, { headers });
+  assert.equal(rPeople.status, 200);
+  assert.deepEqual(await rPeople.json(), { people: [{ id: "acc-9", name: "Grace Hopper", initials: "GH" }] });
+
+  agileStatus = 403;
+  const rDenied = await fetch(`${base}/api/jira/standup`, { headers });
+  assert.equal(rDenied.status, 400);
+  const errJson = await rDenied.json() as { error: string };
+  assert.match(errJson.error, /Agile API/);
+});
+
+test("assignStandupTicket sends PUT /assignee with accountId or null, returns updated ticket + previousAssignee, and refuses bad key or off-route person", async () => {
+  // Confirm jiraWrite is off: assigning in standup is NOT gated by jiraWrite.
+  assert.equal(jira.writeBackSettings().on, false);
+
+  // Assign unassigned MP-103 to Alice (on route via sprint issues).
+  const assigned = await standup.assignStandupTicket("MP-103", "acc-alice");
+  assert.equal(assigned.previousAssignee, null);
+  assert.equal(assigned.ticket.key, "MP-103");
+  assert.equal(assigned.ticket.assignee, "acc-alice");
+  assert.equal(assigned.ticket.parent, "MP-101");
+  assert.equal(assigned.ticket.epic, null);
+
+  const puts = seen.filter((s) => s.method === "PUT" && s.url.endsWith("/assignee"));
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].url, "/rest/api/3/issue/MP-103/assignee");
+  assert.deepEqual(puts[0].body, { accountId: "acc-alice" });
+
+  // Unassign MP-101 (to: null) returns previousAssignee "acc-alice" and sends { accountId: null }.
+  seen.length = 0;
+  const unassigned = await standup.assignStandupTicket("MP-101", null);
+  assert.equal(unassigned.previousAssignee, "acc-alice");
+  assert.equal(unassigned.ticket.assignee, null);
+  assert.equal(unassigned.ticket.flagged, true);
+  assert.equal(unassigned.ticket.flagNote, "Waiting on Okta callback allowlist");
+  const unassignPut = seen.find((s) => s.method === "PUT");
+  assert.equal(unassignPut?.url, "/rest/api/3/issue/MP-101/assignee");
+  assert.deepEqual(unassignPut?.body, { accountId: null });
+
+  // Assign to a saved person with zero tickets on the route (allowed).
+  seen.length = 0;
+  standup.saveStandupSettings({ people: [{ id: "acc-carol", name: "Carol Zero" }], hidden: [] });
+  const toZero = await standup.assignStandupTicket("MP-103", "acc-carol");
+  assert.equal(toZero.ticket.assignee, "acc-carol");
+  assert.equal(seen.filter((s) => s.method === "PUT").length, 1);
+
+  // Refused key: ticket not in the board's active sprint must not call PUT /assignee.
+  seen.length = 0;
+  await assert.rejects(
+    standup.assignStandupTicket("MP-999", "acc-alice"),
+    (e: unknown) => e instanceof jira.JiraError && e.fixable && /isn't in this board's active sprint/.test(e.message),
+  );
+  assert.equal(seen.filter((s) => s.method === "PUT").length, 0);
+
+  // Refused key: malformed key must fail before talking to Jira at all.
+  seen.length = 0;
+  await assert.rejects(
+    standup.assignStandupTicket("not-a-key", "acc-alice"),
+    (e: unknown) => e instanceof jira.JiraError && e.fixable && /isn't a Jira ticket key/.test(e.message),
+  );
+  assert.equal(seen.length, 0);
+
+  // Refused person: unknown accountId not on the route must not call PUT /assignee.
+  seen.length = 0;
+  await assert.rejects(
+    standup.assignStandupTicket("MP-103", "acc-stranger"),
+    (e: unknown) => e instanceof jira.JiraError && e.fixable && /isn't on this standup's route/.test(e.message),
+  );
+  assert.equal(seen.filter((s) => s.method === "PUT").length, 0);
+
+  // Refused person: a hidden person is not on the route.
+  seen.length = 0;
+  standup.saveStandupSettings({ people: [{ id: "acc-bob", name: "Bob" }], hidden: ["acc-alice"] });
+  await assert.rejects(
+    standup.assignStandupTicket("MP-103", "acc-alice"),
+    (e: unknown) => e instanceof jira.JiraError && e.fixable && /isn't on this standup's route/.test(e.message),
+  );
+  assert.equal(seen.filter((s) => s.method === "PUT").length, 0);
+});
+
+test("POST /api/jira/standup/assign deduplicates by x-idempotency-key and surfaces Jira refusals", async () => {
+  const { base, token } = await getRouteServer();
+  const baseHeaders = { "x-camp-token": token, "content-type": "application/json" };
+
+  // First call with an idempotency key performs PUT /assignee once.
+  const key1 = "standup-assign-test-key-001";
+  const r1 = await fetch(`${base}/api/jira/standup/assign`, {
+    method: "POST",
+    headers: { ...baseHeaders, "x-idempotency-key": key1 },
+    body: JSON.stringify({ key: "MP-103", to: "acc-alice" }),
+  });
+  assert.equal(r1.status, 200);
+  const body1 = await r1.json() as { ticket: { key: string; assignee: string | null }; previousAssignee: string | null };
+  assert.equal(body1.ticket.key, "MP-103");
+  assert.equal(body1.ticket.assignee, "acc-alice");
+  assert.equal(body1.previousAssignee, null);
+  assert.equal(seen.filter((s) => s.method === "PUT").length, 1);
+
+  // Repeat with the same idempotency key returns the first answer without calling Jira again.
+  const r1Repeat = await fetch(`${base}/api/jira/standup/assign`, {
+    method: "POST",
+    headers: { ...baseHeaders, "x-idempotency-key": key1 },
+    body: JSON.stringify({ key: "MP-103", to: "acc-alice" }),
+  });
+  assert.equal(r1Repeat.status, 200);
+  assert.deepEqual(await r1Repeat.json(), body1);
+  assert.equal(seen.filter((s) => s.method === "PUT").length, 1);
+
+  // Refused key maps to HTTP 400 and does not hit PUT /assignee.
+  const rBadKey = await fetch(`${base}/api/jira/standup/assign`, {
+    method: "POST",
+    headers: baseHeaders,
+    body: JSON.stringify({ key: "MP-999", to: "acc-alice" }),
+  });
+  assert.equal(rBadKey.status, 400);
+  assert.match(((await rBadKey.json()) as { error: string }).error, /active sprint/);
+
+  // Refused person maps to HTTP 400 and does not hit PUT /assignee.
+  const rBadPerson = await fetch(`${base}/api/jira/standup/assign`, {
+    method: "POST",
+    headers: baseHeaders,
+    body: JSON.stringify({ key: "MP-103", to: "acc-nobody" }),
+  });
+  assert.equal(rBadPerson.status, 400);
+  assert.match(((await rBadPerson.json()) as { error: string }).error, /not on this standup's route|isn't on this standup's route/);
+
+  // Jira 400 refusal maps to 400 with Jira's reason and is NOT cached under the idempotency key.
+  assignStatus = 400;
+  const key2 = "standup-assign-test-key-002";
+  const rRefused = await fetch(`${base}/api/jira/standup/assign`, {
+    method: "POST",
+    headers: { ...baseHeaders, "x-idempotency-key": key2 },
+    body: JSON.stringify({ key: "MP-103", to: "acc-bob" }),
+  });
+  assert.equal(rRefused.status, 400);
+  assert.match(((await rRefused.json()) as { error: string }).error, /User cannot be assigned to this issue\./);
+
+  // Retrying with the same key after Jira recovers succeeds.
+  assignStatus = null;
+  const rRecovered = await fetch(`${base}/api/jira/standup/assign`, {
+    method: "POST",
+    headers: { ...baseHeaders, "x-idempotency-key": key2 },
+    body: JSON.stringify({ key: "MP-103", to: "acc-bob" }),
+  });
+  assert.equal(rRecovered.status, 200);
+  assert.equal(((await rRecovered.json()) as { ticket: { assignee: string } }).ticket.assignee, "acc-bob");
 });
