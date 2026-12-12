@@ -1,6 +1,6 @@
 // One file, in a wide flyout from the right edge of the page: a Markdown file laid out to read
 // (headings, lists, tables, checklists), with its source a tab away; any other text with line
-// numbers and its code coloured by language; or the image. "Changes" shows what's different since
+// numbers and its code coloured by language; or the image, or the video to play. "Changes" shows what's different since
 // the last commit, old beside new.
 //
 // It opens from the Files tree, and from a file path in one of the crew's answers (where a line
@@ -8,7 +8,7 @@
 // the camp keeps itself, such as a crew member's output or a wiki page.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, treeImageUrl, treeQuery } from "../services/api.service.ts";
+import { api, errorText, treeImageUrl, treeQuery, treeVideoUrl } from "../services/api.service.ts";
 import { languageOf, useHighlighter } from "../utils/code.ts";
 import { sideBySide } from "../utils/diff.ts";
 import { DiffTable } from "./DiffTable.tsx";
@@ -127,6 +127,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, onClos
               </div>
             )
             : "image" in file ? <img className="file-image" alt={rel} src={treeImageUrl(root.link, root.path, rel)} />
+            : "video" in file ? <video className="file-video" controls preload="metadata" aria-label={rel} src={treeVideoUrl(root.link, root.path, rel)} />
             : <div className="ft-note">{"tooLarge" in file ? `This file is ${sizeText(file.size)}, too large to show here.` : "This isn't a text file, so there's nothing to show."} The {w("crew")} can still read it.</div>}
         </div>
         <div className="dialog-actions">

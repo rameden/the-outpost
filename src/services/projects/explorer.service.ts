@@ -24,7 +24,7 @@ export type TreeEntry = { name: string; dir: boolean; size?: number; secret?: tr
 // changed: files git reports as changed, by path from the top of the folder ("M" modified,
 // "A" added, "D" deleted, "U" untracked). A path ending in / is a whole untracked folder.
 export type Listing = { root: string; entries: TreeEntry[]; more?: number; changed?: Record<string, string> };
-export type FilePreview = { path: string; abs: string; size: number } & ({ text: string } | { image: true } | { binary: true } | { tooLarge: true });
+export type FilePreview = { path: string; abs: string; size: number } & ({ text: string } | { image: true } | { video: true } | { binary: true } | { tooLarge: true });
 
 const MAX_ENTRIES = 1500;           // per folder; the rest is counted, not listed
 const MAX_PREVIEW = 512 * 1024;     // text shown in the page
@@ -142,6 +142,7 @@ export function previewFile(root: string, rel: string): FilePreview {
   const { abs, size, path } = checkedFile(root, rel);
   const about = { path, abs, size };
   if (imageType(abs)) return { ...about, image: true };
+  if (videoType(abs)) return { ...about, video: true };
   if (size > MAX_PREVIEW) return { ...about, tooLarge: true };
   const buf = readFileSync(abs);
   return buf.includes(0) ? { ...about, binary: true } : { ...about, text: buf.toString("utf8") };
@@ -154,6 +155,18 @@ export function imageFile(root: string, rel: string): { media: string; bytes: Bu
   if (!media) throw new Error("That isn't an image.");
   if (size > MAX_IMAGE) throw new Error("That image is too large to show here.");
   return { media, bytes: readFileSync(abs) };
+}
+
+// A video the page can play, told by its name: the kinds a browser plays itself.
+const VIDEO: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
+export const videoType = (name: string): string | null => VIDEO[name.slice(name.lastIndexOf(".") + 1).toLowerCase()] ?? null;
+// A video, for the preview's <video> to play: where it is and how long, not its bytes, since the
+// route sends it a piece at a time (so no limit on its size).
+export function videoFile(root: string, rel: string): { media: string; abs: string; size: number } {
+  const { abs, size } = checkedFile(root, rel);
+  const media = videoType(abs);
+  if (!media) throw new Error("That isn't a video.");
+  return { media, abs, size };
 }
 
 // Git here runs as you, outside the sandbox, in a folder whose git config a sandboxed command may

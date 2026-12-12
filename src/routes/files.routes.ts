@@ -3,8 +3,10 @@
 import { CAMP_ROOT } from "../tools/tools.tool.js";
 import { w as word } from "../services/crew/words.service.js";
 import { searchFiles } from "../services/run/attachments.service.js";
-import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff } from "../services/projects/explorer.service.js";
-import { refuse, send } from "../utils/http.js";
+import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff, videoFile } from "../services/projects/explorer.service.js";
+import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { byteRange, refuse, send } from "../utils/http.js";
 import { get, type Route } from "./router.js";
 
 // The Files flyout: one folder's contents inside a linked folder (or one of its worktrees), a
@@ -32,6 +34,20 @@ export const filesRoutes: Route[] = [
     const { media, bytes } = imageFile(root, path);
     res.writeHead(200, { "content-type": media, "cache-control": "no-store", "x-content-type-options": "nosniff" });
     return res.end(bytes);
+  }, { keyInAddress: true, fails: 400 }),
+  // A video, for the viewer's <video>: sent a piece at a time, and by the part asked for (a Range
+  // header), which is what lets the player seek and what Safari needs to play it at all.
+  get("/api/tree/video", async ({ req, res, url }) => {
+    const { root, path } = await place(url, true);
+    const { media, abs, size } = videoFile(root, path);
+    const range = byteRange(req.headers.range, size);
+    const head = { "content-type": media, "cache-control": "no-store", "x-content-type-options": "nosniff", "accept-ranges": "bytes" };
+    if (range === "unsatisfiable") { res.writeHead(416, { ...head, "content-range": `bytes */${size}` }); return res.end(); }
+    const { start, end } = range ?? { start: 0, end: size - 1 };
+    res.writeHead(range ? 206 : 200, { ...head, "content-length": end - start + 1, ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}) });
+    if (!size) return res.end();
+    // The player drops the connection whenever it seeks: that's no failure.
+    await pipeline(createReadStream(abs, { start, end }), res).catch(() => {});
   }, { keyInAddress: true, fails: 400 }),
 
   // Project files for @ autocomplete.

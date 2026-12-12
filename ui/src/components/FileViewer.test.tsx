@@ -81,6 +81,18 @@ test("sent to a line of a Markdown file, it opens on the source at that line; ot
   expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["File", "Changes"]);
 });
 
+test("a video plays in the viewer, whatever its size, from the camp's own address for it", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ path: "outpost-promo.mp4", abs: "/camp/outpost-promo.mp4", size: 3_250_000, video: true }))));
+  render(<FileViewer root={{ link: "@camp" }} rel="camp/agents/artificer/outputs/outpost-promo/outpost-promo.mp4" onClose={() => {}} onMention={() => {}} />);
+  const fly = await screen.findByRole("dialog");
+  await waitFor(() => expect(fly.querySelector("video")).not.toBeNull());
+  const video = fly.querySelector("video")!;
+  expect(video.getAttribute("src")).toMatch(/^\/api\/tree\/video\?link=%40camp&path=camp%2Fagents%2Fartificer%2Foutputs%2Foutpost-promo%2Foutpost-promo\.mp4&t=/);
+  expect(video.hasAttribute("controls")).toBe(true);
+  expect(screen.queryAllByRole("tab")).toEqual([]);
+  expect(fly.textContent).not.toContain("too large");
+});
+
 test("what counts as Markdown, and how front matter is told from the page", () => {
   expect(["a.md", "B.MD", "c.markdown", "d.mdx", "e.txt", "md"].map(isMarkdown)).toEqual([true, true, true, true, false, false]);
   expect(frontMatter("# No front matter\n---\nnot: meta\n")).toEqual({ meta: [], body: "# No front matter\n---\nnot: meta\n" });
