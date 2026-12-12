@@ -57,33 +57,33 @@ button.jump-latest:hover { background: var(--surface-2); }
 .exp-reply { border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); overflow: hidden; }
 /* The roster area: the crew bar, slim or opened up into cards. */
 .crew-area { background: var(--bg); }
-/* The crew, then the + in the corner. The crew wraps onto another line rather than squeezing names or
-   scrolling out of sight. */
+/* The crew, then the + in the corner. Crew members are always centered (slim or opened), and wrap
+   onto another line rather than squeezing names or scrolling out of sight. */
 .crew-half { display: flex; align-items: flex-start; min-width: 0; padding: 0 10px 0 0; }
-.crew-half > .crew { position: relative; flex: 1; min-width: 0; padding-right: 6px; flex-wrap: wrap; overflow: visible; align-items: flex-start; align-content: flex-start; }
-/* Slim, the chips sit on a grid too: every chip is one width, set by the room there is and not by
-   what the chip says, so a status coming or going never pushes the others along or onto another line.
-   A chip is 200px (a name, and the start of a status) where three or more fit; in a narrower strip
-   it's a third of the width, down to 156px (under that a long name wouldn't fit), then two to a
-   line, then one. Chips don't stretch: what's left over stays empty, before the +. --crew-center
-   (measured in Crew.tsx against .crew's own width, excluding +) shifts the chips into the middle. */
-.crew-half > .crew.slim { display: grid; grid-template-columns: repeat(auto-fill, clamp(156px, (100% - 14px) / 3, 200px)); overflow-x: clip; overflow-y: visible; }
-/* Opened up: a line over the cards with the label and the tally, then the cards on a grid, so
-   every one is the same size, and the + as a dashed card after the last one. A name too long for
-   its card ends in an ellipsis. */
+.crew-half > .crew { position: relative; flex: 1; min-width: 0; padding-right: 6px; display: flex; flex-wrap: wrap; justify-content: safe center; overflow: visible; align-items: flex-start; align-content: flex-start; }
+/* Slim, every chip is one width, set by the room there is and not by what the chip says, so a
+   status coming or going never pushes the others along or onto another line. A chip is 200px (a
+   name, and the start of a status) where three or more fit; in a narrower strip it's a third of
+   the width, down to 156px (under that a long name wouldn't fit), then two to a line, then one. */
+.crew-half > .crew.slim { overflow-x: clip; overflow-y: visible; }
+.crew-half > .crew.slim > .member { flex: 0 0 auto; width: clamp(156px, (100% - 14px) / 3, 200px); max-width: 100%; }
+/* Opened up: a line over the cards with the label and the tally, then the centered cards, all the
+   same width, and the + as a dashed card after the last one. A name too long for its card ends in
+   an ellipsis. */
 .crew-half.opened { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; padding: 12px 20px; gap: 8px; overflow-x: clip; }
 .crew-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
 .crew-tally { font-weight: 400; font-size: 12px; letter-spacing: 0; text-transform: none; white-space: nowrap; }
-.crew-half.opened > .crew { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 0; }
-.crew-add-card { align-self: stretch; width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.crew-half.opened > .crew { align-items: stretch; gap: 8px; padding: 0; }
+.crew-half.opened > .crew > .member { flex: 0 0 auto; width: clamp(150px, (100% - 16px) / 3, 184px); max-width: 100%; }
+.crew-add-card { flex: 0 0 auto; align-self: stretch; width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
 .crew-add-card:hover { border-color: var(--accent); color: var(--text); }
 .crew-half > .crew .member { min-width: 0; }
-.crew-half > .crew > .member { transform: translateX(var(--crew-center, 0px)); }
 /* The Crew rail: the same rail History, Files and the terminal have, lying flat under the whole
    roster area: the label and its arrow, in the middle. Click it to open the crew's cards, or fold them. */
 .zone-rail.crew-rail { flex-direction: row; justify-content: center; width: 100%; min-height: 28px; padding: 4px 14px; cursor: pointer; border-top: 1px solid var(--border); }
 .zone-rail.crew-rail > span { writing-mode: horizontal-tb; }
 .zone-rail.crew-rail > .icon:last-child { width: 12px; height: 12px; color: var(--faint); }
+.zone-rail.crew-rail[aria-expanded="true"] > .icon:last-child { transform: rotate(180deg); }
 /* At the end of the slim row, level with its first line of names: + adds a crew member. */
 .crew-add { margin-top: 10px; }
 /* The approved plan as a trail, in a card (as a list it is the log's own head and rows: log.css). */
