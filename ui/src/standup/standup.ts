@@ -255,6 +255,13 @@ export function formatReadAge(readAtMs: number | null, nowMs = Date.now()): stri
   return `Read from Jira ${mins} min ago`;
 }
 
+export const FOCUS_REFRESH_MS = 60_000;
+
+// Whether the last Jira read is over a minute old and should refresh when returning to the window.
+export function isReadStale(readAtMs: number | null, nowMs = Date.now()): boolean {
+  return readAtMs !== null && nowMs - readAtMs > FOCUS_REFRESH_MS;
+}
+
 // Next/previous stop index (clamped to [0, peopleCount], where peopleCount is the parking lot).
 export function clampStop(index: number, peopleCount: number): number {
   return Math.max(0, Math.min(peopleCount, index));
