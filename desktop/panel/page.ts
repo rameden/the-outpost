@@ -34,6 +34,7 @@ header .sub{color:var(--muted);margin-left:auto;font-size:12px}
 .card h2 span{font-weight:400}
 .row{display:flex;align-items:center;gap:8px;padding:3px 0;min-height:26px}
 .row .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.running{padding-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .muted{color:var(--muted)}.faint{color:var(--faint)}
 .warn{color:var(--amber)}.bad{color:var(--red)}.good{color:var(--green)}
 .mono{font:12px ui-monospace,"Ubuntu Mono",Menlo,monospace}
@@ -75,6 +76,7 @@ button.danger{background:var(--red);border-color:transparent;color:#fff}
 .kiosk .btns{gap:8px;margin-top:6px;flex-wrap:nowrap}
 .kiosk .btns button{flex:1}
 .kiosk .commits{font-size:13px;margin-top:4px}
+.kiosk .running{font-size:13px}
 .kiosk .run{padding-left:18px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .tile{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:8px;background:var(--btn)}
@@ -181,7 +183,10 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
   if (s.answering) {
     const items = running.map((o) => `<div class="row"><span class="dot ${o.starting ? "amber" : "green"}"></span><span class="name">${esc(o.name)}</span><span class="muted">${o.starting ? "starting" : o.runs.length ? `${o.runs.length} ${o.runs.length === 1 ? "run" : "runs"}` : "idle"}${o.queued ? `, ${o.queued} waiting` : ""}</span></div>`
       + o.runs.slice(0, kiosk ? 2 : 3).map((r) => (kiosk ? `<div class="muted run">${esc(r)}</div>` : `<div class="muted" style="padding-left:16px">${esc(r)}</div>`)).join("")).join("");
-    going = `<section class="card fill"><h2>Now${stopped ? `<span>${stopped} stopped</span>` : ""}</h2>${items ? (kiosk ? `<div class="give">${items}</div>` : items) : `<p class="muted" style="margin:0">No outpost running.</p>`}</section>`;
+    // One line naming them all first, above each one's row and its runs (which the kiosk may cut short).
+    const names = running.map((o) => (o.starting ? `${o.name} (starting)` : o.name)).join(", ");
+    const line = names ? `<div class="muted running">Running: ${esc(names)}</div>` : "";
+    going = `<section class="card fill"><h2>Now${stopped ? `<span>${stopped} stopped</span>` : ""}</h2>${line}${items ? (kiosk ? `<div class="give">${items}</div>` : items) : `<p class="muted" style="margin:0">No outpost running.</p>`}</section>`;
   } else if (kiosk) {
     going = `<section class="card fill"><h2>Now</h2><p class="muted" style="margin:0">${chart ? "The star chart isn't answering." : "No star chart on this machine."}</p></section>`;
   }
