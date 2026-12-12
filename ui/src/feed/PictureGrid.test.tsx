@@ -21,11 +21,26 @@ test("the grid shows each picture as a tile that opens it, and drops one that ca
 
 test("a run's Result box shows its pictures once, as one grid, and its other files as rows", () => {
   render(<ResultBox files={[file(out("01-parade.png")), file(out("notes.md")), file(out("02-walk.png"))]} />);
+  fireEvent.click(screen.getByRole("button", { name: /Result/ }));
   const grid = screen.getByRole("region", { name: "2 pictures" });
   expect(grid.querySelectorAll("img")).toHaveLength(2);
   expect(screen.getAllByRole("img")).toHaveLength(2); // no card repeats a picture
   expect(screen.getByText("3 files")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Open notes.md, created by designer" })).toBeTruthy();
+});
+
+test("a run's Result box starts closed, saying how many files it holds, and its head opens and closes it", () => {
+  render(<ResultBox files={[file(out("01-parade.png")), file(out("notes.md"))]} />);
+  const head = screen.getByRole("button", { name: /Result/ });
+  expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(head.textContent).toBe("Result2 files");
+  expect(screen.queryAllByRole("img")).toHaveLength(0);
+  expect(screen.queryByRole("button", { name: /^Open notes\.md/ })).toBeNull();
+  fireEvent.click(head);
+  expect(head.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getAllByRole("img")).toHaveLength(1);
+  fireEvent.click(head);
+  expect(screen.queryAllByRole("img")).toHaveLength(0);
 });
 
 test("past the first few, a +N more tile shows the rest", () => {
