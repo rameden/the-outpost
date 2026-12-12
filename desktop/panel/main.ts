@@ -43,7 +43,7 @@ import { askWithKey } from "../../src/utils/keyedask.ts";
 import { gitSafe } from "../../src/utils/gitsafe.ts";
 import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, refreshedLine, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
-import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
+import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, sceneOf, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
 import { panelPage, PANEL_WIDTH } from "./page.ts";
 import { keyDirs, LABEL, lightOf, logFileIn, memoryFrom, outpostsFrom, QUEUE_FILE, queueFrom, SHOW_PROPS, temperatureFrom, unitFilesFrom, unitsFrom, type Colour, type Machine, type Outpost, type PanelState, type Said, type Unit } from "./state.ts";
 import { dotPixels, tooltipOf, trayItems, type Item } from "./tray.ts";
@@ -293,10 +293,12 @@ function placeKiosk() {
 }
 
 // The frame's picture: the next from the folder, read whole and sent as a data: address, since the
-// page loads nothing. Sent again to a page that's just opened.
+// page loads nothing. Sent again to a page that's just opened. With one of Outpost's own goes the
+// scene it was drawn from, which the page plays over it; a folder of your own is stills.
 const pictureDir = MODE.wallpapers ? resolve(MODE.wallpapers) : join(HERE, ...WALLPAPERS);
 const shownPictures: string[] = [];
 let picture: string | null = null;
+let scene: string | null = null;
 
 function turnPicture() {
   let names: string[] = [];
@@ -306,7 +308,8 @@ function turnPicture() {
   shownPictures.push(next);
   while (shownPictures.length > 12) shownPictures.shift();
   try { picture = `data:${pictureType(next)};base64,${readFileSync(join(pictureDir, next)).toString("base64")}`; } catch { return; }
-  if (panel && !panel.isDestroyed()) panel.webContents.send(PICTURE_CHANNEL, picture);
+  scene = MODE.wallpapers ? null : sceneOf(next);
+  if (panel && !panel.isDestroyed()) panel.webContents.send(PICTURE_CHANNEL, picture, scene);
 }
 
 function showKiosk() {
@@ -473,7 +476,7 @@ else {
     ipcMain.on(STATE_CHANNEL, (e) => {
       if (e.sender !== panel?.webContents) return;
       e.sender.send(STATE_CHANNEL, state);
-      if (KIOSK && picture) e.sender.send(PICTURE_CHANNEL, picture);
+      if (KIOSK && picture) e.sender.send(PICTURE_CHANNEL, picture, scene);
     });
     ipcMain.on(ACT_CHANNEL, (e, raw) => {
       if (e.sender !== panel?.webContents) return;

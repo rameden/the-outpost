@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Outpost wallpapers, moving</title>
+<style>
+html,body{margin:0;background:#0c0b0a;color:#efe7da;font:600 13px ui-sans-serif,system-ui}
+#all{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:16px;padding:16px}
+figure{margin:0;cursor:pointer}
+canvas{display:block;width:100%;aspect-ratio:5/3;border-radius:6px;background:#000}
+figcaption{padding:6px 2px;color:#f0a640}
+#one{position:fixed;inset:0;background:#0c0b0a;display:none;align-items:center;justify-content:center;cursor:pointer}
+#one canvas{width:min(100vw,166.67vh);border-radius:0}
+.one #one{display:flex}
+</style></head><body>
+<div id="all"></div><div id="one"><canvas width="1600" height="960"></canvas></div>
+<script src="scenes.js"></script>
+<script>
+// The twelve wallpapers that move (OutpostWallpapers.LIVE), all playing at the kiosk screen's shape.
+// Open this file as it is: it takes nothing in its address. Click one to fill the window with it,
+// and click again to come back. Each plays only while it's on the screen.
+const {LIVE,play}=OutpostWallpapers,t0=performance.now(),all=document.getElementById('all'),one=document.querySelector('#one canvas');
+const shown=new Set();let big=null;
+const seen=new IntersectionObserver(es=>{for(const e of es)e.isIntersecting?shown.add(e.target):shown.delete(e.target)});
+const tiles=LIVE.map(name=>{const f=document.createElement('figure'),cv=document.createElement('canvas'),c=document.createElement('figcaption');cv.width=800;cv.height=480;c.textContent=name;f.append(cv,c);all.append(f);seen.observe(cv);
+  const p=play(name,cv);f.onclick=()=>{big={p:play(name,one)};document.body.classList.add('one')};return{cv,p}});
+document.getElementById('one').onclick=()=>{big=null;document.body.classList.remove('one')};
+(function loop(){const t=(performance.now()-t0)/1000;if(big)big.p.frame(t);else for(const{cv,p}of tiles)if(shown.has(cv))p.frame(t);requestAnimationFrame(loop)})();
+</script></body></html>

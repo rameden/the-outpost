@@ -6,7 +6,8 @@
 // indicator in the top bar works as before alongside it.
 //
 // It stands in for a desk clock too. Most of the time it's a picture frame: the Outpost wallpapers
-// (docs/brand/wallpapers/desktop/800x480/, or a folder of your own with --wallpapers=<dir>) turning
+// (docs/brand/wallpapers/desktop/800x480/, each moving once it has faded in: sceneOf; or a folder of
+// your own with --wallpapers=<dir>, which stand still) turning
 // slowly behind a big clock and date, with the light's dot and line in a corner. A tap shows the
 // dashboard; a minute with no taps goes back to the frame, unless a question is waiting or
 // something is going (kioskView).
@@ -105,6 +106,18 @@ export function nextPicture(pictures: string[], shown: string[], rand: () => num
   const from = fresh.length ? fresh : pictures;
   return from[Math.min(from.length - 1, Math.floor(rand() * from.length))];
 }
+
+// The scene one of Outpost's own wallpapers was drawn from, by its file's name
+// (outpost-<scene>-800x480.png), or null for any other picture. The frame plays the scenes that move
+// (docs/brand/wallpapers/scenes.js) over their stills.
+export const sceneOf = (name: string): string | null => /^outpost-([a-z][a-z-]*[a-z])-\d+x\d+\.png$/.exec(name)?.[1] ?? null;
+
+// How long the frame waits between two frames of a moving picture, from how long one takes to
+// draw: thirty a second while they're quick, and fewer when they aren't, so drawing never takes
+// more than about a third of the time. It's a clock on a box with other work to do.
+export const frameGap = (drawMs: number): number => Math.min(250, Math.max(1000 / 30, drawMs * 3));
+// A picture has faded in over the last after this long (page.ts, .art), and its scene starts moving.
+export const FADE_MS = 2_000;
 
 export type View = "frame" | "dashboard";
 

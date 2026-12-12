@@ -7,7 +7,8 @@
 // columns that fit without scrolling, targets a finger can hit, nothing that needs a hover, and a
 // question in the page itself, with big buttons, before anything that stops something
 // (actions.ts, askingFor). Over it most of the time is the picture frame (kiosk.ts): a wallpaper,
-// sent by main.ts as a data: address, behind a big clock and date, and the light in a corner.
+// sent by main.ts as a data: address, behind a big clock and date, and the light in a corner. One
+// of Outpost's own wallpapers moves: the preload plays its scene on the canvas over the still.
 //
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/page.test.ts).
 
@@ -92,6 +93,8 @@ button.danger{background:var(--red);border-color:transparent;color:#fff}
 .framed .frame{opacity:1;pointer-events:auto}
 .art{position:absolute;inset:0;background:center/cover no-repeat;opacity:0;transition:opacity 2s}
 .art.on{opacity:1}
+.art canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .8s}
+.art canvas.on{opacity:1}
 .glass{background:#0c0b0a8c;-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);border:1px solid #ffffff1f;color:#f3ede0}
 .face{position:absolute;left:24px;bottom:24px;border-radius:20px;padding:10px 22px 14px;display:flex;flex-direction:column}
 .face .t{display:flex;align-items:baseline;gap:8px}
@@ -103,7 +106,7 @@ button.danger{background:var(--red);border-color:transparent;color:#fff}
 
 // The page; on the kiosk's screen its <body> says so, and the preload passes that to panelBody.
 // The kiosk's starts on its picture frame (the preload turns it and the pictures).
-const FRAME = `<div id="frame" class="frame" role="button" aria-label="Show the dashboard"><div class="art"></div><div class="art"></div>`
+const FRAME = `<div id="frame" class="frame" role="button" aria-label="Show the dashboard"><div class="art"><canvas></canvas></div><div class="art"><canvas></canvas></div>`
   + `<div class="pill glass" id="frame-light"></div>`
   + `<div class="face glass"><div class="t"><b data-clock="time"></b><small data-clock="half"></small></div><span data-clock="date"></span></div></div>`;
 

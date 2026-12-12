@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clockOf, kioskView, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, screenFor, zoomFor, type Display } from "./kiosk.ts";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import "../../docs/brand/wallpapers/scenes.js";
+import { clockOf, frameGap, kioskView, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, sceneOf, screenFor, WALLPAPERS, zoomFor, type Display } from "./kiosk.ts";
 
 test("modeFrom: --kiosk or OUTPOST_PANEL=kiosk, and the screen by its size", () => {
   assert.deepEqual(modeFrom(["electron", "panel.cjs"]), { kiosk: false, screen: null, wallpapers: null });
@@ -55,6 +58,26 @@ test("picturesIn and pictureType: the pictures in a folder, in order", () => {
   assert.deepEqual(picturesIn(["b.PNG", "notes.txt", "a.jpg", ".hidden.png", "c.webp", "d.jpeg", "e.gif"]), ["a.jpg", "b.PNG", "c.webp", "d.jpeg"]);
   assert.equal(pictureType("x.JPG"), "image/jpeg");
   assert.equal(pictureType("x"), null);
+});
+
+test("sceneOf: the scene one of Outpost's own wallpapers was drawn from, and none for any other picture", () => {
+  assert.equal(sceneOf("outpost-neo-radar-800x480.png"), "neo-radar");
+  assert.equal(sceneOf("outpost-classic-paper-dark-800x480.png"), "classic-paper-dark");
+  for (const name of ["holiday.png", "outpost-neo-radar.png", "outpost-neo-radar-800x480.jpg", "outpost--800x480.png", "my-outpost-neo-radar-800x480.png"]) assert.equal(sceneOf(name), null, name);
+});
+
+test("the frame's own wallpapers each have a scene that moves, and every scene that moves has its still", () => {
+  const { LIVE, names } = (globalThis as unknown as { OutpostWallpapers: { LIVE: string[]; names: string[] } }).OutpostWallpapers;
+  const stills = picturesIn(readdirSync(join(import.meta.dirname, "..", "..", ...WALLPAPERS))).map(sceneOf);
+  assert.deepEqual([...stills].sort(), [...LIVE].sort());
+  for (const scene of LIVE) assert.ok(names.includes(scene), scene);
+});
+
+test("frameGap: thirty frames a second while they're quick to draw, fewer when they aren't, never under four", () => {
+  assert.equal(frameGap(0), 1000 / 30);
+  assert.equal(frameGap(5), 1000 / 30);
+  assert.equal(frameGap(30), 90);
+  assert.equal(frameGap(500), 250);
 });
 
 test("nextPicture: none of the last few again, never twice running", () => {
