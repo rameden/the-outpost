@@ -14,9 +14,11 @@ export interface OpenWorkProps {
   epic: string;
   onEpicChange: (epic: string) => void;
   onAssign?: (key: string) => void;
+  onPopOut?: () => void; // in the standup: move the panel to a window of its own
+  onDock?: () => void;   // in that window: put it back
 }
 
-export function OpenWork({ tickets, people, currentPerson, epic, onEpicChange, onAssign }: OpenWorkProps) {
+export function OpenWork({ tickets, people, currentPerson, epic, onEpicChange, onAssign, onPopOut, onDock }: OpenWorkProps) {
   const allOpen = openWorkTickets(tickets, "All");
   const epics = openWorkEpics(tickets);
   const activeEpic = epics.includes(epic) ? epic : "All";
@@ -26,8 +28,24 @@ export function OpenWork({ tickets, people, currentPerson, epic, onEpicChange, o
   return (
     <aside className="su-open" aria-label="Open work">
       <header>
-        <h3>Open work</h3>
-        <p>{allOpen.length} unassigned in this sprint</p>
+        <div>
+          <h3>Open work</h3>
+          <p>{allOpen.length} unassigned in this sprint</p>
+        </div>
+        {onDock ? (
+          <button type="button" className="su-btn su-btn-sm" title="Put Open work back in the standup's window" onClick={onDock}>
+            Put back
+          </button>
+        ) : onPopOut ? (
+          <button
+            type="button"
+            className="su-btn su-btn-sm"
+            title="Move Open work to a window of its own, out of a shared standup"
+            onClick={onPopOut}
+          >
+            Pop out ↗
+          </button>
+        ) : null}
       </header>
       {epics.length > 1 && (
         <div className="su-epics" role="group" aria-label="Filter open work by epic">

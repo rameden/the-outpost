@@ -10,6 +10,7 @@ import { clearStandupDay, clearStandupNotes, loadStandupNotes, saveStandupNotes,
 import { newNote as newSidebarNote, notesNow, resetNotes as resetSidebarNotes } from "../stores/notes.store.ts";
 import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { STANDUP_NOW, makeStandup, makeStandupCamp, makeTicket } from "./standup.fixtures.ts";
+import { OPEN_WORK_PATH, OPEN_WORK_READY } from "./popout.ts";
 import { Standup } from "./Standup.tsx";
 
 vi.mock("../services/standup.service.ts", () => ({
@@ -756,5 +757,93 @@ describe("Parking Lot board notes (separate from sidebar notes)", () => {
     expect(screen.queryByText("Board 10 note")).toBeNull();
     expect(loadStandupNotes(10).map((n) => n.title)).toEqual(["Board 10 note"]);
     expect(loadStandupNotes(20).map((n) => n.title)).toEqual(["Board 20 note"]);
+  });
+});
+
+describe("Open work in a window of its own", () => {
+  // A stand-in for the window the browser would open: a frame's, which has a document to draw into.
+  function standInWindow() {
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    const win = frame.contentWindow!;
+    const close = vi.fn(() => { Object.defineProperty(win, "closed", { value: true, configurable: true }); });
+    Object.defineProperty(win, "close", { value: close, configurable: true });
+    const ready = () => act(() => {
+      window.dispatchEvent(new MessageEvent("message", { source: win, origin: location.origin, data: { type: OPEN_WORK_READY } }));
+    });
+    return { frame, win, close, ready };
+  }
+
+  test("pops out, widens the tickets, assigns from the window and comes back", async () => {
+    const fixture = makeStandup();
+    mockedFetch.mockResolvedValue(fixture);
+    const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
+    mockedAssign.mockResolvedValue({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: null });
+    const { frame, win, close, ready } = standInWindow();
+    const open = vi.spyOn(window, "open").mockReturnValue(win);
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    // By default it's in the standup's window.
+    expect(screen.getByRole("complementary", { name: "Open work" })).toBeTruthy();
+    expect(document.querySelector(".su-main-wide")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pop out ↗" }));
+    expect(open).toHaveBeenCalledWith(location.origin + OPEN_WORK_PATH, expect.any(String), expect.any(String));
+    // Gone from the standup at once, and the tickets take its place.
+    expect(screen.queryByRole("complementary", { name: "Open work" })).toBeNull();
+    expect(document.querySelector(".su-main.su-main-wide")).toBeTruthy();
+
+    // The window says it's ready and is drawn into.
+    ready();
+    const away = within(win.document.body);
+    const panel = away.getByRole("complementary", { name: "Open work" });
+    expect(win.document.title).toBe("Open work · Standup");
+
+    // Assigning works from there, and says so there, not in the shared window.
+    fireEvent.click(within(panel).getByRole("button", { name: /MP-863/ }));
+    expect(mockedAssign).toHaveBeenCalledWith("MP-863", "acc-ra");
+    expect(await away.findByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+
+    // Escape in that window doesn't close the standup.
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(screen.getByRole("heading", { level: 3, name: "Ryley Ameden" })).toBeTruthy();
+
+    // Put back: the window closes and the panel is home.
+    fireEvent.click(away.getByRole("button", { name: "Put back" }));
+    expect(close).toHaveBeenCalled();
+    expect(screen.getByRole("complementary", { name: "Open work" })).toBeTruthy();
+    expect(document.querySelector(".su-main-wide")).toBeNull();
+    frame.remove();
+  });
+
+  test("closing the window, or the standup, brings it home; a blocked pop-up says so", async () => {
+    mockedFetch.mockResolvedValue(makeStandup());
+    const { frame, win, close, ready } = standInWindow();
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const { unmount } = render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pop out ↗" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/Allow pop-ups/);
+    expect(screen.getByRole("complementary", { name: "Open work" })).toBeTruthy();
+
+    open.mockReturnValue(win);
+    fireEvent.click(screen.getByRole("button", { name: "Pop out ↗" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    ready();
+    expect(within(win.document.body).getByRole("complementary", { name: "Open work" })).toBeTruthy();
+
+    // Closed by hand: the standup notices and takes the panel back.
+    Object.defineProperty(win, "closed", { value: true, configurable: true });
+    await waitFor(() => expect(screen.getByRole("complementary", { name: "Open work" })).toBeTruthy());
+
+    // Out again, then the standup closes: the window goes with it.
+    Object.defineProperty(win, "closed", { value: false, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Pop out ↗" }));
+    unmount();
+    expect(close).toHaveBeenCalled();
+    frame.remove();
   });
 });
