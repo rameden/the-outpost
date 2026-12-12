@@ -78,10 +78,12 @@ test("condensed opens no step, out or back, until you do; detailed opens every s
   send(store, ...events);
   expect(rows()).toEqual([[at(60), "Scout", "Survey four harnesses", "done", "2m 10s"], [at(200), "Scribe", "Write the doc", "working", "10s"]]);
   expect(open()).toEqual(["false", "false"]);
-  expect(lines()).toEqual([]);
+  expect(lines()).toEqual(["readnotes/findings.mdnow"]); // the step that's out says the call it's on, closed as it is
+  expect(document.querySelectorAll(".lg-doing")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: /Scribe/ }));
   expect(open()).toEqual(["false", "true"]);
   expect(lines()).toEqual(["readnotes/findings.mdnow"]);
+  expect(document.querySelector(".lg-doing")).toBeNull(); // open, the line is the step's own
   first.unmount();
 
   const again = createFeedStore();

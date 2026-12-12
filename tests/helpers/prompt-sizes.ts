@@ -106,10 +106,12 @@ export const BUDGETS: Record<CrewId, Record<PartName, number>> = {
   // Measured 12/11/2026 (fixed, steady, moving, tools): 18,246 324 5,055 27,782 · 6,179 324 1,408 15,464 ·
   // 6,586 324 1,411 16,758 · 7,421 324 1,420 26,914 · 10,175 324 1,411 16,969 · 8,529 324 1,407 27,804.
   // Each is that plus 5%, rounded up to the next hundred.
+  // The crew's fixed parts, set again the same day for "Saying where you are" (465 characters, agent.service.ts):
+  // measured 6,644 · 7,051 · 7,886 · 10,640 · 8,994, plus 5%.
   quartermaster: { fixed: 19_200, steady: 400, moving: 5_400, tools: 29_200 },
-  scout:         { fixed:  6_500, steady: 400, moving: 1_500, tools: 16_300 },
-  scribe:        { fixed:  7_000, steady: 400, moving: 1_500, tools: 17_600 },
-  artificer:     { fixed:  7_800, steady: 400, moving: 1_500, tools: 28_300 },
-  warden:        { fixed: 10_700, steady: 400, moving: 1_500, tools: 17_900 },
-  wizard:        { fixed:  9_000, steady: 400, moving: 1_500, tools: 29_200 },
+  scout:         { fixed:  7_000, steady: 400, moving: 1_500, tools: 16_300 },
+  scribe:        { fixed:  7_500, steady: 400, moving: 1_500, tools: 17_600 },
+  artificer:     { fixed:  8_300, steady: 400, moving: 1_500, tools: 28_300 },
+  warden:        { fixed: 11_200, steady: 400, moving: 1_500, tools: 17_900 },
+  wizard:        { fixed:  9_500, steady: 400, moving: 1_500, tools: 29_200 },
 };

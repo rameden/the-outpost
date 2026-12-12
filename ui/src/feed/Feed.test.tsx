@@ -200,9 +200,11 @@ test("condensed (the default) folds a stretch of tool calls into one row that op
   // The newest thing in a run that's going is closed all the same, and so it stays once the run moves on to its reply.
   const head = screen.getByRole("button", { name: /Read 2 files, 1 search, ran 1 command/ });
   expect(head.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText('{"command":"ls"}')).toBeNull();
+  expect(screen.queryByText('{"path":"a.ts"}')).toBeNull();
+  expect(screen.getByText('{"command":"ls"}').closest(".lg-doing")).toBeTruthy(); // closed, it still says the call it's on now
   send(store, { type: "text", ...qm, text: "Found it", expeditionId: "exp-c" });
   expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText('{"command":"ls"}')).toBeNull();
   expect(screen.queryByText('{"path":"a.ts"}')).toBeNull();
   fireEvent.click(head);
   expect(screen.getByText('{"path":"a.ts"}')).toBeTruthy();
