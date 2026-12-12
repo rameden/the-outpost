@@ -149,7 +149,7 @@ const MAX_NOTE_TITLE = 120;
 const MAX_GROUP_NAME = 40;
 
 export const GROUP_PALETTE_SIZE = 6;
-export const SUGGESTED_STANDUP_GROUPS = ["Engineers", "QA", "UX"] as const;
+export const SUGGESTED_STANDUP_GROUPS = ["Engineers", "QA", "UX", "Exec"] as const;
 
 function boardKeySuffix(boardId: number | null | undefined): string {
   return typeof boardId === "number" && Number.isInteger(boardId) && boardId > 0
@@ -271,12 +271,17 @@ export type StandupGroup = {
   id: string;
   name: string;
   color: number; // fixed palette index 0..GROUP_PALETTE_SIZE-1
+  pinLast: boolean; // keep after unpinned groups and Ungrouped on shuffle
 };
 
 export type StandupGroupsState = {
   groups: StandupGroup[];
   members: Record<string, string>; // Jira accountId -> StandupGroup.id
 };
+
+export function isDefaultPinLastGroupName(name: string): boolean {
+  return name.trim().toLowerCase() === "exec";
+}
 
 export function standupGroupsKey(boardId: number | null | undefined): string {
   return `${GROUPS_KEY_PREFIX}${boardKeySuffix(boardId)}`;
@@ -344,7 +349,8 @@ export function loadStandupGroups(boardId: number | null | undefined): StandupGr
         if (seenIds.has(id) || seenNames.has(lower)) continue;
         seenIds.add(id);
         seenNames.add(lower);
-        groups.push({ id, name, color: normalizeGroupColor(r.color, groups.length) });
+        const pinLast = typeof r.pinLast === "boolean" ? r.pinLast : isDefaultPinLastGroupName(name);
+        groups.push({ id, name, color: normalizeGroupColor(r.color, groups.length), pinLast });
       }
     }
 
@@ -375,6 +381,7 @@ export function saveStandupGroups(boardId: number | null | undefined, state: Sta
       id: g.id,
       name: g.name.trim().slice(0, MAX_GROUP_NAME),
       color: normalizeGroupColor(g.color, i),
+      pinLast: Boolean(g.pinLast),
     })),
     members: pruneMembers(state.members, validIds),
   };
@@ -389,6 +396,7 @@ export function createStandupGroup(
   state: StandupGroupsState,
   rawName: string,
   id?: string,
+  pinLast?: boolean,
 ): { state: StandupGroupsState; group: StandupGroup | null } {
   const name = rawName.trim().slice(0, MAX_GROUP_NAME);
   if (!name) return { state, group: null };
@@ -404,10 +412,24 @@ export function createStandupGroup(
     id: groupId,
     name,
     color: pickNextGroupColor(state.groups),
+    pinLast: typeof pinLast === "boolean" ? pinLast : isDefaultPinLastGroupName(name),
   };
   return {
     state: { groups: [...state.groups, group], members: { ...state.members } },
     group,
+  };
+}
+
+export function setStandupGroupPinLast(
+  state: StandupGroupsState,
+  groupId: string,
+  pinLast: boolean,
+): StandupGroupsState {
+  const existing = state.groups.find((g) => g.id === groupId);
+  if (!existing || existing.pinLast === pinLast) return state;
+  return {
+    groups: state.groups.map((g) => (g.id === groupId ? { ...g, pinLast } : g)),
+    members: { ...state.members },
   };
 }
 

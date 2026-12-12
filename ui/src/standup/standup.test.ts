@@ -26,6 +26,7 @@ import {
   saveStandupGroups,
   saveStandupNotes,
   setPersonGroup,
+  setStandupGroupPinLast,
   standupGroupsKey,
   standupNotesKey,
   SUGGESTED_STANDUP_GROUPS,
@@ -451,7 +452,7 @@ describe("per-board team groups store", () => {
     expect(standupGroupsKey(6982)).toBe("camp-standup-groups-6982");
     expect(standupGroupsKey(null)).toBe("camp-standup-groups-default");
     expect(standupGroupsKey(undefined)).toBe("camp-standup-groups-default");
-    expect(SUGGESTED_STANDUP_GROUPS).toEqual(["Engineers", "QA", "UX"]);
+    expect(SUGGESTED_STANDUP_GROUPS).toEqual(["Engineers", "QA", "UX", "Exec"]);
 
     let st = emptyStandupGroups();
     const gEng = createStandupGroup(st, "Engineers", "g-eng");
@@ -478,11 +479,11 @@ describe("per-board team groups store", () => {
     st = setPersonGroup(st, "acc-ra", "g-ux");
     expect(st.members).toEqual({ "acc-ra": "g-ux", "acc-da": "g-qa" });
 
-    // Rename preserves members and colour; allows case-only rename on self, rejects collision with another group.
+    // Rename preserves members, colour, and pinLast; allows case-only rename on self, rejects collision with another group.
     const renamed = renameStandupGroup(st, "g-qa", "Quality");
     expect(renamed.renamed).toBe(true);
     st = renamed.state;
-    expect(st.groups.find((g) => g.id === "g-qa")).toEqual({ id: "g-qa", name: "Quality", color: 1 });
+    expect(st.groups.find((g) => g.id === "g-qa")).toEqual({ id: "g-qa", name: "Quality", color: 1, pinLast: false });
     expect(renameStandupGroup(st, "g-qa", "quality").renamed).toBe(true);
     expect(renameStandupGroup(st, "g-qa", "engineers").renamed).toBe(false);
     expect(renameStandupGroup(st, "g-qa", "  ").renamed).toBe(false);
@@ -532,14 +533,55 @@ describe("per-board team groups store", () => {
     const loaded = loadStandupGroups(10);
     expect(loaded).toEqual({
       groups: [
-        { id: "g1", name: "Engineers", color: 0 },
-        { id: "g3", name: "QA", color: 3 },
+        { id: "g1", name: "Engineers", color: 0, pinLast: false },
+        { id: "g3", name: "QA", color: 3, pinLast: false },
       ],
       members: { "acc-ra": "g1" },
     });
 
     localStorage.setItem(standupGroupsKey(10), "{broken");
     expect(loadStandupGroups(10)).toEqual(emptyStandupGroups());
+  });
+
+  test("defaults Exec (case-insensitive, trimmed) to pinLast=true on create and legacy load, while preserving explicit saved overrides", () => {
+    let st = emptyStandupGroups();
+    const gEng = createStandupGroup(st, "Engineers", "g-eng");
+    expect(gEng.group?.pinLast).toBe(false);
+    st = gEng.state;
+
+    const gExec = createStandupGroup(st, "  exec  ", "g-exec");
+    expect(gExec.group).toMatchObject({ id: "g-exec", name: "exec", pinLast: true });
+    st = gExec.state;
+
+    // Explicit toggle off persists and survives reload without silently reverting to true.
+    st = setStandupGroupPinLast(st, "g-exec", false);
+    st = setStandupGroupPinLast(st, "g-eng", true);
+    saveStandupGroups(10, st);
+    expect(loadStandupGroups(10).groups).toEqual([
+      { id: "g-eng", name: "Engineers", color: 0, pinLast: true },
+      { id: "g-exec", name: "exec", color: 1, pinLast: false },
+    ]);
+
+    // Renaming a group does not silently change its pinLast setting.
+    const renamed = renameStandupGroup(st, "g-eng", "Platform");
+    expect(renamed.state.groups.find((g) => g.id === "g-eng")?.pinLast).toBe(true);
+
+    // Old saved data without pinLast: non-Exec defaults to false, existing Exec defaults to true.
+    localStorage.setItem(standupGroupsKey(20), JSON.stringify({
+      groups: [
+        { id: "old-eng", name: "Engineers", color: 0 },
+        { id: "old-qa", name: "QA", color: 1 },
+        { id: "old-exec", name: "EXEC", color: 2 },
+      ],
+      members: { "acc-ra": "old-eng", "acc-da": "old-exec" },
+    }));
+    const migrated = loadStandupGroups(20);
+    expect(migrated.groups).toEqual([
+      { id: "old-eng", name: "Engineers", color: 0, pinLast: false },
+      { id: "old-qa", name: "QA", color: 1, pinLast: false },
+      { id: "old-exec", name: "EXEC", color: 2, pinLast: true },
+    ]);
+    expect(migrated.members).toEqual({ "acc-ra": "old-eng", "acc-da": "old-exec" });
   });
 });
 
@@ -638,6 +680,94 @@ describe("grouped ordering, grouped shuffle, and group-safe manual reorder", () 
     // When no one is grouped, matches plain shuffleOrder with the same random source.
     expect(shuffleGroupedPeople(visible, emptyStandupGroups(), seededRandom(7)).map((p) => p.id))
       .toEqual(shuffleOrder(visible, seededRandom(7)).map((p) => p.id));
+  });
+
+  test("shuffleGroupedPeople places unpinned groups shuffled, then Ungrouped, then pinned Exec last across many seeds", () => {
+    let st = emptyStandupGroups();
+    st = createStandupGroup(st, "Exec", "g-exec").state; // defaults to pinLast=true
+    st = createStandupGroup(st, "Engineers", "g-eng").state;
+    st = createStandupGroup(st, "QA", "g-qa").state;
+
+    // 9 visible people: Exec starts at the FRONT to prove shuffle moves it to the very end,
+    // plus 1 hidden Exec member (acc-eb) that must remain hidden.
+    const visible = FIXTURE_PEOPLE.slice(0, 9);
+    for (const id of ["acc-ra", "acc-da", "acc-eb"]) st = setPersonGroup(st, id, "g-exec");
+    for (const id of ["acc-kw", "acc-kg"]) st = setPersonGroup(st, id, "g-eng");
+    for (const id of ["acc-ny", "acc-st"]) st = setPersonGroup(st, id, "g-qa");
+    // acc-ss, acc-jp, acc-ml are Ungrouped
+
+    const seenUnpinnedOrders = new Set<string>();
+    const seenExecMemberOrders = new Set<string>();
+
+    for (let seed = 1; seed <= 50; seed++) {
+      const shuffled = shuffleGroupedPeople(visible, st, seededRandom(seed * 2654435761));
+      expect(shuffled).toHaveLength(visible.length);
+      expect(shuffled.some((p) => p.id === "acc-eb")).toBe(false);
+
+      const runs = routeGroupRuns(shuffled, st);
+      expect(runs).toHaveLength(4);
+      // Unpinned groups first (shuffled among themselves), then Ungrouped, then Exec last.
+      expect(runs.slice(0, 2).map((r) => r.id).sort()).toEqual(["g-eng", "g-qa"]);
+      expect(runs[2].id).toBeNull();
+      expect(runs[2].people.map((p) => p.id).sort()).toEqual(["acc-jp", "acc-ml", "acc-ss"]);
+      expect(runs[3].id).toBe("g-exec");
+      expect(runs[3].people.map((p) => p.id).sort()).toEqual(["acc-da", "acc-ra"]);
+
+      // Normalization via orderPeopleByGroups preserves Ungrouped before trailing pinned Exec.
+      expect(orderPeopleByGroups(shuffled, st).map((p) => p.id)).toEqual(shuffled.map((p) => p.id));
+
+      seenUnpinnedOrders.add(runs.slice(0, 2).map((r) => r.id).join(","));
+      seenExecMemberOrders.add(runs[3].people.map((p) => p.id).join(","));
+    }
+
+    expect(seenUnpinnedOrders.size).toBe(2);
+    expect(seenExecMemberOrders.size).toBe(2);
+  });
+
+  test("shuffleGroupedPeople preserves saved relative order among multiple pinned groups while shuffling members inside each", () => {
+    let st = emptyStandupGroups();
+    st = createStandupGroup(st, "Engineers", "g-eng").state;
+    st = createStandupGroup(st, "Leadership", "g-lead").state;
+    st = setStandupGroupPinLast(st, "g-lead", true);
+    st = createStandupGroup(st, "Exec", "g-exec").state;
+
+    // 8 visible people: Eng (ra, da), Lead (kw, kg), Ungrouped (ny), Exec (st, ss, jp)
+    const visible = FIXTURE_PEOPLE.slice(0, 8);
+    st = setPersonGroup(st, "acc-ra", "g-eng");
+    st = setPersonGroup(st, "acc-da", "g-eng");
+    st = setPersonGroup(st, "acc-kw", "g-lead");
+    st = setPersonGroup(st, "acc-kg", "g-lead");
+    // acc-ny is Ungrouped
+    st = setPersonGroup(st, "acc-st", "g-exec");
+    st = setPersonGroup(st, "acc-ss", "g-exec");
+    st = setPersonGroup(st, "acc-jp", "g-exec");
+
+    const seenLeadOrders = new Set<string>();
+    const seenExecOrders = new Set<string>();
+
+    for (let seed = 1; seed <= 30; seed++) {
+      const shuffled = shuffleGroupedPeople(visible, st, seededRandom(seed));
+      const runs = routeGroupRuns(shuffled, st);
+      expect(runs.map((r) => r.id)).toEqual(["g-eng", null, "g-lead", "g-exec"]);
+      seenLeadOrders.add(runs[2].people.map((p) => p.id).join(","));
+      seenExecOrders.add(runs[3].people.map((p) => p.id).join(","));
+    }
+    expect(seenLeadOrders.size).toBe(2);
+    expect(seenExecOrders.size).toBeGreaterThan(1);
+
+    // Manually moving Exec above Leadership flips their saved relative order, and subsequent shuffles keep it.
+    const afterShuffle = shuffleGroupedPeople(visible, st, seededRandom(1));
+    const reordered = moveGroupRun(afterShuffle, "g-exec", -1, st);
+    expect(routeGroupRuns(reordered, st).map((r) => r.id)).toEqual(["g-eng", null, "g-exec", "g-lead"]);
+
+    for (let seed = 1; seed <= 20; seed++) {
+      const reshuffled = shuffleGroupedPeople(reordered, st, seededRandom(seed));
+      expect(routeGroupRuns(reshuffled, st).map((r) => r.id)).toEqual(["g-eng", null, "g-exec", "g-lead"]);
+    }
+
+    // Manual ↑ reorder can still move a pinned group above unpinned groups (only shuffle enforces pinLast).
+    const execUpAgain = moveGroupRun(reordered, "g-exec", -1, st);
+    expect(routeGroupRuns(execUpAgain, st).map((r) => r.id)).toEqual(["g-exec", "g-eng", null, "g-lead"]);
   });
 
   test("movePersonWithinGroup blocks cross-group moves and moveGroupRun reorders whole named groups ahead of Ungrouped", () => {

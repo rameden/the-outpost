@@ -964,9 +964,10 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     const panel = await screen.findByRole("dialog", { name: "People on the route" });
     fireEvent.click(within(panel).getByRole("button", { name: "+ Engineers" }));
     fireEvent.click(within(panel).getByRole("button", { name: "+ QA" }));
-    // Created suggestions disappear; UX remains offered.
+    // Created suggestions disappear; UX and Exec remain offered.
     expect(within(panel).queryByRole("button", { name: "+ Engineers" })).toBeNull();
     expect(within(panel).getByRole("button", { name: "+ UX" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "+ Exec" })).toBeTruthy();
 
     // Custom group creation + duplicate rejection.
     const newInput = within(panel).getByLabelText("New group name") as HTMLInputElement;
@@ -1082,6 +1083,85 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     );
     // Board 10's saved groups were not overwritten.
     expect(loadStandupGroups(10).groups[0].name).toBe("Core");
+  });
+
+  test("Exec suggestion defaults to Keep last on shuffle, toggle persists and controls shuffle placement, and manual reorder stays free", async () => {
+    const base = makeStandup();
+    const five = base.people.slice(0, 5); // Ryley, Dana, Kira, Kenji, Nadia
+    mockedFetch.mockResolvedValue({ ...base, people: five });
+    mockedSearch.mockResolvedValue([]);
+    mockedSave.mockImplementation(async (patch) => ({
+      boardId: 10,
+      people: patch.people ?? [],
+      hidden: patch.hidden ?? [],
+    }));
+
+    render(<Standup S={makeStandupCamp({ boardId: 10 })} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    // Open People panel and create Exec, Engineers, QA via one-click suggestions.
+    fireEvent.click(screen.getByRole("button", { name: "People" }));
+    const panel = await screen.findByRole("dialog", { name: "People on the route" });
+    fireEvent.click(within(panel).getByRole("button", { name: "+ Exec" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "+ Engineers" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "+ QA" }));
+
+    const execToggle = within(panel).getByRole("button", { name: "Keep Exec last on shuffle" });
+    const engToggle = within(panel).getByRole("button", { name: "Keep Engineers last on shuffle" });
+    const qaToggle = within(panel).getByRole("button", { name: "Keep QA last on shuffle" });
+    expect(execToggle.getAttribute("aria-pressed")).toBe("true");
+    expect(execToggle.getAttribute("title")).toBe("Keep last on shuffle");
+    expect(engToggle.getAttribute("aria-pressed")).toBe("false");
+    expect(qaToggle.getAttribute("aria-pressed")).toBe("false");
+
+    // Assign Ryley (first!) to Exec, Dana + Kira to Engineers, Kenji to QA, Nadia stays Ungrouped.
+    const savedGroups = loadStandupGroups(10);
+    const execId = savedGroups.groups.find((g) => g.name === "Exec")!.id;
+    const engId = savedGroups.groups.find((g) => g.name === "Engineers")!.id;
+    const qaId = savedGroups.groups.find((g) => g.name === "QA")!.id;
+    fireEvent.change(within(panel).getByLabelText("Group for Ryley Ameden"), { target: { value: execId } });
+    fireEvent.change(within(panel).getByLabelText("Group for Dana Alvarez"), { target: { value: engId } });
+    fireEvent.change(within(panel).getByLabelText("Group for Kira Wu"), { target: { value: engId } });
+    fireEvent.change(within(panel).getByLabelText("Group for Kenji Goto"), { target: { value: qaId } });
+
+    // Shuffle puts unpinned groups first, then Ungrouped (Nadia), then Exec (Ryley) last.
+    mockedSave.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle order" }));
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledTimes(1));
+    const shuffledIds = mockedSave.mock.calls[0][0].people!.map((p) => p.id);
+    expect(shuffledIds[3]).toBe("acc-ny"); // Ungrouped before Exec
+    expect(shuffledIds[4]).toBe("acc-ra"); // Exec truly last
+
+    // Rendered trail bands also show Ungrouped before Exec (not re-sorted back after Exec).
+    const route = screen.getByRole("navigation", { name: "Standup route" });
+    const bands = [...route.querySelectorAll(".su-group-band")].map((b) => b.textContent?.trim());
+    expect(bands.slice(2)).toEqual(["Ungrouped", "Exec"]);
+
+    // Manual ↑ reorder on Exec still works freely even while pinned.
+    mockedSave.mockClear();
+    fireEvent.click(within(panel).getByRole("button", { name: "Move group Exec up" }));
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledTimes(1));
+    const afterManualUp = mockedSave.mock.calls[0][0].people!.map((p) => p.id);
+    expect(afterManualUp.indexOf("acc-ra")).toBeLessThan(afterManualUp.indexOf("acc-ny"));
+
+    // Toggle Keep last OFF on Exec and ON on QA; persisted state reflects both changes.
+    fireEvent.click(execToggle);
+    fireEvent.click(qaToggle);
+    expect(execToggle.getAttribute("aria-pressed")).toBe("false");
+    expect(qaToggle.getAttribute("aria-pressed")).toBe("true");
+    expect(loadStandupGroups(10).groups.map((g) => [g.name, g.pinLast])).toEqual([
+      ["Exec", false],
+      ["Engineers", false],
+      ["QA", true],
+    ]);
+
+    // Shuffle now puts QA (Kenji) last after Ungrouped (Nadia), while Exec shuffles with Engineers.
+    mockedSave.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle order" }));
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledTimes(1));
+    const secondShuffle = mockedSave.mock.calls[0][0].people!.map((p) => p.id);
+    expect(secondShuffle[3]).toBe("acc-ny"); // Ungrouped
+    expect(secondShuffle[4]).toBe("acc-kg"); // QA now pinned last
   });
 
   test("People popover overrides global .popover bottom/left and constrains list rows without horizontal overflow", async () => {
