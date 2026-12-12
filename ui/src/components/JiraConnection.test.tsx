@@ -69,3 +69,32 @@ test("linked: it says where and as whom, and can be unlinked; set in the environ
   expect(screen.queryByRole("button", { name: "Unlink" })).toBeNull();
   expect(screen.getByText(/JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN/)).toBeTruthy();
 });
+
+test("linked: standup board picker loads boards, saves the choice, and shows Agile errors in plain words", async () => {
+  const refresh = vi.fn();
+  answer = (url) => {
+    if (url === "/api/jira/boards") {
+      return { json: { boards: [{ id: 6982, name: "Mira Platform Board", type: "scrum", projectKey: "MP", projectName: "Mira Platform" }] } };
+    }
+    return { json: { boardId: 6982, people: [], hidden: [] } };
+  };
+  const { rerender } = render(<JiraConnection S={on()} refresh={refresh} />);
+  const select = await screen.findByLabelText("Standup board") as HTMLSelectElement;
+  await waitFor(() => expect(screen.getByRole("option", { name: "Mira Platform Board (MP)" })).toBeTruthy());
+  expect(select.value).toBe("");
+
+  fireEvent.change(select, { target: { value: "6982" } });
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(calls.at(-1)).toEqual({ url: "/api/jira/standup/settings", body: { boardId: 6982 } });
+
+  // Clearing the board sends boardId: null
+  const withBoard = { ...on(), settings: { ...on().settings, standup: { boardId: 6982, people: [], hidden: [] } } } as unknown as CampState;
+  rerender(<JiraConnection S={withBoard} refresh={refresh} />);
+  fireEvent.change(select, { target: { value: "" } });
+  await waitFor(() => expect(calls.at(-1)).toEqual({ url: "/api/jira/standup/settings", body: { boardId: null } }));
+
+  // Reloading when Agile API returns 403 surfaces the plain error
+  answer = () => ({ status: 400, json: { error: "That Jira account or API token isn't allowed to read boards and sprints (the Agile API)." } });
+  fireEvent.click(screen.getByRole("button", { name: "Reload boards" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Agile API");
+});

@@ -36,9 +36,11 @@ import { campFile } from "../../config/paths.js";
 
 export const JIRA_PATH = campFile("jira.json");
 export type JiraCredentials = { siteUrl: string; email: string; apiToken: string };
+export type JiraCustomFields = { points?: string | null; flagged?: string | null };
 // What camp/jira.json holds: who's linked, not the token. (apiToken: only in a file written
-// before the token went to the secret store; it's moved there the first time it's read.)
-type Saved = { siteUrl: string; email: string; apiToken?: string; accountId?: string; displayName?: string; connected?: string };
+// before the token went to the secret store; it's moved there the first time it's read.
+// fields: custom field ids discovered once from /rest/api/3/field for this site.)
+type Saved = { siteUrl: string; email: string; apiToken?: string; accountId?: string; displayName?: string; connected?: string; fields?: JiraCustomFields };
 // What the page is told: never the token.
 // filter: which tickets are pulled in (JQL), a setting for the whole camp.
 // tokenStore, tokenPlace: where this machine keeps a linked account's token, as a kind and in
@@ -81,29 +83,63 @@ const mediaHost = (u: URL) => (u.protocol === "https:" && MEDIA_HOST.test(u.host
 
 // ---------- The client ----------
 const ISSUE_FIELDS = ["summary", "description", "priority", "issuetype", "status", "labels", "reporter", "updated", "project", "parent"];
+export type JiraComment = { author?: { accountId?: string; displayName?: string }; body?: unknown; created?: string };
 export type JiraIssue = {
   id: string; key: string;
   fields: {
     summary?: string; description?: unknown; labels?: string[]; updated?: string;
-    priority?: { name?: string } | null; issuetype?: { name?: string } | null; status?: { name?: string; statusCategory?: { key?: string } } | null;
-    reporter?: { displayName?: string } | null; assignee?: { displayName?: string } | null; project?: { key?: string; name?: string } | null;
+    priority?: { name?: string } | null; issuetype?: { name?: string } | null; status?: { id?: string; name?: string; statusCategory?: { key?: string } } | null;
+    reporter?: { displayName?: string } | null; assignee?: { accountId?: string; displayName?: string } | null; project?: { key?: string; name?: string } | null;
     // What the ticket sits under: the epic for a story or task, the story for a sub-task.
     parent?: { key?: string; fields?: { summary?: string; issuetype?: { name?: string } | null } } | null;
-    comment?: { comments?: { author?: { displayName?: string }; body?: unknown; created?: string }[]; total?: number } | null;
+    comment?: { comments?: JiraComment[]; total?: number } | null;
     attachment?: JiraAttachment[] | null;
   };
 };
 
+// Raw shapes returned by Jira's Agile and REST v3 endpoints used by standup.service.ts.
+export type JiraBoard = { id: number; name: string; type: string; location?: { projectId?: number; projectKey?: string; projectName?: string } | null };
+export type JiraBoardConfig = {
+  id: number; name?: string; type?: string;
+  location?: { projectId?: number; projectKey?: string; projectName?: string } | null;
+  columnConfig?: { columns?: { name: string; statuses?: { id: string }[] }[] };
+  estimation?: { type?: string; field?: { fieldId?: string; displayName?: string } | null } | null;
+};
+export type JiraSprint = { id: number; name: string; state?: string; startDate?: string | null; endDate?: string | null; originBoardId?: number };
+export type JiraField = { id: string; name: string; custom?: boolean; schema?: { type?: string; custom?: string } };
+export type JiraChangelogHistory = {
+  id?: string; created?: string;
+  items?: { field?: string; fieldId?: string; from?: string | null; fromString?: string | null; to?: string | null; toString?: string | null }[];
+};
+export type JiraChangelog = { startAt?: number; maxResults?: number; total?: number; histories?: JiraChangelogHistory[] };
+export type JiraSprintIssue = {
+  id: string; key: string;
+  fields: {
+    summary?: string; created?: string; updated?: string; statuscategorychangedate?: string; flagged?: boolean;
+    issuetype?: { name?: string; subtask?: boolean; hierarchyLevel?: number } | null;
+    status?: { id?: string; name?: string; statusCategory?: { key?: string } } | null;
+    assignee?: { accountId?: string; displayName?: string } | null;
+    parent?: { key?: string; fields?: { summary?: string; issuetype?: { name?: string; hierarchyLevel?: number } | null } } | null;
+    epic?: { key?: string; name?: string; summary?: string } | null;
+    comment?: { comments?: JiraComment[]; total?: number } | null;
+    [customField: string]: unknown;
+  };
+  changelog?: JiraChangelog;
+};
+export type JiraUser = { accountId: string; displayName: string; active?: boolean; accountType?: string };
+
 // A file on a ticket: a screenshot pasted into it, a design, a log.
 export type JiraAttachment = { id: string; filename?: string; mimeType?: string; size?: number; created?: string };
 
-function describe(status: number, body: string): string {
+function describe(status: number, body: string, agile = false): string {
   let detail = "";
   try {
     const j = JSON.parse(body) as { errorMessages?: string[]; errors?: Record<string, string> };
     detail = [...(j.errorMessages ?? []), ...Object.values(j.errors ?? {})].join(" ").trim();
   } catch { /* not JSON: the status says enough */ }
-  const base = status === 401 ? "Jira didn't accept that email and API token."
+  const base = agile && (status === 401 || status === 403)
+    ? "That Jira account or API token isn't allowed to read boards and sprints (the Agile API)."
+    : status === 401 ? "Jira didn't accept that email and API token."
     : status === 403 ? "That Jira account isn't allowed to do this."
     : status === 404 ? "Jira couldn't find that (check the address, or the ticket's key)."
     : status === 400 ? "Jira refused the request."
@@ -138,7 +174,7 @@ export function jiraClient(creds: JiraCredentials) {
         continue;
       }
       const text = await res.text();
-      if (!res.ok) throw new JiraError(describe(res.status, text), res.status, [400, 401, 403, 404].includes(res.status));
+      if (!res.ok) throw new JiraError(describe(res.status, text, path.startsWith("/rest/agile/")), res.status, [400, 401, 403, 404].includes(res.status));
       return (text ? JSON.parse(text) : undefined) as T;
     }
   }
@@ -190,6 +226,71 @@ export function jiraClient(creds: JiraCredentials) {
       }
       return { issues: issues.slice(0, limit), more: !!nextPageToken || issues.length > limit };
     },
+    // Agile boards, configuration, active sprints, sprint issues, custom fields, status histories
+    // and assignable users: raw calls for standup.service.ts.
+    async boards(opts: { type?: string; name?: string } = {}): Promise<JiraBoard[]> {
+      const out: JiraBoard[] = [];
+      let startAt = 0;
+      for (let n = 0; n < 20; n++) {
+        const q = new URLSearchParams({ startAt: String(startAt), maxResults: "50" });
+        if (opts.type) q.set("type", opts.type);
+        if (opts.name) q.set("name", opts.name);
+        const r = await call<{ values?: JiraBoard[]; isLast?: boolean; total?: number; maxResults?: number }>("GET", `/rest/agile/1.0/board?${q}`);
+        const batch = r.values ?? [];
+        out.push(...batch);
+        if (!batch.length || r.isLast) break;
+        startAt += batch.length;
+        if (typeof r.total === "number" && startAt >= r.total) break;
+      }
+      return out;
+    },
+    board: (id: number) => call<JiraBoard>("GET", `/rest/agile/1.0/board/${encodeURIComponent(String(id))}`),
+    boardConfig: (id: number) => call<JiraBoardConfig>("GET", `/rest/agile/1.0/board/${encodeURIComponent(String(id))}/configuration`),
+    activeSprints: async (boardId: number): Promise<JiraSprint[]> =>
+      (await call<{ values?: JiraSprint[] }>("GET", `/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/sprint?state=active`)).values ?? [],
+    async sprintIssues(boardId: number, sprintId: number, fields: string[], opts: { expand?: string[] } = {}): Promise<JiraSprintIssue[]> {
+      const out: JiraSprintIssue[] = [];
+      let startAt = 0;
+      for (let n = 0; n < 20; n++) {
+        const q = new URLSearchParams({ startAt: String(startAt), maxResults: "100", fields: fields.join(",") });
+        if (opts.expand?.length) q.set("expand", opts.expand.join(","));
+        const r = await call<{ issues?: JiraSprintIssue[]; startAt?: number; maxResults?: number; total?: number }>(
+          "GET",
+          `/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/sprint/${encodeURIComponent(String(sprintId))}/issue?${q}`,
+        );
+        const batch = r.issues ?? [];
+        out.push(...batch);
+        if (!batch.length) break;
+        startAt += batch.length;
+        if (typeof r.total === "number" && startAt >= r.total) break;
+        if (typeof r.total !== "number" && batch.length < (r.maxResults ?? 100)) break;
+      }
+      return out;
+    },
+    fields: () => call<JiraField[]>("GET", "/rest/api/3/field"),
+    async changelog(key: string): Promise<JiraChangelogHistory[]> {
+      const out: JiraChangelogHistory[] = [];
+      let startAt = 0;
+      for (let n = 0; n < 20; n++) {
+        const r = await call<{ values?: JiraChangelogHistory[]; isLast?: boolean; total?: number }>(
+          "GET",
+          `/rest/api/3/issue/${encodeURIComponent(key)}/changelog?startAt=${startAt}&maxResults=100`,
+        );
+        const batch = r.values ?? [];
+        out.push(...batch);
+        if (!batch.length || r.isLast) break;
+        startAt += batch.length;
+        if (typeof r.total === "number" && startAt >= r.total) break;
+      }
+      return out;
+    },
+    issueComments: async (key: string): Promise<JiraComment[]> =>
+      (await call<{ fields?: { comment?: { comments?: JiraComment[] } | null } }>("GET", `/rest/api/3/issue/${encodeURIComponent(key)}?fields=comment`)).fields?.comment?.comments ?? [],
+    assignableUsers: (projectKey: string, query = "", maxResults = 25) => {
+      const q = new URLSearchParams({ project: projectKey, maxResults: String(maxResults) });
+      if (query.trim()) q.set("query", query.trim());
+      return call<JiraUser[]>("GET", `/rest/api/3/user/assignable/search?${q}`);
+    },
   };
 }
 
@@ -216,8 +317,31 @@ function fromEnvironment(): JiraCredentials | null {
 const TRY_AGAIN_MS = 10 * 60_000;
 const moveFailed = new Map<string, { at: number; why: string }>(); // a token that wouldn't move out of jira.json
 const leftBehind = new Map<string, { at: number; why: string }>(); // a token that wouldn't leave the store when Jira was unlinked
+const fieldsCache = new Map<string, JiraCustomFields>(); // per folder + siteUrl, for env-var links without camp/jira.json
 const recent = (failed: { at: number } | undefined, now: number) => !!failed && now >= failed.at && now - failed.at < TRY_AGAIN_MS;
-export function forgetJiraTriesForTests() { moveFailed.clear(); leftBehind.clear(); }
+function clearFieldCache(here: string) {
+  for (const k of fieldsCache.keys()) if (k.startsWith(`${here}|`)) fieldsCache.delete(k);
+}
+export function forgetJiraTriesForTests() { moveFailed.clear(); leftBehind.clear(); fieldsCache.clear(); }
+
+// Custom field ids discovered once per Jira site (story points, flagged), kept alongside the link in camp/jira.json.
+export function cachedJiraFields(siteUrl: string): JiraCustomFields | null {
+  const s = record();
+  if (s && s.siteUrl === siteUrl && s.fields && typeof s.fields === "object") {
+    return { points: s.fields.points ?? null, flagged: s.fields.flagged ?? null };
+  }
+  const hit = fieldsCache.get(`${process.cwd()}|${siteUrl}`);
+  return hit ? { points: hit.points ?? null, flagged: hit.flagged ?? null } : null;
+}
+export function cacheJiraFields(siteUrl: string, fields: JiraCustomFields): void {
+  const clean: JiraCustomFields = { points: fields.points ?? null, flagged: fields.flagged ?? null };
+  fieldsCache.set(`${process.cwd()}|${siteUrl}`, clean);
+  const s = record();
+  if (s && s.siteUrl === siteUrl) {
+    try { writeJsonAtomic(JIRA_PATH, { ...s, fields: clean }, { mode: 0o600 }); }
+    catch { /* in-memory cache still holds it for this process */ }
+  }
+}
 
 // A link made before tokens went to the secret store has its token in camp/jira.json. Move it:
 // write it to the store, read it back from there, and only then rewrite the file without it. If
@@ -302,14 +426,14 @@ export async function connectJira(input: { siteUrl?: unknown; email?: unknown; a
   const saved: Saved = { siteUrl, email, accountId: me.accountId, displayName: me.displayName, connected: new Date().toISOString() };
   try { writeJsonAtomic(JIRA_PATH, saved, { mode: 0o600 }); } // a new file each time, so the mode always holds
   catch (e) { deleteSecret(JIRA_TOKEN); throw e; } // (no link without its record: the token isn't left behind)
-  moveFailed.delete(here); leftBehind.delete(here);
+  moveFailed.delete(here); leftBehind.delete(here); clearFieldCache(here);
   return jiraStatus();
 }
 // Forget the link: who was linked, and the token.
 export function disconnectJira(): JiraStatus {
   const here = process.cwd();
   rmSync(JIRA_PATH, { force: true });
-  moveFailed.delete(here);
+  moveFailed.delete(here); clearFieldCache(here);
   const gone = deleteSecret(JIRA_TOKEN);
   if (gone.ok) leftBehind.delete(here); else leftBehind.set(here, { at: Date.now(), why: gone.why });
   return jiraStatus();
@@ -321,6 +445,7 @@ function client() {
   if (l?.token) return jiraClient({ siteUrl: l.saved.siteUrl, email: l.saved.email, apiToken: l.token });
   throw new JiraError(l?.problem ?? "Jira isn't connected. The user can connect it in Settings → Connectors.", 400, true);
 }
+export function connectedJiraClient() { return client(); }
 
 // ---------- Reading tickets ----------
 const MAX_COMMENTS = 20;
