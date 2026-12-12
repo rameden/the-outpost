@@ -36,8 +36,8 @@
 //    folders are left alone. On macOS no .git or commondir can be made where there was none either,
 //    so "git worktree add" needs the approval too (the camp makes its own worktrees outside the
 //    sandbox). Nor, on either system, can the folder a repository is in be moved away or swapped
-//    for another: the working folder itself, and each repository found a few levels down in it
-//    when the command starts, with the folders above it. On Linux the rules cover the repositories
+//    for another: the working folder itself, and each repository found in it when the command
+//    starts, with the folders above it. On Linux the rules cover the repositories
 //    there when the command starts; bubblewrap can only cover a name that exists, so a .git or a
 //    .git/commondir made where there was none isn't refused there.
 //  - Nor a linked folder's hook settings (.outpost/, .claude/settings.json and settings.local.json),
@@ -73,7 +73,7 @@
 // sandbox has its own localhost.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { CAMP, CODE_ROOT } from "../../config/paths.js";
@@ -229,9 +229,9 @@ const TEMP_DIRS = ["/private/tmp", "/private/var/folders"];
 // macOS: the folders that can't be moved away or removed, so none can be swapped for another with a
 // .git of its own (a rename moves a folder and everything in it in one step, and the sandbox is
 // asked about the folder's own name only, never about the .git inside it): each writable folder
-// itself, and for each repository found a few levels down in it (the ones bubblewrap pins on
-// Linux, gitIn), the folder it is in and the folders between that and the writable one. By their
-// exact paths, so files and folders inside them are made, renamed and removed as before.
+// itself, and for each repository found in it (the ones bubblewrap pins on Linux, gitIn), the
+// folder it is in and the folders between that and the writable one. By their exact paths, so
+// files and folders inside them are made, renamed and removed as before.
 function heldFolders(plan: SandboxPlan): string[] {
   const held = new Set<string>();
   for (const root of [...plan.writable, ...(plan.writableAgain ?? [])]) {
@@ -348,7 +348,7 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   const bind = (p: string, forceReadOnly = false) => binds.set(p, !forceReadOnly && binds.get(p) !== false && writableAt(p));
   for (const p of [...writable, ...readOnly, ...again]) bind(p);
   // Git's config, hooks, submodule repositories and what points at them, in each repository found
-  // a few levels down in the writable folders (bubblewrap can only cover what is already there,
+  // in the writable folders (bubblewrap can only cover what is already there,
   // so a repository made inside the sandbox isn't covered until the next command). Each .git, a
   // worktree's or submodule's .git file, each worktree's folder under .git/worktrees and the
   // folders between it and the writable folder are made mount points of their own, which can't
@@ -386,26 +386,47 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
 }
 const within = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith("/") ? dir : dir + "/");
 const isDir = (p: string) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
-// Names matching `want` a few levels down (bwrap can't match a pattern the way sandbox-exec can).
-function namedIn(root: string, want: RegExp, depth: number): string[] {
+// Generated, dependency and cache folders never hold a repository of your own, and skipping them
+// keeps the walk cheap without a shallow depth cap.
+const WALK_SKIP = new Set([
+  "node_modules", ".git", ".pnpm-store", ".yarn",
+  ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache",
+  "dist", "build", "target", "coverage",
+  ".next", ".nuxt", ".turbo", ".vite", ".cache", ".parcel-cache", ".svelte-kit",
+  ".gradle", "Pods", "DerivedData",
+]);
+// Dirent.isDirectory() uses d_type without a stat syscall and never follows symlinks; fall back
+// to lstat only when a filesystem reports DT_UNKNOWN (all Dirent type checks false).
+const isSubdir = (dir: string, e: Dirent) =>
+  e.isDirectory() || (!e.isFile() && !e.isSymbolicLink() && !e.isSocket() && !e.isFIFO() && !e.isBlockDevice() && !e.isCharacterDevice() && isDir(join(dir, e.name)));
+// Names matching `want` under `root`. Breadth-first with a directory budget so deep repositories
+// are covered without hanging on huge or cyclical trees, and shallow entries are always found first.
+function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000): string[] {
   const out: string[] = [];
-  const walk = (dir: string, d: number) => {
-    let names: string[];
-    try { names = readdirSync(dir); } catch { return; }
-    for (const n of names) {
-      const p = join(dir, n);
-      if (want.test(n)) { out.push(p); continue; }
-      if (d > 0 && n !== "node_modules" && n !== ".git") { try { if (statSync(p).isDirectory()) walk(p, d - 1); } catch { /* gone */ } }
+  const queue: [dir: string, d: number][] = [[root, 0]];
+  let head = 0;
+  let dirs = 0;
+  while (head < queue.length && dirs < maxDirs && out.length < 500) {
+    const [dir, d] = queue[head++];
+    dirs++;
+    let entries: Dirent[];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (want.test(e.name)) {
+        out.push(join(dir, e.name));
+        if (out.length >= 500) break;
+        continue;
+      }
+      if (d < depth && !WALK_SKIP.has(e.name) && isSubdir(dir, e)) queue.push([join(dir, e.name), d + 1]);
     }
-  };
-  walk(root, depth);
-  return out.slice(0, 500);
+  }
+  return out;
 }
 const envFilesIn = (root: string) => namedIn(root, /^\.env/, 4);
 // The repositories in `root`: their .git folders (`root` itself, when it is one: a worktree's common
 // folder), and the .git files of worktrees and submodules, which say where theirs is.
 function gitIn(root: string): { dirs: string[]; files: string[] } {
-  const found = namedIn(root, /^\.git$/, 4);
+  const found = namedIn(root, /^\.git$/, Infinity);
   const isFile = (p: string) => { try { return lstatSync(p).isFile(); } catch { return false; } };
   return { dirs: [...(basename(root) === ".git" && isDir(root) ? [root] : []), ...found.filter(isDir)], files: found.filter(isFile) };
 }

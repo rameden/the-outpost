@@ -72,10 +72,10 @@ export function gitSafe(env: NodeJS.ProcessEnv, more: GitSetting[] = [], o: GitS
 // as the index, through its clean filter.)
 const PLAIN = new Set(["rev-parse", "rev-list", "for-each-ref", "update-ref", "symbolic-ref", "check-ref-format", "commit-tree",
   "cat-file", "ls-tree", "merge-base", "config", "init", "remote"]);
-export function gitNeedsOverrides(args: string[]): boolean {
+export function gitNeedsOverrides(args: string[], o: GitSafe = {}): boolean {
   const sub = args.find((a, i) => !a.startsWith("-") && args[i - 1] !== "-C" && args[i - 1] !== "-c");
   // (Asked to sign, or to show a file through its filters, even the plumbing runs a program.)
-  return !sub || !PLAIN.has(sub) || args.some((a) => /^(-S|--gpg-sign|--textconv|--filters)/.test(a));
+  return !sub || !PLAIN.has(sub) || (!!o.signing && sub === "commit-tree") || args.some((a) => /^(-S|--gpg-sign|--textconv|--filters)/.test(a));
 }
 
 // What a repository's own config may name for git to run, and what each is put back to when your
@@ -152,7 +152,7 @@ function overridesFrom(entries: { yours: boolean; key: string; value: string }[]
 // environment, so settings you gave in it (a credential helper for one push) count as yours.
 export async function gitSafeFor(dir: string, args: string[], env: NodeJS.ProcessEnv, o: GitSafe = {}): Promise<NodeJS.ProcessEnv> {
   const base = gitSafe(env, [], o);
-  if (!gitNeedsOverrides(args)) return base;
+  if (!gitNeedsOverrides(args, o)) return base;
   const more = await gitRepoOverrides(dir, base).catch(() => [] as GitSetting[]);
   return more.length ? gitSafe(env, more, o) : base;
 }

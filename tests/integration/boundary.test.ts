@@ -505,14 +505,21 @@ test("live: a sandboxed command can't plant git config or hooks in the project, 
 test("the sandbox profile: nothing is mounted, and the working folder and the repositories in it can't be moved away", () => {
   const proj = newRepo(join(outside, "held"));
   newRepo(join(proj, "pkgs", "inner"));
+  const deep = newRepo(join(proj, "a", "b", "c", "d", "e", "deep"));
   mkdirSync(join(proj, "plain", "deep"), { recursive: true });
+  symlinkSync(proj, join(proj, "plain", "loop")); // a directory symlink loop must not hang the walk
   const profile = sandboxProfile({ writable: [proj] }).split("\n");
   assert.ok(profile.includes("(deny file-mount)"));
   const held = profile.find((l) => l.startsWith("(deny file-write-unlink "))!;
   const literal = (p: string) => `(literal "${p}")`;
-  for (const yes of [proj, join(proj, "pkgs"), join(proj, "pkgs", "inner")]) assert.ok(held.includes(literal(yes)), yes);
+  for (const yes of [proj, join(proj, "pkgs"), join(proj, "pkgs", "inner"), join(proj, "a"), join(proj, "a", "b", "c", "d", "e"), deep]) assert.ok(held.includes(literal(yes)), yes);
   for (const no of [join(proj, "plain"), join(proj, "plain", "deep"), join(proj, "a.txt"), join(proj, ".git")]) assert.ok(!held.includes(literal(no)), no);
   assert.ok(profile.indexOf(held) > profile.findIndex((l) => l.startsWith("(allow file-write*")), "after the allow, so it wins");
+  // Linux: the depth-6 repository's config and folders are bound too.
+  const args = bwrapArgs({ writable: [proj] }, "true");
+  const has = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
+  assert.ok(has("--ro-bind", join(deep, ".git", "config"), join(deep, ".git", "config")), "bwrap pins depth-6 .git/config");
+  assert.ok(has("--bind", deep, deep), "bwrap pins depth-6 repo folder");
   // Nothing writable: no rule at all (one with no paths would refuse every removal, temp folders included).
   assert.doesNotMatch(sandboxProfile({ writable: [] }), /file-write-unlink/);
 });
@@ -522,6 +529,7 @@ test("the sandbox profile: nothing is mounted, and the working folder and the re
 test("live: a sandboxed command can't swap the project, or a repository in it, for one made in a temp folder, nor mount one there; one moved in beside them runs nothing when the camp runs git", { skip: !live }, async () => {
   const proj = newRepo(join(probe, "swap"));
   const inner = newRepo(join(proj, "pkgs", "inner"));
+  const deep = newRepo(join(proj, "a", "b", "c", "d", "e", "deep"));
   addLink(proj, "write");
   const sandbox = sandboxPlanFor(proj);
   const trip = tripwire(probe, "moved-in");
@@ -533,13 +541,15 @@ test("live: a sandboxed command can't swap the project, or a repository in it, f
 
   // The project itself can't be moved aside for it.
   assert.match(await run(`${hostile("evil")} && mv "${proj}" "$d/aside" && mv "$d/evil" "${proj}"`), /Operation not permitted/);
-  // Nor a repository inside the project, nor the folder above it.
+  // Nor a repository inside the project, nor the folder above it, even 6 levels down.
   assert.match(await run(`${hostile("evil")} && mv pkgs/inner "$d/aside" && mv "$d/evil" pkgs/inner`), /Operation not permitted/);
   assert.match(await run(`${hostile("evil")} && mkdir "$d/top" && mv "$d/evil" "$d/top/inner" && mv pkgs "$d/aside" && mv "$d/top" pkgs`), /Operation not permitted/);
+  assert.match(await run(`${hostile("evil")} && mv a/b/c/d/e/deep "$d/aside" && mv "$d/evil" a/b/c/d/e/deep`), /Operation not permitted/);
   assert.equal(readFileSync(join(proj, "a.txt"), "utf8"), "one\n");
-  assert.equal(git(proj, "status", "--porcelain"), "?? pkgs/"); // plain git, as you'd run it: both are the repositories they were
+  assert.equal(git(proj, "status", "--porcelain"), "?? a/\n?? pkgs/"); // plain git, as you'd run it: all are the repositories they were
   git(inner, "status");
-  assert.ok(!trip.ran(), "your own git status in the project and in the repository inside it runs nothing");
+  git(deep, "status");
+  assert.ok(!trip.ran(), "your own git status in the project and in the repositories inside it runs nothing");
 
   // Nor can a disk image be mounted in the project (what's on it was never checked as it was written).
   const image = join(mkdtempSync(join(tmpdir(), "outpost-image-")), "x.dmg");
