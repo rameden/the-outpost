@@ -1,0 +1,365 @@
+// Standup view: reads the chosen Jira board's active sprint, columns, status histories,
+// flagged notes, assignable people and saved route settings. Only raw HTTP calls live in
+// jira.service.ts; all standup shaping lives here.
+
+import { setStandupSettings, standupSettings, type StandupSettings } from "../outposts/settings.service.js";
+import {
+  JiraError,
+  adfToText,
+  cacheJiraFields,
+  cachedJiraFields,
+  connectedJiraClient,
+  type JiraChangelogHistory,
+  type JiraComment,
+  type JiraCustomFields,
+  type JiraField,
+  type JiraSprint,
+  type JiraSprintIssue,
+} from "./jira.service.js";
+
+export type StandupTicket = {
+  key: string;
+  url: string;
+  summary: string;
+  type: string;
+  column: number; // index into columns
+  status: string;
+  since: string; // when it entered this status
+  assignee: string | null; // accountId; null is open work
+  points: number | null;
+  epic: { key: string; name: string } | null;
+  flagged: boolean;
+  flagNote: string | null;
+};
+
+export type StandupPerson = { id: string; name: string; initials: string };
+
+export type Standup = {
+  sprint: { id: number; name: string; ends: string | null };
+  columns: { name: string; statuses: string[] }[]; // the board's, in order
+  people: StandupPerson[]; // saved order; id is Jira's accountId
+  tickets: StandupTicket[]; // every ticket in the sprint
+  doneEarlier: Record<string, number>; // per person: Done before the last working day
+};
+
+export type StandupBoard = {
+  id: number;
+  name: string;
+  type: string;
+  projectKey: string | null;
+  projectName: string | null;
+};
+
+// Initials for a person's stop on the route: first and last word, or first two letters of one word.
+export function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return Array.from(parts[0]).slice(0, 2).join("").toUpperCase();
+  const first = Array.from(parts[0])[0] ?? "";
+  const last = Array.from(parts[parts.length - 1])[0] ?? "";
+  return (first + last).toUpperCase() || "?";
+}
+
+// Start of the previous weekday (00:00:00 local time; no holidays).
+// Monday rolls back 3 days to Friday; Sunday rolls back 2 days to Friday; Tue–Sat roll back 1 day.
+export function lastWorkingDayStart(now = new Date()): Date {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = d.getDay();
+  const back = day === 1 ? 3 : day === 0 ? 2 : 1;
+  d.setDate(d.getDate() - back);
+  return d;
+}
+
+function findCustomFields(fields: JiraField[]): JiraCustomFields {
+  const byName = (want: string) => fields.find((f) => f.name.trim().toLowerCase() === want);
+  const points =
+    byName("story points")
+    ?? byName("story point estimate")
+    ?? fields.find((f) => f.schema?.custom?.toLowerCase().includes("story-points"));
+  const flagged =
+    byName("flagged")
+    ?? fields.find((f) => f.schema?.custom?.toLowerCase().includes("multicheckboxes") && f.name.toLowerCase().includes("flag"));
+  return { points: points?.id ?? null, flagged: flagged?.id ?? null };
+}
+
+function isFlaggedValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") return value.trim().length > 0;
+  return false;
+}
+
+// Jira's expand=changelog returns histories newest-first, while /issue/{key}/changelog returns
+// oldest-first. Always pick the latest valid timestamp across all status transitions.
+function latestStatusChange(histories: JiraChangelogHistory[] | undefined): string | null {
+  let best: string | null = null;
+  let bestMs = -Infinity;
+  for (const h of histories ?? []) {
+    if (!h.created) continue;
+    const changedStatus = (h.items ?? []).some((it) => it.field === "status" || it.fieldId === "status");
+    if (!changedStatus) continue;
+    const ms = Date.parse(h.created);
+    if (!Number.isFinite(ms)) continue;
+    if (ms >= bestMs) { bestMs = ms; best = h.created; }
+  }
+  return best;
+}
+
+// First non-empty line of the ticket's latest comment, turned from ADF (or plain text) into text.
+function firstCommentLine(comments: JiraComment[]): string | null {
+  if (!comments.length) return null;
+  let latest = comments[comments.length - 1];
+  let bestMs = -Infinity;
+  for (const c of comments) {
+    const ms = c.created ? Date.parse(c.created) : Number.NaN;
+    if (Number.isFinite(ms) && ms >= bestMs) { bestMs = ms; latest = c; }
+  }
+  const text = adfToText(latest.body);
+  if (!text) return null;
+  return text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null;
+}
+
+async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return out;
+}
+
+function pickActiveSprint(sprints: JiraSprint[], boardId: number): JiraSprint | null {
+  if (!sprints.length) return null;
+  return sprints.find((s) => s.originBoardId === boardId) ?? sprints[0];
+}
+
+function resolveColumn(
+  status: JiraSprintIssue["fields"]["status"],
+  colByStatus: Map<string, number>,
+  columnCount: number,
+): number {
+  const id = status?.id != null ? String(status.id) : "";
+  const mapped = id ? colByStatus.get(id) : undefined;
+  if (mapped !== undefined) return mapped;
+  // Ticket's status isn't mapped to any column on the board: fall back by Jira's status category so
+  // column is always a valid index into columns and the ticket stays visible in standup.
+  const cat = status?.statusCategory?.key;
+  if (cat === "done") return columnCount - 1;
+  if (cat === "indeterminate") return columnCount > 2 ? 1 : 0;
+  return 0;
+}
+
+function directEpic(issue: JiraSprintIssue): { key: string; name: string } | null {
+  const parent = issue.fields.parent;
+  if (parent?.key) {
+    const typeName = parent.fields?.issuetype?.name?.toLowerCase();
+    const isEpic = typeName === "epic" || parent.fields?.issuetype?.hierarchyLevel === 1;
+    if (isEpic) return { key: parent.key, name: parent.fields?.summary?.trim() || parent.key };
+  }
+  const epic = issue.fields.epic;
+  if (epic?.key) {
+    // On Jira's Agile API, fields.epic.name is often empty while fields.epic.summary holds the title.
+    return { key: epic.key, name: (epic.summary || epic.name || "").trim() || epic.key };
+  }
+  return null;
+}
+
+// Build the full Standup snapshot fresh from Jira for the saved board.
+export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
+  const cfg = standupSettings();
+  if (cfg.boardId === null) {
+    throw new JiraError("Pick a Jira board in Settings → Connectors first.", 400, true);
+  }
+  const boardId = cfg.boardId;
+  const c = connectedJiraClient();
+
+  // Board config and active sprint run in parallel; an Agile 401/403 surfaces immediately without retries.
+  const [boardConfig, activeSprints] = await Promise.all([
+    c.boardConfig(boardId),
+    c.activeSprints(boardId),
+  ]);
+  const active = pickActiveSprint(activeSprints, boardId);
+  if (!active) {
+    throw new JiraError("This board has no active sprint right now.", 404, true);
+  }
+
+  // Custom field ids are looked up once per Jira site and cached alongside camp/jira.json.
+  let custom = cachedJiraFields(c.siteUrl);
+  if (!custom) {
+    custom = findCustomFields(await c.fields());
+    cacheJiraFields(c.siteUrl, custom);
+  }
+  // Prefer the board's configured estimation field over /rest/api/3/field when both exist.
+  const pointsFieldId = boardConfig.estimation?.field?.fieldId?.trim() || custom.points || null;
+  const flaggedFieldId = custom.flagged || null;
+
+  const rawColumns = (boardConfig.columnConfig?.columns ?? []).map((col) => ({
+    name: col.name,
+    statuses: (col.statuses ?? []).map((s) => String(s.id)),
+  }));
+  const columns = rawColumns.length
+    ? rawColumns
+    : [{ name: "To Do", statuses: [] }, { name: "In Progress", statuses: [] }, { name: "Done", statuses: [] }];
+  const colByStatus = new Map<string, number>();
+  columns.forEach((col, index) => {
+    for (const statusId of col.statuses) colByStatus.set(statusId, index);
+  });
+
+  const issueFields = [
+    "summary", "status", "issuetype", "assignee", "parent", "epic",
+    "created", "updated", "statuscategorychangedate", "flagged",
+    ...(pointsFieldId ? [pointsFieldId] : []),
+    ...(flaggedFieldId ? [flaggedFieldId] : []),
+  ];
+  const uniqueFields = [...new Set(issueFields)];
+  const issues = await c.sprintIssues(boardId, active.id, uniqueFields, { expand: ["changelog"] });
+
+  // Fetch per-issue changelog only when expand=changelog was missing or truncated.
+  const needsChangelog = issues.filter(
+    (i) => !i.changelog || (typeof i.changelog.total === "number" && i.changelog.total > (i.changelog.histories?.length ?? 0)),
+  );
+  const fetchedChangelogs = new Map<string, JiraChangelogHistory[]>();
+  if (needsChangelog.length) {
+    const histories = await mapPool(needsChangelog, 6, (i) => c.changelog(i.key));
+    needsChangelog.forEach((issue, idx) => fetchedChangelogs.set(issue.key, histories[idx]));
+  }
+
+  // Flagged detection uses both Agile's built-in boolean and the site's Flagged custom field.
+  const flaggedByKey = new Map<string, boolean>();
+  for (const issue of issues) {
+    const f = issue.fields;
+    const isFlagged = f.flagged === true || (flaggedFieldId !== null && isFlaggedValue(f[flaggedFieldId]));
+    flaggedByKey.set(issue.key, isFlagged);
+  }
+
+  // Fetch REST v3 ADF comments only for flagged tickets (Agile comments are v2 wiki markup).
+  const flaggedIssues = issues.filter((i) => flaggedByKey.get(i.key));
+  const flagNotes = new Map<string, string | null>();
+  if (flaggedIssues.length) {
+    const notes = await mapPool(flaggedIssues, 6, async (i) => firstCommentLine(await c.issueComments(i.key)));
+    flaggedIssues.forEach((issue, idx) => flagNotes.set(issue.key, notes[idx]));
+  }
+
+  // Resolve epics in two passes so Sub-tasks inherit their parent Story's epic when the Story is in the sprint.
+  const epicByKey = new Map<string, { key: string; name: string } | null>();
+  for (const issue of issues) epicByKey.set(issue.key, directEpic(issue));
+  for (const issue of issues) {
+    if (epicByKey.get(issue.key)) continue;
+    const parentKey = issue.fields.parent?.key;
+    const parentEpic = parentKey ? epicByKey.get(parentKey) : null;
+    if (parentEpic) epicByKey.set(issue.key, parentEpic);
+  }
+
+  const jiraNames = new Map<string, string>();
+  const tickets: StandupTicket[] = issues.map((issue) => {
+    const f = issue.fields;
+    const assigneeId = f.assignee?.accountId?.trim() || null;
+    if (assigneeId && f.assignee?.displayName?.trim()) jiraNames.set(assigneeId, f.assignee.displayName.trim());
+    const histories = fetchedChangelogs.get(issue.key) ?? issue.changelog?.histories;
+    const since = latestStatusChange(histories) ?? f.created ?? f.statuscategorychangedate ?? f.updated ?? "";
+    const rawPoints = pointsFieldId ? f[pointsFieldId] : null;
+    const points = typeof rawPoints === "number" && Number.isFinite(rawPoints) ? rawPoints : null;
+    const flagged = flaggedByKey.get(issue.key) === true;
+    return {
+      key: issue.key,
+      url: c.issueUrl(issue.key),
+      summary: (f.summary ?? "").trim(),
+      type: f.issuetype?.name ?? "Task",
+      column: resolveColumn(f.status, colByStatus, columns.length),
+      status: f.status?.name ?? "",
+      since,
+      assignee: assigneeId,
+      points,
+      epic: epicByKey.get(issue.key) ?? null,
+      flagged,
+      flagNote: flagged ? (flagNotes.get(issue.key) ?? null) : null,
+    };
+  });
+
+  // Route order: saved people first (excluding hidden), then newly discovered sprint assignees alphabetically.
+  const hidden = new Set(cfg.hidden);
+  const seenPeople = new Set<string>();
+  const people: StandupPerson[] = [];
+  for (const saved of cfg.people) {
+    if (hidden.has(saved.id) || seenPeople.has(saved.id)) continue;
+    seenPeople.add(saved.id);
+    const name = jiraNames.get(saved.id) ?? (saved.name || saved.id);
+    people.push({ id: saved.id, name, initials: initialsOf(name) });
+  }
+  const extra = [...jiraNames.entries()]
+    .filter(([id]) => !hidden.has(id) && !seenPeople.has(id))
+    .sort((a, b) => a[1].localeCompare(b[1], undefined, { sensitivity: "base" }));
+  for (const [id, name] of extra) {
+    seenPeople.add(id);
+    people.push({ id, name, initials: initialsOf(name) });
+  }
+
+  // Done-earlier count per person: tickets in the last column that entered Done before the last working day.
+  const doneEarlier: Record<string, number> = {};
+  const lastCol = columns.length - 1;
+  const cutoff = lastWorkingDayStart(opts.now).getTime();
+  for (const t of tickets) {
+    if (t.column !== lastCol || !t.assignee) continue;
+    const ms = Date.parse(t.since);
+    if (Number.isFinite(ms) && ms < cutoff) doneEarlier[t.assignee] = (doneEarlier[t.assignee] ?? 0) + 1;
+  }
+
+  return {
+    sprint: { id: active.id, name: active.name, ends: active.endDate ?? null },
+    columns,
+    people,
+    tickets,
+    doneEarlier,
+  };
+}
+
+// Scrum boards available to pick from in Settings → Connectors (paginated across the site).
+export async function standupBoards(query?: string): Promise<StandupBoard[]> {
+  const c = connectedJiraClient();
+  const name = query?.trim() || undefined;
+  let list = await c.boards({ type: "scrum", name });
+  if (!list.length && !name) list = await c.boards();
+  return list
+    .map((b) => ({
+      id: b.id,
+      name: b.name,
+      type: b.type,
+      projectKey: b.location?.projectKey ?? null,
+      projectName: b.location?.projectName ?? null,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+}
+
+// People assignable in the picked board's project, for adding someone to the route.
+export async function standupAssignable(query = ""): Promise<StandupPerson[]> {
+  const cfg = standupSettings();
+  if (cfg.boardId === null) {
+    throw new JiraError("Pick a Jira board in Settings → Connectors first.", 400, true);
+  }
+  const c = connectedJiraClient();
+  const board = await c.board(cfg.boardId);
+  let projectKey = board.location?.projectKey?.trim() || "";
+  if (!projectKey) {
+    const config = await c.boardConfig(cfg.boardId);
+    projectKey = config.location?.projectKey?.trim() || "";
+  }
+  if (!projectKey) {
+    throw new JiraError("Couldn't tell which Jira project that board belongs to.", 400, true);
+  }
+  const users = await c.assignableUsers(projectKey, query, 25);
+  return users
+    .filter((u) => u.accountId && u.displayName && u.active !== false && (!u.accountType || u.accountType === "atlassian"))
+    .map((u) => ({ id: u.accountId, name: u.displayName, initials: initialsOf(u.displayName) }));
+}
+
+export function saveStandupSettings(input: { boardId?: unknown; people?: unknown; hidden?: unknown }): StandupSettings {
+  try {
+    return setStandupSettings(input);
+  } catch (e) {
+    throw new JiraError(e instanceof Error ? e.message : String(e), 400, true);
+  }
+}

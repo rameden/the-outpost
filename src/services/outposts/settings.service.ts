@@ -61,6 +61,7 @@ type Settings = {
   prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.service.ts); on unless false
   githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.service.ts); gh's active account unless set
   jiraWrite?: JiraWrite;   // what the camp may write to Jira (jira.service.ts); nothing unless "on"
+  standup?: { boardId?: number; people?: StandupPersonSetting[]; hidden?: string[] }; // Standup view: Jira board, saved route order, hidden people (standup.service.ts)
   linearFilter?: LinearFilter; // which Linear issues are pulled in (linear.service.ts); yours and not done unless set
   linearWrite?: JiraWrite; // what the camp may write to Linear (linear.service.ts): the same moments as Jira's; nothing unless "on"
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
@@ -87,6 +88,10 @@ export const JIRA_MOMENTS = ["start", "review", "pr", "merged"] as const;
 export type JiraMoment = (typeof JIRA_MOMENTS)[number];
 // skip: the moments you've turned off (every moment is on until you do).
 export type JiraWrite = { on?: boolean; startStatus?: string; reviewStatus?: string; prStatus?: string; doneStatus?: string; skip?: JiraMoment[] };
+// Standup settings (standup.service.ts): the Jira board to read the active sprint from, the saved
+// route order (including people added by name who may have no tickets yet), and hidden accountIds.
+export type StandupPersonSetting = { id: string; name: string };
+export type StandupSettings = { boardId: number | null; people: StandupPersonSetting[]; hidden: string[] };
 // Which Linear issues the camp pulls in. team: a team's key (ENG), every team when empty. state: a
 // workflow state's name ("In Review"), or empty for any that isn't done or canceled. assignee: "me",
 // "anyone", "none" (unassigned), or a person's name or email. label: a label's name, any when empty.
@@ -372,6 +377,63 @@ export function setJiraWrite(w: WriteInput) {
   const next = cleanWrite(w);
   if (Object.keys(next).length) s.jiraWrite = next; else delete s.jiraWrite;
   save(s);
+}
+
+const STANDUP_PEOPLE_MAX = 200;
+export function standupSettings(): StandupSettings {
+  const st = read().standup;
+  const boardId = typeof st?.boardId === "number" && Number.isInteger(st.boardId) && st.boardId > 0 ? st.boardId : null;
+  const seen = new Set<string>();
+  const people: StandupPersonSetting[] = [];
+  for (const p of Array.isArray(st?.people) ? st.people : []) {
+    const id = typeof p === "string" ? oneLine(p, 128) : oneLine((p as { id?: unknown })?.id, 128);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = typeof p === "string" ? "" : oneLine((p as { name?: unknown })?.name, 120);
+    people.push({ id, name });
+    if (people.length >= STANDUP_PEOPLE_MAX) break;
+  }
+  const hidden = [...new Set((Array.isArray(st?.hidden) ? st.hidden : []).map((x) => oneLine(x, 128)).filter(Boolean))].slice(0, STANDUP_PEOPLE_MAX);
+  return { boardId, people, hidden };
+}
+export function setStandupSettings(patch: { boardId?: unknown; people?: unknown; hidden?: unknown }): StandupSettings {
+  const s = load();
+  const now = standupSettings();
+  let boardId = now.boardId;
+  if ("boardId" in patch && patch.boardId !== undefined) {
+    if (patch.boardId === null || patch.boardId === "") boardId = null;
+    else if (typeof patch.boardId === "number" && Number.isInteger(patch.boardId) && patch.boardId > 0) boardId = patch.boardId;
+    else throw new Error("Pick a valid Jira board.");
+  }
+  let people = now.people;
+  if ("people" in patch && patch.people !== undefined) {
+    if (!Array.isArray(patch.people)) throw new Error("Send standup people as a list.");
+    const known = new Map(now.people.map((p) => [p.id, p.name]));
+    const seen = new Set<string>();
+    const next: StandupPersonSetting[] = [];
+    for (const item of patch.people) {
+      const id = typeof item === "string" ? oneLine(item, 128) : item && typeof item === "object" ? oneLine((item as { id?: unknown }).id, 128) : "";
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const rawName = item && typeof item === "object" ? oneLine((item as { name?: unknown }).name, 120) : "";
+      next.push({ id, name: rawName || known.get(id) || "" });
+      if (next.length >= STANDUP_PEOPLE_MAX) break;
+    }
+    people = next;
+  }
+  let hidden = now.hidden;
+  if ("hidden" in patch && patch.hidden !== undefined) {
+    if (!Array.isArray(patch.hidden)) throw new Error("Send hidden standup people as a list.");
+    hidden = [...new Set(patch.hidden.map((x) => oneLine(x, 128)).filter(Boolean))].slice(0, STANDUP_PEOPLE_MAX);
+  }
+  const kept: NonNullable<Settings["standup"]> = {
+    ...(boardId !== null ? { boardId } : {}),
+    ...(people.length ? { people } : {}),
+    ...(hidden.length ? { hidden } : {}),
+  };
+  if (Object.keys(kept).length) s.standup = kept; else delete s.standup;
+  save(s);
+  return standupSettings();
 }
 // What you may let the camp write to a ticket tracker (Jira's, and Linear's, are the same shape).
 export type WriteInput = { on?: unknown; startStatus?: unknown; reviewStatus?: unknown; prStatus?: unknown; doneStatus?: unknown; moments?: unknown };

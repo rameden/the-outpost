@@ -5,6 +5,7 @@ import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor as calendarRedirect, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
 import { connectJira, disconnectJira, pulledTickets, saveJiraFilter } from "../services/integrations/jira.service.js";
+import { loadStandup, saveStandupSettings, standupAssignable, standupBoards } from "../services/integrations/standup.service.js";
 import { checkLinear, connectLinear, disconnectLinear, linearTeams, pulledIssues, saveLinearFilter } from "../services/integrations/linear.service.js";
 import { uploadSaver, type TicketTracker } from "../services/integrations/tracker.service.js";
 import { TRACKERS, trackerNamed } from "../services/integrations/trackers.service.js";
@@ -117,6 +118,13 @@ export const connectorsRoutes: Route[] = [
 
   // Which tickets are pulled in ({ jql }; empty goes back to "assigned to me, not done"). Jira runs it first: a filter it rejects isn't kept.
   post("/api/jira/filter", { jql: sent }, async ({ res, body }) => send(res, 200, await saveJiraFilter(body.jql)), { fails: jiraFault }),
+
+  // Standup (standup.service.ts): active sprint of the chosen board, boards to pick from,
+  // saved route settings ({ boardId?, people?, hidden? }), and assignable people in the board's project.
+  get("/api/jira/standup", async ({ res }) => send(res, 200, await loadStandup()), { fails: jiraFault }),
+  get("/api/jira/boards", async ({ res, url }) => send(res, 200, { boards: await standupBoards(url.searchParams.get("q") ?? undefined) }), { fails: jiraFault }),
+  post("/api/jira/standup/settings", whole, ({ res, body }) => send(res, 200, saveStandupSettings(body)), { fails: jiraFault }),
+  get("/api/jira/standup/people", async ({ res, url }) => send(res, 200, { people: await standupAssignable(url.searchParams.get("q") ?? "") }), { fails: jiraFault }),
 
   // Linear (linear.service.ts), the same way as Jira. Your key: link it ({ apiKey }: checked with
   // Linear first), check it still works ({ check: true }), or unlink it ({ disconnect: true }).

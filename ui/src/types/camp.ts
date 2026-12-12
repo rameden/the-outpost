@@ -41,6 +41,8 @@ export type { KeptSource } from "../../../src/stores/memlog.store.ts";
 export type { ProviderState } from "../../../src/providers/providers.provider.ts";
 export type { TicketCard, TicketDetail, TicketRef } from "../../../src/services/integrations/tracker.service.ts";
 export type { JiraPull, JiraStatus } from "../../../src/services/integrations/jira.service.ts";
+export type { Standup, StandupTicket, StandupBoard, StandupPerson } from "../../../src/services/integrations/standup.service.ts";
+export type { StandupSettings } from "../../../src/services/outposts/settings.service.ts";
 export type { LinearStatus, LinearPull } from "../../../src/services/integrations/linear.service.ts";
 export type { FigmaStatus } from "../../../src/services/integrations/figma.service.ts";
 import type { ReadTicket } from "../../../src/services/integrations/tracker.service.ts";

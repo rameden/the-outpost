@@ -7,6 +7,7 @@ import type { CampState, JiraStatus } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { ask } from "./Confirm.tsx";
 import { say } from "../services/bus.service.ts";
+import { JiraStandupBoard } from "./JiraStandupBoard.tsx";
 import { JiraWriteBack } from "./JiraWriteBack.tsx";
 
 import { w as word } from "../utils/words.ts";
@@ -55,6 +56,7 @@ export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => vo
             : <div className="card-actions"><button type="button" className="btn small danger" onClick={disconnect}>Unlink</button></div>}
           {error && <div className="form-error" role="alert">{error}</div>}
           <div className="meta">Which tickets are pulled in is set on the Tickets page. <button type="button" className="linkish" onClick={() => say({ do: "command", name: "tickets" })}>Open Tickets</button></div>
+          <JiraStandupBoard S={S} refresh={refresh} />
           <JiraWriteBack S={S} refresh={refresh} />
         </div>
       ) : (
