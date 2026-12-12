@@ -204,6 +204,8 @@ test("condensed (the default) folds a stretch of tool calls into one row that op
   expect(screen.getByText('{"command":"ls"}').closest(".lg-doing")).toBeTruthy(); // closed, it still says the call it's on now
   send(store, { type: "text", ...qm, text: "Found it", expeditionId: "exp-c" });
   expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByText('{"command":"ls"}').closest(".lg-fold.shut")).toBeTruthy(); // folding away (log/Fold.tsx)
+  act(() => { vi.advanceTimersByTime(300); });
   expect(screen.queryByText('{"command":"ls"}')).toBeNull();
   expect(screen.queryByText('{"path":"a.ts"}')).toBeNull();
   fireEvent.click(head);
