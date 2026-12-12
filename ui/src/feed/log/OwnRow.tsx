@@ -1,7 +1,7 @@
 // A stretch of tool calls at the top of a run, made by whoever leads it and not by a quest: one
 // row of the log that says what it added up to ("Read 9 files, ran 3 commands") and opens to its
 // action lines. Condensed, it starts closed, and says "working" while it's the newest thing in a
-// run that's going; Detailed opens it. Closed and working, the call it's on now is under it (NowLines.tsx). There's no end time for a stretch, so the row has no duration.
+// run that's going; Detailed opens it. Closed and working, the call it's on now is under it (NowLines.tsx), and folds away when the stretch is over (Fold.tsx). There's no end time for a stretch, so the row has no duration.
 
 import { useContext, useState, type ReactNode } from "react";
 import { clock, cx } from "../../utils/format.ts";
@@ -9,6 +9,7 @@ import { Detail } from "../context/Detail.tsx";
 import { summarize, type FeedDetail, type StepsNode } from "../condense.ts";
 import type { FeedNode } from "../reducer.ts";
 import { ActionLines } from "./ActionLines.tsx";
+import { Fold } from "./Fold.tsx";
 import { NowLines } from "./NowLines.tsx";
 import { Row } from "./Row.tsx";
 
@@ -40,7 +41,7 @@ export function OwnRow({ steps, now, view, children }: { steps: StepsNode; now?:
         onToggle={() => setMine({ under: detail, open: !open })}
         title={open ? "Hide these steps" : "Show every step"}
       />
-      {!open && now && <NowLines nodes={steps.nodes} tally={false} />}
+      {!open && <Fold shown={!!now}><NowLines nodes={steps.nodes} tally={false} /></Fold>}
       {open && <div className="lg-body"><ActionLines nodes={steps.nodes} now={now} view={view} /></div>}
       {children && <div className="lg-body">{children}</div>}
     </div>

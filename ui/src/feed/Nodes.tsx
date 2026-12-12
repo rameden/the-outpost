@@ -104,7 +104,7 @@ function TreeChip({ tree, several }: { tree: QuestTree; several: boolean }) {
 
 function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
   return (
-    <LogRow quest={quest} trees={quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)} procs={quest.procs && <ProcChips procs={quest.procs} />}>
+    <LogRow quest={quest} trees={quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)} procs={quest.procs && <ProcChips procs={quest.procs} />} view={(n) => <NodeView node={n} onReply={onReply} />}>
       <Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} />
     </LogRow>
   );

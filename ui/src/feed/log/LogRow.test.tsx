@@ -118,3 +118,48 @@ test("the lines make way when the row is open, and a quest that's back or has do
   show(quest());
   expect(document.querySelector(".lg-doing")).toBeNull();
 });
+
+// What a closed row's quest has said (Updates.tsx).
+const view = (n: FeedNode) => (n.kind === "msg" ? <p className="update">{n.text}</p> : null);
+const showSaid = (q: QuestNode) => render(<Detail.Provider value="condensed"><LogRow quest={q} view={view}><p>what it did</p></LogRow></Detail.Provider>);
+const updates = () => [...document.querySelectorAll(".lg-said .update")].map((u) => u.textContent);
+
+test("a closed row keeps the quest's newest update under it, whole, with a line that opens the earlier ones; its calls stay folded", () => {
+  showSaid(quest({ nodes: [
+    said("m1", "Cloning the branch"),
+    tool("t1", "bash", "git clone", "2026-12-10T21:54:05.000Z"),
+    said("m2", "Still rebasing"),
+    said("m3", "Rebase applied cleanly.\n\nTypecheck and tests passed."),
+    tool("t2", "bash", "gh pr view", "2026-12-10T21:54:58.000Z"),
+  ] }));
+  expect(updates()).toEqual(["Rebase applied cleanly.\n\nTypecheck and tests passed."]);
+  expect(doing()).toEqual([["so far", "Ran 2 commands", "2 actions"], ["run", "gh pr view", "now"]]); // said once, above
+  expect(screen.queryByText("what it did")).toBeNull();
+  fireEvent.click(screen.getByText("2 earlier updates"));
+  expect(updates()).toEqual(["Cloning the branch", "Still rebasing", "Rebase applied cleanly.\n\nTypecheck and tests passed."]);
+});
+
+test("when the quest ends, what was under its closed row folds away and is gone: the row is one line", () => {
+  const nodes = [said("m1", "Pushed; the PR is mergeable."), tool("t1", "bash", "gh pr view", "2026-12-10T21:54:58.000Z")];
+  const { rerender } = showSaid(quest({ nodes }));
+  expect(updates()).toEqual(["Pushed; the PR is mergeable."]);
+  expect(document.querySelector(".lg-fold")!.className).toBe("lg-fold");
+  rerender(<Detail.Provider value="condensed"><LogRow quest={quest({ nodes, status: "done", ended: "2026-12-10T21:56:10.000Z" })} view={view}><p>what it did</p></LogRow></Detail.Provider>);
+  expect(document.querySelector(".lg-fold")!.className).toBe("lg-fold shut"); // folding, still drawn
+  expect(updates()).toEqual(["Pushed; the PR is mergeable."]);
+  act(() => { vi.advanceTimersByTime(300); });
+  expect(document.querySelector(".lg-fold")).toBeNull();
+  expect(document.querySelector(".lg-step")!.children.length).toBe(1);
+});
+
+test("a quest that was already back has nothing under its closed row, and an open row says updates only where they were said", () => {
+  showSaid(quest({ nodes: [said("m1", "Pushed; the PR is mergeable.")], status: "done", ended: "2026-12-10T21:56:10.000Z" }));
+  expect(document.querySelector(".lg-fold")).toBeNull();
+  cleanup();
+  showSaid(quest({ nodes: [said("m1", "Thinking")] })); // working, nothing called yet
+  expect(updates()).toEqual(["Thinking"]);
+  expect(document.querySelector(".lg-doing")).toBeNull();
+  fireEvent.click(row());
+  expect(document.querySelector(".lg-said")).toBeNull(); // open: at once, nothing folds
+  expect(screen.getByText("what it did")).toBeTruthy();
+});

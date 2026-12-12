@@ -13,11 +13,13 @@ import { useNow } from "./useNow.ts";
 const SHOW_AFTER = 5; // seconds on one call before the line says how long: under that it's "now"
 
 // tally: leave it out where the row above already says it (the lead's own stretch).
-export function NowLines({ nodes, tally = true }: { nodes: FeedNode[]; tally?: boolean }) {
+// said: leave it out where what the step said is shown whole above these lines (Updates.tsx).
+export function NowLines({ nodes, tally = true, said = true }: { nodes: FeedNode[]; tally?: boolean; said?: boolean }) {
   const now = useNow(true);
   const doing = doingOf(nodes);
-  if (!doing) return null;
-  const { note, sum, count, tool } = doing;
+  if (!doing || (!said && !doing.tool)) return null;
+  const { sum, count, tool } = doing;
+  const note = said ? doing.note : undefined;
   const on = secondsBetween(tool?.time, now);
   return (
     <div className="lg-body lg-doing">

@@ -45,7 +45,13 @@ button.lg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .lg-step > .lg-row { border-bottom: 0; }
 .lg-step.open { padding-bottom: 10px; }
 .lg-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-left: min(76px, 12%); }
-.lg-step > .lg-doing { padding-bottom: 10px; } /* what a closed row's step is doing now (NowLines.tsx) */
+.lg-step > .lg-doing, .lg-fold-in > .lg-doing { padding-bottom: 10px; } /* what a closed row's step is doing now (NowLines.tsx) */
+.lg-fold-in > .lg-said { padding-bottom: 10px; } /* what a closed row's step has said (Updates.tsx) */
+/* Both fold away when the step ends (Fold.tsx): the height runs down to nothing, so the rows below slide up. */
+.lg-fold { display: grid; grid-template-rows: 1fr; min-width: 0; transition: grid-template-rows 280ms cubic-bezier(.3, 0, .2, 1), opacity 200ms ease; }
+.lg-fold.shut { grid-template-rows: 0fr; opacity: 0; }
+.lg-fold-in { min-height: 0; min-width: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .lg-fold { transition: none; } }
 .lg-step > .proc-chips { margin: 0 0 8px; padding-left: min(76px, 12%); }
 /* The feed's own lines, drawn inside a step, start where the step's lines do. */
 .lg-body :is(.notice, .tool, .sys) { padding-left: 0; }
