@@ -292,6 +292,28 @@ test("a picture a command makes is announced to the feed: a new one, and one tak
   ]);
 });
 
+test("pictures a checkout or an unpack brings in aren't announced, but one the command names still is", async () => {
+  const dir = "camp/agents/artificer/outputs";
+  // (made without spelling out their names, as a clone makes them)
+  const pngs = (folder: string, n: number) => `x=png; for i in $(seq 1 ${n}); do printf "p$i" > ${folder}/p$i.$x; done`;
+  let turn = 0;
+  script = () => {
+    turn++;
+    // A checkout (a folder that holds .git) with its own pictures in it.
+    if (turn === 1) return { tools: [{ name: "bash", input: { command: `mkdir -p ${dir}/repo/.git ${dir}/repo/docs && ${pngs(`${dir}/repo/docs`, 3)}` } }] };
+    // More new pictures than a command may show, none of them named: an unpack.
+    if (turn === 2) return { tools: [{ name: "bash", input: { command: `mkdir -p ${dir}/kit && ${pngs(`${dir}/kit`, 8)}` } }] };
+    // A screenshot taken into the checkout, named by the command.
+    if (turn === 3) return { tools: [{ name: "bash", input: { command: `printf 'shot' > ${dir}/repo/docs/home.png` } }] };
+    return { text: "Done." };
+  };
+  answer = "y";
+  const r = await runDirect("artificer", "check out the repo and take a screenshot");
+  assert.equal(r?.status, "done");
+  const files = events.filter((e) => e.type === "file").map((e) => ({ path: e.path, change: e.change }));
+  assert.deepEqual(files, [{ path: `${dir}/repo/docs/home.png`, change: "created" }]);
+});
+
 test("each run links to its transcript in the quest log", async () => {
   script = () => ({ text: "Here's my report." });
   const r = await runDirect("scout", "quick question");

@@ -1,6 +1,7 @@
 // A run's pictures (drawn with generate_image, taken as screenshots, made by a command), as a
-// grid of tiles in its Result box (log/ResultBox.tsx), where the other files it wrote are rows.
-// A tile opens the picture in the viewer, as a file card does.
+// strip of small tiles in its Result box (log/ResultBox.tsx), where the other files it wrote are
+// rows. Small, so pictures never push the log and the answer off the screen: past the first few
+// a "+N more" tile shows the rest. A tile opens the picture in the viewer, as a file card does.
 
 import { useState } from "react";
 import { say } from "../services/bus.service.ts";
@@ -19,14 +20,21 @@ function Tile({ file, onGone }: { file: FileNode; onGone: () => void }) {
   );
 }
 
+export const FIRST_PICTURES = 5; // shown before "+N more"
+
 // files: pictures the page can fetch (pictureUrl isn't null). One that fails to load is dropped.
 export function PictureGrid({ files }: { files: FileNode[] }) {
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [all, setAll] = useState(false);
   const pictures = files.filter((f) => !gone.has(f.path));
   if (!pictures.length) return null;
+  // (one more than the first few would only swap itself for a "+1 more" tile)
+  const shown = all || pictures.length <= FIRST_PICTURES + 1 ? pictures : pictures.slice(0, FIRST_PICTURES);
+  const more = pictures.length - shown.length;
   return (
     <section className={pictures.length === 1 ? "pic-grid one" : "pic-grid"} aria-label={pictures.length === 1 ? "Picture" : `${pictures.length} pictures`}>
-      {pictures.map((f) => <Tile key={f.path} file={f} onGone={() => setGone((g) => new Set(g).add(f.path))} />)}
+      {shown.map((f) => <Tile key={f.path} file={f} onGone={() => setGone((g) => new Set(g).add(f.path))} />)}
+      {more > 0 && <button type="button" className="pic-more" onClick={() => setAll(true)}>+{more} more</button>}
     </section>
   );
 }
