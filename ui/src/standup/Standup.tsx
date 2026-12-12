@@ -27,6 +27,7 @@ import {
   formatClock,
   formatReadAge,
   formatStandupDate,
+  isReadStale,
   personRows,
   personSummary,
   shortName,
@@ -290,6 +291,26 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const opSeqRef = useRef(0);
   const ticketOpRef = useRef<Map<string, number>>(new Map());
   const noticeOpRef = useRef(0);
+  const refreshingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const clockBaseRef = useRef<{ nowRef: Date | undefined; baseMs: number; realMs: number }>({
+    nowRef: now,
+    baseMs: (now ?? new Date()).getTime(),
+    realMs: Date.now(),
+  });
+  if (clockBaseRef.current.nowRef !== now) {
+    clockBaseRef.current = { nowRef: now, baseMs: (now ?? new Date()).getTime(), realMs: Date.now() };
+  }
+  const currentTimeMs = useCallback(() => {
+    if (!now) return Date.now();
+    const { baseMs, realMs } = clockBaseRef.current;
+    return baseMs + (Date.now() - realMs);
+  }, [now]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   // Sync hidden list and saved names when CampState updates.
   const campHidden = S?.settings?.standup?.hidden;
@@ -313,7 +334,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const loadData = useCallback(async (isRefresh: boolean) => {
     if (initialSetup === "no-jira") { setLoad({ kind: "no-jira" }); return; }
     if (initialSetup === "no-board") { setLoad({ kind: "no-board" }); return; }
+    if (isRefresh && refreshingRef.current) return;
 
+    refreshingRef.current = true;
     setLoad((prev) => {
       if (isRefresh && prev.kind === "ready") {
         return { ...prev, refreshing: true, refreshError: null };
@@ -323,6 +346,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
 
     try {
       const data = await fetchStandup();
+      if (!mountedRef.current) return;
+      const stamp = currentTimeMs();
+      setClockNow(new Date(stamp));
       setKnownNames((prev) => {
         const next = new Map(prev);
         for (const p of data.people) next.set(p.id, p.name);
@@ -333,40 +359,51 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       ticketOpRef.current.clear();
       setFresh(null);
       setNotice(null);
-      setLoad({ kind: "ready", data, readAt: (now ?? new Date()).getTime(), refreshing: false, refreshError: null });
+      setLoad({ kind: "ready", data, readAt: stamp, refreshing: false, refreshError: null });
     } catch (err) {
+      if (!mountedRef.current) return;
       setLoad((prev) => {
         if (prev.kind === "ready") {
           return { ...prev, refreshing: false, refreshError: errorText(err) };
         }
         return classifyInitialError(err);
       });
+    } finally {
+      refreshingRef.current = false;
     }
-  }, [initialSetup, now]);
+  }, [initialSetup, currentTimeMs]);
 
   useEffect(() => {
     let cancelled = false;
     if (initialSetup === "no-jira") { setLoad({ kind: "no-jira" }); return; }
     if (initialSetup === "no-board") { setLoad({ kind: "no-board" }); return; }
+    refreshingRef.current = true;
     setLoad({ kind: "loading" });
     fetchStandup().then(
       (data) => {
         if (cancelled) return;
+        refreshingRef.current = false;
+        const stamp = currentTimeMs();
+        setClockNow(new Date(stamp));
         setKnownNames((prev) => {
           const next = new Map(prev);
           for (const p of data.people) next.set(p.id, p.name);
           return next;
         });
         setAt((prev) => clampStop(prev, data.people.length));
-        setLoad({ kind: "ready", data, readAt: (now ?? new Date()).getTime(), refreshing: false, refreshError: null });
+        setLoad({ kind: "ready", data, readAt: stamp, refreshing: false, refreshError: null });
       },
       (err) => {
         if (cancelled) return;
+        refreshingRef.current = false;
         setLoad(classifyInitialError(err));
       },
     );
-    return () => { cancelled = true; };
-  }, [initialSetup, now]);
+    return () => {
+      cancelled = true;
+      refreshingRef.current = false;
+    };
+  }, [initialSetup, currentTimeMs]);
 
   const data = load.kind === "ready" ? load.data : null;
   const people = data?.people ?? [];
@@ -380,11 +417,33 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   useEffect(() => {
     if (!isReady) return;
     const id = setInterval(() => {
-      setClockNow((prev) => new Date(prev.getTime() + 1000));
+      setClockNow(new Date(currentTimeMs()));
       setDay((prev) => tickStandupClocks(prev, currentPersonId));
     }, 1000);
     return () => clearInterval(id);
-  }, [isReady, currentPersonId]);
+  }, [isReady, currentPersonId, currentTimeMs]);
+
+  // Re-read Jira when returning to the window if the last read is over a minute old.
+  const readAt = load.kind === "ready" ? load.readAt : null;
+  const isRefreshing = load.kind === "ready" && load.refreshing;
+  useEffect(() => {
+    if (readAt === null) return;
+    const refreshIfStale = () => {
+      const nowMs = currentTimeMs();
+      setClockNow(new Date(nowMs));
+      if (refreshingRef.current || isRefreshing) return;
+      if (isReadStale(readAt, nowMs)) void loadData(true);
+    };
+    const onVisible = () => {
+      if (!document.hidden) refreshIfStale();
+    };
+    window.addEventListener("focus", refreshIfStale);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", refreshIfStale);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [readAt, isRefreshing, currentTimeMs, loadData]);
 
   const spokenSet = useMemo(() => new Set(day.spoken), [day.spoken]);
   const spokenCount = useMemo(

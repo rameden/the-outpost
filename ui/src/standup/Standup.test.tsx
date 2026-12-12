@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../services/api.service.ts";
 import * as standupService from "../services/standup.service.ts";
-import type { StandupAssignResult } from "../types/camp.ts";
+import type { Standup as StandupData, StandupAssignResult } from "../types/camp.ts";
 import { clearStandupDay } from "../stores/standup.store.ts";
 import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { STANDUP_NOW, makeStandup, makeStandupCamp, makeTicket } from "./standup.fixtures.ts";
@@ -517,5 +517,68 @@ describe("modal focus trap and Escape", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: /^Standup:/ })).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe("focus-return refresh", () => {
+  test("re-reads Jira on window focus only when the last read is over a minute old", async () => {
+    vi.useFakeTimers();
+    const initial = makeStandup();
+    const refreshed = makeStandup({
+      tickets: [
+        ...initial.tickets,
+        makeTicket({ key: "MP-999", summary: "Freshly added in Jira", column: 1, assignee: "acc-da" }),
+      ],
+    });
+    let resolveRefresh!: (val: StandupData) => void;
+    mockedFetch
+      .mockResolvedValueOnce(initial)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+
+    const { unmount } = render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("heading", { level: 3, name: "Ryley Ameden" })).toBeTruthy();
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    // Move to Dana Alvarez so we verify refresh keeps the current stop.
+    fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
+    expect(screen.getByRole("heading", { level: 3, name: "Dana Alvarez" })).toBeTruthy();
+
+    // Regaining focus within a minute (and right at 60s) does not re-read Jira.
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    // Once over a minute old (61s), regaining focus triggers a refresh.
+    await act(async () => { vi.advanceTimersByTime(1_000); });
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Refreshing…")).toBeTruthy();
+
+    // Another focus event while the refresh is still in flight does not start a second request.
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveRefresh(refreshed);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("heading", { level: 3, name: "Dana Alvarez" })).toBeTruthy();
+    expect(screen.getByText("Freshly added in Jira")).toBeTruthy();
+    expect(screen.getByText("Read from Jira just now")).toBeTruthy();
+
+    // Regaining focus right after the fresh read does not re-read Jira again.
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+
+    // After unmounting, focus events do not trigger reads.
+    unmount();
+    await act(async () => { vi.advanceTimersByTime(120_000); });
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
   });
 });

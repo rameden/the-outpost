@@ -20,6 +20,7 @@ import {
   formatReadAge,
   formatStandupDate,
   isDoneEarlier,
+  isReadStale,
   lastWorkingDayStart,
   openWorkEpics,
   openWorkRows,
@@ -165,6 +166,10 @@ describe("formatting, names, open work, and daily store", () => {
     expect(formatClock(167)).toBe("02:47");
     expect(formatReadAge(1_000_000, 1_030_000)).toBe("Read from Jira just now");
     expect(formatReadAge(1_000_000, 1_180_000)).toBe("Read from Jira 3 min ago");
+    expect(isReadStale(null, 2_000_000)).toBe(false);
+    expect(isReadStale(1_000_000, 1_059_999)).toBe(false);
+    expect(isReadStale(1_000_000, 1_060_000)).toBe(false);
+    expect(isReadStale(1_000_000, 1_060_001)).toBe(true);
     expect(ticketMark("Story")).toBe("story");
     expect(ticketMark("Bug")).toBe("bug");
     expect(ticketMark("Sub-task")).toBe("task");
