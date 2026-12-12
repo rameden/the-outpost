@@ -212,13 +212,18 @@ export const gitFilterOverrides = (dir: string): Promise<GitSetting[]> => gitRep
 // when the command is one that could run them (gitNeedsOverrides).
 export const gitEnvFor = (dir: string, args: string[], o: GitSafe = {}): Promise<NodeJS.ProcessEnv> => gitSafeFor(dir, args, childEnv(), o);
 
+const anyCase = (s: string) => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
+const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // Git's own config, hooks and submodule repositories, in any repository (nested ones, ones made a
 // moment ago): git runs what they name, and the camp and you run git outside the sandbox. And what
 // says where those are: .git itself (a folder, or in a worktree or submodule the file that points
 // at one), so it can't be renamed aside, written and put back, swapped for another or made where
 // there was none; commondir, which points git at another folder's config and hooks; a worktree's
 // config.worktree; and each worktree's own folder under .git/worktrees, which holds its commondir.
-const GIT_RUNS = "/\\.git(/(config(\\.worktree)?|commondir|hooks(/.*)?|modules(/.*)?|worktrees(/[^/]+(/(commondir|config\\.worktree))?)?))?$";
+// Every segment in any case (matching HOOK_SETTINGS below) so the profile itself doesn't rely on
+// Seatbelt's case-folding on case-insensitive macOS disks.
+const GIT_RUNS = `/\\.${anyCase("git")}(/(${anyCase("config")}(\\.${anyCase("worktree")})?|${anyCase("commondir")}|${anyCase("hooks")}(/.*)?|${anyCase("modules")}(/.*)?|${anyCase("worktrees")}(/[^/]+(/(${anyCase("commondir")}|${anyCase("config")}\\.${anyCase("worktree")}))?)?))?$`;
 const TEMP_DIRS = ["/private/tmp", "/private/var/folders"];
 
 // macOS: the folders that can't be moved away or removed, so none can be swapped for another with a
@@ -250,8 +255,6 @@ const heldRule = (plan: SandboxPlan) => { const held = heldFolders(plan); return
 // .outpost), the .outpost and .claude folders themselves (so neither can be made, swapped in by a
 // rename or moved away), and the folder and the ones between it and the writable root (so it
 // can't be moved aside for an empty one).
-const anyCase = (s: string) => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
-const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const HOOK_SETTINGS = `/(\\.${anyCase("outpost")}(/.*)?|\\.${anyCase("claude")}(/${anyCase("settings")}(\\.${anyCase("local")})?\\.${anyCase("json")})?)$`;
 function hookSettingsRules(plan: SandboxPlan): string {
   const rules = (plan.hookRoots ?? []).flatMap((root) => {

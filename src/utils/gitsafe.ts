@@ -117,21 +117,22 @@ function parse(out: string, scoped: boolean): { yours: boolean; key: string; val
 }
 // The settings that undo what the repository's own config names. The same key, compared the way
 // git does: the first and last parts in any case, the middle (a filter's or remote's name) as written.
-const same = (a: string, b: string) => {
-  const norm = (k: string) => { const f = k.indexOf("."), l = k.lastIndexOf("."); return f === l ? k.toLowerCase() : k.slice(0, f).toLowerCase() + k.slice(f, l) + k.slice(l).toLowerCase(); };
-  return norm(a) === norm(b);
+const norm = (k: string) => {
+  const f = k.indexOf("."), l = k.lastIndexOf(".");
+  return f === l ? k.toLowerCase() : k.slice(0, f).toLowerCase() + k.slice(f, l) + k.slice(l).toLowerCase();
 };
+const same = (a: string, b: string) => norm(a) === norm(b);
 function overridesFrom(entries: { yours: boolean; key: string; value: string }[]): GitSetting[] {
   const out: GitSetting[] = [];
   const theirs = entries.filter((e) => !e.yours);
   const done = new Set<string>();
-  const once = (key: string) => { const k = key.toLowerCase(); if (done.has(k)) return false; done.add(k); return true; };
+  const once = (key: string) => { const k = norm(key); if (done.has(k)) return false; done.add(k); return true; };
   for (const e of theirs) {
     const filter = e.key.match(FILTER)?.[1];
     if (filter !== undefined) {
       // A filter the repository defines or redefines is off whole. An empty command means "no
       // filter"; required=false so the missing filter isn't an error.
-      if (once(`filter.${filter}`)) out.push([`filter.${filter}.clean`, ""], [`filter.${filter}.smudge`, ""], [`filter.${filter}.process`, ""], [`filter.${filter}.required`, "false"]);
+      if (once(`filter.${filter}.clean`)) out.push([`filter.${filter}.clean`, ""], [`filter.${filter}.smudge`, ""], [`filter.${filter}.process`, ""], [`filter.${filter}.required`, "false"]);
       continue;
     }
     if (HELPER.test(e.key)) {
