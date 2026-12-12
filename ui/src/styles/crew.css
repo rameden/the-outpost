@@ -9,7 +9,7 @@
    2px border the rest of the time, and a card gives its second pixel back in padding. The bar is
    one shape in both looks; its small print is in each look's own type (Ledger's mono is set in
    ledger.css). */
-.member { --c: var(--c-other); position: relative; flex: 1 1 0; min-width: 212px; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; border: 2px solid var(--border); border-radius: var(--radius-sm); background: none; cursor: pointer; transition: border-color .2s, background .2s; }
+.member { --c: var(--c-other); position: relative; flex: 1 1 0; min-width: 212px; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; border: 2px solid var(--border); border-radius: var(--radius-sm); background: none; cursor: pointer; }
 .member:hover { border-color: var(--border-strong); background: var(--surface); }
 .member.active { border-color: var(--c); }
 .member.waiting { border-color: var(--accent); }

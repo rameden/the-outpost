@@ -11,9 +11,9 @@
 // A crew member's picture is the mark drawn for them under the theme pack that's on, in their
 // colour (CrewPicture.tsx); anyone with no drawing keeps their emoji.
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { glide } from "../utils/motion.ts";
+import { glide, motionOK } from "../utils/motion.ts";
 import { Icon } from "./bits.tsx";
 import { AvatarCostume } from "./Costume.tsx";
 import { CrewPicture } from "./CrewPicture.tsx";
@@ -22,31 +22,6 @@ import { cClass, cx, shortModel } from "../utils/format.ts";
 import { w, a as an, cap } from "../utils/words.ts";
 import type { CampState, Character } from "../types/camp.ts";
 import { statusLine, type CrewStatus } from "../feed/reducer.ts";
-
-// How far right (in px) to shift the crew chips to center them in the space available to them
-// (the .crew strip itself, which already excludes +). Reads layout boxes (offsetLeft / offsetWidth),
-// so it stays exact even while a transform transition is in flight.
-export function crewCenterOffset(bar: HTMLElement): number {
-  const width = bar.clientWidth;
-  if (width <= 0) return 0;
-  const items = bar.querySelectorAll<HTMLElement>(":scope > .member");
-  if (!items.length) return 0;
-  let minLeft = Infinity;
-  let maxRight = -Infinity;
-  for (const item of items) {
-    const left = item.offsetLeft;
-    const right = left + item.offsetWidth;
-    if (left < minLeft) minLeft = left;
-    if (right > maxRight) maxRight = right;
-  }
-  const contentWidth = maxRight - minLeft;
-  if (contentWidth <= 0 || contentWidth >= width) return 0;
-  const padRight = Number.parseFloat(getComputedStyle(bar).paddingRight) || 0;
-  const maxShift = width - padRight - maxRight;
-  if (maxShift <= 0) return 0;
-  const ideal = (width - contentWidth) / 2 - minLeft;
-  return Math.max(0, Math.min(Math.round(ideal), Math.floor(maxShift)));
-}
 
 export type OpenPicker = (c: Character, anchor: HTMLElement) => void;
 
@@ -61,43 +36,32 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
   const opened = !slim; // the cards: the tally line over them, and the + among them
   const pictureOf = (id: string | undefined, emoji: string) => <CrewPicture id={id} emoji={emoji} />;
   const bar = useRef<HTMLElement>(null);
-  const settled = useRef<HTMLElement | null>(null);
-  // Center the slim crew strip; float back left when expanded into cards.
-  const centered = slim;
-  const count = S?.characters.length ?? 0;
-  useLayoutEffect(() => {
-    const el = bar.current;
-    if (!el) return;
-    const place = () => {
-      if (!centered) { el.style.removeProperty("--crew-center"); return; }
-      const dx = crewCenterOffset(el);
-      if (dx > 0) el.style.setProperty("--crew-center", `${dx}px`);
-      else el.style.removeProperty("--crew-center");
-    };
-    let raf = 0;
-    if (settled.current !== el) {
-      place();
-      if (count > 0) {
-        settled.current = el;
-        raf = requestAnimationFrame(() => { el.dataset.centerMotion = ""; });
-      }
-    } else {
-      el.dataset.centerMotion = "";
-      place();
-    }
-    if (!centered || typeof ResizeObserver !== "function") return () => { if (raf) cancelAnimationFrame(raf); };
-    const ro = new ResizeObserver(place);
-    ro.observe(el);
-    return () => { if (raf) cancelAnimationFrame(raf); ro.disconnect(); };
-  }, [centered, count]);
   const busy = S?.characters.filter((c) => (crew[c.name]?.status ?? "idle") !== "idle").length ?? 0;
-  // Opening the bar up (or folding it down) moves everything after it: those glide to their new
-  // places, and the bar's own contents fade up.
+  // Opening the bar up (or folding it down) slides each crew card, the rail itself, and everything
+  // after the roster smoothly into place via transform, without popping.
   const toggle = () => {
+    const crewZone = bar.current?.closest<HTMLElement>(".crew-zone");
+    const area = crewZone?.querySelector<HTMLElement>(".crew-area") ?? null;
+    const rail = crewZone?.querySelector<HTMLElement>(".crew-rail") ?? null;
+    const members = bar.current ? [...bar.current.querySelectorAll<HTMLElement>(":scope > .member")] : [];
     const zone = bar.current?.closest<HTMLElement>(".zone");
     const after: HTMLElement[] = [];
     for (let el = zone?.nextElementSibling; el; el = el.nextElementSibling) after.push(el as HTMLElement);
-    glide(() => setSlim((on) => { storeSet("camp-crew", on ? "cards" : "slim"); return !on; }), after, { within: zone?.parentElement, fresh: bar.current });
+    const areaBefore = area?.getBoundingClientRect().height ?? 0;
+    glide(
+      () => setSlim((on) => { storeSet("camp-crew", on ? "cards" : "slim"); return !on; }),
+      [...members, rail, ...after],
+      { within: zone?.parentElement },
+    );
+    if (motionOK() && area && typeof area.animate === "function") {
+      const delta = Math.round(area.getBoundingClientRect().height - areaBefore);
+      if (delta > 0) {
+        area.animate(
+          [{ clipPath: `inset(0 0 ${delta}px 0)` }, { clipPath: "inset(0 0 0px 0)" }],
+          { duration: 240, easing: "cubic-bezier(.22, 1, .36, 1)" },
+        );
+      }
+    }
   };
   return (
     <div className="crew-zone">
@@ -147,7 +111,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
       {S && (
         <button type="button" className="zone-rail crew-rail" aria-expanded={!slim} aria-label={slim ? `Show more about the ${w("crew")}` : `Show less about the ${w("crew")}`}
           title={slim ? `Open the ${w("crew")} up into cards: level, model, and what each is doing` : `Fold the ${w("crew")} down to a slim strip`} onClick={toggle}>
-          <span>{w("Crew")}</span><Icon name={slim ? "chevron" : "chevronUp"} />
+          <span>{w("Crew")}</span><Icon name="chevron" />
         </button>
       )}
     </div>

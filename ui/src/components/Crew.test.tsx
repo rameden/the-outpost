@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
-import { Crew, crewCenterOffset } from "./Crew.tsx";
+import { Crew } from "./Crew.tsx";
 import { setLook, wearPack } from "../stores/themes.store.ts";
 
 const S = {
@@ -210,54 +210,64 @@ test("someone you added whose emoji has a drawing is drawn like the rest", () =>
   expect(picture.querySelectorAll("svg.avatar-mark > circle, svg.avatar-mark > path").length).toBe(3);
 });
 
-// ---------- Centering the slim strip ----------
-function stubBarLayout(el: HTMLElement, width: number, items: { left: number; width: number }[], padRight = 6) {
-  Object.defineProperty(el, "clientWidth", { configurable: true, value: width });
-  el.style.paddingRight = `${padRight}px`;
-  const members = el.querySelectorAll<HTMLElement>(":scope > .member");
-  items.forEach((b, i) => {
-    const m = members[i];
-    if (!m) return;
-    Object.defineProperty(m, "offsetLeft", { configurable: true, value: b.left });
-    Object.defineProperty(m, "offsetWidth", { configurable: true, value: b.width });
-  });
-}
+// ---------- Sliding transition between slim and cards ----------
+const setMotion = (reduce: boolean) => vi.stubGlobal("matchMedia", (q: string) => ({ matches: reduce && q.includes("reduce") }));
 
-test("crewCenterOffset centers the occupied chips inside .crew's available width", () => {
-  const { bar } = show();
-  const el = bar() as HTMLElement;
-  // Two 200px chips (2px gap -> 402px total) starting at 20px padding inside a 1000px .crew strip:
-  // target left = (1000 - 402) / 2 = 299 -> shift = 299 - 20 = 279px (299px left, 299px right).
-  stubBarLayout(el, 1000, [{ left: 20, width: 200 }, { left: 222, width: 200 }]);
-  expect(crewCenterOffset(el)).toBe(279);
-  // Tight fit (430px strip, 402px content, 20px left pad, 6px right pad): stays at 0 without clipping.
-  stubBarLayout(el, 430, [{ left: 20, width: 200 }, { left: 222, width: 200 }]);
-  expect(crewCenterOffset(el)).toBe(0);
-  // Overflowing horizontal strip (narrow screen): returns 0.
-  stubBarLayout(el, 320, [{ left: 12, width: 200 }, { left: 214, width: 200 }]);
-  expect(crewCenterOffset(el)).toBe(0);
-});
+test("toggling between slim and cards slides crew members and the rail, and respects reduced motion", () => {
+  setMotion(false);
+  try {
+    const { container, bar } = show();
+    const el = bar() as HTMLElement;
+    const area = container.querySelector<HTMLElement>(".crew-area")!;
+    const rail = container.querySelector<HTMLElement>(".crew-rail")!;
+    const members = [...el.querySelectorAll<HTMLElement>(":scope > .member")];
 
-test("minimized crew centers when slim and floats back left when opened into cards", () => {
-  const { bar } = show();
-  const el = bar() as HTMLElement;
-  stubBarLayout(el, 1000, [{ left: 20, width: 200 }, { left: 222, width: 200 }]);
+    // No conditional JS centering styles or motion flags in either state.
+    expect(el.style.getPropertyValue("--crew-center")).toBe("");
+    expect(el.hasAttribute("data-center-motion")).toBe(false);
 
-  // Open crew bar into cards: floats back left, and motion is armed for the transition.
-  fireEvent.click(screen.getByRole("button", { name: "Show more about the crew" }));
-  expect(el.style.getPropertyValue("--crew-center")).toBe("");
-  expect(el.hasAttribute("data-center-motion")).toBe(true);
+    // Stub rects that move when .slim flips so glide() and area clip-path fire.
+    const spy = (node: HTMLElement, rect: () => Partial<DOMRect>) => {
+      node.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, ...rect() }) as DOMRect;
+      const fn = vi.fn();
+      node.animate = fn as unknown as typeof node.animate;
+      return fn;
+    };
+    const isSlim = () => el.classList.contains("slim");
+    const mAnims = members.map((m, i) => spy(m, () => ({ left: isSlim() ? 100 + i * 202 : 90 + i * 192, top: isSlim() ? 6 : 36 })));
+    const railAnim = spy(rail, () => ({ top: isSlim() ? 48 : 130 }));
+    const areaAnim = spy(area, () => ({ height: isSlim() ? 48 : 130 }));
 
-  // Minimize back to slim: centers again.
-  fireEvent.click(screen.getByRole("button", { name: "Show less about the crew" }));
-  expect(el.style.getPropertyValue("--crew-center")).toBe("279px");
-});
+    fireEvent.click(rail);
+    expect(el.classList.contains("slim")).toBe(false);
+    expect(el.style.getPropertyValue("--crew-center")).toBe("");
+    expect(mAnims[0]).toHaveBeenCalledWith([{ transform: "translate(10px, -30px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
+    expect(mAnims[1]).toHaveBeenCalledWith([{ transform: "translate(20px, -30px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
+    expect(railAnim).toHaveBeenCalledWith([{ transform: "translate(0px, -82px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
+    expect(areaAnim).toHaveBeenCalledWith([{ clipPath: "inset(0 0 82px 0)" }, { clipPath: "inset(0 0 0px 0)" }], expect.objectContaining({ duration: 240 }));
 
-test("mounting slim centers immediately without arming motion before first frame", () => {
-  const { bar } = show();
-  const el = bar() as HTMLElement;
-  expect(el.hasAttribute("data-center-motion")).toBe(false);
-  act(() => { vi.advanceTimersByTime(32); });
-  expect(el.hasAttribute("data-center-motion")).toBe(true);
+    // Folding back down slides cards and rail back up without clipping the collapsing area.
+    mAnims.forEach((f) => f.mockClear());
+    railAnim.mockClear();
+    areaAnim.mockClear();
+    fireEvent.click(rail);
+    expect(el.classList.contains("slim")).toBe(true);
+    expect(mAnims[0]).toHaveBeenCalledWith([{ transform: "translate(-10px, 30px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
+    expect(railAnim).toHaveBeenCalledWith([{ transform: "translate(0px, 82px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
+    expect(areaAnim).not.toHaveBeenCalled();
+
+    // Reduced motion disables all JS animations.
+    setMotion(true);
+    mAnims.forEach((f) => f.mockClear());
+    railAnim.mockClear();
+    areaAnim.mockClear();
+    fireEvent.click(rail);
+    expect(el.classList.contains("slim")).toBe(false);
+    expect(mAnims[0]).not.toHaveBeenCalled();
+    expect(railAnim).not.toHaveBeenCalled();
+    expect(areaAnim).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 

@@ -40,8 +40,11 @@
 
   /* Things that open up */
   .hist-list { animation: row-in 160ms ease-out; }
-  .crew:not(.slim) :is(.kit-btn, .member-level), .crew .member-status > span:last-child { animation: fade-in 240ms ease-out; }
-  .crew-half > .crew[data-center-motion] > .member { transition: border-color .2s, background .2s, transform 260ms var(--ease); }
+  .member { transition: border-color 240ms var(--ease), background-color 240ms var(--ease); }
+  .zone-rail.crew-rail > .icon:last-child { transition: transform 240ms var(--ease); }
+  .crew-head { animation: row-in 240ms var(--ease); }
+  .crew-add-card { animation: fade-in 240ms var(--ease); }
+  .crew:not(.slim) :is(.kit-btn, .member-level), .crew .member-status > span:last-child { animation: fade-in 240ms var(--ease); }
   details[open] > :not(summary) { animation: row-in 160ms ease-out; }
 }
 @keyframes fade-in { from { opacity: 0; } }
