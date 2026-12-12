@@ -38,12 +38,6 @@
 .su-g5 { --su-g: var(--c-wizard); }
 .su-g-none { --su-g: var(--muted); }
 
-.su-clock {
-  font: 500 13px var(--mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.su-clock small { font-size: 11px; opacity: .65; }
 .su-key, .su-pts { font: 500 11px var(--mono); white-space: nowrap; }
 a.su-key { color: inherit; text-decoration: none; }
 a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
@@ -628,38 +622,6 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-}
-.su-right .su-clock { margin-right: 6px; color: var(--muted); }
-.su-clock-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: 6px;
-}
-.su-clock-group .su-clock { margin-right: 0; }
-.su-clock-reset {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-}
-.su-clock-reset:hover:not(:disabled) {
-  background: var(--surface-2);
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-.su-clock-reset:disabled {
-  opacity: .35;
-  cursor: default;
-}
-.su-clock-reset .icon {
-  width: 14px;
-  height: 14px;
 }
 
 /* ---------- Waypoints table ---------- */
