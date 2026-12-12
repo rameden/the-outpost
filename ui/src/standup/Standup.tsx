@@ -3,6 +3,7 @@
 // with optimistic move and Undo), Parking lot, clocks, and People management (add, order, hide).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { Dialog } from "../components/Dialog.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
 import { assignStandupTicket, fetchStandup, saveStandupSettings, searchStandupPeople } from "../services/standup.service.ts";
@@ -26,6 +27,7 @@ import type { CampState, Standup as StandupData, StandupPerson, StandupTicket } 
 import { cx } from "../utils/format.ts";
 import { OpenWork } from "./OpenWork.tsx";
 import { ParkingLot } from "./ParkingLot.tsx";
+import { useOpenWorkWindow } from "./popout.ts";
 import { Route } from "./Route.tsx";
 import {
   clampStop,
@@ -301,6 +303,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   }));
   const [fresh, setFresh] = useState<{ key: string; seq: number } | null>(null);
   const [notice, setNotice] = useState<AssignNotice | null>(null);
+  // Open work in a window of its own (popout.ts), so a shared standup doesn't show it.
+  const openWorkWindow = useOpenWorkWindow();
+  const [popBlocked, setPopBlocked] = useState(false);
   const opSeqRef = useRef(0);
   const ticketOpRef = useRef<Map<string, number>>(new Map());
   const noticeOpRef = useRef(0);
@@ -714,6 +719,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
 
   const onKey = (ev: KeyboardEvent<HTMLElement>) => {
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    // A key pressed in Open work's own window reaches here too (its panel is drawn through a
+    // portal). The arrows and R still work from there; Escape doesn't close the standup.
+    const away = (ev.target as Node).ownerDocument !== document;
+    if (away && ev.key === "Escape") return;
     if (ev.target instanceof HTMLElement && ev.target.closest("input, textarea, select")) {
       if (ev.key === "Escape") {
         ev.preventDefault();
@@ -742,6 +751,30 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       void loadData(true);
     }
   };
+
+  const openWorkProps = {
+    tickets: data?.tickets ?? [],
+    people,
+    currentPerson,
+    epic,
+    onEpicChange: setEpic,
+    onAssign: handleAssign,
+  };
+  // What an assign or an undo came to: said beside Open work, wherever that is.
+  const told = notice && notice.kind === "assigned" ? (
+    <div className="su-told" role="status" aria-live="polite">
+      <span><b>{notice.key}</b> assigned to <b>{notice.personName}</b></span>
+      <button type="button" disabled={notice.pending} onClick={handleUndo}>Undo</button>
+    </div>
+  ) : notice && notice.kind === "error" ? (
+    <div className="su-told su-told-err" role="alert">
+      <span>
+        {notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}
+        <b>{notice.key}</b>: {notice.message}
+      </span>
+      <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
+    </div>
+  ) : null;
 
   const prevPerson = clampedAt > 0 ? people[clampedAt - 1] ?? null : null;
   const nextPerson = clampedAt < lotIndex - 1 ? people[clampedAt + 1] ?? null : null;
@@ -837,6 +870,16 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               >
                 People
               </button>
+              {openWorkWindow.out && (
+                <button
+                  type="button"
+                  className="su-btn"
+                  title="Open work is in a window of its own. Click to put it back here."
+                  onClick={openWorkWindow.dock}
+                >
+                  Dock Open work
+                </button>
+              )}
               <span className="su-clock">
                 <output aria-label="Total standup time">{formatClock(day.total)}</output>
                 <small> / 15:00</small>
@@ -966,7 +1009,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               onShuffle={handleShufflePeople}
               shuffling={peopleSaving}
             />
-            <div className="su-main">
+            <div className={cx("su-main", openWorkWindow.out && "su-main-wide")}>
               {currentPerson && currentRows && currentSummary ? (
                 <section className={cx("su-who", `su-c${colorSlot(clampedAt)}`)} aria-label={currentPerson.name}>
                   <header>
@@ -1005,28 +1048,23 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                   navButtons={navButtons}
                 />
               )}
-              <OpenWork
-                tickets={data.tickets}
-                people={people}
-                currentPerson={currentPerson}
-                epic={epic}
-                onEpicChange={setEpic}
-                onAssign={handleAssign}
-              />
+              {!openWorkWindow.out && (
+                <OpenWork {...openWorkProps} onPopOut={() => setPopBlocked(!openWorkWindow.popOut())} />
+              )}
             </div>
-            {notice && notice.kind === "assigned" && (
-              <div className="su-told" role="status" aria-live="polite">
-                <span><b>{notice.key}</b> assigned to <b>{notice.personName}</b></span>
-                <button type="button" disabled={notice.pending} onClick={handleUndo}>Undo</button>
-              </div>
-            )}
-            {notice && notice.kind === "error" && (
+            {openWorkWindow.out
+              ? openWorkWindow.mount && createPortal(
+                  <>
+                    <OpenWork {...openWorkProps} onDock={openWorkWindow.dock} />
+                    {told}
+                  </>,
+                  openWorkWindow.mount,
+                )
+              : told}
+            {popBlocked && !openWorkWindow.out && (
               <div className="su-told su-told-err" role="alert">
-                <span>
-                  {notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}
-                  <b>{notice.key}</b>: {notice.message}
-                </span>
-                <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
+                <span>This browser wouldn&apos;t open a new window. Allow pop-ups for this page and try again.</span>
+                <button type="button" onClick={() => setPopBlocked(false)}>Dismiss</button>
               </div>
             )}
           </>

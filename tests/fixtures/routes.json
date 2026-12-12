@@ -295,5 +295,6 @@
   {"method":"GET","path":"/rate","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/settings","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/splash","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/standup","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/tickets","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false}
 ]

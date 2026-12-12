@@ -12,6 +12,7 @@ import { createFeedStore } from "./feed/store.ts";
 import { placeAt } from "./utils/address.ts";
 import { installErrorReporting } from "./services/report-error.service.ts";
 import { loadHighlighter } from "./utils/code.ts";
+import { announceOpenWorkWindow, isOpenWorkWindow } from "./standup/popout.ts";
 import "./styles/index.css";
 
 // Loaded only by the window that shows it.
@@ -43,7 +44,17 @@ const DRAWN_LATEST_MS = 2500; // an arriving page whose state is slow to come is
 const root = createRoot(document.getElementById("root")!);
 // /browser is the browser alone, in a window of its own (browser/BrowserWindow.tsx): not the outpost's page.
 const alone = !!placeAt(location.pathname)?.browser;
-const show = (signedIn: boolean) => root.render(<StrictMode><PageBoundary>{!signedIn ? <SignIn /> : alone ? <Suspense fallback={null}><BrowserWindow /></Suspense> : <App store={store} />}</PageBoundary></StrictMode>);
+// /standup/open-work is the standup's Open work in a window of its own (standup/popout.ts): the
+// standup that opened it draws into it, so this page shows nothing itself unless nothing opened it.
+const openWork = isOpenWorkWindow(location.pathname);
+const OpenWorkWindow = lazy(async () => {
+  // The standup's styles come with its view, which this page never loads: fetch them, then say it's ready.
+  await import("./styles/standup-view.css");
+  const drawnInto = announceOpenWorkWindow();
+  return { default: () => (drawnInto ? null : <p className="su-popout-alone">Open work shows here while a standup has it popped out. This window can be closed.</p>) };
+});
+const openWorkAlone = <Suspense fallback={null}><OpenWorkWindow /></Suspense>;
+const show = (signedIn: boolean) => root.render(<StrictMode><PageBoundary>{openWork ? openWorkAlone : !signedIn ? <SignIn /> : alone ? <Suspense fallback={null}><BrowserWindow /></Suspense> : <App store={store} />}</PageBoundary></StrictMode>);
 void signIn().then((signedIn) => {
   show(signedIn);
   // The mark bursts once the page has the camp's state and has drawn it (two frames on), so what it

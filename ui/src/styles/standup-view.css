@@ -360,6 +360,9 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
 }
+/* Open work is out in a window of its own: the tickets take its place. */
+.su-main.su-main-wide { grid-template-columns: minmax(0, 1fr); }
+
 .su-who {
   min-width: 0;
   min-height: 0;
@@ -541,7 +544,8 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   border-left: 1px solid var(--border);
   background: var(--surface);
 }
-.su-open > header { padding: 14px 16px 8px; }
+.su-open > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 14px 16px 8px; }
+.su-open > header .su-btn { flex: none; }
 .su-open h3 { margin: 0; font: 700 16px var(--display); }
 .su-open > header p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
 .su-epics { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 16px 8px; }
@@ -885,3 +889,8 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   color: var(--bad);
 }
 .su-told.su-told-err button { color: var(--bad); }
+
+/* ---------- Open work in a window of its own (popout.ts) ---------- */
+.su-popout { background: var(--surface); }
+.su-popout .su-open { flex: 1; border-left: 0; }
+.su-popout-alone { margin: 0; padding: 24px; font: 13px/1.45 var(--sans); color: var(--muted); }
