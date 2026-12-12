@@ -37,6 +37,7 @@ test("the file search, and the tree of a folder that isn't linked or isn't open 
     ["GET", "/api/tree/find?link=nope&q=a", null, 400, ["error"]],
     ["GET", "/api/tree/diff?link=nope&path=a", null, 400, ["error"]],
     ["GET", "/api/tree/raw?link=nope&path=a.png", null, 400, ["error"]],
+    ["GET", "/api/tree/video?link=nope&path=a.mp4", null, 400, ["error"]],
     // A path under /api/tree it doesn't know still asks for the link first.
     ["GET", "/api/tree/x?link=nope", null, 400, ["error"]],
     ["GET", "/api/tree?link=@camp&path=x", null, 400, ["error"]],
@@ -61,6 +62,16 @@ test("a folder linked, its tree, and the link taken away", async () => {
     ["POST", "/api/links/hooks", { name: link.json.name, hooks: [{ event: "PostEdit", command: "npx prettier --write \"$OUTPOST_FILES\"" }, { event: "Nope", command: "x" }] }, 200, ["ok"]],
     ["POST", "/api/links/hooks", { name: "nope", hooks: [] }, 404, ["ok"]],
   ]);
+  // A video for the viewer to play: all of it, or the part a Range header asks for, whatever its size.
+  writeFileSync(join(folder, "clip.mp4"), "0123456789");
+  const clip = (range?: string) => fetch(`${s.at}/api/tree/video?link=${link.json.name}&path=clip.mp4`, { headers: { "x-camp-token": s.token, ...(range ? { range } : {}) } });
+  const whole = await clip();
+  assert.deepEqual([whole.status, whole.headers.get("content-type"), whole.headers.get("accept-ranges"), await whole.text()], [200, "video/mp4", "bytes", "0123456789"]);
+  const part = await clip("bytes=2-5");
+  assert.deepEqual([part.status, part.headers.get("content-range"), await part.text()], [206, "bytes 2-5/10", "2345"]);
+  const past = await clip("bytes=10-");
+  assert.deepEqual([past.status, past.headers.get("content-range")], [416, "bytes */10"]);
+  assert.equal((await s.get(`/api/tree/video?link=${link.json.name}&path=notes.md`)).status, 400, "only a video");
   const saved = (await s.get("/api/state")).json.links.find((l: { name: string }) => l.name === link.json.name);
   assert.deepEqual([saved.verify, saved.setup, saved.hooks], [["npm test"], ["npm ci"], [{ event: "PostEdit", command: "npx prettier --write \"$OUTPOST_FILES\"" }]]);
   // The hooks its repository declares: trusted as the file is (by its sha256), not as it was.

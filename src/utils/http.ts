@@ -59,3 +59,15 @@ export async function readBytes(req: http.IncomingMessage, limit: number): Promi
   if (size > limit) throw tooLarge();
   return Buffer.concat(chunks);
 }
+
+// The part of a file a Range header asks for, as first and last byte: null when there's no header
+// (or one of a kind we don't answer: several ranges, another unit), so the whole file is sent;
+// "unsatisfiable" when it asks for bytes the file doesn't have (a 416).
+export function byteRange(header: string | undefined, size: number): { start: number; end: number } | null | "unsatisfiable" {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header ?? "").trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  if (!m[1]) { const n = Number(m[2]); return n > 0 && size > 0 ? { start: Math.max(0, size - n), end: size - 1 } : "unsatisfiable"; }
+  const start = Number(m[1]);
+  const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  return start >= size || start > end ? "unsatisfiable" : { start, end };
+}

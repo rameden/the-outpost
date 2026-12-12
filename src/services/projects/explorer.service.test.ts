@@ -80,6 +80,11 @@ test("a file previews as text, or says what it is when it can't", async () => {
   assert.equal((ex.previewFile(root, "big.txt") as any).tooLarge, true);
   assert.equal(ex.imageFile(root, "logo.png").media, "image/png");
   assert.throws(() => ex.imageFile(root, "README.md"), /isn't an image/);
+  // A video is one whatever its size: it's played from the file, never read whole.
+  writeFileSync(join(elsewhere, "clip.MP4"), Buffer.alloc(600 * 1024));
+  assert.equal((ex.previewFile(elsewhere, "clip.MP4") as any).video, true);
+  assert.deepEqual(ex.videoFile(elsewhere, "clip.MP4"), { media: "video/mp4", abs: join(elsewhere, "clip.MP4"), size: 600 * 1024 });
+  assert.throws(() => ex.videoFile(root, "README.md"), /isn't a video/);
   assert.throws(() => ex.previewFile(root, "src"), /isn't a file/);
 });
 
