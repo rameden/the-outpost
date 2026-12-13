@@ -1,0 +1,324 @@
+// Agent-loop context-budget enforcement (R2): response reserve outside Auto, skipping the 15%
+// hysteresis at/over the hard ceiling, hard safety with compactAt: 0, compactedAt reset on route
+// switch, keepInContext after reroute onto a smaller-context fallback, and capacity rerouting.
+import { after, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { writeFileSync } from "node:fs";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { startFakeApi, type Reply } from "../../../tests/helpers/fake-api.ts";
+import { listenLocally } from "../../../tests/helpers/stand-in.ts";
+
+enterSandbox("compaction-loop");
+let apiScript: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
+const api = await startFakeApi((body) => apiScript(body));
+process.env.ANTHROPIC_BASE_URL = api.url;
+
+// Mock OpenRouter server (32k context / 8,192 maxOutput in PROVIDER_CAPS).
+const orSeen: any[] = [];
+let orReply: (body: any) => { text?: string; status?: number } = () => ({ text: "OpenRouter handled it." });
+const orServer = http.createServer((req, res) => {
+  const chunks: Buffer[] = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", () => {
+    if (req.url === "/models") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ data: [{ id: "small-fallback:free", pricing: { prompt: "0", completion: "0" } }] }));
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+    orSeen.push(body);
+    const out = orReply(body);
+    if (out.status && out.status >= 400) {
+      res.writeHead(out.status, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ error: { message: `status ${out.status}` } }));
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: out.text ?? "ok" } }] })}\n\n`);
+    res.write(`data: ${JSON.stringify({ choices: [{ finish_reason: "stop" }], usage: { prompt_tokens: 100, completion_tokens: 10 } })}\n\n`);
+    res.write("data: [DONE]\n\n");
+    res.end();
+  });
+});
+process.env.PROVIDER_BASE_URL_OPENROUTER = await listenLocally(orServer);
+delete process.env.OPENROUTER_API_KEY;
+
+const { runAgent, setContextForTests } = await import("./agent.service.ts");
+const { setRetryWaitsForTests } = await import("./retry.service.ts");
+const { withExpedition } = await import("./context.service.ts");
+const { onEvent } = await import("./events.service.ts");
+const { tokensOf, SECTIONS } = await import("./compaction.service.ts");
+const { rl } = await import("../../tools/tools.tool.ts");
+const auto = await import("../routing/autoroute.service.ts");
+after(async () => { rl.close(); await api.close(); orServer.closeAllConnections(); orServer.close(); });
+
+const events: any[] = [];
+onEvent((e) => events.push(e));
+const notices = () => events.filter((e) => e.type === "notice").map((e) => e.text).join("\n");
+const routeEvents = () => events.filter((e) => e.type === "route");
+const SUMMARY = SECTIONS.map((h) => `## ${h}\n${h === "Progress" ? "### Done\n- done\n### In progress\n- next\n### Blocked\nNone." : "notes"}`).join("\n\n");
+const specWith = (tools: any[], model?: string) => ({ id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", tools, skillDirs: [], ...(model ? { model } : {}) });
+const readerTool = (fn: (i: any) => string) => ({
+  def: { name: "read_file", description: "read", input_schema: { type: "object" as const, properties: { path: { type: "string" } } } },
+  run: async (i: any) => fn(i),
+});
+const mainRequests = () => api.seen.filter((s) => !String(s.body.system?.[0]?.text ?? s.body.system ?? "").includes("working notes"));
+const reqSizeOf = (body: any) => {
+  const sys = Array.isArray(body.system) ? body.system.map((b: any) => b.text ?? "").join("") : String(body.system ?? "");
+  return Math.ceil((sys.length + JSON.stringify(body.tools ?? []).length) / 4) + tokensOf(body.messages ?? []);
+};
+
+beforeEach(() => {
+  events.length = 0;
+  api.seen.length = 0;
+  orSeen.length = 0;
+  apiScript = () => ({ text: "ok" });
+  orReply = () => ({ text: "OpenRouter handled it." });
+  setRetryWaitsForTests([]);
+  setContextForTests(null);
+  auto.setRoutingForTests(null);
+  delete process.env.OPENROUTER_API_KEY;
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {} }));
+});
+
+test("pinned model enforces response reserve outside Auto and stops with a clear reason if unshrinkable", async () => {
+  setContextForTests(8_000); // reserve = 2_000 -> hardLimit = 6_000
+  // Even with compactAt set to 0.9 (softLimit = 7_200 > hardLimit 6_000), the reserve caps sends at 6_000.
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0.9 }));
+
+  let step = 0;
+  const reader = readerTool(() => "R-" + "r".repeat(12_000));
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    return ++step <= 3 ? { tools: [{ name: "read_file", input: { path: `f${step}.ts` } }] } : { text: "Done." };
+  };
+  const r = await withExpedition({ id: "res1", thread: "t-res1" }, () =>
+    runAgent(specWith([reader]) as any, "Read three files", { plain: true }));
+  assert.equal(r.status, "done");
+  for (const s of mainRequests()) {
+    assert.ok(reqSizeOf(s.body) <= 6_000, `pinned send respected reserve: ${reqSizeOf(s.body)} <= 6000`);
+  }
+
+  // An unshrinkable request over hardLimit (6_000) — even though under raw 8_000 context — refuses before sending.
+  api.seen.length = 0;
+  const hugePrompt = "Task: " + "u".repeat(26_000); // ~6,500 tokens (> 6,000 hardLimit, < 8,000 context)
+  await assert.rejects(
+    withExpedition({ id: "res2", thread: "t-res2" }, () =>
+      runAgent(specWith([]) as any, hugePrompt, { plain: true })),
+    /exceeds .* context window .* reserved for the reply/,
+  );
+  assert.equal(mainRequests().length, 0, "oversized unshrinkable request was never sent to the API");
+});
+
+test("15% compaction hysteresis is bypassed when a request reaches or exceeds the hard ceiling", async () => {
+  setContextForTests(8_000); // hardLimit = 6_000
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0.7 })); // softLimit = 5_600
+  let step = 0;
+  // Turn 1: prompt + huge assistant text puts compactedAt right under 6,000 (~5,750), where
+  // compactedAt * 1.15 is ~6,612 (> 6,000). Turn 2 adds a 2,400-char (~600-token) tool result so
+  // size is ~6,350 (< 6,612 hysteresis, > 6,000 hardLimit). Compaction MUST NOT skip.
+  const reader = readerTool(() => "H-" + "h".repeat(2_400));
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    step++;
+    if (step === 1) return { text: "A".repeat(16_000), tools: [{ name: "read_file", input: { path: "a.ts" } }] };
+    if (step === 2) return { tools: [{ name: "read_file", input: { path: "b.ts" } }] };
+    return { text: "Finished." };
+  };
+  const prompt = "P".repeat(4_800); // ~1,200 tokens
+  const r = await withExpedition({ id: "hys1", thread: "t-hys1" }, () =>
+    runAgent(specWith([reader]) as any, prompt, { plain: true }));
+  assert.equal(r.status, "done");
+  for (const s of mainRequests()) {
+    assert.ok(reqSizeOf(s.body) <= 6_000, `request never crossed hardLimit despite <15% growth: ${reqSizeOf(s.body)} <= 6000`);
+  }
+});
+
+test("compactAt: 0 turns off optional summarisation but still enforces hard safety via spilling or clear refusal", async () => {
+  setContextForTests(8_000); // hardLimit = 6_000
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0 }));
+
+  // 1. Oversized tool results are spilled to files to stay under 6_000, without summarising messages.
+  let step = 0;
+  const reader = readerTool((i) => `contents of ${i.path}: ` + "z".repeat(16_000));
+  apiScript = () => (++step <= 3 ? { tools: [{ name: "read_file", input: { path: `f${step}.ts` } }] } : { text: "Done." });
+  const r = await withExpedition({ id: "off1", thread: "t-off1" }, () =>
+    runAgent(specWith([reader]) as any, "Inspect files", { plain: true }));
+  assert.equal(r.status, "done");
+  assert.doesNotMatch(notices(), /made smaller/, "optional compaction notice not emitted");
+  assert.match(notices(), /saved .* to file to stay within/i);
+  assert.equal(mainRequests().at(-1)!.body.messages.length, 7, "all turns kept (no summary cut)");
+  for (const s of mainRequests()) {
+    assert.ok(reqSizeOf(s.body) <= 6_000, `hard limit enforced with compactAt: 0 (${reqSizeOf(s.body)} <= 6000)`);
+  }
+
+  // 2. Unshrinkable prompt with compactAt: 0 still stops cleanly instead of sending past hardLimit.
+  api.seen.length = 0;
+  await assert.rejects(
+    withExpedition({ id: "off2", thread: "t-off2" }, () =>
+      runAgent(specWith([]) as any, "X".repeat(28_000), { plain: true })),
+    /exceeds .* context window/,
+  );
+  assert.equal(mainRequests().length, 0);
+});
+
+test("Auto reroute to a smaller-context fallback resets compactedAt and runs keepInContext before sending", async () => {
+  process.env.OPENROUTER_API_KEY = "test-or-key";
+
+  const STRONG = { attemptSuccess: 0.97, attemptUsd: 0.05, attemptSeconds: 20 };
+  const FALLBACK = { attemptSuccess: 0.9, attemptUsd: 0.04, attemptSeconds: 30 };
+  const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
+  const allRoutes = [
+    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
+    "openrouter:small-fallback:free@default",
+  ];
+  auto.setRoutingForTests({
+    estimates: Object.fromEntries(allRoutes.map((r) => [
+      r,
+      r === "claude-sonnet-5-5@medium" ? STRONG : r === "openrouter:small-fallback:free@default" ? FALLBACK : WEAK,
+    ])),
+  });
+
+  // Turn 1 on Claude (200k context): 3 parallel 29,600-char read_file calls (~23.1k total tokens,
+  // <= 23,808 OpenRouter hardLimit so Auto admits the 32k fallback on 503, yet > 22,400 OpenRouter
+  // 70% soft limit). Turn 2 fails on Claude with 503 -> Auto reroutes to 32k OpenRouter ->
+  // ensureFits runs keepInContext() after reroute and spills before sending.
+  let claudeCalls = 0;
+  const reader = readerTool((i) => `FILE ${i.path}\n` + "m".repeat(29_600));
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    claudeCalls++;
+    if (claudeCalls === 1) {
+      return {
+        tools: [
+          { name: "read_file", input: { path: "a.ts" } },
+          { name: "read_file", input: { path: "b.ts" } },
+          { name: "read_file", input: { path: "c.ts" } },
+        ],
+      };
+    }
+    return { status: 503 };
+  };
+
+  const r = await withExpedition({ id: "fb1", thread: "t-fb1" }, () =>
+    runAgent(specWith([reader], "auto:balanced") as any, "Compare a.ts, b.ts, and c.ts", { plain: true }));
+  assert.equal(r.status, "done");
+  assert.equal(r.text, "OpenRouter handled it.");
+  assert.equal(orSeen.length, 1, `OpenRouter received 1 compacted request, got ${orSeen.length}`);
+  const orSentTokens = tokensOf(orSeen[0].messages);
+  assert.ok(orSentTokens <= 22_400, `request sent to 32k fallback fit budget (${orSentTokens} <= 22400)`);
+  assert.ok(JSON.stringify(orSeen[0].messages).includes("saved at camp/spill/scribe__"), "oversized results spilled before fallback send");
+  assert.ok(routeEvents().some((e) => e.switched && e.model === "openrouter:small-fallback:free"), "switched to smaller fallback route");
+});
+
+test("compactedAt resets on route switch so a smaller route does not skip soft compaction under hysteresis", async () => {
+  process.env.OPENROUTER_API_KEY = "test-or-key";
+  // Set compactAt to 0.3 (Claude 200k soft limit = 60k; OpenRouter 32k soft limit = 9.6k).
+  // Turn 1 on Claude gets 7 parallel 35k-char results (~61.2k > 60k), compacting down to ~23k
+  // (sets compactedAt = ~23k). Turn 2 fails on Claude with 503 -> switches to 32k OpenRouter
+  // (hardLimit = 23,808, softLimit = 9,600). Without compactedAt reset, 23k < 23k * 1.15 would skip
+  // compaction on OpenRouter and send ~23k (> 9.6k); with the reset, OpenRouter receives <= 9.6k!
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0.3 }));
+
+  const STRONG = { attemptSuccess: 0.97, attemptUsd: 0.05, attemptSeconds: 20 };
+  const FALLBACK = { attemptSuccess: 0.9, attemptUsd: 0.04, attemptSeconds: 30 };
+  const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
+  const allRoutes = [
+    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
+    "openrouter:small-fallback:free@default",
+  ];
+  auto.setRoutingForTests({
+    estimates: Object.fromEntries(allRoutes.map((r) => [
+      r,
+      r === "claude-sonnet-5-5@medium" ? STRONG : r === "openrouter:small-fallback:free@default" ? FALLBACK : WEAK,
+    ])),
+  });
+
+  // 10 older 20k results + 8 newer 10k results = ~70k tokens (> 60k Claude soft limit).
+  // Step 1 clears the 10 older results, leaving ~21k tokens (compactedAt = ~21k).
+  // Turn 2 fails on Claude with 503 -> Auto switches to 32k OpenRouter (hardLimit 23,808, softLimit 9,600).
+  // Without resetting compactedAt, 21k < 21k * 1.15 would skip soft compaction on OpenRouter;
+  // with the reset in applyRoute, keepInContext spills down to <= 9,600 before sending.
+  let claudeCalls = 0;
+  const reader = readerTool((i) => (i.old ? "O".repeat(20_000) : "N".repeat(10_000)));
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    claudeCalls++;
+    if (claudeCalls === 1) {
+      return {
+        tools: [
+          ...Array.from({ length: 10 }, (_, idx) => ({ name: "read_file", input: { path: `old${idx}.ts`, old: true } })),
+          ...Array.from({ length: 8 }, (_, idx) => ({ name: "read_file", input: { path: `new${idx}.ts`, old: false } })),
+        ],
+      };
+    }
+    return { status: 503 };
+  };
+
+  const r = await withExpedition({ id: "rst1", thread: "t-rst1" }, () =>
+    runAgent(specWith([reader], "auto:balanced") as any, "Scan all 18 files", { plain: true }));
+  assert.equal(r.status, "done");
+  assert.equal(orSeen.length, 1);
+  const orSentTokens = tokensOf(orSeen[0].messages);
+  assert.ok(orSentTokens <= 9_600, `compactedAt reset forced soft compaction on 32k fallback (${orSentTokens} <= 9600)`);
+  assert.ok(JSON.stringify(orSeen[0].messages).includes("saved at camp/spill/scribe__"), "recent 10k results spilled after route switch");
+});
+
+test("when a smaller route cannot fit an unshrinkable request under hard limit, Auto reroutes for capacity to a bigger route", async () => {
+  process.env.OPENROUTER_API_KEY = "test-or-key";
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0 }));
+
+  const PREF_SMALL = { attemptSuccess: 0.97, attemptUsd: 0.01, attemptSeconds: 10 };
+  const BIG = { attemptSuccess: 0.95, attemptUsd: 0.05, attemptSeconds: 30 };
+  const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
+  const allRoutes = [
+    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
+    "openrouter:small-fallback:free@default",
+  ];
+  auto.setRoutingForTests({
+    estimates: Object.fromEntries(allRoutes.map((r) => [
+      r,
+      r === "openrouter:small-fallback:free@default" ? PREF_SMALL : r === "claude-sonnet-5-5@medium" ? BIG : WEAK,
+    ])),
+  });
+
+  // Start small on OpenRouter (32k), then OpenRouter replies with a giant unshrinkable assistant turn
+  // (~25k tokens > 23,808 hardLimit) + tiny tool call so Turn 2 cannot shrink under 32k ->
+  // ensureFits triggers capacity reroute to Claude (200k).
+  orServer.removeAllListeners("request");
+  let orTurn = 0;
+  orServer.on("request", (req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      if (req.url === "/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ data: [{ id: "small-fallback:free", pricing: { prompt: "0", completion: "0" } }] }));
+      }
+      orSeen.push(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
+      orTurn++;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      if (orTurn === 1) {
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "B".repeat(100_000), tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "read_file", arguments: '{"path":"tiny.ts"}' } }] } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ finish_reason: "tool_calls" }], usage: { prompt_tokens: 100, completion_tokens: 25000 } })}\n\n`);
+      } else {
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "should not reach small route again" } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ finish_reason: "stop" }] })}\n\n`);
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+
+  apiScript = () => ({ text: "Claude carried on after capacity reroute." });
+  const reader = readerTool(() => "tiny");
+  const r = await withExpedition({ id: "cap1", thread: "t-cap1" }, () =>
+    runAgent(specWith([reader], "auto:balanced") as any, "Start small then grow", { plain: true }));
+  assert.equal(r.status, "done");
+  assert.equal(r.text, "Claude carried on after capacity reroute.");
+  assert.equal(orSeen.length, 1, "OpenRouter was NOT sent the oversized Turn 2 request");
+  assert.equal(mainRequests().length, 1, "Claude handled Turn 2 after capacity reroute");
+  assert.ok(routeEvents().some((e) => e.switched && e.trigger === "capacity" && e.model === "claude-sonnet-5-5"));
+});

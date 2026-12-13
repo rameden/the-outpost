@@ -31,12 +31,12 @@ import { anthropicClient } from "../../providers/anthropic.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
 import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, isUnattended, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
-import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
+import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
 import { leftBy } from "./kept.service.js";
 import { hooked, preCompactHooks, stopBrief, stopHooksFor } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
-import { compact, tokensOf } from "./compaction.service.js";
+import { compact, spillToolResults, tokensOf } from "./compaction.service.js";
 import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
@@ -554,7 +554,8 @@ export async function runAgent(
   const confidential = ["careful", "off"].includes(String(getProject(currentProjectId())?.settings?.web ?? ""));
   let router: TaskRouter | null = null;
   const pinnedChecks = new Verification(); // a pinned model's run: whether it checked its own work (Auto's router keeps its own)
-  const applyRoute = (r: Route) => { model = r.model; effort = r.effort; other = otherModel(model); defs = defsFor(model); syncSize(); };
+  let compactedAt = 0; // the size it was left at last time, so a transcript that can't shrink isn't tried every turn
+  const applyRoute = (r: Route) => { model = r.model; effort = r.effort; other = otherModel(model); defs = defsFor(model); compactedAt = 0; syncSize(); };
   const announce = (d: Extract<Decision, { kind: "selected" }>, switched: boolean) =>
     emit({ type: "route", ...me, model: d.primary.model, ...(d.primary.effort ? { effort: d.primary.effort } : {}), choice: autoMode(router!.mode), trigger: d.trigger, reason: d.reason, switched });
   // Look again (a trigger fired, or the route can't take the next request). Waits, cancellably,
@@ -606,33 +607,97 @@ export async function runAgent(
   // ---------- Keeping within the context ----------
   // Looked at before each request (compaction.service.ts): past the set share of the model's context, old
   // tool results are cleared, and if that isn't enough the middle of the transcript becomes a
-  // summary, written on the cheapest route.
-  let compactedAt = 0; // the size it was left at last time, so a transcript that can't shrink isn't tried every turn
+  // summary, written on the cheapest route; oversized recent tool results are spilled to files.
+  // Independent of compactAt (even when optional compaction is off), every send is checked against
+  // the hard ceiling (context minus response reserve): oversized tool results are spilled, and if
+  // the request still won't fit, Auto reroutes or the run stops with a clear reason.
   const contextOf = (m: string) => contextForTests ?? router?.route?.caps.contextTokens ?? (otherModel(m) ? CONTEXT_ELSEWHERE[otherModel(m)!.provider] ?? 32_000 : 200_000);
+  const reserveOf = (m: string, ctx: number) => {
+    const maxOut = router?.route?.caps.maxOutput
+      ?? (otherModel(m) ? PROVIDER_CAPS[otherModel(m)!.provider]?.maxOutput ?? 8_192 : MAX_TOKENS);
+    return maxOut <= Math.floor(ctx * 0.3) ? maxOut : Math.floor(ctx * 0.25);
+  };
   const keepInContext = async () => {
     const share = compactAt();
-    if (!share) return;
-    const limit = Math.floor(contextOf(model) * share);
+    const ctx = contextOf(model);
+    const reserve = reserveOf(model, ctx);
+    const hardLimit = ctx - reserve;
     const size = reqTokens();
-    if (size < limit || (compactedAt && size < compactedAt * 1.15)) return;
+    const overHard = size > hardLimit;
+
+    // Optional compaction is off (compactAt: 0): skip pruning/summarisation, but still spill
+    // oversized tool results when the request exceeds context minus response reserve.
+    if (!share) {
+      if (!overHard) return;
+      const fixedPart = size - tokensOf(messages);
+      const step = spillToolResults(messages, Math.max(0, hardLimit - fixedPart), { spillAs: spec.id });
+      if (step.spilled) {
+        const before = tokensOf(messages);
+        messages.splice(0, messages.length, ...step.messages);
+        sizer.setMessages(messages);
+        const after = tokensOf(messages);
+        trace.compacted(messages, { before, after, pruned: 0, spilled: step.spilled, summarised: 0, hard: true });
+        saveRun();
+        notice(`📦 Saved ${step.spilled} large tool result${step.spilled === 1 ? "" : "s"} to file to stay within ${spec.name}'s context window.`);
+      }
+      return;
+    }
+
+    const limit = Math.min(Math.floor(ctx * share), hardLimit);
+    // Bypass the 15% hysteresis whenever the request is at or over the hard ceiling.
+    if (size < limit || (compactedAt && size < compactedAt * 1.15 && !overHard)) return;
     const fixedPart = size - tokensOf(messages); // the system prompt and the tools: not for compacting
+    const msgLimit = overHard ? Math.max(0, hardLimit - fixedPart) : Math.max(1_000, limit - fixedPart);
     const project = currentProjectId();
     // The PreCompact hooks of the folders this run has worked in: what they say is for the summary to keep.
     const keep = await preCompactHooks(currentRunKey(), { who: me, depth: me.depth + 1, crew: spec.id }).catch(() => null);
     const done = await compact(messages, {
-      limit: Math.max(1_000, limit - fixedPart), keep,
+      limit: msgLimit, keep, spillAs: spec.id,
       summarise: async (system, prompt) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project }),
     }).catch(() => null);
     if (done) {
       messages.splice(0, messages.length, ...done.messages);
       sizer.setMessages(messages);
       // (Every message it replaced is already in the trace, as it was; this is what the model is sent from here on.)
-      trace.compacted(messages, { before: done.before, after: done.after, pruned: done.pruned, summarised: done.summarised });
+      trace.compacted(messages, { before: done.before, after: done.after, pruned: done.pruned, ...(done.spilled ? { spilled: done.spilled } : {}), summarised: done.summarised });
       saveRun();
       notice(`🗜️ The conversation was nearing ${spec.name}'s context limit, so it was made smaller (about ${Math.round(done.before / 1000)}k tokens to ${Math.round(done.after / 1000)}k): ` +
-        [done.pruned ? `${done.pruned} old tool result${done.pruned === 1 ? "" : "s"} cleared` : "", done.summarised ? `${done.summarised} earlier messages replaced by a summary${done.fallback ? " (put together without a model: the summariser didn't answer)" : ""}` : ""].filter(Boolean).join(", ") + ".");
+        [
+          done.pruned ? `${done.pruned} old tool result${done.pruned === 1 ? "" : "s"} cleared` : "",
+          done.spilled ? `${done.spilled} large tool result${done.spilled === 1 ? "" : "s"} saved to file` : "",
+          done.summarised ? `${done.summarised} earlier messages replaced by a summary${done.fallback ? " (put together without a model: the summariser didn't answer)" : ""}` : "",
+        ].filter(Boolean).join(", ") + ".");
     }
     compactedAt = reqTokens();
+  };
+  const ensureFits = async (): Promise<AgentResult | null> => {
+    for (let switches = 0; switches < 3; switches++) {
+      await keepInContext();
+      const ctx = contextOf(model);
+      const reserve = reserveOf(model, ctx);
+      const hardLimit = ctx - reserve;
+      const size = reqTokens();
+      if (size <= hardLimit) return null;
+      if (router) {
+        const beforeRoute = router.route?.id;
+        const stopped = await reroute(
+          "capacity",
+          `the conversation (~${Math.round(size / 1000)}k tokens) plus ~${Math.round(reserve / 1000)}k reply reserve exceeds ${model}'s ${Math.round(ctx / 1000)}k context`,
+        );
+        if (stopped) return stopped;
+        if (router.route?.id !== beforeRoute) continue;
+      }
+      throw new Error(
+        `The request (~${Math.round(size / 1000)}k tokens) exceeds ${model}'s ${Math.round(ctx / 1000)}k context window ` +
+        `(with ~${Math.round(reserve / 1000)}k reserved for the reply) even after compaction.${router ? "" : pinnedHint}`
+      );
+    }
+    const ctx = contextOf(model);
+    const reserve = reserveOf(model, ctx);
+    throw new Error(
+      `The request (~${Math.round(reqTokens() / 1000)}k tokens) still exceeds ${model}'s ${Math.round(ctx / 1000)}k context window ` +
+      `(with ~${Math.round(reserve / 1000)}k reserved for the reply) after compaction and rerouting.`
+    );
   };
   const retryAfterOf = (err: any): number | undefined => {
     if (err instanceof ProviderError) return err.retryAfterMs;
@@ -874,7 +939,8 @@ export async function runAgent(
       }
       // Auto: the route is checked before every dispatch (still available, still big enough), and
       // looked at again if the last turn's tool calls turned up a reason to.
-      await keepInContext();
+      const fitBeforeCheck = await ensureFits();
+      if (fitBeforeCheck) { turn--; return fitBeforeCheck; }
       if (router) {
         const t = router.check(reqTokens());
         if (t) { const stopped = await reroute(t.trigger, t.evidence); if (stopped) { turn--; return stopped; } }
@@ -885,6 +951,8 @@ export async function runAgent(
       let route = servedBy();
       for (let attempt = 0, got = false; !got; attempt++) {
         if (signal?.aborted) { turn--; return finish("stopped", stoppedWithHandoff()); }
+        const fitBeforeSend = await ensureFits();
+        if (fitBeforeSend) { turn--; return fitBeforeSend; }
         route = servedBy();
         const outgoing = router || restored ? transcript.forRoute(messages, model) : messages;
         try {
