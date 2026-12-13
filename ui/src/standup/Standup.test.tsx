@@ -431,8 +431,14 @@ describe("Teams management (add, order, hide)", () => {
     const panel = await screen.findByRole("dialog", { name: "Teams on the route" });
     expect(await within(panel).findByText("Sam Rivera")).toBeTruthy();
 
-    // Move Dana up (reorders Dana ahead of Ryley).
-    fireEvent.click(within(panel).getByRole("button", { name: "Move Dana Alvarez up" }));
+    // Member rows have no ↑/↓ arrow buttons; drag Dana ahead of Ryley instead.
+    expect(within(panel).queryByRole("button", { name: /^Move .* (up|down)$/ })).toBeNull();
+    const memberDt = { types: [STANDUP_MEMBER_DRAG], setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    const ryleyRow = within(panel).getByText("Ryley Ameden").closest("li") as HTMLElement;
+    const danaRow = within(panel).getByText("Dana Alvarez").closest("li") as HTMLElement;
+    fireEvent.dragStart(danaRow, { dataTransfer: memberDt });
+    fireEvent.dragOver(ryleyRow, { dataTransfer: memberDt, clientY: 0 });
+    fireEvent.drop(ryleyRow, { dataTransfer: memberDt, clientY: 0 });
     await waitFor(() => expect(mockedSave).toHaveBeenCalledWith({
       people: [
         { id: "acc-da", name: "Dana Alvarez" },
@@ -1023,11 +1029,24 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     // Stop aria-label includes the group name (colour is not the only cue).
     expect(within(route).getByRole("button", { name: /Ryley Ameden \(Engineers\):/ })).toBeTruthy();
 
-    // Manual reorder within Teams panel: Kira's Move down (into QA) is disabled, while Move up in QA's ⋯ menu reorders whole groups.
-    expect((within(panel).getByRole("button", { name: "Move Kira Wu down" }) as HTMLButtonElement).disabled).toBe(true);
-    mockedSave.mockClear();
+    // No ↑/↓ arrow buttons on member rows and no Move up/down items in the ⋯ overflow menu; drag QA above Engineers.
+    expect(within(panel).queryByRole("button", { name: /^Move .* (up|down)$/ })).toBeNull();
     fireEvent.click(within(panel).getByRole("button", { name: "Options for QA" }));
-    fireEvent.click(within(panel).getByRole("menuitem", { name: "Move up" }));
+    const qaMenu = within(panel).getByRole("menu", { name: "QA options" });
+    expect(within(qaMenu).queryByRole("menuitem", { name: "Move up" })).toBeNull();
+    expect(within(qaMenu).queryByRole("menuitem", { name: "Move down" })).toBeNull();
+    expect(within(qaMenu).getByRole("menuitemcheckbox", { name: /Lock position/ })).toBeTruthy();
+    expect(within(qaMenu).getByRole("menuitem", { name: "Rename…" })).toBeTruthy();
+    expect(within(qaMenu).getByRole("menuitem", { name: "Delete" })).toBeTruthy();
+    fireEvent.keyDown(qaMenu, { key: "Escape" });
+
+    mockedSave.mockClear();
+    const groupDt = { types: [STANDUP_GROUP_DRAG], setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    const engGroupRow = groupList.querySelector(`[data-group-id="${engId}"]`) as HTMLElement;
+    const qaGroupRow = groupList.querySelector(`[data-group-id="${qaId}"]`) as HTMLElement;
+    fireEvent.dragStart(qaGroupRow, { dataTransfer: groupDt });
+    fireEvent.dragOver(engGroupRow, { dataTransfer: groupDt, clientY: 0 });
+    fireEvent.drop(engGroupRow, { dataTransfer: groupDt, clientY: 0 });
     await waitFor(() => expect(mockedSave).toHaveBeenCalledWith({
       people: [
         { id: "acc-da", name: "Dana Alvarez" },

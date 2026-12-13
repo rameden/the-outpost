@@ -21,7 +21,6 @@ import {
   loadStandupGroups,
   loadStandupNotes,
   markPersonSpoken,
-  moveStandupGroup,
   removeParkingTopic,
   renameStandupGroup,
   reorderStandupGroups,
@@ -55,7 +54,6 @@ import {
   formatStandupDate,
   isReadStale,
   moveMemberOnRoute,
-  movePersonWithinGroup,
   orderPeopleByGroups,
   personRows,
   personSummary,
@@ -679,27 +677,6 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     setAt(0);
   }, []);
 
-  const handleMovePerson = useCallback((index: number, delta: -1 | 1) => {
-    if (!data) return;
-    const next = movePersonWithinGroup(data.people, index, delta, activeGroups);
-    if (next.every((p, i) => p.id === data.people[i]?.id)) return;
-    void persistPeople(next, hiddenIds);
-  }, [data, activeGroups, hiddenIds, persistPeople]);
-
-  const handleMoveGroup = useCallback((groupId: string, delta: -1 | 1) => {
-    if (!data) return;
-    const nextGroups = moveStandupGroup(activeGroups, groupId, delta);
-    if (nextGroups === activeGroups) return;
-    setGroupsState({ boardId, state: nextGroups });
-    const nextPeople = applyGroupOrderToPeople(
-      data.people,
-      nextGroups.groups.map((g) => g.id),
-      nextGroups,
-    );
-    if (nextPeople.every((p, i) => p.id === data.people[i]?.id)) return;
-    void persistPeople(nextPeople, hiddenIds);
-  }, [data, activeGroups, boardId, hiddenIds, persistPeople]);
-
   const handleReorderGroup = useCallback((groupId: string, targetGroupId: string, after: boolean) => {
     if (!data) return;
     const nextGroups = reorderStandupGroups(activeGroups, groupId, targetGroupId, after);
@@ -963,8 +940,6 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             groupsState={activeGroups}
             saving={peopleSaving}
             error={peopleError}
-            onMove={handleMovePerson}
-            onMoveGroup={handleMoveGroup}
             onReorderGroup={handleReorderGroup}
             onDropMember={handleDropMember}
             onHide={handleHidePerson}

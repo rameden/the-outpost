@@ -18,7 +18,6 @@ import {
   loadStandupGroups,
   loadStandupNotes,
   markPersonSpoken,
-  moveStandupGroup,
   removeParkingTopic,
   renameStandupGroup,
   reorderStandupGroups,
@@ -48,9 +47,7 @@ import {
   isDoneEarlier,
   isReadStale,
   lastWorkingDayStart,
-  moveGroupRun,
   moveMemberOnRoute,
-  movePersonWithinGroup,
   openWorkEpics,
   openWorkRows,
   openWorkTickets,
@@ -826,12 +823,6 @@ describe("grouped ordering, grouped shuffle, and group-safe manual reorder", () 
     const dragged = reorderStandupGroups(st, "g-exec", "g-eng", false);
     expect(dragged.groups.map((g) => g.id)).toEqual(["g-exec", "g-eng", "g-ux", "g-qa"]);
 
-    // Move UX down one step.
-    const stepped = moveStandupGroup(dragged, "g-ux", 1);
-    expect(stepped.groups.map((g) => g.id)).toEqual(["g-exec", "g-eng", "g-qa", "g-ux"]);
-    // Out-of-bounds move is a no-op.
-    expect(moveStandupGroup(stepped, "g-exec", -1)).toBe(stepped);
-
     // Sync visible order [g-qa, g-eng, g-exec] while keeping empty g-ux at slot 1.
     const synced = syncStandupGroupsOrder(st, ["g-qa", "g-eng", "g-exec"]);
     expect(synced.groups.map((g) => g.id)).toEqual(["g-qa", "g-ux", "g-eng", "g-exec"]);
@@ -885,30 +876,6 @@ describe("grouped ordering, grouped shuffle, and group-safe manual reorder", () 
     expect(routeGroupRuns(toEmptyExec.people, toEmptyExec.groupsState).map((r) => r.id)).toEqual([
       "g-eng", "g-qa", null, "g-exec",
     ]);
-  });
-
-  test("movePersonWithinGroup blocks cross-group moves and moveGroupRun reorders whole named groups ahead of Ungrouped", () => {
-    const groups = sampleGroups();
-    const ordered = orderPeopleByGroups(six, groups); // [ra, kw (eng), da, st (qa), kg, ny (ungrouped)]
-
-    // Within Engineers: swap kw up.
-    expect(movePersonWithinGroup(ordered, 1, -1, groups).map((p) => p.id)).toEqual([
-      "acc-kw", "acc-ra", "acc-da", "acc-st", "acc-kg", "acc-ny",
-    ]);
-    // Crossing boundary (kw down into QA) is a no-op so contiguity cannot break.
-    expect(movePersonWithinGroup(ordered, 1, 1, groups).map((p) => p.id)).toEqual(ordered.map((p) => p.id));
-    // Within Ungrouped: swap ny up.
-    expect(movePersonWithinGroup(ordered, 5, -1, groups).map((p) => p.id)).toEqual([
-      "acc-ra", "acc-kw", "acc-da", "acc-st", "acc-ny", "acc-kg",
-    ]);
-
-    // Move QA group above Engineers; Ungrouped stays at the end.
-    const qaFirst = moveGroupRun(ordered, "g-qa", -1, groups);
-    expect(qaFirst.map((p) => p.id)).toEqual([
-      "acc-da", "acc-st", "acc-ra", "acc-kw", "acc-kg", "acc-ny",
-    ]);
-    // Moving QA further up is a no-op.
-    expect(moveGroupRun(qaFirst, "g-qa", -1, groups).map((p) => p.id)).toEqual(qaFirst.map((p) => p.id));
   });
 
   test("teamSummary aggregates in-flight, blocked, and up-next counts across visible people only", () => {

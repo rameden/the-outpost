@@ -524,45 +524,6 @@ export function applyGroupOrderToPeople(
   return out;
 }
 
-// Move a person one step up or down without breaking group contiguity.
-// When groups are in use, refuses to cross a group boundary (use `moveGroupRun` to reorder groups).
-export function movePersonWithinGroup(
-  people: readonly StandupPerson[],
-  index: number,
-  delta: -1 | 1,
-  groupsState: StandupGroupsState,
-): StandupPerson[] {
-  const target = index + delta;
-  if (index < 0 || index >= people.length || target < 0 || target >= people.length) {
-    return [...people];
-  }
-  const byId = groupLookup(groupsState);
-  const fromGroup = personGroup(people[index].id, groupsState, byId)?.id ?? null;
-  const toGroup = personGroup(people[target].id, groupsState, byId)?.id ?? null;
-  if (fromGroup !== toGroup) return [...people];
-  const next = [...people];
-  [next[index], next[target]] = [next[target], next[index]];
-  return next;
-}
-
-// Move a whole named group run one slot earlier or later among named groups.
-export function moveGroupRun(
-  people: readonly StandupPerson[],
-  groupId: string,
-  delta: -1 | 1,
-  groupsState: StandupGroupsState,
-): StandupPerson[] {
-  const normalized = orderPeopleByGroups(people, groupsState);
-  const runs = routeGroupRuns(normalized, groupsState);
-  const named = runs.filter((r): r is RouteGroupRun & { id: string } => r.id !== null).map((r) => r.id);
-  const idx = named.indexOf(groupId);
-  const target = idx + delta;
-  if (idx < 0 || target < 0 || target >= named.length) return normalized;
-  const reordered = [...named];
-  [reordered[idx], reordered[target]] = [reordered[target], reordered[idx]];
-  return applyGroupOrderToPeople(normalized, reordered, groupsState);
-}
-
 // Drag-reorder a whole named group before or after another named group on the route.
 export function reorderGroupRun(
   people: readonly StandupPerson[],

@@ -228,7 +228,6 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
 }
 .su-people-muted { color: var(--muted); }
 .su-people-actions { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
-.su-people-controls .su-people-actions { margin-left: 0; }
 .su-people-list li > .su-btn { flex: none; margin-left: auto; }
 .su-people-input {
   box-sizing: border-box;
@@ -377,12 +376,8 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.su-group-pop button:hover:not(:disabled) {
+.su-group-pop button:hover {
   background: var(--surface-2);
-}
-.su-group-pop button:disabled {
-  opacity: .45;
-  cursor: default;
 }
 .su-group-pop button.danger {
   color: var(--bad);

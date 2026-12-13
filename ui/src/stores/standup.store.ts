@@ -475,19 +475,6 @@ export function reorderStandupGroups(
   return { groups: next, members: { ...state.members } };
 }
 
-export function moveStandupGroup(
-  state: StandupGroupsState,
-  groupId: string,
-  delta: -1 | 1,
-): StandupGroupsState {
-  const idx = state.groups.findIndex((g) => g.id === groupId);
-  const target = idx + delta;
-  if (idx < 0 || target < 0 || target >= state.groups.length) return state;
-  const next = [...state.groups];
-  [next[idx], next[target]] = [next[target], next[idx]];
-  return { groups: next, members: { ...state.members } };
-}
-
 // Reorder visible groups in `state.groups` to match `visibleGroupIds` while keeping
 // any empty/hidden groups in their existing slot indices.
 export function syncStandupGroupsOrder(

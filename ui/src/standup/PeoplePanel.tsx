@@ -2,7 +2,7 @@
 // create/rename/delete/reorder per-board groups (with one-click Engineers/QA/UX/Exec suggestions),
 // configure "Lock position" per group via each group's ⋯ overflow menu, drag and drop members
 // between teams (or between specific members, including to/from Ungrouped), keep group select
-// and ↑/↓ buttons as non-drag fallbacks, hide/show people, and search Jira to add teammates.
+// as a non-drag fallback, hide/show people, and search Jira to add teammates.
 
 import {
   useEffect,
@@ -40,12 +40,7 @@ const UNGROUPED_DROP_KEY = "__ungrouped__";
 
 interface GroupMenuProps {
   group: StandupGroup;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  saving: boolean;
   onToggleLock: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
   onRename: () => void;
   onDelete: () => void;
 }
@@ -55,12 +50,7 @@ interface GroupMenuProps {
 // to its trigger without dismissing the Teams dialog.
 function GroupMenu({
   group,
-  canMoveUp,
-  canMoveDown,
-  saving,
   onToggleLock,
-  onMoveUp,
-  onMoveDown,
   onRename,
   onDelete,
 }: GroupMenuProps) {
@@ -150,28 +140,6 @@ function GroupMenu({
           <button
             type="button"
             role="menuitem"
-            disabled={saving || !canMoveUp}
-            onClick={() => {
-              close();
-              onMoveUp();
-            }}
-          >
-            Move up
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={saving || !canMoveDown}
-            onClick={() => {
-              close();
-              onMoveDown();
-            }}
-          >
-            Move down
-          </button>
-          <button
-            type="button"
-            role="menuitem"
             onClick={() => {
               close();
               onRename();
@@ -204,8 +172,6 @@ export interface PeoplePanelProps {
   groupsState: StandupGroupsState;
   saving: boolean;
   error: string | null;
-  onMove: (index: number, delta: -1 | 1) => void;
-  onMoveGroup: (groupId: string, delta: -1 | 1) => void;
   onReorderGroup: (groupId: string, targetGroupId: string, after: boolean) => void;
   onDropMember: (memberId: string, target: MemberDropTarget) => void;
   onHide: (person: StandupPerson) => void;
@@ -226,8 +192,6 @@ export function PeoplePanel({
   groupsState,
   saving,
   error,
-  onMove,
-  onMoveGroup,
   onReorderGroup,
   onDropMember,
   onHide,
@@ -376,7 +340,7 @@ export function PeoplePanel({
     setRenameText("");
   };
 
-  const renderPersonRow = (person: StandupPerson, idx: number, canMoveUp: boolean, canMoveDown: boolean) => {
+  const renderPersonRow = (person: StandupPerson, idx: number) => {
     const assigned = personGroup(person.id, groupsState)?.id ?? "";
     const rowGroupKey = assigned || UNGROUPED_DROP_KEY;
     const isDropTarget = memberDropAt?.id === person.id;
@@ -447,37 +411,15 @@ export function PeoplePanel({
               ))}
             </select>
           )}
-          <span className="su-people-actions">
-            <button
-              type="button"
-              className="su-btn su-btn-sm"
-              aria-label={`Move ${person.name} up`}
-              title="Move up"
-              disabled={saving || !canMoveUp}
-              onClick={() => onMove(idx, -1)}
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              className="su-btn su-btn-sm"
-              aria-label={`Move ${person.name} down`}
-              title="Move down"
-              disabled={saving || !canMoveDown}
-              onClick={() => onMove(idx, 1)}
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              className="su-btn su-btn-sm"
-              aria-label={`Hide ${person.name}`}
-              disabled={saving}
-              onClick={() => onHide(person)}
-            >
-              Hide
-            </button>
-          </span>
+          <button
+            type="button"
+            className="su-btn su-btn-sm"
+            aria-label={`Hide ${person.name}`}
+            disabled={saving}
+            onClick={() => onHide(person)}
+          >
+            Hide
+          </button>
         </span>
       </li>
     );
@@ -531,7 +473,7 @@ export function PeoplePanel({
           <p className="su-people-note">No groups yet. Groups keep teammates together on the route and when shuffling.</p>
         ) : (
           <ul className="su-people-list su-group-list">
-            {groupsState.groups.map((group, groupIdx) => {
+            {groupsState.groups.map((group) => {
               const count = visibleMemberCounts.get(group.id) ?? 0;
               const isRenaming = renamingId === group.id;
               const isGroupDrop = groupDropAt?.area === "groups" && groupDropAt.id === group.id;
@@ -653,12 +595,7 @@ export function PeoplePanel({
                       <span className="su-group-count" title={`${count} visible on route`}>{count}</span>
                       <GroupMenu
                         group={group}
-                        canMoveUp={groupIdx > 0}
-                        canMoveDown={groupIdx < groupsState.groups.length - 1}
-                        saving={saving}
                         onToggleLock={() => onToggleGroupPinLast(group.id, !group.pinLast)}
-                        onMoveUp={() => onMoveGroup(group.id, -1)}
-                        onMoveDown={() => onMoveGroup(group.id, 1)}
                         onRename={() => {
                           setGroupError(null);
                           setRenamingId(group.id);
@@ -768,9 +705,7 @@ export function PeoplePanel({
                     )}
                   </div>
                   <ul className="su-people-list">
-                    {run.people.map((person, offset) =>
-                      renderPersonRow(person, run.start + offset, offset > 0, offset < run.people.length - 1),
-                    )}
+                    {run.people.map((person, offset) => renderPersonRow(person, run.start + offset))}
                   </ul>
                 </div>
               );
@@ -812,9 +747,7 @@ export function PeoplePanel({
           </div>
         ) : (
           <ul className="su-people-list">
-            {people.map((person, idx) =>
-              renderPersonRow(person, idx, idx > 0, idx < people.length - 1),
-            )}
+            {people.map((person, idx) => renderPersonRow(person, idx))}
           </ul>
         )}
       </div>
