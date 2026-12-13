@@ -93,6 +93,8 @@ export type FeedState = {
   crew: Record<string, CrewStatus>;       // by name
   quests: QuestOut[];                     // every quest that's out right now, in the order they set out
   localSeq: number;                       // for lines the page adds itself ("Queued (#2)…")
+  older?: number;                         // finished cards were let go to bound memory: the ones started below this seq are read back on demand
+  pinned?: string;                        // the conversation on screen: its runs are never let go (pinThread)
 };
 
 // What one of the crew is doing, in a line: their quests if several are out, else what they're on, else where they are.
@@ -451,6 +453,67 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
   return s;
 }
 
+// The live feed: applyEvent, then kept within its bounds (trimFeed). History read back
+// (cardsFrom) uses applyEvent alone: a conversation's past is shown whole.
+// Only a card finishing or a new card at the top can take the feed past its bounds: words
+// streaming into a card that's already there never trim (so they cost nothing extra).
+export function applyLive(state: FeedState, e: CampEvent): FeedState {
+  const s = applyEvent(state, e);
+  return s !== state && (e.type === "expedition_end" || s.items.length > state.items.length) ? trimFeed(s) : s;
+}
+
+// ---------- Bounding memory ----------
+// A tab left open for weeks would otherwise keep every run it ever saw. The newest finished
+// cards are kept, by count and by an approximate size; older ones are let go, and the feed
+// remembers where they were (older) so they can be read back from the camp's history on demand.
+// Never let go: a run still going, anything with an approval waiting or a reply streaming in it,
+// a quest that's out, or a run of the conversation on screen (pinned).
+export const FEED_KEEP_DONE = 100;          // finished top-level cards kept, newest first
+export const FEED_DONE_BYTES = 4_000_000;   // and at most about this much of them (JSON length), whatever the count
+
+const weights = new WeakMap<FeedNode, number>(); // nodes are never changed in place, so a node's size is worked out once
+function weightOf(n: FeedNode): number {
+  let size = weights.get(n);
+  if (size === undefined) { size = JSON.stringify(n).length; weights.set(n, size); }
+  return size;
+}
+const holds = (n: FeedNode, ids: ReadonlySet<string>): boolean => ids.has(n.id) || (isBranch(n) && n.nodes.some((c) => holds(c, ids)));
+// The camp's seq a top-level card was made at (`x123` → 123); none for a line the page added itself.
+const seqOf = (n: FeedNode): number | undefined => {
+  const m = /^(?!local)[a-z]+(\d+)/.exec(n.id);
+  return m ? Number(m[1]) : undefined;
+};
+
+export function trimFeed(state: FeedState, keep = FEED_KEEP_DONE, maxBytes = FEED_DONE_BYTES): FeedState {
+  const { items } = state;
+  let guard: Set<string> | null = null; // what mustn't be let go, worked out only when something might be
+  const drop = new Set<number>();
+  let done = 0, bytes = 0;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const n = items[i];
+    if (n.kind === "exp" && (n.end === null || (state.pinned && n.thread === state.pinned))) continue; // running, or on screen
+    done++;
+    bytes += weightOf(n);
+    if (done <= keep && (bytes <= maxBytes || done === 1)) continue; // the newest card stays, however big
+    guard ??= new Set([
+      ...Object.values(state.open).map((o) => o.node), ...state.asks.map((a) => a.node),
+      ...Object.values(state.live), ...state.quests.map((q) => q.node),
+    ]);
+    if (!holds(n, guard)) drop.add(i);
+  }
+  if (!drop.size) return state;
+  let older = state.older ?? 0;
+  for (const i of drop) { const seq = seqOf(items[i]); if (seq !== undefined && seq + 1 > older) older = seq + 1; }
+  return { ...state, items: items.filter((_, i) => !drop.has(i)), ...(older ? { older } : {}) };
+}
+
+// The conversation on screen (or none): its runs stay in the feed however many others finish.
+export function pinThread(state: FeedState, thread: string | null): FeedState {
+  if ((state.pinned ?? null) === thread) return state;
+  const { pinned: _was, ...rest } = state;
+  return thread ? { ...rest, pinned: thread } : rest;
+}
+
 // Close the runs in `ids` that are still open here, because the camp says they aren't running. A page
 // that was away longer than the camp's replay reaches never gets their end, so they'd show as
 // running for good. What happened to them isn't known, so they're shown as stopped, not as done.
@@ -462,7 +525,7 @@ export function closeRuns(state: FeedState, ids: readonly string[]): { state: Fe
     type: "expedition_end", id, status: "interrupted", text: "This stopped while the page was away, and its ending wasn't kept.",
     time: new Date().toISOString(), seq: state.lastSeq + 0.5 + i / 1000, // only names the notice; the page's place in the feed (lastSeq) is unchanged
   } as EventOf<"expedition_end">));
-  return { state: s, closed };
+  return { state: trimFeed(s), closed };
 }
 
 // A line the page adds on its own, like "Queued (#2)…" after you send a request.

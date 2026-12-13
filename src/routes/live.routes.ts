@@ -1,6 +1,6 @@
 // What the page keeps open or asks for as it runs: the event stream, the state, the last day of the feed, and its own errors.
 
-import { feedEventsOf, feedSince } from "../stores/feed.store.js";
+import { FEED_PAGE_RUNS, feedBefore, feedEventsOf, feedSince } from "../stores/feed.store.js";
 import { addressOf } from "../services/outposts/access.service.js";
 import { countPageError, logError, pageErrorRoom } from "../stores/errlog.store.js";
 import { BOOT_ID, state } from "../services/outposts/campstate.service.js";
@@ -57,6 +57,11 @@ export const liveRoutes: Route[] = [
 
   // The last day of the feed, for Orbit to play back.
   get("/api/feed/day", ({ res }) => send(res, 200, { events: feedSince(Date.now() - 86_400_000) })),
+
+  // Older runs, a page at a time, for a page that let its oldest finished cards go (?before=<seq>&runs=<n>).
+  get("/api/feed/before", ({ res, url }) => send(res, 200, feedBefore(
+    Number(url.searchParams.get("before")) || 0,
+    Math.min(50, Math.max(1, Number(url.searchParams.get("runs")) || FEED_PAGE_RUNS))))),
 
   get("/api/state", async ({ req, res, url }) => {
     freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null));

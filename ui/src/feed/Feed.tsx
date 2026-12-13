@@ -18,6 +18,7 @@ import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { FindingsNow } from "./context/FindingsNow.tsx";
 import { useHandled } from "../stores/findings.store.ts";
 import { useFeed, type FeedStore } from "./store.ts";
+import { OLDER_KEEP_RUNS, useOlder } from "./older.ts";
 import { Nodes, type OnReply } from "./Nodes.tsx";
 import { arrivals, findingsNow, messageIds, reviewsIn, runningIn, type Arrival } from "./findingsDock.ts";
 
@@ -69,9 +70,17 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
   merged?: ReadonlySet<string>; // worktrees (by path) whose pull request is merged
 }) {
   const live = useFeed(store, (s) => s.items);
+  const cursor = useFeed(store, (s) => s.older);
   // In a conversation the strip under its title has the worktree's steps, so a run's own box doesn't repeat them.
   const mergedWork = useMemo(() => ({ paths: merged, strip: view.kind === "conversation" }), [merged, view.kind]);
-  const items = useMemo(() => cardsFor(view, live, past), [view, live, past]);
+  // Everything: the live feed, under any older runs read back from history (a run in both is shown live).
+  const older = useOlder(cursor, view.kind === "all");
+  const items = useMemo(() => {
+    const now = cardsFor(view, live, past);
+    if (view.kind !== "all" || !older.cards.length) return now;
+    const here = new Set(now.flatMap((n) => (n.kind === "exp" ? [n.expId] : [])));
+    return [...older.cards.filter((n) => n.kind !== "exp" || !here.has(n.expId)), ...now];
+  }, [view, live, past, older.cards]);
   const inRepo = useMemo(() => worksInRepo(items), [items]);
   const handled = useHandled();
   const findings = useMemo(() => findingsNow(reviewsIn(items), handled, runningIn(items).size > 0), [items, handled]);
@@ -84,6 +93,11 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     return { runs: runs.map((r) => r.replace(/\*$/, "")), project, busy: runs.some((r) => r.endsWith("*")) };
   }, [view.kind, runsKey, project]);
   const viewKey = view.kind === "conversation" ? view.id : view.kind;
+  // The conversation on screen keeps its runs in the live feed, however many others finish meanwhile.
+  useEffect(() => {
+    store.pin(view.kind === "conversation" ? view.id : null);
+    return () => store.pin(null);
+  }, [store, view.kind, viewKey]);
   const box = useRef<HTMLDivElement>(null);
   // Keep the newest lines in view, unless you've scrolled up to read something.
   const stick = useRef(true);
@@ -166,7 +180,16 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
             {(plain ? plainExamples() : examples()).map((text) => <button key={text} type="button" className="example" onClick={() => onExample(text)}>{text}</button>)}
           </div>
         </div>
-      ) : <Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider>}
+      ) : <>{view.kind === "all" && older.more && (
+        <div className="meta feed-older" role="status">
+          {older.state === "failed" ? "Older runs couldn't be loaded. " : "Older runs were cleared from this page to save memory. "}
+          <button type="button" className="linkish" disabled={older.state === "loading"} onClick={older.load}>
+            {older.state === "loading" ? "Loading…" : older.state === "failed" ? "Try again" : "Load older"}
+          </button>
+        </div>
+      )}{view.kind === "all" && older.full && (
+        <div className="meta feed-older" role="status">This page shows {OLDER_KEEP_RUNS} older runs at most. Earlier ones are in History, by conversation.</div>
+      )}<Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider></>}
     </div>
     {away && items.length > 0 && (
       <button type="button" className={cx("chip", "jump-latest", fresh && "fresh")} onClick={jump}
