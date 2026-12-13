@@ -138,13 +138,21 @@ function firstCommentLine(comments: JiraComment[]): string | null {
   return text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null;
 }
 
+const ENRICHMENT_CONCURRENCY = 6;
+
 async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
+  let failed = false;
   async function worker() {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const i = next++;
-      out[i] = await fn(items[i]);
+      try {
+        out[i] = await fn(items[i]);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
@@ -335,24 +343,35 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
   const ctx = await loadSprintContext();
   const { client: c, cfg, active, columns, flaggedFieldId, issues } = ctx;
 
-  // Fetch per-issue changelog only when expand=changelog was missing or truncated.
-  const needsChangelog = issues.filter(isTruncatedChangelog);
-  const fetchedChangelogs = new Map<string, JiraChangelogHistory[]>();
-  if (needsChangelog.length) {
-    const histories = await mapPool(needsChangelog, 6, (i) => c.changelog(i.key));
-    needsChangelog.forEach((issue, idx) => fetchedChangelogs.set(issue.key, histories[idx]));
-  }
-
   // Flagged detection uses both Agile's built-in boolean and the site's Flagged custom field.
   const flaggedByKey = new Map<string, boolean>();
   for (const issue of issues) flaggedByKey.set(issue.key, isIssueFlagged(issue, flaggedFieldId));
 
-  // Fetch REST v3 ADF comments only for flagged tickets (Agile comments are v2 wiki markup).
+  // Fetch missing/truncated changelogs and flagged-ticket REST v3 comments (Agile comments are v2
+  // wiki markup) concurrently in one shared 6-slot pool so the two batches overlap without raising
+  // peak Jira concurrency. Interleaving lets both kinds start together even on large batches.
+  const needsChangelog = issues.filter(isTruncatedChangelog);
   const flaggedIssues = issues.filter((i) => flaggedByKey.get(i.key));
+  const fetchedChangelogs = new Map<string, JiraChangelogHistory[]>();
   const flagNotes = new Map<string, string | null>();
-  if (flaggedIssues.length) {
-    const notes = await mapPool(flaggedIssues, 6, async (i) => firstCommentLine(await c.issueComments(i.key)));
-    flaggedIssues.forEach((issue, idx) => flagNotes.set(issue.key, notes[idx]));
+  const enrichments: (() => Promise<void>)[] = [];
+  const batchLen = Math.max(needsChangelog.length, flaggedIssues.length);
+  for (let i = 0; i < batchLen; i++) {
+    const cl = needsChangelog[i];
+    if (cl) {
+      enrichments.push(async () => {
+        fetchedChangelogs.set(cl.key, await c.changelog(cl.key));
+      });
+    }
+    const fl = flaggedIssues[i];
+    if (fl) {
+      enrichments.push(async () => {
+        flagNotes.set(fl.key, firstCommentLine(await c.issueComments(fl.key)));
+      });
+    }
+  }
+  if (enrichments.length) {
+    await mapPool(enrichments, ENRICHMENT_CONCURRENCY, (run) => run());
   }
 
   const tickets: StandupTicket[] = issues.map((issue) =>
