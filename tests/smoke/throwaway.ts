@@ -157,7 +157,7 @@ export async function makeThrowaway(o: Options = {}) {
         for (const b of blocks) {
           const data = b.split("\n").find((l) => l.startsWith("data: "));
           if (data && /^event: hello$/m.test(b)) { try { hello = JSON.parse(data.slice(6)); } catch { /* not one this reads */ } }
-          if (!data || /^event: (hello|ping)$/m.test(b)) continue;
+          if (!data || /^event: (hello|ping|replay_done)$/m.test(b)) continue;
           let e: Seen;
           try { e = { ...JSON.parse(data.slice(6)), boot: mine }; } catch { continue; }
           // A new stream opens with a replay of what the outpost still holds (after a restart, read

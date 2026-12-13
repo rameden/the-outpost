@@ -24,16 +24,35 @@ const safe = (s: string) => safeName(s, 40, "tool");
 // Whose spill file this is (camp/spill/<agent>__<id>.txt): the file tools let only that agent read it.
 export const spillOwner = (name: string): string | null => name.match(/^(.+?)__[\w-]+\.txt$/)?.[1] ?? null;
 
-function spillText(text: string, who: string): string {
-  let path: string;
+// Footer written by spillText: lets compaction recognize an already-spilled preview and shrink
+// the stub without losing the path to the full original output on disk.
+const SPILL_FOOTER_RE = /\n\n\[This output was ([\d,]+) characters \(([\d,]+) lines\): too long to show whole, so you have its start and its end\. All of it is saved at (camp\/spill\/[^\s:\]]+\.txt): page through it with read_file \(offset and limit\), or grep it for what you need\.\]$/;
+
+export function existingSpill(text: string): { path: string; chars: number; lines: number } | null {
+  const m = SPILL_FOOTER_RE.exec(text);
+  if (!m) return null;
+  const chars = Number(m[1].replace(/,/g, ""));
+  const lines = Number(m[2].replace(/,/g, ""));
+  return { path: m[3], chars: Number.isFinite(chars) ? chars : text.length, lines: Number.isFinite(lines) ? lines : 1 };
+}
+
+// Write full tool output to camp/spill/<who>__<id>.txt and return its relative path, or null if
+// disk storage isn't available.
+export function saveSpill(text: string, who: string): string | null {
   try {
     mkdirSync(SPILL_DIR, { recursive: true });
-    path = `${SPILL_DIR}/${safe(who)}__${Date.now().toString(36)}-${randomBytes(4).toString("hex")}.txt`;
+    const path = `${SPILL_DIR}/${safe(who)}__${Date.now().toString(36)}-${randomBytes(4).toString("hex")}.txt`;
     writeAtomic(path, text);
     sweep();
+    return path;
   } catch {
-    return clipOutput(text); // nowhere to put it (a full disk, a read-only folder): cut, as before
+    return null;
   }
+}
+
+function spillText(text: string, who: string): string {
+  const path = saveSpill(text, who);
+  if (!path) return clipOutput(text); // nowhere to put it (a full disk, a read-only folder): cut, as before
   const lines = text.split("\n").length;
   return `${text.slice(0, HEAD)}\n\n…[${(text.length - HEAD - TAIL).toLocaleString()} characters left out here]…\n\n${text.slice(-TAIL)}\n\n` +
     `[This output was ${text.length.toLocaleString()} characters (${lines.toLocaleString()} lines): too long to show whole, so you have its start and its end. ` +

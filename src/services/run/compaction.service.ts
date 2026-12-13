@@ -18,12 +18,14 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { measurePart } from "../routing/routing.service.js";
 import { bareToolName as bare, textOf } from "../../utils/messages.js";
+import { existingSpill, saveSpill } from "../../stores/spill.store.js";
 
 type Msg = Anthropic.MessageParam;
 type Block = { type: string; [k: string]: any };
 
 export const KEPT_TOOLS = new Set(["submit_plan", "remember"]); // never cleared, never summarised away
 export const CLEARED = "[Old tool output cleared to save context";
+export const SPILLED = "[Tool output spilled to save context";
 export const SUMMARY_MARK = "[Summary of the earlier part of this task.";
 const SUMMARY_HEAD = `${SUMMARY_MARK} The messages it stands for were removed to keep the conversation within the model's context. ` +
   `It is your own record: carry on from it, don't redo what it lists as done, and open a file again if you need its exact contents.]`;
@@ -172,50 +174,292 @@ export function fallbackSummary(task: string, previous: string | null, middle: M
 }
 
 export type Summariser = (system: string, prompt: string) => Promise<string>;
+export type SpillSaver = (text: string, info: { tool: string; toolUseId: string }) => string | null;
 export const SUMMARY_TIMEOUT_MS = 60_000;
 
-export type Compacted = { messages: Msg[]; pruned: number; summarised: number; fallback: boolean; before: number; after: number };
+export type Compacted = { messages: Msg[]; pruned: number; spilled: number; summarised: number; fallback: boolean; before: number; after: number };
+
+const SPILL_PREVIEW_CHARS = 400;
+const SPILL_PREVIEW_MARK = "\nPreview:\n";
+
+const previewHead = (text: string): string => {
+  const head = text.trimStart().slice(0, SPILL_PREVIEW_CHARS).trimEnd();
+  return head ? `${SPILL_PREVIEW_MARK}${head}${text.length > SPILL_PREVIEW_CHARS ? "…" : ""}` : "";
+};
+
+const spillStub = (tool: string, chars: number, lines: number, path: string | null, preview = "") =>
+  (path
+    ? `${SPILLED}: ${tool || "a tool"} returned ${chars.toLocaleString()} characters (${lines.toLocaleString()} lines). ` +
+      `All of it is saved at ${path}: page through it with read_file (offset and limit), or grep it for what you need.]`
+    : `${SPILLED}: ${tool || "a tool"} returned ${chars.toLocaleString()} characters (${lines.toLocaleString()} lines), ` +
+      `which couldn't be saved to a file. Make the call again with narrower scope if you need it.]`) + preview;
+
+const stripPreview = (text: string): string => {
+  const idx = text.indexOf(SPILL_PREVIEW_MARK);
+  return idx >= 0 && text.startsWith(SPILLED) ? text.slice(0, idx) : text;
+};
+
+// ---------- Step 3: spill oversized recent tool results ----------
+// When old-result pruning and summarising aren't enough (for instance, a short transcript or a
+// parallel batch of huge recent results), spill oversized tool_result payloads into retrievable
+// references (camp/spill/<who>__<id>.txt) while preserving every tool_use / tool_result pairing.
+// Largest results go first (oldest first on ties), non-KEPT_TOOLS before KEPT_TOOLS, stopping as
+// soon as the transcript fits `limit`.
+export function spillToolResults(
+  messages: Msg[],
+  limit: number,
+  o: { spill?: SpillSaver; spillAs?: string } = {},
+): { messages: Msg[]; spilled: number } {
+  let totalChars = 0, totalImages = 0;
+  for (const m of messages) {
+    const p = measurePart(m);
+    totalChars += p.chars;
+    totalImages += p.images;
+  }
+  const est = () => Math.ceil(totalChars / 4) + totalImages * 1_600;
+  if (est() <= limit) return { messages, spilled: 0 };
+
+  const names = toolNames(messages);
+  const save: SpillSaver = o.spill ?? ((text) => saveSpill(text, o.spillAs ?? "tool"));
+
+  type Cand = { msgIdx: number; blockIdx: number; tool: string; toolUseId: string; kept: boolean; textChars: number; images: number };
+  const cands: Cand[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (m.role !== "user" || typeof m.content === "string") continue;
+    const arr = m.content as Block[];
+    for (let j = 0; j < arr.length; j++) {
+      const b = arr[j];
+      if (b?.type !== "tool_result") continue;
+      const toolUseId = String(b.tool_use_id);
+      const tool = names.get(toolUseId) ?? "";
+      const kept = KEPT_TOOLS.has(tool);
+      const p = measurePart(b.content);
+      cands.push({ msgIdx: i, blockIdx: j, tool, toolUseId, kept, textChars: p.chars, images: p.images });
+    }
+  }
+
+  const out = messages.slice();
+  const cloned = new Set<number>();
+  const touch = (msgIdx: number): Block[] => {
+    if (!cloned.has(msgIdx)) {
+      out[msgIdx] = { ...out[msgIdx], content: (out[msgIdx].content as Block[]).slice() as any };
+      cloned.add(msgIdx);
+    }
+    return out[msgIdx].content as Block[];
+  };
+
+  let spilled = 0;
+  const spilledBlocks = new Set<string>();
+  const keyOf = (c: Cand) => `${c.msgIdx}:${c.blockIdx}`;
+
+  const spillTextFor = (c: Cand) => {
+    const arr = (cloned.has(c.msgIdx) ? out[c.msgIdx].content : messages[c.msgIdx].content) as Block[];
+    const b = arr[c.blockIdx];
+    const oldPart = measurePart(b.content);
+    let nextContent: unknown;
+    const pickStub = (tool: string, chars: number, lines: number, path: string | null, raw: string, maxLen: number) => {
+      const withHead = spillStub(tool, chars, lines, path, previewHead(raw));
+      if (withHead.length < maxLen) return withHead;
+      return spillStub(tool, chars, lines, path);
+    };
+    if (typeof b.content === "string") {
+      if (b.content.startsWith(CLEARED) || b.content.startsWith(SPILLED)) return;
+      const prev = existingSpill(b.content);
+      const stub = prev
+        ? pickStub(c.tool, prev.chars, prev.lines, prev.path, b.content, b.content.length)
+        : pickStub(c.tool, b.content.length, b.content.split("\n").length, save(b.content, { tool: c.tool, toolUseId: c.toolUseId }), b.content, b.content.length);
+      if (stub.length >= b.content.length) return;
+      nextContent = stub;
+    } else if (Array.isArray(b.content)) {
+      const blocks = b.content as Block[];
+      const textBlocks = blocks.filter((x) => x?.type === "text" && typeof x.text === "string");
+      if (!textBlocks.length) return;
+      if (textBlocks.length === 1 && (textBlocks[0].text.startsWith(CLEARED) || textBlocks[0].text.startsWith(SPILLED))) return;
+      const otherBlocks = blocks.filter((x) => !(x?.type === "text" && typeof x.text === "string"));
+      const joined = textBlocks.map((x) => x.text as string).join("\n\n");
+      const prev = textBlocks.length === 1 ? existingSpill(joined) : null;
+      const stub = prev
+        ? pickStub(c.tool, prev.chars, prev.lines, prev.path, joined, oldPart.chars)
+        : pickStub(c.tool, joined.length, joined.split("\n").length, save(joined, { tool: c.tool, toolUseId: c.toolUseId }), joined, oldPart.chars);
+      nextContent = otherBlocks.length ? [{ type: "text", text: stub }, ...otherBlocks] : stub;
+      if (measurePart(nextContent).chars >= oldPart.chars) return;
+    } else {
+      return;
+    }
+    const newPart = measurePart(nextContent);
+    touch(c.msgIdx)[c.blockIdx] = { ...b, content: nextContent };
+    totalChars += newPart.chars - oldPart.chars;
+    totalImages += newPart.images - oldPart.images;
+    if (!spilledBlocks.has(keyOf(c))) { spilledBlocks.add(keyOf(c)); spilled++; }
+  };
+
+  const stripPreviewFor = (c: Cand) => {
+    const arr = (cloned.has(c.msgIdx) ? out[c.msgIdx].content : messages[c.msgIdx].content) as Block[];
+    const b = arr[c.blockIdx];
+    const oldPart = measurePart(b.content);
+    let nextContent: unknown;
+    if (typeof b.content === "string") {
+      const bareStub = stripPreview(b.content);
+      if (bareStub === b.content) return;
+      nextContent = bareStub;
+    } else if (Array.isArray(b.content)) {
+      let changed = false;
+      const mapped = (b.content as Block[]).map((x) => {
+        if (x?.type === "text" && typeof x.text === "string") {
+          const bareStub = stripPreview(x.text);
+          if (bareStub !== x.text) { changed = true; return { ...x, text: bareStub }; }
+        }
+        return x;
+      });
+      if (!changed) return;
+      nextContent = mapped;
+    } else {
+      return;
+    }
+    const newPart = measurePart(nextContent);
+    touch(c.msgIdx)[c.blockIdx] = { ...b, content: nextContent };
+    totalChars += newPart.chars - oldPart.chars;
+    totalImages += newPart.images - oldPart.images;
+    if (!spilledBlocks.has(keyOf(c))) { spilledBlocks.add(keyOf(c)); spilled++; }
+  };
+
+  const spillMediaFor = (c: Cand) => {
+    const arr = (cloned.has(c.msgIdx) ? out[c.msgIdx].content : messages[c.msgIdx].content) as Block[];
+    const b = arr[c.blockIdx];
+    if (!Array.isArray(b.content)) return;
+    const blocks = b.content as Block[];
+    if (!blocks.some((x) => x?.type === "image" || x?.type === "document")) return;
+    const oldPart = measurePart(b.content);
+    const replaced = blocks.map((x) =>
+      x?.type === "image" || x?.type === "document"
+        ? { type: "text", text: `${SPILLED}: an ${x.type} from ${c.tool || "a tool"} was omitted to save context. Make the call again if you need it.]` }
+        : x
+    );
+    const newPart = measurePart(replaced);
+    if (Math.ceil(newPart.chars / 4) + newPart.images * 1_600 >= Math.ceil(oldPart.chars / 4) + oldPart.images * 1_600) return;
+    touch(c.msgIdx)[c.blockIdx] = { ...b, content: replaced };
+    totalChars += newPart.chars - oldPart.chars;
+    totalImages += newPart.images - oldPart.images;
+    if (!spilledBlocks.has(keyOf(c))) { spilledBlocks.add(keyOf(c)); spilled++; }
+  };
+
+  for (const allowKept of [false, true]) {
+    if (est() <= limit) break;
+    const group = cands.filter((c) => c.kept === allowKept);
+    const bySize = group.slice().sort((a, b) => (b.textChars - a.textChars) || (a.msgIdx - b.msgIdx) || (a.blockIdx - b.blockIdx));
+    for (const c of bySize) {
+      if (est() <= limit) break;
+      if (c.textChars > 0) spillTextFor(c);
+    }
+    // If many spilled previews together still exceed a very tight budget, strip their head previews
+    // (keeping the path) before dropping media or touching KEPT_TOOLS.
+    if (est() > limit) {
+      for (const c of bySize) {
+        if (est() <= limit) break;
+        stripPreviewFor(c);
+      }
+    }
+    if (est() <= limit) break;
+    for (const c of group) {
+      if (est() <= limit) break;
+      if (c.images > 0) spillMediaFor(c);
+    }
+  }
+
+  return { messages: spilled ? out : messages, spilled };
+}
 
 // The transcript, made to fit. `limit`: the size (in estimated tokens, messages only) to get under.
 // Returns null when nothing could be made smaller. keep: what the folders' PreCompact hooks
 // (hooks.service.ts) asked to be kept, given to the summariser with the transcript.
-export async function compact(messages: Msg[], o: { limit: number; summarise: Summariser; timeoutMs?: number; keepResults?: number; keep?: string | null }): Promise<Compacted | null> {
+export async function compact(
+  messages: Msg[],
+  o: { limit: number; summarise: Summariser; timeoutMs?: number; keepResults?: number; keep?: string | null; spill?: SpillSaver; spillAs?: string },
+): Promise<Compacted | null> {
   const before = tokensOf(messages);
   const step1 = pruneToolResults(messages, { keep: o.keepResults });
-  let after = step1.cleared ? tokensOf(step1.messages) : before;
+  let next = step1.messages;
+  let after = step1.cleared ? tokensOf(next) : before;
+  let summarised = 0, fallback = false, spilled = 0;
+
   // Enough room made without a model: leave it there.
-  if (after <= o.limit * 0.8) return step1.cleared ? { messages: step1.messages, pruned: step1.cleared, summarised: 0, fallback: false, before, after } : null;
-  const list = step1.messages;
-  const cut = tailStart(list, Math.max(2_000, Math.floor(o.limit * 0.3)));
-  if (cut == null) return step1.cleared ? { messages: list, pruned: step1.cleared, summarised: 0, fallback: false, before, after } : null;
-
-  const head = list[0], middle = list.slice(1, cut), tail = list.slice(cut);
-  const headBlocks = blocksOf(head);
-  const previous = headBlocks.find((b) => b.type === "text" && String(b.text).startsWith(SUMMARY_MARK))?.text.slice(SUMMARY_HEAD.length).trim() ?? null;
-  const taskBlocks = headBlocks.filter((b) => !(b.type === "text" && String(b.text).startsWith(SUMMARY_MARK)));
-  const task = taskBlocks.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
-  const prompt = `# The task\n${clip(task, 6_000)}\n\n# Notes so far\n${previous ?? "None yet."}\n\n# The stretch of transcript being removed\n${renderForSummary(middle)}` +
-    (o.keep ? `\n\n# Also keep (from the project's PreCompact hooks)\nPut what matters of this into the notes, under Critical context:\n${clip(o.keep, 8_000)}` : "");
-
-  let summary = "", fallback = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    summary = (await Promise.race([
-      o.summarise(SUMMARY_SYSTEM, prompt),
-      new Promise<string>((_, no) => { timer = setTimeout(() => no(new Error("the summariser stalled")), o.timeoutMs ?? SUMMARY_TIMEOUT_MS); }),
-    ])).trim();
-  } catch { summary = ""; }
-  finally { clearTimeout(timer); }
-  if (!validSummary(summary)) {
-    summary = fallbackSummary(task, previous, middle) + (o.keep ? `\n\nFrom the project's PreCompact hooks:\n${clip(o.keep, 4_000)}` : "");
-    fallback = true;
+  if (after <= o.limit * 0.8) {
+    return step1.cleared ? { messages: next, pruned: step1.cleared, spilled: 0, summarised: 0, fallback: false, before, after } : null;
   }
 
-  const next: Msg[] = [
-    { role: "user", content: [...taskBlocks, { type: "text", text: `${SUMMARY_HEAD}\n\n${summary}` }] as any },
-    ...keptPairs(middle),
-    ...tail,
-  ];
-  after = tokensOf(next);
-  return { messages: next, pruned: step1.cleared, summarised: middle.length, fallback, before, after };
+  const summariseCut = async (list: Msg[], cut: number) => {
+    const head = list[0], middle = list.slice(1, cut), tail = list.slice(cut);
+    const headBlocks = blocksOf(head);
+    const previous = headBlocks.find((b) => b.type === "text" && String(b.text).startsWith(SUMMARY_MARK))?.text.slice(SUMMARY_HEAD.length).trim() ?? null;
+    const taskBlocks = headBlocks.filter((b) => !(b.type === "text" && String(b.text).startsWith(SUMMARY_MARK)));
+    const task = taskBlocks.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
+    const prompt = `# The task\n${clip(task, 6_000)}\n\n# Notes so far\n${previous ?? "None yet."}\n\n# The stretch of transcript being removed\n${renderForSummary(middle)}` +
+      (o.keep ? `\n\n# Also keep (from the project's PreCompact hooks)\nPut what matters of this into the notes, under Critical context:\n${clip(o.keep, 8_000)}` : "");
+
+    let summary = "", usedFallback = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      summary = (await Promise.race([
+        o.summarise(SUMMARY_SYSTEM, prompt),
+        new Promise<string>((_, no) => { timer = setTimeout(() => no(new Error("the summariser stalled")), o.timeoutMs ?? SUMMARY_TIMEOUT_MS); }),
+      ])).trim();
+    } catch { summary = ""; }
+    finally { clearTimeout(timer); }
+    if (!validSummary(summary)) {
+      summary = fallbackSummary(task, previous, middle) + (o.keep ? `\n\nFrom the project's PreCompact hooks:\n${clip(o.keep, 4_000)}` : "");
+      usedFallback = true;
+    }
+
+    const built: Msg[] = [
+      { role: "user", content: [...taskBlocks, { type: "text", text: `${SUMMARY_HEAD}\n\n${summary}` }] as any },
+      ...keptPairs(middle),
+      ...tail,
+    ];
+    return { built, count: middle.length, usedFallback };
+  };
+
+  const cut = tailStart(next, Math.max(2_000, Math.floor(o.limit * 0.3)));
+  if (cut != null) {
+    const res = await summariseCut(next, cut);
+    next = res.built;
+    summarised = res.count;
+    fallback = res.usedFallback;
+    after = tokensOf(next);
+  }
+
+  // Step 3: if still over the limit (e.g. short transcript or oversized recent tool results in the
+  // kept tail), spill oversized tool results into retrievable references so the request fits.
+  if (after > o.limit) {
+    const step3 = spillToolResults(next, o.limit, { spill: o.spill, spillAs: o.spillAs });
+    if (step3.spilled) {
+      next = step3.messages;
+      spilled += step3.spilled;
+      after = tokensOf(next);
+    }
+  }
+
+  // If a short 5–6 message transcript is still over budget after spilling tool results, allow a
+  // tighter tail (one latest turn) so the middle can still be summarised.
+  if (after > o.limit && summarised === 0) {
+    const tightCut = tailStart(next, Math.max(500, Math.floor(o.limit * 0.2)), 2);
+    if (tightCut != null) {
+      const res = await summariseCut(next, tightCut);
+      next = res.built;
+      summarised = res.count;
+      fallback = res.usedFallback;
+      after = tokensOf(next);
+      if (after > o.limit) {
+        const step3b = spillToolResults(next, o.limit, { spill: o.spill, spillAs: o.spillAs });
+        if (step3b.spilled) {
+          next = step3b.messages;
+          spilled += step3b.spilled;
+          after = tokensOf(next);
+        }
+      }
+    }
+  }
+
+  if (!step1.cleared && !summarised && !spilled) return null;
+  return { messages: next, pruned: step1.cleared, spilled, summarised, fallback, before, after };
 }

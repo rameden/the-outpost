@@ -3,7 +3,7 @@ import { eventsUrl } from "../services/api.service.ts";
 import { handleEvent, type Connection } from "../services/camp.service.ts";
 import { noteServerBuild } from "../services/build.service.ts";
 import type { FeedStore } from "../feed/store.ts";
-import type { CampEvent } from "../types/camp.ts";
+import type { CampEvent, SseHello, SseReplayDone } from "../types/camp.ts";
 
 // How long to wait before opening the stream again once the browser has given up on it: a
 // second, two, five, then every ten for as long as the page is open.
@@ -15,6 +15,9 @@ const CLOSED = 2; // EventSource.CLOSED
 // has died without the browser noticing (a laptop that slept, a network that changed): open a new one.
 const SILENT_MS = 45_000;
 const WATCH_MS = 10_000;
+// Fallback if an older server never sends `replay_done`: long enough that slow replays finish on
+// `replay_done` first, while ensuring live notifications and reconciliation aren't stuck forever.
+const REPLAY_FALLBACK_MS = 30_000;
 
 // The live stream. The server replays its saved feed after every (re)connect; events already
 // applied are skipped by number. A different bootId means the camp restarted: start over. So does a
@@ -32,11 +35,11 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
   const [conn, setConn] = useState<Connection>("connecting");
   useEffect(() => {
     let bootId: string | null = null;
-    let replaying = true; // the saved feed arrives right after hello; only new questions should ping
-    let settle: ReturnType<typeof setTimeout> | undefined;
+    let replaying = true; // the saved feed arrives right after hello until replay_done; only live events notify
     let es: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let giveUp: ReturnType<typeof setTimeout> | undefined; // not on trying: on saying "reconnecting"
+    let replayFallback: ReturnType<typeof setTimeout> | undefined;
     let tries = 0;
     let down = false;
     let gone = false;
@@ -53,6 +56,7 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
       if (gone) return;
       es?.close();
       clearTimeout(retry);
+      clearTimeout(replayFallback);
       markDown();
       open();
     };
@@ -64,10 +68,27 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
       const stream = new EventSource(eventsUrl(bootId ? store.getState().lastSeq : undefined));
       es = stream;
       heard = Date.now();
-      stream.addEventListener("ping", () => { heard = Date.now(); });
-      stream.addEventListener("hello", (m) => {
+      // Per-connection reconciliation snapshot captured on hello and applied when this same
+      // connection finishes replay (`replay_done`, or after REPLAY_FALLBACK_MS on an older server).
+      let pendingClose: { openNow: string[]; running?: string[] } | null = null;
+      const finishReplay = (running?: string[]) => {
+        clearTimeout(replayFallback);
+        replayFallback = undefined;
+        replaying = false;
+        const pending = pendingClose;
+        pendingClose = null;
+        const active = running ?? pending?.running;
+        if (pending && active) store.closeRuns(pending.openNow.filter((id) => !active.includes(id)));
+      };
+
+      stream.addEventListener("ping", () => {
+        if (gone || stream !== es) return;
         heard = Date.now();
-        const hello = JSON.parse((m as MessageEvent).data) as { bootId: string; build?: string | null; running?: string[]; missed?: boolean };
+      });
+      stream.addEventListener("hello", (m) => {
+        if (gone || stream !== es) return;
+        heard = Date.now();
+        const hello = JSON.parse((m as MessageEvent).data) as SseHello;
         if (bootId && (hello.bootId !== bootId || hello.missed)) store.reset();
         bootId = hello.bootId;
         noteServerBuild(hello.build);
@@ -77,21 +98,32 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
         setConn("live");
         replaying = true;
         // Runs open here that the camp says have finished, though their end isn't in the replay (a
-        // conversation moved to another outpost takes its runs' events with it). Once the replay has
-        // had its say (it closes the ones it can, with their real outcome), close what's left. Only
-        // runs already open now: one that starts meanwhile is live. After a reset there are none.
-        const openNow = Object.keys(store.getState().open);
-        const running = hello.running;
-        clearTimeout(settle);
-        settle = setTimeout(() => {
-          replaying = false;
-          if (running) store.closeRuns(openNow.filter((id) => !running.includes(id)));
-        }, 1500);
+        // conversation moved to another outpost takes its runs' events with it). Remember them now
+        // and reconcile once the server sends replay_done (so replay always closes the ones it can,
+        // with their real outcome). Only runs already open now: one that starts meanwhile is live.
+        pendingClose = { openNow: Object.keys(store.getState().open), running: hello.running };
+        clearTimeout(replayFallback);
+        replayFallback = setTimeout(() => {
+          if (!gone && stream === es) finishReplay();
+        }, REPLAY_FALLBACK_MS);
         refresh();
       });
-      stream.onmessage = (m) => { heard = Date.now(); handleEvent(store, JSON.parse(m.data) as CampEvent, { replaying, refresh }); };
+      stream.addEventListener("replay_done", (m) => {
+        if (gone || stream !== es) return;
+        heard = Date.now();
+        const done = JSON.parse((m as MessageEvent).data) as SseReplayDone;
+        finishReplay(done.running);
+      });
+      stream.onmessage = (m) => {
+        if (gone || stream !== es) return;
+        heard = Date.now();
+        handleEvent(store, JSON.parse(m.data) as CampEvent, { replaying, refresh });
+      };
       stream.onerror = () => {
         if (gone || stream !== es) return;
+        clearTimeout(replayFallback);
+        replayFallback = undefined;
+        pendingClose = null;
         markDown();
         // Still CONNECTING: the browser is retrying by itself. CLOSED: it won't, so we do.
         if (stream.readyState !== CLOSED) return;
@@ -107,7 +139,7 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      gone = true; es?.close(); clearTimeout(settle); clearTimeout(retry); clearTimeout(giveUp); clearInterval(watch);
+      gone = true; es?.close(); clearTimeout(replayFallback); clearTimeout(retry); clearTimeout(giveUp); clearInterval(watch);
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
     };

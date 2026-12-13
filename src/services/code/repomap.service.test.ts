@@ -186,3 +186,136 @@ test("the map's git calls run nothing the repository's config names, and ignore 
     r.done(); decoy.done();
   }
 });
+
+// R6: with more than 400 candidate files in budget, the map must keep its highest-ranked
+// signatures on the first (cold) pass and produce byte-identical output on the warm pass.
+test("a large repo keeps its top-ranked signatures on the cold pass and matches the warm pass byte-for-byte", async () => {
+  const many: Record<string, string> = {};
+  for (let i = 0; i < 450; i++) {
+    const id = String(i).padStart(3, "0");
+    many[`src/m${id}.ts`] = `export function sig${id}(param${id}: number) { return param${id}; }\n`;
+  }
+  // Include a large multi-chunk (>100 KiB) file and UTF-8 to exercise real streaming `git cat-file --batch`.
+  many["src/big.ts"] = `export function bigEntry(label: string) { return label + "—é🚀"; }\n${"// padding\n".repeat(12_000)}`;
+  const r = repo(many);
+  try {
+    M.resetMaps();
+    const store = M.storeFor(r.root);
+    const cold = await M.mapOf(r.root, "general overview", M.MAP_BUDGET, { store, meaning: false });
+    const warm = await M.mapOf(r.root, "general overview", M.MAP_BUDGET, { store, meaning: false });
+    const coldSigs = cold.text.split("\n").filter((l) => l.startsWith("  1: "));
+    assert.ok(coldSigs.length >= 20, `expected at least 20 definitions, got ${coldSigs.length}`);
+    const top10WithSource = coldSigs.slice(0, 10).filter((l) => /export function (?:sig\d+\(param\d+: number\)|bigEntry\(label: string\))/.test(l));
+    assert.equal(top10WithSource.length, 10, `expected all top 10 definitions to keep source signatures on cold pass, got ${top10WithSource.length}/10:\n${coldSigs.slice(0, 10).join("\n")}`);
+    assert.equal(cold.text, warm.text, "cold and warm map output must be byte-identical");
+
+    // Focused lookup of the >100 KiB multi-chunk file keeps its full UTF-8 signature line.
+    M.resetMaps();
+    const big = await M.mapOf(r.root, "bigEntry", M.MAP_BUDGET, { store, meaning: false });
+    assert.match(big.text, /export function bigEntry\(label: string\) \{ return label \+ "—é🚀"; \}/);
+
+    // Unfocused codeMapBlock widens to 2x budget (ranked once) and stays byte-identical cold vs warm.
+    M.resetMaps();
+    const coldBlock = await M.codeMapBlock([{ name: "app", root: r.root }], "general overview", { store: () => store });
+    const warmBlock = await M.codeMapBlock([{ name: "app", root: r.root }], "general overview", { store: () => store });
+    assert.equal(coldBlock, warmBlock, "unfocused codeMapBlock must be byte-identical cold vs warm");
+    assert.ok(coldBlock.length > M.MAP_BUDGET, `unfocused block should widen past MAP_BUDGET (${coldBlock.length})`);
+    const blockTop10 = coldBlock.split("\n").filter((l) => l.startsWith("  1: ")).slice(0, 10);
+    assert.equal(blockTop10.filter((l) => /export function /.test(l)).length, 10);
+  } finally {
+    M.resetMaps();
+    r.done();
+  }
+});
+
+test("fitRanked fetches incrementally under a byte budget, pins through fit, and evicts shared cache by bytes", async () => {
+  const N = 750;
+  const pad = "// " + "x".repeat(100) + "\n";
+  const bodyPad = pad.repeat(200); // ~20 KiB per blob (750 blobs = ~15 MiB if read eagerly)
+  const blobs = new Map<string, Buffer>();
+  const files: import("./repomap.service.ts").FileTags[] = [];
+  const ranked: import("./repomap.service.ts").Ranked[] = [];
+  for (let i = 0; i < N; i++) {
+    const id = String(i).padStart(3, "0");
+    const path = `src/f${id}.ts`;
+    const sha = id.padStart(40, "0");
+    const src = `export function topFn${id}(value${id}: number) { return value${id}; }\n${bodyPad}`;
+    const buf = Buffer.from(src, "utf8");
+    blobs.set(sha, buf);
+    const def = { name: `topFn${id}`, kind: "function", line: 1 };
+    files.push({ path, sha, size: buf.length, defs: [def], refs: new Map() });
+    ranked.push({ ...def, path, rank: N - i });
+  }
+  const graph: import("./repomap.service.ts").Graph = { key: "k", root: "/fake", files };
+
+  const batches: { count: number; bytes: number; shas: string[] }[] = [];
+  const streamer: import("./repomap.service.ts").BlobStreamer = async (_root, shas, onBlob) => {
+    let bytes = 0;
+    for (const sha of shas) {
+      const b = blobs.get(sha);
+      if (!b) continue;
+      bytes += b.length;
+      onBlob(sha, b);
+    }
+    batches.push({ count: shas.length, bytes, shas });
+    return bytes;
+  };
+
+  try {
+    // 1. Incremental fetch under a 256 KiB batch byte cap stops well short of all 750 blobs.
+    M.resetMaps();
+    const batchCap = 256 * 1024;
+    const cold = await M.fitRanked("/fake", graph, ranked, M.MAP_BUDGET, { read: streamer, batchBytes: batchCap });
+    const warm = await M.fitRanked("/fake", graph, ranked, M.MAP_BUDGET, { read: streamer, batchBytes: batchCap });
+
+    assert.equal(cold.text, warm.text, "cold and warm fitRanked output must be byte-identical");
+    assert.ok(cold.text.length > 0 && cold.text.length <= M.MAP_BUDGET);
+    const shownLines = cold.text.split("\n").filter((l) => l.startsWith("  1: "));
+    assert.ok(shownLines.length >= 50, `expected >= 50 definitions shown, got ${shownLines.length}`);
+    assert.ok(shownLines.every((l) => /export function topFn\d+\(value\d+: number\)/.test(l)), "every shown definition keeps its source signature");
+    assert.ok(cold.filesRead < 250, `incremental fetch should stop well before 750 files (read ${cold.filesRead})`);
+    assert.ok(cold.bytesRead < N * blobs.get(files[0].sha)!.length / 2, `should read far less than all 750 blobs (${cold.bytesRead} bytes)`);
+    assert.ok(batches.every((b) => b.bytes <= batchCap), `every batch stayed within ${batchCap} bytes: ${batches.map((b) => b.bytes).join(", ")}`);
+    assert.equal(warm.filesRead, 0, "warm pass reads 0 files");
+    assert.equal(warm.bytesRead, 0, "warm pass reads 0 bytes");
+
+    // 2. Request-local pinning & byte-bounded shared LRU: even when cacheBytes only holds ~5 files,
+    //    all ~80 rendered signatures stay intact during fit, and the top-ranked files stay cached.
+    M.resetMaps();
+    batches.length = 0;
+    const tinyCache = 1800;
+    const tight1 = await M.fitRanked("/fake", graph, ranked, M.MAP_BUDGET, { read: streamer, cacheBytes: tinyCache });
+    assert.equal(tight1.text, cold.text, "tiny shared cache must not lose any rendered signature");
+    assert.ok(M.mapsHeld().lineBytes <= tinyCache, `shared cache bytes (${M.mapsHeld().lineBytes}) exceeded ${tinyCache}`);
+    assert.ok(M.mapsHeld().lineFiles > 0 && M.mapsHeld().lineFiles < 20, `expected only a handful of files to fit in ${tinyCache} bytes, got ${M.mapsHeld().lineFiles}`);
+
+    batches.length = 0;
+    const tight2 = await M.fitRanked("/fake", graph, ranked, M.MAP_BUDGET, { read: streamer, cacheBytes: tinyCache });
+    assert.equal(tight2.text, cold.text, "repeated tight-cache pass stays byte-identical");
+    const refetched = new Set(batches.flatMap((b) => b.shas));
+    assert.ok(!refetched.has(files[0].sha), "rank #1 file stayed warm in the shared LRU cache");
+    assert.ok(!refetched.has(files[1].sha), "rank #2 file stayed warm in the shared LRU cache");
+    assert.ok(tight2.filesRead < tight1.filesRead, "cached top files reduced reads on second pass");
+  } finally {
+    M.resetMaps();
+  }
+});
+
+test("extractLines reads only requested lines across UTF-8, CRLF, EOF, and caps minified lines", () => {
+  const buf = Buffer.from("  first\r\nsecond — é🚀\nthird\n", "utf8");
+  const got = M.extractLines(buf, [1, 2, 4, 99]);
+  assert.equal(got.get(1), "first");
+  assert.equal(got.get(2), "second — é🚀");
+  assert.equal(got.get(4), "");
+  assert.equal(got.has(3), false);
+  assert.equal(got.has(99), false);
+
+  const empty = M.extractLines(Buffer.alloc(0), [1, 2]);
+  assert.equal(empty.get(1), "");
+  assert.equal(empty.has(2), false);
+
+  const huge = Buffer.from("   " + "a".repeat(20_000) + "\nsecond\n", "utf8");
+  const capped = M.extractLines(huge, [1, 2], 128);
+  assert.equal(capped.get(1)?.length, 128);
+  assert.equal(capped.get(2), "second");
+});

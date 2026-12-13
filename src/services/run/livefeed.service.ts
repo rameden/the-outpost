@@ -44,6 +44,15 @@ export const recentEvents = (): readonly CampEvent[] => buffer;
 // itself says (in Last-Event-ID) how far it had got.
 export const sseEvent = (e: CampEvent) => `id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`;
 
+// Named SSE control frames sent on /events alongside CampEvent messages:
+// - hello: connection metadata and the runs still going when the stream opens
+// - replay_done: sent right after all replayed events and before live subscription begins
+// - ping: keep-alive heartbeat
+export type SseHello = { bootId: string; build?: string | null; running?: string[]; missed?: boolean };
+export type SseReplayDone = { bootId: string; running?: string[]; lastSeq?: number };
+export const sseNamed = (name: "hello" | "replay_done" | "ping", data: unknown) =>
+  `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+
 // Whether a page that has seen the events up to `since` was away so long that some of what came
 // after has already left the buffer. Replaying the buffer can't fill that gap: the page has to read
 // what it shows again (the hello it's sent says so).

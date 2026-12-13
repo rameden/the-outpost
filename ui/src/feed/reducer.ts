@@ -73,7 +73,7 @@ export type ExpNode = {
   kind: "exp"; id: string; expId: string; task: string; source: "user" | "direct" | "job"; job?: string; followUp: boolean;
   thread?: string; // the conversation it belongs to (jobs have none)
   attachments: Attached[]; time: string; nodes: FeedNode[];
-  end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean } | null; // null: still running. repo: it had a linked git repository with a remote to work in
+  end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean; provisional?: boolean } | null; // null: still running. repo: it had a linked git repository with a remote to work in; provisional: closed synthetically by closeRuns and may be superseded by an authoritative end
   feedback?: { rating: "up" | "down"; note?: string; kept?: string }; // what you said about it once it finished
   adhd?: boolean; // written with ADHD-style replies on: its answer is badged ADHD'ed
   procs?: ProcChip[]; // background processes started at the top of the run, not by a quest
@@ -215,16 +215,34 @@ function startExpedition(s: FeedState, e: EventOf<"expedition_start">) {
 // restarted…"), back to the token, so it reads in the pack that's on now like the ones kept since.
 const RESTARTED = /^The [\w' -]{1,40} was restarted while this was running\.$/;
 export const keptEnd = (text: string) => (RESTARTED.test(text) ? "The {camp} was restarted while this was running." : text);
+const PROVISIONAL_END_TEXT = "This stopped while the page was away, and its ending wasn't kept.";
 
-function endExpedition(s: FeedState, e: EventOf<"expedition_end">) {
+function endExpedition(s: FeedState, e: EventOf<"expedition_end">, provisional = false) {
   const exp = s.open[e.id];
-  if (!exp) return;
+  if (!exp) {
+    // If closeRuns provisionally closed this card, an authoritative end still supersedes it.
+    if (provisional) return;
+    const at = s.items.findLastIndex((n) => n.kind === "exp" && n.expId === e.id && n.end?.provisional);
+    if (at < 0) return;
+    const card = s.items[at] as ExpNode;
+    const seconds = Math.max(1, Math.round((new Date(e.time).getTime() - new Date(card.time).getTime()) / 1000));
+    const failed = e.status === "error" || e.status === "interrupted";
+    const cleaned = card.nodes
+      .filter((n) => !(n.kind === "notice" && n.kept === PROVISIONAL_END_TEXT))
+      .map((n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));
+    s.items = s.items.with(at, {
+      ...card,
+      nodes: failed ? [...cleaned, notice(`n${e.seq}`, keptEnd(e.text))] : cleaned,
+      end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}) },
+    });
+    return;
+  }
   const seconds = Math.max(1, Math.round((new Date(e.time).getTime() - exp.started) / 1000));
   const failed = e.status === "error" || e.status === "interrupted";
   s.items = replaceNode(s.items, exp.node, (n) => n.kind !== "exp" ? n : {
     ...n,
     nodes: failed ? [...n.nodes, notice(`n${e.seq}`, keptEnd(e.text))] : n.nodes,
-    end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}) },
+    end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}), ...(provisional ? { provisional: true } : {}) },
   });
   if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));
   // Nothing it started outlives it (procs.service.ts stops them all), though their own "exited" may not have come.
@@ -522,9 +540,9 @@ export function closeRuns(state: FeedState, ids: readonly string[]): { state: Fe
   if (!closed.length) return { state, closed };
   const s: FeedState = { ...state };
   closed.forEach((id, i) => endExpedition(s, {
-    type: "expedition_end", id, status: "interrupted", text: "This stopped while the page was away, and its ending wasn't kept.",
+    type: "expedition_end", id, status: "interrupted", text: PROVISIONAL_END_TEXT,
     time: new Date().toISOString(), seq: state.lastSeq + 0.5 + i / 1000, // only names the notice; the page's place in the feed (lastSeq) is unchanged
-  } as EventOf<"expedition_end">));
+  } as EventOf<"expedition_end">, true));
   return { state: trimFeed(s), closed };
 }
 

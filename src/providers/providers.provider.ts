@@ -175,39 +175,91 @@ export async function setAnthropicKey(key: unknown) {
   return anthropicKeyState();
 }
 
-// A request with no Stop signal of its own (listing models, checking a key) gives up after this
-// long, so a provider that has stopped answering can't hold up the page or a run's start.
+// Connect/first-byte deadline (headers for streaming calls; total timeout for /models and /key).
 const CALL_TIMEOUT_MS = 20_000;
+// Deadline until the first real content chunk arrives after headers: reasoning models can think
+// silently for minutes before emitting their first token.
+const STREAM_FIRST_CONTENT_MS = 5 * 60_000;
+// Resettable idle deadline between streamed chunks once content has started, so long healthy
+// replies never time out while a silent peer is cut off.
+const STREAM_IDLE_TIMEOUT_MS = 60_000;
+// Upper bound on a single SSE event or unterminated line in bytes, so a broken peer can't grow
+// the buffer without bound.
+const MAX_SSE_EVENT_BYTES = 4 * 1024 * 1024;
+let streamLimitsForTests: { connectMs?: number; firstContentMs?: number; idleMs?: number; maxEventBytes?: number } | null = null;
+export function setStreamLimitsForTests(limits: { connectMs?: number; firstContentMs?: number; idleMs?: number; maxEventBytes?: number } | null) {
+  streamLimitsForTests = limits;
+}
+
 // When a provider says "slow down" and says for how long (free tiers do, often), wait and ask
 // again rather than ending the run: up to this many times, and only for waits this short.
 const RATE_RETRIES = 2;
 const RATE_WAIT_MAX_MS = 30_000;
+const abortError = () => Object.assign(new Error("Stopped."), { name: "AbortError" });
 const waitFor = (ms: number, signal?: AbortSignal | null) => new Promise<void>((ok, no) => {
-  const stop = () => { clearTimeout(timer); no(Object.assign(new Error("Stopped."), { name: "AbortError" })); };
-  if (signal?.aborted) return stop();
+  if (signal?.aborted) { no(abortError()); return; }
+  const stop = () => { clearTimeout(timer); no(abortError()); };
   const timer = setTimeout(() => { signal?.removeEventListener("abort", stop); ok(); }, ms);
   signal?.addEventListener("abort", stop, { once: true });
 });
 
-async function call(p: Preset, key: string, path: string, init: RequestInit = {}, retries = 0): Promise<Response> {
+type OpenedCall = {
+  res: Response;
+  controller: AbortController;
+  cleanup: () => void;
+  isTimedOut: () => boolean;
+};
+
+async function openCall(p: Preset, key: string, path: string, init: RequestInit = {}, retries = 0, stream = false): Promise<OpenedCall> {
+  const connectMs = streamLimitsForTests?.connectMs ?? CALL_TIMEOUT_MS;
+  const caller = init.signal;
+  if (caller?.aborted) throw abortError();
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort(caller?.reason ?? abortError());
+  caller?.addEventListener("abort", onCallerAbort, { once: true });
+  let connectTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    timedOut = true;
+    controller.abort(Object.assign(new Error("Timed out."), { name: "TimeoutError" }));
+  }, connectMs);
+  const clearConnect = () => {
+    if (connectTimer !== undefined) { clearTimeout(connectTimer); connectTimer = undefined; }
+  };
+  const cleanup = () => {
+    clearConnect();
+    caller?.removeEventListener("abort", onCallerAbort);
+  };
+
   let res: Response;
   try {
-    res = await fetch(`${baseUrl(p)}${path}`, { ...init, signal: init.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS),
-      headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(p.id === "openrouter" ? { "x-title": "Outpost" } : {}), ...(init.headers ?? {}) } });
+    res = await fetch(`${baseUrl(p)}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(p.id === "openrouter" ? { "x-title": "Outpost" } : {}), ...(init.headers ?? {}) },
+    });
   } catch (e: any) {
+    cleanup();
+    if (caller?.aborted) throw abortError();
+    if (timedOut || e?.name === "TimeoutError") throw new ProviderError(`${p.name} didn't answer within ${connectMs / 1000} seconds.`, { passing: true });
     if (e?.name === "AbortError") throw e;
-    throw new ProviderError(e?.name === "TimeoutError" ? `${p.name} didn't answer within ${CALL_TIMEOUT_MS / 1000} seconds.` : `Couldn't reach ${p.name}: ${e?.message ?? e}`, { passing: true });
+    throw new ProviderError(`Couldn't reach ${p.name}: ${e?.message ?? e}`, { passing: true });
   }
-  if (res.ok) return res;
+  if (res.ok) {
+    // For streaming calls, headers arrived in time: hand off to the resettable idle deadline in
+    // eachEvent so long valid replies aren't cut off by the connect timeout.
+    if (stream) clearConnect();
+    return { res, controller, cleanup, isTimedOut: () => timedOut };
+  }
   if (res.status === 429 && retries > 0) {
     const after = Number(res.headers.get("retry-after"));
     if (Number.isFinite(after) && after >= 0 && after * 1000 <= RATE_WAIT_MAX_MS) {
-      await res.body?.cancel().catch(() => {});
-      await waitFor(Math.max(250, after * 1000), init.signal);
-      return call(p, key, path, init, retries - 1);
+      try { await res.body?.cancel().catch(() => {}); } finally { cleanup(); }
+      await waitFor(Math.max(250, after * 1000), caller);
+      return openCall(p, key, path, init, retries - 1, stream);
     }
   }
-  const body = await res.text().catch(() => "");
+  let body = "";
+  try { body = await res.text().catch(() => ""); } finally { cleanup(); }
   const afterS = Number(res.headers.get("retry-after"));
   const passing = { passing: res.status === 429 || res.status === 408 || res.status >= 500, status: res.status, ...(Number.isFinite(afterS) && afterS >= 0 && res.headers.has("retry-after") ? { retryAfterMs: afterS * 1000 } : {}) };
   let said = "";
@@ -229,7 +281,19 @@ async function call(p: Preset, key: string, path: string, init: RequestInit = {}
 export type ProviderModel = { id: string; name: string; free?: boolean; noImages?: true };
 const modelCache = new Map<string, { at: number; models: ProviderModel[] }>();
 async function fetchModels(p: Preset, key: string): Promise<ProviderModel[]> {
-  const j: any = await (await call(p, key, "/models")).json();
+  const { res, cleanup, isTimedOut } = await openCall(p, key, "/models");
+  let j: any;
+  try {
+    j = await res.json();
+  } catch (e: any) {
+    await res.body?.cancel().catch(() => {});
+    if (isTimedOut() || e?.name === "TimeoutError") {
+      throw new ProviderError(`${p.name} didn't answer within ${(streamLimitsForTests?.connectMs ?? CALL_TIMEOUT_MS) / 1000} seconds.`, { passing: true });
+    }
+    throw e;
+  } finally {
+    cleanup();
+  }
   const list: any[] = Array.isArray(j?.data) ? j.data : Array.isArray(j) ? j : [];
   return list.flatMap((m): ProviderModel[] => {
     const id = String(m?.id ?? "").replace(/^models\//, ""); // Gemini lists "models/gemini-…"
@@ -269,7 +333,10 @@ export async function connectProvider(id: string, key: unknown): Promise<Provide
   if (!p) throw new ProviderError("There's no such provider.");
   const k = String(key ?? "").trim();
   if (k.length < 10 || /\s/.test(k)) throw new ProviderError("That doesn't look like an API key.");
-  if (p.check) await call(p, k, p.check);
+  if (p.check) {
+    const { res, cleanup } = await openCall(p, k, p.check);
+    try { await res.body?.cancel().catch(() => {}); } finally { cleanup(); }
+  }
   const models = await fetchModels(p, k);
   save({ ...load(), [p.id]: { key: k, connected: new Date().toISOString() } });
   modelCache.set(`${process.cwd()}|${p.id}`, { at: Date.now(), models });
@@ -399,12 +466,12 @@ export async function providerChat(o: { provider: string; model: string; system:
   // job thinks briefly (low) on any model that reasons first.
   const levels = p.efforts?.(o.model) ?? [];
   const effort = reasons && o.quick ? "low" : !levels.length ? undefined : o.effort && levels.includes(o.effort) ? o.effort : "medium";
-  const send = (reasoning: string | undefined) => call(p, k.key, "/chat/completions", {
+  const send = (reasoning: string | undefined) => openCall(p, k.key, "/chat/completions", {
     method: "POST", signal: o.signal,
     body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind, signs: !!p.signs }), ...(tools.length ? { tools } : {}),
       [p.completionTokens ? "max_completion_tokens" : "max_tokens"]: allowance,
       ...(p.thinks && o.quick ? { thinking: { type: "disabled" } } : {}), ...(reasoning ? { reasoning_effort: reasoning } : {}), stream: true, stream_options: { include_usage: true } }),
-  }, RATE_RETRIES);
+  }, RATE_RETRIES, true);
   // With tools, some of OpenAI's models want their reasoning off (they answer 400 and say to set
   // reasoning_effort to 'none'), and some refuse none: whichever way the first ask went, a 400
   // about reasoning_effort is asked once more the other way (at medium when no effort was picked).
@@ -414,14 +481,14 @@ export async function providerChat(o: { provider: string; model: string; system:
   if (tools.length && p.responses && (toolsTook.get(took) ?? toolWay) === "responses") return viaResponses();
   const off = !!tools.length && (toolsTook.get(took) ?? (toolWay === "plain" ? "none" : "effort")) === "none";
   const refusedTools = (e: unknown) => e instanceof ProviderError && e.status === 400 && !!tools.length && /reasoning_effort/.test(e.message);
-  let res: Response;
+  let opened: OpenedCall;
   try {
-    res = await send(off ? "none" : effort);
+    opened = await send(off ? "none" : effort);
   } catch (e) {
     if (!refusedTools(e) || (!off && !/'none'|"none"|\bnone\b/.test((e as Error).message))) throw e;
     toolsTook.set(took, off ? "effort" : "none");
     try {
-      res = await send(off ? effort ?? "medium" : "none");
+      opened = await send(off ? effort ?? "medium" : "none");
     } catch (again) {
       if (!refusedTools(again) || !p.responses) throw again;
       toolsTook.set(took, "responses");
@@ -431,13 +498,16 @@ export async function providerChat(o: { provider: string; model: string; system:
   let text = "", thought = "", finish = "";
   const calls: { id: string; name: string; args: string; signature?: string }[] = [];
   const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
-  const take = (line: string) => {
-    if (!line.startsWith("data:")) return;
-    const data = line.slice(5).trim();
-    if (!data || data === "[DONE]") return;
+  const take = (rawData: string): boolean => {
+    const data = rawData.trim();
+    if (!data || data === "[DONE]") return false;
     let j: any;
-    try { j = JSON.parse(data); } catch { return; }
-    if (!j || typeof j !== "object") return;
+    try { j = JSON.parse(data); } catch {
+      throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
+    }
+    if (!j || typeof j !== "object" || (Array.isArray(j) && !j[0]?.error)) {
+      throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
+    }
     // (Google's own errors come wrapped in a list.) None of this reply is used, and none of its calls run.
     const failed = Array.isArray(j) ? j[0]?.error : j.error ?? j.x_groq?.error;
     if (failed) throw streamError(p.name, failed);
@@ -450,11 +520,15 @@ export async function providerChat(o: { provider: string; model: string; system:
       if (hit > 0 && hit <= usage.input_tokens) { usage.input_tokens -= hit; usage.cache_read_input_tokens = hit; }
     }
     const choice = j.choices?.[0];
-    if (!choice) return;
+    if (!choice) return false;
+    let contentChunk = false;
     const d = choice.delta ?? choice.message ?? {};
-    if (typeof d.content === "string" && d.content) { text += d.content; o.onDelta?.(d.content); }
-    if (p.thinks && typeof d.reasoning_content === "string") thought += d.reasoning_content;
+    if (typeof d.content === "string" && d.content) { text += d.content; o.onDelta?.(d.content); contentChunk = true; }
+    if (p.thinks && typeof d.reasoning_content === "string" && d.reasoning_content) { thought += d.reasoning_content; contentChunk = true; }
     for (const tc of d.tool_calls ?? []) {
+      if (tc.index != null && (!Number.isInteger(tc.index) || tc.index < 0 || tc.index > 1000)) {
+        throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
+      }
       const at = typeof tc.index === "number" ? tc.index : calls.length;
       const slot = (calls[at] ??= { id: "", name: "", args: "" });
       if (tc.id) slot.id = tc.id;
@@ -463,10 +537,12 @@ export async function providerChat(o: { provider: string; model: string; system:
       // Gemini signs a reply's first tool call; the signature goes back with it next time.
       const signature = tc.extra_content?.google?.thought_signature;
       if (p.signs && typeof signature === "string" && signature) slot.signature = signature;
+      contentChunk = true;
     }
-    if (choice.finish_reason) finish = choice.finish_reason;
+    if (choice.finish_reason) { finish = choice.finish_reason; contentChunk = true; }
+    return contentChunk;
   };
-  await eachLine(p, res, take);
+  await eachEvent(p, opened, take, o.signal);
   // DeepSeek's two ways of saying it gave up part-way: neither is a finished reply.
   if (finish === "insufficient_system_resource") throw new ProviderError(`${p.name} ran out of capacity part-way through the reply. Try again in a moment.`, { passing: true });
   if (finish === "aborted") throw new ProviderError(`${p.name} stopped the reply part-way. Try again.`, { passing: true });
@@ -482,8 +558,13 @@ export async function providerChat(o: { provider: string; model: string; system:
   if (text.trim()) content.push({ type: "text", text });
   let cut = false;
   for (const [i, c] of calls.filter(Boolean).entries()) {
+    if (!c.name.trim()) throw new ProviderError(`${p.name} sent an incomplete tool call.`, { passing: true });
     let input: unknown = {};
-    try { input = c.args.trim() ? JSON.parse(c.args) : {}; } catch { cut = true; } // arguments that don't parse were cut off: don't run them
+    try {
+      const parsed = c.args.trim() ? JSON.parse(c.args) : {};
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) cut = true;
+      else input = parsed;
+    } catch { cut = true; } // arguments that don't parse were cut off: don't run them
     content.push({ type: "tool_use", id: c.id || `call_${Date.now()}_${i}`, name: c.name, input, ...(c.signature ? { thought_signature: c.signature } : {}) });
   }
   const hasCalls = content.some((b) => b.type === "tool_use");
@@ -491,21 +572,149 @@ export async function providerChat(o: { provider: string; model: string; system:
   return { content, stop_reason, usage };
 }
 
-// A streamed reply, a line at a time (server-sent events: "data: {...}", and for the Responses API
-// "event: ..." lines too, which say nothing its data doesn't).
-async function eachLine(p: Preset, res: Response, take: (line: string) => void) {
-  const reader = res.body?.getReader();
-  if (!reader) throw new ProviderError(`${p.name} sent nothing back.`);
-  const decode = new TextDecoder();
-  let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decode.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, nl).trim()); buffer = buffer.slice(nl + 1); }
+// A streamed reply, assembled into complete server-sent events (multiline `data:` lines joined by
+// `\n`, comments starting with `:` and unknown SSE fields ignored per spec, bounded event/line
+// bytes, long pre-content deadline for reasoning models then resettable idle deadline between
+// chunks, and guaranteed cancel + lock release on any early exit).
+async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, event: string) => boolean | void, signal?: AbortSignal) {
+  const firstContentMs = streamLimitsForTests?.firstContentMs ?? STREAM_FIRST_CONTENT_MS;
+  const idleMs = streamLimitsForTests?.idleMs ?? STREAM_IDLE_TIMEOUT_MS;
+  const maxEventBytes = streamLimitsForTests?.maxEventBytes ?? MAX_SSE_EVENT_BYTES;
+  const firstDeadline = Date.now() + firstContentMs;
+  let gotContent = false;
+  const { res, controller, cleanup } = opened;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let finished = false;
+  let failed: unknown = undefined;
+  try {
+    if (!res.body) throw new ProviderError(`${p.name} sent nothing back.`, { passing: true });
+    reader = res.body.getReader();
+    const decode = new TextDecoder();
+    let buffer = "";
+    let first = true;
+    let eventName = "";
+    let dataLines: string[] = [];
+    let eventBytes = 0;
+
+    const tooLarge = () => new ProviderError(`${p.name} sent a stream event that was too large.`, { passing: true });
+
+    const dispatch = () => {
+      if (!dataLines.length) { eventName = ""; return; }
+      const data = dataLines.join("\n");
+      const name = eventName;
+      dataLines = [];
+      eventName = "";
+      eventBytes = 0;
+      if (take(data, name)) gotContent = true;
+    };
+
+    const consumeLine = (line: string) => {
+      if (line === "") { dispatch(); return; }
+      if (line.startsWith(":")) return; // SSE comment (e.g. ": keep-alive")
+      const colon = line.indexOf(":");
+      const field = colon >= 0 ? line.slice(0, colon) : line;
+      let value = colon >= 0 ? line.slice(colon + 1) : "";
+      if (value.startsWith(" ")) value = value.slice(1);
+      if (field === "data") {
+        eventBytes += Buffer.byteLength(value, "utf8") + (dataLines.length ? 1 : 0);
+        if (eventBytes > maxEventBytes) throw tooLarge();
+        dataLines.push(value);
+      } else if (field === "event") {
+        eventName = value;
+      }
+      // Standard id/retry and any unknown SSE fields are ignored per the WHATWG SSE spec.
+    };
+
+    const drainLines = (eof: boolean) => {
+      let start = 0;
+      while (start < buffer.length) {
+        let nl = -1;
+        for (let i = start; i < buffer.length; i++) {
+          const ch = buffer.charCodeAt(i);
+          if (ch === 10 || ch === 13) { nl = i; break; }
+        }
+        if (nl < 0) break;
+        // Hold a trailing '\r' until the next chunk so a split '\r\n' isn't treated as two breaks.
+        if (buffer.charCodeAt(nl) === 13 && nl === buffer.length - 1 && !eof) break;
+        const line = buffer.slice(start, nl);
+        if (Buffer.byteLength(line, "utf8") > maxEventBytes) throw tooLarge();
+        start = buffer.charCodeAt(nl) === 13 && buffer.charCodeAt(nl + 1) === 10 ? nl + 2 : nl + 1;
+        consumeLine(line);
+      }
+      buffer = start > 0 ? buffer.slice(start) : buffer;
+      if (!eof && eventBytes + Buffer.byteLength(buffer, "utf8") > maxEventBytes) throw tooLarge();
+    };
+
+    const readNext = (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+      if (signal?.aborted) return Promise.reject(abortError());
+      const waitMs = gotContent ? idleMs : firstDeadline - Date.now();
+      if (waitMs <= 0) {
+        return Promise.reject(new ProviderError(`${p.name} didn't start replying within ${firstContentMs / 1000} seconds.`, { passing: true }));
+      }
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const settle = (fn: () => void) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(idleTimer);
+          signal?.removeEventListener("abort", onAbort);
+          fn();
+        };
+        const onAbort = () => settle(() => reject(abortError()));
+        const idleTimer = setTimeout(() => settle(() => {
+          reject(new ProviderError(
+            gotContent
+              ? `${p.name} stopped answering part-way through the reply.`
+              : `${p.name} didn't start replying within ${firstContentMs / 1000} seconds.`,
+            { passing: true },
+          ));
+        }), waitMs);
+        signal?.addEventListener("abort", onAbort, { once: true });
+        reader!.read().then(
+          (r) => settle(() => resolve(r)),
+          (e) => settle(() => reject(e)),
+        );
+      });
+    };
+
+    for (;;) {
+      const { value, done } = await readNext();
+      if (done) { finished = true; break; }
+      if (!value?.byteLength) continue;
+      let chunk = decode.decode(value, { stream: true });
+      if (first && chunk.length > 0) {
+        first = false;
+        if (chunk.startsWith("\uFEFF")) chunk = chunk.slice(1);
+      }
+      buffer += chunk;
+      drainLines(false);
+    }
+
+    buffer += decode.decode();
+    drainLines(true);
+    if (buffer) {
+      if (eventBytes + Buffer.byteLength(buffer, "utf8") > maxEventBytes) throw tooLarge();
+      consumeLine(buffer);
+      buffer = "";
+    }
+    dispatch();
+  } catch (err: any) {
+    failed = err;
+    if (signal?.aborted) throw abortError();
+    if (err instanceof ProviderError || err?.name === "AbortError") throw err;
+    throw new ProviderError(`${p.name}'s reply was cut off part-way: ${err?.message ?? err}`, { passing: true });
+  } finally {
+    cleanup();
+    if (reader) {
+      if (!finished) {
+        if (!controller.signal.aborted) {
+          try { controller.abort(failed instanceof Error ? failed : undefined); } catch {}
+        }
+        try { await reader.cancel(failed).catch(() => {}); } catch {}
+      }
+      try { reader.releaseLock(); } catch {}
+    }
   }
-  if (buffer.trim()) take(buffer.trim());
 }
 
 // ---------- The Responses API (OpenAI's) ----------
@@ -541,28 +750,41 @@ export function toResponsesInput(messages: Msg[], o: { images?: boolean } = {}):
 }
 
 async function respond(p: Preset, key: string, o: { model: string; system: string; messages: Msg[]; tools: any[]; allowance: number; effort?: string; reasons: boolean; blind: boolean; signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<ProviderReply> {
-  const res = await call(p, key, "/responses", {
+  const opened = await openCall(p, key, "/responses", {
     method: "POST", signal: o.signal,
     body: JSON.stringify({ model: o.model, ...(o.system ? { instructions: o.system } : {}), input: toResponsesInput(o.messages, { images: !o.blind }),
       ...(o.tools.length ? { tools: o.tools.map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters, strict: false })) } : {}),
       max_output_tokens: o.allowance, ...(o.effort ? { reasoning: { effort: o.effort } } : {}),
       store: false, ...(o.reasons ? { include: ["reasoning.encrypted_content"] } : {}), stream: true }),
-  }, RATE_RETRIES);
+  }, RATE_RETRIES, true);
   const items: any[] = [];
   let streamed = "", status = "", why = "";
   const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
-  await eachLine(p, res, (line) => {
-    if (!line.startsWith("data:")) return;
+  await eachEvent(p, opened, (rawData): boolean => {
+    const data = rawData.trim();
+    if (!data || data === "[DONE]") return false;
     let j: any;
-    try { j = JSON.parse(line.slice(5).trim()); } catch { return; }
-    if (!j || typeof j !== "object") return;
+    try { j = JSON.parse(data); } catch {
+      throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
+    }
+    if (!j || typeof j !== "object" || Array.isArray(j)) {
+      throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
+    }
     switch (j.type) {
       case "response.output_text.delta":
-        if (typeof j.delta === "string" && j.delta) { streamed += j.delta; o.onDelta?.(j.delta); }
-        return;
+        if (typeof j.delta === "string" && j.delta) { streamed += j.delta; o.onDelta?.(j.delta); return true; }
+        return false;
+      case "response.function_call_arguments.delta":
+        return typeof j.delta === "string" && j.delta.length > 0;
       case "response.output_item.done":
-        if (j.item) items[typeof j.output_index === "number" ? j.output_index : items.length] = j.item;
-        return;
+        if (j.output_index != null && (!Number.isInteger(j.output_index) || j.output_index < 0 || j.output_index > 1000)) {
+          throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
+        }
+        if (j.item) {
+          items[typeof j.output_index === "number" ? j.output_index : items.length] = j.item;
+          return j.item.type !== "reasoning";
+        }
+        return false;
       case "response.completed": case "response.incomplete": {
         const r = j.response ?? {};
         status = String(r.status ?? (j.type === "response.completed" ? "completed" : "incomplete"));
@@ -571,13 +793,14 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
         usage.input_tokens = Number(r.usage?.input_tokens ?? 0);
         usage.output_tokens = Number(r.usage?.output_tokens ?? 0);
         if (hit > 0 && hit <= usage.input_tokens) { usage.input_tokens -= hit; usage.cache_read_input_tokens = hit; }
-        return;
+        return true;
       }
       // None of this reply is used, and none of its calls run.
       case "response.failed": throw streamError(p.name, j.response?.error ?? { message: "the reply failed" });
       case "error": throw streamError(p.name, j.error ?? j);
     }
-  });
+    return false;
+  }, o.signal);
   // A stream that ended without saying how it finished was cut off: none of it is used.
   if (!status) throw new ProviderError(`${p.name}'s reply was cut off part-way.`, { passing: true });
 
@@ -597,8 +820,15 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
         if (typeof t === "string" && t.trim()) { content.push({ type: "text", text: t }); said = true; }
       }
     } else if (item.type === "function_call") {
+      if (!item.name || !String(item.name).trim()) throw new ProviderError(`${p.name} sent an incomplete tool call.`, { passing: true });
       let input: unknown = {};
-      try { input = String(item.arguments ?? "").trim() ? JSON.parse(item.arguments) : {}; } catch { cut = true; } // arguments that don't parse were cut off: don't run them
+      if (item.status === "incomplete") cut = true;
+      try {
+        const rawArgs = String(item.arguments ?? "").trim();
+        const parsed = rawArgs ? JSON.parse(rawArgs) : {};
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) cut = true;
+        else input = parsed;
+      } catch { cut = true; } // arguments that don't parse were cut off: don't run them
       content.push({ type: "tool_use", id: item.call_id || `call_${Date.now()}_${i}`, name: item.name, input });
     }
   }

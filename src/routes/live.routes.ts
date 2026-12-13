@@ -4,7 +4,7 @@ import { FEED_PAGE_RUNS, feedBefore, feedEventsOf, feedSince } from "../stores/f
 import { addressOf } from "../services/outposts/access.service.js";
 import { countPageError, logError, pageErrorRoom } from "../stores/errlog.store.js";
 import { BOOT_ID, state } from "../services/outposts/campstate.service.js";
-import { addStream, dropStream, missedSince, recentEvents, sseEvent } from "../services/run/livefeed.service.js";
+import { addStream, dropStream, missedSince, recentEvents, sseEvent, sseNamed, type SseHello, type SseReplayDone } from "../services/run/livefeed.service.js";
 import { runningWork } from "../services/run/queue.service.js";
 import { uiBuildId } from "../services/outposts/ui-files.service.js";
 import { send, readJson } from "../utils/http.js";
@@ -30,7 +30,8 @@ export const liveRoutes: Route[] = [
     // missed: some of what came after `since` has left the buffer, so the replay can't bring the page
     // up to date: it starts its feed over from the replay and reads the state and conversation again.
     const missed = since > 0 && missedSince(since);
-    res.write(`event: hello\ndata: ${JSON.stringify({ bootId: BOOT_ID, build: uiBuildId(), running: [...runningWork().keys()], ...(missed ? { missed } : {}) })}\n\n`);
+    const running = [...runningWork().keys()];
+    res.write(sseNamed("hello", { bootId: BOOT_ID, build: uiBuildId(), running, ...(missed ? { missed } : {}) } satisfies SseHello));
     // The buffer is the newest events only, so a long run's start can have scrolled out of it. A
     // page that loads then would have nowhere to put that run's events: send the earlier part of
     // every running expedition first (from the feed on disk), then the buffer. Events arrive in
@@ -38,16 +39,19 @@ export const liveRoutes: Route[] = [
     const buffer = recentEvents();
     const from = buffer[0]?.seq ?? Infinity;
     const begun = new Set(buffer.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
-    const cutOff = [...runningWork().keys()].filter((id) => !begun.has(id));
+    const cutOff = running.filter((id) => !begun.has(id));
     if (cutOff.length) {
       try { for (const e of feedEventsOf(cutOff)) if (e.seq < from) res.write(sseEvent(e)); }
       catch { /* the feed file couldn't be read: the page shows what the buffer has */ }
     }
     for (const e of buffer) res.write(sseEvent(e));
+    // Every replayed event has now been written, and live subscription has not started yet:
+    // announce replay completion so the page can reconcile open runs without guessing on a timer.
+    res.write(sseNamed("replay_done", { bootId: BOOT_ID, running: [...runningWork().keys()], lastSeq: buffer.at(-1)?.seq ?? 0 } satisfies SseReplayDone));
     addStream(res);
     // A named event, not a comment: the page can't see comments, and uses these to tell a quiet
     // camp from a connection that has silently died. (A page that doesn't know the name ignores it.)
-    const ping = setInterval(() => res.write("event: ping\ndata: {}\n\n"), 20_000);
+    const ping = setInterval(() => res.write(sseNamed("ping", {})), 20_000);
     req.on("close", () => {
       clearInterval(ping);
       dropStream(res);

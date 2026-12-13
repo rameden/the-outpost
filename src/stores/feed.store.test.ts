@@ -354,3 +354,114 @@ test("feedSince preserves multi-byte UTF-8 across FEED_SINCE_CHUNK edges and mat
   assert.ok(concatBytes < 1_000_000, `Buffer.concat copied ${concatBytes} bytes (expected < 1 MB)`);
   assert.ok(concatBytes + allocBytes < 5_000_000, `total buffer bytes copied/allocated was ${concatBytes + allocBytes} (expected << 25 MB window)`);
 });
+
+// ---------- R4: feedBefore past 24 MB, multi-chunk lines, cursor resumption & rotation ----------
+
+test("feedBefore finds older runs beyond 24 MB of newer events without stopping early", () => {
+  const base = Date.UTC(2026, 6, 1, 12, 0, 0);
+  const lines: string[] = [];
+  let seq = 0;
+  // Two older runs at the start of the file (bytes 0..~500).
+  lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_start", id: "ancient-0", task: "First", source: "user" }));
+  const s0 = seq;
+  lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_end", id: "ancient-0", status: "done", text: "ok" }));
+  lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_start", id: "ancient-1", task: "Second", source: "user" }));
+  const s1 = seq;
+  lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_end", id: "ancient-1", status: "done", text: "ok" }));
+  // > 39 MB of newer events belonging to a later run (approaching MAX_FILE_BYTES = 40 MB).
+  lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_start", id: "huge-new", task: "Big", source: "user" }));
+  const newerStart = seq;
+  const pad = "x".repeat(9_950);
+  for (let i = 0; i < 3_950; i++) {
+    lines.push(makeEvent(++seq, base + seq * 1000, { type: "text", who: "Scout", emoji: "🧭", depth: 1, text: pad, expeditionId: "huge-new" }));
+  }
+  lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_end", id: "huge-new", status: "done", text: "ok" }));
+  const raw = Buffer.from(lines.join("\n") + "\n", "utf8");
+  assert.ok(raw.length > 39_000_000, `fixture is ${raw.length} bytes (> 39 MB)`);
+  writeFileSync(FEED_PATH, raw);
+  try {
+    // Page 1: ask for 1 run before huge-new -> must cross the >39 MB newer suffix WITHOUT calling
+    // JSON.parse on the 3,950+ newer lines (seq >= before), and return ancient-1 with next = s1.
+    let parseCalls = 0;
+    const origParse = JSON.parse;
+    let page1: ReturnType<typeof feedBefore>;
+    try {
+      JSON.parse = function (text: string, reviver?: any) {
+        parseCalls++;
+        return origParse.call(JSON, text, reviver);
+      };
+      page1 = feedBefore(newerStart, 1);
+    } finally {
+      JSON.parse = origParse;
+    }
+    assert.deepEqual(runsIn(page1.events), ["ancient-1"]);
+    assert.equal(page1.next, s1);
+    assert.ok(parseCalls < 20, `skipped JSON.parse for seq >= before (parsed only ${parseCalls} lines across 3,950+ newer events)`);
+
+    // Page 2: ask for 1 run before s1 -> resumes from cached offset (does NOT re-read the 25 MB suffix),
+    // returns ancient-0, and stops (next: null, reached start of file).
+    let allocOnPage2 = 0;
+    const origAllocUnsafe = Buffer.allocUnsafe;
+    let page2: ReturnType<typeof feedBefore>;
+    try {
+      (Buffer as any).allocUnsafe = function (size: number) {
+        allocOnPage2 += size;
+        return origAllocUnsafe.call(Buffer, size);
+      };
+      page2 = feedBefore(page1.next!, 1);
+    } finally {
+      Buffer.allocUnsafe = origAllocUnsafe;
+    }
+    assert.deepEqual(runsIn(page2.events), ["ancient-0"]);
+    assert.equal(page2.next, null);
+    assert.equal(page2.events[0].seq, s0);
+    assert.ok(allocOnPage2 < 10_000, `page 2 resumed from cached offset (allocated ${allocOnPage2} bytes, not a 1 MB scan from EOF)`);
+  } finally {
+    writeFileSync(FEED_PATH, ""); // free disk space in sandbox
+  }
+});
+
+test("feedBefore handles a single event line spanning multiple 1 MB chunks (with a newline-free middle chunk)", () => {
+  const base = Date.UTC(2026, 6, 1, 12, 0, 0);
+  const lines = [
+    makeEvent(1, base + 1000, { type: "expedition_start", id: "before-big", task: "Old", source: "user" }),
+    makeEvent(2, base + 2000, { type: "expedition_end", id: "before-big", status: "done", text: "ok" }),
+    // One expedition_start line > 2.5 MB at EOF: chunk 1 ends on its trailing '\n', chunk 2 has zero newlines.
+    makeEvent(3, base + 3000, { type: "expedition_start", id: "giant", task: "中🚀" + "g".repeat(2_600_000), source: "user" }),
+  ];
+  writeFileSync(FEED_PATH, lines.join("\n") + "\n");
+  try {
+    const p1 = feedBefore(5, 1);
+    assert.deepEqual(runsIn(p1.events), ["giant"]);
+    assert.equal(p1.next, 3);
+    const p2 = feedBefore(p1.next!, 5);
+    assert.deepEqual(runsIn(p2.events), ["before-big"]);
+    assert.equal(p2.next, null);
+  } finally {
+    writeFileSync(FEED_PATH, "");
+  }
+});
+
+test("feedBefore resumes cleanly across rotation (trimFeed) between pages", async () => {
+  const { trimFeed } = await import("./feed.store.ts");
+  const starts = camp(); // 50 runs: r0..r49
+  const page1 = feedBefore(starts.r49 + 1, 10);
+  assert.deepEqual(runsIn(page1.events), Array.from({ length: 10 }, (_, i) => `r${40 + i}`));
+  assert.equal(page1.next, starts.r40);
+
+  // Rotate the file (keep only the newer half) between page 1 and page 2.
+  assert.equal(trimFeed(1), true, "trimFeed rotated the feed file");
+
+  // Page 2 with the cursor from before rotation must still work on the rotated file and terminate.
+  const seen: string[] = [];
+  let cursor: number | null = page1.next;
+  let guard = 0;
+  while (cursor !== null && guard++ < 20) {
+    const p = feedBefore(cursor, 10);
+    seen.unshift(...(runsIn(p.events) as string[]));
+    cursor = p.next;
+  }
+  assert.equal(cursor, null, "pagination reached end of rotated file");
+  assert.ok(seen.length > 0 && seen.length < 40, `found remaining older runs after rotation (got ${seen.length})`);
+  assert.equal(seen.at(-1), "r39", "contiguous right below r40");
+});
