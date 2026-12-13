@@ -20,6 +20,7 @@ import {
   markPersonSpoken,
   removeParkingTopic,
   renameStandupGroup,
+  reorderStandupGroups,
   restartStandupRound,
   ROUND_LAPSE_MS,
   saveStandupDay,
@@ -30,11 +31,13 @@ import {
   standupGroupsKey,
   standupNotesKey,
   SUGGESTED_STANDUP_GROUPS,
+  syncStandupGroupsOrder,
   todayKey,
   updateStandupNote,
 } from "../stores/standup.store.ts";
 import { FIVE_COLUMNS, FIXTURE_PEOPLE, STANDUP_NOW, THREE_COLUMNS, makeStandup, makeTicket } from "./standup.fixtures.ts";
 import {
+  applyGroupOrderToPeople,
   columnTone,
   daysInStatus,
   doneEarlierFor,
@@ -44,14 +47,14 @@ import {
   isDoneEarlier,
   isReadStale,
   lastWorkingDayStart,
-  moveGroupRun,
-  movePersonWithinGroup,
+  moveMemberOnRoute,
   openWorkEpics,
   openWorkRows,
   openWorkTickets,
   orderPeopleByGroups,
   personRows,
   personSummary,
+  reorderGroupRun,
   routeGroupRuns,
   shortName,
   shuffleGroupedPeople,
@@ -681,116 +684,198 @@ describe("grouped ordering, grouped shuffle, and group-safe manual reorder", () 
       .toEqual(shuffleOrder(visible, seededRandom(7)).map((p) => p.id));
   });
 
-  test("shuffleGroupedPeople places unpinned groups shuffled, then Ungrouped, then pinned Exec last across many seeds", () => {
+  test("shuffleGroupedPeople keeps a locked group at its exact slot index (start, middle, or end) while shuffling unlocked groups and all members", () => {
     let st = emptyStandupGroups();
-    st = createStandupGroup(st, "Exec", "g-exec").state; // defaults to pinLast=true
     st = createStandupGroup(st, "Engineers", "g-eng").state;
     st = createStandupGroup(st, "QA", "g-qa").state;
+    st = createStandupGroup(st, "Exec", "g-exec").state; // defaults to pinLast=true (locked)
 
-    // 9 visible people: Exec starts at the FRONT to prove shuffle moves it to the very end,
-    // plus 1 hidden Exec member (acc-eb) that must remain hidden.
+    // 9 visible people: Eng (kw, kg), QA (ny, st), Ungrouped (ss, jp, ml), Exec (ra, da) + hidden Exec (eb)
     const visible = FIXTURE_PEOPLE.slice(0, 9);
     for (const id of ["acc-ra", "acc-da", "acc-eb"]) st = setPersonGroup(st, id, "g-exec");
     for (const id of ["acc-kw", "acc-kg"]) st = setPersonGroup(st, id, "g-eng");
     for (const id of ["acc-ny", "acc-st"]) st = setPersonGroup(st, id, "g-qa");
-    // acc-ss, acc-jp, acc-ml are Ungrouped
 
-    const seenUnpinnedOrders = new Set<string>();
-    const seenExecMemberOrders = new Set<string>();
+    // Case 1: Exec locked at the END (slot 3): [Eng, QA, Ungrouped, Exec(L)].
+    const execAtEnd = applyGroupOrderToPeople(visible, ["g-eng", "g-qa", "g-exec"], st);
+    expect(routeGroupRuns(execAtEnd, st).map((r) => r.id)).toEqual(["g-eng", "g-qa", null, "g-exec"]);
 
-    for (let seed = 1; seed <= 50; seed++) {
-      const shuffled = shuffleGroupedPeople(visible, st, seededRandom(seed * 2654435761));
+    const seenUnlockedAtEnd = new Set<string>();
+    const seenExecMembers = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const shuffled = shuffleGroupedPeople(execAtEnd, st, seededRandom(seed * 2654435761));
       expect(shuffled).toHaveLength(visible.length);
       expect(shuffled.some((p) => p.id === "acc-eb")).toBe(false);
-
       const runs = routeGroupRuns(shuffled, st);
-      expect(runs).toHaveLength(4);
-      // Unpinned groups first (shuffled among themselves), then Ungrouped, then Exec last.
+      expect(runs.map((r) => r.id).slice(2)).toEqual([null, "g-exec"]);
       expect(runs.slice(0, 2).map((r) => r.id).sort()).toEqual(["g-eng", "g-qa"]);
-      expect(runs[2].id).toBeNull();
-      expect(runs[2].people.map((p) => p.id).sort()).toEqual(["acc-jp", "acc-ml", "acc-ss"]);
-      expect(runs[3].id).toBe("g-exec");
-      expect(runs[3].people.map((p) => p.id).sort()).toEqual(["acc-da", "acc-ra"]);
-
-      // Normalization via orderPeopleByGroups preserves Ungrouped before trailing pinned Exec.
       expect(orderPeopleByGroups(shuffled, st).map((p) => p.id)).toEqual(shuffled.map((p) => p.id));
-
-      seenUnpinnedOrders.add(runs.slice(0, 2).map((r) => r.id).join(","));
-      seenExecMemberOrders.add(runs[3].people.map((p) => p.id).join(","));
+      seenUnlockedAtEnd.add(runs.slice(0, 2).map((r) => r.id).join(","));
+      seenExecMembers.add(runs[3].people.map((p) => p.id).join(","));
     }
+    expect(seenUnlockedAtEnd.size).toBe(2);
+    expect(seenExecMembers.size).toBe(2);
 
-    expect(seenUnpinnedOrders.size).toBe(2);
-    expect(seenExecMemberOrders.size).toBe(2);
+    // Case 2: Exec dragged to the START (slot 0): [Exec(L), Eng, QA, Ungrouped].
+    const execAtStart = applyGroupOrderToPeople(visible, ["g-exec", "g-eng", "g-qa"], st);
+    expect(routeGroupRuns(execAtStart, st).map((r) => r.id)).toEqual(["g-exec", "g-eng", "g-qa", null]);
+
+    const seenUnlockedAtStart = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const shuffled = shuffleGroupedPeople(execAtStart, st, seededRandom(seed * 2654435761));
+      const runs = routeGroupRuns(shuffled, st);
+      expect(runs[0].id).toBe("g-exec");
+      expect(runs[3].id).toBeNull();
+      expect(runs.slice(1, 3).map((r) => r.id).sort()).toEqual(["g-eng", "g-qa"]);
+      seenUnlockedAtStart.add(runs.slice(1, 3).map((r) => r.id).join(","));
+    }
+    expect(seenUnlockedAtStart.size).toBe(2);
+
+    // Case 3: Exec dragged to the MIDDLE (slot 1): [Eng, Exec(L), QA, Ungrouped].
+    const execInMiddle = applyGroupOrderToPeople(visible, ["g-eng", "g-exec", "g-qa"], st);
+    expect(routeGroupRuns(execInMiddle, st).map((r) => r.id)).toEqual(["g-eng", "g-exec", "g-qa", null]);
+
+    const seenMiddleSlots = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const shuffled = shuffleGroupedPeople(execInMiddle, st, seededRandom(seed * 2654435761));
+      const runs = routeGroupRuns(shuffled, st);
+      expect(runs[1].id).toBe("g-exec"); // stays locked at slot 1
+      expect(runs[3].id).toBeNull(); // Ungrouped stays in last free slot
+      expect([runs[0].id, runs[2].id].sort()).toEqual(["g-eng", "g-qa"]);
+      seenMiddleSlots.add(`${runs[0].id},${runs[2].id}`);
+    }
+    expect(seenMiddleSlots.size).toBe(2);
   });
 
-  test("shuffleGroupedPeople preserves saved relative order among multiple pinned groups while shuffling members inside each", () => {
+  test("shuffleGroupedPeople supports multiple locked groups and all-locked groups while still shuffling members inside every group", () => {
     let st = emptyStandupGroups();
     st = createStandupGroup(st, "Engineers", "g-eng").state;
+    st = createStandupGroup(st, "QA", "g-qa").state;
     st = createStandupGroup(st, "Leadership", "g-lead").state;
+    st = createStandupGroup(st, "UX", "g-ux").state;
+    st = createStandupGroup(st, "Exec", "g-exec").state; // locked by default
     st = setStandupGroupPinLast(st, "g-lead", true);
-    st = createStandupGroup(st, "Exec", "g-exec").state;
 
-    // 8 visible people: Eng (ra, da), Lead (kw, kg), Ungrouped (ny), Exec (st, ss, jp)
-    const visible = FIXTURE_PEOPLE.slice(0, 8);
+    // 10 visible people across 5 groups (2 each): [Eng, Lead(L), QA, UX, Exec(L)] -> no Ungrouped.
+    const visible = FIXTURE_PEOPLE.slice(0, 10);
     st = setPersonGroup(st, "acc-ra", "g-eng");
     st = setPersonGroup(st, "acc-da", "g-eng");
     st = setPersonGroup(st, "acc-kw", "g-lead");
     st = setPersonGroup(st, "acc-kg", "g-lead");
-    // acc-ny is Ungrouped
-    st = setPersonGroup(st, "acc-st", "g-exec");
-    st = setPersonGroup(st, "acc-ss", "g-exec");
-    st = setPersonGroup(st, "acc-jp", "g-exec");
+    st = setPersonGroup(st, "acc-ny", "g-qa");
+    st = setPersonGroup(st, "acc-st", "g-qa");
+    st = setPersonGroup(st, "acc-ss", "g-ux");
+    st = setPersonGroup(st, "acc-jp", "g-ux");
+    st = setPersonGroup(st, "acc-ml", "g-exec");
+    st = setPersonGroup(st, "acc-tc", "g-exec");
 
-    const seenLeadOrders = new Set<string>();
-    const seenExecOrders = new Set<string>();
+    const ordered = applyGroupOrderToPeople(visible, ["g-eng", "g-lead", "g-qa", "g-ux", "g-exec"], st);
+    expect(routeGroupRuns(ordered, st).map((r) => r.id)).toEqual(["g-eng", "g-lead", "g-qa", "g-ux", "g-exec"]);
 
-    for (let seed = 1; seed <= 30; seed++) {
-      const shuffled = shuffleGroupedPeople(visible, st, seededRandom(seed));
+    const seenUnlocked = new Set<string>();
+    const seenLeadMembers = new Set<string>();
+    const seenExecMembers = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const shuffled = shuffleGroupedPeople(ordered, st, seededRandom(seed * 2654435761));
       const runs = routeGroupRuns(shuffled, st);
-      expect(runs.map((r) => r.id)).toEqual(["g-eng", null, "g-lead", "g-exec"]);
-      seenLeadOrders.add(runs[2].people.map((p) => p.id).join(","));
-      seenExecOrders.add(runs[3].people.map((p) => p.id).join(","));
+      expect(runs[1].id).toBe("g-lead");
+      expect(runs[4].id).toBe("g-exec");
+      expect([runs[0].id, runs[2].id, runs[3].id].sort()).toEqual(["g-eng", "g-qa", "g-ux"]);
+      seenUnlocked.add(`${runs[0].id},${runs[2].id},${runs[3].id}`);
+      seenLeadMembers.add(runs[1].people.map((p) => p.id).join(","));
+      seenExecMembers.add(runs[4].people.map((p) => p.id).join(","));
     }
-    expect(seenLeadOrders.size).toBe(2);
-    expect(seenExecOrders.size).toBeGreaterThan(1);
+    expect(seenUnlocked.size).toBeGreaterThan(2);
+    expect(seenLeadMembers.size).toBe(2);
+    expect(seenExecMembers.size).toBe(2);
 
-    // Manually moving Exec above Leadership flips their saved relative order, and subsequent shuffles keep it.
-    const afterShuffle = shuffleGroupedPeople(visible, st, seededRandom(1));
-    const reordered = moveGroupRun(afterShuffle, "g-exec", -1, st);
-    expect(routeGroupRuns(reordered, st).map((r) => r.id)).toEqual(["g-eng", null, "g-exec", "g-lead"]);
+    // All groups locked: every group keeps its exact slot index, members still shuffle inside each.
+    let allLocked = st;
+    for (const g of allLocked.groups) allLocked = setStandupGroupPinLast(allLocked, g.id, true);
+    const seenEngMembers = new Set<string>();
+    for (let seed = 1; seed <= 25; seed++) {
+      const shuffled = shuffleGroupedPeople(ordered, allLocked, seededRandom(seed * 2654435761));
+      const runs = routeGroupRuns(shuffled, allLocked);
+      expect(runs.map((r) => r.id)).toEqual(["g-eng", "g-lead", "g-qa", "g-ux", "g-exec"]);
+      seenEngMembers.add(runs[0].people.map((p) => p.id).join(","));
+    }
+    expect(seenEngMembers.size).toBe(2);
 
+    // Drag-reordering a locked group still works freely, and subsequent shuffles keep its new slot.
+    const moved = reorderGroupRun(ordered, "g-exec", "g-eng", false, st);
+    expect(routeGroupRuns(moved, st).map((r) => r.id)).toEqual(["g-exec", "g-eng", "g-lead", "g-qa", "g-ux"]);
     for (let seed = 1; seed <= 20; seed++) {
-      const reshuffled = shuffleGroupedPeople(reordered, st, seededRandom(seed));
-      expect(routeGroupRuns(reshuffled, st).map((r) => r.id)).toEqual(["g-eng", null, "g-exec", "g-lead"]);
+      const reshuffled = shuffleGroupedPeople(moved, st, seededRandom(seed));
+      const runs = routeGroupRuns(reshuffled, st);
+      expect(runs[0].id).toBe("g-exec");
+      expect(runs[2].id).toBe("g-lead");
     }
-
-    // Manual ↑ reorder can still move a pinned group above unpinned groups (only shuffle enforces pinLast).
-    const execUpAgain = moveGroupRun(reordered, "g-exec", -1, st);
-    expect(routeGroupRuns(execUpAgain, st).map((r) => r.id)).toEqual(["g-exec", "g-eng", null, "g-lead"]);
   });
 
-  test("movePersonWithinGroup blocks cross-group moves and moveGroupRun reorders whole named groups ahead of Ungrouped", () => {
-    const groups = sampleGroups();
-    const ordered = orderPeopleByGroups(six, groups); // [ra, kw (eng), da, st (qa), kg, ny (ungrouped)]
+  test("store group reordering and syncStandupGroupsOrder keep empty groups in place", () => {
+    let st = emptyStandupGroups();
+    st = createStandupGroup(st, "Engineers", "g-eng").state;
+    st = createStandupGroup(st, "UX", "g-ux").state; // empty on route
+    st = createStandupGroup(st, "QA", "g-qa").state;
+    st = createStandupGroup(st, "Exec", "g-exec").state;
 
-    // Within Engineers: swap kw up.
-    expect(movePersonWithinGroup(ordered, 1, -1, groups).map((p) => p.id)).toEqual([
-      "acc-kw", "acc-ra", "acc-da", "acc-st", "acc-kg", "acc-ny",
-    ]);
-    // Crossing boundary (kw down into QA) is a no-op so contiguity cannot break.
-    expect(movePersonWithinGroup(ordered, 1, 1, groups).map((p) => p.id)).toEqual(ordered.map((p) => p.id));
-    // Within Ungrouped: swap ny up.
-    expect(movePersonWithinGroup(ordered, 5, -1, groups).map((p) => p.id)).toEqual([
-      "acc-ra", "acc-kw", "acc-da", "acc-st", "acc-ny", "acc-kg",
+    // Drag Exec before Engineers.
+    const dragged = reorderStandupGroups(st, "g-exec", "g-eng", false);
+    expect(dragged.groups.map((g) => g.id)).toEqual(["g-exec", "g-eng", "g-ux", "g-qa"]);
+
+    // Sync visible order [g-qa, g-eng, g-exec] while keeping empty g-ux at slot 1.
+    const synced = syncStandupGroupsOrder(st, ["g-qa", "g-eng", "g-exec"]);
+    expect(synced.groups.map((g) => g.id)).toEqual(["g-qa", "g-ux", "g-eng", "g-exec"]);
+  });
+
+  test("moveMemberOnRoute moves members across teams, between specific members, to/from Ungrouped, and into empty teams", () => {
+    let st = emptyStandupGroups();
+    st = createStandupGroup(st, "Engineers", "g-eng").state;
+    st = createStandupGroup(st, "QA", "g-qa").state;
+    st = createStandupGroup(st, "Exec", "g-exec").state; // empty initially, locked
+    st = setPersonGroup(st, "acc-ra", "g-eng");
+    st = setPersonGroup(st, "acc-kw", "g-eng");
+    st = setPersonGroup(st, "acc-da", "g-qa");
+    st = setPersonGroup(st, "acc-st", "g-qa");
+    // acc-kg, acc-ny are Ungrouped
+    const ordered = orderPeopleByGroups(six, st); // [ra, kw (eng), da, st (qa), kg, ny (ung)]
+
+    // Drop Ryley between Dana and Sam (after Dana) in QA.
+    const movedBetween = moveMemberOnRoute(ordered, st, "acc-ra", { kind: "member", personId: "acc-da", after: true });
+    expect(movedBetween.groupsState.members["acc-ra"]).toBe("g-qa");
+    expect(movedBetween.people.map((p) => p.id)).toEqual([
+      "acc-kw", "acc-da", "acc-ra", "acc-st", "acc-kg", "acc-ny",
     ]);
 
-    // Move QA group above Engineers; Ungrouped stays at the end.
-    const qaFirst = moveGroupRun(ordered, "g-qa", -1, groups);
-    expect(qaFirst.map((p) => p.id)).toEqual([
-      "acc-da", "acc-st", "acc-ra", "acc-kw", "acc-kg", "acc-ny",
+    // Drop Sam before Dana within the same team (QA).
+    const sameTeam = moveMemberOnRoute(movedBetween.people, movedBetween.groupsState, "acc-st", {
+      kind: "member",
+      personId: "acc-da",
+      after: false,
+    });
+    expect(sameTeam.people.map((p) => p.id)).toEqual([
+      "acc-kw", "acc-st", "acc-da", "acc-ra", "acc-kg", "acc-ny",
     ]);
-    // Moving QA further up is a no-op.
-    expect(moveGroupRun(qaFirst, "g-qa", -1, groups).map((p) => p.id)).toEqual(qaFirst.map((p) => p.id));
+
+    // Drop Ryley onto Ungrouped bucket.
+    const toUngrouped = moveMemberOnRoute(sameTeam.people, sameTeam.groupsState, "acc-ra", {
+      kind: "group",
+      groupId: null,
+    });
+    expect(toUngrouped.groupsState.members["acc-ra"]).toBeUndefined();
+    expect(toUngrouped.people.map((p) => p.id)).toEqual([
+      "acc-kw", "acc-st", "acc-da", "acc-kg", "acc-ny", "acc-ra",
+    ]);
+
+    // Drop Ungrouped Kenji onto empty locked Exec: places Exec at the end (after Ungrouped).
+    const toEmptyExec = moveMemberOnRoute(toUngrouped.people, toUngrouped.groupsState, "acc-kg", {
+      kind: "group",
+      groupId: "g-exec",
+    });
+    expect(toEmptyExec.groupsState.members["acc-kg"]).toBe("g-exec");
+    expect(routeGroupRuns(toEmptyExec.people, toEmptyExec.groupsState).map((r) => r.id)).toEqual([
+      "g-eng", "g-qa", null, "g-exec",
+    ]);
   });
 
   test("teamSummary aggregates in-flight, blocked, and up-next counts across visible people only", () => {

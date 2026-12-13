@@ -245,7 +245,7 @@ export type StandupGroup = {
   id: string;
   name: string;
   color: number; // fixed palette index 0..GROUP_PALETTE_SIZE-1
-  pinLast: boolean; // keep after unpinned groups and Ungrouped on shuffle
+  pinLast: boolean; // lock this group's position on shuffle (legacy field name kept for saved-state compatibility)
 };
 
 export type StandupGroupsState = {
@@ -455,4 +455,41 @@ export function setPersonGroup(
   if (nextMembers[personId] === groupId) return state;
   nextMembers[personId] = groupId;
   return { groups: state.groups, members: nextMembers };
+}
+
+export function reorderStandupGroups(
+  state: StandupGroupsState,
+  groupId: string,
+  targetGroupId: string,
+  after: boolean,
+): StandupGroupsState {
+  if (groupId === targetGroupId) return state;
+  const moved = state.groups.find((g) => g.id === groupId);
+  if (!moved) return state;
+  const rest = state.groups.filter((g) => g.id !== groupId);
+  const at = rest.findIndex((g) => g.id === targetGroupId);
+  if (at < 0) return state;
+  const insertAt = at + (after ? 1 : 0);
+  const next = [...rest.slice(0, insertAt), moved, ...rest.slice(insertAt)];
+  if (next.every((g, i) => g.id === state.groups[i]?.id)) return state;
+  return { groups: next, members: { ...state.members } };
+}
+
+// Reorder visible groups in `state.groups` to match `visibleGroupIds` while keeping
+// any empty/hidden groups in their existing slot indices.
+export function syncStandupGroupsOrder(
+  state: StandupGroupsState,
+  visibleGroupIds: readonly string[],
+): StandupGroupsState {
+  if (state.groups.length < 2 || visibleGroupIds.length < 2) return state;
+  const visibleSet = new Set(visibleGroupIds);
+  const byId = new Map(state.groups.map((g) => [g.id, g]));
+  const orderedVisible = visibleGroupIds
+    .map((id) => byId.get(id))
+    .filter((g): g is StandupGroup => g !== undefined);
+  if (orderedVisible.length < 2) return state;
+  let cursor = 0;
+  const next = state.groups.map((g) => (visibleSet.has(g.id) ? orderedVisible[cursor++]! : g));
+  if (next.every((g, i) => g.id === state.groups[i]?.id)) return state;
+  return { groups: next, members: { ...state.members } };
 }

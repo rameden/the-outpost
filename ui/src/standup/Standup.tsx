@@ -23,12 +23,14 @@ import {
   markPersonSpoken,
   removeParkingTopic,
   renameStandupGroup,
+  reorderStandupGroups,
   restartStandupRound,
   saveStandupDay,
   saveStandupGroups,
   saveStandupNotes,
   setPersonGroup,
   setStandupGroupPinLast,
+  syncStandupGroupsOrder,
   todayKey,
   updateStandupNote,
   type StandupDayState,
@@ -44,20 +46,22 @@ import { PeoplePanel } from "./PeoplePanel.tsx";
 import { useOpenWorkWindow } from "./popout.ts";
 import { Route } from "./Route.tsx";
 import {
+  applyGroupOrderToPeople,
   clampStop,
   colorSlot,
   doneEarlierFor,
   formatReadAge,
   formatStandupDate,
   isReadStale,
-  moveGroupRun,
-  movePersonWithinGroup,
+  moveMemberOnRoute,
   orderPeopleByGroups,
   personRows,
   personSummary,
+  routeGroupRuns,
   shortName,
   shuffleGroupedPeople,
   summaryLine,
+  type MemberDropTarget,
 } from "./standup.ts";
 import { Waypoints } from "./Waypoints.tsx";
 
@@ -564,12 +568,6 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     keepFocusAfterGroupChange(next);
   }, [activeGroups, boardId, keepFocusAfterGroupChange]);
 
-  const handleAssignGroup = useCallback((personId: string, groupId: string | null) => {
-    const next = setPersonGroup(activeGroups, personId, groupId);
-    setGroupsState({ boardId, state: next });
-    keepFocusAfterGroupChange(next);
-  }, [activeGroups, boardId, keepFocusAfterGroupChange]);
-
   const persistPeople = useCallback(async (
     nextPeople: StandupPerson[],
     nextHidden: string[],
@@ -584,7 +582,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
         people: nextPeople.map((p) => ({ id: p.id, name: p.name })),
         hidden: nextHidden,
       });
-      setHiddenIds(saved.hidden);
+      setHiddenIds(saved?.hidden ?? nextHidden);
       setLoad((prev) => (prev.kind === "ready" ? { ...prev, data: { ...prev.data, people: nextPeople } } : prev));
       if (resetToStart && nextPeople.length > 0) {
         setAt(0);
@@ -603,12 +601,71 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     }
   }, [currentPerson?.id, clampedAt, onRefreshCamp, loadData]);
 
+  const handleAssignGroup = useCallback((personId: string, groupId: string | null) => {
+    if (!data) {
+      const next = setPersonGroup(activeGroups, personId, groupId);
+      setGroupsState({ boardId, state: next });
+      keepFocusAfterGroupChange(next);
+      return;
+    }
+    const { people: nextPeople, groupsState: nextGroups } = moveMemberOnRoute(
+      data.people,
+      activeGroups,
+      personId,
+      { kind: "group", groupId },
+    );
+    setGroupsState({ boardId, state: nextGroups });
+    const orderChanged = nextPeople.length !== data.people.length
+      || nextPeople.some((p, i) => p.id !== data.people[i]?.id);
+    if (orderChanged) {
+      setLoad((prev) => (prev.kind === "ready" ? { ...prev, data: { ...prev.data, people: nextPeople } } : prev));
+      if (currentPerson) {
+        const idx = nextPeople.findIndex((p) => p.id === currentPerson.id);
+        if (idx >= 0) setAt(idx);
+      }
+    } else {
+      keepFocusAfterGroupChange(nextGroups);
+    }
+  }, [data, activeGroups, boardId, currentPerson, keepFocusAfterGroupChange]);
+
+  const handleDropMember = useCallback((memberId: string, target: MemberDropTarget) => {
+    if (!data || peopleSaving) return;
+    const { people: nextPeople, groupsState: nextGroups } = moveMemberOnRoute(
+      data.people,
+      activeGroups,
+      memberId,
+      target,
+    );
+    const groupsChanged = nextGroups !== activeGroups;
+    const orderChanged = nextPeople.length !== data.people.length
+      || nextPeople.some((p, i) => p.id !== data.people[i]?.id);
+    if (!groupsChanged && !orderChanged) return;
+    if (groupsChanged) setGroupsState({ boardId, state: nextGroups });
+    if (orderChanged) {
+      setLoad((prev) => (prev.kind === "ready" ? { ...prev, data: { ...prev.data, people: nextPeople } } : prev));
+      if (currentPerson) {
+        const idx = nextPeople.findIndex((p) => p.id === currentPerson.id);
+        if (idx >= 0) setAt(idx);
+      }
+      void persistPeople(nextPeople, hiddenIds);
+    } else {
+      keepFocusAfterGroupChange(nextGroups);
+    }
+  }, [data, peopleSaving, activeGroups, boardId, currentPerson, hiddenIds, keepFocusAfterGroupChange, persistPeople]);
+
   const handleShufflePeople = useCallback(() => {
     if (!data || data.people.length < 2 || peopleSaving) return;
     const next = shuffleGroupedPeople(data.people, activeGroups);
+    const visibleGroupIds = routeGroupRuns(next, activeGroups)
+      .map((r) => r.id)
+      .filter((id): id is string => id !== null);
+    const syncedGroups = syncStandupGroupsOrder(activeGroups, visibleGroupIds);
+    if (syncedGroups !== activeGroups) {
+      setGroupsState({ boardId, state: syncedGroups });
+    }
     const resetToStart = currentPerson !== null && day.spoken.length === 0;
     void persistPeople(next, hiddenIds, false, resetToStart);
-  }, [data, activeGroups, peopleSaving, currentPerson, day.spoken.length, hiddenIds, persistPeople]);
+  }, [data, activeGroups, boardId, peopleSaving, currentPerson, day.spoken.length, hiddenIds, persistPeople]);
 
   // Start over: nobody has spoken, and the route is back at its first stop.
   const handleStartOver = useCallback(() => {
@@ -620,19 +677,19 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     setAt(0);
   }, []);
 
-  const handleMovePerson = useCallback((index: number, delta: -1 | 1) => {
+  const handleReorderGroup = useCallback((groupId: string, targetGroupId: string, after: boolean) => {
     if (!data) return;
-    const next = movePersonWithinGroup(data.people, index, delta, activeGroups);
-    if (next.every((p, i) => p.id === data.people[i]?.id)) return;
-    void persistPeople(next, hiddenIds);
-  }, [data, activeGroups, hiddenIds, persistPeople]);
-
-  const handleMoveGroup = useCallback((groupId: string, delta: -1 | 1) => {
-    if (!data) return;
-    const next = moveGroupRun(data.people, groupId, delta, activeGroups);
-    if (next.every((p, i) => p.id === data.people[i]?.id)) return;
-    void persistPeople(next, hiddenIds);
-  }, [data, activeGroups, hiddenIds, persistPeople]);
+    const nextGroups = reorderStandupGroups(activeGroups, groupId, targetGroupId, after);
+    if (nextGroups === activeGroups) return;
+    setGroupsState({ boardId, state: nextGroups });
+    const nextPeople = applyGroupOrderToPeople(
+      data.people,
+      nextGroups.groups.map((g) => g.id),
+      nextGroups,
+    );
+    if (nextPeople.every((p, i) => p.id === data.people[i]?.id)) return;
+    void persistPeople(nextPeople, hiddenIds);
+  }, [data, activeGroups, boardId, hiddenIds, persistPeople]);
 
   const handleHidePerson = useCallback((person: StandupPerson) => {
     if (!data) return;
@@ -826,10 +883,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                 aria-expanded={peopleOpen}
                 aria-haspopup="dialog"
                 aria-pressed={peopleOpen}
-                title="Who is on the route, team groups, and order"
+                title="Teams on the route, team groups, and order"
                 onClick={() => { setPeopleError(null); setPeopleOpen((o) => !o); }}
               >
-                People
+                Teams
               </button>
               {openWorkWindow.out && (
                 <button
@@ -883,8 +940,8 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             groupsState={activeGroups}
             saving={peopleSaving}
             error={peopleError}
-            onMove={handleMovePerson}
-            onMoveGroup={handleMoveGroup}
+            onReorderGroup={handleReorderGroup}
+            onDropMember={handleDropMember}
             onHide={handleHidePerson}
             onUnhide={handleUnhidePerson}
             onAdd={handleAddPerson}
