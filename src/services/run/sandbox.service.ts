@@ -375,8 +375,15 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   // Outer folders first: a bind shows the folder as it is on disk, so it would cover any made inside it before.
   const depth = (p: string) => p.split("/").length;
   for (const [p, rw] of [...binds].sort(([a], [b]) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0))) args.push(rw ? "--bind" : "--ro-bind", p, p);
-  const hide = (p: string) => {
-    if (!existsSync(p)) return;
+  // Each by its real path, once: bubblewrap can't mount over a path that goes through a link
+  // (~/Outposts kept on another disk and linked from home) and won't start at all then. Covering
+  // where the link leads hides it by either name.
+  const hidden = new Set<string>();
+  const hide = (named: string) => {
+    let p: string;
+    try { p = realpathSync.native(named); } catch { return; } // not there
+    if (hidden.has(p)) return;
+    hidden.add(p);
     if (statSync(p).isDirectory()) args.push("--tmpfs", p);
     else args.push("--ro-bind", "/dev/null", p);
   };

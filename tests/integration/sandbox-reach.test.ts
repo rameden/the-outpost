@@ -5,13 +5,13 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { sandboxKind, sandboxed, otherCamps } = await import("../../src/services/run/sandbox.service.ts");
+const { sandboxKind, sandboxed, otherCamps, bwrapArgs } = await import("../../src/services/run/sandbox.service.ts");
 
 const kind = sandboxKind();
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-reach-")));
@@ -234,6 +234,39 @@ test("another outpost's camp/ and the star chart's can't be read or written from
     const out = await new Promise<string>((done) => execFile(file, args, { cwd: kept, encoding: "utf8" }, (_e, o, e2) => done(`${o}${e2}`)));
     assert.doesNotMatch(out, /secret of later/);
   }
+});
+
+// ~/Outposts kept on another disk and linked from home. bubblewrap can't mount over a path that goes
+// through a link ("Can't mkdir parents for …/camp: No such file or directory") and no command
+// started at all; the others' camp/ is covered where the link leads, which hides it by either name.
+test("the outposts' folder reached through a link: the sandbox starts, and another outpost's camp/ is hidden by either name", async () => {
+  const disk = join(kept, "disk", "Outposts"), home = join(kept, "linked-home", "Outposts");
+  const mine = join(disk, "mine"), other = join(disk, "other");
+  for (const dir of [mine, other]) {
+    mkdirSync(join(dir, "camp"), { recursive: true });
+    writeFileSync(join(dir, "camp", "providers.json"), `secret of ${dir}\n`);
+    writeFileSync(join(dir, ".env"), "KEY=secret-env\n");
+  }
+  mkdirSync(join(home, ".."), { recursive: true });
+  symlinkSync(disk, home);
+  const camps = otherCamps({ home, code: join(kept, "no-checkout"), here: join(home, "mine") });
+  // What bubblewrap is asked for, on any system: the real folder covered once, nothing by the link's name.
+  const args = bwrapArgs({ writable: [work] }, "true", camps);
+  assert.equal(args.filter((a) => a === join(other, "camp")).length, 1);
+  assert.equal(args[args.indexOf(join(other, "camp")) - 1], "--tmpfs");
+  assert.deepEqual(args.filter((a) => a === home || a.startsWith(home + "/")), []);
+  assert.ok(!args.includes(join(mine, "camp")), "this outpost's own camp/ isn't this rule's to hide");
+  if (!kind) return;
+  const run = (command: string) => new Promise<string>((done) => {
+    const { file, args } = sandboxed(command, { writable: [work] }, kind, camps);
+    execFile(file, args, { cwd: work, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
+  });
+  assert.equal(await run("echo started"), "started\n");
+  for (const root of [disk, home]) {
+    assert.doesNotMatch(await run(`cat "${join(root, "other", "camp", "providers.json")}"`), /secret of/, root);
+    assert.doesNotMatch(await run(`cat "${join(root, "other", ".env")}"`), /secret-env/, root);
+  }
+  assert.match(await run(`cat "${join(home, "mine", "camp", "providers.json")}"`), /secret of/);
 });
 
 test("the code's own folder is this outpost's when the outpost runs there, and isn't hidden then", () => {
