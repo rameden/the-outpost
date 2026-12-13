@@ -24,15 +24,36 @@ function connect(opts: { since?: number; lastEventId?: number } = {}) {
   req.emit("close");
   dropStream(res as any);
   const hello = JSON.parse(lines[0].replace(/^event: hello\ndata: /, ""));
-  const replayed = lines.slice(1).map((l) => /^id: (\d+)\ndata: /.exec(l) ? Number(/^id: (\d+)/.exec(l)![1]) : NaN);
-  return { hello, replayed };
+  const doneIdx = lines.findIndex((l) => l.startsWith("event: replay_done\n"));
+  const replayLines = doneIdx >= 0 ? lines.slice(1, doneIdx) : lines.slice(1);
+  const replayed = replayLines.map((l) => /^id: (\d+)\ndata: /.exec(l) ? Number(/^id: (\d+)/.exec(l)![1]) : NaN);
+  const replayDone = doneIdx >= 0 ? JSON.parse(lines[doneIdx].replace(/^event: replay_done\ndata: /, "")) : null;
+  return { hello, replayed, replayDone, lines };
 }
 
 test("a page opening for the first time is replayed the buffer, and told nothing is missing", () => {
   for (let i = 0; i < 5; i++) emit({ type: "changed", what: "queue" });
-  const { hello, replayed } = connect();
+  const { hello, replayed, replayDone } = connect();
   assert.equal(hello.missed, undefined);
   assert.deepEqual(replayed, recentEvents().map((e) => e.seq), "each event carries its number");
+  assert.ok(replayDone, "server sends explicit replay_done event after replay");
+  assert.equal(replayDone.bootId, hello.bootId);
+  assert.deepEqual(replayDone.running, hello.running);
+  assert.equal(replayDone.lastSeq, recentEvents().at(-1)?.seq ?? 0);
+});
+
+test("replay_done is emitted after all replayed events and strictly before any live event", () => {
+  const req = Object.assign(new EventEmitter(), { headers: {} });
+  const lines: string[] = [];
+  const res = { writeHead() {}, write(l: string) { lines.push(l); return true; }, writableLength: 0, end() {}, destroy() {} };
+  events.handler!({ req, res, url: new URL("http://x/events"), body: undefined } as any);
+  const beforeLive = lines.length;
+  emit({ type: "changed", what: "queue" });
+  req.emit("close");
+  dropStream(res as any);
+  assert.ok(lines[0].startsWith("event: hello\n"), "first frame is hello");
+  assert.ok(lines[beforeLive - 1].startsWith("event: replay_done\n"), "last frame before live subscription is replay_done");
+  assert.ok(lines.length === beforeLive + 1 && lines[beforeLive].startsWith("id: "), "live event arrives strictly after replay_done");
 });
 
 test("a page reconnecting inside the buffer is replayed it, and told nothing is missing", () => {

@@ -2,6 +2,7 @@
 // server's code ends up in the page). If the server changes what it sends, typecheck fails here.
 
 export type { CampEvent, AskKind } from "../../../src/services/run/events.service.ts";
+export type { SseHello, SseReplayDone } from "../../../src/services/run/livefeed.service.ts";
 export type { CampState, AgentDetail } from "../../../src/services/outposts/campstate.service.ts";
 export type { CalendarWeek, WeekEvent, WeekCalendars } from "../../../src/services/integrations/gcal.service.ts";
 export type { ModelInfo } from "../../../src/providers/models.provider.ts";

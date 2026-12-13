@@ -598,6 +598,43 @@ describe("closing runs the camp says have finished", () => {
     // The real end arriving later (the camp did have it) is not applied twice.
     expect(closeRuns(r.state, ["A"]).closed).toEqual([]);
   });
+
+  test("an authoritative expedition_end supersedes a provisional closeRuns closure", async () => {
+    const { closeRuns } = await import("./reducer.ts");
+    const s = feedOf([
+      start("A", "Work"),
+      { type: "plan", steps: [{ n: 1, text: "Step one" }], expeditionId: "A" },
+    ]);
+    const closed = closeRuns(s, ["A"]).state;
+    expect(exp(closed, "A").end?.status).toBe("interrupted");
+    expect(findNodes(exp(closed, "A").nodes, "notice")).toHaveLength(1);
+
+    const authoritative = applyEvent(closed, {
+      type: "expedition_end",
+      id: "A",
+      status: "done",
+      text: "Completed.",
+      changed: 3,
+      seq: closed.lastSeq + 1,
+      time: new Date(Date.UTC(2026, 0, 1, 9, 1, 0)).toISOString(),
+    } as CampEvent);
+    const card = exp(authoritative, "A");
+    expect(card.end?.status).toBe("done");
+    expect(card.end?.changed).toBe(3);
+    expect(findNodes(card.nodes, "notice")).toEqual([]);
+    expect(findNodes(card.nodes, "plan")[0].ended).toBe("done");
+
+    // Once authoritatively ended, another expedition_end does not overwrite it.
+    const dup = applyEvent(authoritative, {
+      type: "expedition_end",
+      id: "A",
+      status: "error",
+      text: "Late duplicate",
+      seq: authoritative.lastSeq + 1,
+      time: new Date(Date.UTC(2026, 0, 1, 9, 2, 0)).toISOString(),
+    } as CampEvent);
+    expect(exp(dup, "A").end?.status).toBe("done");
+  });
 });
 
 describe("times a log row reads", () => {
