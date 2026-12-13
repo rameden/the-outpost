@@ -1,0 +1,555 @@
+// Regression tests for provider SSE stream integrity (R1) and stream cleanup / deadlines (R5).
+import { test, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+import { startFakeApi } from "../../tests/helpers/fake-api.ts";
+import { listenLocally } from "../../tests/helpers/stand-in.ts";
+
+enterSandbox("providers-stream");
+const claude = await startFakeApi(() => ({ text: "claude answered" }));
+process.env.ANTHROPIC_BASE_URL = claude.url;
+
+type Handler = (req: http.IncomingMessage, res: http.ServerResponse, body: any) => void;
+let handle: Handler = (_req, res) => {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.end('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+};
+
+const server = http.createServer((req, res) => {
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    if (req.url === "/models") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ data: [{ id: "llama-fast", name: "Llama Fast" }] }));
+    }
+    const body = raw ? JSON.parse(raw) : undefined;
+    handle(req, res, body);
+  });
+});
+
+const base = await listenLocally(server);
+for (const id of ["GROQ", "OPENAI"]) process.env[`PROVIDER_BASE_URL_${id}`] = base;
+process.env.GROQ_API_KEY = "good-key-123456";
+process.env.OPENAI_API_KEY = "good-key-123456";
+
+const p = await import("./providers.provider.ts");
+const { runDirect } = await import("../services/run/quartermaster.service.ts");
+const { setAgentSettings } = await import("../services/outposts/settings.service.ts");
+const { setAsker } = await import("../services/run/ask.service.ts");
+const { onEvent } = await import("../services/run/events.service.ts");
+const { setRetryWaitsForTests } = await import("../services/run/retry.service.ts");
+const { rl } = await import("../tools/tools.tool.ts");
+
+setRetryWaitsForTests([]);
+setAsker(async () => "y");
+const events: any[] = [];
+onEvent((e) => events.push(e));
+
+after(async () => {
+  rl.close();
+  await claude.close();
+  server.closeAllConnections();
+  server.close();
+});
+
+beforeEach(() => {
+  events.length = 0;
+  p.setStreamLimitsForTests(null);
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  };
+});
+
+const chatFrame = (obj: object) => `data: ${JSON.stringify(obj)}\n\n`;
+const argFrame = (arg: string, first = false) => chatFrame({
+  choices: [{
+    delta: {
+      tool_calls: [{
+        index: 0,
+        ...(first ? { id: "call_0", type: "function" } : {}),
+        function: { ...(first ? { name: "read_file" } : {}), arguments: arg },
+      }],
+    },
+  }],
+});
+const toolFinish = `${chatFrame({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}data: [DONE]\n\n`;
+
+test("R1: damaged middle SSE frame that still leaves valid tool JSON is rejected instead of mutating the path", async () => {
+  // Control: intact stream resolves src/services/x.ts.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(argFrame('{"path":"src/', true) + argFrame("services/") + argFrame('x.ts"}') + toolFinish);
+  };
+  const ok = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] });
+  assert.equal(ok.stop_reason, "tool_use");
+  assert.deepEqual(ok.content[0].input, { path: "src/services/x.ts" });
+
+  // Damaged middle JSON frame: previously silently dropped, yielding { path: "src/x.ts" }.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(argFrame('{"path":"src/', true) + "data: {broken\n\n" + argFrame('x.ts"}') + toolFinish);
+  };
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] }),
+    (e: any) => e instanceof p.ProviderError && e.passing === true,
+  );
+
+  // Unknown SSE fields are ignored per WHATWG SSE spec, while bad JSON in data: is still rejected.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end("x-proxy-trace: abc\nping: 1\n\n" + argFrame('{"path":"src/', true) + "custom-field: ignored\n" + argFrame("services/") + argFrame('x.ts"}') + toolFinish);
+  };
+  const withUnknown = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] });
+  assert.equal(withUnknown.stop_reason, "tool_use");
+  assert.deepEqual(withUnknown.content[0].input, { path: "src/services/x.ts" });
+});
+
+test("R1: damaged stream never invokes a tool handler in an agent run", async () => {
+  mkdirSync("src/services", { recursive: true });
+  writeFileSync("src/x.ts", "WRONG FILE\n");
+  writeFileSync("src/services/x.ts", "RIGHT FILE\n");
+  setAgentSettings("scout", { model: "groq:llama-fast" });
+  try {
+    handle = (_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(argFrame('{"path":"src/', true) + "data: {broken\n\n" + argFrame('x.ts"}') + toolFinish);
+    };
+    await assert.rejects(runDirect("scout", "Read src/services/x.ts"));
+    assert.equal(events.filter((e) => e.type === "tool").length, 0, "no tool ran from the damaged stream");
+  } finally {
+    setAgentSettings("scout", { model: null });
+  }
+});
+
+test("R1: Responses API rejects damaged SSE frames too", async () => {
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(`event: response.created\ndata: ${JSON.stringify({ type: "response.created", response: { status: "in_progress" } })}\n\n`);
+    res.write("data: {broken\n\n");
+    res.write(`event: response.output_item.done\ndata: ${JSON.stringify({ type: "response.output_item.done", output_index: 0, item: { type: "function_call", call_id: "fc_1", name: "read_file", arguments: '{"path":"src/x.ts"}' } })}\n\n`);
+    res.write(`event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { status: "completed", usage: { input_tokens: 10, output_tokens: 5 } } })}\n\n`);
+    res.end();
+  };
+  await assert.rejects(
+    p.providerChat({ provider: "openai", model: "gpt-6.2-sol", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] }),
+    (e: any) => e instanceof p.ProviderError && e.passing === true,
+  );
+});
+
+test("R1: valid multiline SSE data events and comments are assembled cleanly", async () => {
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(": keep-alive\n\n");
+    // Valid JSON split across multiple SSE data: lines in one event (CRLF endings too).
+    res.write('data: {"choices":[{"delta":{"tool_calls":[{\r\n');
+    res.write('data: "index":0,"id":"c_multi","type":"function",\r\n');
+    res.write('data: "function":{"name":"read_file","arguments":"{\\"path\\":\\"src/services/x.ts\\"}"}\r\n');
+    res.write("data: }]}}]}\r\n\r\n");
+    res.write(toolFinish);
+    res.end();
+  };
+  const r = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] });
+  assert.equal(r.stop_reason, "tool_use");
+  assert.deepEqual(r.content, [{ type: "tool_use", id: "c_multi", name: "read_file", input: { path: "src/services/x.ts" } }]);
+});
+
+test("R5: in-band error on an open stream cancels the stream, releases the lock, and preserves the original error", async (t) => {
+  let cancelled = false;
+  let bodyRef: ReadableStream<Uint8Array> | null = null;
+  t.mock.method(globalThis, "fetch", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('data: {"error":{"code":502,"message":"Provider disconnected"}}\n\n'));
+      },
+      cancel() {
+        cancelled = true;
+        throw new Error("secondary cancel failure");
+      },
+    });
+    bodyRef = stream;
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  });
+
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }] }),
+    (e: any) => e instanceof p.ProviderError && /Provider disconnected/.test(e.message) && e.passing === true,
+  );
+  assert.equal(cancelled, true, "stream cancel callback ran on in-band error");
+  assert.equal(bodyRef!.locked, false, "stream reader lock was released");
+});
+
+test("R5: passing a caller AbortSignal still enforces a combined timeout signal rather than replacing it", async (t) => {
+  const caller = new AbortController();
+  let seenSignal: AbortSignal | null | undefined;
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    seenSignal = init?.signal;
+    return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    });
+  });
+
+  await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], signal: caller.signal });
+  assert.ok(seenSignal, "a signal was passed to fetch");
+  assert.notEqual(seenSignal, caller.signal, "caller signal must be combined with fallback timeout, not passed bare");
+});
+
+test("R5: aborting mid-stream rejects with AbortError, cancels the open stream, and unlocks it", async (t) => {
+  const caller = new AbortController();
+  let cancelled = false;
+  let bodyRef: ReadableStream<Uint8Array> | null = null;
+  t.mock.method(globalThis, "fetch", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'));
+        setTimeout(() => caller.abort(), 20);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    bodyRef = stream;
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  });
+
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], signal: caller.signal }),
+    (e: any) => e?.name === "AbortError",
+  );
+  assert.equal(cancelled, true, "stream cancel callback ran on abort");
+  assert.equal(bodyRef!.locked, false, "stream reader lock was released on abort");
+});
+
+test("R5: pre-aborted signal during 429 retry wait rejects with AbortError, not ReferenceError", async (t) => {
+  const caller = new AbortController();
+  t.mock.method(globalThis, "fetch", async () => {
+    caller.abort();
+    return new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+      status: 429,
+      headers: { "content-type": "application/json", "retry-after": "1" },
+    });
+  });
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], signal: caller.signal }),
+    (e: any) => e?.name === "AbortError",
+  );
+});
+
+test("R5: connect timeout still fires when a live caller AbortSignal is passed", async () => {
+  p.setStreamLimitsForTests({ connectMs: 60, idleMs: 200 });
+  const caller = new AbortController();
+  const pending: http.ServerResponse[] = [];
+  handle = (_req, res) => { pending.push(res); }; // never sends headers
+  try {
+    await assert.rejects(
+      p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], signal: caller.signal }),
+      (e: any) => e instanceof p.ProviderError && /didn't answer within/.test(e.message) && e.passing === true,
+    );
+    assert.equal(caller.signal.aborted, false, "timeout did not mutate the caller signal");
+  } finally {
+    for (const r of pending) r.destroy();
+  }
+});
+
+test("R5: stalled stream body hits idle timeout, aborts request signal, cancels stream, and unlocks body", async (t) => {
+  p.setStreamLimitsForTests({ connectMs: 200, idleMs: 60 });
+  const caller = new AbortController();
+  let cancelled = false;
+  let fetchSignal: AbortSignal | null | undefined;
+  let bodyRef: ReadableStream<Uint8Array> | null = null;
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    fetchSignal = init?.signal;
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"first"}}]}\n\n'));
+      },
+      cancel() { cancelled = true; },
+    });
+    bodyRef = stream;
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  });
+
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], signal: caller.signal }),
+    (e: any) => e instanceof p.ProviderError && /stopped answering part-way/.test(e.message) && e.passing === true,
+  );
+  assert.equal(cancelled, true, "stalled stream was cancelled");
+  assert.equal(bodyRef!.locked, false, "stalled stream lock was released");
+  assert.equal(fetchSignal?.aborted, true, "underlying fetch signal was aborted");
+});
+
+test("R5: long healthy stream exceeding both connect and idle deadlines succeeds while chunks keep arriving", async () => {
+  p.setStreamLimitsForTests({ connectMs: 90, idleMs: 90 });
+  const caller = new AbortController();
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const parts = ["one ", "two ", "three ", "four ", "five"];
+    let i = 0;
+    const timer = setInterval(() => {
+      if (i < parts.length) {
+        res.write(chatFrame({ choices: [{ delta: { content: parts[i++] } }] }));
+      } else {
+        clearInterval(timer);
+        res.write(chatFrame({ choices: [{ delta: {}, finish_reason: "stop" }] }));
+        res.end("data: [DONE]\n\n");
+      }
+    }, 35); // 6 ticks * 35ms = ~210ms > 90ms connectMs and > 90ms idleMs
+    res.on("close", () => clearInterval(timer));
+  };
+
+  const r = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], signal: caller.signal });
+  assert.equal(r.stop_reason, "end_turn");
+  assert.deepEqual(r.content, [{ type: "text", text: "one two three four five" }]);
+});
+
+test("R5: oversized unterminated line or multiline event is rejected and cancels the stream", async (t) => {
+  p.setStreamLimitsForTests({ maxEventBytes: 256 });
+  for (const [label, chunk] of [
+    ["unterminated line", "data: " + "x".repeat(400)],
+    ["oversized multiline event", "data: " + "a".repeat(150) + "\ndata: " + "b".repeat(150) + "\n\n"],
+  ] as const) {
+    let cancelled = false;
+    let bodyRef: ReadableStream<Uint8Array> | null = null;
+    t.mock.method(globalThis, "fetch", async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) { c.enqueue(new TextEncoder().encode(chunk)); },
+        cancel() { cancelled = true; },
+      });
+      bodyRef = stream;
+      return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+    });
+
+    await assert.rejects(
+      p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }] }),
+      (e: any) => e instanceof p.ProviderError && /too large/.test(e.message) && e.passing === true,
+      label,
+    );
+    assert.equal(cancelled, true, `${label}: stream cancelled`);
+    assert.equal(bodyRef!.locked, false, `${label}: stream unlocked`);
+    t.mock.restoreAll();
+  }
+});
+
+test("R1: retry after a damaged stream executes only the intact reply's tool call", async () => {
+  mkdirSync("src/services", { recursive: true });
+  writeFileSync("src/x.ts", "WRONG FILE\n");
+  writeFileSync("src/services/x.ts", "RIGHT FILE\n");
+  setAgentSettings("scout", { model: "groq:llama-fast" });
+  setRetryWaitsForTests([5]);
+  let attempt = 0;
+  let toolResult = "";
+  try {
+    handle = (_req, res, body) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const toolMsg = body.messages.find((m: any) => m.role === "tool");
+      if (toolMsg) {
+        toolResult = String(toolMsg.content ?? "");
+        return res.end(chatFrame({ choices: [{ delta: { content: "Read the right file." } }] }) + chatFrame({ choices: [{ delta: {}, finish_reason: "stop" }] }) + "data: [DONE]\n\n");
+      }
+      attempt++;
+      if (attempt === 1) {
+        return res.end(argFrame('{"path":"src/', true) + "data: {broken\n\n" + argFrame('x.ts"}') + toolFinish);
+      }
+      return res.end(argFrame('{"path":"src/', true) + argFrame("services/") + argFrame('x.ts"}') + toolFinish);
+    };
+    const r = await runDirect("scout", "Read src/services/x.ts");
+    assert.equal(r?.status, "done");
+    assert.equal(attempt, 2);
+    const toolEvents = events.filter((e) => e.type === "tool");
+    assert.equal(toolEvents.length, 1);
+    assert.match(String(toolEvents[0].input), /src\/services\/x\.ts/);
+    assert.match(toolResult, /RIGHT FILE/);
+    assert.ok(!toolResult.includes("WRONG FILE"), "wrong file was never read");
+  } finally {
+    setRetryWaitsForTests([]);
+    setAgentSettings("scout", { model: null });
+  }
+});
+
+test("R1: edge cases — non-object JSON frames, trailing truncated JSON at EOF, non-object args, split CRLF/UTF-8, Responses multiline", async (t) => {
+  // Non-object JSON frames and empty arrays are rejected.
+  for (const bad of ["data: null\n\n", "data: 42\n\n", 'data: "oops"\n\n', "data: []\n\n"]) {
+    handle = (_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(argFrame('{"path":"src/', true) + bad + argFrame('x.ts"}') + toolFinish);
+    };
+    await assert.rejects(
+      p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] }),
+      (e: any) => e instanceof p.ProviderError && e.passing === true,
+      `rejects ${bad.trim()}`,
+    );
+  }
+
+  // Trailing truncated JSON at EOF without final newline is rejected.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(argFrame('{"path":"a.ts"}', true) + chatFrame({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }) + 'data: {"usage":{"prompt_tokens":');
+  };
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] }),
+    (e: any) => e instanceof p.ProviderError && e.passing === true,
+  );
+
+  // Tool call with non-object JSON arguments is treated as cut off (max_tokens), never tool_use.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(argFrame('["not-an-object"]', true) + toolFinish);
+  };
+  const nonObj = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] });
+  assert.equal(nonObj.stop_reason, "max_tokens");
+
+  // Sparse tool_call indexes compact cleanly when each present call is complete.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(
+      chatFrame({ choices: [{ delta: { tool_calls: [{ index: 1, id: "c1", function: { name: "read_file", arguments: '{"path":"a.ts"}' } }] } }] })
+      + chatFrame({ choices: [{ delta: { tool_calls: [{ index: 3, id: "c3", function: { name: "grep", arguments: '{"pattern":"foo"}' } }] } }] })
+      + toolFinish,
+    );
+  };
+  const sparse = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }, { name: "grep", input_schema: {} }] });
+  assert.equal(sparse.stop_reason, "tool_use");
+  assert.deepEqual(sparse.content, [
+    { type: "tool_use", id: "c1", name: "read_file", input: { path: "a.ts" } },
+    { type: "tool_use", id: "c3", name: "grep", input: { pattern: "foo" } },
+  ]);
+
+  // Missing tool name and out-of-range tool index are still rejected.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(chatFrame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c0", function: { arguments: '{"path":"a.ts"}' } }] } }] }) + toolFinish);
+  };
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] }),
+    (e: any) => e instanceof p.ProviderError && /incomplete tool call/.test(e.message) && e.passing === true,
+  );
+  for (const badIndex of [-1, 1001, 1.5]) {
+    handle = (_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(chatFrame({ choices: [{ delta: { tool_calls: [{ index: badIndex, id: "c0", function: { name: "read_file", arguments: "{}" } }] } }] }) + toolFinish);
+    };
+    await assert.rejects(
+      p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] }),
+      (e: any) => e instanceof p.ProviderError && /damaged stream event/.test(e.message) && e.passing === true,
+      `rejects index ${badIndex}`,
+    );
+  }
+
+  // Split CRLF (\r at chunk end, \n at next chunk start) and split multi-byte UTF-8 across chunks.
+  const emojiBytes = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ok 🚀"}}]}\r\n\r\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\r\n\r\ndata: [DONE]\r\n\r\n');
+  const crPos = emojiBytes.indexOf(13);
+  const emojiPos = emojiBytes.indexOf(0xf0); // start of 4-byte 🚀
+  t.mock.method(globalThis, "fetch", async () => new Response(new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(emojiBytes.subarray(0, emojiPos + 2)); // split mid-UTF-8
+      c.enqueue(emojiBytes.subarray(emojiPos + 2, crPos + 1)); // end on \r
+      c.enqueue(emojiBytes.subarray(crPos + 1)); // start on \n
+      c.close();
+    },
+  }), { status: 200, headers: { "content-type": "text/event-stream" } }));
+  const split = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }] });
+  assert.equal(split.stop_reason, "end_turn");
+  assert.deepEqual(split.content, [{ type: "text", text: "ok 🚀" }]);
+  t.mock.restoreAll();
+
+  // Responses API: valid multiline SSE data event and comments succeed.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(": ping\n\n");
+    res.write("event: response.output_item.done\n");
+    res.write('data: {"type":"response.output_item.done","output_index":0,\n');
+    res.write('data: "item":{"type":"function_call","call_id":"fc_m","name":"read_file","arguments":"{\\"path\\":\\"src/services/x.ts\\"}"}}\n\n');
+    res.write('event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":12,"output_tokens":4}}}\n\n');
+    res.end();
+  };
+  const respOk = await p.providerChat({ provider: "openai", model: "gpt-6.2-sol", system: "S", messages: [{ role: "user", content: "go" }], tools: [{ name: "read_file", input_schema: {} }] });
+  assert.equal(respOk.stop_reason, "tool_use");
+  assert.deepEqual(respOk.content, [{ type: "tool_use", id: "fc_m", name: "read_file", input: { path: "src/services/x.ts" } }]);
+});
+
+test("R5: long pre-content thinking pause survives past idleMs, then idleMs applies after first content arrives", async (t) => {
+  // 1) Chat Completions: silent thinking for 120ms (> idleMs 50ms, < firstContentMs 300ms) succeeds,
+  //    even if a comment and a role-only delta arrive first.
+  p.setStreamLimitsForTests({ connectMs: 100, firstContentMs: 300, idleMs: 50 });
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(": keep-alive\n\n");
+    res.write(chatFrame({ choices: [{ delta: { role: "assistant", content: "" } }] }));
+    const timer = setTimeout(() => {
+      res.write(chatFrame({ choices: [{ delta: { content: "thought " } }] }));
+      setTimeout(() => {
+        res.write(chatFrame({ choices: [{ delta: { content: "done" } }] }));
+        res.write(chatFrame({ choices: [{ delta: {}, finish_reason: "stop" }] }));
+        res.end("data: [DONE]\n\n");
+      }, 20);
+    }, 120);
+    res.on("close", () => clearTimeout(timer));
+  };
+  const chatRes = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "think" }] });
+  assert.equal(chatRes.stop_reason, "end_turn");
+  assert.deepEqual(chatRes.content, [{ type: "text", text: "thought done" }]);
+
+  // 2) Responses API: response.created arrives immediately, then 120ms silent thinking (> idleMs 50ms) succeeds.
+  handle = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(`event: response.created\ndata: ${JSON.stringify({ type: "response.created", response: { status: "in_progress" } })}\n\n`);
+    const timer = setTimeout(() => {
+      res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", delta: "ok" })}\n\n`);
+      res.write(`event: response.output_item.done\ndata: ${JSON.stringify({ type: "response.output_item.done", output_index: 0, item: { type: "message", content: [{ type: "output_text", text: "ok" }] } })}\n\n`);
+      res.write(`event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { status: "completed", usage: { input_tokens: 5, output_tokens: 2 } } })}\n\n`);
+      res.end();
+    }, 120);
+    res.on("close", () => clearTimeout(timer));
+  };
+  const respRes = await p.providerChat({ provider: "openai", model: "gpt-6.2-sol", system: "S", messages: [{ role: "user", content: "think" }], tools: [{ name: "read_file", input_schema: {} }] });
+  assert.equal(respRes.stop_reason, "end_turn");
+  assert.deepEqual(respRes.content, [{ type: "text", text: "ok" }]);
+
+  // 3) Once first content arrives, a stall hits idleMs (50ms), not firstContentMs (400ms).
+  p.setStreamLimitsForTests({ connectMs: 100, firstContentMs: 400, idleMs: 50 });
+  let cancelled = false;
+  let bodyRef: ReadableStream<Uint8Array> | null = null;
+  t.mock.method(globalThis, "fetch", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(chatFrame({ choices: [{ delta: { content: "started" } }] })));
+      },
+      cancel() { cancelled = true; },
+    });
+    bodyRef = stream;
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  });
+  const startedAt = Date.now();
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }] }),
+    (e: any) => e instanceof p.ProviderError && /stopped answering part-way/.test(e.message) && e.passing === true,
+  );
+  assert.ok(Date.now() - startedAt < 250, "timed out on idleMs rather than waiting for firstContentMs");
+  assert.equal(cancelled, true);
+  assert.equal(bodyRef!.locked, false);
+  t.mock.restoreAll();
+
+  // 4) Total silence before first content hits firstContentMs, cancels stream, and unlocks body.
+  p.setStreamLimitsForTests({ connectMs: 100, firstContentMs: 70, idleMs: 500 });
+  cancelled = false;
+  bodyRef = null;
+  t.mock.method(globalThis, "fetch", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start() {},
+      cancel() { cancelled = true; },
+    });
+    bodyRef = stream;
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  });
+  await assert.rejects(
+    p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }] }),
+    (e: any) => e instanceof p.ProviderError && /didn't start replying within/.test(e.message) && e.passing === true,
+  );
+  assert.equal(cancelled, true);
+  assert.equal(bodyRef!.locked, false);
+});
+
