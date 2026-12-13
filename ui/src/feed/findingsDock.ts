@@ -45,6 +45,19 @@ function inOrder(nodes: FeedNode[], run?: ExpNode, out: Line[] = []): Line[] {
 // A quest that takes a review on: someone else's, sent to fix it or to look at what it found.
 const takesOn = (brief: string, reviewer: string) => /\b(review|finding|fix)/i.test(brief) || brief.includes(reviewer);
 
+// The id a finding's title opens with, when the reviewer numbered them ("R1 — Malformed stream
+// events…" is R1), and the ids a request or a brief names: each one written out, and every one in
+// a range ("R1 - R6", "R2 to R4").
+const idOf = (title: string) => { const m = /^\s*([A-Za-z]{1,4})-?(\d{1,3})\b/.exec(title); return m ? `${m[1].toUpperCase()}${+m[2]}` : null; };
+function idsIn(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/(?<![\w-])([A-Za-z]{1,4})-?(\d{1,3})\b(?:\s*(?:-|–|—|to|through)\s*(?:\1-?)?(\d{1,3})\b)?/gi)) {
+    const from = +m[2], to = m[3] !== undefined && +m[3] > from ? +m[3] : from;
+    for (let n = from; n <= to; n++) out.add(`${m[1].toUpperCase()}${n}`);
+  }
+  return out;
+}
+
 // Every finished review in these runs, oldest first, with what was done about it afterwards.
 export function reviewsIn(nodes: FeedNode[]): Review[] {
   const lines = inOrder(nodes);
@@ -53,29 +66,45 @@ export function reviewsIn(nodes: FeedNode[]): Review[] {
     const findings = findingsIn(m.text);
     if (!findings?.length) return [];
     const keys = findings.map(findingKey);
+    const ids = findings.map((f) => idOf(f.title));
+    const numbered = new Set(ids.filter((id): id is string => !!id));
+    // The findings of this review a text names by id, by where they are in it.
+    const namedIn = (text: string) => {
+      if (numbered.size < 2 || !text) return new Set<number>(); // one title that happens to open like an id isn't numbering
+      const said = idsIn(text);
+      return new Set(ids.flatMap((id, i) => (id && said.has(id) ? [i] : [])));
+    };
     const later = lines.slice(at + 1);
     // Who was sent to fix it or look at it, and the reviews the same reviewer wrote after it.
     const fixers = later.filter((l) => l.n.kind === "quest" && l.n.who !== m.who && takesOn(l.n.brief ?? "", m.who));
+    const names = new Map(fixers.map((q) => [q, namedIn(q.n.kind === "quest" ? q.n.brief ?? "" : "")]));
+    // Of these, the ones that speak for finding i: those whose brief names it, when any of them
+    // names findings by id (the Engineer sent to "fix R1 and R5" hasn't taken on R7); all of them
+    // when none does.
+    const speakFor = (qs: Line[], i: number) => (qs.some((q) => names.get(q)!.size) ? qs.filter((q) => names.get(q)!.has(i)) : qs);
     const again = later.flatMap(({ n, at }) => {
       const found = n.kind === "msg" && !n.streaming && n.who === m.who ? findingsIn(n.text) : null;
       return found ? [{ at, keys: new Set(found.map(findingKey)) }] : [];
     });
-    // Where each finding was last asked for by name.
+    // Where each finding was last asked for by name: its title, or its id.
     const asked = new Map<string, Line>();
     let firstAsk = Infinity;
     for (const l of later) {
       const said = l.n.kind === "exp" ? l.n.task : l.n.kind === "steer" ? l.n.text : "";
-      if (said) findings.forEach((f, i) => { if (said.includes(f.title)) { asked.set(keys[i], l); firstAsk = Math.min(firstAsk, l.at); } });
+      if (!said) continue;
+      const byId = namedIn(said);
+      findings.forEach((f, i) => { if (said.includes(f.title) || byId.has(i)) { asked.set(keys[i], l); firstAsk = Math.min(firstAsk, l.at); } });
     }
-    // Handed on whole: someone sent to fix it before any of it was asked for by name. (One sent
+    // Handed on: someone sent to fix it before any of it was asked for by name. (One sent
     // after a request is carrying out that request, not taking on the findings left out of it.)
-    const handed = fixers.find((q) => q.at < firstAsk);
+    const handers = fixers.filter((q) => q.at < firstAsk);
+    const handed = handers[0];
     const taken = new Map<string, Taken>();
-    keys.forEach((key) => {
+    keys.forEach((key, i) => {
       const named = asked.get(key);
-      const from = named ?? handed;
+      const from = named ?? speakFor(handers, i)[0];
       if (!from) return;
-      const fixed = fixers.some((q) => q.at >= from.at && q.n.kind === "quest" && q.n.status === "done")
+      const fixed = speakFor(fixers.filter((q) => q.at >= from.at), i).some((q) => q.n.kind === "quest" && q.n.status === "done")
         || again.some((r) => r.at > from.at && !r.keys.has(key))
         || from.run?.end?.status === "done";
       taken.set(key, { by: named ? "asked" : "handed", state: fixed ? "fixed" : from.run?.end ? "stopped" : "going" });
