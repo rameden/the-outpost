@@ -209,3 +209,38 @@ test("the review in the conversation locks the findings the dock shows as being 
   expect((screen.getByRole("button", { name: /to be fixed/ }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("status").textContent).toMatch(/nothing left to send/);
 });
+
+// A review whose findings the reviewer numbered, as the Test Pilot's are.
+const numbered = ["Malformed stream events", "Compaction over the window", "Replay timer", "Pagination stops", "Stream cleanup", "Code map evicts", "Summaries skip cost", "Vector copies"]
+  .map((t, i) => ({ severity: "should", file: `f${i + 1}.ts`, title: `R${i + 1} — ${t}`, detail: "" }));
+const keyOf = (n: number) => `should|f${n}.ts||${numbered[n - 1].title}`;
+const sent = (id: string, brief: string, status: string | null): FeedNode => ({ ...quest(id, "Engineer", brief), status } as FeedNode);
+
+test("a request that names findings by id takes on those and no others, each fixed when the one sent for it is back", () => {
+  const review = run("r1", [msg("m1", "Test Pilot", block(numbered))], true);
+  const fix = { ...run("r2", [
+    sent("q1", "Fix R1 (stream integrity) and R5 (stream cleanup), with tests.", "done"),
+    sent("q2", "Fix R2, R3 and R4, with tests.", null),
+    sent("q3", "Fix R6 (code map), with a test.", "done"),
+    sent("q4", "Review the combined changes.", "done"), // names none: speaks for none while the others do
+  ]), task: "Fix R1 - R6" } as FeedNode;
+  const taken = reviewsIn([review, fix])[0].taken;
+  expect([1, 5, 6].map((n) => taken.get(keyOf(n))?.state)).toEqual(["fixed", "fixed", "fixed"]);
+  expect([2, 3, 4].map((n) => taken.get(keyOf(n)))).toEqual(Array(3).fill({ by: "asked", state: "going" }));
+  expect(taken.has(keyOf(7))).toBe(false); // R7 and R8 weren't asked for: still yours
+  expect(taken.has(keyOf(8))).toBe(false);
+  render(<FindingsDock store={storeOf([review, fix])} view={view} past={[]} />);
+  expect(screen.getByText("2 open findings")).toBeTruthy();
+});
+
+test("a review handed on to someone whose brief names some of its findings is handed on for those alone", () => {
+  const nodes = [run("r1", [msg("m1", "Test Pilot", block(numbered)), sent("q1", "Fix R1 and R5 from the Test Pilot's review.", "done"), sent("q2", "Fix R2 to R4.", null)])];
+  const taken = reviewsIn(nodes)[0].taken;
+  expect(taken.get(keyOf(1))).toEqual({ by: "handed", state: "fixed" });
+  expect(taken.get(keyOf(3))).toEqual({ by: "handed", state: "going" });
+  expect(taken.get(keyOf(5))?.state).toBe("fixed");
+  expect([6, 7, 8].some((n) => taken.has(keyOf(n)))).toBe(false);
+  // A brief that names none of them hands the whole review on, as before.
+  const whole = reviewsIn([run("r1", [msg("m1", "Test Pilot", block(numbered)), sent("q1", "Fix these review findings", "done")])])[0].taken;
+  expect(numbered.every((_, i) => whole.get(keyOf(i + 1))?.state === "fixed")).toBe(true);
+});
