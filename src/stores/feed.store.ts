@@ -37,13 +37,15 @@ const MAX_SINCE_BYTES = 24_000_000;
 export function readLinesBackwards(
   path: string,
   chunkSize: number,
-  onLine: (line: string) => boolean | void,
+  onLine: (line: string, lineStart: number) => boolean | void,
   onChunk?: (bytesRead: number) => boolean | void,
+  startAt?: number,
 ): void {
   let fd: number;
   try { fd = openSync(path, "r"); } catch { return; }
   try {
-    const size = fstatSync(fd).size;
+    const fileSize = fstatSync(fd).size;
+    const size = startAt === undefined ? fileSize : Math.max(0, Math.min(fileSize, Math.floor(startAt)));
     if (size <= 0) return;
     const step = Math.max(1, chunkSize);
     const buf = Buffer.allocUnsafe(Math.min(step, size));
@@ -68,7 +70,7 @@ export function readLinesBackwards(
             ? Buffer.concat([slice, ...carry.reverse()]).toString("utf8")
             : slice.toString("utf8");
           carry = [];
-          if (line && onLine(line) === false) return;
+          if (line && onLine(line, 0) === false) return;
         }
         if (onChunk?.(bytesRead) === false) return;
         continue;
@@ -86,7 +88,7 @@ export function readLinesBackwards(
           line = Buffer.concat([slice.subarray(lastNl + 1, n), ...carry.reverse()]).toString("utf8");
         }
         carry = [];
-        if (line && onLine(line) === false) return;
+        if (line && onLine(line, from + lastNl + 1) === false) return;
       }
 
       // Complete lines strictly within this chunk, newest first.
@@ -95,7 +97,7 @@ export function readLinesBackwards(
       while (end > firstNl) {
         const nl = slice.lastIndexOf(10, end - 1);
         const start = nl + 1;
-        if (start < end && onLine(slice.toString("utf8", start, end)) === false) return;
+        if (start < end && onLine(slice.toString("utf8", start, end), from + start) === false) return;
         if (nl < 0) break;
         end = nl;
       }
@@ -183,46 +185,103 @@ export function feedSince(since: number, limit = 6000): CampEvent[] {
   const began = new Set(rev.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
   return rev.filter((e) => e.type === "expedition_start" || !e.expeditionId || began.has(e.expeditionId));
 }
-const SINCE_CHUNK = FEED_SINCE_CHUNK;
-
 // A page of older runs, for a page that let its oldest finished cards go (ui/src/feed/reducer.ts,
 // trimFeed): the `runs` newest expeditions that started below seq `before`, each whole (its start,
-// everything in it, its end), with the lines that belonged to no run in between. Read from the
-// file's end a stretch at a time, like feedSince. next: what to ask for the page before this one,
-// or null when the file has nothing older.
+// everything in it, its end), with the lines that belonged to no run in between. Read backwards in
+// bounded chunks via readLinesBackwards all the way to the start of the file (honoring the real
+// file bound rather than stopping early), resuming from cached byte offsets per file generation so
+// later pages skip the newer suffix without re-scanning it, and resetting automatically on rotation.
+// next: what to ask for the page before this one, or null when the file has nothing older.
 export const FEED_PAGE_RUNS = 20;
+const FINGERPRINT_BYTES = 64;
+const MAX_CURSOR_CACHE = 128;
+type PageCursorCache = { ino: number; head: Buffer; offsets: Map<number, { offset: number; prefix: Buffer }> };
+let pageCache: PageCursorCache | null = null;
+
+// Extract a line's top-level numeric `seq` without JSON.parse when it sits in the usual start or
+// end position (`{"seq":123,...}`, `...,"seq":123}`, or `...,"seq":123,"time":"..."}`). Returns
+// null otherwise so the caller falls back to JSON.parse.
+const HEAD_SEQ = /^\{\s*"seq"\s*:\s*(\d+)(?=[,}\s])/;
+const TAIL_SEQ = /(?:^\{|(?<!\\),)\s*(?<!\\)"seq"\s*:\s*(\d+)(?:,\s*"time"\s*:\s*"[^"\\]*")?\s*\}$/;
+function fastSeq(line: string): number | null {
+  const tail = TAIL_SEQ.exec(line.length > 96 ? line.slice(-96) : line);
+  if (tail) return Number(tail[1]);
+  const head = HEAD_SEQ.exec(line.length > 48 ? line.slice(0, 48) : line);
+  return head ? Number(head[1]) : null;
+}
+
+function readHead(fd: number, size: number): Buffer {
+  const len = Math.min(FINGERPRINT_BYTES, size);
+  if (len <= 0) return Buffer.alloc(0);
+  const buf = Buffer.allocUnsafe(len);
+  const got = readSync(fd, buf, 0, len, 0);
+  return Buffer.from(buf.subarray(0, got));
+}
+
+function resolvePageStart(before: number): { ino: number; startAt: number } | null {
+  let fd: number;
+  try { fd = openSync(FEED_PATH, "r"); } catch { pageCache = null; return null; }
+  try {
+    const st = fstatSync(fd);
+    if (st.size <= 0) { pageCache = null; return null; }
+    const head = readHead(fd, st.size);
+    if (!pageCache || pageCache.ino !== st.ino || !pageCache.head.equals(head)) {
+      pageCache = { ino: st.ino, head, offsets: new Map() };
+    }
+    let startAt = st.size;
+    const hit = pageCache.offsets.get(before);
+    if (hit && hit.offset >= 0 && hit.offset + hit.prefix.length <= st.size) {
+      const probe = Buffer.allocUnsafe(hit.prefix.length);
+      const got = readSync(fd, probe, 0, hit.prefix.length, hit.offset);
+      if (got === hit.prefix.length && probe.equals(hit.prefix)) startAt = hit.offset;
+    }
+    return { ino: st.ino, startAt };
+  } finally { closeSync(fd); }
+}
+
 export function feedBefore(before: number, runs = FEED_PAGE_RUNS): { events: CampEvent[]; next: number | null } {
   if (!existsSync(FEED_PATH) || !(before > 0) || !(runs > 0)) return { events: [], next: null };
-  const starts: { id: string; seq: number }[] = []; // newest first
+  const snap = resolvePageStart(before);
+  if (!snap) return { events: [], next: null };
+  const starts: { id: string; seq: number; offset: number; line: string }[] = []; // newest first
   const loose: CampEvent[] = [];
   const tied: Extract<CampEvent, { type: "steer" | "feedback" }>[] = [];
-  const fd = openSync(FEED_PATH, "r");
-  let from = statSync(FEED_PATH).size, carry = Buffer.alloc(0), read = 0;
-  try {
-    while (from > 0 && starts.length < runs && read < 24_000_000) {
-      const to = from;
-      from = Math.max(0, from - SINCE_CHUNK);
-      const buf = Buffer.alloc(to - from);
-      readSync(fd, buf, 0, buf.length, from);
-      read += buf.length;
-      const got = Buffer.concat([buf, carry]);
-      const cut = from > 0 ? got.indexOf(10) + 1 : 0; // (the first line is cut short unless this is the start of the file)
-      carry = Buffer.from(got.subarray(0, cut));
-      const lines = got.subarray(cut).toString("utf8").split("\n");
-      for (let i = lines.length - 1; i >= 0 && starts.length < runs; i--) {
-        let e: CampEvent;
-        try { e = JSON.parse(lines[i]) as CampEvent; } catch { continue; }
-        if (!e || typeof e !== "object" || !(e.seq < before)) continue;
-        if (e.type === "expedition_start") starts.push({ id: e.id, seq: e.seq });
-        else if (e.type === "steer" || e.type === "feedback") tied.push(e); // they name their run by id: kept if it's on this page
-        else if (!e.expeditionId && e.type !== "expedition_end") loose.push(e);
+  readLinesBackwards(
+    FEED_PATH,
+    FEED_SINCE_CHUNK,
+    (line, lineStart) => {
+      const quickSeq = fastSeq(line);
+      if (quickSeq !== null && !(quickSeq < before)) return;
+      let e: CampEvent;
+      try { e = JSON.parse(line) as CampEvent; } catch { return; }
+      if (!e || typeof e !== "object" || !(e.seq < before)) return;
+      if (e.type === "expedition_start") {
+        starts.push({ id: e.id, seq: e.seq, offset: lineStart, line });
+        if (starts.length >= runs) return false;
+      } else if (e.type === "steer" || e.type === "feedback") {
+        tied.push(e); // they name their run by id: kept if it's on this page
+      } else if (!e.expeditionId && e.type !== "expedition_end") {
+        loose.push(e);
       }
+    },
+    undefined,
+    snap.startAt,
+  );
+  const oldest = starts.at(-1);
+  if (oldest && oldest.offset > 0 && pageCache && pageCache.ino === snap.ino) {
+    if (pageCache.offsets.size >= MAX_CURSOR_CACHE) {
+      const firstKey = pageCache.offsets.keys().next().value;
+      if (firstKey !== undefined) pageCache.offsets.delete(firstKey);
     }
-  } finally { closeSync(fd); }
-  const oldest = starts.at(-1)?.seq ?? 0;
+    pageCache.offsets.set(oldest.seq, {
+      offset: oldest.offset,
+      prefix: Buffer.from(oldest.line, "utf8").subarray(0, FINGERPRINT_BYTES),
+    });
+  }
+  const oldestSeq = oldest?.seq ?? 0;
   const ids = new Set(starts.map((s) => s.id));
-  const events = [...feedEventsOf(ids), ...tied.filter((e) => ids.has(e.id)), ...loose.filter((e) => e.seq > oldest)].sort((x, y) => x.seq - y.seq);
-  return { events, next: starts.length === runs || (from > 0 && starts.length) ? oldest : null };
+  const events = [...feedEventsOf(ids), ...tied.filter((e) => ids.has(e.id)), ...loose.filter((e) => e.seq > oldestSeq)].sort((x, y) => x.seq - y.seq);
+  return { events, next: oldest && starts.length === runs && oldest.offset > 0 ? oldest.seq : null };
 }
 
 // Once the file is large, move its older half to the archive (camp/archive/feed/, gzipped). Called at start-up and now and then while the
@@ -236,6 +295,7 @@ export function trimFeed(maxBytes = MAX_FILE_BYTES): boolean {
     archiveText("feed", "feed", lines.slice(0, lines.length - keep).join("\n") + "\n");
     writeAtomic(FEED_PATH, lines.slice(-keep).join("\n") + "\n");
     index = null; // the file was rewritten: the next read indexes it again
+    pageCache = null;
     return true;
   } catch { return false; }
 }
@@ -244,7 +304,7 @@ export function trimFeed(maxBytes = MAX_FILE_BYTES): boolean {
 // The file only grows (it's rewritten just when it's trimmed, at start-up), so the camp keeps
 // where each expedition's lines are, and reads only what was added since it last looked. Opening
 // a conversation then reads its own lines, not tens of megabytes of everyone else's.
-type FeedIndex = { ino: number; size: number; lines: Map<string, [number, number][]> }; // expedition → [start, end) byte ranges
+type FeedIndex = { ino: number; size: number; head: Buffer; lines: Map<string, [number, number][]> }; // expedition → [start, end) byte ranges
 let index: FeedIndex | null = null;
 const EXPEDITION_KEY = /"expeditionId":"([^"\\]+)"/g;
 // An expedition's start and end name it as "id": they're written outside the run itself, so
@@ -254,12 +314,15 @@ const BOUNDARY = /^\{"type":"expedition_(?:start|end)","id":"([^"\\]+)"/;
 const CHUNK = 4_000_000;
 
 function feedIndex(): FeedIndex | null {
-  let st;
-  try { st = statSync(FEED_PATH); } catch { index = null; return null; }
-  if (!index || st.ino !== index.ino || st.size < index.size) index = { ino: st.ino, size: 0, lines: new Map() };
-  if (st.size === index.size) return index;
-  const fd = openSync(FEED_PATH, "r");
+  let fd: number;
+  try { fd = openSync(FEED_PATH, "r"); } catch { index = null; return null; }
   try {
+    const st = fstatSync(fd);
+    const head = readHead(fd, st.size);
+    if (!index || st.ino !== index.ino || st.size < index.size || !index.head.equals(head)) {
+      index = { ino: st.ino, size: 0, head, lines: new Map() };
+    }
+    if (st.size === index.size) return index;
     let pos = index.size, carry = Buffer.alloc(0);
     while (pos < st.size) {
       const buf = Buffer.alloc(Math.min(CHUNK, st.size - pos));
