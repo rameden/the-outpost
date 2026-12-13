@@ -32,13 +32,21 @@ test("the two switches say what each costs, and the page for the lines is one cl
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/care", body: { suggest: true } }));
 });
 
-test("feedback given outside a project reaches every project unless switched off", async () => {
-  render(<MemoryPage S={state()} refresh={vi.fn()} />);
+test("an outpost made before the change shows general feedback shared, and can switch it off", async () => {
+  render(<MemoryPage S={state([], { tidy: true, suggest: false, generalFeedback: true })} refresh={vi.fn()} />);
   const general = screen.getByRole("checkbox", { name: /Show feedback given outside a project in every project/ }) as HTMLInputElement;
-  expect(general.checked).toBe(true); // on when the setting has never been touched
-  expect(screen.getByText(/Turn this off to keep each project to its own feedback/)).toBeTruthy();
+  expect(general.checked).toBe(true);
+  expect(screen.getByText(/each project keeps to its own feedback; a new outpost starts with it off/)).toBeTruthy();
   fireEvent.click(general);
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/care", body: { generalFeedback: false } }));
+});
+
+test("a new outpost shows feedback kept to each project, and can switch sharing on", async () => {
+  render(<MemoryPage S={state([], { tidy: true, suggest: false, generalFeedback: false })} refresh={vi.fn()} />);
+  const general = screen.getByRole("checkbox", { name: /Show feedback given outside a project in every project/ }) as HTMLInputElement;
+  expect(general.checked).toBe(false);
+  fireEvent.click(general);
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/care", body: { generalFeedback: true } }));
 });
 
 test("finding by meaning has a switch that says the model's size, that it runs here, and where it stands", async () => {

@@ -121,6 +121,12 @@ function frozen<T>(v: T): T {
 // A part of the settings that's the caller's own, to keep or change as it likes.
 const own = <T>(v: T): T => structuredClone(v);
 
+// A new outpost's settings, before there's a file. Each save writes the whole object, so what's
+// set here is written down the first time anything is changed, and from then on it's that outpost's
+// own setting. generalFeedback starts off here (each project keeps to its own feedback), while a
+// file that leaves it out still means on: that's how outposts made before this have it saved.
+const FRESH = (): Settings => ({ agents: {}, memoryCare: { generalFeedback: false } });
+
 // The settings as they are, to look at: shared, and frozen. Anything handed on from here that
 // isn't a plain value goes through own().
 function read(): Settings {
@@ -131,7 +137,7 @@ function read(): Settings {
   // plainly read-only, so losing the file never loosens what runs without you.
   const s = readJsonFile(SETTINGS_PATH, null) as Settings | null;
   const usable = !!s && typeof s === "object" && !Array.isArray(s);
-  cache = { stamp, s: frozen(usable ? { ...s!, agents: s!.agents ?? {} } : { agents: {} }) };
+  cache = { stamp, s: frozen(usable ? { ...s!, agents: s!.agents ?? {} } : FRESH()) };
   return cache.s;
 }
 // The settings to change and save: a copy, so a change that's never saved (or a save that fails) leaves no trace.
@@ -532,7 +538,8 @@ export function setSemanticRecall(on: boolean) {
 // have the smallest model draft a merged version for you to approve (on unless you turn it off;
 // it runs rarely). suggest: after each run, have it propose up to three things worth keeping
 // (off unless you turn it on: it's a small call on every run). generalFeedback: feedback given outside
-// a project is shown in every project's prompts too (feedback.service.ts; on unless you turn it off).
+// a project is shown in every project's prompts too (feedback.service.ts). Off in a new outpost (FRESH);
+// a settings file that leaves it out means on, as it did before.
 export const memoryCare = (): { tidy: boolean; suggest: boolean; auto: AutoSetting; generalFeedback: boolean } => ({ tidy: read().memoryCare?.tidy !== false, suggest: read().memoryCare?.suggest === true, auto: memoryAuto(), generalFeedback: read().memoryCare?.generalFeedback !== false });
 // How much of memory's upkeep happens on its own (levels.service.ts): off, notes only, or notes and rules (the default: levels 1 and 2 on).
 export const memoryAuto = (): AutoSetting => { const a = read().memoryCare?.auto; return a && AUTO_SETTINGS.includes(a) ? a : "notes+rules"; };

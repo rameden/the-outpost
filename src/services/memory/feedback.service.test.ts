@@ -81,6 +81,11 @@ test("the answerer sees its recent feedback in its next prompt, only where it ap
   assert.doesNotMatch(general, /Price the lumber|Metric units/, "another project's feedback isn't shown outside it");
   assert.match(general, /Notes the user chose to keep are in your memory/);
   assert.equal(fb.feedbackBlock("quartermaster", c.GENERAL), general, "explicit general matches undefined");
+  // A new outpost (this test's camp) keeps each project to its own feedback until you share it.
+  const { setMemoryCare, memoryCare } = await import("../outposts/settings.service.ts");
+  assert.equal(memoryCare().generalFeedback, false);
+  assert.doesNotMatch(fb.feedbackBlock("quartermaster", p.id), /Lead with the decision/, "a new outpost doesn't share general feedback into projects");
+  setMemoryCare({ generalFeedback: true });
   const inShed = fb.feedbackBlock("quartermaster", p.id);
   assert.match(inShed, /Of your last 5 rated answers \(here and in general\): 0 👍, 5 👎\./);
   assert.match(inShed, /Lead with the decision I need to make\./, "feedback given outside a project is about how the agent works: it's shown in projects too");
@@ -90,7 +95,6 @@ test("the answerer sees its recent feedback in its next prompt, only where it ap
   assert.doesNotMatch(inVault, /Price the lumber|Metric units/, "but not another project's");
 
   // Settings → Memory can keep each project to its own feedback; outside projects nothing changes.
-  const { setMemoryCare, memoryCare } = await import("../outposts/settings.service.ts");
   setMemoryCare({ generalFeedback: false });
   try {
     assert.equal(memoryCare().generalFeedback, false);

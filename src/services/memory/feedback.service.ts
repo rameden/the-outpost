@@ -5,9 +5,9 @@
 //   - Every rating is kept in camp/feedback.jsonl (the latest one per run counts).
 //   - The agent that answered sees its recent feedback at the top of its next prompts: the notes
 //     you wrote, every thumbs-down, and how its last rated answers went overall. Feedback given
-//     inside a project is shown only in that project; feedback given outside one is shown everywhere
-//     (it's about how the agent works, wherever it works), unless Settings → Memory turns that off
-//     (memoryCare().generalFeedback), and then it's shown only outside projects.
+//     inside a project is shown only in that project; feedback given outside one is shown only
+//     outside projects, unless Settings → Memory shares it into every project too
+//     (memoryCare().generalFeedback: off in a new outpost, on in one whose settings predate that).
 //   - A note you choose to keep becomes a standing note straight away, with no model in between:
 //     in the project's notes if the conversation is filed under a project, otherwise in the
 //     memory of whoever answered. It then stays for good instead of ageing out of the recent list.
