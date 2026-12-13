@@ -2,11 +2,13 @@
 // each run whole, newest first, with what belonged to no run, and an end to the paging.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+import type { CampEvent } from "../services/run/events.service.ts";
+import { readJsonl } from "../utils/atomic.ts";
 
 enterSandbox("feed-before");
-const { feedBefore, FEED_PATH } = await import("./feed.store.ts");
+const { feedBefore, feedSince, loadFeed, readLinesBackwards, FEED_LOAD_CHUNK, FEED_SINCE_CHUNK, FEED_PATH } = await import("./feed.store.ts");
 
 // 50 runs (r0…r49), each a start, a line said, a steer and a feedback by id, and an end; a job line every 10.
 function camp() {
@@ -62,4 +64,293 @@ test("a missing cursor or file reads nothing", () => {
   assert.deepEqual(feedBefore(0, 10), { events: [], next: null });
   writeFileSync(FEED_PATH, "");
   assert.deepEqual(feedBefore(100, 10), { events: [], next: null });
+});
+
+// ---------- P3 (loadFeed) and O1 (feedSince) parity, UTF-8 edges & copy bounds ----------
+
+// Reference implementations of the previous loadFeed tail/closure logic and old feedSince window
+// semantics, used to assert identical output across fixtures.
+function refLoadFeed(path: string, limit: number): CampEvent[] {
+  const events = readJsonl<CampEvent>(path);
+  let recent = events.slice(-limit);
+  const firstStart = recent.findIndex((e) => e.type === "expedition_start");
+  if (recent.length === limit && firstStart > 0) recent = recent.slice(firstStart);
+  let seq = recent.reduce((m, e) => Math.max(m, e.seq ?? 0), 0);
+  const openAsks = new Map<string, CampEvent>();
+  const openExps = new Set<string>();
+  const openQuests = new Map<string, Extract<CampEvent, { type: "dispatch" }>>();
+  for (const e of recent) {
+    if (e.type === "ask") openAsks.set(e.id, e);
+    else if (e.type === "answered") openAsks.delete(e.id);
+    else if (e.type === "expedition_start") openExps.add(e.id);
+    else if (e.type === "expedition_end") openExps.delete(e.id);
+    else if (e.type === "dispatch" && e.questId) openQuests.set(e.questId, e);
+    else if (e.type === "return" && e.questId) openQuests.delete(e.questId);
+  }
+  const closing: CampEvent[] = [];
+  for (const a of openAsks.values()) closing.push({ type: "answered", id: (a as any).id, answer: "n", why: "closed", expeditionId: a.expeditionId, time: "", seq: ++seq } as CampEvent);
+  for (const q of openQuests.values()) closing.push({ type: "return", who: q.who, emoji: q.emoji, status: "interrupted", questId: q.questId, expeditionId: q.expeditionId, time: "", seq: ++seq } as CampEvent);
+  for (const id of openExps) closing.push({ type: "expedition_end", id, status: "interrupted", text: "The {camp} was restarted while this was running.", expeditionId: id, time: "", seq: ++seq } as CampEvent);
+  return [...recent, ...closing];
+}
+
+function refFeedSince(raw: Buffer, since: number, limit = 6000): CampEvent[] {
+  const parse = (l: string): CampEvent[] => { try { const e = JSON.parse(l) as CampEvent; return e && typeof e === "object" && e.time ? [e] : []; } catch { return []; } };
+  let got = Buffer.alloc(0), from = raw.length;
+  while (from > 0) {
+    const to = from;
+    from = Math.max(0, from - FEED_SINCE_CHUNK);
+    got = Buffer.concat([raw.subarray(from, to), got]);
+    const start = from > 0 ? got.indexOf(10) + 1 : 0;
+    const end = got.indexOf(10, start);
+    const [first] = parse(got.subarray(start, end < 0 ? got.length : end).toString("utf8"));
+    if ((first && Date.parse(first.time) < since) || got.length > 24_000_000) break;
+  }
+  const text = got.subarray(from > 0 ? got.indexOf(10) + 1 : 0).toString("utf8");
+  let events = text.split("\n").flatMap((l) => (l ? parse(l) : [])).filter((e) => Date.parse(e.time) >= since);
+  if (events.length > limit) events = events.slice(-limit);
+  const began = new Set(events.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
+  return events.filter((e) => e.type === "expedition_start" || !e.expeditionId || began.has(e.expeditionId));
+}
+
+const stripClosingTime = (events: CampEvent[], keptCount: number) =>
+  events.map((e, i) => (i >= keptCount ? { ...e, time: "" } : e));
+
+const makeEvent = (seq: number, ms: number, body: object) =>
+  JSON.stringify({ ...body, seq, time: new Date(ms).toISOString() });
+
+test("readLinesBackwards matches forward split across tiny chunks, split UTF-8, and multi-chunk lines", () => {
+  const text = [
+    "first-é-line",
+    "second-中-line-with-🧭-emoji-🚀-spanning-many-chunks-0123456789abcdef",
+    "",
+    "third-line-─-box",
+    "last-line-no-newline-🎉",
+  ].join("\n");
+  writeFileSync(FEED_PATH, text);
+  const expected = text.split("\n").filter(Boolean).reverse();
+  for (const chunkSize of [1, 2, 3, 4, 5, 7, 13, 32, 1024]) {
+    const got: string[] = [];
+    readLinesBackwards(FEED_PATH, chunkSize, (line) => { got.push(line); });
+    assert.deepEqual(got, expected, `chunkSize=${chunkSize}`);
+  }
+});
+
+test("loadFeed and feedSince handle empty, missing, small, fewer-than-800, no-trailing-newline, and partial/garbage lines", () => {
+  const base = Date.UTC(2026, 5, 1, 12, 0, 0);
+
+  // Missing file
+  rmSync(FEED_PATH, { force: true });
+  assert.deepEqual(loadFeed(800), []);
+  assert.deepEqual(feedSince(0), []);
+
+  // Empty file
+  writeFileSync(FEED_PATH, "");
+  assert.deepEqual(loadFeed(800), []);
+  assert.deepEqual(feedSince(0), []);
+
+  // Small file (< 1 chunk), fewer than 800 events, no leading expedition_start, blank/garbage/torn lines, no trailing newline
+  const fixture = [
+    makeEvent(1, base - 5_000, { type: "inbox", heading: "before" }),
+    "not json at all",
+    "",
+    "   ",
+    makeEvent(2, base, { type: "expedition_start", id: "e1", task: "Task 1", source: "user" }),
+    makeEvent(3, base + 1_000, { type: "dispatch", who: "Scout", emoji: "🧭", questId: "q1", expeditionId: "e1" }),
+    makeEvent(4, base + 2_000, { type: "ask", id: "a1", kind: "plan", title: "t", body: "b", expeditionId: "e1" }),
+    makeEvent(5, base + 3_000, { type: "text", who: "Scout", emoji: "🧭", text: "café 中 🚀", expeditionId: "e1" }),
+    '{"type":"text","truncated":true',
+  ].join("\n"); // intentionally no trailing newline
+  writeFileSync(FEED_PATH, fixture);
+  const raw = Buffer.from(fixture, "utf8");
+
+  // feedSince exact cutoff at base: seq 1 (base - 5s) excluded; seq 2 (exact base) included
+  assert.deepEqual(feedSince(base), refFeedSince(raw, base));
+  assert.deepEqual(feedSince(base).map((e) => e.seq), [2, 3, 4, 5]);
+  assert.deepEqual(feedSince(base + 1), refFeedSince(raw, base + 1)); // e1 started before base+1, so e1's events drop
+
+  // loadFeed parity (including synthetic closures and no trim before firstStart when < 800 events)
+  const expectedLoad = refLoadFeed(FEED_PATH, 800);
+  const actualLoad = loadFeed(800);
+  assert.deepEqual(stripClosingTime(actualLoad, 5), expectedLoad);
+  assert.equal(actualLoad[0].seq, 1, "fewer than 800 events keeps events before the first expedition_start");
+  assert.equal(loadFeed(800).length, actualLoad.length, "second loadFeed adds no duplicate closures");
+
+  // Single valid line with no trailing newline
+  const single = makeEvent(10, base, { type: "inbox", heading: "solo 🚀" });
+  writeFileSync(FEED_PATH, single);
+  assert.deepEqual(loadFeed(800), refLoadFeed(FEED_PATH, 800));
+  assert.deepEqual(feedSince(base), refFeedSince(Buffer.from(single, "utf8"), base));
+});
+
+test("loadFeed preserves multi-byte UTF-8 split across FEED_LOAD_CHUNK boundaries and matches full-file recovery over 800+ events", () => {
+  const base = Date.UTC(2026, 5, 1, 12, 0, 0);
+  // Build ~160 KB of events (> 2 chunks of 64 KiB) with multi-byte text placed across exact chunk edges.
+  const lines: string[] = [];
+  let seq = 0;
+  for (let i = 0; i < 1100; i++) {
+    const id = `r${Math.floor(i / 5)}`;
+    const mod = i % 5;
+    if (mod === 0) lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_start", id, task: `T${i} 中🧭é`, source: "user" }));
+    else if (mod === 4) lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_end", id, status: "done", text: "ok", expeditionId: id }));
+    else lines.push(makeEvent(++seq, base + seq * 1000, { type: "text", who: "Scout", emoji: "🧭", text: `café-${"🧭中é".repeat(12)}-${i}`, expeditionId: id }));
+    if (i === 700 || i === 1050) lines.push("{corrupt-line-in-tail");
+  }
+  // Append one padded line so (newSize - FEED_LOAD_CHUNK) lands right inside a 4-byte emoji (byte 2 of 4).
+  let raw = Buffer.from(lines.join("\n") + "\n", "utf8");
+  const edge = raw.length - FEED_LOAD_CHUNK;
+  const emojiAt = raw.indexOf(Buffer.from("🧭", "utf8"), edge + 200);
+  assert.ok(emojiAt >= edge + 200, "fixture has an emoji after the chunk edge");
+  const probe = makeEvent(++seq, base + seq * 1000, { type: "inbox", pad: "" }) + "\n";
+  const padLen = (emojiAt + 2 - edge) - Buffer.byteLength(probe, "utf8");
+  assert.ok(padLen >= 0);
+  lines.push(makeEvent(seq, base + seq * 1000, { type: "inbox", pad: "a".repeat(padLen) }));
+  raw = Buffer.from(lines.join("\n") + "\n", "utf8");
+  const actualEdge = raw.length - FEED_LOAD_CHUNK;
+  assert.equal(actualEdge, emojiAt + 2, "chunk edge lands mid-emoji");
+  assert.ok(raw[actualEdge] >= 0x80 && raw[actualEdge] < 0xc0, "chunk edge splits a UTF-8 continuation byte");
+
+  writeFileSync(FEED_PATH, raw);
+  const expected = refLoadFeed(FEED_PATH, 800);
+  const actual = loadFeed(800);
+  assert.deepEqual(actual, expected);
+  assert.equal(actual[0].type, "expedition_start", "trimmed to the first expedition_start within the 800-event tail");
+  assert.ok(actual.every((e) => !JSON.stringify(e).includes("\uFFFD")), "no replacement characters from split UTF-8");
+});
+
+test("loadFeed stops early on a large feed without reading the full file", () => {
+  const base = Date.UTC(2026, 5, 1, 12, 0, 0);
+  const oldPad = "o".repeat(2000);
+  const lines: string[] = [];
+  let seq = 0;
+  // ~8 MB of older history
+  for (let i = 0; i < 4000; i++) {
+    lines.push(makeEvent(++seq, base + seq * 1000, { type: "inbox", pad: oldPad }));
+  }
+  // 850 small recent events (~130 KB)
+  for (let i = 0; i < 850; i++) {
+    const id = `r${Math.floor(i / 5)}`;
+    const mod = i % 5;
+    if (mod === 0) lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_start", id, task: `T${i}`, source: "user" }));
+    else if (mod === 4) lines.push(makeEvent(++seq, base + seq * 1000, { type: "expedition_end", id, status: "done", text: "ok", expeditionId: id }));
+    else lines.push(makeEvent(++seq, base + seq * 1000, { type: "text", who: "Scout", emoji: "🧭", text: `hi ${i}`, expeditionId: id }));
+  }
+  const raw = Buffer.from(lines.join("\n") + "\n", "utf8");
+  assert.ok(raw.length > 8_000_000, "fixture > 8 MB");
+  writeFileSync(FEED_PATH, raw);
+
+  let carryCopies = 0;
+  let allocBytes = 0;
+  const origFrom = Buffer.from;
+  const origAllocUnsafe = Buffer.allocUnsafe;
+  let actual: CampEvent[];
+  try {
+    (Buffer as any).from = function (...args: any[]) {
+      const out = (origFrom as any).apply(Buffer, args);
+      if (args[0] instanceof Uint8Array) carryCopies++;
+      return out;
+    };
+    (Buffer as any).allocUnsafe = function (size: number) {
+      allocBytes += size;
+      return origAllocUnsafe.call(Buffer, size);
+    };
+    actual = loadFeed(800);
+  } finally {
+    Buffer.from = origFrom;
+    Buffer.allocUnsafe = origAllocUnsafe;
+  }
+
+  const expected = refLoadFeed(FEED_PATH, 800);
+  writeFileSync(FEED_PATH, "");
+  assert.deepEqual(actual, expected);
+  assert.ok(carryCopies <= 5, `loadFeed only crossed ${carryCopies} chunk boundaries on an 8 MB file`);
+  assert.equal(allocBytes, FEED_LOAD_CHUNK, "loadFeed allocated one 64 KiB read buffer");
+});
+
+test("feedSince preserves multi-byte UTF-8 across FEED_SINCE_CHUNK edges and matches old behavior at the 24 MB bound without quadratic copying", () => {
+  const base = Date.UTC(2026, 5, 1, 12, 0, 0);
+
+  // 1. Multi-byte UTF-8 split across a real 1 MB FEED_SINCE_CHUNK boundary (~2.5 MB fixture).
+  const mbLines: string[] = [];
+  let seq = 0;
+  mbLines.push(makeEvent(++seq, base - 3_600_000, { type: "expedition_start", id: "old", task: "Old", source: "user" }));
+  mbLines.push(makeEvent(++seq, base + 1_000, { type: "text", who: "Scout", emoji: "🧭", text: "tail of old", expeditionId: "old" }));
+  for (let i = 0; i < 7500; i++) {
+    const id = `e${Math.floor(i / 3)}`;
+    const mod = i % 3;
+    if (mod === 0) mbLines.push(makeEvent(++seq, base + (i + 2) * 1000, { type: "expedition_start", id, task: `Task ${i}`, source: "user" }));
+    else if (mod === 1) mbLines.push(makeEvent(++seq, base + (i + 2) * 1000, { type: "text", who: "Scout", emoji: "🚀", text: `${"🚀中é".repeat(80)}-${i}`, expeditionId: id }));
+    else mbLines.push(makeEvent(++seq, base + (i + 2) * 1000, { type: "expedition_end", id, status: "done", text: "ok", expeditionId: id }));
+  }
+  let mbRaw = Buffer.from(mbLines.join("\n") + "\n", "utf8");
+  assert.ok(mbRaw.length > 2 * FEED_SINCE_CHUNK, `fixture spans > 2 chunks (got ${mbRaw.length})`);
+  const edge = mbRaw.length - FEED_SINCE_CHUNK;
+  const rocketAt = mbRaw.indexOf(Buffer.from("🚀", "utf8"), edge + 200);
+  assert.ok(rocketAt >= edge + 200);
+  const probe = makeEvent(++seq, base + 10_000_000, { type: "inbox", pad: "" }) + "\n";
+  const padLen = (rocketAt + 2 - edge) - Buffer.byteLength(probe, "utf8");
+  assert.ok(padLen >= 0);
+  mbLines.push(makeEvent(seq, base + 10_000_000, { type: "inbox", pad: "p".repeat(padLen) }));
+  mbRaw = Buffer.from(mbLines.join("\n") + "\n", "utf8");
+  const splitByte = mbRaw.length - FEED_SINCE_CHUNK;
+  assert.equal(splitByte, rocketAt + 2, "1 MB chunk edge lands mid-emoji");
+  assert.ok(mbRaw[splitByte] >= 0x80 && mbRaw[splitByte] < 0xc0, "1 MB chunk edge splits a UTF-8 continuation byte");
+  writeFileSync(FEED_PATH, mbRaw);
+  const gotUtf8 = feedSince(base, 10_000);
+  assert.deepEqual(gotUtf8, refFeedSince(mbRaw, base, 10_000));
+  assert.ok(gotUtf8.every((e) => !JSON.stringify(e).includes("\uFFFD")));
+
+  // 2. 26 MB fixture hitting the 24,000,000-byte bound: verify identical events AND bounded bytes copied.
+  const pad = "x".repeat(4800);
+  const bigLines: string[] = [];
+  for (let i = 1; i <= 5400; i++) {
+    bigLines.push(makeEvent(i, base + i * 1000, { type: "inbox", pad }));
+  }
+  const bigRaw = Buffer.from(bigLines.join("\n") + "\n", "utf8");
+  assert.ok(bigRaw.length > 25_500_000, `fixture is ${bigRaw.length} bytes (> 25.5 MB)`);
+  writeFileSync(FEED_PATH, bigRaw);
+
+  let concatBytes = 0;
+  let allocBytes = 0;
+  const origConcat = Buffer.concat;
+  const origAlloc = Buffer.alloc;
+  const origAllocUnsafe = Buffer.allocUnsafe;
+  const origFrom = Buffer.from;
+  let actualBig: CampEvent[];
+  try {
+    (Buffer as any).concat = function (list: readonly Uint8Array[], totalLength?: number) {
+      const out = origConcat.call(Buffer, list, totalLength);
+      concatBytes += out.length;
+      return out;
+    };
+    (Buffer as any).alloc = function (size: number, ...rest: any[]) {
+      allocBytes += size;
+      return (origAlloc as any).call(Buffer, size, ...rest);
+    };
+    (Buffer as any).allocUnsafe = function (size: number) {
+      allocBytes += size;
+      return origAllocUnsafe.call(Buffer, size);
+    };
+    (Buffer as any).from = function (...args: any[]) {
+      const out = (origFrom as any).apply(Buffer, args);
+      if (args[0] instanceof Uint8Array) allocBytes += out.length;
+      return out;
+    };
+    actualBig = feedSince(base, 100_000);
+  } finally {
+    Buffer.concat = origConcat;
+    Buffer.alloc = origAlloc;
+    Buffer.allocUnsafe = origAllocUnsafe;
+    Buffer.from = origFrom;
+    writeFileSync(FEED_PATH, ""); // free disk space in sandbox
+  }
+
+  const expectedBig = refFeedSince(bigRaw, base, 100_000);
+  assert.equal(actualBig.length, expectedBig.length);
+  assert.equal(actualBig[0].seq, expectedBig[0].seq);
+  assert.equal(actualBig.at(-1)!.seq, expectedBig.at(-1)!.seq);
+  assert.deepEqual(actualBig, expectedBig);
+  // Old implementation copied ~325 MB in Buffer.concat alone; new implementation copies only chunk boundary lines + one 1 MB read buffer.
+  assert.ok(concatBytes < 1_000_000, `Buffer.concat copied ${concatBytes} bytes (expected < 1 MB)`);
+  assert.ok(concatBytes + allocBytes < 5_000_000, `total buffer bytes copied/allocated was ${concatBytes + allocBytes} (expected << 25 MB window)`);
 });
