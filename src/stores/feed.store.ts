@@ -92,6 +92,46 @@ export function feedSince(since: number, limit = 6000): CampEvent[] {
 }
 const SINCE_CHUNK = 1_000_000;
 
+// A page of older runs, for a page that let its oldest finished cards go (ui/src/feed/reducer.ts,
+// trimFeed): the `runs` newest expeditions that started below seq `before`, each whole (its start,
+// everything in it, its end), with the lines that belonged to no run in between. Read from the
+// file's end a stretch at a time, like feedSince. next: what to ask for the page before this one,
+// or null when the file has nothing older.
+export const FEED_PAGE_RUNS = 20;
+export function feedBefore(before: number, runs = FEED_PAGE_RUNS): { events: CampEvent[]; next: number | null } {
+  if (!existsSync(FEED_PATH) || !(before > 0) || !(runs > 0)) return { events: [], next: null };
+  const starts: { id: string; seq: number }[] = []; // newest first
+  const loose: CampEvent[] = [];
+  const tied: Extract<CampEvent, { type: "steer" | "feedback" }>[] = [];
+  const fd = openSync(FEED_PATH, "r");
+  let from = statSync(FEED_PATH).size, carry = Buffer.alloc(0), read = 0;
+  try {
+    while (from > 0 && starts.length < runs && read < 24_000_000) {
+      const to = from;
+      from = Math.max(0, from - SINCE_CHUNK);
+      const buf = Buffer.alloc(to - from);
+      readSync(fd, buf, 0, buf.length, from);
+      read += buf.length;
+      const got = Buffer.concat([buf, carry]);
+      const cut = from > 0 ? got.indexOf(10) + 1 : 0; // (the first line is cut short unless this is the start of the file)
+      carry = Buffer.from(got.subarray(0, cut));
+      const lines = got.subarray(cut).toString("utf8").split("\n");
+      for (let i = lines.length - 1; i >= 0 && starts.length < runs; i--) {
+        let e: CampEvent;
+        try { e = JSON.parse(lines[i]) as CampEvent; } catch { continue; }
+        if (!e || typeof e !== "object" || !(e.seq < before)) continue;
+        if (e.type === "expedition_start") starts.push({ id: e.id, seq: e.seq });
+        else if (e.type === "steer" || e.type === "feedback") tied.push(e); // they name their run by id: kept if it's on this page
+        else if (!e.expeditionId && e.type !== "expedition_end") loose.push(e);
+      }
+    }
+  } finally { closeSync(fd); }
+  const oldest = starts.at(-1)?.seq ?? 0;
+  const ids = new Set(starts.map((s) => s.id));
+  const events = [...feedEventsOf(ids), ...tied.filter((e) => ids.has(e.id)), ...loose.filter((e) => e.seq > oldest)].sort((x, y) => x.seq - y.seq);
+  return { events, next: starts.length === runs || (from > 0 && starts.length) ? oldest : null };
+}
+
 // Once the file is large, move its older half to the archive (camp/archive/feed/, gzipped). Called at start-up and now and then while the
 // camp runs (it can stay up for weeks). The new file is written beside the old one and renamed
 // into place, so a crash part-way leaves the feed as it was. Returns whether it trimmed.

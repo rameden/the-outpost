@@ -293,6 +293,12 @@ export function jiraClient(creds: JiraCredentials) {
     },
     assign: (key: string, accountId: string | null) =>
       call<void>("PUT", `/rest/api/3/issue/${encodeURIComponent(key)}/assignee`, { accountId }),
+    // Who has a ticket in Jira right now (null: nobody), read just before a change that depends on it.
+    currentAssignee: async (key: string): Promise<{ accountId: string; displayName: string } | null> => {
+      const a = (await call<{ fields?: { assignee?: { accountId?: string; displayName?: string } | null } }>(
+        "GET", `/rest/api/3/issue/${encodeURIComponent(key)}?fields=assignee`)).fields?.assignee;
+      return a?.accountId ? { accountId: a.accountId, displayName: a.displayName?.trim() || a.accountId } : null;
+    },
   };
 }
 

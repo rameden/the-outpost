@@ -57,6 +57,18 @@ export type StandupAssignResult = {
   previousAssignee: string | null;
 };
 
+// What an Undo is answered with (409) when the ticket changed hands in Jira after the assign it
+// would reverse: nothing was written, and this is who has it now.
+export type StandupAssignConflict = {
+  error: string;
+  current: StandupPerson | null; // null: nobody has it
+  ticket: StandupTicket; // as Jira has it now
+};
+
+export class StandupConflict extends JiraError {
+  constructor(readonly answer: StandupAssignConflict) { super(answer.error, 409, true); }
+}
+
 // Initials for a person's stop on the route: first and last word, or first two letters of one word.
 export function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -373,9 +385,26 @@ export async function loadStandup(opts: { now?: Date } = {}): Promise<Standup> {
   };
 }
 
+// Changes to one ticket made one at a time here, so a check of who has it and the write that
+// follows can't interleave with another change to the same ticket from this outpost.
+const writing = new Map<string, Promise<unknown>>();
+async function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const run = (writing.get(key) ?? Promise.resolve()).then(work, work);
+  const tail = run.catch(() => undefined);
+  writing.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (writing.get(key) === tail) writing.delete(key);
+  }
+}
+
 // Assign (or unassign when `to` is null) a ticket in the board's active sprint to someone on the route.
 // Not a jiraWrite moment: triggered directly by the person running standup, using the linked account.
-export async function assignStandupTicket(rawKey: unknown, rawTo: unknown): Promise<StandupAssignResult> {
+// `expected` (Undo sends it): who the ticket must have in Jira right now (an accountId, or null for
+// nobody). When it has someone else, nothing is written and a StandupConflict says who has it.
+// Left out (undefined), the ticket is assigned whoever has it.
+export async function assignStandupTicket(rawKey: unknown, rawTo: unknown, rawExpected?: unknown): Promise<StandupAssignResult> {
   const key = typeof rawKey === "string" ? rawKey.trim().toUpperCase() : "";
   if (!JIRA_KEY.test(key)) {
     throw new JiraError(`"${String(rawKey ?? "")}" isn't a Jira ticket key. A key looks like APP-123.`, 400, true);
@@ -387,6 +416,14 @@ export async function assignStandupTicket(rawKey: unknown, rawTo: unknown): Prom
     to = rawTo.trim();
   } else {
     throw new JiraError("Say who to assign the ticket to (a Jira accountId, or null to unassign).", 400, true);
+  }
+  let expected: string | null | undefined;
+  if (rawExpected === undefined || rawExpected === null) {
+    expected = rawExpected;
+  } else if (typeof rawExpected === "string" && rawExpected.trim()) {
+    expected = rawExpected.trim();
+  } else {
+    throw new JiraError("Say who the ticket should have now (a Jira accountId, or null for nobody).", 400, true);
   }
 
   const ctx = await loadSprintContext();
@@ -408,13 +445,28 @@ export async function assignStandupTicket(rawKey: unknown, rawTo: unknown): Prom
     flagged ? ctx.client.issueComments(target.key).then(firstCommentLine) : Promise.resolve(null),
   ]);
   const before = shapeTicket(target, ctx, histories, flagged, flagNote);
-  const previousAssignee = before.assignee;
 
-  await ctx.client.assign(target.key, to);
-  return {
-    ticket: { ...before, assignee: to },
-    previousAssignee,
-  };
+  return oneAtATime(target.key, async () => {
+    let previousAssignee = before.assignee;
+    if (expected !== undefined) {
+      // Read fresh, not from the sprint list above: someone may have changed it a moment ago.
+      const now = await ctx.client.currentAssignee(target.key);
+      previousAssignee = now?.accountId ?? null;
+      if (previousAssignee !== expected) {
+        const current = now ? { id: now.accountId, name: now.displayName, initials: initialsOf(now.displayName) } : null;
+        throw new StandupConflict({
+          error: `${target.key} changed in Jira since that assignment: ${current ? `${current.name} has it` : "nobody has it"} now, so Undo left it as it is.`,
+          current,
+          ticket: { ...before, assignee: previousAssignee },
+        });
+      }
+    }
+    await ctx.client.assign(target.key, to);
+    return {
+      ticket: { ...before, assignee: to },
+      previousAssignee,
+    };
+  });
 }
 
 // Scrum boards available to pick from in Settings → Connectors (paginated across the site).

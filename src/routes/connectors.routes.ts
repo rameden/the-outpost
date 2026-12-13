@@ -5,7 +5,7 @@ import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor as calendarRedirect, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
 import { connectJira, disconnectJira, pulledTickets, saveJiraFilter } from "../services/integrations/jira.service.js";
-import { assignStandupTicket, loadStandup, saveStandupSettings, standupAssignable, standupBoards } from "../services/integrations/standup.service.js";
+import { StandupConflict, assignStandupTicket, loadStandup, saveStandupSettings, standupAssignable, standupBoards } from "../services/integrations/standup.service.js";
 import { checkLinear, connectLinear, disconnectLinear, linearTeams, pulledIssues, saveLinearFilter } from "../services/integrations/linear.service.js";
 import { uploadSaver, type TicketTracker } from "../services/integrations/tracker.service.js";
 import { TRACKERS, trackerNamed } from "../services/integrations/trackers.service.js";
@@ -129,11 +129,20 @@ export const connectorsRoutes: Route[] = [
   get("/api/jira/boards", async ({ res, url }) => send(res, 200, { boards: await standupBoards(url.searchParams.get("q") ?? undefined) }), { fails: jiraFault }),
   post("/api/jira/standup/settings", whole, ({ res, body }) => send(res, 200, saveStandupSettings(body)), { fails: jiraFault }),
   get("/api/jira/standup/people", async ({ res, url }) => send(res, 200, { people: await standupAssignable(url.searchParams.get("q") ?? "") }), { fails: jiraFault }),
-  post("/api/jira/standup/assign", { key: sent, to: sent }, async ({ req, res, body }) => {
+  // An Undo also sends { expected }: who must have the ticket now. When someone else does, it's a
+  // 409 with { error, current, ticket } and nothing written.
+  post("/api/jira/standup/assign", { key: sent, to: sent, expected: sent }, async ({ req, res, body }) => {
     const answer = await standupAssignOnce.run(
       keyOf(req.headers["x-idempotency-key"]),
       "standup-assign",
-      async () => ({ status: 200, body: await assignStandupTicket(body.key, body.to) }),
+      async () => {
+        try {
+          return { status: 200, body: await assignStandupTicket(body.key, body.to, body.expected) };
+        } catch (e) {
+          if (e instanceof StandupConflict) return { status: 409, body: e.answer };
+          throw e;
+        }
+      },
     );
     return send(res, answer.status, answer.body);
   }, { fails: jiraFault }),

@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { CampEvent } from "../types/camp.ts";
-import { addSysLine, applyEvent, closeRuns, emptyFeed, liveKey, type FeedState } from "./reducer.ts";
+import { addSysLine, applyLive, closeRuns, emptyFeed, liveKey, pinThread, type FeedState } from "./reducer.ts";
 
 export type FeedStore = ReturnType<typeof createFeedStore>;
 // you: what you said to them, when you messaged them yourself (on the run's first event).
@@ -63,7 +63,7 @@ export function createFeedStore() {
     onEvent(l: (e: CampEvent) => void) { eventListeners.add(l); return () => { eventListeners.delete(l); }; },
     // Returns false for an event that was already applied (the feed replays on reconnect).
     apply(e: CampEvent): boolean {
-      const next = applyEvent(state, e);
+      const next = applyLive(state, e);
       if (next === state) return false;
       state = next;
       if (e.type === "expedition_start") lastSource = e.source;
@@ -81,8 +81,10 @@ export function createFeedStore() {
       changed();
     },
     addSys(text: string) { state = addSysLine(state, text); changed(); },
+    // The conversation on screen (null: none): its runs are kept when older finished cards are let go.
+    pin(thread: string | null) { state = pinThread(state, thread); },
     // The camp restarted, or the page was away longer than its replay reaches: start the feed over.
-    reset() { state = emptyFeed; resets++; running.clear(); starts.clear(); changed(); },
+    reset() { state = pinThread(emptyFeed, state.pinned ?? null); resets++; running.clear(); starts.clear(); changed(); },
     resets: () => resets,
   };
 }
