@@ -54,12 +54,17 @@ export const HEAD_PREFIX = "head:";
 const NEAR_RESTART = 1;        // how much a definition near the task in meaning adds where the walk restarts (C5)
 const NEAR_SCORE = 1;          // and to its own score
 const MEANING_MS = 200;        // how long a run's map waits for the task's meaning before it goes without
+const LINE_CACHE_BYTES = 2 * 1024 * 1024; // byte budget for cached signature lines across maps
+const READ_BATCH_BYTES = 4 * 1024 * 1024; // raw blob bytes per incremental `git cat-file` batch
+const READ_BATCH_DEFS = 64;               // definitions probed per incremental fetch step
+const MAX_LINE_BYTES = 4096;              // cap bytes decoded per single source line (e.g. minified files)
+const MAX_PREFETCH_DEFS = 256;            // extract all defs of a blob up to this count on read
 
 // ---------- The graph ----------
 export type Def = { name: string; kind: string; line: number };
 // binds: in JavaScript and TypeScript, a name the file imports, and the file (in the graph) and
 // name it comes from. stars: the files it re-exports everything from.
-export type FileTags = { path: string; sha: string; defs: Def[]; refs: Map<string, number>; binds?: Map<string, { file: string; name: string }>; stars?: string[] };
+export type FileTags = { path: string; sha: string; size?: number; defs: Def[]; refs: Map<string, number>; binds?: Map<string, { file: string; name: string }>; stars?: string[] };
 export type Graph = { key: string; root: string; files: FileTags[] };
 
 // The linked repository's own git config isn't trusted (a sandboxed command may have written it):
@@ -83,29 +88,111 @@ async function headBlobs(root: string): Promise<{ path: string; sha: string; siz
   return out;
 }
 
-/** Blobs' bytes, by SHA, from one `git cat-file --batch`. */
-function readBlobs(root: string, shas: string[]): Promise<Map<string, Buffer>> {
+/**
+ * Streams blobs from one `git cat-file --batch`, invoking `onBlob` as each finishes so we never
+ * concatenate all requested blobs into one buffer. Returns total blob payload bytes read.
+ */
+function streamBlobs(
+  root: string,
+  shas: string[],
+  onBlob: (sha: string, buf: Buffer) => void,
+): Promise<number> {
+  if (!shas.length) return Promise.resolve(0);
   return new Promise((resolveIt, reject) => {
     const p = spawn("git", ["cat-file", "--batch"], { cwd: root, stdio: ["pipe", "pipe", "ignore"], env: gitSafeEnv() });
-    const chunks: Buffer[] = [];
-    p.stdout.on("data", (c: Buffer) => chunks.push(c));
-    p.on("error", reject);
-    p.on("close", () => {
-      const all = Buffer.concat(chunks), out = new Map<string, Buffer>();
-      let at = 0;
-      while (at < all.length) {
-        const nl = all.indexOf(10, at);
-        if (nl < 0) break;
-        const [sha, type, size] = all.subarray(at, nl).toString("utf8").split(" ");
-        if (type === "missing" || size === undefined) { at = nl + 1; continue; }
-        const n = Number(size);
-        out.set(sha, all.subarray(nl + 1, nl + 1 + n));
-        at = nl + 1 + n + 1;
+    let bytesRead = 0;
+    let headerBuf: Buffer = Buffer.alloc(0);
+    let currentSha = "";
+    let bodySize = 0;
+    let bodyGot = 0;
+    let bodyChunks: Buffer[] = [];
+    let state: "header" | "body" | "trailer" = "header";
+
+    p.stdout.on("data", (chunk: Buffer) => {
+      let off = 0;
+      while (off < chunk.length) {
+        if (state === "header") {
+          const nl = chunk.indexOf(10, off);
+          if (nl < 0) {
+            headerBuf = headerBuf.length ? Buffer.concat([headerBuf, chunk.subarray(off)]) : chunk.subarray(off);
+            return;
+          }
+          const lineBuf = headerBuf.length ? Buffer.concat([headerBuf, chunk.subarray(off, nl)]) : chunk.subarray(off, nl);
+          headerBuf = Buffer.alloc(0);
+          off = nl + 1;
+          const [sha, type, size] = lineBuf.toString("utf8").split(" ");
+          if (!sha || type === "missing" || size === undefined) continue;
+          const n = Number(size);
+          if (!Number.isFinite(n) || n < 0) continue;
+          currentSha = sha;
+          bodySize = n;
+          bodyGot = 0;
+          bodyChunks = [];
+          bytesRead += n;
+          if (n === 0) {
+            onBlob(currentSha, Buffer.alloc(0));
+            state = "trailer";
+          } else {
+            state = "body";
+          }
+        } else if (state === "body") {
+          const take = Math.min(bodySize - bodyGot, chunk.length - off);
+          const slice = chunk.subarray(off, off + take);
+          off += take;
+          bodyGot += take;
+          if (bodyGot === bodySize) {
+            const full = bodyChunks.length ? Buffer.concat([...bodyChunks, slice], bodySize) : slice;
+            bodyChunks = [];
+            onBlob(currentSha, full);
+            state = "trailer";
+          } else {
+            bodyChunks.push(slice);
+          }
+        } else {
+          off += 1;
+          state = "header";
+        }
       }
-      resolveIt(out);
     });
+    p.on("error", reject);
+    p.on("close", () => resolveIt(bytesRead));
+    p.stdin.on("error", () => { /* ignore EPIPE if git exits early */ });
     p.stdin.end(shas.join("\n") + "\n");
   });
+}
+
+/** Blobs' bytes, by SHA, from one `git cat-file --batch`. */
+function readBlobs(root: string, shas: string[]): Promise<Map<string, Buffer>> {
+  const out = new Map<string, Buffer>();
+  return streamBlobs(root, shas, (sha, buf) => {
+    out.set(sha, buf.byteLength === buf.buffer.byteLength ? buf : Buffer.from(buf));
+  }).then(() => out);
+}
+
+/** Extracts only the requested 1-based source lines from a blob without decoding the whole file. */
+export function extractLines(buf: Buffer, wanted: Iterable<number>, maxLineBytes = MAX_LINE_BYTES): Map<number, string> {
+  const out = new Map<number, string>();
+  const need = new Set<number>();
+  let max = 0;
+  for (const n of wanted) {
+    if (n >= 1) { need.add(n); if (n > max) max = n; }
+  }
+  if (!need.size) return out;
+  let lineNo = 1, start = 0;
+  while (start <= buf.length && lineNo <= max) {
+    const nl = buf.indexOf(10, start);
+    const end = nl < 0 ? buf.length : nl;
+    if (need.has(lineNo)) {
+      let s = start;
+      while (s < end && (buf[s] === 32 || buf[s] === 9)) s++;
+      const sliceEnd = Math.min(end, s + maxLineBytes);
+      out.set(lineNo, buf.subarray(s, sliceEnd).toString("utf8").trim());
+    }
+    if (nl < 0) break;
+    start = nl + 1;
+    lineNo++;
+  }
+  return out;
 }
 
 const storeKey = (root: string, path: string) => `${HEAD_PREFIX}${root}/${path}`;
@@ -166,6 +253,7 @@ async function buildGraph(root: string, store: CodeTags): Promise<Graph> {
     const tags = store.ofFile(storeKey(root, b.path));
     if (!tags) continue;
     const f = toFileTags(b.path, b.sha, tags);
+    f.size = b.size;
     const raw = mine.get(b.sha);
     if (raw) withBindings(f, raw, has);
     files.push(f);
@@ -450,9 +538,44 @@ export function fit(ranked: Ranked[], budget: number, lineOf: (path: string, lin
 }
 
 // ---------- One folder ----------
+type CachedLines = { byLine: Map<number, string>; bytes: number };
 const graphs = new Map<string, Promise<Graph>>(); // root → its graph, being built or built
-const lines = new Map<string, string[]>();         // blob SHA → its lines, for the definitions shown (a few hundred kept)
+const lines = new Map<string, CachedLines>();      // blob SHA → extracted def lines, LRU (oldest first)
+let lineCacheBytes = 0;
 const graphShas = new Map<string, string[]>();     // root → the blobs of its built graph: the bindings worth keeping
+
+const lineEntryBytes = (text: string) => text.length * 2 + 32;
+const cachedEntryBytes = (sha: string, byLine: Map<number, string>) => {
+  let n = sha.length * 2 + 64;
+  for (const text of byLine.values()) n += lineEntryBytes(text);
+  return n;
+};
+
+function putCachedLines(sha: string, additions: Map<number, string>, maxBytes = LINE_CACHE_BYTES): void {
+  if (!additions.size || maxBytes <= 0) return;
+  let entry = lines.get(sha);
+  if (entry) {
+    lines.delete(sha);
+    lineCacheBytes -= entry.bytes;
+    for (const [ln, text] of additions) {
+      if (entry.byLine.has(ln)) continue;
+      entry.byLine.set(ln, text);
+      entry.bytes += lineEntryBytes(text);
+    }
+  } else {
+    const byLine = new Map(additions);
+    entry = { byLine, bytes: cachedEntryBytes(sha, byLine) };
+  }
+  if (entry.bytes > maxBytes) return;
+  lines.set(sha, entry);
+  lineCacheBytes += entry.bytes;
+  while (lineCacheBytes > maxBytes && lines.size > 0) {
+    const oldestKey = lines.keys().next().value!;
+    const oldest = lines.get(oldestKey)!;
+    lines.delete(oldestKey);
+    lineCacheBytes -= oldest.bytes;
+  }
+}
 
 // The bindings of blobs no built graph has any more (an old commit's, a removed worktree's) go.
 function pruneBindings(): void {
@@ -504,19 +627,160 @@ export function graphOf(root: string, store: CodeTags): Promise<Graph> {
   return next;
 }
 
-async function lineReader(root: string, g: Graph, paths: string[]): Promise<(path: string, line: number) => string | undefined> {
-  const shaOf = new Map(g.files.map((f) => [f.path, f.sha]));
-  const missing = [...new Set(paths.map((p) => shaOf.get(p)).filter((s): s is string => !!s && !lines.has(s)))];
-  if (missing.length) {
-    const bytes = await readBlobs(root, missing).catch(() => new Map<string, Buffer>());
-    for (const [sha, b] of bytes) lines.set(sha, b.toString("utf8").split("\n"));
-    while (lines.size > 400) lines.delete(lines.keys().next().value!);
+export type BlobStreamer = (root: string, shas: string[], onBlob: (sha: string, buf: Buffer) => void) => Promise<number>;
+export type FitOptions = {
+  read?: BlobStreamer;
+  cacheBytes?: number;
+  batchBytes?: number;
+  batchDefs?: number;
+};
+export type FitResult = { text: string; bytesRead: number; filesRead: number };
+export type MapOptions = { store?: CodeTags; changed?: string[]; meaning?: boolean; meaningWait?: number };
+
+/**
+ * Fetches high-ranked candidates incrementally under a batch byte budget, extracts only the needed
+ * definition lines, pins them in a request-local map through `fit`, and promotes the highest-ranked
+ * files into the byte-bounded shared LRU cache.
+ */
+export async function fitRanked(
+  root: string,
+  g: Graph,
+  ranked: Ranked[],
+  budget: number,
+  opts: FitOptions = {},
+): Promise<FitResult> {
+  const maxK = Math.min(ranked.length, Math.ceil(budget / 8));
+  if (budget <= 0 || maxK <= 0) return { text: "", bytesRead: 0, filesRead: 0 };
+
+  const streamer = opts.read ?? streamBlobs;
+  const maxCacheBytes = opts.cacheBytes ?? LINE_CACHE_BYTES;
+  const maxBatchBytes = opts.batchBytes ?? READ_BATCH_BYTES;
+  const batchDefs = Math.max(1, opts.batchDefs ?? READ_BATCH_DEFS);
+
+  const fileByPath = new Map(g.files.map((f) => [f.path, f]));
+  const local = new Map<string, Map<number, string>>();
+  const missingShas = new Set<string>();
+  const pinLine = (sha: string, ln: number, text: string) => {
+    let m = local.get(sha);
+    if (!m) { m = new Map(); local.set(sha, m); }
+    m.set(ln, text);
+  };
+  const lineOf = (path: string, line: number): string | undefined => {
+    const sha = fileByPath.get(path)?.sha;
+    return sha ? local.get(sha)?.get(line) : undefined;
+  };
+
+  let loaded = 0;
+  let prevGood = 0;
+  let prevText = "";
+  let bytesRead = 0;
+  let filesRead = 0;
+  let finalText = "";
+
+  while (loaded < maxK) {
+    const toFetch = new Map<string, Set<number>>();
+    let batchBytes = 0;
+    let next = loaded;
+    const stepDefs = prevGood > 0 && prevText.length > 0
+      ? Math.max(1, Math.min(batchDefs, Math.ceil((budget - prevText.length) / (prevText.length / prevGood)) + 8))
+      : batchDefs;
+
+    while (next < maxK && next - loaded < stepDefs) {
+      const d = ranked[next];
+      const f = fileByPath.get(d.path);
+      if (f && !missingShas.has(f.sha)) {
+        const sha = f.sha;
+        if (!local.get(sha)?.has(d.line)) {
+          const cached = lines.get(sha)?.byLine.get(d.line);
+          if (cached !== undefined) {
+            pinLine(sha, d.line, cached);
+          } else {
+            // If we already gathered cache hits in this step, check if they suffice before fetching misses.
+            if (toFetch.size === 0 && next > loaded) break;
+            const est = f.size ?? 4096;
+            if (!toFetch.has(sha)) {
+              if (toFetch.size > 0 && batchBytes + est > maxBatchBytes) break;
+              toFetch.set(sha, new Set());
+              batchBytes += est;
+            }
+            const want = toFetch.get(sha)!;
+            want.add(d.line);
+            if (f.defs.length <= MAX_PREFETCH_DEFS) {
+              for (const def of f.defs) want.add(def.line);
+            }
+          }
+        }
+      }
+      next++;
+    }
+
+    if (toFetch.size > 0) {
+      const shas = [...toFetch.keys()];
+      const seen = new Set<string>();
+      filesRead += shas.length;
+      const got = await streamer(root, shas, (sha, buf) => {
+        seen.add(sha);
+        const want = toFetch.get(sha);
+        if (!want) return;
+        const extracted = extractLines(buf, want);
+        for (const ln of want) pinLine(sha, ln, extracted.get(ln) ?? "");
+      }).catch(() => 0);
+      bytesRead += got;
+      for (const sha of shas) if (!seen.has(sha)) missingShas.add(sha);
+    }
+
+    loaded = next;
+    const rendered = render(ranked, loaded, lineOf);
+    if (rendered.length > budget) {
+      let lo = prevGood, hi = loaded - 1, best = prevText;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        const text = render(ranked, mid, lineOf);
+        if (text.length <= budget) { lo = mid; best = text; } else hi = mid - 1;
+      }
+      finalText = lo ? (best || render(ranked, lo, lineOf)) : "";
+      break;
+    }
+    prevGood = loaded;
+    prevText = rendered;
+    if (loaded === maxK) finalText = prevText;
   }
-  return (path, line) => { const s = shaOf.get(path); return s ? lines.get(s)?.[line - 1] : undefined; };
+
+  // Promote the highest-ranked files into the shared LRU cache (rank 0 = MRU) within maxCacheBytes.
+  if (maxCacheBytes > 0) {
+    const orderedShas: string[] = [];
+    const seenSha = new Set<string>();
+    for (let i = 0; i < loaded; i++) {
+      const sha = fileByPath.get(ranked[i].path)?.sha;
+      if (!sha || seenSha.has(sha)) continue;
+      seenSha.add(sha);
+      orderedShas.push(sha);
+    }
+    const keep: [string, Map<number, string>][] = [];
+    let remaining = maxCacheBytes;
+    for (const sha of orderedShas) {
+      const map = local.get(sha);
+      if (!map || !map.size) continue;
+      const existing = lines.get(sha);
+      const merged = existing ? new Map([...existing.byLine, ...map]) : map;
+      const sz = cachedEntryBytes(sha, merged);
+      if (sz > remaining) continue;
+      keep.push([sha, merged]);
+      remaining -= sz;
+    }
+    for (let i = keep.length - 1; i >= 0; i--) {
+      putCachedLines(keep[i][0], keep[i][1], maxCacheBytes);
+    }
+  }
+
+  return { text: finalText, bytesRead, filesRead };
 }
 
-/** The map of one folder for a task, as text within budget (no heading). named: the task pointed at something here. */
-export async function mapOf(root: string, task: string, budget: number, opts: { store?: CodeTags; changed?: string[]; meaning?: boolean; meaningWait?: number } = {}): Promise<{ text: string; named: boolean }> {
+async function rankFor(
+  root: string,
+  task: string,
+  opts: MapOptions = {},
+): Promise<{ g: Graph; ranked: Ranked[]; named: boolean }> {
   const store = opts.store ?? storeFor(root);
   const g = await graphOf(root, store);
   const focus = focusOf(task, opts.changed);
@@ -525,10 +789,15 @@ export async function mapOf(root: string, task: string, budget: number, opts: { 
   // When the task points somewhere, only what scores near the top: past that it's the rest of the
   // repo, which costs its tokens on every turn and tells the model nothing.
   const ranked = named ? all.ranked.filter((d, i) => i < MIN_SHOWN || d.rank >= CUT * all.ranked[0].rank) : all.ranked;
-  if (!ranked.length) return { text: "", named };
-  const top = [...new Set(ranked.slice(0, Math.ceil(budget / 8)).map((d) => d.path))];
-  const lineOf = await lineReader(root, g, top);
-  return { text: fit(ranked, budget, lineOf), named };
+  return { g, ranked, named };
+}
+
+/** The map of one folder for a task, as text within budget (no heading). named: the task pointed at something here. */
+export async function mapOf(root: string, task: string, budget: number, opts: MapOptions = {}): Promise<{ text: string; named: boolean }> {
+  const { g, ranked, named } = await rankFor(root, task, opts);
+  if (!ranked.length || budget <= 0) return { text: "", named };
+  const { text } = await fitRanked(root, g, ranked, budget);
+  return { text, named };
 }
 
 /**
@@ -568,15 +837,17 @@ export async function codeMapBlock(places: MapPlace[], task: string, opts: { cha
   if (!places.length) return "";
   const total = opts.budget ?? MAP_BUDGET;
   const each = Math.floor(total / places.length);
-  const maps = await Promise.all(places.map(async (p) => {
+  const rankedPlaces = await Promise.all(places.map(async (p) => {
     const changed = opts.changed ? await changedFiles(p.root) : undefined;
-    return { p, changed, ...(await mapOf(p.root, task, each, { store: (opts.store ?? linkStore)(p), changed, meaningWait: MEANING_MS })) };
+    const r = await rankFor(p.root, task, { store: (opts.store ?? linkStore)(p), changed, meaningWait: MEANING_MS });
+    return { p, ...r };
   }));
-  let shown = maps;
-  if (!maps.some((m) => m.named) && total > 0) {
-    // The task names nothing here: a wider look at the folders' shape, up to twice the budget.
-    shown = await Promise.all(maps.map(async (m) => ({ ...m, ...(await mapOf(m.p.root, task, each * 2, { store: (opts.store ?? linkStore)(m.p), changed: m.changed, meaningWait: MEANING_MS })) })));
-  }
+  // When the task names nothing in any folder, a wider look at the folders' shape, up to twice the budget.
+  const perPlace = !rankedPlaces.some((m) => m.named) && total > 0 ? each * 2 : each;
+  const shown = await Promise.all(rankedPlaces.map(async (m) => ({
+    p: m.p,
+    text: m.ranked.length && perPlace > 0 ? (await fitRanked(m.p.root, m.g, m.ranked, perPlace)).text : "",
+  })));
   const sections = shown.filter((m) => m.text).map((m) => `### links/${m.p.name}/\n${m.text}`);
   if (!sections.length) return "";
   return "## Code map (as of HEAD)\n" +
@@ -685,6 +956,6 @@ export function warmAtStart(): void {
 }
 
 /** For tests: forget the graphs kept in memory. */
-export function resetMaps(): void { graphs.clear(); lines.clear(); bindingsOf.clear(); graphShas.clear(); }
+export function resetMaps(): void { graphs.clear(); lines.clear(); lineCacheBytes = 0; bindingsOf.clear(); graphShas.clear(); }
 /** For tests: how much is held in memory. */
-export const mapsHeld = () => ({ graphs: [...graphs.keys()], bindings: bindingsOf.size });
+export const mapsHeld = () => ({ graphs: [...graphs.keys()], bindings: bindingsOf.size, lineFiles: lines.size, lineBytes: lineCacheBytes });
