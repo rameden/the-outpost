@@ -30,6 +30,23 @@ let sprintsOverride: unknown[] | null = null;
 let sprintIssuePages: { issues: unknown[]; total: number }[] | null = null;
 let commentsByKey: Record<string, unknown[]> = {};
 let changelogByKey: Record<string, unknown[]> = {};
+let changelogDelayMs = 0;
+let commentDelayMs = 0;
+let changelogFailByKey: Record<string, { status: number; body?: unknown }> = {};
+let commentFailByKey: Record<string, { status: number; body?: unknown }> = {};
+let inFlightChangelogs = 0;
+let inFlightComments = 0;
+let peakEnrichConcurrency = 0;
+let batchesOverlapped = false;
+let pendingEnrich = 0;
+const drainWaiters: (() => void)[] = [];
+function waitEnrichIdle(): Promise<void> {
+  return pendingEnrich === 0 ? Promise.resolve() : new Promise((ok) => drainWaiters.push(ok));
+}
+function finishEnrich() {
+  pendingEnrich--;
+  if (pendingEnrich === 0) while (drainWaiters.length) drainWaiters.shift()!();
+}
 let boardsPages: { values: unknown[]; isLast: boolean; total: number }[] | null = null;
 let boardLocation: { projectKey?: string; projectName?: string } | null = { projectKey: "MP", projectName: "Mira Platform" };
 let assignableList: unknown[] = [];
@@ -235,11 +252,31 @@ const server = http.createServer((req, res) => {
       return json(200, DEFAULT_FIELDS);
     }
 
+    const respondEnrich = (kind: "changelog" | "comment", delayMs: number, send: () => void) => {
+      pendingEnrich++;
+      if (kind === "changelog") inFlightChangelogs++;
+      else inFlightComments++;
+      peakEnrichConcurrency = Math.max(peakEnrichConcurrency, inFlightChangelogs + inFlightComments);
+      if (inFlightChangelogs > 0 && inFlightComments > 0) batchesOverlapped = true;
+      const done = () => {
+        if (kind === "changelog") inFlightChangelogs--;
+        else inFlightComments--;
+        send();
+        finishEnrich();
+      };
+      if (delayMs > 0) setTimeout(done, delayMs);
+      else done();
+    };
+
     const clMatch = path.match(/^\/rest\/api\/3\/issue\/([^/]+)\/changelog$/);
     if (clMatch) {
       const key = decodeURIComponent(clMatch[1]);
-      const values = changelogByKey[key] ?? [];
-      return json(200, { startAt: 0, maxResults: 100, total: values.length, isLast: true, values });
+      const fail = changelogFailByKey[key];
+      return respondEnrich("changelog", fail ? 0 : changelogDelayMs, () => {
+        if (fail) return json(fail.status, fail.body ?? { errorMessages: [`Changelog error for ${key}`] });
+        const values = changelogByKey[key] ?? [];
+        return json(200, { startAt: 0, maxResults: 100, total: values.length, isLast: true, values });
+      });
     }
 
     const assignMatch = path.match(/^\/rest\/api\/3\/issue\/([^/]+)\/assignee$/);
@@ -255,7 +292,11 @@ const server = http.createServer((req, res) => {
     if (issueMatch) {
       const key = decodeURIComponent(issueMatch[1]);
       if (u.searchParams.get("fields") === "assignee") return json(200, { id: key, key, fields: { assignee: assigneeNow[key] ?? null } });
-      return json(200, { id: key, key, fields: { comment: { comments: commentsByKey[key] ?? [] } } });
+      const fail = commentFailByKey[key];
+      return respondEnrich("comment", fail ? 0 : commentDelayMs, () => {
+        if (fail) return json(fail.status, fail.body ?? { errorMessages: [`Comment error for ${key}`] });
+        return json(200, { id: key, key, fields: { comment: { comments: commentsByKey[key] ?? [] } } });
+      });
     }
 
     if (path === "/rest/api/3/user/assignable/search") {
@@ -291,6 +332,14 @@ beforeEach(async () => {
   assignErrorBody = { errorMessages: ["User cannot be assigned to this issue."] };
   assigneeNow = Object.fromEntries(DEFAULT_ISSUES.map((i) => [i.key, (i.fields as { assignee?: Holder }).assignee ?? null]));
   changelogByKey = {};
+  changelogDelayMs = 0;
+  commentDelayMs = 0;
+  changelogFailByKey = {};
+  commentFailByKey = {};
+  inFlightChangelogs = 0;
+  inFlightComments = 0;
+  peakEnrichConcurrency = 0;
+  batchesOverlapped = false;
   commentsByKey = {
     "MP-101": [
       { created: "2026-12-08T10:00:00.000Z", body: doc(p("Older comment")) },
@@ -780,4 +829,145 @@ test("POST /api/jira/standup/assign with a stale expected answers 409 with the c
   assert.equal(fresh.status, 200);
   assert.equal(((await fresh.json()) as { ticket: { assignee: string } }).ticket.assignee, "acc-bob");
   assert.deepEqual(putsTo("MP-102").map((s) => s.body), [{ accountId: "acc-bob" }]);
+});
+
+function makeEnrichIssue(key: string, opts: { truncated?: boolean; flagged?: boolean } = {}) {
+  return {
+    id: key,
+    key,
+    fields: {
+      summary: `Summary for ${key}`,
+      issuetype: { name: "Story" },
+      status: { id: "200", name: "Building", statusCategory: { key: "indeterminate" } },
+      assignee: { accountId: "acc-alice", displayName: "Alice Park" },
+      created: "2026-12-01T09:00:00.000Z",
+      flagged: opts.flagged === true,
+    },
+    changelog: opts.truncated
+      ? { total: 50, histories: [{ created: "2026-12-02T00:00:00.000Z", items: [{ field: "summary" }] }] }
+      : { total: 1, histories: [{ created: "2026-12-09T10:00:00.000Z", items: [{ field: "status", toString: "Building" }] }] },
+  };
+}
+
+test("loadStandup overlaps changelog and flagged-comment enrichment within one shared 6-slot pool", async () => {
+  // Part A: 2 truncated changelogs + 2 flagged comments (MP-302 needs both).
+  // With 120ms delay per request, serial batches would take >= 240ms; concurrent takes ~120ms.
+  const issues = [
+    makeEnrichIssue("MP-301", { truncated: true }),
+    makeEnrichIssue("MP-302", { truncated: true, flagged: true }),
+    makeEnrichIssue("MP-303", { flagged: true }),
+  ];
+  sprintIssuePages = [{ issues, total: issues.length }];
+  changelogByKey = {
+    "MP-301": [{ created: "2026-12-11T08:00:00.000Z", items: [{ field: "status", toString: "Building" }] }],
+    "MP-302": [{ created: "2026-12-12T09:00:00.000Z", items: [{ field: "status", toString: "Building" }] }],
+  };
+  commentsByKey = {
+    "MP-302": [{ created: "2026-12-12T10:00:00.000Z", body: doc(p("Blocked on API deploy")) }],
+    "MP-303": [{ created: "2026-12-12T11:00:00.000Z", body: doc(p("Waiting on QA")) }],
+  };
+  changelogDelayMs = 120;
+  commentDelayMs = 120;
+
+  const t0 = performance.now();
+  const res = await standup.loadStandup();
+  const elapsed = performance.now() - t0;
+
+  assert.equal(batchesOverlapped, true, "changelog and flagged-comment requests must overlap in flight");
+  assert.ok(elapsed < 220, `expected concurrent time near max (~120ms), not sum (>=240ms); got ${elapsed.toFixed(1)}ms`);
+  assert.ok(peakEnrichConcurrency <= 6, `peak concurrency exceeded 6: ${peakEnrichConcurrency}`);
+
+  // Result order, shape, enriched fields, and Jira request counts stay identical.
+  assert.deepEqual(res.tickets.map((t) => t.key), ["MP-301", "MP-302", "MP-303"]);
+  assert.equal(res.tickets[0].since, "2026-12-11T08:00:00.000Z");
+  assert.equal(res.tickets[0].flagNote, null);
+  assert.equal(res.tickets[1].since, "2026-12-12T09:00:00.000Z");
+  assert.equal(res.tickets[1].flagNote, "Blocked on API deploy");
+  assert.equal(res.tickets[2].since, "2026-12-09T10:00:00.000Z");
+  assert.equal(res.tickets[2].flagNote, "Waiting on QA");
+  assert.equal(seen.filter((s) => s.url.endsWith("/changelog?startAt=0&maxResults=100")).length, 2);
+  assert.equal(seen.filter((s) => s.url.endsWith("?fields=comment")).length, 2);
+
+  // Part B: 5 changelogs + 5 comments (10 total) must overlap while capping combined concurrency at 6.
+  seen.length = 0;
+  peakEnrichConcurrency = 0;
+  batchesOverlapped = false;
+  const many = [
+    ...Array.from({ length: 5 }, (_, i) => makeEnrichIssue(`MP-31${i}`, { truncated: true })),
+    ...Array.from({ length: 5 }, (_, i) => makeEnrichIssue(`MP-32${i}`, { flagged: true })),
+  ];
+  sprintIssuePages = [{ issues: many, total: many.length }];
+  changelogByKey = Object.fromEntries(
+    Array.from({ length: 5 }, (_, i) => [`MP-31${i}`, [{ created: `2026-12-11T0${i}:00:00.000Z`, items: [{ field: "status", toString: "Building" }] }]]),
+  );
+  commentsByKey = Object.fromEntries(
+    Array.from({ length: 5 }, (_, i) => [`MP-32${i}`, [{ created: "2026-12-12T10:00:00.000Z", body: doc(p(`Flag note ${i}`)) }]]),
+  );
+  changelogDelayMs = 35;
+  commentDelayMs = 35;
+
+  const res2 = await standup.loadStandup();
+  assert.equal(batchesOverlapped, true, "large batches should still interleave and overlap");
+  assert.equal(peakEnrichConcurrency, 6, "shared pool must use up to 6 slots and never exceed 6");
+  assert.deepEqual(res2.tickets.map((t) => t.key), many.map((i) => i.key));
+  assert.equal(res2.tickets[4].since, "2026-12-11T04:00:00.000Z");
+  assert.equal(res2.tickets[9].flagNote, "Flag note 4");
+  assert.equal(seen.filter((s) => s.url.endsWith("/changelog?startAt=0&maxResults=100")).length, 5);
+  assert.equal(seen.filter((s) => s.url.endsWith("?fields=comment")).length, 5);
+});
+
+test("loadStandup fails with JiraError when either enrichment batch fails and stops queuing remaining work", async () => {
+  const issues = [
+    makeEnrichIssue("MP-401", { truncated: true }),
+    makeEnrichIssue("MP-402", { truncated: true }),
+    makeEnrichIssue("MP-403", { flagged: true }),
+    makeEnrichIssue("MP-404", { flagged: true }),
+  ];
+  sprintIssuePages = [{ issues, total: issues.length }];
+  changelogByKey = {
+    "MP-401": [{ created: "2026-12-11T08:00:00.000Z", items: [{ field: "status", toString: "Building" }] }],
+    "MP-402": [{ created: "2026-12-11T09:00:00.000Z", items: [{ field: "status", toString: "Building" }] }],
+  };
+  commentsByKey = {
+    "MP-403": [{ created: "2026-12-12T10:00:00.000Z", body: doc(p("Blocked")) }],
+    "MP-404": [{ created: "2026-12-12T11:00:00.000Z", body: doc(p("Still blocked")) }],
+  };
+
+  // Changelog batch failure rejects loadStandup with the JiraError.
+  changelogFailByKey = { "MP-401": { status: 500, body: { errorMessages: ["Changelog store unavailable"] } } };
+  await assert.rejects(
+    standup.loadStandup(),
+    (e: unknown) => e instanceof jira.JiraError && e.status === 500 && /Changelog store unavailable/.test(e.message),
+  );
+  await waitEnrichIdle();
+
+  // Flagged-comment batch failure rejects loadStandup with the JiraError.
+  changelogFailByKey = {};
+  commentFailByKey = { "MP-403": { status: 500, body: { errorMessages: ["Comment lookup failed"] } } };
+  await assert.rejects(
+    standup.loadStandup(),
+    (e: unknown) => e instanceof jira.JiraError && e.status === 500 && /Comment lookup failed/.test(e.message),
+  );
+  await waitEnrichIdle();
+
+  // When an early request fails in a queue larger than 6, queued items past the active slots aren't started.
+  seen.length = 0;
+  commentFailByKey = {};
+  const many = [
+    ...Array.from({ length: 6 }, (_, i) => makeEnrichIssue(`MP-41${i}`, { truncated: true })),
+    ...Array.from({ length: 6 }, (_, i) => makeEnrichIssue(`MP-42${i}`, { flagged: true })),
+  ];
+  sprintIssuePages = [{ issues: many, total: many.length }];
+  changelogFailByKey = { "MP-410": { status: 403, body: { errorMessages: ["Forbidden changelog"] } } };
+  changelogDelayMs = 35;
+  commentDelayMs = 35;
+
+  await assert.rejects(
+    standup.loadStandup(),
+    (e: unknown) => e instanceof jira.JiraError && e.status === 403 && /Forbidden changelog/.test(e.message),
+  );
+  await waitEnrichIdle();
+
+  const enrichCalls = seen.filter((s) => s.url.includes("/changelog?") || s.url.endsWith("?fields=comment"));
+  assert.ok(enrichCalls.length <= 6, `expected fail-fast pool to skip queued work after failure, got ${enrichCalls.length} requests`);
 });

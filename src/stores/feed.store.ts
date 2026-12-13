@@ -4,9 +4,9 @@
 // down is closed off: an unanswered approval is marked as ended by the camp closing, and an unfinished expedition as
 // interrupted, so nothing in the reloaded feed looks like it's still waiting or running.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import type { CampEvent } from "../services/run/events.service.js";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { appendLine, writeAtomic } from "../utils/atomic.js";
 import { a } from "../services/crew/words.service.js";
 import { archiveText } from "./archive.store.js";
 import { redact } from "../utils/redact.js";
@@ -26,11 +26,100 @@ export function saveToFeed(e: CampEvent) {
   } catch { /* the live feed still works */ }
 }
 
+export const FEED_LOAD_CHUNK = 64 * 1024;
+export const FEED_SINCE_CHUNK = 1_000_000;
+const MAX_SINCE_BYTES = 24_000_000;
+
+// Scan non-empty UTF-8 lines of a file backwards in chunks without loading the whole file or
+// re-copying earlier chunks. Partial lines (including split multi-byte UTF-8 sequences) stay as
+// raw bytes in `carry` until their leading newline (or byte 0) is read. Return false from `onLine`
+// or `onChunk` to stop early.
+export function readLinesBackwards(
+  path: string,
+  chunkSize: number,
+  onLine: (line: string) => boolean | void,
+  onChunk?: (bytesRead: number) => boolean | void,
+): void {
+  let fd: number;
+  try { fd = openSync(path, "r"); } catch { return; }
+  try {
+    const size = fstatSync(fd).size;
+    if (size <= 0) return;
+    const step = Math.max(1, chunkSize);
+    const buf = Buffer.allocUnsafe(Math.min(step, size));
+    let from = size;
+    let bytesRead = 0;
+    let carry: Buffer[] = []; // raw slices of a line split across chunk edges, newest first
+
+    while (from > 0) {
+      const want = Math.min(step, from);
+      from -= want;
+      const n = readSync(fd, buf, 0, want, from);
+      if (n <= 0) break;
+      bytesRead += n;
+      const slice = buf.subarray(0, n);
+      const lastNl = slice.lastIndexOf(10);
+
+      if (lastNl < 0) {
+        if (from > 0) {
+          carry.push(Buffer.from(slice));
+        } else {
+          const line = carry.length
+            ? Buffer.concat([slice, ...carry.reverse()]).toString("utf8")
+            : slice.toString("utf8");
+          carry = [];
+          if (line && onLine(line) === false) return;
+        }
+        if (onChunk?.(bytesRead) === false) return;
+        continue;
+      }
+
+      // Line after this chunk's last newline, stitched with any carry from newer chunks.
+      const tailLen = n - (lastNl + 1);
+      if (tailLen > 0 || carry.length > 0) {
+        let line: string;
+        if (!carry.length) {
+          line = slice.toString("utf8", lastNl + 1, n);
+        } else if (tailLen === 0 && carry.length === 1) {
+          line = carry[0].toString("utf8");
+        } else {
+          line = Buffer.concat([slice.subarray(lastNl + 1, n), ...carry.reverse()]).toString("utf8");
+        }
+        carry = [];
+        if (line && onLine(line) === false) return;
+      }
+
+      // Complete lines strictly within this chunk, newest first.
+      const firstNl = from > 0 ? slice.indexOf(10) : 0;
+      let end = lastNl;
+      while (end > firstNl) {
+        const nl = slice.lastIndexOf(10, end - 1);
+        const start = nl + 1;
+        if (start < end && onLine(slice.toString("utf8", start, end)) === false) return;
+        if (nl < 0) break;
+        end = nl;
+      }
+
+      // Partial line at the start of this chunk waits for the next (older) chunk.
+      if (from > 0 && firstNl > 0) carry.push(Buffer.from(slice.subarray(0, firstNl)));
+
+      if (onChunk?.(bytesRead) === false) return;
+    }
+  } finally { closeSync(fd); }
+}
+
 export function loadFeed(limit: number): CampEvent[] {
   if (!existsSync(FEED_PATH)) return [];
-  const events = readJsonl<CampEvent>(FEED_PATH);
+  const rev: CampEvent[] = [];
+  if (limit > 0) {
+    readLinesBackwards(FEED_PATH, FEED_LOAD_CHUNK, (line) => {
+      try { rev.push(JSON.parse(line) as CampEvent); } catch { /* a torn line */ }
+      return rev.length < limit;
+    });
+    rev.reverse();
+  }
   // Don't start the reloaded feed in the middle of an expedition.
-  let recent = events.slice(-limit);
+  let recent = rev;
   const firstStart = recent.findIndex((e) => e.type === "expedition_start");
   if (recent.length === limit && firstStart > 0) recent = recent.slice(firstStart);
 
@@ -67,30 +156,34 @@ export function loadFeed(limit: number): CampEvent[] {
 // costs nothing. It never starts part-way through an expedition: what belongs to one that set
 // out earlier is left out. What was still open at the end is left open, as it was.
 export function feedSince(since: number, limit = 6000): CampEvent[] {
-  if (!existsSync(FEED_PATH)) return [];
-  const parse = (l: string): CampEvent[] => { try { const e = JSON.parse(l) as CampEvent; return e && typeof e === "object" && e.time ? [e] : []; } catch { return []; } };
-  const fd = openSync(FEED_PATH, "r");
-  let got = Buffer.alloc(0), from = statSync(FEED_PATH).size;
-  try {
-    while (from > 0) {
-      const to = from;
-      from = Math.max(0, from - SINCE_CHUNK);
-      const buf = Buffer.alloc(to - from);
-      readSync(fd, buf, 0, buf.length, from);
-      got = Buffer.concat([buf, got]);
-      const start = from > 0 ? got.indexOf(10) + 1 : 0; // (the first line is cut short unless this is the start of the file)
-      const end = got.indexOf(10, start);
-      const [first] = parse(got.subarray(start, end < 0 ? got.length : end).toString("utf8"));
-      if ((first && Date.parse(first.time) < since) || got.length > 24_000_000) break;
-    }
-  } finally { closeSync(fd); }
-  const text = got.subarray(from > 0 ? got.indexOf(10) + 1 : 0).toString("utf8");
-  let events = text.split("\n").flatMap((l) => (l ? parse(l) : [])).filter((e) => Date.parse(e.time) >= since);
-  if (events.length > limit) events = events.slice(-limit);
-  const began = new Set(events.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
-  return events.filter((e) => e.type === "expedition_start" || !e.expeditionId || began.has(e.expeditionId));
+  if (!existsSync(FEED_PATH) || limit <= 0) return [];
+  const rev: CampEvent[] = [];
+  let oldestInChunk: number | undefined;
+  readLinesBackwards(
+    FEED_PATH,
+    FEED_SINCE_CHUNK,
+    (line) => {
+      let e: CampEvent;
+      try { e = JSON.parse(line) as CampEvent; } catch { return; }
+      if (!e || typeof e !== "object" || !e.time) return;
+      const t = Date.parse(e.time);
+      if (!Number.isNaN(t)) oldestInChunk = t;
+      if (t >= since) {
+        rev.push(e);
+        if (rev.length >= limit) return false;
+      }
+    },
+    (bytesRead) => {
+      const stop = (oldestInChunk !== undefined && oldestInChunk < since) || bytesRead > MAX_SINCE_BYTES;
+      oldestInChunk = undefined;
+      return !stop;
+    },
+  );
+  rev.reverse();
+  const began = new Set(rev.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
+  return rev.filter((e) => e.type === "expedition_start" || !e.expeditionId || began.has(e.expeditionId));
 }
-const SINCE_CHUNK = 1_000_000;
+const SINCE_CHUNK = FEED_SINCE_CHUNK;
 
 // A page of older runs, for a page that let its oldest finished cards go (ui/src/feed/reducer.ts,
 // trimFeed): the `runs` newest expeditions that started below seq `before`, each whole (its start,
