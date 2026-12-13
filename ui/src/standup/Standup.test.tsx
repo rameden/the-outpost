@@ -25,6 +25,7 @@ import { newNote as newSidebarNote, notesNow, resetNotes as resetSidebarNotes } 
 import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { STANDUP_NOW, makeStandup, makeStandupCamp, makeTicket } from "./standup.fixtures.ts";
 import { OPEN_WORK_PATH, OPEN_WORK_READY } from "./popout.ts";
+import { STANDUP_GROUP_DRAG, STANDUP_MEMBER_DRAG } from "./PeoplePanel.tsx";
 import { Standup } from "./Standup.tsx";
 
 vi.mock("../services/standup.service.ts", () => ({
@@ -403,7 +404,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
   });
 });
 
-describe("People management (add, order, hide)", () => {
+describe("Teams management (add, order, hide)", () => {
   test("reorders, hides, unhides, and adds people via the standup settings route", async () => {
     const small = makeStandup({
       people: [
@@ -426,8 +427,8 @@ describe("People management (add, order, hide)", () => {
     render(<Standup S={makeStandupCamp()} onClose={() => {}} onRefreshCamp={onRefreshCamp} now={STANDUP_NOW} />);
     await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
 
-    fireEvent.click(screen.getByRole("button", { name: "People" }));
-    const panel = await screen.findByRole("dialog", { name: "People on the route" });
+    fireEvent.click(screen.getByRole("button", { name: "Teams" }));
+    const panel = await screen.findByRole("dialog", { name: "Teams on the route" });
     expect(await within(panel).findByText("Sam Rivera")).toBeTruthy();
 
     // Move Dana up (reorders Dana ahead of Ryley).
@@ -463,9 +464,9 @@ describe("People management (add, order, hide)", () => {
     }));
     expect(await within(panel).findByRole("button", { name: "Show Dana Alvarez" })).toBeTruthy();
 
-    // Esc closes the People panel without closing Standup.
+    // Esc closes the Teams panel without closing Standup.
     fireEvent.keyDown(screen.getByRole("dialog", { name: /^Standup:/ }), { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "People on the route" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Teams on the route" })).toBeNull();
     expect(screen.getByRole("dialog", { name: /^Standup:/ })).toBeTruthy();
   });
 });
@@ -965,9 +966,9 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     // No shaded group bands on the route before any groups are assigned.
     expect(document.querySelector(".su-group-bands")).toBeNull();
 
-    // Open People panel and create Engineers & QA via one-click seed suggestions, plus a custom group.
-    fireEvent.click(screen.getByRole("button", { name: "People" }));
-    const panel = await screen.findByRole("dialog", { name: "People on the route" });
+    // Open Teams panel and create Engineers & QA via one-click seed suggestions, plus a custom group.
+    fireEvent.click(screen.getByRole("button", { name: "Teams" }));
+    const panel = await screen.findByRole("dialog", { name: "Teams on the route" });
     fireEvent.click(within(panel).getByRole("button", { name: "+ Engineers" }));
     fireEvent.click(within(panel).getByRole("button", { name: "+ QA" }));
     // Created suggestions disappear; UX and Exec remain offered.
@@ -985,8 +986,9 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     fireEvent.click(within(panel).getByRole("button", { name: "Add group" }));
     expect(within(panel).getByRole("alert").textContent).toMatch(/already exists/i);
 
-    // Rename "Design" -> "Product Design".
-    fireEvent.click(within(panel).getByRole("button", { name: "Rename group Design" }));
+    // Rename "Design" -> "Product Design" via its ⋯ overflow menu.
+    fireEvent.click(within(panel).getByRole("button", { name: "Options for Design" }));
+    fireEvent.click(within(panel).getByRole("menuitem", { name: "Rename…" }));
     const renameInput = within(panel).getByLabelText("Rename Design") as HTMLInputElement;
     fireEvent.change(renameInput, { target: { value: "Product Design" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Save" }));
@@ -1021,10 +1023,11 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     // Stop aria-label includes the group name (colour is not the only cue).
     expect(within(route).getByRole("button", { name: /Ryley Ameden \(Engineers\):/ })).toBeTruthy();
 
-    // Manual reorder within People panel: Ryley cannot move down out of Engineers? Wait: Ryley is 0, Kira is 1 in Engineers,
-    // so Kira's Move down (into QA) is disabled, while Move group QA up reorders whole groups!
+    // Manual reorder within Teams panel: Kira's Move down (into QA) is disabled, while Move up in QA's ⋯ menu reorders whole groups.
     expect((within(panel).getByRole("button", { name: "Move Kira Wu down" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(within(panel).getByRole("button", { name: "Move group QA up" }));
+    mockedSave.mockClear();
+    fireEvent.click(within(panel).getByRole("button", { name: "Options for QA" }));
+    fireEvent.click(within(panel).getByRole("menuitem", { name: "Move up" }));
     await waitFor(() => expect(mockedSave).toHaveBeenCalledWith({
       people: [
         { id: "acc-da", name: "Dana Alvarez" },
@@ -1035,7 +1038,7 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
       hidden: [],
     }));
 
-    // Close People panel and open View All: sections are grouped by team group with Ungrouped at the end.
+    // Close Teams panel and open View All: sections are grouped by team group with Ungrouped at the end.
     fireEvent.click(within(panel).getByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByRole("button", { name: "All team" }));
     const allSection = screen.getByRole("region", { name: "All team members" });
@@ -1055,11 +1058,13 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     const engIndices = [savedOrder.indexOf("acc-ra"), savedOrder.indexOf("acc-kw")].sort((a, b) => a - b);
     expect(engIndices[1] - engIndices[0]).toBe(1); // Engineers stay contiguous
 
-    // Deleting QA moves Dana back to Ungrouped (and deleting unused Product Design works cleanly).
-    fireEvent.click(screen.getByRole("button", { name: "People" }));
-    const panel2 = await screen.findByRole("dialog", { name: "People on the route" });
-    fireEvent.click(within(panel2).getByRole("button", { name: "Delete group Product Design" }));
-    fireEvent.click(within(panel2).getByRole("button", { name: "Delete group QA" }));
+    // Deleting QA via its ⋯ menu moves Dana back to Ungrouped (and deleting unused Product Design works cleanly).
+    fireEvent.click(screen.getByRole("button", { name: "Teams" }));
+    const panel2 = await screen.findByRole("dialog", { name: "Teams on the route" });
+    fireEvent.click(within(panel2).getByRole("button", { name: "Options for Product Design" }));
+    fireEvent.click(within(panel2).getByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(within(panel2).getByRole("button", { name: "Options for QA" }));
+    fireEvent.click(within(panel2).getByRole("menuitem", { name: "Delete" }));
     expect(loadStandupGroups(10).groups.map((g) => g.id)).toEqual([engId]);
     expect(loadStandupGroups(10).members).toEqual({ "acc-ra": engId, "acc-kw": engId });
     expect(pdId).not.toBe(engId);
@@ -1091,7 +1096,7 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     expect(loadStandupGroups(10).groups[0].name).toBe("Core");
   });
 
-  test("Exec suggestion defaults to Keep last on shuffle, toggle persists and controls shuffle placement, and manual reorder stays free", async () => {
+  test("Exec defaults to Lock position in the ⋯ menu, shows dashed border, keeps its dragged slot on shuffle, and Escape closes only the menu", async () => {
     const base = makeStandup();
     const five = base.people.slice(0, 5); // Ryley, Dana, Kira, Kenji, Nadia
     mockedFetch.mockResolvedValue({ ...base, people: five });
@@ -1105,72 +1110,175 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     render(<Standup S={makeStandupCamp({ boardId: 10 })} onClose={() => {}} now={STANDUP_NOW} />);
     await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
 
-    // Open People panel and create Exec, Engineers, QA via one-click suggestions.
-    fireEvent.click(screen.getByRole("button", { name: "People" }));
-    const panel = await screen.findByRole("dialog", { name: "People on the route" });
-    fireEvent.click(within(panel).getByRole("button", { name: "+ Exec" }));
+    // Open Teams panel and create Engineers, QA, Exec (so Exec sits at the bottom and defaults locked).
+    fireEvent.click(screen.getByRole("button", { name: "Teams" }));
+    const panel = await screen.findByRole("dialog", { name: "Teams on the route" });
     fireEvent.click(within(panel).getByRole("button", { name: "+ Engineers" }));
     fireEvent.click(within(panel).getByRole("button", { name: "+ QA" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "+ Exec" }));
 
-    const execToggle = within(panel).getByRole("button", { name: "Keep Exec last on shuffle" });
-    const engToggle = within(panel).getByRole("button", { name: "Keep Engineers last on shuffle" });
-    const qaToggle = within(panel).getByRole("button", { name: "Keep QA last on shuffle" });
-    expect(execToggle.getAttribute("aria-pressed")).toBe("true");
-    expect(execToggle.getAttribute("title")).toBe("Keep last on shuffle");
-    expect(engToggle.getAttribute("aria-pressed")).toBe("false");
-    expect(qaToggle.getAttribute("aria-pressed")).toBe("false");
+    // Open Exec's ⋯ menu: Lock position is checked; Escape closes only the menu, leaving Teams dialog open.
+    fireEvent.click(within(panel).getByRole("button", { name: "Options for Exec" }));
+    const execLockItem = within(panel).getByRole("menuitemcheckbox", { name: /Lock position/ });
+    expect(execLockItem.getAttribute("aria-checked")).toBe("true");
+    fireEvent.keyDown(execLockItem, { key: "Escape" });
+    expect(within(panel).queryByRole("menu", { name: "Exec options" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Teams on the route" })).toBeTruthy();
 
-    // Assign Ryley (first!) to Exec, Dana + Kira to Engineers, Kenji to QA, Nadia stays Ungrouped.
+    // Exec row has the locked dashed-border class while Engineers does not.
     const savedGroups = loadStandupGroups(10);
-    const execId = savedGroups.groups.find((g) => g.name === "Exec")!.id;
     const engId = savedGroups.groups.find((g) => g.name === "Engineers")!.id;
     const qaId = savedGroups.groups.find((g) => g.name === "QA")!.id;
-    fireEvent.change(within(panel).getByLabelText("Group for Ryley Ameden"), { target: { value: execId } });
+    const execId = savedGroups.groups.find((g) => g.name === "Exec")!.id;
+    expect(panel.querySelector(`.su-group-row[data-group-id="${execId}"]`)?.className).toContain("su-group-locked");
+    expect(panel.querySelector(`.su-group-row[data-group-id="${engId}"]`)?.className).not.toContain("su-group-locked");
+
+    // Assign Dana + Kira to Engineers, Kenji to QA, Ryley to Exec; Nadia stays Ungrouped.
     fireEvent.change(within(panel).getByLabelText("Group for Dana Alvarez"), { target: { value: engId } });
     fireEvent.change(within(panel).getByLabelText("Group for Kira Wu"), { target: { value: engId } });
     fireEvent.change(within(panel).getByLabelText("Group for Kenji Goto"), { target: { value: qaId } });
+    fireEvent.change(within(panel).getByLabelText("Group for Ryley Ameden"), { target: { value: execId } });
 
-    // Shuffle puts unpinned groups first, then Ungrouped (Nadia), then Exec (Ryley) last.
+    // Wait for assignments to settle; trail band & panel block for Exec both carry .su-group-locked.
+    await waitFor(() => {
+      const route = screen.getByRole("navigation", { name: "Standup route" });
+      expect(route.querySelector(`.su-group-band[data-group-id="${execId}"]`)?.className).toContain("su-group-locked");
+    });
+    expect(panel.querySelector(`.su-people-group-block[data-group-id="${execId}"]`)?.className).toContain("su-group-locked");
+
+    // Shuffle with Exec locked at the bottom: Exec stays last after Ungrouped.
     mockedSave.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Shuffle order" }));
     await waitFor(() => expect(mockedSave).toHaveBeenCalledTimes(1));
     const shuffledIds = mockedSave.mock.calls[0][0].people!.map((p) => p.id);
     expect(shuffledIds[3]).toBe("acc-ny"); // Ungrouped before Exec
-    expect(shuffledIds[4]).toBe("acc-ra"); // Exec truly last
+    expect(shuffledIds[4]).toBe("acc-ra"); // Exec stays locked at slot 3
 
-    // Rendered trail bands also show Ungrouped before Exec (not re-sorted back after Exec).
-    const route = screen.getByRole("navigation", { name: "Standup route" });
-    const bands = [...route.querySelectorAll(".su-group-band")].map((b) => b.textContent?.trim());
-    expect(bands.slice(2)).toEqual(["Ungrouped", "Exec"]);
-
-    // Manual ↑ reorder on Exec still works freely even while pinned.
+    // Drag-reorder locked Exec above the first group in Team groups -> Exec moves to slot 0!
+    const groupDt = { types: [STANDUP_GROUP_DRAG], setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    const firstGroupRow = panel.querySelectorAll(".su-group-row")[0] as HTMLElement;
+    const execGroupRow = panel.querySelector(`.su-group-row[data-group-id="${execId}"]`) as HTMLElement;
     mockedSave.mockClear();
-    fireEvent.click(within(panel).getByRole("button", { name: "Move group Exec up" }));
+    fireEvent.dragStart(execGroupRow, { dataTransfer: groupDt });
+    expect(execGroupRow.className).toContain("dragging");
+    fireEvent.dragOver(firstGroupRow, { dataTransfer: groupDt, clientY: 0 });
+    expect(firstGroupRow.className).toContain("drop-before");
+    fireEvent.drop(firstGroupRow, { dataTransfer: groupDt, clientY: 0 });
+    expect(firstGroupRow.className).not.toMatch(/drop-/);
     await waitFor(() => expect(mockedSave).toHaveBeenCalledTimes(1));
-    const afterManualUp = mockedSave.mock.calls[0][0].people!.map((p) => p.id);
-    expect(afterManualUp.indexOf("acc-ra")).toBeLessThan(afterManualUp.indexOf("acc-ny"));
+    expect(mockedSave.mock.calls[0][0].people![0].id).toBe("acc-ra"); // Exec now at slot 0
 
-    // Toggle Keep last OFF on Exec and ON on QA; persisted state reflects both changes.
-    fireEvent.click(execToggle);
-    fireEvent.click(qaToggle);
-    expect(execToggle.getAttribute("aria-pressed")).toBe("false");
-    expect(qaToggle.getAttribute("aria-pressed")).toBe("true");
-    expect(loadStandupGroups(10).groups.map((g) => [g.name, g.pinLast])).toEqual([
-      ["Exec", false],
-      ["Engineers", false],
-      ["QA", true],
-    ]);
-
-    // Shuffle now puts QA (Kenji) last after Ungrouped (Nadia), while Exec shuffles with Engineers.
+    // Shuffle again: because Exec is locked at slot 0, it STAYS at slot 0!
     mockedSave.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Shuffle order" }));
     await waitFor(() => expect(mockedSave).toHaveBeenCalledTimes(1));
-    const secondShuffle = mockedSave.mock.calls[0][0].people!.map((p) => p.id);
-    expect(secondShuffle[3]).toBe("acc-ny"); // Ungrouped
-    expect(secondShuffle[4]).toBe("acc-kg"); // QA now pinned last
+    const afterTopShuffle = mockedSave.mock.calls[0][0].people!.map((p) => p.id);
+    expect(afterTopShuffle[0]).toBe("acc-ra"); // Exec stays locked at slot 0
+    expect(afterTopShuffle[4]).toBe("acc-ny"); // Ungrouped at the end
+
+    // Toggle Lock position OFF on Exec via ⋯ menu; persisted state updates and dashed class clears.
+    fireEvent.click(within(panel).getByRole("button", { name: "Options for Exec" }));
+    fireEvent.click(within(panel).getByRole("menuitemcheckbox", { name: /Lock position/ }));
+    expect(loadStandupGroups(10).groups.find((g) => g.id === execId)?.pinLast).toBe(false);
+    expect(panel.querySelector(`.su-group-row[data-group-id="${execId}"]`)?.className).not.toContain("su-group-locked");
   });
 
-  test("People popover overrides global .popover bottom/left and constrains list rows without horizontal overflow", async () => {
+  test("drag and drop moves members between teams, between specific members, and to/from Ungrouped", async () => {
+    const base = makeStandup();
+    const four = base.people.slice(0, 4); // Ryley, Dana, Kira, Kenji
+    let st = emptyStandupGroups();
+    st = createStandupGroup(st, "Engineers", "g-eng").state;
+    st = createStandupGroup(st, "QA", "g-qa").state;
+    st = setPersonGroup(st, "acc-ra", "g-eng");
+    st = setPersonGroup(st, "acc-da", "g-eng");
+    st = setPersonGroup(st, "acc-kw", "g-qa");
+    st = setPersonGroup(st, "acc-kg", "g-qa");
+    saveStandupGroups(10, st);
+
+    mockedFetch.mockResolvedValue({ ...base, people: four });
+    mockedSearch.mockResolvedValue([]);
+    mockedSave.mockImplementation(async (patch) => ({
+      boardId: 10,
+      people: patch.people ?? [],
+      hidden: patch.hidden ?? [],
+    }));
+
+    render(<Standup S={makeStandupCamp({ boardId: 10 })} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Teams" }));
+    const panel = await screen.findByRole("dialog", { name: "Teams on the route" });
+
+    const memberDt = { types: [STANDUP_MEMBER_DRAG], setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    const memberRow = (name: string) =>
+      within(panel).getByText(name, { selector: ".su-people-name" }).closest("li") as HTMLElement;
+
+    // 1. Drag Ryley (Engineers) before Kenji (second member of QA) -> moves into QA between Kira and Kenji!
+    const ryleyRow = memberRow("Ryley Ameden");
+    const kenjiRow = memberRow("Kenji Goto");
+    const qaBlock = panel.querySelector('.su-people-group-block[data-group-id="g-qa"]') as HTMLElement;
+    expect(ryleyRow.getAttribute("draggable")).toBe("true");
+    fireEvent.dragStart(ryleyRow, { dataTransfer: memberDt });
+    expect(ryleyRow.className).toContain("dragging");
+    fireEvent.dragOver(kenjiRow, { dataTransfer: memberDt, clientY: 0 });
+    expect(kenjiRow.className).toContain("drop-before");
+    expect(qaBlock.className).toContain("drop-into");
+    fireEvent.drop(kenjiRow, { dataTransfer: memberDt, clientY: 0 });
+    expect(kenjiRow.className).not.toMatch(/drop-/);
+    expect(qaBlock.className).not.toContain("drop-into");
+
+    expect(loadStandupGroups(10).members["acc-ra"]).toBe("g-qa");
+    await waitFor(() => expect(mockedSave).toHaveBeenLastCalledWith({
+      people: [
+        { id: "acc-da", name: "Dana Alvarez" },
+        { id: "acc-kw", name: "Kira Wu" },
+        { id: "acc-ra", name: "Ryley Ameden" },
+        { id: "acc-kg", name: "Kenji Goto" },
+      ],
+      hidden: [],
+    }));
+
+    // 2. Everyone is grouped, so the empty Ungrouped drop zone is shown; drag Dana into Ungrouped.
+    const ungroupedZone = panel.querySelector('.su-people-group-block[data-group-id="ungrouped"]') as HTMLElement;
+    expect(ungroupedZone).toBeTruthy();
+    mockedSave.mockClear();
+    const danaRow = memberRow("Dana Alvarez");
+    fireEvent.dragStart(danaRow, { dataTransfer: memberDt });
+    fireEvent.dragOver(ungroupedZone, { dataTransfer: memberDt });
+    expect(ungroupedZone.className).toContain("drop-into");
+    fireEvent.drop(ungroupedZone, { dataTransfer: memberDt });
+    expect(loadStandupGroups(10).members["acc-da"]).toBeUndefined();
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledWith({
+      people: [
+        { id: "acc-kw", name: "Kira Wu" },
+        { id: "acc-ra", name: "Ryley Ameden" },
+        { id: "acc-kg", name: "Kenji Goto" },
+        { id: "acc-da", name: "Dana Alvarez" },
+      ],
+      hidden: [],
+    }));
+
+    // 3. Drag Ungrouped Dana onto the empty Engineers row in Team groups to move her back into Engineers.
+    mockedSave.mockClear();
+    const engTeamRow = panel.querySelector('.su-group-row[data-group-id="g-eng"]') as HTMLElement;
+    const danaRow2 = memberRow("Dana Alvarez");
+    fireEvent.dragStart(danaRow2, { dataTransfer: memberDt });
+    fireEvent.dragOver(engTeamRow, { dataTransfer: memberDt });
+    expect(engTeamRow.className).toContain("drop-into");
+    fireEvent.drop(engTeamRow, { dataTransfer: memberDt });
+    expect(loadStandupGroups(10).members["acc-da"]).toBe("g-eng");
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledWith({
+      people: [
+        { id: "acc-da", name: "Dana Alvarez" },
+        { id: "acc-kw", name: "Kira Wu" },
+        { id: "acc-ra", name: "Ryley Ameden" },
+        { id: "acc-kg", name: "Kenji Goto" },
+      ],
+      hidden: [],
+    }));
+  });
+
+  test("Teams popover overrides global .popover bottom/left and constrains list rows without horizontal overflow", async () => {
     const stylesDir = join(__dirname, "..", "styles");
     const sheet = (file: string) => readFileSync(join(stylesDir, file), "utf8");
     const style = document.createElement("style");
@@ -1184,8 +1292,8 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
       render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
       await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
 
-      fireEvent.click(screen.getByRole("button", { name: "People" }));
-      const panel = await screen.findByRole("dialog", { name: "People on the route" });
+      fireEvent.click(screen.getByRole("button", { name: "Teams" }));
+      const panel = await screen.findByRole("dialog", { name: "Teams on the route" });
       await within(panel).findByText("Maximiliano Bartholomew-Fitzgerald");
       const computed = getComputedStyle(panel);
 

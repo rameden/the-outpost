@@ -2,6 +2,7 @@
 // view, grouped by person (and by team group when groups exist, with Ungrouped at the end).
 // Reuses Waypoints so row ordering, flags, epics, Done cut-off, and assign highlights stay consistent.
 
+import { Icon } from "../components/bits.tsx";
 import type { StandupGroupsState } from "../stores/standup.store.ts";
 import type { Standup, StandupPerson } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
@@ -110,7 +111,7 @@ export function AllView({
 
       {people.length === 0 ? (
         <div className="su-all-empty">
-          Nobody on the route yet. Open People to add or unhide teammates.
+          Nobody on the route yet. Open Teams to add or unhide teammates.
         </div>
       ) : showGroups ? (
         <div className="su-all-groups">
@@ -118,13 +119,18 @@ export function AllView({
             const groupClass = run.color !== null ? `su-g${run.color}` : "su-g-none";
             return (
               <section
-                key={`${run.id ?? "ungrouped"}-${run.start}`}
-                className={cx("su-all-group", groupClass)}
+                key={run.id ?? "ungrouped"}
+                className={cx("su-all-group", groupClass, run.locked && "su-group-locked")}
                 aria-label={run.name}
               >
                 <header className="su-all-group-head">
                   <span className="su-group-dot" aria-hidden="true" />
                   <h4>{run.name}</h4>
+                  {run.locked && (
+                    <span className="su-lock-icon" title="Position locked on shuffle" aria-label="Position locked">
+                      <Icon name="lock" />
+                    </span>
+                  )}
                   <span className="su-all-group-count">
                     {run.people.length} {run.people.length === 1 ? "person" : "people"}
                   </span>

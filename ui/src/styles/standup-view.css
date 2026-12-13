@@ -276,8 +276,16 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
 .su-group-add .su-people-input { flex: 1; min-width: 0; }
 .su-group-add .su-btn { flex: none; }
 .su-group-row {
+  position: relative;
   background: color-mix(in srgb, var(--su-g, var(--muted)) 9%, var(--bg));
   border-color: color-mix(in srgb, var(--su-g, var(--muted)) 28%, var(--border));
+}
+.su-group-row:has([aria-expanded="true"]) {
+  z-index: 25;
+}
+.su-group-list {
+  padding: 3px 4px;
+  box-sizing: border-box;
 }
 .su-group-count {
   flex: none;
@@ -288,37 +296,109 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   color: var(--muted);
   font: 600 11px/1.3 var(--mono);
 }
-.su-btn.su-group-pin {
+.su-drag-handle {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  padding: 2px 7px;
-  border: 1px solid var(--border-strong);
-  color: var(--muted);
-  font-weight: 500;
+  justify-content: center;
+  width: 12px;
+  color: var(--faint);
+  font: 700 11px/1 var(--sans);
+  letter-spacing: -1.5px;
+  cursor: grab;
+  user-select: none;
 }
-.su-btn.su-group-pin[aria-pressed="true"] {
-  padding: 2px 7px;
-  border: 1px solid var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-  font-weight: 600;
+.su-group-row:active .su-drag-handle,
+.su-member-row:active .su-drag-handle,
+.su-group-draggable:active .su-drag-handle {
+  cursor: grabbing;
 }
-.su-pin-mark {
+.su-lock-icon {
+  flex: none;
   display: inline-grid;
   place-items: center;
-  width: 11px;
-  height: 11px;
-  border: 1px solid currentColor;
-  border-radius: 2px;
-  font-size: 9px;
-  line-height: 1;
+  color: color-mix(in srgb, var(--su-g, var(--muted)) 72%, var(--text));
 }
-.su-btn.su-group-pin[aria-pressed="true"] .su-pin-mark {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+.su-lock-icon .icon {
+  width: 12px;
+  height: 12px;
+}
+/* Per-group "⋯" overflow menu (same visual language as History's .hist-menu / .hist-pop). */
+.su-group-menu {
+  position: relative;
+  flex: none;
+}
+.su-group-more {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  flex: none;
+}
+.su-group-more:hover,
+.su-group-more[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.su-group-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 2px);
+  z-index: 30;
+  min-width: 170px;
+  max-width: 230px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu, var(--shadow-lg));
+  display: grid;
+  gap: 1px;
+}
+.su-group-pop button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.su-group-pop button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.su-group-pop button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.su-group-pop button.danger {
+  color: var(--bad);
+}
+.su-menu-check {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  flex: none;
+  font-weight: 700;
+  color: var(--accent);
+}
+.su-pop-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 2px;
 }
 .su-group-rename-input {
   flex: 1 1 100px;
@@ -343,8 +423,11 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  padding: 3px 4px;
+  box-sizing: border-box;
 }
 .su-people-group-block {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -358,11 +441,20 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   border-style: dashed;
   background: var(--surface-2);
 }
+.su-people-group-empty {
+  gap: 4px;
+}
+.su-drop-empty {
+  padding-left: 14px;
+}
 .su-people-group-head {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+.su-people-group-head.su-group-draggable {
+  cursor: grab;
 }
 .su-people-group-name {
   flex: 1;
@@ -373,6 +465,55 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   font: 700 11.5px/1.2 var(--sans);
   letter-spacing: .03em;
   color: color-mix(in srgb, var(--su-g, var(--muted)) 62%, var(--text));
+}
+.su-member-row {
+  position: relative;
+}
+/* Locked team group: keeps its solid colour border and adds an extra outer dashed border. */
+.su-group-locked {
+  outline: 1.5px dashed color-mix(in srgb, var(--su-g, var(--accent)) 72%, var(--border-strong));
+  outline-offset: 2px;
+}
+/* Drag-and-drop states matching History.css: faded source, accent drop line, outlined drop target. */
+.su-group-row.dragging,
+.su-member-row.dragging,
+.su-people-group-block.dragging {
+  opacity: .45;
+}
+.su-group-row.drop-before::before,
+.su-group-row.drop-after::after,
+.su-member-row.drop-before::before,
+.su-member-row.drop-after::after,
+.su-people-group-block.drop-before::before,
+.su-people-group-block.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 4;
+}
+.su-group-row.drop-before::before,
+.su-member-row.drop-before::before {
+  top: -4px;
+}
+.su-group-row.drop-after::after,
+.su-member-row.drop-after::after {
+  bottom: -4px;
+}
+.su-people-group-block.drop-before::before {
+  top: -6px;
+}
+.su-people-group-block.drop-after::after {
+  bottom: -6px;
+}
+.su-group-row.drop-into,
+.su-people-group-block.drop-into {
+  background: var(--surface-2);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ---------- Empty / setup / failing states ---------- */
@@ -486,6 +627,10 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
 .su-group-label > span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.su-group-label .su-lock-icon .icon {
+  width: 10px;
+  height: 10px;
 }
 .su-group-band.su-g-none .su-group-label {
   color: var(--muted);
@@ -1160,6 +1305,7 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
   display: flex;
   flex-direction: column;
   gap: 20px;
+  padding: 3px 4px;
 }
 .su-all-group {
   display: flex;

@@ -136,7 +136,7 @@ export function Route({
               type="button"
               className="su-shuffle-btn"
               aria-label="Shuffle order"
-              title={showGroups ? "Shuffle group order and members within each group" : "Shuffle order"}
+              title={showGroups ? "Shuffle unlocked groups and members within each group" : "Shuffle order"}
               disabled={shuffling || people.length < 2}
               onClick={onShuffle}
             >
@@ -159,15 +159,20 @@ export function Route({
 
               return (
                 <div
-                  key={`${run.id ?? "ungrouped"}-${run.start}`}
-                  className={cx("su-group-band", bandClass)}
+                  key={run.id ?? "ungrouped"}
+                  className={cx("su-group-band", bandClass, run.locked && "su-group-locked")}
                   style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                   data-group-id={run.id ?? "ungrouped"}
-                  title={`${run.name} (${run.people.length})`}
+                  title={`${run.name} (${run.people.length})${run.locked ? " · Position locked" : ""}`}
                 >
                   <span className="su-group-label">
                     <i className="su-group-dot" aria-hidden="true" />
                     <span>{run.name}</span>
+                    {run.locked && (
+                      <span className="su-lock-icon" aria-hidden="true">
+                        <Icon name="lock" />
+                      </span>
+                    )}
                   </span>
                 </div>
               );
