@@ -54,8 +54,9 @@ export const timeoutFor = (path: string) => (SLOW_API.test(path) ? SLOW_API_TIME
 
 // An error the camp answered with: `status` is its HTTP status, so a caller can tell a refusal
 // ("that run isn't running any more": 409) from a call that never got through.
+// `data` is the whole answer, for a refusal that says more than its message (unchecked: read it with care).
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly data?: unknown) { super(message); }
 }
 // A fresh id for one attempt at a change (crypto.randomUUID needs a secure page, which one reached over a LAN address isn't).
 export const newKey = (): string => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -83,7 +84,7 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
     let whole = r.status === 204 || !r.ok;
     try { if (text) { j = JSON.parse(text); whole = true; } } catch { /* not JSON */ }
     if (r.status === 401 && TOKEN) signOut();
-    if (!r.ok) throw new ApiError(j.error || r.statusText, r.status);
+    if (!r.ok) throw new ApiError(j.error || r.statusText, r.status, j);
     if (!whole) throw new ApiError("That answer was cut off on the way. Try again.", r.status);
     return j as T;
   } catch (e) {

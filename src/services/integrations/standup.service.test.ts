@@ -35,6 +35,11 @@ let boardLocation: { projectKey?: string; projectName?: string } | null = { proj
 let assignableList: unknown[] = [];
 let assignStatus: number | null = null;
 let assignErrorBody: unknown = { errorMessages: ["User cannot be assigned to this issue."] };
+// Who has each ticket in the stand-in Jira right now: PUT /assignee changes it, GET ?fields=assignee
+// reads it, and a test sets it directly to play a teammate changing it in Jira.
+type Holder = { accountId: string; displayName: string } | null;
+let assigneeNow: Record<string, Holder> = {};
+const NAMES: Record<string, string> = { "acc-alice": "Alice Park", "acc-bob": "Bob", "acc-carol": "Carol Zero", "acc-dave": "Dave Moss" };
 
 const DEFAULT_COLUMNS = [
   { name: "To Do", statuses: [{ id: "100" }, { id: "101" }] },
@@ -240,6 +245,8 @@ const server = http.createServer((req, res) => {
     const assignMatch = path.match(/^\/rest\/api\/3\/issue\/([^/]+)\/assignee$/);
     if (assignMatch && req.method === "PUT") {
       if (assignStatus !== null) return json(assignStatus, assignErrorBody);
+      const to = (body as { accountId?: string | null }).accountId ?? null;
+      assigneeNow[decodeURIComponent(assignMatch[1])] = to ? { accountId: to, displayName: NAMES[to] ?? to } : null;
       res.writeHead(204);
       return res.end();
     }
@@ -247,6 +254,7 @@ const server = http.createServer((req, res) => {
     const issueMatch = path.match(/^\/rest\/api\/3\/issue\/([^/]+)$/);
     if (issueMatch) {
       const key = decodeURIComponent(issueMatch[1]);
+      if (u.searchParams.get("fields") === "assignee") return json(200, { id: key, key, fields: { assignee: assigneeNow[key] ?? null } });
       return json(200, { id: key, key, fields: { comment: { comments: commentsByKey[key] ?? [] } } });
     }
 
@@ -281,6 +289,7 @@ beforeEach(async () => {
   assignableList = [];
   assignStatus = null;
   assignErrorBody = { errorMessages: ["User cannot be assigned to this issue."] };
+  assigneeNow = Object.fromEntries(DEFAULT_ISSUES.map((i) => [i.key, (i.fields as { assignee?: Holder }).assignee ?? null]));
   changelogByKey = {};
   commentsByKey = {
     "MP-101": [
@@ -664,4 +673,111 @@ test("POST /api/jira/standup/assign deduplicates by x-idempotency-key and surfac
   });
   assert.equal(rRecovered.status, 200);
   assert.equal(((await rRecovered.json()) as { ticket: { assignee: string } }).ticket.assignee, "acc-bob");
+});
+
+const putsTo = (key: string) => seen.filter((s) => s.method === "PUT" && s.url === `/rest/api/3/issue/${key}/assignee`);
+
+test("Undo with an expected assignee that still has the ticket reverts it, checking Jira first", async () => {
+  // Nobody -> Alice, then Undo (expects Alice, sends nobody).
+  await standup.assignStandupTicket("MP-103", "acc-alice");
+  seen.length = 0;
+  const undone = await standup.assignStandupTicket("MP-103", null, "acc-alice");
+  assert.equal(undone.ticket.assignee, null);
+  assert.equal(undone.previousAssignee, "acc-alice");
+  assert.ok(seen.some((s) => s.method === "GET" && s.url === "/rest/api/3/issue/MP-103?fields=assignee"));
+  assert.deepEqual(putsTo("MP-103").map((s) => s.body), [{ accountId: null }]);
+  assert.equal(assigneeNow["MP-103"], null);
+
+  // Bob -> Alice, then Undo back to Bob (expects Alice).
+  await standup.assignStandupTicket("MP-102", "acc-alice");
+  seen.length = 0;
+  const back = await standup.assignStandupTicket("MP-102", "acc-bob", "acc-alice");
+  assert.equal(back.ticket.assignee, "acc-bob");
+  assert.deepEqual(putsTo("MP-102").map((s) => s.body), [{ accountId: "acc-bob" }]);
+  assert.equal(assigneeNow["MP-102"]?.accountId, "acc-bob");
+});
+
+test("stale Undo (A→B, someone sets C in Jira, Undo) writes nothing and says who has it now", async () => {
+  // A→B: Bob had MP-102, standup gives it to Alice.
+  await standup.assignStandupTicket("MP-102", "acc-alice");
+  // B→C: a teammate gives it to Dave in Jira.
+  assigneeNow["MP-102"] = { accountId: "acc-dave", displayName: "Dave Moss" };
+  seen.length = 0;
+
+  await assert.rejects(
+    standup.assignStandupTicket("MP-102", "acc-bob", "acc-alice"),
+    (e: unknown) => {
+      assert.ok(e instanceof standup.StandupConflict);
+      assert.equal(e.status, 409);
+      assert.deepEqual(e.answer.current, { id: "acc-dave", name: "Dave Moss", initials: "DM" });
+      assert.equal(e.answer.ticket.key, "MP-102");
+      assert.equal(e.answer.ticket.assignee, "acc-dave");
+      assert.match(e.answer.error, /MP-102 changed in Jira.*Dave Moss has it now.*Undo left it as it is/);
+      return true;
+    },
+  );
+  assert.equal(putsTo("MP-102").length, 0);
+  assert.equal(assigneeNow["MP-102"]?.accountId, "acc-dave");
+
+  // Someone unassigned it in Jira instead: current is nobody, still no write.
+  assigneeNow["MP-102"] = null;
+  seen.length = 0;
+  await assert.rejects(
+    standup.assignStandupTicket("MP-102", "acc-bob", "acc-alice"),
+    (e: unknown) => e instanceof standup.StandupConflict && e.answer.current === null && e.answer.ticket.assignee === null && /nobody has it now/.test(e.answer.error),
+  );
+  assert.equal(putsTo("MP-102").length, 0);
+
+  // Expected nobody, but someone took it: refused too.
+  assigneeNow["MP-103"] = { accountId: "acc-dave", displayName: "Dave Moss" };
+  await assert.rejects(standup.assignStandupTicket("MP-103", "acc-alice", null), standup.StandupConflict);
+  assert.equal(putsTo("MP-103").length, 0);
+
+  // A malformed expected is refused before Jira is asked anything.
+  seen.length = 0;
+  await assert.rejects(
+    standup.assignStandupTicket("MP-103", null, 42),
+    (e: unknown) => e instanceof jira.JiraError && e.status === 400 && !(e instanceof standup.StandupConflict),
+  );
+  assert.equal(seen.length, 0);
+});
+
+test("two Undos of the same assignment at once: the second sees the first's change and is refused", async () => {
+  await standup.assignStandupTicket("MP-103", "acc-alice");
+  seen.length = 0;
+  const [first, second] = await Promise.allSettled([
+    standup.assignStandupTicket("MP-103", null, "acc-alice"),
+    standup.assignStandupTicket("MP-103", null, "acc-alice"),
+  ]);
+  assert.equal(first.status, "fulfilled");
+  assert.equal(second.status, "rejected");
+  assert.ok(second.status === "rejected" && second.reason instanceof standup.StandupConflict);
+  assert.equal(putsTo("MP-103").length, 1);
+});
+
+test("POST /api/jira/standup/assign with a stale expected answers 409 with the current assignee; a fresh one 200", async () => {
+  const { base, token } = await getRouteServer();
+  const headers = { "x-camp-token": token, "content-type": "application/json" };
+  const post = (body: unknown, key?: string) => fetch(`${base}/api/jira/standup/assign`, {
+    method: "POST", headers: key ? { ...headers, "x-idempotency-key": key } : headers, body: JSON.stringify(body),
+  });
+
+  assert.equal((await post({ key: "MP-102", to: "acc-alice" })).status, 200);
+  assigneeNow["MP-102"] = { accountId: "acc-dave", displayName: "Dave Moss" };
+  seen.length = 0;
+
+  const stale = await post({ key: "MP-102", to: "acc-bob", expected: "acc-alice" }, "standup-undo-stale-001");
+  assert.equal(stale.status, 409);
+  const body = await stale.json() as { error: string; current: unknown; ticket: { key: string; assignee: string | null } };
+  assert.match(body.error, /Dave Moss has it now/);
+  assert.deepEqual(body.current, { id: "acc-dave", name: "Dave Moss", initials: "DM" });
+  assert.equal(body.ticket.key, "MP-102");
+  assert.equal(body.ticket.assignee, "acc-dave");
+  assert.equal(putsTo("MP-102").length, 0);
+
+  // Dave really has it, so an Undo expecting Dave goes through.
+  const fresh = await post({ key: "MP-102", to: "acc-bob", expected: "acc-dave" }, "standup-undo-fresh-001");
+  assert.equal(fresh.status, 200);
+  assert.equal(((await fresh.json()) as { ticket: { assignee: string } }).ticket.assignee, "acc-bob");
+  assert.deepEqual(putsTo("MP-102").map((s) => s.body), [{ accountId: "acc-bob" }]);
 });

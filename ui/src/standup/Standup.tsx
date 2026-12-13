@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { createPortal } from "react-dom";
 import { Dialog } from "../components/Dialog.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
-import { assignStandupTicket, fetchStandup, saveStandupSettings } from "../services/standup.service.ts";
+import { assignStandupTicket, fetchStandup, saveStandupSettings, undoConflictOf, undoStandupAssign } from "../services/standup.service.ts";
 import {
   addParkingTopic,
   createStandupGroup,
@@ -101,6 +101,12 @@ type AssignNotice =
       key: string;
       action: "assign" | "undo";
       message: string;
+    }
+  | {
+      // Undo refused: the ticket changed hands in Jira after the assign; who has it now (null: nobody).
+      kind: "changed";
+      key: string;
+      currentName: string | null;
     };
 
 function classifyInitialError(err: unknown): Exclude<LoadState, { kind: "loading" | "ready" }> {
@@ -478,13 +484,23 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     setFresh((prev) => (prev && prev.key === key ? null : prev));
     setNotice(null);
 
-    void assignStandupTicket(key, previousAssignee).then(
+    // Sends who the assign set (personId): if Jira has someone else now, the camp changes nothing.
+    void undoStandupAssign(key, previousAssignee, personId).then(
       (res) => {
         if (ticketOpRef.current.get(key) === seq) replaceTicket(res.ticket);
       },
       (err) => {
-        if (ticketOpRef.current.get(key) === seq) setTicketAssignee(key, personId);
-        setNotice({ kind: "error", key, action: "undo", message: errorText(err) });
+        const conflict = undoConflictOf(err);
+        if (!conflict) {
+          if (ticketOpRef.current.get(key) === seq) setTicketAssignee(key, personId);
+          setNotice({ kind: "error", key, action: "undo", message: errorText(err) });
+          return;
+        }
+        // Show the ticket where Jira has it now, and say who that is.
+        const current = conflict.current;
+        if (ticketOpRef.current.get(key) === seq) setTicketAssignee(key, current?.id ?? null);
+        if (current) setKnownNames((prev) => (prev.has(current.id) ? prev : new Map(prev).set(current.id, current.name)));
+        setNotice({ kind: "changed", key, currentName: current?.name ?? null });
       },
     );
   }, [notice, setTicketAssignee, replaceTicket]);
@@ -785,6 +801,14 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
       <span>
         {notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}
         <b>{notice.key}</b>: {notice.message}
+      </span>
+      <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
+    </div>
+  ) : notice && notice.kind === "changed" ? (
+    <div className="su-told su-told-err" role="alert">
+      <span>
+        Didn't undo <b>{notice.key}</b>: it changed in Jira since you assigned it.{" "}
+        {notice.currentName ? <><b>{notice.currentName}</b> has it now.</> : <>Nobody has it now.</>}
       </span>
       <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
     </div>

@@ -28,17 +28,21 @@ import { OPEN_WORK_PATH, OPEN_WORK_READY } from "./popout.ts";
 import { STANDUP_GROUP_DRAG, STANDUP_MEMBER_DRAG } from "./PeoplePanel.tsx";
 import { Standup } from "./Standup.tsx";
 
-vi.mock("../services/standup.service.ts", () => ({
+vi.mock("../services/standup.service.ts", async (importOriginal) => ({
   fetchStandup: vi.fn(),
   searchStandupPeople: vi.fn(),
   saveStandupSettings: vi.fn(),
   assignStandupTicket: vi.fn(),
+  undoStandupAssign: vi.fn(),
+  // Pure reading of a refusal: the real one.
+  undoConflictOf: (await importOriginal<typeof standupService>()).undoConflictOf,
 }));
 
 const mockedFetch = vi.mocked(standupService.fetchStandup);
 const mockedSearch = vi.mocked(standupService.searchStandupPeople);
 const mockedSave = vi.mocked(standupService.saveStandupSettings);
 const mockedAssign = vi.mocked(standupService.assignStandupTicket);
+const mockedUndo = vi.mocked(standupService.undoStandupAssign);
 
 beforeEach(() => {
   localStorage.clear();
@@ -52,6 +56,7 @@ beforeEach(() => {
   mockedSearch.mockReset();
   mockedSave.mockReset();
   mockedAssign.mockReset();
+  mockedUndo.mockReset();
 });
 
 afterEach(() => {
@@ -227,7 +232,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(alert.textContent).toContain("Jira refused the request. User cannot be assigned.");
   });
 
-  test("Undo sends the previous assignee (null returns to Open work; non-null restores previous owner)", async () => {
+  test("Undo sends the previous assignee and who the assign set (null returns to Open work; non-null restores previous owner)", async () => {
     const fixture = makeStandup();
     const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
     const mp864 = fixture.tickets.find((t) => t.key === "MP-864")!;
@@ -235,11 +240,12 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     mockedAssign
       // 1st assign: unassigned -> Ryley
       .mockResolvedValueOnce({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: null })
-      // 1st undo: sends null
-      .mockResolvedValueOnce({ ticket: { ...mp863, assignee: null }, previousAssignee: "acc-ra" })
       // 2nd assign: Jira reports Dana actually owned MP-864 before our click
-      .mockResolvedValueOnce({ ticket: { ...mp864, assignee: "acc-ra" }, previousAssignee: "acc-da" })
-      // 2nd undo: sends "acc-da"
+      .mockResolvedValueOnce({ ticket: { ...mp864, assignee: "acc-ra" }, previousAssignee: "acc-da" });
+    mockedUndo
+      // 1st undo: sends null, expecting Ryley
+      .mockResolvedValueOnce({ ticket: { ...mp863, assignee: null }, previousAssignee: "acc-ra" })
+      // 2nd undo: sends "acc-da", expecting Ryley
       .mockResolvedValueOnce({ ticket: { ...mp864, assignee: "acc-da" }, previousAssignee: "acc-ra" });
 
     render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
@@ -254,7 +260,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     await waitFor(() => expect(undoBtn.disabled).toBe(false));
     fireEvent.click(undoBtn);
 
-    await waitFor(() => expect(mockedAssign).toHaveBeenNthCalledWith(2, "MP-863", null));
+    await waitFor(() => expect(mockedUndo).toHaveBeenNthCalledWith(1, "MP-863", null, "acc-ra"));
     expect(within(openPanel).getByText("MP-863")).toBeTruthy();
     expect(within(whoSection).queryByText("Skill builder: preview pane")).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -265,7 +271,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     await waitFor(() => expect(undoBtn2.disabled).toBe(false));
     fireEvent.click(undoBtn2);
 
-    await waitFor(() => expect(mockedAssign).toHaveBeenNthCalledWith(4, "MP-864", "acc-da"));
+    await waitFor(() => expect(mockedUndo).toHaveBeenNthCalledWith(2, "MP-864", "acc-da", "acc-ra"));
     expect(within(openPanel).queryByText("MP-864")).toBeNull();
     expect(within(whoSection).queryByText("Artifact link expires a day early")).toBeNull();
     // Moving to Dana shows MP-864 back on Dana's rows.
@@ -334,6 +340,93 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(filteredKeys).toEqual(["MP-866", "MP-871", "MP-872"]);
   });
 
+  test("stale Undo (someone changed it in Jira since) leaves it with whoever has it now and says who", async () => {
+    const fixture = makeStandup();
+    const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
+    mockedFetch.mockResolvedValue(fixture);
+    mockedAssign.mockResolvedValueOnce({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: null });
+    // Dana took it in Jira after Ryley got it.
+    mockedUndo.mockRejectedValueOnce(new ApiError("MP-863 changed in Jira since that assignment.", 409, {
+      error: "MP-863 changed in Jira since that assignment.",
+      current: { id: "acc-da", name: "Dana Alvarez", initials: "DA" },
+      ticket: { ...mp863, assignee: "acc-da" },
+    }));
+
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const whoSection = screen.getByRole("region", { name: "Ryley Ameden" });
+
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ }));
+    const undoBtn = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undoBtn.disabled).toBe(false));
+    fireEvent.click(undoBtn);
+
+    const alert = await screen.findByRole("alert");
+    expect(mockedUndo).toHaveBeenCalledWith("MP-863", null, "acc-ra");
+    expect(alert.textContent).toContain("Didn't undo MP-863: it changed in Jira since you assigned it.");
+    expect(alert.textContent).toContain("Dana Alvarez has it now.");
+    // Not put back in Open work, not left on Ryley: it's Dana's, as in Jira.
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+    expect(within(whoSection).queryByText("Skill builder: preview pane")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
+    expect(screen.getByText("Skill builder: preview pane")).toBeTruthy();
+  });
+
+  test("Undo refused with nobody holding the ticket in Jira puts it in Open work and says so", async () => {
+    const fixture = makeStandup();
+    const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
+    mockedFetch.mockResolvedValue(fixture);
+    mockedAssign.mockResolvedValueOnce({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: "acc-da" });
+    mockedUndo.mockRejectedValueOnce(new ApiError("MP-863 changed in Jira since that assignment.", 409, {
+      error: "MP-863 changed in Jira since that assignment.", current: null, ticket: { ...mp863, assignee: null },
+    }));
+
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const whoSection = screen.getByRole("region", { name: "Ryley Ameden" });
+
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ }));
+    const undoBtn = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undoBtn.disabled).toBe(false));
+    fireEvent.click(undoBtn);
+
+    const alert = await screen.findByRole("alert");
+    // Would have gone back to Dana; Jira has nobody, so it shows in Open work.
+    expect(mockedUndo).toHaveBeenCalledWith("MP-863", "acc-da", "acc-ra");
+    expect(alert.textContent).toContain("Didn't undo MP-863");
+    expect(alert.textContent).toContain("Nobody has it now.");
+    expect(within(openPanel).getByText("MP-863")).toBeTruthy();
+    expect(within(whoSection).queryByText("Skill builder: preview pane")).toBeNull();
+  });
+
+  test("Undo that fails for another reason puts the ticket back with the assignee and shows the reason", async () => {
+    const fixture = makeStandup();
+    const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
+    mockedFetch.mockResolvedValue(fixture);
+    mockedAssign.mockResolvedValueOnce({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: null });
+    mockedUndo.mockRejectedValueOnce(new ApiError("Jira returned 503 Service Unavailable", 502, { error: "Jira returned 503 Service Unavailable" }));
+
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const whoSection = screen.getByRole("region", { name: "Ryley Ameden" });
+
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ }));
+    const undoBtn = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undoBtn.disabled).toBe(false));
+    fireEvent.click(undoBtn);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't undo MP-863: Jira returned 503 Service Unavailable");
+    expect(within(whoSection).getByText("Skill builder: preview pane")).toBeTruthy();
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+  });
+
   test("assigning and Undoing indented sub-tasks and their parent updates grouping cleanly", async () => {
     const epicStudio = { key: "MP-10", name: "Mira Studio" };
     const parent = makeTicket({ key: "MP-866", summary: "Studio: keyboard shortcuts sheet", column: 0, status: "To Do", assignee: null, points: 3, epic: epicStudio });
@@ -342,10 +435,11 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     mockedAssign
       // 1st assign: indented sub-task MP-871 -> Ryley
       .mockResolvedValueOnce({ ticket: { ...child, assignee: "acc-ra" }, previousAssignee: null })
+      // 2nd assign: parent MP-866 -> Ryley
+      .mockResolvedValueOnce({ ticket: { ...parent, assignee: "acc-ra" }, previousAssignee: null });
+    mockedUndo
       // 1st undo: MP-871 -> null
       .mockResolvedValueOnce({ ticket: { ...child, assignee: null }, previousAssignee: "acc-ra" })
-      // 2nd assign: parent MP-866 -> Ryley
-      .mockResolvedValueOnce({ ticket: { ...parent, assignee: "acc-ra" }, previousAssignee: null })
       // 2nd undo: MP-866 -> null
       .mockResolvedValueOnce({ ticket: { ...parent, assignee: null }, previousAssignee: "acc-ra" });
 
@@ -362,7 +456,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     const undoSub = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
     await waitFor(() => expect(undoSub.disabled).toBe(false));
     fireEvent.click(undoSub);
-    await waitFor(() => expect(mockedAssign).toHaveBeenNthCalledWith(2, "MP-871", null));
+    await waitFor(() => expect(mockedUndo).toHaveBeenNthCalledWith(1, "MP-871", null, "acc-ra"));
     const childBtnRestored = within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ });
     expect(childBtnRestored.className).toContain("su-ow-sub");
 
@@ -376,7 +470,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     const undoParent = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
     await waitFor(() => expect(undoParent.disabled).toBe(false));
     fireEvent.click(undoParent);
-    await waitFor(() => expect(mockedAssign).toHaveBeenNthCalledWith(4, "MP-866", null));
+    await waitFor(() => expect(mockedUndo).toHaveBeenNthCalledWith(2, "MP-866", null, "acc-ra"));
     const regroupedBtn = within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ });
     expect(regroupedBtn.className).toContain("su-ow-sub");
     expect(regroupedBtn.textContent).not.toContain("↳ MP-866");
@@ -896,6 +990,10 @@ describe("View All mode", () => {
       ticket: { ...mp862, assignee: to },
       previousAssignee: null,
     }));
+    mockedUndo.mockImplementation(async (_key, to, expected) => ({
+      ticket: { ...mp862, assignee: to },
+      previousAssignee: expected,
+    }));
 
     render(<Standup S={makeStandupCamp({ hidden: ["acc-eb"] })} onClose={() => {}} now={STANDUP_NOW} />);
     await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
@@ -937,7 +1035,7 @@ describe("View All mode", () => {
     const undoBtn = await screen.findByRole("button", { name: "Undo" });
     await waitFor(() => expect((undoBtn as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(undoBtn);
-    await waitFor(() => expect(mockedAssign).toHaveBeenLastCalledWith("MP-862", null));
+    await waitFor(() => expect(mockedUndo).toHaveBeenLastCalledWith("MP-862", null, "acc-kw"));
     expect(within(kiraCard).queryByText("MP-862")).toBeNull();
 
     // Toggling All off returns straight to Dana Alvarez (spoken count still 1).
