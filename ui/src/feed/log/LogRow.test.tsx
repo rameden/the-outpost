@@ -85,6 +85,15 @@ test("where it works, a helper, and its background processes stay with the row",
   expect(screen.queryByText("what it did")).toBeNull();
 });
 
+test("background processes that are over are part of what the step did: only an open row shows them", () => {
+  render(<LogRow quest={quest({ status: "done" })} procs={<div>npm run dev</div>} ended={<div>npm run typecheck</div>}><p>what it did</p></LogRow>);
+  expect(screen.getByText("npm run dev")).toBeTruthy();
+  expect(screen.queryByText("npm run typecheck")).toBeNull();
+  fireEvent.click(row());
+  expect(screen.getByText("npm run typecheck")).toBeTruthy();
+  expect(screen.getByText("npm run dev")).toBeTruthy();
+});
+
 // What a closed row's quest is doing now (NowLines.tsx).
 const tool = (id: string, name: string, input: string, time: string): FeedNode => ({ kind: "tool", id, who: "Scout", tool: name, input, time });
 const said = (id: string, text: string): FeedNode => ({ kind: "msg", id, who: "Scout", emoji: "🔭", text, streaming: false });

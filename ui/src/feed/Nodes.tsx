@@ -102,9 +102,19 @@ function TreeChip({ tree, several }: { tree: QuestTree; several: boolean }) {
   return <span className={cx("quest-tree", tree.state)} title={title}><code>{several || tree.state === "merged" || tree.state === "unchanged" ? `links/${tree.link}` : tree.branch}</code> {TREE_SAYS[tree.state]}</span>;
 }
 
+// Its background processes that are still going stay under the row, open or closed. The ones that
+// are over are counted in the row and shown, with their output, when the row is open: under every
+// closed row they were boxes of commands between the steps, long after anyone could stop them.
 function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
+  const going = quest.procs?.filter((p) => p.state !== "exited") ?? [];
+  const over = quest.procs?.filter((p) => p.state === "exited") ?? [];
   return (
-    <LogRow quest={quest} trees={quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)} procs={quest.procs && <ProcChips procs={quest.procs} />} view={(n) => <NodeView node={n} onReply={onReply} />}>
+    <LogRow quest={quest}
+      trees={<>
+        {quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)}
+        {over.length > 0 && <span className="quest-step" title={`${over.length === 1 ? "A background process it started has" : `${over.length} background processes it started have`} ended. Open the row for ${over.length === 1 ? "its" : "their"} output.`}>{over.length} ended {over.length === 1 ? "process" : "processes"}</span>}
+      </>}
+      procs={going.length > 0 && <ProcChips procs={going} />} ended={over.length > 0 && <ProcChips procs={over} />} view={(n) => <NodeView node={n} onReply={onReply} />}>
       <Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} />
     </LogRow>
   );
