@@ -90,25 +90,22 @@ const tool = (id: string, name: string, input: string, time: string): FeedNode =
 const said = (id: string, text: string): FeedNode => ({ kind: "msg", id, who: "Scout", emoji: "🔭", text, streaming: false });
 const doing = () => [...document.querySelectorAll(".lg-doing .lg-act")].map((l) => [...l.children].map((c) => c.textContent));
 
-test("a closed row whose quest is working says under it what it last said, what it's done so far and the call it's on, counting up", () => {
+test("a closed row whose quest is working has one line under it: what it last said and the call it's on, counting up", () => {
   show(quest({ nodes: [
     tool("t1", "read_file", "src/a.ts", "2026-12-10T21:54:05.000Z"),
     said("m1", "**12 of 42 reviewed**, one problem so far; running the sandbox tests\n\nmore"),
     tool("t2", "bash", "npm test", "2026-12-10T21:54:58.000Z"),
   ] }));
-  expect(doing()).toEqual([
-    ["said", "12 of 42 reviewed, one problem so far; running the sandbox tests"],
-    ["so far", "Read 1 file, ran 1 command", "2 actions"],
-    ["run", "npm test", "now"],
-  ]);
+  expect(doing()).toEqual([["12 of 42 reviewed, one problem so far; running the sandbox tests", "run", "npm test", "now"]]);
+  expect(screen.getByText("npm test").title).toBe("bash npm test\n2 actions so far: Read 1 file, ran 1 command");
   act(() => { vi.advanceTimersByTime(70_000); });
-  expect(doing().at(-1)).toEqual(["run", "npm test", "1m 12s"]);
+  expect(doing()).toEqual([["12 of 42 reviewed, one problem so far; running the sandbox tests", "run", "npm test", "1m 12s"]]);
 });
 
-test("the lines make way when the row is open, and a quest that's back or has done nothing yet has none", () => {
+test("the line makes way when the row is open, and a quest that's back or has done nothing yet has none", () => {
   const nodes = [tool("t1", "bash", "npm test", "2026-12-10T21:54:58.000Z")];
   show(quest({ nodes }));
-  expect(doing()).toEqual([["run", "npm test", "now"]]); // one call: nothing to add up yet
+  expect(doing()).toEqual([["run", "npm test", "now"]]);
   fireEvent.click(row());
   expect(doing()).toEqual([]);
   cleanup();
@@ -119,12 +116,12 @@ test("the lines make way when the row is open, and a quest that's back or has do
   expect(document.querySelector(".lg-doing")).toBeNull();
 });
 
-// What a closed row's quest has said (Updates.tsx).
+// What a closed row's quest has said (Updates.tsx), opened from the line.
 const view = (n: FeedNode) => (n.kind === "msg" ? <p className="update">{n.text}</p> : null);
 const showSaid = (q: QuestNode) => render(<Detail.Provider value="condensed"><LogRow quest={q} view={view}><p>what it did</p></LogRow></Detail.Provider>);
 const updates = () => [...document.querySelectorAll(".lg-said .update")].map((u) => u.textContent);
 
-test("a closed row keeps every update of a working quest under it, whole and in order; its calls stay folded", () => {
+test("however much a working quest has said, its closed row has the one line: the count on it opens every update, and shuts them", () => {
   showSaid(quest({ nodes: [
     said("m1", "Cloning the branch"),
     tool("t1", "bash", "git clone", "2026-12-10T21:54:05.000Z"),
@@ -132,32 +129,38 @@ test("a closed row keeps every update of a working quest under it, whole and in 
     said("m3", "Rebase applied cleanly.\n\nTypecheck and tests passed."),
     tool("t2", "bash", "gh pr view", "2026-12-10T21:54:58.000Z"),
   ] }));
+  expect(doing()).toEqual([["Rebase applied cleanly.", "run", "gh pr view", "now", "3 updates"]]);
+  expect(updates()).toEqual([]);
+  const more = screen.getByRole("button", { name: "3 updates" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
   expect(updates()).toEqual(["Cloning the branch", "Still rebasing", "Rebase applied cleanly.\n\nTypecheck and tests passed."]);
-  expect(doing()).toEqual([["so far", "Ran 2 commands", "2 actions"], ["run", "gh pr view", "now"]]); // said once, above
-  expect(screen.queryByText("what it did")).toBeNull();
+  expect(screen.queryByText("what it did")).toBeNull(); // the row itself is still closed
+  fireEvent.click(more);
+  expect(updates()).toEqual([]);
 });
 
-test("when the quest ends, what was under its closed row folds away and is gone: the row is one line", () => {
+test("when the quest ends, the line under its closed row folds away and is gone: the row is one line", () => {
   const nodes = [said("m1", "Pushed; the PR is mergeable."), tool("t1", "bash", "gh pr view", "2026-12-10T21:54:58.000Z")];
   const { rerender } = showSaid(quest({ nodes }));
-  expect(updates()).toEqual(["Pushed; the PR is mergeable."]);
+  expect(doing()).toHaveLength(1);
   expect(document.querySelector(".lg-fold")!.className).toBe("lg-fold");
   rerender(<Detail.Provider value="condensed"><LogRow quest={quest({ nodes, status: "done", ended: "2026-12-10T21:56:10.000Z" })} view={view}><p>what it did</p></LogRow></Detail.Provider>);
   expect(document.querySelector(".lg-fold")!.className).toBe("lg-fold shut"); // folding, still drawn
-  expect(updates()).toEqual(["Pushed; the PR is mergeable."]);
+  expect(doing()).toHaveLength(1);
   act(() => { vi.advanceTimersByTime(300); });
   expect(document.querySelector(".lg-fold")).toBeNull();
   expect(document.querySelector(".lg-step")!.children.length).toBe(1);
 });
 
-test("a quest that was already back has nothing under its closed row, and an open row says updates only where they were said", () => {
+test("a quest that was already back has nothing under its closed row, and one that has only spoken says that on its line", () => {
   showSaid(quest({ nodes: [said("m1", "Pushed; the PR is mergeable.")], status: "done", ended: "2026-12-10T21:56:10.000Z" }));
   expect(document.querySelector(".lg-fold")).toBeNull();
   cleanup();
   showSaid(quest({ nodes: [said("m1", "Thinking")] })); // working, nothing called yet
-  expect(updates()).toEqual(["Thinking"]);
-  expect(document.querySelector(".lg-doing")).toBeNull();
-  fireEvent.click(row());
-  expect(document.querySelector(".lg-said")).toBeNull(); // open: at once, nothing folds
+  expect(doing()).toEqual([["Thinking", "1 update"]]);
+  fireEvent.click(screen.getByRole("button", { name: /Survey four harnesses/ }));
+  expect(document.querySelector(".lg-doing")).toBeNull(); // open: at once, nothing folds
   expect(screen.getByText("what it did")).toBeTruthy();
 });

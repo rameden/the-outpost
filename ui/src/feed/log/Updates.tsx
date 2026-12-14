@@ -1,9 +1,8 @@
-// What a step has said, under its row while it works and the row is closed: its updates as the messages they
-// are, whole and in the order they were said, with none of the calls between them. A closed row used
-// to keep them folded away with the calls (a step that was out gave one clipped line of the last),
-// so what the crew told you was the thing you had to open a row to read. Every one is in sight while
-// the step works; Detailed has every row open, where they sit among the calls as they were said.
-// A step that's back is its one row again: they fold away with what it was doing (Fold.tsx).
+// What a step has said while it works, opened from the line under its closed row (NowLines.tsx):
+// its updates as the messages they are, whole and in the order they were said, with none of the
+// calls between them. They are shut until you ask: stacked under every working row they made a
+// long run's log as tall as an open one. Open the row itself and they sit among the calls as they
+// were said. A step that's back is its one row again: they fold away with the line (Fold.tsx).
 
 import type { ReactNode } from "react";
 import type { FeedNode } from "../reducer.ts";

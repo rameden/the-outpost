@@ -45,8 +45,20 @@ button.lg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .lg-step > .lg-row { border-bottom: 0; }
 .lg-step.open { padding-bottom: 10px; }
 .lg-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-left: min(76px, 12%); }
-.lg-step > .lg-doing, .lg-fold-in > .lg-doing { padding-bottom: 10px; } /* what a closed row's step is doing now (NowLines.tsx) */
-.lg-fold-in > .lg-said { padding-bottom: 10px; } /* what a closed row's step has said (Updates.tsx) */
+/* What a closed row's step is doing now (NowLines.tsx): one line, tucked up under the row and
+   starting under its what cell (the time and who cells and their gaps; the font is the row's, so
+   the who cell's ch are the same here). What it last said, then the call it's on, each cut short. */
+.lg-step > .lg-fold { margin-top: -8px; }
+.lg-step > .lg-doing, .lg-fold-in > .lg-doing { padding-bottom: 8px; padding-left: min(calc(88px + var(--lg-who, 12ch)), 30%); font: 600 14px/1.5 var(--sans); }
+.lg-line { align-items: baseline; }
+.lg-line .lg-verb { width: auto; }
+.lg-line-said { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px/1.5 var(--sans); color: var(--text); }
+.lg-line-said + .lg-verb::before { content: "·"; margin-right: 12px; color: var(--faint); }
+.lg-line .lg-act-what { flex: 1 1 120px; color: var(--muted); }
+button.lg-line-more { flex: none; margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+button.lg-line-more:hover { color: var(--text); }
+button.lg-line-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lg-fold-in > .lg-said { padding-bottom: 10px; } /* what a closed row's step has said, once opened from its line (Updates.tsx) */
 /* Both fold away when the step ends (Fold.tsx): the height runs down to nothing, so the rows below slide up. */
 .lg-fold { display: grid; grid-template-rows: 1fr; min-width: 0; transition: grid-template-rows 280ms cubic-bezier(.3, 0, .2, 1), opacity 200ms ease; }
 .lg-fold.shut { grid-template-rows: 0fr; opacity: 0; }

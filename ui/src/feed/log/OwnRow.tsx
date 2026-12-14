@@ -41,7 +41,7 @@ export function OwnRow({ steps, now, view, children }: { steps: StepsNode; now?:
         onToggle={() => setMine({ under: detail, open: !open })}
         title={open ? "Hide these steps" : "Show every step"}
       />
-      {!open && <Fold shown={!!now}><NowLines nodes={steps.nodes} tally={false} /></Fold>}
+      {!open && <Fold shown={!!now}><NowLines nodes={steps.nodes} /></Fold>}
       {open && <div className="lg-body"><ActionLines nodes={steps.nodes} now={now} view={view} /></div>}
       {children && <div className="lg-body">{children}</div>}
     </div>
