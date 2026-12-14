@@ -10,7 +10,9 @@
 .lg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .lg-cap { font: 600 11px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
 .lg-meta { font: 12px/1.5 var(--mono); color: var(--faint); }
-.lg-head > .lg-meta { margin-left: auto; white-space: nowrap; }
+/* How the plan stands sits by the log's name, a pipe between them; the plan's controls keep to the right. */
+.lg-head > .lg-meta { white-space: nowrap; }
+.lg-head > .lg-meta::before { content: "|"; margin-right: 10px; color: var(--faint); }
 /* How far along the plan is (LogHead.tsx): done, then out, of the whole. */
 .lg-bar { flex: none; display: flex; width: 72px; height: 4px; overflow: hidden; border-radius: var(--radius-sm, 2px); background: var(--border); }
 .lg-bar > i { display: block; height: 100%; }
@@ -19,7 +21,7 @@
 /* What a step's quest was sent with, at the top of its open row (LogRow.tsx): the row itself says the plan's step. */
 .lg-brief { margin: 0; font: 12px/1.5 var(--mono); color: var(--faint); overflow-wrap: anywhere; }
 /* The plan's own controls, in the head: List or Trail, and the trail map. */
-.lg-head > .plan-views { margin-left: 0; }
+.lg-head > .plan-views { margin-left: auto; }
 .lg-head .plan-view { font: 12px var(--mono); }
 /* The plan as a trail keeps its box; the rows under it start with a line of their own. */
 .lg > .plan-list { margin-bottom: 8px; }
