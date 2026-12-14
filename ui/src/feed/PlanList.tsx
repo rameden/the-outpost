@@ -1,5 +1,5 @@
 // The plan you approved, while the run goes. As a list it is the log itself: the plan folds into
-// the line over the log's rows ("plan · 1 of 3 done", log/LogHead.tsx), where each quest is a row
+// the line over the log's rows ("1 of 3 done", log/LogHead.tsx), where each quest is a row
 // and the steps nobody has been sent on yet are rows at the foot (log/Log.tsx). As a trail, the
 // steps are waypoints with a line from each to the steps that wait for it (trail/Ground.tsx),
 // drawn here in a card. List or trail is yours to pick, and is remembered. "Full screen" opens the
@@ -39,7 +39,10 @@ export function PlanList({ plan }: { plan: PlanNode }) {
         onClick={() => say({ do: "command", name: "trail", arg: run?.expId })}><Icon name="focus" /><span>Full screen</span></button>
     </>
   );
-  if (view === "list") return <LogHead label="The plan, step by step" meta={`plan · ${tally(states)}`}>{views}</LogHead>;
+  // Where the run stands, before any row is read: how many steps are done, out and still to come, and the same as a bar.
+  const count = (st: (typeof states)[number]) => states.filter((x) => x === st).length;
+  const stands = [`${count("done")} of ${states.length} done`, count("out") && `${count("out")} working`, count("todo") && `${count("todo")} queued`, count("failed") && `${count("failed")} didn't finish`, count("stopped") && `${count("stopped")} cut short`].filter(Boolean).join(" · ");
+  if (view === "list") return <LogHead label="The plan, step by step" meta={stands} bar={{ done: count("done"), out: count("out"), of: states.length }}>{views}</LogHead>;
   return (
     <div className="plan-list" role="group" aria-label="The plan, step by step">
       <div className="plan-head">

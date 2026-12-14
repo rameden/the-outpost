@@ -111,13 +111,13 @@ test("a plan waiting on you stays a box, its numbered lines as rows and its butt
     { type: "dispatch", ...scribe, questId: "q2", expeditionId: "p1", brief: "Write the doc", step: 2, at: 200 });
   const head = screen.getByRole("group", { name: "The plan, step by step" });
   expect(head.className).toBe("lg-head");
-  expect([...head.querySelectorAll(".lg-cap, .lg-meta")].map((x) => x.textContent)).toEqual(["Quest log", "plan · 1 of 3 done · 1 out"]);
+  expect([...head.querySelectorAll(".lg-cap, .lg-meta")].map((x) => x.textContent)).toEqual(["Quest log", "1 of 3 done · 1 working · 1 queued"]);
   expect(document.querySelector(".plan-list")).toBeNull(); // no box of its own
-  // The steps are the log's rows: the quests sent, then the step nobody has been sent on yet.
+  // The steps are the log's rows, numbered as the plan numbers them: the quests sent, and the step nobody has been sent on yet.
   expect(rows()).toEqual([
-    [at(60), "Scout", "Survey four harnessesStep 1", "done", "2m 10s"],
-    [at(200), "Scribe", "Write the docStep 2", "working", "0s"],
-    ["next", "", "I read it overStep 3", "queued", ""],
+    ["1", "Scout", "Survey four harnesses", "done", "2m 10s"],
+    ["2", "Scribe", "Write the doc", "working", "0s"],
+    ["3", "", "I read it over", "queued", ""],
   ]);
   expect(document.querySelector(".lg-row.queued")!.tagName).toBe("DIV"); // nothing to open yet
 
@@ -128,7 +128,7 @@ test("a plan waiting on you stays a box, its numbered lines as rows and its butt
   expect(rows()).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", { name: "List" }));
   expect(document.querySelector(".plan-list")).toBeNull();
-  expect(document.querySelector(".lg-head .lg-meta")!.textContent).toBe("plan · 1 of 3 done · 1 out");
+  expect(document.querySelector(".lg-head .lg-meta")!.textContent).toBe("1 of 3 done · 1 working · 1 queued");
 });
 
 test("a file the crew wrote is a row of the Result box, which opens it; the finished run closes its log with a total", () => {
@@ -162,9 +162,9 @@ test("a file the crew wrote is a row of the Result box, which opens it; the fini
 
   // The run is over: steps nobody was sent on are the lead's own, done with it; the last row is the total.
   expect(rows()).toEqual([
-    [at(60), "Scribe", "Write the docStep 2", "done", "58s"],
-    ["", "", "Survey four harnessesStep 1", "done", ""],
-    ["", "", "I read it overStep 3", "done", ""],
+    ["1", "", "Survey four harnesses", "done", ""],
+    ["2", "Scribe", "Write the doc", "done", "58s"],
+    ["3", "", "I read it over", "done", ""],
     ["total", "", "1 quest · 1 file written", "", "6m 00s"],
   ]);
   expect(screen.getByText("The doc is written.")).toBeTruthy(); // the answer is the feed's own message
@@ -242,4 +242,29 @@ test("a step's background processes are counted in its row, going and over, and 
   expect(screen.getByText("npm run dev")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Stop p5" })).toBeTruthy();
   expect(screen.getByText("exited with code 0")).toBeTruthy();
+});
+
+test("under a plan the log reads as the plan: steps in the plan's order and words, the brief inside the row, and the lead's calls and notes as one row", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, start("o1"),
+    { type: "plan", steps: [{ n: 1, text: "Shared types" }, { n: 2, text: "Token storage" }, { n: 3, text: "Review", after: [1, 2] }], expeditionId: "o1", at: 10 },
+    { type: "tool", ...qm, tool: "edit_file", input: "notes/plan.md", expeditionId: "o1", at: 20 },
+    { type: "notice", text: "Step 2 is ready, and starts by itself once step 1 is back.", expeditionId: "o1", at: 21 },
+    { type: "dispatch", ...scribe, questId: "q2", expeditionId: "o1", brief: "Part A of the plan. Read first: camp/uploads/plan.md", step: 2, at: 30 },
+    { type: "tool", ...qm, tool: "edit_file", input: "notes/plan.md", expeditionId: "o1", at: 40 },
+    { type: "notice", text: "Step 3 is ready, and starts by itself once steps 1 and 2 are back.", expeditionId: "o1", at: 41 },
+    { type: "dispatch", ...scout, questId: "q1", expeditionId: "o1", brief: "Follow skills/shared/ts/SKILL.md", step: 1, at: 50 });
+  expect(rows()).toEqual([
+    ["", "Quartermaster", "Step 3 is ready, and starts by itself once steps 1 and 2 are back.2 edits2 notes", "", ""],
+    ["1", "Scout", "Shared types", "working", "0s"],
+    ["2", "Scribe", "Token storage", "working", "20s"],
+    ["3", "", "Review", "after steps 1, 2", ""],
+  ]);
+  expect(document.querySelectorAll(".notice")).toHaveLength(0); // the notes are in the lead's row, not between the steps
+  expect(screen.queryByText(/Part A of the plan/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Token storage/ }));
+  expect(document.querySelector(".lg-brief")!.textContent).toBe(`${at(30)} · Part A of the plan. Read first: camp/uploads/plan.md`);
+  fireEvent.click(screen.getByRole("button", { name: /Quartermaster/ }));
+  expect([...document.querySelectorAll(".notice")].map((n) => n.textContent)).toEqual(["Step 2 is ready, and starts by itself once step 1 is back.", "Step 3 is ready, and starts by itself once steps 1 and 2 are back."]);
 });

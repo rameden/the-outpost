@@ -18,20 +18,28 @@ export const whoOf = (steps: StepsNode): string | undefined => steps.nodes.find(
 const startOf = (steps: StepsNode) => steps.nodes.find((n) => n.kind === "tool" && n.time);
 
 // children: what stays under the row whether it's open or not (the browsing row, when the stretch is on a page).
-export function OwnRow({ steps, now, view, children }: { steps: StepsNode; now?: boolean; view: (node: FeedNode) => ReactNode; children?: ReactNode }) {
+// lead: under a plan, everything the lead did and noted while the plan ran, as the one row (Log.tsx):
+// it says the newest note, counts the rest, and has no time of its own.
+export function OwnRow({ steps, now, lead, view, children }: { steps: StepsNode; now?: boolean; lead?: boolean; view: (node: FeedNode) => ReactNode; children?: ReactNode }) {
   const detail = useContext(Detail);
   const [mine, setMine] = useState<{ under: FeedDetail; open: boolean } | null>(null);
   const open = mine?.under === detail ? mine.open : detail === "detailed";
-  const sum = summarize(steps.nodes);
+  const notes = steps.nodes.filter((n) => n.kind === "notice");
+  const acts = steps.nodes.filter((n) => n.kind !== "notice");
+  const sum = summarize(acts);
   const first = startOf(steps);
+  const note = notes.at(-1);
+  const did = acts.length > 0 ? sum.text : "";
   return (
     <div className={cx("lg-step", open && "open")}>
       <Row
         state={now ? "working" : "past"}
-        time={first?.kind === "tool" && first.time ? clock(first.time) : undefined}
+        time={!lead && first?.kind === "tool" && first.time ? clock(first.time) : undefined}
         who={whoOf(steps)}
         what={<>
-          {sum.text}
+          {note?.kind === "notice" ? note.kept ?? note.text : did}
+          {note && did && <span className="steps-tag">{did.toLowerCase()}</span>}
+          {notes.length > 1 && <span className="steps-tag">{notes.length} notes</span>}
           {sum.allowed > 0 && <span className="steps-tag">{sum.allowed} approved</span>}
           {sum.declined > 0 && <span className="steps-tag bad">{sum.declined} declined</span>}
           {sum.unanswered > 0 && <span className="steps-tag">{sum.unanswered} not answered</span>}
@@ -41,7 +49,7 @@ export function OwnRow({ steps, now, view, children }: { steps: StepsNode; now?:
         onToggle={() => setMine({ under: detail, open: !open })}
         title={open ? "Hide these steps" : "Show every step"}
       />
-      {!open && <Fold shown={!!now}><NowLines nodes={steps.nodes} /></Fold>}
+      {!open && <Fold shown={!!now}><NowLines nodes={acts} /></Fold>}
       {open && <div className="lg-body"><ActionLines nodes={steps.nodes} now={now} view={view} /></div>}
       {children && <div className="lg-body">{children}</div>}
     </div>
