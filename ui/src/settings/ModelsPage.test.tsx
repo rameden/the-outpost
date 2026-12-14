@@ -5,6 +5,8 @@ import type { CampState, ProviderState } from "../types/camp.ts";
 import { ConfirmHost } from "../components/Confirm.tsx";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
+import { OwnerModels } from "./PlanPilot.tsx";
+import { stubSettings } from "../../../tests/helpers/chatgpt-plan.ts";
 
 const posts: { path: string; body: any }[] = [];
 let answer: (path: string) => Response = () => new Response(JSON.stringify({ ok: true }));
@@ -27,6 +29,51 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const prov = (id: string, name: string, more: Partial<ProviderState> = {}): ProviderState => ({ id: id as ProviderState["id"], name, connected: false, keysAt: `https://example.com/${id}`, privacy: `${name}'s note on what it does with your data.`, models: 0, free: 0, approved: false, ...more });
 const state = (providers: ProviderState[], smallModel: string | null = null) => ({ runtime: "claude-code", providers, settings: { smallModel } }) as unknown as CampState;
+
+test("no plan by default, remotely or when disabled; separate metered label only when enabled", async () => {
+  const S = state([prov("openai", "OpenAI")]);
+  const refresh = vi.fn();
+  const read = vi.fn(async () => ({ enabled: true, profiles: [], attempt: { state: "idle" }, revocationUnconfirmed: false,
+    connection: { signedIn: false, planPermission: "unknown", astraVerified: false } } as const));
+  const plan = stubSettings({ status: read });
+  const view = render(<ModelsPage S={S} refresh={refresh} />);
+  expect(screen.queryByText("ChatGPT plan")).toBeNull();
+  expect(screen.getByRole("region", { name: "OpenAI" })).toBeTruthy();
+  view.rerender(<ModelsPage S={{ ...S, here: false }} refresh={refresh} plan={plan} />);
+  expect(read).not.toHaveBeenCalled();
+  view.rerender(<ModelsPage S={S} refresh={refresh} plan={plan} />);
+  await screen.findByText("Continue with ChatGPT");
+  expect(screen.getByRole("region", { name: "OpenAI API · metered" })).toBeTruthy();
+  view.rerender(<ModelsPage S={S} refresh={refresh} plan={stubSettings({ status: async () => ({ enabled: false }) })} />);
+  await waitFor(() => expect(screen.getByRole("region", { name: "OpenAI" })).toBeTruthy());
+  expect(screen.queryByText("ChatGPT plan")).toBeNull();
+  expect(posts).toEqual([]);
+});
+
+test("plan off with a kept sign-in: unlock, then Sign out through the owner lease, keeping an unconfirmed revocation's warning", async () => {
+  const seen: { path: string; lease: string | null }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/models") return new Response(JSON.stringify(MODELS));
+    if (path === "/api/routing") return new Response(JSON.stringify(routing));
+    if (path === "/api/runners") return new Response(JSON.stringify({ runners: [] }));
+    seen.push({ path, lease: new Headers(init?.headers).get("x-plan-owner") });
+    if (path === "/api/chatgpt-plan/unlock") return Response.json({ lease: "a".repeat(64) });
+    if (path === "/api/chatgpt-plan/status") return Response.json({ enabled: false, signOut: { registrationRefs: ["p1"], revocationUnconfirmed: false } });
+    if (path === "/api/chatgpt-plan/signout") return Response.json({ ok: true, value: { enabled: false, signOut: { registrationRefs: [], revocationUnconfirmed: true } } });
+    return new Response(JSON.stringify({ error: "unexpected" }), { status: 500 });
+  }));
+  const S = { ...state([]), here: true } as CampState;
+  const view = render(<OwnerModels S={S} refresh={vi.fn()} />);
+  expect(screen.queryByRole("button", { name: /Unlock/ })).toBeNull(); // no kept sign-in: nothing to offer
+  view.rerender(<OwnerModels S={{ ...S, planSignOut: true }} refresh={vi.fn()} />);
+  expect(screen.getByText(/plan is off, but an account may still be signed in/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Unlock to sign out of ChatGPT plan" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  await screen.findByText(/Signed out\. No ChatGPT plan account/);
+  expect(screen.getByText(/Remote revocation could not be confirmed/)).toBeTruthy();
+  expect(seen).toEqual([{ path: "/api/chatgpt-plan/unlock", lease: null }, { path: "/api/chatgpt-plan/status", lease: "a".repeat(64) },
+    { path: "/api/chatgpt-plan/signout", lease: "a".repeat(64) }]);
+});
 
 test("Anthropic uses the same masked connect flow as the other providers", async () => {
   const refresh = vi.fn();

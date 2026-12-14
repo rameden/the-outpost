@@ -64,6 +64,10 @@ export const statusOf = (e: unknown): number | undefined => (e instanceof ApiErr
 
 // key: one id for one attempt at a change (a message), sent along so the camp can tell a repeat of
 // it (sent again after the answer was lost) from a new one, and answers the repeat with the first answer.
+let planLease = "";
+export async function unlockPlan(code: string) {
+  planLease = (await api<{ lease: string }>("/api/chatgpt-plan/unlock", { code }, { timeoutMs: 50000 })).lease;
+}
 export async function api<T = unknown>(path: string, body?: unknown, opts: { timeoutMs?: number; key?: string } = {}): Promise<T> {
   const ctl = new AbortController();
   const timeoutMs = opts.timeoutMs ?? timeoutFor(path);
@@ -72,7 +76,7 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
   try {
     const r = await fetch(path, {
       method: body ? "POST" : "GET",
-      headers: { "x-camp-token": TOKEN, "content-type": "application/json", ...(opts.key ? { "x-idempotency-key": opts.key } : {}) },
+      headers: { ...(planLease && path.startsWith("/api/chatgpt-plan/") ? { "x-plan-owner": planLease } : {}), "x-camp-token": TOKEN, "content-type": "application/json", ...(opts.key ? { "x-idempotency-key": opts.key } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       signal: ctl.signal,
     });

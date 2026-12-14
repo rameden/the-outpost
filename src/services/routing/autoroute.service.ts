@@ -1,3 +1,4 @@
+import { legacyOnly } from "../chatgpt/scope.service.js";
 // The real-world side of Auto (routing.service.ts holds the decisions): which routes this camp can run,
 // from the model registry and what's connected; their prices, credentials and cooldowns; what's
 // been observed of each; the routing log; and the comparison of Auto with fixed models.
@@ -161,6 +162,7 @@ export const resetHealthForTests = () => health.clear();
 // noRunners: a runner takes a whole task from its start (its CLI holds the conversation), so it
 // isn't a route a run already under way can change to, and the camp's small jobs don't go to one.
 export function snapshot(models: ModelInfo[], o: { confidential: boolean; budgetLeftUsd?: number; noRunners?: boolean }): CandidateSnapshot {
+  legacyOnly();
   const credentials: Record<string, boolean> = { anthropic: campRuntime() === "claude-code" || !!anthropicKey() };
   let approved: string[] = [];
   try {

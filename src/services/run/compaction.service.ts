@@ -1,3 +1,4 @@
+import { currentPlan } from "../chatgpt/scope.service.js";
 // Keeping a long run inside its model's context. When the request nears a set share of the
 // context (settings: "compactAt"), the transcript is made smaller in two steps:
 //   1. Old tool results are cleared in place: no model call. The newest few stay, and so does
@@ -400,6 +401,7 @@ export async function compact(
     let summary = "", usedFallback = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      if (currentPlan()) throw new Error("Local compaction only");
       summary = (await Promise.race([
         o.summarise(SUMMARY_SYSTEM, prompt),
         new Promise<string>((_, no) => { timer = setTimeout(() => no(new Error("the summariser stalled")), o.timeoutMs ?? SUMMARY_TIMEOUT_MS); }),

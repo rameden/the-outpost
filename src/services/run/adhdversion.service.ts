@@ -1,3 +1,4 @@
+import { legacyOnly } from "../chatgpt/scope.service.js";
 // The ADHD version of a reply already written: the reply's own button (left of Note) asks for it,
 // and the smallest model rewrites the reply by the same rules ADHD-style replies use
 // (config/replystyle.ts). It's how a reply from before the setting was on, or from a run with it
@@ -64,6 +65,7 @@ const load = (): Kept => { const k = readJsonFile(ADHD_VERSIONS_PATH, {}); retur
 // The ADHD version of a reply (or with to: "regular", the regular version of one written
 // ADHD-style): the one kept, or a new one written and kept.
 export async function adhdVersion(reply: string, o: { project?: string; to?: Style } = {}): Promise<{ text: string; kept: boolean }> {
+  legacyOnly();
   const to = o.to ?? "adhd";
   const text = reply.trim().slice(0, MAX_REPLY);
   if (!text) throw new Error("There's no reply to rewrite.");

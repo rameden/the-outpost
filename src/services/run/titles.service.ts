@@ -1,3 +1,4 @@
+import { currentPlan } from "../chatgpt/scope.service.js";
 // Short titles for conversations, written by the smallest model, when you've turned that on
 // (Settings → General → "Name conversations automatically"). Off by default: each title costs a
 // little of your plan's usage (or a fraction of a cent on the API). Without it a conversation is
@@ -17,6 +18,7 @@ export function cleanTitle(raw: string): string {
 
 // Name a new conversation after its first exchange. Never throws: a missing title is no loss.
 export async function titleConversation(thread: string, task: string, reply: string): Promise<string | null> {
+  if (currentPlan()) return null;
   try {
     if (!autoTitlesOn() || hasTitle(thread)) return null;
     const prompt = `The user asked:\n${task.slice(0, 1200)}\n\nThe answer began:\n${reply.slice(0, 600)}`;

@@ -1,3 +1,4 @@
+import { legacyOnly } from "../chatgpt/scope.service.js";
 // Running scheduled jobs. Mission control runs them while it's open; the watcher (`npm run watch`,
 // which the background agent from `npm run watch:install` calls) runs them when it isn't.
 // Results land in camp/inbox.md (and as a macOS notification). When a run finds nothing
@@ -302,6 +303,7 @@ const stoppedNote = () => (campClosing() ? "cut off: the outpost closed. It runs
 // claimed: the job was handed out by claimJob, which has already stamped lastRun (so the next run
 // time moved on before this was called); `job` is as it was before that stamp.
 export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: { asked?: boolean; claimed?: boolean } = {}) {
+  legacyOnly();
   const started = new Date();
   const previousRun = job.lastRun;
   // Everything is paused (camp/PAUSE): nothing new starts, a run you asked for included. A slot

@@ -1,3 +1,4 @@
+import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // Other models: DeepSeek, Gemini, Groq, OpenAI (ChatGPT's models) and OpenRouter, beside Claude.
 //
 // All five accept the same request shape (OpenAI's chat completions), so one adapter serves
@@ -132,6 +133,7 @@ function save(s: Saved) {
 // Read once as the camp starts, so keys saved earlier are known to the redactor before any run.
 try { load(); } catch { /* no keys yet */ }
 function keyOf(p: Preset): { key: string; from: "env" | "camp" } | null {
+  legacyOnly();
   const env = process.env[p.env]?.trim();
   if (env) return { key: env, from: "env" };
   const kept = load()[p.id]?.key;
@@ -149,7 +151,10 @@ export function keepSideKey(id: SideKey, key: string | null) {
   save(saved);
 }
 
-export const anthropicKey = (): string | undefined => load().anthropic?.key || process.env.ANTHROPIC_API_KEY?.trim() || undefined;
+export const anthropicKey = (): string | undefined => {
+  legacyOnly();
+  return load().anthropic?.key || process.env.ANTHROPIC_API_KEY?.trim() || undefined;
+};
 export function anthropicKeyState() {
   const saved = !!load().anthropic?.key;
   const environment = !!process.env.ANTHROPIC_API_KEY?.trim();
@@ -211,6 +216,7 @@ type OpenedCall = {
 };
 
 async function openCall(p: Preset, key: string, path: string, init: RequestInit = {}, retries = 0, stream = false): Promise<OpenedCall> {
+  legacyOnly();
   const connectMs = streamLimitsForTests?.connectMs ?? CALL_TIMEOUT_MS;
   const caller = init.signal;
   if (caller?.aborted) throw abortError();
@@ -450,6 +456,7 @@ export function streamError(name: string, error: unknown): ProviderError {
 // quick: a short answer is wanted, so a model that thinks first is told not to (its thinking
 // counts against max_tokens, and would use up a small job's whole allowance before a word is said).
 export async function providerChat(o: { provider: string; model: string; system: string; messages: Msg[]; tools?: any[]; maxTokens?: number; signal?: AbortSignal; onDelta?: (text: string) => void; quick?: boolean; effort?: Effort }): Promise<ProviderReply> {
+  legacyOnly();
   const p = preset(o.provider);
   const k = p && keyOf(p);
   if (!p || !k) throw new ProviderError(`${p?.name ?? o.provider} isn't connected. Add its key under Settings → Models.`);
@@ -841,6 +848,7 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
 
 // One short answer, no tools (the camp's own small jobs).
 export async function providerAsk(ref: { provider: string; model: string }, system: string, prompt: string, maxTokens = 1500): Promise<string> {
+  legacyOnly();
   const r = await providerChat({ ...ref, system, messages: [{ role: "user", content: prompt }], maxTokens, quick: true });
   return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
 }

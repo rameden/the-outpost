@@ -1,3 +1,4 @@
+import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // One short question to the smallest model, for the camp's own housekeeping (tidying a memory,
 // working out what's worth keeping from a run, naming a conversation). It runs the way the crew does: through your
 // Claude subscription, or on the API key. It has no tools and takes one turn.
@@ -49,6 +50,7 @@ export async function smallRoutes(system: string, prompt: string, maxTokens: num
 // careful, or off) isn't sent to another provider unless you've approved that provider for it:
 // otherwise its small jobs stay on Claude whatever you chose.
 export async function askSmall(system: string, prompt: string, maxTokens = 1500, o: { project?: string } = {}): Promise<string> {
+  legacyOnly();
   // You can point these at another model (Settings → Models): a free one from a provider you've connected, say, or Auto.
   const chosen = smallModel();
   if (isAutoChoice(chosen)) {

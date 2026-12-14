@@ -545,3 +545,29 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
     },
   };
 }
+
+// Responses IDs, unlike legacy replay ordinals, survive compaction. Keep exact
+// results in the private checkpoint DB, never in the general activity log.
+export function planJournal(db: import("node:sqlite").DatabaseSync) {
+  db.exec(`CREATE TABLE IF NOT EXISTS plan_ops (
+    thread TEXT, call TEXT, signature TEXT NOT NULL, state TEXT NOT NULL, result TEXT,
+    PRIMARY KEY(thread, call))`);
+  return async (thread: string, call: string, name: string, args: unknown, approved: boolean,
+    execute: () => Promise<string>, reconcile: () => Promise<Reconciled>) => {
+    const signature = canonical({ name, args });
+    const row = db.prepare("SELECT * FROM plan_ops WHERE thread=? AND call=?").get(thread, call);
+    if (!approved || row && row.signature !== signature) throw new Error("Tool permission or identity mismatch");
+    if (row?.state === "done" && typeof row.result === "string") return row.result;
+    let result: string;
+    if (row) {
+      const found = await reconcile();
+      if (found.state !== "done") throw new Error("Uncertain operation. Review before continuing.");
+      result = found.result;
+    } else {
+      db.prepare("INSERT INTO plan_ops VALUES (?, ?, ?, 'started', NULL)").run(thread, call, signature);
+      result = await execute();
+    }
+    db.prepare("UPDATE plan_ops SET state='done', result=? WHERE thread=? AND call=?").run(result, thread, call);
+    return result;
+  };
+}
