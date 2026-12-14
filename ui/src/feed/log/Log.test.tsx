@@ -111,7 +111,7 @@ test("a plan waiting on you stays a box, its numbered lines as rows and its butt
     { type: "dispatch", ...scribe, questId: "q2", expeditionId: "p1", brief: "Write the doc", step: 2, at: 200 });
   const head = screen.getByRole("group", { name: "The plan, step by step" });
   expect(head.className).toBe("lg-head");
-  expect([...head.querySelectorAll(".lg-cap, .lg-meta")].map((x) => x.textContent)).toEqual(["Quest log", "plan · 1 of 3 done · 1 working · 1 queued"]);
+  expect([...head.querySelectorAll(".lg-cap, .lg-meta")].map((x) => x.textContent)).toEqual(["Quest log", "1 of 3 done · 1 working · 1 queued"]);
   expect(document.querySelector(".plan-list")).toBeNull(); // no box of its own
   // The steps are the log's rows, numbered as the plan numbers them: the quests sent, and the step nobody has been sent on yet.
   expect(rows()).toEqual([
@@ -128,7 +128,7 @@ test("a plan waiting on you stays a box, its numbered lines as rows and its butt
   expect(rows()).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", { name: "List" }));
   expect(document.querySelector(".plan-list")).toBeNull();
-  expect(document.querySelector(".lg-head .lg-meta")!.textContent).toBe("plan · 1 of 3 done · 1 working · 1 queued");
+  expect(document.querySelector(".lg-head .lg-meta")!.textContent).toBe("1 of 3 done · 1 working · 1 queued");
 });
 
 test("a file the crew wrote is a row of the Result box, which opens it; the finished run closes its log with a total", () => {

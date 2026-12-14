@@ -37,7 +37,7 @@ test("the approved plan is the log: its head counts the steps done, each step se
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-pl", brief: "Studio UI", step: 2 },
     { type: "return", ...smith, status: "done", questId: "q1", expeditionId: "exp-pl" });
   const head = screen.getByRole("group", { name: "The plan, step by step" });
-  expect(head.querySelector(".lg-meta")!.textContent).toBe("plan · 1 of 3 done · 1 working · 1 queued");
+  expect(head.querySelector(".lg-meta")!.textContent).toBe("1 of 3 done · 1 working · 1 queued");
   const rows = [...head.closest(".lg")!.querySelectorAll(".lg-row")].map((r) => [r.querySelector(".lg-time")!.textContent, r.querySelector(".lg-who")!.textContent, r.querySelector(".lg-what")!.textContent, r.querySelector(".lg-status")!.textContent].join(" | "));
   // Each row is its step: the plan's number and words, in the plan's order, sent on or not.
   expect(rows).toEqual(["1 | Artificer | Backend | done", "2 | Artificer | Studio UI | working", "3 |  | I read the diffs | queued"]);

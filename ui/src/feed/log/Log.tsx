@@ -1,6 +1,6 @@
 // A run's (or a quest's) items, read as a log: how the feed draws them, in every look. Quests and
 // the lead's own stretches of tool calls are aligned rows, gathered under one head; an approved
-// plan is that head ("plan · 1 of 3 done"), and its steps nobody has been sent on yet are rows at
+// plan is that head ("1 of 3 done"), and its steps nobody has been sent on yet are rows at
 // the foot, with the run's total once it's over. The files a run wrote are one Result box under
 // everything. Inside an open step, a stretch of tool calls is the step's action lines, and one
 // that's on a page in the browser keeps the browsing row under it. Whatever has no form of its
