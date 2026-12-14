@@ -78,19 +78,12 @@ test("condensed, a quest starts closed, out or back; detailed opens every one; a
   expect(screen.getByText("what it did")).toBeTruthy();
 });
 
-test("where it works, a helper, and its background processes stay with the row", () => {
+test("where it works and a helper stay with the row; its background processes are part of what it did, shown when the row is open", () => {
   render(<LogRow quest={quest({ status: "done", helper: true })} trees={<span>links/web merged back</span>} procs={<div>npm run dev</div>}><p>what it did</p></LogRow>);
   expect(row().querySelector(".lg-what")!.textContent).toBe("Survey four harnessesHelperlinks/web merged back");
-  expect(screen.getByText("npm run dev")).toBeTruthy(); // in sight though the row is closed
+  expect(screen.queryByText("npm run dev")).toBeNull();
   expect(screen.queryByText("what it did")).toBeNull();
-});
-
-test("background processes that are over are part of what the step did: only an open row shows them", () => {
-  render(<LogRow quest={quest({ status: "done" })} procs={<div>npm run dev</div>} ended={<div>npm run typecheck</div>}><p>what it did</p></LogRow>);
-  expect(screen.getByText("npm run dev")).toBeTruthy();
-  expect(screen.queryByText("npm run typecheck")).toBeNull();
   fireEvent.click(row());
-  expect(screen.getByText("npm run typecheck")).toBeTruthy();
   expect(screen.getByText("npm run dev")).toBeTruthy();
 });
 

@@ -21,11 +21,10 @@ import { useNow } from "./useNow.ts";
 
 const SAYS: Partial<Record<RowState, string>> = { working: "working", waiting: "waiting", stopped: "cut short" };
 
-// trees: where it works, as the feed's own chips. procs: its background processes that are still
-// going, which stay in sight under the row whether it's open or not (they have their own Stop).
-// ended: the ones that are over, which are part of what the step did: only an open row shows them.
-// view: how a message is drawn, for the updates a closed row's line opens.
-export function LogRow({ quest, trees, procs, ended, view, children }: { quest: QuestNode; trees?: ReactNode; procs?: ReactNode; ended?: ReactNode; view?: (node: FeedNode) => ReactNode; children: ReactNode }) {
+// trees: where it works, as the feed's own chips. procs: its background processes, which are part
+// of what the step did: only an open row shows them (the row says how many are going and how many
+// are over). view: how a message is drawn, for the updates a closed row's line opens.
+export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNode; trees?: ReactNode; procs?: ReactNode; view?: (node: FeedNode) => ReactNode; children: ReactNode }) {
   const detail = useContext(Detail);
   const state = questState(quest);
   const out = state === "working" || state === "waiting";
@@ -56,8 +55,7 @@ export function LogRow({ quest, trees, procs, ended, view, children }: { quest: 
           <NowLines nodes={quest.nodes} view={view} />
         </Fold>
       )}
-      {procs}
-      {open && ended}
+      {open && procs}
       {open && <div className="lg-body"><InStep.Provider value={true}>{children}</InStep.Provider></div>}
     </div>
   );

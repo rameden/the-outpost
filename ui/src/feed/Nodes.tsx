@@ -102,19 +102,21 @@ function TreeChip({ tree, several }: { tree: QuestTree; several: boolean }) {
   return <span className={cx("quest-tree", tree.state)} title={title}><code>{several || tree.state === "merged" || tree.state === "unchanged" ? `links/${tree.link}` : tree.branch}</code> {TREE_SAYS[tree.state]}</span>;
 }
 
-// Its background processes that are still going stay under the row, open or closed. The ones that
-// are over are counted in the row and shown, with their output, when the row is open: under every
-// closed row they were boxes of commands between the steps, long after anyone could stop them.
+// Its background processes are part of what it did, shown with their Output and Stop when the row
+// is open. Under every closed row they were boxes of commands between the steps; the row says how
+// many are still going and how many are over, so one left running isn't out of mind.
+const procsWord = (n: number) => (n === 1 ? "process" : "processes");
 function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
-  const going = quest.procs?.filter((p) => p.state !== "exited") ?? [];
-  const over = quest.procs?.filter((p) => p.state === "exited") ?? [];
+  const going = quest.procs?.filter((p) => p.state !== "exited").length ?? 0;
+  const over = (quest.procs?.length ?? 0) - going;
   return (
     <LogRow quest={quest}
       trees={<>
         {quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)}
-        {over.length > 0 && <span className="quest-step" title={`${over.length === 1 ? "A background process it started has" : `${over.length} background processes it started have`} ended. Open the row for ${over.length === 1 ? "its" : "their"} output.`}>{over.length} ended {over.length === 1 ? "process" : "processes"}</span>}
+        {going > 0 && <span className="quest-step procs-going" title={`${going === 1 ? "A background process it started is" : `${going} background processes it started are`} still going. Open the row for ${going === 1 ? "its" : "their"} output, or to stop ${going === 1 ? "it" : "them"}.`}>{going} {procsWord(going)} running</span>}
+        {over > 0 && <span className="quest-step" title={`${over === 1 ? "A background process it started has" : `${over} background processes it started have`} ended. Open the row for ${over === 1 ? "its" : "their"} output.`}>{over} ended {procsWord(over)}</span>}
       </>}
-      procs={going.length > 0 && <ProcChips procs={going} />} ended={over.length > 0 && <ProcChips procs={over} />} view={(n) => <NodeView node={n} onReply={onReply} />}>
+      procs={quest.procs && quest.procs.length > 0 && <ProcChips procs={quest.procs} />} view={(n) => <NodeView node={n} onReply={onReply} />}>
       <Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} />
     </LogRow>
   );
