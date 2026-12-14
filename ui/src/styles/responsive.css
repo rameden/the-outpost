@@ -33,10 +33,10 @@
   .top-chips { flex: 1; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .top-chips > .chip-status { order: -1; }
   .top-chips > :is(.chip.needs, .chip.news, .chip.paused, .chip.credit, .chip.offline) { order: -2; }
-  /* The crew is one line that scrolls sideways. */
+  /* The crew wraps onto as many lines as it needs and never scrolls sideways: a chip is as wide as
+     what it says (a name, and a status while there is one), up to the whole line. */
   .crew { padding: 8px 12px; }
-  .crew-half > .crew.slim { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .crew-half > .crew.slim > .member { width: 200px; }
+  .crew-half > .crew.slim > .member { width: auto; }
   /* A page's title has the line to itself, and its buttons the next. */
   .proj-head { flex-wrap: wrap; gap: 10px; }
   .proj-actions { margin-left: 0; justify-content: flex-start; flex: 1 1 100%; }
