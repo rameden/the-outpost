@@ -49,6 +49,10 @@ button.lg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
    starting under its what cell (the time and who cells and their gaps; the font is the row's, so
    the who cell's ch are the same here). What it last said, then the call it's on, each cut short. */
 .lg-step > .lg-fold { margin-top: -8px; }
+/* A closed step lights up whole under the pointer, the line with its row: the line is tucked up
+   into the row's own space, so the row's highlight alone stopped halfway down it. */
+.lg-step:not(.open):has(> button.lg-row:hover) { background: var(--surface-2); }
+.lg-step:not(.open) > button.lg-row:hover { background: none; }
 .lg-step > .lg-doing, .lg-fold-in > .lg-doing { padding-bottom: 8px; padding-left: min(calc(88px + var(--lg-who, 12ch)), 30%); font: 600 14px/1.5 var(--sans); }
 .lg-line { align-items: baseline; }
 .lg-line .lg-verb { width: auto; }
