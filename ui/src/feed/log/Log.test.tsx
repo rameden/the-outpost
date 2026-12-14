@@ -224,3 +224,22 @@ test("a plan of one step: the line saying what started is above the log, and the
   expect(document.querySelectorAll(".lg")).toHaveLength(1);
   expect(rows().map((r) => [r[1], r[2]])).toEqual([["Quartermaster", "1 edit, 1 other step"], ["Scout", "Survey four harnesses"]]);
 });
+
+test("a step's background processes are counted in its row, going and over, and shown when it's open", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, start("p1"),
+    { type: "dispatch", ...scout, questId: "q1", expeditionId: "p1", brief: "Check the build", at: 60 },
+    { type: "process", id: "p5", state: "started", command: "npm run dev", who: "scout", questId: "q1", expeditionId: "p1", port: 3101 },
+    { type: "process", id: "p6", state: "started", command: "npm run typecheck", who: "scout", questId: "q1", expeditionId: "p1" },
+    { type: "process", id: "p6", state: "exited", command: "npm run typecheck", who: "scout", questId: "q1", expeditionId: "p1", end: "exited with code 0" });
+  const row = screen.getByRole("button", { name: /Check the build/ });
+  expect(within(row).getByText("1 process running")).toBeTruthy();
+  expect(within(row).getByText("1 ended process")).toBeTruthy();
+  expect(screen.queryByText("npm run dev")).toBeNull();
+  expect(screen.queryByText("npm run typecheck")).toBeNull();
+  fireEvent.click(row);
+  expect(screen.getByText("npm run dev")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Stop p5" })).toBeTruthy();
+  expect(screen.getByText("exited with code 0")).toBeTruthy();
+});

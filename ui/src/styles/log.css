@@ -38,6 +38,7 @@ button.lg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* The chips a row keeps from the feed: which step of the plan, a helper, where it works. */
 .lg-what > :is(.quest-step, .quest-tree, .steps-tag) { display: inline-block; margin-left: 8px; vertical-align: baseline; }
 .lg-what > .quest-step { font: 11px/1.4 var(--mono); }
+.lg-what > .quest-step.procs-going { color: var(--accent); } /* a background process of the step's is still going (Nodes.tsx) */
 
 /* A step that opens: the row loses its own line, and the step carries it under what it did.
    What it did starts under the who column (the time cell and the gap after it). */
