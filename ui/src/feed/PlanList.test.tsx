@@ -37,16 +37,17 @@ test("the approved plan is the log: its head counts the steps done, each step se
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-pl", brief: "Studio UI", step: 2 },
     { type: "return", ...smith, status: "done", questId: "q1", expeditionId: "exp-pl" });
   const head = screen.getByRole("group", { name: "The plan, step by step" });
-  expect(head.querySelector(".lg-meta")!.textContent).toBe("plan · 1 of 3 done · 1 out");
-  const rows = [...head.closest(".lg")!.querySelectorAll(".lg-row")].map((r) => [r.querySelector(".lg-who")!.textContent, r.querySelector(".lg-what")!.firstChild!.textContent, r.querySelector(".quest-step")!.textContent, r.querySelector(".lg-status")!.textContent].join(" | "));
-  expect(rows).toEqual(["Artificer | Backend | Step 1 | done", "Artificer | Studio UI | Step 2 | working", " | I read the diffs | Step 3 | queued"]);
-  expect(head.closest(".lg")!.querySelector(".lg > .lg-row .lg-time")!.textContent).toBe("next"); // the step nobody has been sent on
+  expect(head.querySelector(".lg-meta")!.textContent).toBe("plan · 1 of 3 done · 1 working · 1 queued");
+  const rows = [...head.closest(".lg")!.querySelectorAll(".lg-row")].map((r) => [r.querySelector(".lg-time")!.textContent, r.querySelector(".lg-who")!.textContent, r.querySelector(".lg-what")!.textContent, r.querySelector(".lg-status")!.textContent].join(" | "));
+  // Each row is its step: the plan's number and words, in the plan's order, sent on or not.
+  expect(rows).toEqual(["1 | Artificer | Backend | done", "2 | Artificer | Studio UI | working", "3 |  | I read the diffs | queued"]);
   // The plan's own card keeps its wording a click away, not twice on the page.
   const card = document.getElementById("ask-pl-1")!;
   expect(card.querySelector("details.ask-written summary")!.textContent).toBe("The plan as it was written");
   expect(card.querySelector(":scope > .ask-body")).toBeNull();
-  // Each quest's row says which step it is.
-  expect([...document.querySelectorAll(".quest-step")].map((x) => x.textContent)).toEqual(["Step 1", "Step 2", "Step 3"]);
+  // Each row says which step it is where its time would be, so no chip says it again.
+  expect([...document.querySelectorAll(".lg-row .lg-time")].map((x) => x.textContent)).toEqual(["1", "2", "3"]);
+  expect(document.querySelector(".quest-step")).toBeNull();
 });
 
 // A plan with steps that wait for others, part-way through: 1 done, 2 out, and a quest sent on no step.
@@ -70,8 +71,8 @@ const logRows = () => document.querySelectorAll(".lg-row");
 test("the plan shows its steps as the log or as a trail: waypoints, what waits for what, who's out, and the quests off the trail", () => {
   const { asList, asTrail } = planOnTheTrail();
   expect([asList().textContent, asList().getAttribute("aria-pressed"), asTrail().textContent, asTrail().getAttribute("aria-pressed")]).toEqual(["List", "true", "Trail", "false"]);
-  // As a list, the steps are the log's rows: Read the code, Backend, the quest sent on no step, then step 3 and 4 still to come.
-  expect([...logRows()].map((r) => r.querySelector(".lg-what")!.firstChild!.textContent)).toEqual(["Read the code", "Backend", "Check the kiosk browsers", "Page", "I read the diffs"]);
+  // As a list, the steps are the log's rows in the plan's order: Read the code, Backend, step 3 and 4 still to come, then the quest sent on no step.
+  expect([...logRows()].map((r) => r.querySelector(".lg-what")!.firstChild!.textContent)).toEqual(["Read the code", "Backend", "Page", "I read the diffs", "Check the kiosk browsers"]);
   expect(screen.queryByRole("group", { name: "The plan as a trail" })).toBeNull();
 
   fireEvent.click(asTrail());

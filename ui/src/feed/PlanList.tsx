@@ -39,7 +39,10 @@ export function PlanList({ plan }: { plan: PlanNode }) {
         onClick={() => say({ do: "command", name: "trail", arg: run?.expId })}><Icon name="focus" /><span>Full screen</span></button>
     </>
   );
-  if (view === "list") return <LogHead label="The plan, step by step" meta={`plan · ${tally(states)}`}>{views}</LogHead>;
+  // Where the run stands, before any row is read: how many steps are done, out and still to come, and the same as a bar.
+  const count = (st: (typeof states)[number]) => states.filter((x) => x === st).length;
+  const stands = [`${count("done")} of ${states.length} done`, count("out") && `${count("out")} working`, count("todo") && `${count("todo")} queued`, count("failed") && `${count("failed")} didn't finish`, count("stopped") && `${count("stopped")} cut short`].filter(Boolean).join(" · ");
+  if (view === "list") return <LogHead label="The plan, step by step" meta={`plan · ${stands}`} bar={{ done: count("done"), out: count("out"), of: states.length }}>{views}</LogHead>;
   return (
     <div className="plan-list" role="group" aria-label="The plan, step by step">
       <div className="plan-head">

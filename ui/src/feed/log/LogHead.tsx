@@ -6,11 +6,13 @@
 import type { ReactNode } from "react";
 import { w } from "../../utils/words.ts";
 
-export function LogHead({ meta, label, children }: { meta?: string; label?: string; children?: ReactNode }) {
+// bar: how much of the plan is done and how much is out, drawn beside the count.
+export function LogHead({ meta, label, bar, children }: { meta?: string; label?: string; bar?: { done: number; out: number; of: number }; children?: ReactNode }) {
   return (
     <div className="lg-head" role={label ? "group" : undefined} aria-label={label}>
       <span className="lg-cap">{w("Log")}</span>
       {meta && <span className="lg-meta">{meta}</span>}
+      {bar && bar.of > 0 && <span className="lg-bar" aria-hidden="true"><i className="done" style={{ width: `${(bar.done / bar.of) * 100}%` }} /><i className="out" style={{ width: `${(bar.out / bar.of) * 100}%` }} /></span>}
       {children}
     </div>
   );

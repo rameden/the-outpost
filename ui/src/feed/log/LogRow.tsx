@@ -10,6 +10,7 @@ import { useContext, useState, type ReactNode } from "react";
 import { cap, w } from "../../utils/words.ts";
 import { clock, cx, spaced } from "../../utils/format.ts";
 import { Detail } from "../context/Detail.tsx";
+import { PlanSteps } from "../context/PlanSteps.tsx";
 import type { FeedDetail } from "../condense.ts";
 import type { FeedNode, QuestNode } from "../reducer.ts";
 import { Fold } from "./Fold.tsx";
@@ -32,15 +33,18 @@ export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNo
   const [mine, setMine] = useState<{ under: FeedDetail; open: boolean } | null>(null);
   const open = state === "waiting" || (mine?.under === detail ? mine.open : detail === "detailed");
   const now = useNow(out);
+  // Sent on a step of the plan: the row is that step, numbered and in the plan's words. What the
+  // quest was sent with (its brief, written for the crew) and when it left are inside the open row.
+  const step = useContext(PlanSteps)?.steps.find((x) => x.n === quest.step);
   return (
     <div className={cx("lg-step", open && "open")} id={`quest-${quest.id}`}>
       <Row
         state={state}
-        time={quest.started ? clock(quest.started) : undefined}
+        time={step ? String(step.n) : quest.started ? clock(quest.started) : undefined}
         who={quest.who}
         what={<>
-          {quest.brief ?? cap(w("quest"))}
-          {quest.step && <span className="quest-step" title={`Step ${quest.step} of the plan`}>Step {quest.step}</span>}
+          {step?.text ?? quest.brief ?? cap(w("quest"))}
+          {quest.step && !step && <span className="quest-step" title={`Step ${quest.step} of the plan`}>Step {quest.step}</span>}
           {quest.helper && <span className="quest-step" title={`Sent by another ${w("quest")} as its helper`}>Helper</span>}
           {trees}
         </>}
@@ -56,7 +60,12 @@ export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNo
         </Fold>
       )}
       {open && procs}
-      {open && <div className="lg-body"><InStep.Provider value={true}>{children}</InStep.Provider></div>}
+      {open && (
+        <div className="lg-body">
+          {step && quest.brief && <p className="lg-brief" title={`What this ${w("quest")} was sent with`}>{quest.started ? `${clock(quest.started)} · ` : ""}{quest.brief}</p>}
+          <PlanSteps.Provider value={null}><InStep.Provider value={true}>{children}</InStep.Provider></PlanSteps.Provider>
+        </div>
+      )}
     </div>
   );
 }
