@@ -42,7 +42,7 @@ export type OnReply = (expId: string, task: string) => void;
 // line saying so, and everything around it stays.
 // The items are read as a log (log/Log.tsx): quests and stretches of behind-the-scenes work are
 // its rows, and whatever the log has no form of its own for comes back to NodeView. Condensed
-// (the default) keeps a row shut unless it's at work; detailed opens every one (context/Detail.tsx).
+// (the default) keeps an open row to its last few calls; detailed shows every one (context/Detail.tsx). Rows start shut under both.
 // live: the run or quest these are in is still going, so the newest stretch says what it's doing right now.
 export const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => (
   <Log nodes={nodes} live={live} view={(n) => <NodeView node={n} onReply={onReply} />} />

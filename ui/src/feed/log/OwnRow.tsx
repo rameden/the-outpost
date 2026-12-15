@@ -1,7 +1,7 @@
 // A stretch of tool calls at the top of a run, made by whoever leads it and not by a quest: one
 // row of the log that says what it added up to ("Read 9 files, ran 3 commands") and opens to its
-// action lines. Condensed, it starts closed, and says "working" while it's the newest thing in a
-// run that's going; Detailed opens it. Closed and working, the call it's on now is under it (NowLines.tsx), and folds away when the stretch is over (Fold.tsx). There's no end time for a stretch, so the row has no duration.
+// action lines. It starts closed, under Condensed and Detailed alike, and says "working" while it's
+// the newest thing in a run that's going. Closed and working, the call it's on now is under it (NowLines.tsx), and folds away when the stretch is over (Fold.tsx). There's no end time for a stretch, so the row has no duration.
 
 import { useContext, useState, type ReactNode } from "react";
 import { clock, cx } from "../../utils/format.ts";
@@ -23,7 +23,7 @@ const startOf = (steps: StepsNode) => steps.nodes.find((n) => n.kind === "tool" 
 export function OwnRow({ steps, now, lead, view, children }: { steps: StepsNode; now?: boolean; lead?: boolean; view: (node: FeedNode) => ReactNode; children?: ReactNode }) {
   const detail = useContext(Detail);
   const [mine, setMine] = useState<{ under: FeedDetail; open: boolean } | null>(null);
-  const open = mine?.under === detail ? mine.open : detail === "detailed";
+  const open = mine?.under === detail && mine.open;
   const notes = steps.nodes.filter((n) => n.kind === "notice");
   const acts = steps.nodes.filter((n) => n.kind !== "notice");
   const sum = summarize(acts);
