@@ -1,8 +1,8 @@
 // A quest as one row of the log: when it set out, who went, what for, how it stands and how long
-// it took. The row opens to everything the quest did. Condensed, every row starts closed, a quest
-// that's out as much as one that's back; Detailed opens them all; either way a click on the row is
-// yours to override. A quest waiting on your answer is open whichever it is, so the approval is
-// never folded out of sight. A row that's closed while its quest works has one line under it: what
+// it took. The row opens to everything the quest did. Every row starts closed, a quest that's out
+// as much as one that's back, under Condensed and Detailed alike: Detailed is what an open row
+// shows (every call, none folded), not which rows are open. A click on the row opens it. A quest
+// waiting on your answer is open whatever you chose, so the approval is never folded out of sight. A row that's closed while its quest works has one line under it: what
 // the quest last said and the call it's on now, with a count that opens everything it has said
 // (NowLines.tsx). When the quest ends the line folds away (Fold.tsx), and the row is one line again.
 
@@ -31,7 +31,7 @@ export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNo
   const out = state === "working" || state === "waiting";
   // What you chose for this row, for as long as Condensed or Detailed stays as it was when you chose.
   const [mine, setMine] = useState<{ under: FeedDetail; open: boolean } | null>(null);
-  const open = state === "waiting" || (mine?.under === detail ? mine.open : detail === "detailed");
+  const open = state === "waiting" || (mine?.under === detail && mine.open);
   const now = useNow(out);
   // Sent on a step of the plan: the row is that step, numbered and in the plan's words. What the
   // quest was sent with (its brief, written for the crew) and when it left are inside the open row.

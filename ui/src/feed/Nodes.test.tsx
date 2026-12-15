@@ -306,6 +306,7 @@ test("a crew member on a page: a row under the stretch of calls while their late
 
   render(<Feed store={store} detail="detailed" onReply={() => {}} onExample={() => {}} />);
   send(store, { type: "tool", ...pilot, tool: "browser_click", input: "ref_2", tab: "T1", expeditionId: "b1" });
+  fireEvent.click(card("Check the page").querySelector<HTMLElement>("button.lg-row")!); // closed under Detailed too
   expect(card("Check the page").querySelectorAll(".lg-act")).toHaveLength(5);
   expect(card("Check the page").querySelector(".lg-step .browsing")).toBeTruthy(); // under the stretch's lines
   expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();

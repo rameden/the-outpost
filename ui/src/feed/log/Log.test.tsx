@@ -63,7 +63,7 @@ test("the feed is the log whether the Ledger switch is off or on: the same row, 
   log();
 });
 
-test("condensed opens no step, out or back, until you do; detailed opens every step", () => {
+test("no step is open, out or back, until you open it, condensed or detailed; detailed shows every call of one you open", () => {
   const events = [start("c1"),
     { type: "dispatch", ...scout, questId: "q1", expeditionId: "c1", brief: "Survey four harnesses", at: 60 },
     { type: "tool", ...scout, tool: "web_search", input: "agent memory", questId: "q1", expeditionId: "c1", at: 70 },
@@ -89,6 +89,9 @@ test("condensed opens no step, out or back, until you do; detailed opens every s
   const again = createFeedStore();
   render(<Feed store={again} onReply={() => {}} onExample={() => {}} detail="detailed" />);
   send(again, ...events);
+  expect(open()).toEqual(["false", "false"]);
+  expect(lines()).toEqual(["readnotes/findings.mdnow"]); // only the line under the step that's out
+  screen.getAllByRole("button", { name: /Scout|Scribe/ }).forEach((b) => fireEvent.click(b));
   expect(open()).toEqual(["true", "true"]);
   expect(lines()).toEqual([`webagent memory${at(70)}`, "readnotes/findings.mdnow"]);
 });

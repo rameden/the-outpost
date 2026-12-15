@@ -186,7 +186,7 @@ test("a command with no safe pattern to offer (or an emptied one) only offers th
   expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
 });
 
-test("condensed (the default) folds a stretch of tool calls into one row that opens to every call; detailed shows them all", () => {
+test("condensed (the default) folds a stretch of tool calls into one row that opens to every call; detailed starts it closed as well", () => {
   const calls = (store: ReturnType<typeof createFeedStore>) => send(store,
     { type: "expedition_start", id: "exp-c", task: "Dig in", source: "user" },
     { type: "tool", ...qm, tool: "read_file", input: '{"path":"a.ts"}', expeditionId: "exp-c" },
@@ -216,7 +216,10 @@ test("condensed (the default) folds a stretch of tool calls into one row that op
   render(<Feed store={shown} onReply={() => {}} onExample={() => {}} detail="detailed" />);
   calls(shown);
   send(shown, { type: "text", ...qm, text: "Found it", expeditionId: "exp-c" });
-  expect(screen.getByRole("button", { name: /Read 2 files/ }).getAttribute("aria-expanded")).toBe("true");
+  // Detailed starts it closed too, and shows every call once it's opened.
+  expect(screen.getByRole("button", { name: /Read 2 files/ }).getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText('{"path":"b.ts"}')).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Read 2 files/ }));
   expect(screen.getByText('{"path":"b.ts"}')).toBeTruthy();
 });
 
