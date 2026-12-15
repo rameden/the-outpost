@@ -21,9 +21,10 @@ import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type Sa
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
+import { watchMemory } from "../services/run/memlimit.service.js";
 import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
-import { procsFull, startProc, type ProcScope } from "../services/run/procs.service.js";
+import { procsFull, startProc, stopProc, type ProcScope } from "../services/run/procs.service.js";
 import { foregroundEnded, foundAtStart, noteForeground } from "../services/run/foreground.service.js";
 import type { Reconciled } from "../services/run/oplog.service.js";
 import { questTreeOpen } from "../services/projects/questtrees.service.js";
@@ -407,6 +408,8 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     };
     const timer = setTimeout(() => kill(`Stopped after ${Math.round(timeoutMs / 1000)}s (the time limit for one command).`), timeoutMs);
     const onAbort = () => kill("Stopped by the user.");
+    // More memory than one command may hold (memlimit.service.ts): stopped, and told why.
+    watchMemory(child, (note) => kill(note));
     signal?.addEventListener("abort", onAbort, { once: true });
     const finish = (text: string) => {
       clearTimeout(timer);
@@ -619,6 +622,8 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
       const child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe", proxyTag: id });
       // (the address bar can suggest a server it starts)
       noteShell(child.pid, command, dir, { expedition: owner.expedition, quest: owner.quest });
+      // (and stopped if it holds more memory than one command may: memlimit.service.ts)
+      watchMemory(child, (note) => { if (id) void stopProc(id, note); else void stopTree(child); });
       return child;
     },
   });

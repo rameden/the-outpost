@@ -53,7 +53,7 @@ plist() { # label, then the program and its arguments
   printf '  </array>\n  <key>WorkingDirectory</key><string>%s</string>\n' "$REPO"
   printf '  <key>EnvironmentVariables</key><dict>\n    <key>PATH</key><string>%s</string>\n' "$(job_path)"
   printf '    <key>OUTPOST_SUPERVISED</key><string>1</string>\n'
-  local v; for v in CAMP_PROXY_NAMES; do
+  local v; for v in CAMP_PROXY_NAMES CAMP_CMD_MEMORY; do
     [[ -n "${!v:-}" ]] && printf '    <key>%s</key><string>%s</string>\n' "$v" "${!v}"
   done
   # So `npm run outpost -- start` (and the star chart) finds the outposts where this shell does.
@@ -74,10 +74,13 @@ unit() { # label, then the program and its arguments
   printf '[Service]\nWorkingDirectory=%s\nExecStart=%s\n' "$REPO" "$cmd"
   printf 'Environment=%s\n' "$(sd_quote "PATH=$(job_path)")"
   printf 'Environment=OUTPOST_SUPERVISED=1\n'
-  local v; for v in CAMP_PROXY_NAMES; do
+  local v; for v in CAMP_PROXY_NAMES CAMP_CMD_MEMORY; do
     [[ -n "${!v:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "$v=${!v}")"
   done
   [[ ( -z "$IS_MAE" || -n "${IS_CHART:-}" ) && -n "${OUTPOSTS_DIR:-}" ]] && printf 'Environment=%s\n' "$(sd_quote "OUTPOSTS_DIR=$OUTPOSTS_DIR")"
+  # Out of memory, the kernel kills one process: without this systemd then stops the whole unit,
+  # the chart and every outpost, for what one command did.
+  printf 'OOMPolicy=continue\n'
   printf 'Restart=always\nRestartSec=15\n'
   printf 'StandardOutput=append:%s/%s.log\nStandardError=append:%s/%s.log\n\n' "$DIR" "$label" "$DIR" "$label"
   printf '[Install]\nWantedBy=default.target\n'
