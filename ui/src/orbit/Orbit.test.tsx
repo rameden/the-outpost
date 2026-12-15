@@ -11,12 +11,12 @@ import type { CampEvent, CampState } from "../types/camp.ts";
 import { FLIGHT_MS, Orbit, PING_MS, RING_MS } from "./Orbit.tsx";
 import { SUN_R, orbitOf } from "./scene.ts";
 
-// The whole stylesheet: its files in the order styles/index.css imports them, then Orbit's own two, which
-// come with the view (Orbit.tsx) after all of those.
+// The whole stylesheet: its files in the order styles/index.css imports them, then Orbit's own, which
+// comes with the view (Orbit.tsx) after all of those.
 const STYLES = join(__dirname, "..", "styles");
 const sheet = (file: string) => readFileSync(join(STYLES, file), "utf8");
 const first = [...sheet("index.css").matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => file);
-const css = [...first, "orbit-view.css", "ledger-orbit-view.css"].map(sheet).join("");
+const css = [...first, "orbit-view.css"].map(sheet).join("");
 // Orbit's own rules: what it shares with the other skies (orbit.css), and what only it draws.
 const own = sheet("orbit.css") + sheet("orbit-view.css");
 const characters = [
@@ -366,11 +366,10 @@ test("its class names are its own: the page's styles for other things by the sam
   const used = new Set([view, ...view.querySelectorAll("*")].flatMap((el) => [...el.classList]));
   expect(used.size).toBeGreaterThan(40);
   expect([...used].some((c) => c.startsWith("orb-l-"))).toBe(true);
-  // (The Ledger look's rules for these panels are meant to land on them: they are Orbit's own, kept in a file of theirs.)
-  const ledger = ["ledger-orbit.css", "ledger-orbit-view.css"].map(sheet);
-  for (const part of ledger) expect(css).toContain(part);
+  // What only Orbit draws is out of the first stylesheet, in the file the view brings with it; what it shares with the other skies is in.
+  expect([first.includes("orbit.css"), first.includes("orbit-view.css")]).toEqual([true, false]);
   // (and the other views' own sheets, which aren't in the first stylesheet either)
-  const elsewhere = [...first.filter((file) => file !== "orbit.css" && file !== "ledger-orbit.css"), "trail-view.css", "browser-panel.css"].map(sheet).join("");
+  const elsewhere = [...first.filter((file) => file !== "orbit.css"), "trail-view.css", "browser-panel.css"].map(sheet).join("");
   const taken = [...used].filter((name) => !/^c-/.test(name) && name !== "icon" // (the crew's colours and the icons are meant to be shared)
     && new RegExp(`(^|[\\s,>+~])\\.${name.replace(/[^\w-]/g, "\\$&")}(?![\\w-])`, "m").test(elsewhere));
   expect(taken).toEqual([]);

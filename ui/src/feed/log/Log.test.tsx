@@ -1,8 +1,7 @@
-// The log, through the feed itself: how a run reads in it, with the Ledger switch off and on alike.
+// The log, through the feed itself: how a run reads in it.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampEvent } from "../../types/camp.ts";
-import { setLook } from "../../stores/themes.store.ts";
 import { clock } from "../../utils/format.ts";
 import { Feed } from "../Feed.tsx";
 import { createFeedStore } from "../store.ts";
@@ -13,7 +12,7 @@ beforeEach(() => {
   vi.setSystemTime(T0);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 })));
 });
-afterEach(() => { cleanup(); act(() => setLook("")); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 let seq = 0;
 // Each event lands a minute after the last, unless it says when (`at`, in seconds from the start).
@@ -26,7 +25,6 @@ function send(store: ReturnType<typeof createFeedStore>, ...bodies: (Record<stri
     vi.advanceTimersByTime(20); // the store tells React once per frame
   });
 }
-const look = (on: boolean) => act(() => setLook(on ? "ledger" : ""));
 const at = (seconds: number) => clock(new Date(T0 + seconds * 1000).toISOString());
 const qm = { who: "Quartermaster", emoji: "🧭", depth: 0 };
 const scout = { who: "Scout", emoji: "🔭", depth: 1 };
@@ -41,26 +39,18 @@ const approved = (id: string) => [
   { type: "plan", steps: [{ n: 1, text: "Survey four harnesses" }, { n: 2, text: "Write the doc" }, { n: 3, text: "I read it over" }], expeditionId: id, at: 20 },
 ];
 
-test("the feed is the log whether the Ledger switch is off or on: the same row, only the frame changes", () => {
+test("the feed is the log: one row per step, in place of the quest sections", () => {
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, start("s1"), { type: "dispatch", ...scout, questId: "q1", expeditionId: "s1", brief: "Survey four harnesses", at: 60 },
     { type: "tool", ...scout, tool: "web_search", input: "agent memory", questId: "q1", expeditionId: "s1", at: 70 });
   const shown = () => [document.querySelectorAll("section.quest").length, document.querySelectorAll(".steps").length, document.querySelectorAll(".lg-row").length];
-  const log = () => {
-    expect(shown()).toEqual([0, 0, 1]);
-    expect(rows()).toEqual([[at(60), "Scout", "Survey four harnesses", "working", "10s"]]);
-    expect(screen.getByRole("group", { name: "Quest log" })).toBeTruthy();
-    expect(document.querySelector(".lg-head .lg-cap")!.textContent).toBe("Quest log"); // a run with no plan: the head is the log's name alone
-    expect([...document.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual(["webagent memorynow"]);
-  };
   fireEvent.click(screen.getByRole("button", { name: /Scout/ })); // condensed, a step starts closed
-  log();
-  look(true);
-  expect(document.documentElement.dataset.look).toBe("ledger");
-  log();
-  look(false);
-  log();
+  expect(shown()).toEqual([0, 0, 1]);
+  expect(rows()).toEqual([[at(60), "Scout", "Survey four harnesses", "working", "10s"]]);
+  expect(screen.getByRole("group", { name: "Quest log" })).toBeTruthy();
+  expect(document.querySelector(".lg-head .lg-cap")!.textContent).toBe("Quest log"); // a run with no plan: the head is the log's name alone
+  expect([...document.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual(["webagent memorynow"]);
 });
 
 test("no step is open, out or back, until you open it, condensed or detailed; detailed shows every call of one you open", () => {

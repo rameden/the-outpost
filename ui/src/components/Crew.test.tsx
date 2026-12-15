@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { Crew } from "./Crew.tsx";
-import { setLook, wearPack } from "../stores/themes.store.ts";
+import { wearPack } from "../stores/themes.store.ts";
 
 const S = {
   xp: { Scout: 120 },
@@ -16,7 +16,7 @@ const S = {
 } as unknown as CampState;
 
 beforeEach(() => { localStorage.clear(); vi.useFakeTimers(); });
-afterEach(() => { cleanup(); act(() => setLook("")); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function show(store = createFeedStore()) {
   const onOpenAgent = vi.fn(), onOpenPicker = vi.fn(), onAdd = vi.fn();
@@ -115,12 +115,7 @@ test("with no decoration on, nobody wears a costume", () => {
   expect(container.querySelector(".costume")).toBeNull();
 });
 
-// The bar is laid out the same in both looks: only its type follows the look (styles/ledger.css).
-const ledger = () => act(() => setLook("ledger"));
-const LOOKS: [string, () => void][] = [["the look everyone knows", () => {}], ["Ledger", ledger]];
-
-test.each(LOOKS)("in %s the slim row is opened up by the rail under the roster", (_look, wear) => {
-  wear();
+test("the slim row is opened up by the rail under the roster", () => {
   const { container, bar } = show();
   expect(container.querySelector(".crew-head, .crew-add-card")).toBeNull();
   expect(container.querySelector(".crew-half")!.firstElementChild).toBe(bar()); // nothing beside the row before the crew
@@ -134,8 +129,7 @@ test.each(LOOKS)("in %s the slim row is opened up by the rail under the roster",
   expect(localStorage.getItem("camp-crew")).toBe("cards");
 });
 
-test.each(LOOKS)("in %s the cards have a line over them with the tally, the + as a card after the last one, and the rail under them", (_look, wear) => {
-  wear();
+test("the cards have a line over them with the tally, the + as a card after the last one, and the rail under them", () => {
   localStorage.setItem("camp-crew", "cards");
   const { container, bar, store, onAdd } = show();
   expect(container.querySelector(".crew-half")!.className).toBe("crew-half opened");
@@ -162,20 +156,15 @@ test.each(LOOKS)("in %s the cards have a line over them with the tally, the + as
   expect(screen.getByRole("button", { name: "Show more about the crew" }).className).toBe("zone-rail crew-rail");
 });
 
-test("a crew member's picture is the mark drawn for them, in either look", () => {
+test("a crew member's picture is the mark drawn for them", () => {
   const { container } = show();
   const picture = (name: string) => screen.getByRole("button", { name: `Open ${name}'s page` }).querySelector(".avatar")!;
   // The Scout's is the bow Orbit draws on their planet: three strokes, no emoji. The Quartermaster's is a compass.
-  const drawn = () => {
-    expect(picture("Scout").textContent).toBe("");
-    expect(picture("Scout").querySelectorAll("svg.avatar-mark > path").length).toBe(3);
-    expect(picture("Quartermaster").textContent).toBe("");
-    expect(picture("Quartermaster").querySelector("svg.avatar-mark > circle")).not.toBeNull();
-    expect(container.querySelector(".avatar-sun")).toBeNull();
-  };
-  drawn();
-  ledger();
-  drawn();
+  expect(picture("Scout").textContent).toBe("");
+  expect(picture("Scout").querySelectorAll("svg.avatar-mark > path").length).toBe(3);
+  expect(picture("Quartermaster").textContent).toBe("");
+  expect(picture("Quartermaster").querySelector("svg.avatar-mark > circle")).not.toBeNull();
+  expect(container.querySelector(".avatar-sun")).toBeNull();
 });
 
 test("the marks are the theme pack's own, and a pack of yours keeps its emoji", () => {
