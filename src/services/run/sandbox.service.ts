@@ -71,6 +71,14 @@
 // keep their keys, and your browsers'. The star chart answers
 // nothing without its key for the same reason (services/outposts/hub.service.ts). On Linux the
 // sandbox has its own localhost.
+//
+// Nor (on macOS) does it keep a server from listening on every interface. Seatbelt has no way to
+// say "localhost only": its "localhost" also matches the wildcard address, so a bind to 0.0.0.0
+// or :: passes the rule below, and the inbound rule is checked once, at listen(), against that
+// same bound address (tried on macOS 15; an address like "127.0.0.1:*" isn't valid in a profile).
+// Whether a connection from another machine then reaches it wasn't tried. A server that binds
+// 127.0.0.1 is the one to start in here. On Linux a server bound to 0.0.0.0 listens only in the
+// sandbox's own network, where nothing outside it can reach.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
@@ -284,11 +292,12 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // with a config and hooks of its own, say) and have it mounted over the project or a folder in
     // it, which no rule about writing files sees. hdiutil and diskutil fail instead.
     "(deny file-mount)",
-    // No network, except talking to itself: test servers on localhost keep working.
+    // No network, except talking to itself: test servers on localhost keep working. Binds are
+    // allowed on localhost only, which Seatbelt takes to include 0.0.0.0 and :: (the header).
     "(deny network*)",
     '(allow network-outbound (remote ip "localhost:*"))',
     '(allow network-inbound (local ip "localhost:*"))',
-    '(allow network-bind (local ip "localhost:*") (local ip "*:*"))',
+    '(allow network-bind (local ip "localhost:*"))',
     // (That includes mission control's own port. A rule denying one localhost port was tried here
     // and doesn't hold: next to the "localhost:*" allow, sandbox-exec ignores it most of the time,
     // whichever comes first. See "What it does not do" at the top.)
