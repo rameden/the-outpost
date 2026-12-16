@@ -30,6 +30,7 @@ import { addressOf } from "../utils/address.ts";
 import { MoveOutpost } from "./MoveOutpost.tsx";
 
 import { w } from "../utils/words.ts";
+import { doneLast, doneSays } from "../utils/projects.ts";
 const GENERAL = "general";
 const CHAT_DRAG = "application/x-outpost-conversation"; // a conversation being dragged, kept apart from a project's "text/plain"
 const SHOWN = 5; // conversations listed under a project before "View all"
@@ -104,6 +105,8 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   const grouped = useMemo(() => {
     const by = new Map<string, Conversation[]>();
     for (const c of history?.conversations ?? []) by.set(c.project, [...(by.get(c.project) ?? []), c]);
+    // Done ones sink to the bottom of their project, and so of each folder and group in it.
+    for (const [id, list] of by) by.set(id, doneLast(list));
     return by;
   }, [history]);
 
@@ -247,7 +250,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   const row = (c: Conversation, grouped = false) => {
     const a = activity[c.id];
     return (
-      <li key={c.id} className={cx("hist-row", selected === c.id && "selected", carrying?.id === c.id && "dragging")}
+      <li key={c.id} className={cx("hist-row", selected === c.id && "selected", carrying?.id === c.id && "dragging", c.done && "done")}
         draggable={renaming?.id !== c.id}
         onDragStart={(ev) => { ev.stopPropagation(); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData(CHAT_DRAG, c.id); setCarrying(c); }}
         onDragEnd={() => { setCarrying(null); setDropInto(null); }}>
@@ -259,6 +262,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           <button type="button" className="hist-open" title={`${c.title}\n${when(c.updated)}`} aria-current={selected === c.id ? "page" : undefined}
             onClick={() => setView({ kind: "conversation", id: c.id })}>
             {a?.running && <span className="dot live" title="Something is running here" />}
+            {c.done && !a?.running && <span className="done-check" title={doneSays(c.done)}><Icon name="check" /><span className="sr-only">{doneSays(c.done)}</span></span>}
             <span className="hist-title">{c.direct && !grouped ? `${crewName(c.agent)} · ` : ""}{c.title}</span>
             {c.via === "slack" && <span className="meta" style={{ flex: "none", fontSize: 11 }} title="Started from Slack: answers are posted back in its Slack thread">Slack</span>}
             {a?.needs ? <span className="hist-needs" title={`${a.needs} waiting for your decision`}>{a.needs}</span> : null}
@@ -270,6 +274,9 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         <Menu label={`Options for ${c.title}`}>{(close) => (
           <>
             <button type="button" role="menuitem" onClick={() => { close(); setRenaming({ id: c.id, title: c.title }); }}>Rename…</button>
+            {c.done
+              ? <button type="button" role="menuitem" title="Back among the open ones. Its ticket closing won't mark it again." onClick={() => { close(); void change({ action: "conversation.done", id: c.id, done: false }); }}>Not done</button>
+              : <button type="button" role="menuitem" title="Moves it to the bottom of its project, faded. Replying in it takes the mark off." onClick={() => { close(); void change({ action: "conversation.done", id: c.id, done: true }); }}>Mark as done</button>}
             <button type="button" role="menuitem" onClick={() => { close(); void copyLink(c.id); }}>Copy link</button>
             <button type="button" role="menuitem" title="Save what you asked and the answers you saw, as a Markdown file" onClick={() => { close(); exportConversation(c).catch((e) => complain(errorText(e))); }}>Export as markdown</button>
             <div className="hist-pop-label">Folder</div>
@@ -300,7 +307,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   const section = (p: Project) => {
     const list = grouped.get(p.id) ?? [];
     const open = !closed.includes(p.id);
-    // A conversation in one of the project's folders is listed in it; the rest are loose below them.
+    // A conversation in one of the project's folders is listed in it; the rest are loose, above the folders.
     const cats = p.categories ?? [];
     const loose = list.filter((c) => !c.category || !cats.some((f) => f.id === c.category));
     // The Quartermaster's conversations are listed as they are; a direct chat with a crew member
@@ -460,9 +467,10 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         </header>
         {open && (list.length || cats.length || adding
           ? <ul className="hist-list">
+              {/* Chats in no folder first, then the folders under them. */}
+              {shown.map((c) => row(c))}{[...byAgent].map(group)}
               {cats.map(folder)}
               {adding && <li className="hist-agent hist-folder">{nameField(`Name the new folder in ${p.name}`)}</li>}
-              {shown.map((c) => row(c))}{[...byAgent].map(group)}
             </ul>
           : <div className="hist-empty">No conversations yet.</div>)}
         {open && own.length > shown.length && (

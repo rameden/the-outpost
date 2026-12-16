@@ -13,7 +13,7 @@ import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkH
 import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.service.js";
 import { CLAUDE_SETTINGS_PATH, claudeHooksOf } from "../services/run/claudehooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
-import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
+import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
 import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
 import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
@@ -132,6 +132,7 @@ export const projectsRoutes: Route[] = [
       : body.action === "project.order" ? orderProjects(body.ids)
       : body.action === "conversation.rename" ? (renameConversation(id, body.title), true)
       : body.action === "conversation.move" ? moveConversation(id, String(body.project ?? ""))
+      : body.action === "conversation.done" ? (body.done !== false && runningWork().has(id) ? false : markDone(id, body.done !== false))
       : body.action === "category.add" ? !!(category = addCategory(id, body.name)?.id)
       : body.action === "category.rename" ? renameCategory(id, String(body.category ?? ""), body.name)
       : body.action === "category.remove" ? removeCategory(id, String(body.category ?? ""))

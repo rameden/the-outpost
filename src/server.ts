@@ -41,7 +41,7 @@ import { sweepOrphans } from "./services/run/procs.service.js";
 import { sweepForeground } from "./services/run/foreground.service.js";
 import { startCodeCacheSweeps } from "./services/code/codecache.service.js";
 import { warmAtStart } from "./services/code/repomap.service.js";
-import { startFeedTrim, startIndexTidy, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
+import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
@@ -100,6 +100,7 @@ function startCamp() {
   startHandOvers();
   startUnasked();
   startPullRefresh();
+  startDoneWatch();
 
   // What to call you on the entry page (home.service.ts).
   learnYourName();
