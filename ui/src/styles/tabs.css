@@ -252,8 +252,8 @@
 .clamp b { color: var(--text); font-weight: 600; }
 .card-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
 .inbox-note { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-.card.inbox-read { opacity: .72; }
-.card.inbox-read:hover, .card.inbox-read:focus-within { opacity: 1; }
+.inbox-read { opacity: .72; }
+.inbox-read:hover, .inbox-read:focus-within { opacity: 1; }
 .card-top .who .pill { margin-left: 8px; }
 .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: auto; }
 /* On or off: a switch, not a tick box (a tick box is for picking among things). The knob is painted

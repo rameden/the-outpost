@@ -94,17 +94,8 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .status-msg.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
 .reply-bar b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .badge.follow { background: var(--info-soft); color: var(--info); }
-.limit-row .credit-live { color: var(--accent); font-weight: 600; }
-.limits { margin-top: 10px; display: grid; gap: 8px; }
-.limit-row { font-size: 13px; color: var(--muted); }
-.limit-as-of { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; font-size: 12px; color: var(--faint); }
-.limit-row .limit-top { display: flex; justify-content: space-between; gap: 8px; }
-.limit-row .limit-top b { color: var(--text); font-weight: 600; }
-.meter { height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; margin-top: 4px; }
-.meter > i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--good); }
-.meter.warn > i { background: var(--accent); }
-.meter.full > i { background: var(--bad); }
-.pause-note { margin-top: 10px; padding: 9px 11px; border-radius: var(--radius-md); background: var(--bad-soft); color: var(--bad); font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.limits { margin-top: var(--space-2); display: grid; gap: var(--space-3); }
+.limit-as-of { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; align-items: center; }
 
 /* Working in linked repositories: where the next request works, steering a running expedition,
    the worktrees a finished one worked in, and per-link checks. */
@@ -158,13 +149,11 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
   .exp-work.open .ws-rows { padding-left: 0; }
 }
 .checks-edit { margin-top: 8px; display: grid; gap: 6px; }
-.checks-edit summary { cursor: pointer; font-size: 13px; color: var(--muted); }
-.checks-edit textarea { width: 100%; min-height: 54px; padding: 7px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; }
+.checks-edit textarea { width: 100%; min-height: 54px; font: 13px var(--font-mono); }
 .checks-edit .hook-row { display: grid; grid-template-columns: auto minmax(7em, 10em) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .checks-edit .hook-row.no-tools { grid-template-columns: auto minmax(0, 1fr) auto; }
-.checks-edit .hook-row select, .checks-edit .hook-row input { min-width: 0; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
-.checks-edit .check-row { display: flex; gap: 6px; align-items: center; font-size: 13px; }
-.checks-edit .hook-row select { font-family: var(--sans); }
+.checks-edit .hook-row select, .checks-edit .hook-row input { min-width: 0; font: 13px var(--font-mono); }
+.checks-edit .hook-row select { font-family: var(--font-sans); }
 .checks-edit .hook-actions { display: flex; gap: 6px; }
 .checks-edit .repo-hooks-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .checks-edit .repo-hooks-list li { overflow-wrap: anywhere; }

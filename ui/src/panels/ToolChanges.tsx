@@ -8,31 +8,31 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../components/Dialog.tsx";
-import { DiffLayoutTabs, DiffTable } from "../components/DiffTable.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { diffLayout } from "../stores/prefs.store.ts";
-import { compareTexts } from "../utils/diff.ts";
-import { cx } from "../utils/format.ts";
+import { compareTexts, unified, type Piece } from "../utils/diff.ts";
+import { Banner, Button, Changed, Diff, EmptyState, Plate, Segmented, Stamp, Toggle, type DiffLine } from "../parts/parts.tsx";
 import { w } from "../utils/words.ts";
 import type { HeldToolDetail, ToolView } from "../types/camp.ts";
 
 const hintLines = (v: ToolView) => Object.entries(v.hints).map(([k, x]) => `${k}: ${typeof x === "string" ? x : JSON.stringify(x)}`).join("\n") || "(none)";
 
+// A line's words, with the ones that changed marked.
+const words = (text: string, pieces?: Piece[]) => pieces ? <>{pieces.map((x, k) => x.changed ? <Changed key={k}>{x.text}</Changed> : x.text)}</> : text;
+
 // One part of a tool: unchanged (said once), changed (a diff), or as it is (a new tool, or one whose
 // earlier version wasn't kept).
 function Part({ label, was, now }: { label: string; was?: string; now: string }) {
   const layout = diffLayout.use();
-  const rows = useMemo(() => (was === undefined || was === now ? [] : compareTexts(was, now)), [was, now]);
+  const lines = useMemo((): DiffLine[] => (was === undefined || was === now ? [] : unified(compareTexts(was, now)))
+    .map((r) => ({ kind: r.kind, old: r.old, new: r.now, text: words(r.text, r.pieces) })), [was, now]);
   if (was !== undefined && was === now) return <div className="meta">{label}: unchanged.</div>;
   return (
-    <section className="mem-diff mcp-part" aria-label={was === undefined ? label : `What changed in its ${label.toLowerCase()}`}>
-      <div className="file-head fv-file-head"><b>{label}</b>{was !== undefined && <span className="meta">changed</span>}</div>
-      <div className="file-body">
-        {was === undefined || !rows.length
-          ? <pre className="mcp-text">{now || "(nothing)"}</pre>
-          : <DiffTable rows={rows} layout={layout} label={`${label}, ${layout === "split" ? "old beside new" : "in one column"}`} />}
-      </div>
+    <section className="mcp-part" aria-label={was === undefined ? label : `What changed in its ${label.toLowerCase()}`}>
+      {was === undefined || !lines.length
+        ? <Plate tone="quiet" no={was === undefined ? "AS IT IS" : "CHANGED"} title={label}><pre className="mcp-text">{now || "(nothing)"}</pre></Plate>
+        : <Diff path={label} lines={lines} view={layout} />}
     </section>
   );
 }
@@ -72,13 +72,16 @@ export function ToolChangesDialog({ server, here, onClose, onAccepted }: { serve
     <Dialog className="dialog file-view jira-ticket mcp-review" labelledBy="mcp-review-title" onClose={onClose}>
       <header className="file-head">
         <b id="mcp-review-title">What changed in {server}'s tools</b>
-        {changes?.some((c) => c.change === "changed" && c.was) && <DiffLayoutTabs layout={layout} />}
-        <button type="button" className="hist-icon" aria-label="Close" title="Close (Esc)" onClick={onClose}>×</button>
+        {changes?.some((c) => c.change === "changed" && c.was) && (
+          <Segmented label="Diff layout" value={layout} onChange={(v) => diffLayout.set(v)}
+            options={[{ value: "unified", label: "Unified" }, { value: "split", label: "Split" }]} />
+        )}
+        <Button variant="quiet" small icon="x" aria-label="Close" title="Close (Esc)" onClick={onClose} />
       </header>
       <div className="file-body">
-        {error && <div className="form-error" role="alert">{error}</div>}
-        {!changes && !error && <div className="ft-note">Asking the server…</div>}
-        {changes && !changes.length && <div className="meta">Nothing is waiting: the server's tools are as you accepted them, or it isn't connected.</div>}
+        {error && <Banner tone="bad" title="The server's tools couldn't be read.">{error}</Banner>}
+        {!changes && !error && <div className="meta">Asking the server…</div>}
+        {changes && !changes.length && <EmptyState quiet title="Nothing is waiting">The server's tools are as you accepted them, or it isn't connected.</EmptyState>}
         {changes && changes.length > 0 && (
           <>
             <div className="meta">
@@ -86,22 +89,22 @@ export function ToolChangesDialog({ server, here, onClose, onAccepted }: { serve
               {!here && <> Accepting happens in a browser on the {w("camp")}'s own machine: from here you can look.</>}
             </div>
             {changes.map((c) => (
-              <article key={c.name} className={cx("mcp-tool", (c.asksNoMore || c.notDestructive) && "flagged")} aria-label={c.name}>
+              <article key={c.name} className="mcp-tool" aria-label={c.name}>
                 <div className="mcp-tool-head">
                   {here
-                    ? <label className="dialog-check"><input type="checkbox" checked={picked.has(c.name)} onChange={(ev) => toggle(c.name, ev.target.checked)} /> <code>{c.name}</code></label>
+                    ? <Toggle label={<code>{c.name}</code>} checked={picked.has(c.name)} onChange={(ev) => toggle(c.name, ev.target.checked)} />
                     : <code>{c.name}</code>}
-                  <span className="pill">{c.change === "new" ? "New" : "Changed"}</span>
+                  <Stamp tone={c.asksNoMore || c.notDestructive ? "wait" : "idle"}>{c.change === "new" ? "New" : "Changed"}</Stamp>
                   <span className="meta">{c.asks ? "Asks you before each call" : "Runs without asking"}</span>
                 </div>
                 {c.asksNoMore && (
-                  <div className="dialog-warn" role="note">
+                  <Banner tone="wait" title="It would stop asking you.">
                     {c.was === null
                       ? <>The earlier version wasn't kept, so whether it asked before can't be told. It now says it only reads: accepting this lets the {w("crew")} call it without asking each time.</>
                       : <>Before, it couldn't run without asking you. Now it says it only reads: accepting this lets the {w("crew")} call it without asking each time.</>}
-                  </div>
+                  </Banner>
                 )}
-                {c.notDestructive && <div className="dialog-warn" role="note">It said it could destroy data, and doesn't say so any more.</div>}
+                {c.notDestructive && <Banner tone="wait" title="It said it could destroy data, and doesn't say so any more." />}
                 {c.change === "changed" && c.was === null && <div className="meta">The earlier version wasn't kept (it was accepted before the {w("camp")} kept them), so only what it says now is shown.</div>}
                 <Part label="Description" was={c.was?.description} now={c.now.description} />
                 <Part label="Input schema" was={c.was?.schema} now={c.now.schema} />
@@ -113,12 +116,12 @@ export function ToolChangesDialog({ server, here, onClose, onAccepted }: { serve
         )}
       </div>
       <div className="dialog-actions">
-        <button type="button" className="btn" onClick={onClose}>{here ? "Cancel" : "Close"}</button>
+        <Button variant="quiet" onClick={onClose}>{here ? "Cancel" : "Close"}</Button>
         {here && !!changes?.length && (
-          <button type="button" className="btn primary" disabled={busy || !n} onClick={() => void acceptPicked()}
+          <Button variant="primary" disabled={busy || !n} onClick={() => void acceptPicked()}
             title={`Offer the ticked tools to the ${w("crew")} as the server describes them now; the others stay held`}>
             {busy ? "Accepting…" : n === changes.length ? (n === 1 ? "Accept it" : `Accept all ${n}`) : `Accept ${n} of ${changes.length}`}
-          </button>
+          </Button>
         )}
       </div>
     </Dialog>
