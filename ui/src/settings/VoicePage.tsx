@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
+import { Banner, Button, Field, Input, Plate, PlateBody, Select, Stamp } from "../parts/parts.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import type { CampState } from "../types/camp.ts";
 
@@ -44,44 +45,42 @@ export function VoicePage({ S, refresh }: { S: CampState; refresh: () => void })
   return (
     <div>
       <p className="set-note">{outpostName()} can read to you. Press <b>Read aloud</b> under an answer, a job's report, an inbox item or a ticket's debrief, or select some text in a conversation and choose <b>Read aloud</b>. A small player appears while it reads.</p>
-      <section className="prov" aria-label="ElevenLabs">
-        <div className="prov-head">
-          <h4>ElevenLabs</h4>
-          {v.connected ? <span className="pill done">Connected</span> : <span className="pill">Not connected</span>}
-        </div>
-        <p className="set-note">What you play is sent to ElevenLabs to be turned into speech, and counts against your plan's characters. Nothing is sent until you press Read aloud. Each piece of speech is kept on this machine, so hearing it again is instant and free.</p>
-        {v.connected ? (
-          <div className="set-actions">
-            {v.from === "env"
-              ? <span className="meta">Its key comes from where the {w("camp")} was started (ELEVENLABS_API_KEY), so it's changed there.</span>
-              : <button type="button" className="btn small danger" disabled={busy} onClick={disconnect}>Disconnect and forget the key</button>}
-          </div>
-        ) : (
-          <form className="prov-key" onSubmit={(ev) => { ev.preventDefault(); if (key.trim()) void run("/api/voice/connect", { key }, () => setKey("")); }}>
-            <input type="password" value={key} autoComplete="off" spellCheck={false} aria-label="ElevenLabs API key" placeholder="Paste your ElevenLabs API key" onChange={(ev) => { setKey(ev.target.value); setError(""); }} />
-            <button type="submit" className="btn small primary" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Connect"}</button>
-            <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer">Get a key</a>
-          </form>
-        )}
-      </section>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      <Plate title="ElevenLabs" stamp={v.connected ? <Stamp tone="done">Connected</Stamp> : <Stamp>Not connected</Stamp>}>
+        <PlateBody>
+          <p className="set-note">What you play is sent to ElevenLabs to be turned into speech, and counts against your plan's characters. Nothing is sent until you press Read aloud. Each piece of speech is kept on this machine, so hearing it again is instant and free.</p>
+          {v.connected ? (
+            <div className="set-actions">
+              {v.from === "env"
+                ? <span className="meta">Its key comes from where the {w("camp")} was started (ELEVENLABS_API_KEY), so it's changed there.</span>
+                : <Button small variant="danger" disabled={busy} onClick={disconnect}>Disconnect and forget the key</Button>}
+            </div>
+          ) : (
+            <form className="prov-key" onSubmit={(ev) => { ev.preventDefault(); if (key.trim()) void run("/api/voice/connect", { key }, () => setKey("")); }}>
+              <Input type="password" value={key} autoComplete="off" spellCheck={false} aria-label="ElevenLabs API key" placeholder="Paste your ElevenLabs API key" onChange={(ev) => { setKey(ev.target.value); setError(""); }} />
+              <Button small variant="primary" type="submit" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Connect"}</Button>
+              <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer">Get a key</a>
+            </form>
+          )}
+        </PlateBody>
+      </Plate>
+      {error && <Banner tone="bad" title={error} />}
 
       {v.connected && (
         <>
           <h4 className="set-sub">Voice</h4>
-          <label className="field prov-small">Voice
-            <select value={v.voice} disabled={busy || !voices} aria-label="Voice"
+          <Field label="Voice" className="prov-small">
+            <Select value={v.voice} disabled={busy || !voices} aria-label="Voice"
               onChange={(ev) => void run("/api/voice/set", { voice: ev.target.value, voiceName: listed.find((x) => x.id === ev.target.value)?.name })}>
               {!listed.some((x) => x.id === v.voice) && <option value={v.voice}>{voices ? v.voiceName : "Loading voices…"}</option>}
               {listed.map((x) => <option key={x.id} value={x.id}>{x.name}{x.about ? ` (${x.about})` : ""}</option>)}
-            </select>
-          </label>
+            </Select>
+          </Field>
           {voices?.limited && <p className="set-note">These are ElevenLabs' library voices. To choose from your own, clones included, give the key the “Voices: Read” permission on elevenlabs.io and connect it again.</p>}
-          <label className="field prov-small">Model
-            <select value={v.model} disabled={busy} aria-label="Voice model" onChange={(ev) => void run("/api/voice/set", { model: ev.target.value })}>
+          <Field label="Model" className="prov-small">
+            <Select value={v.model} disabled={busy} aria-label="Voice model" onChange={(ev) => void run("/api/voice/set", { model: ev.target.value })}>
               {v.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </label>
+            </Select>
+          </Field>
           <div className="set-actions">
             <ReadAloud text={sample()} what="Voice test" label="Test voice" />
           </div>
