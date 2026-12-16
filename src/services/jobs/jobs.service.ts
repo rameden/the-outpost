@@ -41,6 +41,10 @@ export type Job = {
   // Files or folders this job is about and nothing else. When set, a run is skipped while nothing
   // in them has changed since the last run. Unset (the usual case): every run happens.
   watch?: string[];
+  // With watch: the start of its last run that ended well (reported, or found nothing new). What
+  // changed before then has been looked at; a run that failed, was stopped or was cut off doesn't
+  // move it, so the next run still sees the change. Older jobs without it go by lastReportAt.
+  seenUpTo?: string;
   // A shell command that runs before the model each time (in the outpost's folder, two minutes at
   // most). What it prints is added to the task, so the run starts from fresh facts it didn't have
   // to go and fetch. When it prints nothing, or exits with `skipExit`, there's nothing to do and
