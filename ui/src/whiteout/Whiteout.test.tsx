@@ -157,7 +157,7 @@ test("its row in the top bar's ··· menu starts it, then is its play and pause
   expect(screen.getByRole("menuitemcheckbox", { name: "Barnstorm" })).toBeTruthy(); // beside Barnstorm's
   fireEvent.click(pause);
   rerender(header("paused"));
-  expect([...more().classList]).toEqual(["icon-btn", "egg-paused"]); // not running, but there to come back to
+  expect(more().classList.contains("egg-paused") && !more().classList.contains("on")).toBe(true); // not running, but there to come back to
   expect(more().title).toContain("Whiteout is paused");
   const resume = row("Resume Whiteout");
   expect(resume.getAttribute("aria-checked")).toBe("false");

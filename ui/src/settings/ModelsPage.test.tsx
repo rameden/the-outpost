@@ -100,7 +100,7 @@ test("a failed Anthropic connection preserves the input and shows the error", as
   answer = () => new Response(JSON.stringify({ error: "Anthropic didn't accept that key." }), { status: 400 });
   fireEvent.change(input, { target: { value: "sk-ant-rejected" } });
   fireEvent.click(anthropic.getByRole("button", { name: "Connect" }));
-  expect((await anthropic.findByRole("alert")).textContent).toBe("Anthropic didn't accept that key.");
+  expect((await anthropic.findByRole("alert")).textContent).toBe("✕Anthropic didn't accept that key."); // (the banner's glyph, then its words)
   expect(input.value).toBe("sk-ant-rejected");
   expect(refresh).not.toHaveBeenCalled();
 });
@@ -160,7 +160,7 @@ test("paste a key to connect; what the provider says when it refuses is shown; t
   fireEvent.change(box, { target: { value: "bad-key" } });
   answer = () => new Response(JSON.stringify({ error: "Groq didn't accept that key: Invalid API Key" }), { status: 400 });
   fireEvent.click(groq.getByRole("button", { name: "Connect" }));
-  expect((await groq.findByRole("alert")).textContent).toBe("Groq didn't accept that key: Invalid API Key");
+  expect((await groq.findByRole("alert")).textContent).toBe("✕Groq didn't accept that key: Invalid API Key");
   expect(box.value).toBe("bad-key"); // still there to correct
   answer = () => new Response(JSON.stringify({ ok: true }));
   fireEvent.change(box, { target: { value: "gsk_test_key" } });

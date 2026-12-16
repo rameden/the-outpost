@@ -33,6 +33,7 @@
     "smoke": "tsx tests/smoke/smoke.ts",
     "smoke:grid": "tsx tests/smoke/grid.ts",
     "soak": "tsx tests/soak/soak.ts",
+    "perf": "tsx tests/perf/perf.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p ui && tsc --noEmit -p extension && tsc --noEmit -p desktop",
     "eval": "tsx --import ./scripts/env.mjs evals/run.ts",
     "eval:routing": "tsx evals/routing.ts",

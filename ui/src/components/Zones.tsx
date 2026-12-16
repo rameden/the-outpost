@@ -22,6 +22,12 @@ import { LEAVE_MS, motionOK } from "../utils/motion.ts";
 // hidden: takes no room at all. collapsed: only a small tab that brings it back.
 export type ZoneState = "shown" | "hidden" | "collapsed";
 
+// Which way a closed zone's rail (the catalog's Rail) stands: up the edge it's on in a row, the first
+// zone's on its right and the others' on their left; lying flat in a column (the terminal, along the foot).
+export type RailSide = "start" | "end" | "flat";
+export const railSide = (zone: Zone, within: Split): RailSide =>
+  within.dir === "col" ? "flat" : within.items.findIndex((i) => i.id === zone.id) === 0 ? "start" : "end";
+
 type FrameProps = {
   layout: Layout;
   onChange: (next: Layout) => void;

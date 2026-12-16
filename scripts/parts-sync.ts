@@ -152,6 +152,37 @@ tsx = swap(tsx, `aria-activedescendant={active ? optId(active) : undefined} plac
 tsx = swap(tsx, `<div className="pc-palette__list" id={listId} role="listbox" aria-label="Results">
           {ordered.length === 0 && <p className="pc-palette__none">Nothing matches.</p>}`, `<div className="pc-palette__list" id={listId} role="listbox" aria-label="Results" ref={list}>
           {ordered.length === 0 && <p className="pc-palette__none">{empty}</p>}`, "the palette's list");
+
+// The frame (phase 2) needs three things the catalog's parts don't have yet. Drop each patch once the
+// catalog has it (notes/parts-catalog-plan.md, "Missing from the catalog").
+// TopBar: the app's own logo (a link home, the machine tag) in place of the mark and name, and room
+// for the chips the bar shows by themselves (a pause, a lost connection, a new version).
+if (!tsx.includes("brand?: React.ReactNode")) {
+  tsx = swap(tsx, "  /** Quiet icon buttons on the right. */\n  tools?: React.ReactNode;\n}",
+    "  /** Quiet icon buttons on the right. */\n  tools?: React.ReactNode;\n  /** The app's own logo in place of the mark, \"Outpost\" and the place: a link home, a machine tag. */\n  brand?: React.ReactNode;\n  /** Chips after the decisions button: a pause, a lost connection, a new version. */\n  children?: React.ReactNode;\n}", "TopBar's props");
+  tsx = swap(tsx, "export function TopBar({ place, logoSrc, decisions, onDecisions, status, tools }: TopBarProps) {",
+    "export function TopBar({ place, logoSrc, decisions, onDecisions, status, tools, brand, children }: TopBarProps) {", "TopBar's signature");
+  tsx = swap(tsx, '<div className="pc-top__brand">{logoSrc && <img src={logoSrc} alt="" />}<b>Outpost</b><span className="pc-label">{place}</span></div>',
+    '<div className="pc-top__brand">{brand ?? <>{logoSrc && <img src={logoSrc} alt="" />}<b>Outpost</b><span className="pc-label">{place}</span></>}</div>', "TopBar's brand");
+  tsx = swap(tsx, "        </Button>\n      )}\n      {status}", "        </Button>\n      )}\n      {children}\n      {status}", "TopBar's chips");
+}
+// MenuItem: a row that's a switch, on or off (Focus mode, Notifications), is a menuitemcheckbox, not a pick-one.
+if (!tsx.includes("check?: boolean;")) {
+  tsx = swap(tsx, "  /** Makes the row a pick-one choice with a tick. */\n  checked?: boolean;\n",
+    "  /** Makes the row a pick-one choice with a tick. */\n  checked?: boolean;\n  /** With checked: a switch that's on or off (menuitemcheckbox) rather than a pick-one. */\n  check?: boolean;\n", "MenuItem's props");
+  tsx = swap(tsx, "export function MenuItem({ icon, kbd, meta, danger, checked, className, children, ...rest }: MenuItemProps) {",
+    "export function MenuItem({ icon, kbd, meta, danger, checked, check, className, children, ...rest }: MenuItemProps) {", "MenuItem's signature");
+  tsx = swap(tsx, 'role={radio ? "menuitemradio" : "menuitem"}', 'role={radio ? (check ? "menuitemcheckbox" : "menuitemradio") : "menuitem"}', "MenuItem's role");
+}
+// NavItem: a conversation row carries its ⋯ menu inside its li, and the li is what's dragged.
+if (!tsx.includes("after?: React.ReactNode;\n  /** Props for the li")) {
+  tsx = swap(tsx, '  thread?: "live" | "idle";\n  children: React.ReactNode;\n}',
+    '  thread?: "live" | "idle";\n  /** After the row\'s own button, inside its li: a quiet ⋯ or +, and a group\'s own NavList, which wraps under it. */\n  after?: React.ReactNode;\n  /** Props for the li itself: a class, draggable and its drag handlers. */\n  row?: React.LiHTMLAttributes<HTMLLIElement>;\n  children: React.ReactNode;\n}', "NavItem's props");
+  tsx = swap(tsx, "export function NavItem({ icon, current, count, needs, aside, running, thread, className, children, ...rest }: NavItemProps) {\n  return (\n    <li>",
+    "export function NavItem({ icon, current, count, needs, aside, running, thread, after, row, className, children, ...rest }: NavItemProps) {\n  return (\n    <li {...row} className={cx(after !== undefined && \"pc-nav__row\", row?.className)}>", "NavItem's li");
+  tsx = swap(tsx, '{aside && <span className={cx("pc-nav__aside", running && "pc-nav__aside--run")}>{aside}</span>}\n      </button>\n    </li>',
+    '{aside && <span className={cx("pc-nav__aside", running && "pc-nav__aside--run")}>{aside}</span>}\n      </button>\n      {after}\n    </li>', "NavItem's after");
+}
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.
@@ -162,6 +193,8 @@ css = swap(css, "/* The Parts Catalog parts. Every value comes from a token in t
   `/* The Parts Catalog's parts (parts/parts.tsx), written by scripts/parts-sync.ts from the catalog's
    components/bundle.css, less its body rule and its copy of the palettes (palettes.css has them). Every value
    comes from a token in tokens.css, so palettes and theme packs carry through. Only pc-* classes live here. */`, "the stylesheet's opening comment");
+// NavItem's row with buttons after it, and a group's own list under it (see the NavItem patch above).
+if (!css.includes(".pc-nav__row")) css = swap(css, ".pc-nav__name {", ".pc-nav__row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }\n.pc-nav__row > .pc-nav__item { flex: 1; min-width: 0; }\n.pc-nav__row > .pc-nav { flex-basis: 100%; padding-left: var(--space-4); }\n.pc-nav__name {", "NavItem's row");
 if (/^(body|html|:root|\*)\b/m.test(css)) throw new Error("The catalog's stylesheet styles the page itself now: take that rule out by hand.");
 writeFileSync(cssAt, css);
 console.log(`parts.tsx: ${tsx.split("\n").length} lines; parts.css: ${css.split("\n").length} lines.`);

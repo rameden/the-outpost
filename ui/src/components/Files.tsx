@@ -15,6 +15,8 @@ import { api, errorText, storeGet, storeSet, treeQuery } from "../services/api.s
 import { cx } from "../utils/format.ts";
 import type { Listing, TreeEntry } from "../types/camp.ts";
 import { Drawer, Icon } from "./bits.tsx";
+import { Rail } from "../parts/parts.tsx";
+import type { RailSide } from "./Zones.tsx";
 import { Presence } from "./Presence.tsx";
 import { FileViewer } from "./FileViewer.tsx";
 import { Changes, type Change } from "./Changes.tsx";
@@ -74,12 +76,8 @@ type Item = { kind: "root" | "dir" | "file"; key: string; root: FileRoot; rel: s
 type Row = Item | { kind: "note"; key: string; depth: number; text: string; bad?: boolean };
 
 // The slim tab down the right edge that brings the flyout back.
-export function FilesRail({ onShow }: { onShow: () => void }) {
-  return (
-    <button type="button" className="zone-rail" aria-label="Show files" title="Show files (Ctrl+Shift+E)" onClick={onShow}>
-      <Icon name="folder" /><span>Files</span>
-    </button>
-  );
+export function FilesRail({ onShow, side = "end" }: { onShow: () => void; side?: RailSide }) {
+  return <Rail side={side} icon="folder" label="Files" aria-label="Show files" title="Show files (Ctrl+Shift+E)" onClick={onShow} />;
 }
 
 // refreshKey: changes when the crew starts or finishes a run, so the tree is read again.

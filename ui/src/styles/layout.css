@@ -1,6 +1,6 @@
 /* ---------- Layout ---------- */
 .app { display: flex; flex-direction: column; height: 100dvh; }
-.top { flex: none; }
+.pc-top { flex: none; }
 
 /* ---------- Zones: the page's layout (see layout.ts) ---------- */
 .zones { min-height: 0; min-width: 0; }
@@ -18,9 +18,12 @@
 .zone-line.drag::before { content: ""; position: absolute; }
 .split.row > .zone-line.drag::before { inset: 0 -4px; }
 .split.col > .zone-line.drag::before { inset: -4px 0; }
-.zone-line.drag:hover::before, .zone-line.drag:focus-visible::before { background: var(--accent-soft); }
-.zone-line.drag:focus-visible { outline: none; background: var(--accent); }
-.zone-line.dragging { background: var(--accent); }
+/* Hovered, focused or dragged: a 2px line in the accent, as the catalog's split pane draws its handle. */
+.zone-line.drag::after { content: ""; position: absolute; background: none; }
+.split.row > .zone-line.drag::after { top: 0; bottom: 0; left: -1px; width: 2px; }
+.split.col > .zone-line.drag::after { left: 0; right: 0; top: -1px; height: 2px; }
+.zone-line.drag:is(:hover, :focus-visible, .dragging)::after { background: var(--accent-deep); }
+.zone-line.drag:focus-visible { outline: none; }
 /* While a line is being dragged (Zones.tsx): the pointer is the line's wherever it goes, and
    nothing under it selects text or swallows the drag (a terminal, a frame). */
 :root.resizing { user-select: none; -webkit-user-select: none; }
@@ -45,9 +48,24 @@
   .crew { flex: 1 1 auto; flex-direction: column; padding: 10px; overflow: hidden auto; }
   .crew .member { flex: none; min-width: 0; }
 }
-.top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 9px 16px 9px 20px; border-bottom: 1px solid var(--border); background: var(--surface); }
-.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.brand h1 { margin: 0; display: flex; align-items: center; color: var(--wordmark); }
+/* The header (Header.tsx) is the catalog's TopBar: the logo and machine in its brand, what needs you as chips, the status, the tools. */
+.pc-top { padding: 9px 16px 9px 20px; background: var(--surface); }
+.pc-top__brand { gap: 12px; min-width: 0; }
+.top-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+.top-conn { display: inline-flex; align-items: center; gap: 4px; }
+/* The status menu and the tool menus: a name over what clicking does. */
+.top-menu { width: 280px; max-height: 70dvh; overflow-y: auto; }
+.top-menu a.pc-menu__item { text-decoration: none; color: inherit; } /* a link among the menu's rows (the Tour, the Promo, Outposts) reads as a row */
+.top-row { display: grid; min-width: 0; text-align: left; }
+.top-row b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-row small { color: var(--muted); font-size: 12px; }
+.top-menu-foot { margin: 4px 0 0; padding: 8px 9px 4px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.top-menu-foot .beta-tag { margin-right: 4px; }
+/* A view that's open (Orbit, the Trail…): a straight underline, never a fill that bends round the corners. */
+.pc-top__tools .pc-btn.on { position: relative; color: var(--accent); }
+.pc-top__tools .pc-btn.on::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 1px; height: 2px; background: var(--accent); }
+.pc-top__tools .pc-btn.egg-paused { color: var(--accent); } /* Barnstorm paused: there's a game to come back to */
+h1.brand { margin: 0; display: flex; align-items: center; color: var(--wordmark); }
 .outpost-logo { display: flex; align-items: center; gap: 9px; min-width: 0; } /* the logo (OutpostLogo.tsx): the mark, then "Outpost" over this outpost's name */
 .outpost-logo .outpost-mark { width: 28px; height: 28px; }
 .outpost-words { display: flex; flex-direction: column; min-width: 0; text-align: left; }
@@ -58,9 +76,6 @@
 .logo-signal { fill: none; stroke: var(--logo-dot); stroke-width: 9; stroke-linecap: round; }
 .outpost-mark.off-world { overflow: visible; }
 .beta-tag { flex: none; font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); } /* at the foot of the More menu (Header.tsx): plain text, like the history's project headers (.hist-project-name), the theme's accent, no chip */
-/* Which machine the outpost runs on, beside the logo when that's not the one the page is open on (Header.tsx). */
-.machine-tag { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .04em; white-space: nowrap; }
-.machine-tag .icon { width: 12px; height: 12px; flex: none; }
 /* The logo kit's ink and its amber (docs/brand): navy on a light page, cream on a dark one. */
 :root { --wordmark: #14233F; --logo-dot: #B97A12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --wordmark: #F3EDE0; --logo-dot: #D9982B; } }

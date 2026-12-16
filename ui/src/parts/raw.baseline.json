@@ -1,10 +1,4 @@
 {
- "app/App.tsx": {
-  "button": 4
- },
- "app/ConversationPane.tsx": {
-  "button": 7
- },
  "browser/AskReport.tsx": {
   "button": 4,
   "input": 3
@@ -114,9 +108,6 @@
  "components/ComposerMeter.tsx": {
   "button": 2
  },
- "components/Crew.tsx": {
-  "button": 5
- },
  "components/CrewDialog.tsx": {
   "button": 4,
   "input": 16,
@@ -141,9 +132,6 @@
   "input": 2,
   "select": 1
  },
- "components/ErrorBoundary.tsx": {
-  "button": 4
- },
  "components/FigmaConnection.tsx": {
   "button": 4,
   "input": 1
@@ -155,7 +143,7 @@
   "button": 13
  },
  "components/Files.tsx": {
-  "button": 4
+  "button": 3
  },
  "components/FilesView.tsx": {
   "button": 8,
@@ -166,13 +154,6 @@
  },
  "components/GoalBar.tsx": {
   "button": 2
- },
- "components/Header.tsx": {
-  "button": 18
- },
- "components/History.tsx": {
-  "button": 40,
-  "input": 3
  },
  "components/Home.tsx": {
   "button": 19,
@@ -206,10 +187,6 @@
   "button": 1,
   "input": 3
  },
- "components/LayoutEditor.tsx": {
-  "button": 5,
-  "select": 2
- },
  "components/LinearConnection.tsx": {
   "button": 5,
   "input": 4,
@@ -220,9 +197,6 @@
   "table": 1
  },
  "components/MemoryHome.tsx": {
-  "button": 1
- },
- "components/MemoryRail.tsx": {
   "button": 1
  },
  "components/MessageInput.tsx": {
@@ -254,7 +228,7 @@
   "textarea": 1
  },
  "components/Notes.tsx": {
-  "button": 7,
+  "button": 6,
   "input": 1
  },
  "components/OutpostTicketDialog.tsx": {
@@ -268,9 +242,6 @@
   "input": 7,
   "select": 1,
   "details": 1
- },
- "components/PageTabs.tsx": {
-  "button": 1
  },
  "components/Payoff.tsx": {
   "table": 1
@@ -322,9 +293,6 @@
  },
  "components/Terminal.tsx": {
   "button": 14
- },
- "components/TerminalRail.tsx": {
-  "button": 1
  },
  "components/TicketDebrief.tsx": {
   "button": 1
@@ -560,166 +528,6 @@
  },
  "scenes/GroundControls.tsx": {
   "button": 1
- },
- "settings/AlwaysOn.tsx": {
-  "input": 1
- },
- "settings/AppearancePage.tsx": {
-  "button": 6,
-  "input": 4,
-  "select": 1
- },
- "settings/ApprovalsPage.tsx": {
-  "button": 3,
-  "input": 4,
-  "textarea": 1,
-  "details": 1
- },
- "settings/ArchiveCard.tsx": {
-  "button": 4
- },
- "settings/AutoChanges.tsx": {
-  "button": 4
- },
- "settings/ChatGPTPlan.tsx": {
-  "button": 10,
-  "select": 1
- },
- "settings/ChatGPTPlanRun.tsx": {
-  "button": 2
- },
- "settings/Choices.tsx": {
-  "input": 1
- },
- "settings/CrewPage.tsx": {
-  "button": 3,
-  "input": 2,
-  "select": 1
- },
- "settings/DevicesPage.tsx": {
-  "button": 3,
-  "input": 1,
-  "select": 1
- },
- "settings/DraftDiff.tsx": {
-  "button": 1,
-  "textarea": 1
- },
- "settings/DrivePage.tsx": {
-  "button": 7,
-  "input": 11,
-  "details": 1
- },
- "settings/FoldersPage.tsx": {
-  "button": 4,
-  "input": 3
- },
- "settings/GeneralPage.tsx": {
-  "button": 2,
-  "input": 4,
-  "textarea": 1
- },
- "settings/LimitsPage.tsx": {
-  "button": 2,
-  "input": 4,
-  "select": 4
- },
- "settings/LookSheet.tsx": {
-  "button": 3
- },
- "settings/MemoryArchive.tsx": {
-  "button": 2
- },
- "settings/MemoryLines.tsx": {
-  "button": 13,
-  "textarea": 2
- },
- "settings/MemoryPage.tsx": {
-  "button": 5,
-  "input": 4,
-  "select": 1
- },
- "settings/MemoryRules.tsx": {
-  "button": 8,
-  "input": 3,
-  "select": 1,
-  "textarea": 2
- },
- "settings/ModelsPage.tsx": {
-  "button": 7,
-  "input": 6
- },
- "settings/NotificationsPage.tsx": {
-  "button": 3,
-  "input": 2
- },
- "settings/OfferCard.tsx": {
-  "button": 1
- },
- "settings/PhonePage.tsx": {
-  "button": 3,
-  "input": 3
- },
- "settings/PlanPilot.tsx": {
-  "button": 7,
-  "input": 1,
-  "select": 1,
-  "textarea": 1,
-  "dialog": 1
- },
- "settings/ProposalCard.tsx": {
-  "button": 12,
-  "textarea": 1
- },
- "settings/Row.tsx": {
-  "button": 1
- },
- "settings/RuleCard.tsx": {
-  "button": 6,
-  "input": 3,
-  "textarea": 1
- },
- "settings/RulesReport.tsx": {
-  "button": 1,
-  "select": 1
- },
- "settings/Runners.tsx": {
-  "button": 1,
-  "input": 3
- },
- "settings/Settings.tsx": {
-  "button": 2,
-  "select": 1
- },
- "settings/SkillEditor.tsx": {
-  "button": 5,
-  "input": 1,
-  "textarea": 1
- },
- "settings/SkillImport.tsx": {
-  "button": 3,
-  "input": 2,
-  "select": 1,
-  "textarea": 1,
-  "details": 3
- },
- "settings/SkillsPage.tsx": {
-  "button": 3
- },
- "settings/StatsPage.tsx": {
-  "select": 1,
-  "table": 1
- },
- "settings/TerminalActions.tsx": {
-  "button": 6,
-  "input": 3,
-  "select": 2,
-  "textarea": 1
- },
- "settings/VoicePage.tsx": {
-  "button": 2,
-  "input": 1,
-  "select": 2
  },
  "standup/AllView.tsx": {
   "button": 2
