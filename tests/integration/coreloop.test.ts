@@ -331,7 +331,7 @@ test("a quest's language servers stop when its worktree comes down; the folder's
     assert.deepEqual(lsp.lspServers().map((s) => s.root), [repo], "only the folder's own is left");
     assert.equal(lsp.lspServers()[0].pid, own!.pid, "and it's the same one, still warm");
   } finally {
-    setLinkLsp(link.name, null);
+    setLinkLsp(link.name, { on: false });
     lsp.stopLspServers();
     lsp.setLspSeams({});
   }

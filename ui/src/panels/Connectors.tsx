@@ -134,12 +134,13 @@ export function CampHooks({ hooks = [], refresh, away }: { hooks?: Hook[]; refre
   );
 }
 
-// The folder's language servers (src/services/code/lsp.service.ts): errors after an edit, navigation by type; off
-// until you turn it on; they run in the sandbox, or without it only if you say so. On this machine only.
+// The folder's language servers (src/services/code/lsp.service.ts): errors after an edit, navigation by type; on
+// by default only for a TypeScript folder with TypeScript 5 or 6 of its own (lspDecide), and the folder's own
+// setting wins; they run in the sandbox, or without it only if you say so. Turned on on this machine only.
 export function LinkLsp({ link, refresh }: { link: Link; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
-  const on = !!link.lsp?.on;
   const found = link.lspFound;
+  const on = link.lsp ? !!link.lsp.on : !!found?.onByDefault;
   async function save(next: { on: boolean; withoutSandbox?: boolean }) {
     setBusy(true);
     try { await api("/api/links/lsp", { name: link.name, ...next }); refresh(); } catch (e) { complain(errorText(e)); }
@@ -152,7 +153,9 @@ export function LinkLsp({ link, refresh }: { link: Link; refresh: () => void }) 
       <div className="meta">
         After write_file or edit_file changes a TypeScript, JavaScript, Python, Go or Rust file here, the folder's language server is asked for errors, and the {w("crew")} is told of new ones in that file and the files that import it (it waits at most 1.5 seconds). With them on, find_references follows types rather than names, symbols shows types, and the Warden can ask for a file's errors. The {w("camp")} only uses servers it finds in the folder (node_modules/.bin, .venv/bin), on your PATH or in Go's and Cargo's bin folders, and never downloads one: typescript-language-server, pyright or pylsp, gopls, and rust-analyzer (with build scripts and proc macros off).
         They run the project's own code (tsconfig plugins, the Python environment), so they run inside the sandbox, unable to change the folder or reach the network.
+        They're on by default for a TypeScript folder (a tsconfig.json at its root) whose own node_modules has TypeScript 5 or 6, and off for every other folder until you turn them on; once you set this here, your choice holds. A server starts only when a run works in the folder and stops after a while unused; each can take 0.5 to 1.5 GB of memory.
       </div>
+      {!link.lsp && <div className="meta">{found?.onByDefault ? "On by default here (TypeScript with TypeScript 5 or 6 of its own)." : "Off by default here."}</div>}
       {found && <div className="meta">{servers.length ? `Found here: ${servers.join(", ")}.` : "None found here yet."}</div>}
       <label className="check-row">
         <input type="checkbox" checked={on} disabled={busy} onChange={(ev) => save({ on: ev.target.checked, withoutSandbox: !!link.lsp?.withoutSandbox })} />
