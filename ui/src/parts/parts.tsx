@@ -302,16 +302,14 @@ export interface CrewTagProps extends React.ButtonHTMLAttributes<HTMLButtonEleme
   meta?: React.ReactNode;
   /** The member whose page is open. */
   current?: boolean;
-  /** The member's own picture or icon, drawn in place of the colour swatch. */
-  mark?: React.ReactNode;
   children: React.ReactNode;
 }
 
-/** A crew member's swatch (or own mark), name and what they're doing, as a button that opens their page. */
-export function CrewTag({ crew, meta, current, mark, className, children, ...rest }: CrewTagProps) {
+/** A crew member's swatch, name and what they're doing, as a button that opens their page. */
+export function CrewTag({ crew, meta, current, className, children, ...rest }: CrewTagProps) {
   return (
-    <button type="button" {...rest} className={cx("pc-crew", mark != null && "pc-crew--mark", className)} data-crew={crew} aria-current={current || undefined}>
-      {mark != null && <span className="pc-crew__mark" aria-hidden="true">{mark}</span>}{children}{meta !== undefined && <> <span className="pc-meta">{meta}</span></>}
+    <button type="button" {...rest} className={cx("pc-crew", className)} data-crew={crew} aria-current={current || undefined}>
+      {children}{meta !== undefined && <> <span className="pc-meta">{meta}</span></>}
     </button>
   );
 }
@@ -688,23 +686,18 @@ export interface TopBarProps {
   status?: React.ReactNode;
   /** Quiet icon buttons on the right. */
   tools?: React.ReactNode;
-  /** The app's own logo in place of the mark, "Outpost" and the place: a link home, a machine tag. */
-  brand?: React.ReactNode;
-  /** Chips after the decisions button: a pause, a lost connection, a new version. */
-  children?: React.ReactNode;
 }
 
 /** The strip across the top: the mark and camp name, what needs the person, the status, then tools. */
-export function TopBar({ place, logoSrc, decisions, onDecisions, status, tools, brand, children }: TopBarProps) {
+export function TopBar({ place, logoSrc, decisions, onDecisions, status, tools }: TopBarProps) {
   return (
     <header className="pc-top">
-      <div className="pc-top__brand">{brand ?? <>{logoSrc && <img src={logoSrc} alt="" />}<b>Outpost</b><span className="pc-label">{place}</span></>}</div>
+      <div className="pc-top__brand">{logoSrc && <img src={logoSrc} alt="" />}<b>Outpost</b><span className="pc-label">{place}</span></div>
       {!!decisions && (
         <Button variant="primary" small onClick={onDecisions}>
           {decisions === 1 ? "1 decision needs you" : `${decisions} decisions need you`}
         </Button>
       )}
-      {children}
       {status}
       {tools && <div className="pc-top__tools">{tools}</div>}
     </header>
@@ -733,17 +726,13 @@ export interface NavItemProps extends React.ButtonHTMLAttributes<HTMLButtonEleme
   running?: boolean;
   /** A conversation row: an 8px square in front, filled when live. */
   thread?: "live" | "idle";
-  /** After the row's own button, inside its li: a quiet ⋯ or +, and a group's own NavList, which wraps under it. */
-  after?: React.ReactNode;
-  /** Props for the li itself: a class, draggable and its drag handlers. */
-  row?: React.LiHTMLAttributes<HTMLLIElement>;
   children: React.ReactNode;
 }
 
 /** One row of the side list: icon and name, then a count or a mono aside. Long names cut with an ellipsis. */
-export function NavItem({ icon, current, count, needs, aside, running, thread, after, row, className, children, ...rest }: NavItemProps) {
+export function NavItem({ icon, current, count, needs, aside, running, thread, className, children, ...rest }: NavItemProps) {
   return (
-    <li {...row} className={cx(after !== undefined && "pc-nav__row", row?.className)}>
+    <li>
       <button type="button" {...rest} aria-current={current || undefined} data-state={thread === "idle" ? "idle" : undefined}
         className={cx("pc-nav__item", thread && "pc-nav__item--thread", className)}>
         {icon && !thread && <Icon name={icon} />}
@@ -751,7 +740,6 @@ export function NavItem({ icon, current, count, needs, aside, running, thread, a
         {count !== undefined && <Count needs={needs}>{count}</Count>}
         {aside && <span className={cx("pc-nav__aside", running && "pc-nav__aside--run")}>{aside}</span>}
       </button>
-      {after}
     </li>
   );
 }
@@ -836,16 +824,14 @@ export interface MenuItemProps extends React.ButtonHTMLAttributes<HTMLButtonElem
   danger?: boolean;
   /** Makes the row a pick-one choice with a tick. */
   checked?: boolean;
-  /** With checked: a switch that's on or off (menuitemcheckbox) rather than a pick-one. */
-  check?: boolean;
   children: React.ReactNode;
 }
 
 /** One row of a menu: an icon or tick, the words, then a key or a note. */
-export function MenuItem({ icon, kbd, meta, danger, checked, check, className, children, ...rest }: MenuItemProps) {
+export function MenuItem({ icon, kbd, meta, danger, checked, className, children, ...rest }: MenuItemProps) {
   const radio = checked !== undefined;
   return (
-    <button type="button" {...rest} role={radio ? (check ? "menuitemcheckbox" : "menuitemradio") : "menuitem"} aria-checked={radio ? checked : undefined}
+    <button type="button" {...rest} role={radio ? "menuitemradio" : "menuitem"} aria-checked={radio ? checked : undefined}
       className={cx("pc-menu__item", danger && "pc-menu__item--danger", className)}>
       {radio ? <Icon name="check" className="pc-tick" /> : icon && <Icon name={icon} />}
       {children}

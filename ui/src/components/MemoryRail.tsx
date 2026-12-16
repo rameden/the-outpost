@@ -10,7 +10,6 @@ import type { CampState, MemoryPlace } from "../types/camp.ts";
 import { cClass, cx } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { Icon } from "./bits.tsx";
-import { NavItem, NavList, NavSection } from "../parts/parts.tsx";
 import { AvatarCostume } from "./Costume.tsx";
 import { CrewPicture } from "./CrewPicture.tsx";
 import { AutoChanges } from "../settings/AutoChanges.tsx";
@@ -20,21 +19,24 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 type Entry = { key: string; where: string; name: string; avatar: ReactNode; colour?: string; m?: MemoryPlace };
 
-// One place in the list: its picture and name, what it holds and how full it is, and a count of
-// what waits for your say about it.
 function RailItem({ e, on, waiting, onPick }: { e: Entry; on: boolean; waiting: number; onPick: (key: string) => void }) {
   const { m } = e;
   const rules = m?.rules?.length ?? 0, notes = m?.lines.length ?? 0;
   const full = m && m.limit ? Math.min(100, Math.round((m.size / m.limit) * 100)) : 0;
   const held = `${count(rules, "rule")} · ${count(notes, "note")}`;
-  const over = !!m && m.unloaded > 0;
   return (
-    <NavItem current={on} row={{ className: e.colour }} count={waiting || undefined} needs
-      aria-label={`${e.name}: ${held}${waiting ? `, ${waiting} waiting for you` : ""}`}
-      title={`${held}. ${m ? `${m.size.toLocaleString()} of ${m.limit.toLocaleString()} characters${over ? ": the oldest no longer fit in a prompt" : ""}` : "Nothing remembered yet"}${waiting ? `\n${waiting} waiting for your say` : ""}`}
-      aside={<span className={cx(over ? "mem-over" : full >= 80 && "mem-near")}>{full}%</span>} onClick={() => onPick(e.key)}>
-      <span className="avatar" aria-hidden="true">{e.avatar}</span>{e.name}
-    </NavItem>
+    <button type="button" className={cx("mem-rail-item", e.colour)} aria-current={on ? "true" : undefined}
+      aria-label={`${e.name}: ${held}${waiting ? `, ${waiting} waiting for you` : ""}`} onClick={() => onPick(e.key)}>
+      <span className="avatar" aria-hidden="true">{e.avatar}</span>
+      <span className="mem-rail-text">
+        <b>{e.name}</b>
+        <small>{held}</small>
+        <span className={cx("mem-meter", m && m.unloaded > 0 ? "over" : full >= 80 && "near")} title={m ? `${m.size.toLocaleString()} of ${m.limit.toLocaleString()} characters` : "Nothing remembered yet"}>
+          <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
+        </span>
+      </span>
+      {waiting > 0 && <span className="count needs" title={`${waiting} waiting for your say`}>{waiting}</span>}
+    </button>
   );
 }
 
@@ -62,10 +64,11 @@ export function MemoryRail({ S, member, onPick, refresh, onOpenInbox }: {
       <p className="set-note">Only the newest part of each memory fits in a prompt; the rest is still on disk, and the {w("crew")} can search it with <code>recall</code> (along with past sessions, this project's earlier conversations and the wiki).</p>
       <div className="mem-crew">
         <nav className="mem-rail" aria-label="Where memory is kept">
-          <NavList>{you.map(item)}</NavList>
-          <NavSection label={w("Crew")} />
-          <NavList>{crew.map(item)}</NavList>
-          {projects.length > 0 && <><NavSection label="Projects" /><NavList>{projects.map(item)}</NavList></>}
+          {you.map(item)}
+          <h5 className="mem-rail-head">{w("Crew")}</h5>
+          {crew.map(item)}
+          {projects.length > 0 && <h5 className="mem-rail-head">Projects</h5>}
+          {projects.map(item)}
         </nav>
         <div className="mem-crew-view">
           {picked && <MemoryLines S={S} refresh={refresh} where={picked.where} onOpenInbox={onOpenInbox} />}

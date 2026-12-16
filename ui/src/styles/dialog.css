@@ -63,6 +63,8 @@
 .stat { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; background: var(--bg); }
 .stat b { display: block; font: 600 18px/1.2 var(--display); }
 .stat span { font-size: 12px; color: var(--faint); }
+.about-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.about-row > span:first-child { color: var(--faint); font-size: 13px; padding-top: 1px; }
 .memory-edit { width: 100%; min-height: 260px; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--field); background: var(--bg); font: 13px/1.55 var(--sans); resize: vertical; }
 .output-view img { max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); }
 @media (max-width: 760px) {
@@ -70,6 +72,7 @@
   .drawer-head .avatar { width: 44px; height: 44px; font-size: 22px; }
   .drawer-body { padding: 14px 16px 20px; }
   .drawer-composer { padding: 10px 16px 12px; }
+  .about-row { grid-template-columns: 1fr; gap: 2px; }
 }
 
 .popover.model-picker { position: fixed; width: min(320px, calc(100vw - 32px)); padding: 12px; bottom: auto; z-index: 48; } /* over a member's page (46) and its backdrop, under a dialog (50) */

@@ -5,7 +5,6 @@
 import { SHOW_PROC } from "../services/bus.service.ts";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { Button, EmptyState } from "../parts/parts.tsx";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
 import { DRAWN } from "../starloop/arriving.ts";
@@ -21,7 +20,7 @@ import { FilesPanel, FilesRail } from "../components/Files.tsx";
 import { NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
 import { appendToNote, newNote, noteFile, notesNow, openNote, titleOf } from "../stores/notes.store.ts";
-import { LayoutFrame, railSide } from "../components/Zones.tsx";
+import { LayoutFrame } from "../components/Zones.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { hear, MENU_BROWSER } from "../services/bus.service.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
@@ -395,8 +394,7 @@ export function App({ store }: { store: FeedStore }) {
         {/* The layout, and beside it the browser's stage while the browser is open (browser/BrowserStage.tsx). */}
         <div className={browserOpen ? "stage-row staged" : "stage-row"}>
         <LayoutFrame layout={layout} onChange={setLayout} className="zones" stateOf={(z) => drawnAs(z.part)} animate>
-          {(zone, state, within) => {
-            const side = railSide(zone, within); // a closed zone's rail, on its own edge
+          {(zone, state) => {
             switch (zone.part) {
               // Each zone keeps its own trouble: one that can't be drawn says so in its own space,
               // and the rest of the page (the message box above all) carries on.
@@ -407,7 +405,7 @@ export function App({ store }: { store: FeedStore }) {
                 </ZoneBoundary>
               );
               // (While the browser has the stage the Workspace is its tab, whatever its own switch says: the tab closes the browser to bring it back.)
-              case "history": return state === "collapsed" ? <HistoryRail side={side} onShow={browserOpen ? leaveBrowserForHistory : toggleHistory} /> : (
+              case "history": return state === "collapsed" ? <HistoryRail onShow={browserOpen ? leaveBrowserForHistory : toggleHistory} /> : (
                 <ZoneBoundary name="Workspace">
                   <History S={S} store={store} view={view} setView={setView} patch={patch} onHide={toggleHistory} needs={needs} inbox={inbox}
                     onStartTicket={startTicket} onNewProject={newProject} onEditProject={editProject} />
@@ -439,7 +437,7 @@ export function App({ store }: { store: FeedStore }) {
                   ) : missing ? (
                     <><div className="conv-head"><h2>No such conversation</h2></div>
                       <div className="feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
-                        <Button small onClick={goHome}>Go to Today</Button></div></div></>
+                        <button type="button" className="linkish" onClick={goHome}>Go to Today</button></div></div></>
                   ) : (
                     <ConversationPane S={S} store={store} view={view} setView={setView} patch={patch} project={project} conversation={conversation} past={pastRead} liveRun={liveRun}
                       detail={detail} setDetail={setDetail} showStatus={showStatus} onStatus={setStatusFor} worktrees={worktrees} mergedPaths={mergedPaths} running={convRunning}
@@ -467,26 +465,27 @@ export function App({ store }: { store: FeedStore }) {
                 </main>
               );
               case "files": return state === "collapsed"
-                ? <FilesRail side={side} onShow={toggleFiles} />
+                ? <FilesRail onShow={toggleFiles} />
                 : <ZoneBoundary name="Files">
                     {/* On a narrow page the panel sits over everything: the rest is dimmed, and a press there closes it (styles/notes.css). */}
-                    <div className="files-scrim" aria-hidden="true" onClick={toggleFiles} />
+                    <button type="button" className="files-scrim" aria-label="Hide the files" tabIndex={-1} onClick={toggleFiles} />
                     <FilesPanel roots={fileRoots} refreshKey={running} away={S?.here === false} onHide={toggleFiles} onMention={onMention} rootExtra={worktreeStep} />
                   </ZoneBoundary>;
               case "notes": return state === "collapsed"
-                ? <NotesRail side={side} onShow={toggleNotes} />
+                ? <NotesRail onShow={toggleNotes} />
                 : <ZoneBoundary name="Notes">
                     {/* On a narrow page the panel sits over everything, like Files: a press on the rest closes it. */}
-                    <div className="notes-scrim" aria-hidden="true" onClick={toggleNotes} />
+                    <button type="button" className="notes-scrim" aria-label="Hide the notes" tabIndex={-1} onClick={toggleNotes} />
                     {/* A page with no message box (Projects, Jira, the wiki) has nowhere to send a note to. */}
                     <NotesPanel onHide={toggleNotes} onInsert={page ? undefined : onInsertNote} onAttach={page ? undefined : onAttachNote} onOpenConversation={openConversation} project={notesProject} />
                   </ZoneBoundary>;
               case "terminal": return state === "collapsed"
-                ? <TerminalRail side={side} onShow={toggleTerminal} />
+                ? <TerminalRail onShow={toggleTerminal} />
                 : <ZoneBoundary name="The terminal"><Suspense fallback={<LazyWait inline />}><TerminalPanel project={project?.id} onHide={toggleTerminal} ready={!!S} actions={S?.settings.termActions} onSetUp={setUpTerminal} /></Suspense></ZoneBoundary>;
               default: return (
                 <div className="zone-empty">
-                  <EmptyState title="Empty zone" action={<Button small onClick={() => setLayoutEditor({ select: zone.id })}>Choose what goes here</Button>} />
+                  <b>Empty zone</b>
+                  <button type="button" className="linkish" onClick={() => setLayoutEditor({ select: zone.id })}>Choose what goes here</button>
                 </div>
               );
             }

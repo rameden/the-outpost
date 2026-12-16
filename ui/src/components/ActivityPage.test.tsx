@@ -61,7 +61,7 @@ test("Usage shows a request and its result with their formatting, not the marks 
 test("the tabs are Inbox (first, with the inbox's count), Pull requests, Usage, Stats, Automatic work and Scheduled jobs", () => {
   const { setTab } = show("usage", camp(), { waiting: 3, fresh: 2, total: 5 });
   const tabs = within(screen.getByRole("tablist", { name: "Activity" })).getAllByRole("tab");
-  expect(tabs.map((t) => t.textContent)).toEqual(["Inbox 5", "Pull requests", "Usage", "Stats", "Automatic work", "Scheduled jobs"]);
+  expect(tabs.map((t) => t.textContent)).toEqual(["Inbox5", "Pull requests", "Usage", "Stats", "Automatic work", "Scheduled jobs"]);
   expect(tabs[2].getAttribute("aria-selected")).toBe("true"); // a tab chosen before is still the one shown
   fireEvent.click(tabs[5]);
   expect(setTab).toHaveBeenCalledWith("jobs");

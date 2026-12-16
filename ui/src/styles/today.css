@@ -31,7 +31,7 @@
 /* Its cards are glass over the sky: the page's surface, a touch see-through, with the stars blurred behind. */
 .home :is(.home-last, .home-lines, .home-note, .home-night, .home-offer, .home-tile, .home-card) {
   background: color-mix(in srgb, var(--surface) 84%, transparent); -webkit-backdrop-filter: blur(10px) saturate(1.15); backdrop-filter: blur(10px) saturate(1.15); border-radius: var(--radius-xl); }
-.brand-home { height: auto; padding: 0; color: inherit; } /* the logo, a way home from another page (Header.tsx) */
+.brand-home { display: flex; align-items: center; border: 0; background: none; padding: 0; color: inherit; cursor: pointer; border-radius: var(--radius-sm); }
 .home-hero { position: relative; display: grid; gap: 10px; padding: clamp(20px, 5vh, 56px) 0 12px; }
 .home-hero h2 { margin: 0; font: 600 clamp(32px, 3.6vw, 44px)/1.1 var(--display); letter-spacing: -.015em; color: var(--text); text-wrap: balance; }
 .home-kickoff { margin: 0; font-size: 16.5px; line-height: 1.6; color: var(--muted); text-wrap: pretty; } /* the full width, over the constellation (which sits behind it) */

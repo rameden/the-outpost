@@ -35,11 +35,11 @@
    pumpkin is on the page, what a trick touches eases into it and back out. (For anyone who has
    asked for less motion no trick is played: the line says what would have happened.) */
 @media (prefers-reduced-motion: no-preference) {
-  :root:has(.tot) :is(h1.brand, .home-hero, header.pc-top, .feed.home) { transition: transform .45s cubic-bezier(.3, 1.4, .5, 1), filter .45s; }
+  :root:has(.tot) :is(.brand h1, .home-hero, header.top, .feed.home) { transition: transform .45s cubic-bezier(.3, 1.4, .5, 1), filter .45s; }
 }
-:root[data-trick="flip-logo"] h1.brand { transform: rotate(180deg); }
+:root[data-trick="flip-logo"] .brand h1 { transform: rotate(180deg); }
 :root[data-trick="backwards-greeting"] .home-hero h2 { unicode-bidi: bidi-override; direction: rtl; text-align: left; }
 :root[data-trick="backwards-crew"] .member-name > span:first-child { unicode-bidi: bidi-override; direction: rtl; }
 :root[data-trick="crooked"] .home-hero { transform: rotate(-2.5deg); }
-:root[data-trick="repaint"] header.pc-top { filter: hue-rotate(180deg); }
+:root[data-trick="repaint"] header.top { filter: hue-rotate(180deg); }
 :root[data-trick="lights-out"] .feed.home { filter: brightness(.5); }

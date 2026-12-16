@@ -149,8 +149,8 @@ test("while the browser has the stage the Workspace is its tab and Files and Not
   expect((["history", "files", "notes"] as const).map((p) => result.current.stateOf(p))).toEqual(["shown", "shown", "collapsed"]);
   expect([localStorage.getItem("camp-history-open"), localStorage.getItem("camp-files-open-pane"), localStorage.getItem("camp-notes-open")]).toEqual(["1", "1", "0"]);
   // The layout beside the stage needs room for the conversation and the Workspace's tab, no more.
-  expect(result.current.frameLeast).toBe(32 + 280);
-  expect(wide).toBe(160 + 280 + 160 + 32);
+  expect(result.current.frameLeast).toBe(30 + 280);
+  expect(wide).toBe(160 + 280 + 160 + 30);
   act(() => result.current.toggleBrowser());
   expect(drawn()).toEqual(before);
 });
