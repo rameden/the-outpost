@@ -23,13 +23,16 @@ test("summarize keeps the median and the spread, and leaves out what wasn't take
   assert.equal(summarize([], "ms").samples.length, 0);
 });
 
-test("a change is past the spread only when it's bigger than either run's spread", () => {
+test("a change is past the spread only when it's bigger than either run's spread, and over 0.1%", () => {
   assert.equal(pastSpread(m([100, 105, 110]), m([90, 95, 100])), false); // 10 apart, spread 10: not past it
   assert.equal(pastSpread(m([100, 105, 110]), m([80, 82, 84])), true);   // 23 apart, spreads 10 and 4
   assert.equal(pastSpread(m([100, 101, 102]), m([80, 120, 160])), false); // the after run varies by 80
   // A number that never varies (a file's size) moves past its spread with any change.
   assert.equal(pastSpread(m([500]), m([499])), true);
   assert.equal(pastSpread(m([500]), m([500])), false);
+  // Under 0.1% is rounding, not a change.
+  assert.equal(pastSpread(m([4]), m([4.003])), false);
+  assert.equal(pastSpread(m([4]), m([4.01])), true);
 });
 
 test("compareRuns says better or worse by which way the number should go", () => {

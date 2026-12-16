@@ -64,10 +64,12 @@ export const comparableLoad = (readings: number[], limit = LOAD_LIMIT) => readin
 export const spread = (m: Pick<Metric, "min" | "max">) => (Number.isFinite(m.max - m.min) ? m.max - m.min : 0);
 
 // Two runs' medians differ by more than either run's spread: the change is past what the passes
-// themselves vary by. A number that never varies (a file's size) moves past its spread with any change.
+// themselves vary by. A number that never varies (a file's size) moves past its spread with any
+// change of 0.1% or more; under that it's rounding (a rate per minute over a window a few ms long).
+export const NOISE = 0.001;
 export function pastSpread(before: Pick<Metric, "median" | "min" | "max">, after: Pick<Metric, "median" | "min" | "max">): boolean {
   if (!Number.isFinite(before.median) || !Number.isFinite(after.median)) return false;
-  return Math.abs(after.median - before.median) > Math.max(spread(before), spread(after));
+  return Math.abs(after.median - before.median) > Math.max(spread(before), spread(after), Math.abs(before.median) * NOISE);
 }
 
 export type Verdict = "better" | "worse" | "same" | "new" | "gone" | "—";
