@@ -458,6 +458,24 @@ export function stopRunsOf(thread: string, expeditions: string[]) {
   }
 }
 
+// Whether a journal of the conversation still holds runs of this one (an expedition) that you stopped
+// and nothing has ended since. The chain file says so first (runchain.store.ts); this is for when
+// it can't: swept a week on while an aside kept the journal fresh, or dropped from a full chain.
+export function stoppedInJournal(thread: string, expedition: string): boolean {
+  const start = `${thread}:`.replace(/[^\w.-]+/g, "_");
+  let names: string[];
+  try { names = readdirSync(OPS_DIR); } catch { return false; } // none yet
+  for (const name of names) {
+    if (!name.startsWith(start) || !name.endsWith(".jsonl")) continue;
+    try {
+      const recs = readJournal(`${OPS_DIR}/${name}`);
+      const ended = new Set(recs.filter((r) => r.kind === "run_end").map((r) => r.run));
+      if (recs.some((r) => r.kind === "run_stopped" && !ended.has(r.run) && r.run.startsWith(`${expedition}:`))) return true;
+    } catch { /* not to be read: as if it weren't there */ }
+  }
+  return false;
+}
+
 // ---------- Old journals ----------
 // There's a journal for every task a crew member is given, and each is read for one thing only:
 // what its latest runs did, if they never ended. So a journal whose latest run ended, or broke

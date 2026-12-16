@@ -14,14 +14,17 @@
 //     would only put the card up again).
 //   - You stopped it: they stay, for Resume alone, which carries on from where it was. The outpost
 //     never picks a stopped run up by itself (queuefile.store.ts, planRestore), and a new message
-//     in its conversation starts clean and lets them go, so Stop still means "leave this". That it
-//     was you is said when Stop is pressed (youStopped), not worked out when the run closes.
+//     of yours in its conversation starts clean and lets them go, so Stop still means "leave this".
+//     Nothing else lets them go: a trigger, a job's next run in the conversation or a goal's round
+//     starts clean and leaves them for Resume, as an aside does. That it was you is said when Stop
+//     is pressed (youStopped), not worked out when the run closes; a run that ends stopped with
+//     nobody having stopped it (an ACP runner that cancelled by itself) is a break.
 // Left alone, what a stopped run kept goes after a week: its transcripts, board and chain with the
 // runs folder's own sweep (pruneRuns), its journal with pruneJournals.
 
-import { campClosing, endRunsOf, stopRunsOf } from "./oplog.service.js";
+import { campClosing, endRunsOf, stopRunsOf, stoppedInJournal } from "./oplog.service.js";
 import { closeBoard, forgetBoard } from "../../stores/planboard.store.js";
-import { closeCarried, forgetCarried, markStopped, stoppedByYou } from "../../stores/runchain.store.js";
+import { closeCarried, forgetCarried, markStopped, onRecord, stoppedByYou } from "../../stores/runchain.store.js";
 import { forgetRuns } from "../../stores/runstore.store.js";
 
 // false: nothing is kept. "broke-off": kept for whatever replies. "stopped": kept for Resume.
@@ -56,18 +59,24 @@ export function stoppedBeforeItClosed(thread: string, run: string) {
 
 // What a run that came back leaves, by how it ended. "stopped" is how a run ends when its signal
 // was aborted: by you, by a card of it lapsing, or by the outpost closing under it; the last two
-// are a break and not your doing.
+// are a break and not your doing. A run that ends stopped with its signal never aborted wasn't
+// stopped by anyone here (an ACP runner answered "cancelled" by itself): a break too.
 // signal: the run's own, which says it was you if Stop was pressed on it (youStopped), or a lapse (cardLapsed).
 export const leftBy = (status: string, signal?: AbortSignal): Left =>
-  status !== "stopped" ? false : signal && yours.has(signal) ? "stopped" : lapsedRun(signal) || campClosing() ? "broke-off" : "stopped";
+  status !== "stopped" ? false : signal && yours.has(signal) ? "stopped"
+    : lapsedRun(signal) || campClosing() || (signal && !signal.aborted) ? "broke-off" : "stopped";
 // And one that never came back (it threw part-way).
 export const LEFT_BY_FAILURE: Left = "broke-off";
 
 // A run of a conversation is over: its board and its place in the chain go or stay by what it left.
 // (Each crew member's transcript and journal are closed where their run ends: agent.service.ts.)
+// One that ends on its own terms takes with it what the runs it carried left (it took them up).
+// One you stopped that a message of yours has let go of while it wound down (letGoOf) goes now.
 export function closeRun(thread: string, run: string, left: Left) {
   closeBoard(thread, run, !!left);
-  closeCarried(thread, run, left);
+  const gone = closeCarried(thread, run, left);
+  if (!left) forgetBoard(thread, gone);
+  if (letGoWhenClosed.delete(`${thread}\n${run}`) && left) letGoOf(thread, run);
 }
 
 // A run starts as a reply to `replyTo`. What it takes up of what that run left:
@@ -76,18 +85,27 @@ export function closeRun(thread: string, run: string, left: Left) {
 //   resumed: this is the Resume of a run you stopped, so a plan you had approved still is.
 // A new message after a run you stopped is neither: it starts clean, and what the stopped run kept
 // is let go of here. aside: someone stepping in for one turn, who takes nothing up and lets nothing
-// go (the run can still be resumed after).
-export function replyingTo(thread: string, replyTo: string, o: { resume?: boolean; aside?: boolean } = {}): { picksUp: boolean; resumed: boolean } {
-  if (!stoppedByYou(thread, replyTo)) return { picksUp: true, resumed: false };
+// go (the run can still be resumed after). by: what started this run when it wasn't you typing
+// ("trigger:<name>", "job:<name>", "goal"): it starts clean too, and lets nothing go either.
+export function replyingTo(thread: string, replyTo: string, o: { resume?: boolean; aside?: boolean; by?: string } = {}): { picksUp: boolean; resumed: boolean } {
+  if (!stoppedHere(thread, replyTo)) return { picksUp: true, resumed: false };
   if (o.resume) return { picksUp: true, resumed: true };
-  if (!o.aside) letGoOf(thread, replyTo);
+  if (!o.aside && !o.by) letGoOf(thread, replyTo);
   return { picksUp: false, resumed: false };
 }
+// The chain says whether you stopped a run; with the run not on it (swept a week on while an aside
+// kept a journal fresh, say), a journal that still has it stopped and open says so.
+const stoppedHere = (thread: string, run: string) =>
+  stoppedByYou(thread, run) || (!onRecord(thread, run) && stoppedInJournal(thread, run));
 
 // What a run left is nobody's to carry on any more: its place in the chain, and of that run and
-// each one it was carrying, the board, the transcripts and the journal's open runs.
+// each one it was carrying, the board, the transcripts and the journal's open runs. A run still
+// winding down here (you pressed Stop, and a message came before it had closed) keeps its own
+// until it has: what it leaves then goes as it closes (closeRun).
+const letGoWhenClosed = new Set<string>();
 export function letGoOf(thread: string, run: string) {
   const runs = forgetCarried(thread, run);
+  if (!runs.includes(run)) letGoWhenClosed.add(`${thread}\n${run}`);
   forgetBoard(thread, runs);
   forgetRuns(thread, runs);
   endRunsOf(thread, runs);

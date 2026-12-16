@@ -148,3 +148,19 @@ test("a board is let go with the runs it was left by: not another run's, and not
   assert.equal(existsSync(file("t-forget")), false);
   forgetBoard("t-forget", ["run-a"]); // nothing there: nothing happens
 });
+
+test("F4-r5: another run's board doesn't write over one a run left: each is still found by a reply to its own run, and is let go with it", () => {
+  saveBoard("t-two-boards", "run-a", { steps, done, approved: true });
+  closeBoard("t-two-boards", "run-a", true); // stopped, kept for Resume
+  saveBoard("t-two-boards", "run-b", { steps: [{ n: 1, text: "Other" }], done: [] });
+  assert.deepEqual(boardLeftBy("t-two-boards", "run-a")?.done, done, "run-a's board is still run-a's");
+  assert.equal(boardLeftBy("t-two-boards", "run-a")?.approved, true);
+  closeBoard("t-two-boards", "run-b", true);
+  assert.deepEqual(boardLeftBy("t-two-boards", "run-b")?.steps.map((s) => s.text), ["Other"]);
+  assert.equal(liveTranscripts("t-two-boards").length + keptMessages("run-a"), 0, "neither is taken for a transcript");
+  forgetBoard("t-two-boards", ["run-a"]);
+  assert.equal(boardLeftBy("t-two-boards", "run-a"), null);
+  assert.deepEqual(boardLeftBy("t-two-boards", "run-b")?.steps.map((s) => s.text), ["Other"], "the other is left alone");
+  forgetBoard("t-two-boards", ["run-b"]);
+  assert.deepEqual(readdirSync(RUNS_DIR).filter((n) => n.startsWith("t-two-boards_")), []);
+});

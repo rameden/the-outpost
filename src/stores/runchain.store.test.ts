@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("runchain");
-const { carryOn, closeCarried, forgetCarried, pickUpFrom, stoppedByYou } = await import("./runchain.store.ts");
+const { carryOn, closeCarried, forgetCarried, markStopped, pickUpFrom, stoppedByYou } = await import("./runchain.store.ts");
 const { RUNS_DIR } = await import("./runstore.store.ts");
 
 const fileOf = (thread: string) => `${RUNS_DIR}/${thread}_carried-on.json`;
@@ -83,4 +83,11 @@ test("a run that starts clean carries nothing, and what the stopped run left is 
   assert.deepEqual(carryOn("t-clean", "c3", "c2", true), [], "the new message's run carries none of it");
   closeCarried("t-clean", "c3", "broke-off");
   assert.deepEqual(pickUpFrom("t-clean", "c3"), ["c3"], "and a run that picks that one up reaches no further back");
+});
+
+test("F4-r4: a conversation with more runs on record than it keeps never drops a run you stopped", async () => {
+  markStopped("t-many", "s0");
+  await new Promise((r) => setTimeout(r, 5)); // (older than every run after it)
+  for (let i = 1; i <= 60; i++) { carryOn("t-many", `b${i}`, `b${i - 1}`); closeCarried("t-many", `b${i}`, "broke-off"); }
+  assert.equal(stoppedByYou("t-many", "s0"), true);
 });

@@ -5,7 +5,12 @@
 //
 // One file per conversation: camp/runs/<thread>_plan-board.json, written whole each time the plan
 // stands, a quest comes back or full work goes out, and removed when the run ends on its own terms,
-// as its transcripts are. A run that broke off leaves it, and so does one you stopped (kept.service.ts
+// as its transcripts are. When another run of the conversation saves a board over one a run left
+// (a reply to an earlier turn, or a trigger's run after one you stopped, which takes nothing of it
+// up: kept.service.ts), the one left is moved first to a file of its own run's,
+// <thread>_plan-board_<run>.json, and found there by a reply to that run as it would be in the main
+// file. It goes the same ways: with its run's records when they're let go, and with the runs a run
+// that ends on its own terms carried, since it took them up. A run that broke off leaves it, and so does one you stopped (kept.service.ts
 // has the rule, and says who may take it up), and it's restored under the transcripts' rule: only by
 // a run that replies to the one that left it, and never while that one is still going in this
 // process. With no file (none was left, or the run broke off before this was kept), a run is picked
@@ -76,6 +81,15 @@ const over = new Set<string>();
 const MOST_OVER = 500;
 const overKey = (thread: string, run: string) => `${thread}\n${run}`;
 const pathOf = (thread: string) => `${RUNS_DIR}/${`${thread}_plan-board`.replace(/[^\w.-]+/g, "_").slice(0, 140)}.json`;
+const asideOf = (thread: string, run: string) => `${RUNS_DIR}/${`${thread}_plan-board_${run}`.replace(/[^\w.-]+/g, "_").slice(0, 200)}.json`;
+// Where the board this run saved is now: the main file, or the one of its own it was moved to.
+function whereIs(thread: string, run: string): string | null {
+  for (const path of [pathOf(thread), asideOf(thread, run)]) {
+    const saved = readJsonFile<SavedBoard | null>(path, null);
+    if (valid(saved) && saved.run === run) return path;
+  }
+  return null;
+}
 const stepOk = (s: any) => !!s && Number.isInteger(s.n) && typeof s.text === "string" && (s.after === undefined || (Array.isArray(s.after) && s.after.every(Number.isInteger)));
 const valid = (v: any): v is SavedBoard => !!v && v.v === 1 && typeof v.run === "string" && Array.isArray(v.steps) && v.steps.every(stepOk)
   && Array.isArray(v.done) && v.done.every((d: any) => !!d && Number.isInteger(d.n) && typeof d.who === "string" && typeof d.report === "string");
@@ -90,13 +104,17 @@ export function saveBoard(thread: string, run: string, board: Kept) {
   try {
     // The run is already over here: a quest of its came back after it (a CLI's tool call that was
     // still going when you pressed Stop). What that adds (a step done) goes on the board the run
-    // left, so the run that carries it on doesn't send the step again: not on a board that has
-    // gone or that another run has since taken up, and the run isn't taken as going again.
+    // left (wherever it is now), so the run that carries it on doesn't send the step again: not on a
+    // board that has gone, and the run isn't taken as going again.
     const late = over.has(overKey(thread, run));
-    if (late) { const now = readJsonFile<SavedBoard | null>(pathOf(thread), null); if (!valid(now) || now.run !== run) return; }
+    const path = late ? whereIs(thread, run) : pathOf(thread);
+    if (!path) return;
+    // (Another run's board, which it left: moved to a file of its own, not written over.)
+    const there = late ? null : readJsonFile<SavedBoard | null>(path, null);
+    if (valid(there) && there.run !== run) writeJsonAtomic(asideOf(thread, there.run), there);
     const out: SavedBoard = { v: 1, run, savedAt: Date.now(), steps: board.steps, done: board.done, ...(board.approved ? { approved: true } : {}), ...(board.review ? { review: board.review } : {}),
       ...(board.sessions?.length ? { sessions: board.sessions } : {}), ...(board.named ? { named: board.named } : {}) };
-    writeJsonAtomic(pathOf(thread), out);
+    writeJsonAtomic(path, out);
     if (!late) live.add(run);
   } catch { /* the run goes on without a saved copy */ }
 }
@@ -106,8 +124,9 @@ export function saveBoard(thread: string, run: string, board: Kept) {
 // before it was kept: the steps still count.
 export function boardLeftBy(thread: string, run: string): SavedBoard | null {
   if (live.has(run)) return null;
-  const saved = readJsonFile<SavedBoard | null>(pathOf(thread), null);
-  if (!valid(saved) || saved.run !== run) return null;
+  const path = whereIs(thread, run);
+  const saved = path ? readJsonFile<SavedBoard | null>(path, null) : null;
+  if (!valid(saved)) return null;
   const { review, sessions, named, approved, ...rest } = saved;
   return { ...rest, ...(approved === true ? { approved } : {}), ...(review !== undefined && reviewOk(review) ? { review } : {}),
     ...(sessions !== undefined && sessionsOk(sessions) ? { sessions } : {}), ...(named !== undefined && namedOk(named) ? { named } : {}) };
@@ -120,13 +139,16 @@ export function closeBoard(thread: string, run: string, kept: boolean) {
   over.add(overKey(thread, run));
   if (over.size > MOST_OVER) over.delete(over.values().next().value!);
   if (!live.delete(run) || kept) return;
-  try { rmSync(pathOf(thread), { force: true }); } catch { /* pruned later */ }
+  const path = whereIs(thread, run);
+  try { if (path) rmSync(path, { force: true }); } catch { /* pruned later */ }
 }
 
 // What these runs left is let go of (kept.service.ts): the board goes if it is one of theirs, and
 // none of them is going here.
 export function forgetBoard(thread: string, runs: string[]) {
-  const saved = readJsonFile<SavedBoard | null>(pathOf(thread), null);
-  if (!valid(saved) || !runs.includes(saved.run) || live.has(saved.run)) return;
-  try { rmSync(pathOf(thread), { force: true }); } catch { /* pruned later */ }
+  for (const run of runs) {
+    if (live.has(run)) continue;
+    const path = whereIs(thread, run);
+    try { if (path) rmSync(path, { force: true }); } catch { /* pruned later */ }
+  }
 }
