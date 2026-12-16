@@ -105,7 +105,7 @@ test("Usage shows plan usage and the pause, and sends you to Settings for the bu
   expect(screen.getByText("5-hour window")).toBeTruthy();
   expect(screen.getByText("used up · resets in 30 min")).toBeTruthy();
   expect(screen.getByText("42% used")).toBeTruthy();
-  expect(container.querySelector(".pc-gauge[data-state=\"full\"]")).toBeTruthy();
+  expect(container.querySelector(".meter.full")).toBeTruthy();
   expect(screen.getByText(/Your plan's 5-hour window is used up\. Queued work and scheduled jobs wait/)).toBeTruthy();
   expect(screen.getByText("No budget · up to 3 at once")).toBeTruthy();
 

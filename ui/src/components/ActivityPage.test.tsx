@@ -122,7 +122,7 @@ test("Pull requests lists your open ones from GitHub, links each, and opens the 
   const link = await screen.findByRole("link", { name: "Speed up the feed" });
   expect(link.getAttribute("href")).toBe(pull.url);
   expect(screen.getByText(/1 open pull request by me/)).toBeTruthy();
-  expect(screen.getByText("1 failing check").className).toContain("pc-stamp--fail");
+  expect(screen.getByText("1 failing check").className).toContain("bad");
   fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
   expect(setView).toHaveBeenCalledWith({ kind: "conversation", id: "c1" });
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -155,5 +155,5 @@ test("Pull requests lists teammates' open ones under yours, with who opened each
   expect(link.getAttribute("href")).toBe(teamPull.url);
   expect(screen.getByText(/1 open, 1 asking for your review/)).toBeTruthy();
   expect(link.closest("li")!.textContent).toContain("sam · o/r#9");
-  expect(screen.getByText("your review is requested").className).toContain("pc-stamp--wait");
+  expect(screen.getByText("your review is requested").className).toContain("live");
 });

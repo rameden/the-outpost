@@ -2,9 +2,8 @@
 
 import { api, errorText } from "../services/api.service.ts";
 import { CrewSkills } from "../components/CrewSkills.tsx";
-import { Button, Disclosure, EmptyState, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
-import { leadName, stripFrontmatter } from "../utils/format.ts";
-import { plateNo } from "./plateNo.ts";
+import { Empty, Icon } from "../components/bits.tsx";
+import { cx, leadName, stripFrontmatter } from "../utils/format.ts";
 import { complain } from "../components/StatusLine.tsx";
 
 import { w } from "../utils/words.ts";
@@ -15,22 +14,18 @@ export function Skills({ S, refresh }: Panel) {
   return (
     <>
       <p className="panel-note">Skills the {leadName()} proposed after {w("expeditions")}. Nothing goes live until you approve it.</p>
-      {!S.skills.length ? <EmptyState no="PROPOSALS 00" title="No proposals">After a good {w("expedition")}, the {leadName()} may propose a skill that captures what worked.</EmptyState> : (
+      {!S.skills.length ? <Empty title="No proposals">After a good {w("expedition")}, the {leadName()} may propose a skill that captures what worked.</Empty> : (
         <ul className="list">
-          {S.skills.map((s, i) => (
-            <li key={`${s.owner}/${s.name}`}>
-              <Plate className="rec" no={plateNo("SKILL", i)} title={`${s.owner}/${s.name}`} tone="wait"
-                stamp={<Stamp tone="wait">{s.current ? "Replaces current" : "New"}</Stamp>}
-                foot={<>
-                  <Button small variant="primary" onClick={() => act(s.owner, s.name, "approve")}>Approve</Button>
-                  <Button small variant="danger" onClick={() => act(s.owner, s.name, "reject")}>Reject</Button>
-                </>}>
-                <PlateBody>
-                  <p className="rec-text"><b>Why</b> {s.reason || "No reason given."}</p>
-                  <pre className="raw">{stripFrontmatter(s.proposed)}</pre>
-                  {s.current && <Disclosure summary="Current version"><pre className="raw">{stripFrontmatter(s.current)}</pre></Disclosure>}
-                </PlateBody>
-              </Plate>
+          {S.skills.map((s) => (
+            <li className="card" key={`${s.owner}/${s.name}`}>
+              <div className="card-top"><span className="who"><Icon name="bolt" /> {s.owner}/{s.name}</span><span className={cx("pill", s.current && "live")}>{s.current ? "Replaces current" : "New"}</span></div>
+              <div className="clamp open"><b>Why</b> {s.reason || "No reason given."}</div>
+              <pre className="raw">{stripFrontmatter(s.proposed)}</pre>
+              {s.current && <details><summary>Current version</summary><pre className="raw">{stripFrontmatter(s.current)}</pre></details>}
+              <div className="card-actions">
+                <button className="btn small primary" type="button" onClick={() => act(s.owner, s.name, "approve")}>Approve</button>
+                <button className="btn small danger" type="button" onClick={() => act(s.owner, s.name, "reject")}>Reject</button>
+              </div>
             </li>
           ))}
         </ul>

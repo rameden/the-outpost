@@ -138,6 +138,10 @@
   "input": 2,
   "select": 1
  },
+ "components/FigmaConnection.tsx": {
+  "button": 4,
+  "input": 1
+ },
  "components/FileEditor.tsx": {
   "textarea": 1
  },
@@ -165,6 +169,10 @@
  "components/Inbox.tsx": {
   "button": 9
  },
+ "components/JiraConnection.tsx": {
+  "button": 4,
+  "input": 3
+ },
  "components/JiraFilter.tsx": {
   "button": 2,
   "input": 1,
@@ -184,6 +192,11 @@
  "components/JiraWriteBack.tsx": {
   "button": 1,
   "input": 3
+ },
+ "components/LinearConnection.tsx": {
+  "button": 5,
+  "input": 4,
+  "select": 2
  },
  "components/Markdown.tsx": {
   "input": 1,
@@ -276,6 +289,16 @@
  },
  "components/ShortcutSheet.tsx": {
   "button": 1
+ },
+ "components/SkillCare.tsx": {
+  "button": 3,
+  "input": 3
+ },
+ "components/Slack.tsx": {
+  "button": 5,
+  "input": 4,
+  "select": 1,
+  "details": 1
  },
  "components/StatusLine.tsx": {
   "button": 1
@@ -479,7 +502,45 @@
   "details": 1
  },
  "panels/Connectors.tsx": {
+  "button": 10,
+  "input": 4,
+  "select": 1,
+  "textarea": 1,
+  "details": 4
+ },
+ "panels/JobForm.tsx": {
+  "button": 2,
+  "input": 7,
+  "select": 1,
+  "textarea": 2
+ },
+ "panels/JobReports.tsx": {
+  "button": 2
+ },
+ "panels/Jobs.tsx": {
+  "button": 6,
+  "input": 1,
+  "details": 2
+ },
+ "panels/PullRequests.tsx": {
+  "button": 2
+ },
+ "panels/Skills.tsx": {
+  "button": 2,
   "details": 1
+ },
+ "panels/ToolChanges.tsx": {
+  "button": 3,
+  "input": 1
+ },
+ "panels/Triggers.tsx": {
+  "button": 6,
+  "input": 10,
+  "select": 3,
+  "textarea": 1
+ },
+ "panels/Usage.tsx": {
+  "button": 3
  },
  "scenes/GroundControls.tsx": {
   "button": 1

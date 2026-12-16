@@ -137,9 +137,11 @@
 
 
 /* The Activity page's open pull requests */
-.pull-plate .pc-plate__title a { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-.pull-plate .pc-plate__title a:hover { text-decoration: underline; }
-.pull-plate .meta code { font-size: 12px; }
+.pull-card .card-top a.who { color: var(--text); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.pull-card .card-top a.who:hover { text-decoration: underline; }
+.pull-card .meta code { font-size: 12px; }
+.pull-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.pulls-error { color: var(--bad); }
 .pulls-head { margin: 16px 0 8px; font-size: 14px; font-weight: 600; }
 .pulls-head .meta { font-weight: 400; }
 .pulls-page > .pulls-head:first-of-type { margin-top: 4px; }
