@@ -26,7 +26,7 @@ export type FileNode = { kind: "file"; id: string; who: string; path: string; ch
 // opens: the line its run opens with, kept first in the run (placeOpening).
 export type NoticeNode = { kind: "notice"; id: string; text: string; kept?: string; opens?: true };
 // Auto chose a model for a crew member, or switched part-way: which, under what preference, and why.
-export type RouteNode = { kind: "route"; id: string; who: string; model: string; effort?: string; choice: string; reason: string; switched: boolean };
+export type RouteNode = { kind: "route"; id: string; who: string; model: string; effort?: string; choice: string; reason: string; switched: boolean; time?: string };
 const notice = (id: string, kept: string): NoticeNode => ({ kind: "notice", id, text: shown(kept), kept });
 export type SysNode = { kind: "sys"; id: string; text: string };
 export type SteerNode = { kind: "steer"; id: string; text: string }; // what you said to it while it worked
@@ -454,7 +454,7 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
       break;
     case "route":
       finishLive(s, (k) => k === liveKey(e)); // a new model's words start a new message
-      place(s, { kind: "route", id: `r${e.seq}`, who: e.who, model: e.model, ...(e.effort ? { effort: e.effort } : {}), choice: e.choice, reason: e.reason, switched: e.switched }, e.questId, e.expeditionId);
+      place(s, { kind: "route", id: `r${e.seq}`, who: e.who, model: e.model, ...(e.effort ? { effort: e.effort } : {}), choice: e.choice, reason: e.reason, switched: e.switched, ...(e.time ? { time: e.time } : {}) }, e.questId, e.expeditionId);
       break;
     case "dispatch": addDispatch(s, e); break;
     case "quest_tree": {
