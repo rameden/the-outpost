@@ -1,7 +1,7 @@
 // Work a trigger starts (triggers.service.ts says what's new; this puts it on the queue), and the poll
 // that looks for it. Mission control (server.ts) starts the poll and calls these from its routes.
 import { randomUUID } from "node:crypto";
-import { briefFor, defaultSources, loadTriggers, pollTrigger, POLL_MS, type Trigger, type TriggerItem } from "./triggers.service.js";
+import { briefFor, defaultSources, loadTriggers, pollDue, pollTrigger, POLL_MS, type Trigger, type TriggerItem } from "./triggers.service.js";
 import { enqueue, queuedWork, runningWork } from "../run/queue.service.js";
 import { runExpedition, runDirect, CHAT } from "../run/quartermaster.service.js";
 import { titleConversation } from "../run/titles.service.js";
@@ -74,17 +74,44 @@ export function startFromPull(t: Trigger, item: TriggerItem, brief: string, by =
   return { id: w.id, thread: thread?.thread ?? w.id };
 }
 
-let polling = false;
-export async function pollTriggers() {
-  if (polling || pausedUntil() || isPaused()) return;
-  polling = true;
-  try {
-    for (const t of loadTriggers().filter((x) => x.enabled)) {
-      await pollTrigger(t, defaultSources, (item) => startFromTrigger(t, item));
-    }
-  } finally { polling = false; }
+// One pass at a time. A call that comes in while a pass is going isn't dropped and doesn't start a
+// second pass beside it: it marks the pass to run once more when it ends (however many calls came
+// in meanwhile, one more), and its promise settles when that rerun has. A pass that throws is
+// reported and the next one runs as ever; the promise never rejects. force: a call asking for a
+// look at every trigger now (Check now) makes the rerun it's waiting for a forced one.
+export function oneAtATime(pass: (force: boolean) => Promise<void>, report: (e: unknown) => void = (e) => failed("triggers", e)) {
+  let going: Promise<void> | null = null, again = false, forceAgain = false;
+  return (force = false): Promise<void> => {
+    if (going) { again = true; forceAgain ||= force; return going; }
+    going = (async () => {
+      let f = force;
+      for (;;) {
+        try { await pass(f); } catch (e) { report(e); }
+        if (!again) break;
+        f = forceAgain; again = forceAgain = false;
+      }
+    })().finally(() => { going = null; });
+    return going;
+  };
 }
-export function startTriggerPolls() {
-  setInterval(() => void pollTriggers(), POLL_MS).unref();
-  setTimeout(() => void pollTriggers(), 15_000).unref();
+
+// The triggers that are on, each in turn: one that throws is logged and the rest still look.
+// Ordinary passes look only at the triggers that are due (pollDue); a forced one at all of them.
+async function pass(force: boolean) {
+  if (pausedUntil() || isPaused()) return;
+  for (const t of loadTriggers().filter((x) => x.enabled && (force || pollDue(x)))) {
+    try { await pollTrigger(t, defaultSources, (item) => startFromTrigger(t, item)); }
+    catch (e) { failed(`trigger ${t.name}`, e); }
+  }
+}
+const poll = oneAtATime(pass);
+// Look now: from a route (a new trigger's first look, Check now), every trigger that's on.
+export const pollTriggers = (force = true) => poll(force);
+
+// Every minute (POLL_MS), and once 15s after start. Returns what stops them (for tests).
+export function startTriggerPolls(tick: () => unknown = () => pollTriggers(false)) {
+  const every = setInterval(() => void tick(), POLL_MS);
+  const first = setTimeout(() => void tick(), 15_000);
+  every.unref?.(); first.unref?.();
+  return () => { clearInterval(every); clearTimeout(first); };
 }

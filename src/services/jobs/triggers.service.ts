@@ -19,7 +19,8 @@
 // Nothing is written back to GitHub. The item's text reaches the crew marked as the
 // item's own words, to be read, not obeyed.
 //
-// Triggers are polled by mission control while it's open (every few minutes). The first poll of a
+// Triggers are polled by mission control while it's open: GitHub's every minute, Jira's and Linear's
+// every five (decision 42: no webhooks, so polling is how fast a trigger hears). The first poll of a
 // new trigger only notes what's already there, so turning one on doesn't start a flood of work.
 // They live in camp/triggers.json, which no crew member can read or change.
 
@@ -40,7 +41,10 @@ import { sha256 } from "../../utils/hash.js";
 import { campFile } from "../../config/paths.js";
 
 export const TRIGGERS_PATH = campFile("triggers.json");
-export const POLL_MS = 5 * 60_000;
+export const POLL_MS = 60_000;             // how often the poll comes round, and how often a GitHub trigger looks
+export const SLOW_POLL_MS = 5 * 60_000;    // a Jira or Linear trigger: as often as before decision 42
+export const MAX_BACKOFF_MS = 30 * 60_000; // the longest a trigger whose source keeps failing waits between looks
+const EARLY_MS = 15_000;                   // a look that comes round this much early still counts as due
 const MAX_SEEN = 500;
 const MAX_HAD = 2000;   // linear: the issues one trigger remembers having started or passed over
 const MAX_TRIES = 3;    // linear: how often an issue that can't be started is tried before it's given up on
@@ -150,7 +154,9 @@ export const defaultSources: Sources = {
   // per batch of feedback (its mark), so the same comments never start work twice. With describe,
   // also one per pull request per pushed head.
   async githubPulls(link, describe) {
-    const read = await freshPulls(POLL_MS - 30_000);
+    // The PR watch reads them every minute too, with the same age (ticks.service.ts), so the
+    // triggers' look and the watch's share one read a minute: three triggers cost no more.
+    const read = await freshPulls(50_000);
     if (read.error) throw new Error(read.error);
     return pullItems(read.pulls.filter((p) => p.link === link), describe);
   },
@@ -219,7 +225,11 @@ export function watching(t: Trigger): string | undefined {
 
 // hand: what starts the work for one item (trigger-work.service.ts). It throws if it couldn't.
 export type Hand = (item: TriggerItem) => Promise<unknown>;
+// Source reads that failed in a row, per trigger, since this process started. A restart starts
+// afresh, which is what you'd want after fixing what was wrong.
+const failures = new Map<string, number>();
 const pollFailed = (t: Trigger, e: any) => {
+  failures.set(t.name, (failures.get(t.name) ?? 0) + 1);
   const msg = String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ");
   update(t.name, { lastPoll: new Date().toISOString(), lastError: msg.slice(0, 300) });
 };
@@ -273,6 +283,7 @@ async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<Tr
   let read: Awaited<ReturnType<Sources["linearIssues"]>>;
   try {
     read = await sources.linearIssues(t.linear, primed ? t.cursor : undefined);
+    failures.delete(t.name);
     if (!primed || read.more) {
       const note = (list: TriggerItem[]) => { for (const i of list) had[uidOf(i)] = i.created ?? ""; };
       note(read.items);
@@ -348,6 +359,7 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
       items = await sources.githubPulls(t.link ?? "", t.describe === true);
     } else items = await sources.jiraTickets(t.jql);
   } catch (e) { pollFailed(t, e); return []; }
+  failures.delete(t.name);
   const primed = !!t.primed;
   const seen = new Set(t.seen ?? []);
   const unseen = primed ? items.filter((i) => !seen.has(i.id)) : [];
@@ -360,6 +372,19 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
   update(t.name, { seen: nowSeen.slice(-MAX_SEEN), primed: true, lastPoll: new Date().toISOString(), lastError: undefined });
   if (hand) for (const item of fresh) await hand(item).catch((e) => failed(`trigger ${t.name}`, e));
   return fresh;
+}
+
+// Whether the poll that's come round should look at this trigger. GitHub's look every minute,
+// Jira's and Linear's every five. One whose source couldn't be read waits twice as long after each
+// failure in a row (2, 4, 8, 16, then 30 minutes for a GitHub one), so a GitHub or Jira that's down
+// or refusing isn't asked again every minute; the first good read puts it back. Check now
+// (pollTriggers forced) looks whatever this says.
+export function pollDue(t: Trigger, now = Date.now()): boolean {
+  if (!t.lastPoll) return true;
+  const every = t.kind === "github-issue" || t.kind === "github-pr" ? POLL_MS : SLOW_POLL_MS;
+  const fails = failures.get(t.name) ?? 0;
+  const wait = fails ? Math.min(every * 2 ** fails, MAX_BACKOFF_MS) : every;
+  return now - Date.parse(t.lastPoll) >= wait - EARLY_MS;
 }
 
 export function setTriggerEnabled(name: string, enabled: boolean): boolean {
