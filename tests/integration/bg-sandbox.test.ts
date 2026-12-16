@@ -7,10 +7,11 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { request } from "node:http";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../helpers/sandbox.ts";
 
-enterSandbox("bg-sandbox");
-const { bashFor, mustLeaveSandbox, rl } = await import("../../src/tools/tools.tool.ts");
+const root = enterSandbox("bg-sandbox");
+const { bashFor, mustLeaveSandbox, rl, runShell, sandboxPlanFor } = await import("../../src/tools/tools.tool.ts");
 const { sandboxKind } = await import("../../src/services/run/sandbox.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { setApprovalLevel, setShellLists } = await import("../../src/services/outposts/settings.service.ts");
@@ -39,6 +40,17 @@ const get = (port: number) => new Promise<string>((ok, fail) => {
   r.on("error", fail);
   r.on("timeout", () => r.destroy(new Error("timed out")));
   r.end();
+});
+
+// SB3-p, on whichever sandbox is here (CI runs this file under bubblewrap too).
+test("a sandboxed command can't read the search index or another run's command output, and reads its own run's", { skip: !kind && "needs a sandbox" }, async () => {
+  writeFileSync("camp/index.db", "the-index\n");
+  writeFileSync("camp/sides.jsonl", "a-side\n");
+  for (const run of ["exp-a", "exp-b"]) { mkdirSync(`camp/procs/${run}`, { recursive: true }); writeFileSync(`camp/procs/${run}/p1.log`, `log-of-${run}\n`); }
+  const out = await withExpedition({ id: "exp-a" } as any, () =>
+    runShell("cat camp/index.db camp/sides.jsonl camp/procs/exp-a/p1.log camp/procs/exp-b/p1.log 2>&1; true", { cwd: root, sandbox: sandboxPlanFor(root) }));
+  assert.match(out, /log-of-exp-a/, "this run's own");
+  for (const not of [/the-index/, /a-side/, /log-of-exp-b/]) assert.doesNotMatch(out, not);
 });
 
 test("only a background process that will serve leaves the sandbox, and only Linux's", () => {
