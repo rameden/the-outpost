@@ -1694,6 +1694,8 @@ export function crewDone(id: string): void {
 const crewTabOf = (id: string) => [...tabs.values()].filter((t) => t.crew?.id === id).at(-1);
 
 // The page a crew member's tab is on now, if they have one.
+// Which tab a crew member acts in now (a Chrome target id: a new Chrome, or a tab made again, has another).
+export const crewTabId = (id: string): string | undefined => crewTabOf(id)?.id;
 export const crewPage = (id: string): BrowserTab | undefined => { const t = crewTabOf(id); return t ? publicTab(t) : undefined; };
 
 // The tab a crew member acts on, made theirs: it's driven by them from now. Throws BrowserHeld

@@ -221,7 +221,9 @@ type Rec =
   // all stopped by you is not kept for ever waiting for that (pruneJournals).
   | { kind: "run_stopped"; run: string; at: number }
   | { kind: "started"; run: string; op: string; tool: string; at: number }
-  | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean }
+  // failed: the tool threw, and nothing it did is known to have taken effect (failedCleanly): a run that
+  // picks it up runs it again. in: where its result holds (Tool.journalIn: a browser action's tab).
+  | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean; in?: string }
   // Started, then refused before it did anything (you said no, or nobody was there to ask): as if
   // it had never started. A run that asks for it again under this id is asked again.
   | { kind: "not_run"; run: string; op: string; tool: string; at: number }
@@ -285,10 +287,35 @@ export function canonical(v: unknown): string {
 const hash = (s: string) => sha256(s, 16);
 const textOf = (out: ToolOutput) => (typeof out === "string" ? out : out.map((b: any) => (b?.type === "text" ? b.text : `[${b?.type ?? "content"}]`)).join("\n"));
 
+type Outcome = { result: string; failed?: boolean; in?: string };
+
+// Whether a tool that threw can be taken to have done nothing, so that a run that picks the call up
+// runs it again rather than handing back the old error. Most throw before they act (a bad input, a
+// path refused, a server that says no or can't be reached). Not trusted:
+//   - an error from waiting on the other end (a timeout, a connection dropped part-way): the request
+//     may have reached it and been acted on;
+//   - a tool that can throw after part of its effect: bug_report_replay (the steps it replayed before
+//     the one that failed), generate_image (the paid call made, the picture not saved; its reconcile
+//     looks for the file).
+// One that isn't is left as started with no outcome, as a crash leaves it: held back, and checked.
+// (bash doesn't throw for a command that fails: its exit code is its result, reused like any other,
+// since a command can do part of its work before it fails.)
+const PARTIAL = new Set(["bug_report_replay", "generate_image"]);
+const UNSURE_CODES = new Set(["ETIMEDOUT", "ECONNRESET", "ECONNABORTED", "EPIPE", "ESOCKETTIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
+const UNSURE_WORDS = /\b(timed? ?out|timeout|ETIMEDOUT|ECONNRESET|ECONNABORTED|EPIPE|socket hang up|connection (was )?(reset|closed|lost))\b/i;
+export function failedCleanly(tool: string, err: any): boolean {
+  if (PARTIAL.has(tool)) return false;
+  for (let e = err, depth = 0; e && depth < 4; e = e.cause, depth++) {
+    if (UNSURE_CODES.has(e.code) || e.name === "AbortError" || e.name === "TimeoutError") return false;
+    if (UNSURE_WORDS.test(String(e.message ?? e.stderr ?? ""))) return false;
+  }
+  return !UNSURE_WORDS.test(String(err?.stderr ?? ""));
+}
+
 export class OpJournal {
   readonly path: string;
   private counts = new Map<string, number>();
-  private prior = new Map<string, { tool: string; started?: boolean; done?: { result: string; failed?: boolean } }>();
+  private prior = new Map<string, { tool: string; started?: boolean; done?: Outcome }>();
   private taken: string[] = []; // the runs this one picked up from: they end when it does
   // continues: the expedition this one replies to, then the ones that one carried on when it broke
   // off (runchain.store.ts). Only their unfinished work is picked up: their runs of this task that
@@ -309,9 +336,10 @@ export class OpJournal {
     for (const r of recs) {
       if (!from.has(r.run) || !("op" in r)) continue;
       const slot = this.prior.get(r.op) ?? { tool: "tool" in r ? r.tool : "?" };
-      if (r.kind === "started") slot.started = true;
+      // (Started again after an outcome: a failure run again. What it said before no longer stands.)
+      if (r.kind === "started") { slot.started = true; delete slot.done; }
       if (r.kind === "not_run") slot.started = false;
-      if (r.kind === "done") slot.done = { result: r.result, ...(r.failed ? { failed: true } : {}) };
+      if (r.kind === "done") slot.done = { result: r.result, ...(r.failed ? { failed: true } : {}), ...(r.in !== undefined ? { in: r.in } : {}) };
       this.prior.set(r.op, slot);
     }
   }
@@ -327,7 +355,7 @@ export class OpJournal {
     this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}),
       ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}) });
     for (const [op, p] of this.prior) {
-      if (p.done) this.done(op, p.tool, p.done.result, p.done.failed);
+      if (p.done) this.done(op, p.tool, p.done.result, p.done.failed, p.done.in);
       else if (p.started) this.started(op, p.tool);
     }
     sweep();
@@ -369,8 +397,8 @@ export class OpJournal {
   seedCounts(counts: [string, number][]) { for (const [k, n] of counts) if (typeof k === "string" && Number.isFinite(n)) this.counts.set(k, n); }
   started(op: string, tool: string) { this.write({ kind: "started", run: this.run, op, tool, at: Date.now() }); }
   notRun(op: string, tool: string) { this.write({ kind: "not_run", run: this.run, op, tool, at: Date.now() }); }
-  done(op: string, tool: string, out: ToolOutput, failed = false) {
-    this.write({ kind: "done", run: this.run, op, tool, at: Date.now(), result: textOf(out).slice(0, 20_000), ...(failed ? { failed: true } : {}) });
+  done(op: string, tool: string, out: ToolOutput, failed = false, where?: string) {
+    this.write({ kind: "done", run: this.run, op, tool, at: Date.now(), result: textOf(out).slice(0, 20_000), ...(failed ? { failed: true } : {}), ...(where !== undefined ? { in: where } : {}) });
   }
 }
 
@@ -493,19 +521,33 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
       if (!t.journalAs && !journals(name, input)) return run(input, ctx);
       const op = ctx?.opId ?? j.opId(as, input);
       const before = j.priorOf(op);
-      if (before?.done) {
+      // One that failed did nothing (only those are on record as failed: see failedCleanly), so it
+      // runs again, under this id, as if it had never been asked for. Its old error isn't handed back.
+      if (before?.done?.failed) notice(`🔁 ${name} failed before this task was picked up again (${op}); a failure did nothing, so it runs again.`);
+      else if (before?.done) {
+        // A result that holds only where it was made (a browser action's tab), and that isn't the one
+        // in hand now (the outpost restarted, the browser closed): not handed back as if it stood, and
+        // not run again either, since it may have sent something (a form, an order). The crew looks.
+        // Asking again is the next call like it, which runs.
+        const now = t.journalIn?.();
+        if (t.journalIn && (before.done.in === undefined || now !== before.done.in)) {
+          notice(`⚠️ ${name} already ran before this task was picked up again (${op}), on a page that's gone since. It wasn't run again.`);
+          j.done(op, name, before.done.result, false, before.done.in);
+          throw new Error(`Not run: this exact call already ran earlier in this task (operation ${op}), but the page it acted on is gone (the browser was closed or the outpost restarted since), ` +
+            `so what it did may not be there any more. What it said then:\n${before.done.result}\n` +
+            "Open the page again and look before going on: a form or order it sent may have gone through, and typing that wasn't sent is lost. " +
+            "If it needs doing again, make the same call again and it will run.");
+        }
         notice(`↩️ ${name} already ran before this task was picked up again (${op}): its recorded result is reused, and it isn't run a second time.`);
-        j.done(op, name, before.done.result, before.done.failed);
-        const note = `[Recorded result reused: this exact call already ran earlier in this task (operation ${op}), so it wasn't run again. If you need a fresh result, change the call.]\n`;
-        if (before.done.failed) throw new Error(note + before.done.result);
-        return note + before.done.result;
+        j.done(op, name, before.done.result, false, before.done.in);
+        return `[Recorded result reused: this exact call already ran earlier in this task (operation ${op}), so it wasn't run again. If you need a fresh result, change the call.]\n` + before.done.result;
       }
       // Started, with no outcome on record: held back every time it's asked for under this id,
       // whichever run asks. That a run before this one held it back too says nothing about what
       // this crew knows: that run may have broken off before its transcript took the answer, and
       // then this one was restored without it. (The retry a crew makes once it's told is the next
       // call like it, under the next id: see the top of the file.)
-      if (before?.started) {
+      if (before?.started && !before.done) {
         const settled = t.reconcile ? await t.reconcile(input, op).catch((): Reconciled => ({ state: "unknown" })) : { state: "unknown" as const };
         if (settled.state === "done") {
           notice(`↩️ ${name} had started before this task was picked up again (${op}); it's confirmed to have taken effect, so it isn't run again.`);
@@ -536,11 +578,12 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
         out = await run(input, { opId: op, refused: () => { refused = true; } });
       } catch (err: any) {
         if (refused) j.notRun(op, name);
-        else if (!cutOff()) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
+        // (One that may have taken effect is left as started, with no outcome: failedCleanly.)
+        else if (!cutOff() && failedCleanly(name, err)) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
         throw err;
       }
       if (refused) j.notRun(op, name);
-      else if (!cutOff()) j.done(op, name, out);
+      else if (!cutOff()) j.done(op, name, out, false, t.journalIn?.());
       return out;
     },
   };

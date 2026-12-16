@@ -63,7 +63,9 @@ export function refuse(ctx: Parameters<Handler>[1], text: string): string {
 // journalAs: for a tool not in oplog.service.ts's JOURNALED whose every call may change something
 // (an MCP connector's that isn't known to be read-only), what the journal knows its calls by in place
 // of its name: the server, where it's reached and the tool as it is, so no other call matches them.
-export type Tool = { def: Anthropic.ToolUnion; run?: Handler; outputsOnly?: boolean; offered?: () => boolean; journalAs?: string }; // no `run` = server-side tool
+// journalIn: for a journaled tool whose result holds only where it was made (the browser's actions:
+// the tab they acted in), where that is now. A recorded result is handed back only while it's the same.
+export type Tool = { def: Anthropic.ToolUnion; run?: Handler; outputsOnly?: boolean; offered?: () => boolean; journalAs?: string; journalIn?: () => string | undefined }; // no `run` = server-side tool
 // The tools a run that starts now is sent: those it can use here.
 export const offeredNow = (tools: Tool[]): Tool[] => tools.filter((t) => !t.offered || t.offered());
 

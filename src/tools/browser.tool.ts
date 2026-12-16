@@ -33,6 +33,8 @@ import * as B from "../services/browser/browser.service.js";
 
 export const BROWSER_TOOLS = ["browser_open", "browser_read", "browser_click", "browser_type", "browser_key", "browser_screenshot", "browser_console", "browser_network", "browser_tabs"];
 
+const ACTS = new Set(["browser_click", "browser_type", "browser_key"]);
+
 export const HELD = "The user has taken over the browser from you, so it did nothing. Wait for them to give it back: carry on with other work " +
   "and try again later, or ask them what they'd like. Don't open another tab or use another tool to get round it.";
 
@@ -137,7 +139,9 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
     `Now at ${at(r.tab)}${r.tab.loading ? ", still loading" : ""}.${answered(r.tab)}${r.moved ? " The page changed: read it again for fresh refs." : ""}${DATA}`;
   // (Sent to a run only where there's a Chrome to run them in: tools.tool.ts offeredNow.)
   const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[], run: Handler): Tool =>
-    ({ def: { name, description, input_schema: { type: "object", properties, required } }, run: safely(run), offered: B.browserAvailable });
+    ({ def: { name, description, input_schema: { type: "object", properties, required } }, run: safely(run), offered: B.browserAvailable,
+      // An action's recorded result holds only for the tab it acted in: after a restart the page is new (oplog.service.ts).
+      ...(ACTS.has(name) ? { journalIn: () => B.crewTabId(self) } : {}) });
 
   return [
     tool("browser_open",
