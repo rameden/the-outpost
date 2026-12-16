@@ -461,6 +461,52 @@ describe("files the crew writes", () => {
   });
 });
 
+describe("a reply cut off and asked again", () => {
+  const cutOff = "⏳ The reply was cut off (Network error). Asking again in 2s (1 of 3).";
+  const broken: Body[] = [
+    start("A", "Read the policy"),
+    { type: "text_delta", ...qm, delta: "Reading the policy fi", expeditionId: "A" },
+    { type: "notice", ...qm, text: cutOff, retry: true, expeditionId: "A" },
+  ];
+
+  test("the retry's words start a new message below the notice, and the broken words go", () => {
+    const s = feedOf([...broken,
+      { type: "text_delta", ...qm, delta: "Freezes start on", expeditionId: "A" },
+      { type: "text_delta", ...qm, delta: " Monday.", expeditionId: "A" }]);
+    expect(exp(s, "A").nodes).toMatchObject([{ kind: "notice", text: cutOff }, { kind: "msg", text: "Freezes start on Monday.", streaming: true }]);
+    const done = feedOf([{ type: "text", ...qm, text: "Freezes start on Monday.", expeditionId: "A" }], s);
+    expect(exp(done, "A").nodes).toMatchObject([{ kind: "notice" }, { kind: "msg", text: "Freezes start on Monday.", streaming: false }]);
+    expect(done.live).toEqual({});
+  });
+
+  test("a retry that only calls tools leaves no broken message behind", () => {
+    const s = feedOf([...broken, { type: "tool", ...qm, tool: "read_file", input: "policy.md", expeditionId: "A" }]);
+    expect(kinds(exp(s, "A").nodes)).toEqual(["notice", "tool"]);
+    expect(findNodes(s.items, "msg")).toEqual([]);
+  });
+
+  test("under a plan, a step's broken words go from its quest and no other speaker's do", () => {
+    const s = feedOf([
+      start("P", "Two steps"),
+      { type: "plan", steps: [{ n: 1, text: "Look" }, { n: 2, text: "Write" }], expeditionId: "P" },
+      { type: "dispatch", ...scout, questId: "q1", step: 1, expeditionId: "P" },
+      { type: "dispatch", ...scribe, questId: "q2", step: 2, expeditionId: "P" },
+      { type: "text_delta", ...scribe, delta: "Drafting", questId: "q2", expeditionId: "P" },
+      { type: "text_delta", ...scout, delta: "Half a sen", questId: "q1", expeditionId: "P" },
+      { type: "notice", ...scout, text: cutOff, retry: true, questId: "q1", expeditionId: "P" },
+      { type: "text_delta", ...scout, delta: "A whole sentence.", questId: "q1", expeditionId: "P" },
+    ]);
+    const [q1, q2] = findNodes(exp(s, "P").nodes, "quest") as QuestNode[];
+    expect(q1.nodes).toMatchObject([{ kind: "notice" }, { kind: "msg", text: "A whole sentence.", streaming: true }]);
+    expect(q2.nodes).toMatchObject([{ kind: "msg", text: "Drafting", streaming: true }]);
+  });
+
+  test("any other notice leaves a streaming reply as it is", () => {
+    const s = feedOf([broken[0], broken[1], { type: "notice", ...qm, text: "A hook ran.", expeditionId: "A" }, { type: "text_delta", ...qm, delta: "le", expeditionId: "A" }]);
+    expect(exp(s, "A").nodes).toMatchObject([{ kind: "msg", text: "Reading the policy file" }, { kind: "notice" }]);
+  });
+});
+
 describe("the plan as a list", () => {
   const smith = { who: "Artificer", emoji: "🔨", depth: 1 };
   const steps = [{ n: 1, text: "Backend" }, { n: 2, text: "Studio UI" }, { n: 3, text: "I read the diffs" }];
