@@ -110,7 +110,9 @@ export function readLinesBackwards(
   } finally { closeSync(fd); }
 }
 
-export function loadFeed(limit: number): CampEvent[] {
+// closeRuns: told the runs it closed as interrupted, so the conversation's record closes them too
+// (threads.store.ts, closeCutOff).
+export function loadFeed(limit: number, closeRuns?: (expeditions: string[]) => void): CampEvent[] {
   if (!existsSync(FEED_PATH)) return [];
   const rev: CampEvent[] = [];
   if (limit > 0) {
@@ -143,6 +145,7 @@ export function loadFeed(limit: number): CampEvent[] {
   for (const q of openQuests.values()) closing.push({ type: "return", who: q.who, emoji: q.emoji, status: "interrupted", questId: q.questId, expeditionId: q.expeditionId, time, seq: ++seq } as CampEvent);
   for (const id of openExps) closing.push({ type: "expedition_end", id, status: "interrupted", text: "The {camp} was restarted while this was running.", expeditionId: id, time, seq: ++seq } as CampEvent);
   const all = [...recent, ...closing];
+  if (openExps.size && closeRuns) { try { closeRuns([...openExps]); } catch (e: any) { console.error(`💥 closing the cut-off runs on record: ${e?.message ?? e}`); } }
 
   // Keep the file from growing forever: once it's large, drop the older half. Conversations
   // whose events are dropped still show in History, from what was asked and the final answer.

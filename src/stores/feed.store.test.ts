@@ -465,3 +465,18 @@ test("feedBefore resumes cleanly across rotation (trimFeed) between pages", asyn
   assert.ok(seen.length > 0 && seen.length < 40, `found remaining older runs after rotation (got ${seen.length})`);
   assert.equal(seen.at(-1), "r39", "contiguous right below r40");
 });
+
+test("loadFeed tells the record which runs it closed as interrupted, and only those", () => {
+  const t = (i: number) => new Date(Date.UTC(2026, 0, 2) + i * 1000).toISOString();
+  writeFileSync(FEED_PATH, [
+    { type: "expedition_start", id: "ended", task: "a", source: "user", seq: 1, time: t(1) },
+    { type: "expedition_end", id: "ended", status: "done", text: "", seq: 2, time: t(2) },
+    { type: "expedition_start", id: "cut", task: "b", source: "user", seq: 3, time: t(3) },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const told: string[][] = [];
+  const events = loadFeed(800, (ids) => told.push(ids));
+  assert.deepEqual(told, [["cut"]]);
+  assert.ok(events.some((e) => e.type === "expedition_end" && e.id === "cut" && e.status === "interrupted"));
+  loadFeed(800, (ids) => told.push(ids));
+  assert.equal(told.length, 1, "nothing is left open the second time");
+});

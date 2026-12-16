@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, utimesSync, writeF
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("threads");
-const { recordTurn, copyTurns, allTurns, compactThreads, threadLines, turnsOf, turnOf, turnsByThread, threadFor, THREADS_PATH } = await import("./threads.store.ts");
+const { closeCutOff, recordTurn, copyTurns, allTurns, compactThreads, threadLines, turnsOf, turnOf, turnsByThread, threadFor, THREADS_PATH } = await import("./threads.store.ts");
 
 const turn = (i: number, status = "done") => ({ thread: `t${i}`, expedition: `r${i}`, agent: "scout", direct: true, task: `ask ${i}`, reply: status === "done" ? `answer ${i}` : "", status });
 const line = (i: number, status = "done") => JSON.stringify({ ...turn(i, status), time: new Date(1_700_000_000_000 + i * 1000).toISOString() });
@@ -226,4 +226,19 @@ test("whatever mix of writers, what's read is what reading the file from scratch
   }
   if (torn) appendFileSync(THREADS_PATH, torn);
   sameAsScratch("at the end");
+});
+
+test("a run the outpost went down under is closed on the record at the next start, and still reads as cut off", () => {
+  recordTurn({ thread: "cut", expedition: "cut-1", agent: "quartermaster", direct: false, task: "first", reply: "done once", status: "done" });
+  recordTurn({ thread: "cut", expedition: "cut-2", agent: "quartermaster", direct: false, task: "second", reply: "", status: "running" });
+  recordTurn({ thread: "cut", expedition: "cut-3", agent: "quartermaster", direct: false, task: "third", reply: "all done", status: "done" });
+  assert.equal(closeCutOff(["cut-2", "cut-2", "cut-3", "nobody"]), 1, "only a run whose record still says running, once");
+  assert.equal(turnOf("cut-2")!.status, "interrupted");
+  assert.equal(turnOf("cut-3")!.status, "done");
+  assert.equal(turnsOf("cut").length, 3);
+  assert.equal(closeCutOff(["cut-2"]), 0, "closed already");
+  const ctx = threadFor("cut-2")!;
+  assert.match(ctx.history, /The last run below was cut off part-way/);
+  assert.match(ctx.history, /That run was cut off before it finished/);
+  assert.equal(ctx.unfinished, true);
 });

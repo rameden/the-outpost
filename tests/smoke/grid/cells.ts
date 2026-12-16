@@ -49,10 +49,8 @@ export type CellOutcome = { cell: Cell; ok: boolean; ms: number; checks: number;
 // (notes/hardening/run-loop/grid.md). A check made with known() is still made every time: where it
 // fails, the cell says so and is counted as a known failure, not a new one; where it holds, the
 // cell passes. So a fix shows as the mark no longer being hit, and the mark can go.
-export const KNOWN: Record<string, string> = {
-  F1: "a run the outpost went down under stays \"running\" in the conversation's record on disk, after the feed has closed it and another run has picked it up and finished",
-  F3: "a Claude Code CLI that is waiting on the model when the outpost is killed outright stays until that reply has come",
-};
+// (Empty since F1 and F3 were fixed; F2 before them.)
+export const KNOWN: Record<string, string> = {};
 
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const show = (v: unknown) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 700 ? t.slice(0, 700) + "…" : t; };
@@ -239,15 +237,12 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
         t.outpost.drop();
         process.kill(pid!, "SIGKILL");
         await t.until("its port to close", async () => !(await listening(t.outpost.port)), 5_000);
-        // A CLI goes when its outpost does, unless it is waiting on the model: then it waits on.
+        // A CLI goes when its outpost does, waiting on the model or not (Claude Code's is on a leash: utils/leash.ts).
         const cliLeft = await t.until("the CLI to go", () => path.alive().length === 0, 4_000).then(() => false, () => true);
-        known("F3", "no CLI started for the run is left once the outpost is killed", !cliLeft, path.alive());
+        check("no CLI started for the run is left once the outpost is killed", !cliLeft, path.alive());
         const before = model.seen.length;
         hold?.release();
-        if (cliLeft) {
-          await goneSoon("the CLI the killed outpost left goes once the reply it was waiting on has come", () => path.alive(), 12_000);
-          note(`the CLI left by the killed outpost went once its reply came, having asked the model ${model.seen.length - before} more time${model.seen.length - before === 1 ? "" : "s"}`);
-        } else if (held) await t.until("the reply being waited for to be hung up on once the outpost is killed", () => held.gone, 8_000).catch(() => check("the model request that was under way is dropped once the outpost is killed", false, { who: held.who }));
+        if (held) await t.until("the reply being waited for to be hung up on once the outpost is killed", () => held.gone, 8_000).catch(() => check("the model request that was under way is dropped once the outpost is killed", false, { who: held.who }));
         if (cell.point === "tool") {
           // Nothing of the outpost is left to stop it until it starts again (on Linux a sandboxed one
           // goes with it: bubblewrap's --die-with-parent).
@@ -329,12 +324,12 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     await t.until("the conversation on disk to have the last run as done", () => turnOf(t, last)?.status === "done", 5_000);
     const statuses = runs.map((r) => turnOf(t, r)?.status);
     const want = cell.action === "stop" ? ["stopped", "done"] : cell.action === "reconnect" ? ["done"] : ["interrupted|stopped", "done"];
-    if (statuses.length === 2 && statuses[0] === "running" && statuses[1] === "done" && cell.action !== "stop") {
-      // The feed closed the cut-off run as interrupted when the outpost came back; the conversation's record never did.
-      known("F1", "the conversation on disk holds the cut-off run as ended", false, statuses);
+    check("the conversation on disk holds each run as it ended", statuses.length === want.length && statuses.every((s, i) => want[i]!.split("|").includes(String(s))), statuses);
+    if (cell.action === "restart" || cell.action === "kill") {
+      // A run left "running" on record couldn't be rated, forked or gone back past (F1).
       const rate = await t.outpost.post("/api/feedback", { id: first, rating: "up" });
-      note(`the cut-off run, picked up and finished since, can't be rated: "${String(rate.body?.error ?? JSON.stringify(rate.body)).slice(0, 160)}"`);
-    } else check("the conversation on disk holds each run as it ended", statuses.length === want.length && statuses.every((s, i) => want[i]!.split("|").includes(String(s))), statuses);
+      check("the cut-off run, picked up and finished since, can be rated", rate.status === 200, rate.body);
+    }
     check("and its last reply is the one the page was sent", String(turnOf(t, last)?.reply ?? "").includes(j.done), turnOf(t, last)?.reply);
     await t.until("the saved transcripts to be cleared away", () => t.outpost.list("camp/runs").filter((f) => f.endsWith(".json")).length === 0, 10_000)
       .catch(() => check("no saved transcript is left for a run that finished", false, t.outpost.list("camp/runs")));
