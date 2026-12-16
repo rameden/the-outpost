@@ -54,6 +54,15 @@ export function askingFor<R>(gone: AbortSignal, fn: () => R): R {
   return forCall.run(outer ? AbortSignal.any([outer, gone]) : gone, fn);
 }
 export const currentCallGone = () => forCall.getStore();
+// Work that stops with the call it was asked for, as well as with the run's own Stop: a quest a
+// CLI sent through dispatch. Under the camp's own loop a run can't end while a quest of its is out
+// (dispatch is awaited); a CLI's run can (it crashed, or gave up and finished), and the quest
+// then stops as Stop would stop it, rather than working on for a run that is gone.
+export function stopsWithCall<T>(fn: () => Promise<T>): Promise<T> {
+  const gone = forCall.getStore(), ctx = store.getStore();
+  if (!gone || !ctx) return fn();
+  return store.run({ ...ctx, signal: ctx.signal ? AbortSignal.any([ctx.signal, gone]) : gone }, fn);
+}
 export const isUnattended = () => store.getStore()?.unattended ?? false;
 // One key per running agent: its quest, else its expedition. Used to tell quests apart when they touch the same file.
 export const currentRunKey = () => store.getStore()?.questId ?? store.getStore()?.expeditionId ?? "solo";
