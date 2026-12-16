@@ -6,7 +6,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
@@ -26,6 +26,8 @@ const { skillsRoutes } = await import("./skills.routes.ts");
 const { runRoutes } = await import("./run.routes.ts");
 const { settingsRoutes } = await import("./settings.routes.ts");
 const { connectorsRoutes } = await import("./connectors.routes.ts");
+const { filesRoutes } = await import("./files.routes.ts");
+const { addLink } = await import("../services/projects/links.service.ts");
 const { TOKEN } = await import("../services/outposts/key.service.ts");
 const { loadJobs, saveJobs, scriptApproved } = await import("../services/jobs/jobs.service.ts");
 const { getProject } = await import("../services/projects/conversations.service.ts");
@@ -36,7 +38,7 @@ const { ask: askUser, askOnThePage, openAsks, declineAsksOf } = await import("..
 const { scheduleJob } = await import("../services/jobs/jobs.service.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 
-const server = http.createServer(listener([...jobsRoutes, ...projectsRoutes, ...skillsRoutes, ...runRoutes, ...settingsRoutes, ...connectorsRoutes]));
+const server = http.createServer(listener([...jobsRoutes, ...projectsRoutes, ...skillsRoutes, ...runRoutes, ...settingsRoutes, ...connectorsRoutes, ...filesRoutes]));
 await new Promise<void>((ok) => server.listen(held.server, ok));
 after(() => { server.close(); server.closeAllConnections(); rl.close(); });
 
@@ -103,6 +105,18 @@ test("a project: folders linked for writing and its approval raised only on the 
   await allowed("away", "/api/history", { action: "project.update", id, name: "Renamed" }); // settings untouched: fine
   assert.equal(getProject(id)?.settings?.approval, "ask");
   assert.equal(getProject(id)?.name, "Renamed");
+});
+
+test("a file in a linked folder is written only from the camp's machine", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "remote-guards-edit-"));
+  after(() => rmSync(folder, { recursive: true, force: true }));
+  writeFileSync(join(folder, "notes.md"), "# Notes\n");
+  const at = `/api/tree/file?link=${encodeURIComponent(addLink(folder, "write").name)}&path=notes.md`;
+  await refused(at, { text: "# Theirs\n", over: true });
+  assert.equal(readFileSync(join(folder, "notes.md"), "utf8"), "# Notes\n");
+  const here = await call("here", at, { text: "# Mine\n", over: true });
+  assert.equal(here.status, 200, JSON.stringify(here.json));
+  assert.equal(readFileSync(join(folder, "notes.md"), "utf8"), "# Mine\n");
 });
 
 test("local God Mode is unchanged: camp-wide and per project, set on the camp's machine, and from away it only goes down", async () => {

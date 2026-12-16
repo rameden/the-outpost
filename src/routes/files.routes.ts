@@ -3,11 +3,13 @@
 import { CAMP_ROOT } from "../tools/tools.tool.js";
 import { w as word } from "../services/crew/words.service.js";
 import { searchFiles } from "../services/run/attachments.service.js";
-import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff, videoFile } from "../services/projects/explorer.service.js";
+import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff, videoFile, saveFile } from "../services/projects/explorer.service.js";
 import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { byteRange, refuse, send } from "../utils/http.js";
-import { get, type Route } from "./router.js";
+import { get, post, type Route } from "./router.js";
+import { fromHere } from "../services/outposts/here.service.js";
+import { isTrue, text } from "../utils/body.js";
 
 // The Files flyout: one folder's contents inside a linked folder (or one of its worktrees), a
 // file to preview, or an image's bytes. link: the linked folder; root: a worktree of it; path:
@@ -27,6 +29,15 @@ export const filesRoutes: Route[] = [
   get("/api/tree", async ({ url }) => { await place(url); throw refuse(404, "Not found"); }, { match: "prefix", fails: 400 }),
   get("/api/tree", async ({ res, url }) => { const { root, path } = await place(url); return send(res, 200, { ...listFolder(root, path), ...(path ? {} : { changed: await changedFiles(root) }) }); }, { fails: 400 }),
   get("/api/tree/file", async ({ res, url }) => { const { root, path } = await place(url, true); return send(res, 200, previewFile(root, path)); }, { fails: 400 }),
+  // Your own edit of a file in a linked folder (the camp's own files are read here, not written).
+  // A file that changed since the page read it isn't written: 409, with the file as it is now.
+  // From the camp's own machine only: another device reads files, and doesn't write them.
+  post("/api/tree/file", { text, was: text, over: isTrue }, async ({ req, res, url, body }) => {
+    if (!fromHere(req)) throw refuse(403, `A file is edited only on the ${word("camp")}'s own machine. From here you can read it.`);
+    const { root, path } = await place(url);
+    const done = saveFile(root, path, body.text, body.was, body.over);
+    return "saved" in done ? send(res, 200, done.saved) : send(res, 409, { error: "This file changed on disk since you opened it.", now: done.conflict });
+  }, { fails: 400 }),
   get("/api/tree/find", async ({ res, url }) => { const { root } = await place(url); return send(res, 200, { files: await findFiles(root, url.searchParams.get("q") ?? "") }); }, { fails: 400 }),
   get("/api/tree/diff", async ({ res, url }) => { const { root, path } = await place(url); return send(res, 200, await fileDiff(root, path)); }, { fails: 400 }),
   get("/api/tree/raw", async ({ res, url }) => {

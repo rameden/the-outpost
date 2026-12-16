@@ -80,11 +80,11 @@ test("a file opens in a viewer with its text, and can be mentioned from there", 
   await waitFor(() => expect(dialog.querySelector(".file-page h1")?.textContent).toBe("Demo"));
   expect(dialog.className).toBe("drawer file-view"); // a flyout from the right, not a box in the middle
   fireEvent.click(screen.getByRole("tab", { name: "Source" }));
-  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.");
+  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.\n");
   expect(dialog.textContent).toContain("2 lines");
   expect(dialog.textContent).toContain("Markdown ·");                     // its language, told from its name
   expect(dialog.querySelector(".file-code .hljs-section")?.textContent).toBe("# Demo"); // and coloured as that
-  expect(dialog.querySelector(".file-nums")?.textContent).toBe("1\n2");
+  expect(dialog.querySelector(".file-nums")?.textContent).toBe("1\n2\n3"); // the editor numbers the empty last line too
   fireEvent.click(screen.getByRole("button", { name: "Mention in message" }));
   expect(onMention).toHaveBeenCalledWith("links/demo/README.md");
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -157,5 +157,5 @@ test("a file's changes since the last commit are shown old beside new", async ()
   const cells = [...dialog.querySelectorAll(".fd-row")[1].children].map((c) => `${c.className}=${c.textContent}`);
   expect(cells).toEqual(["fd-n del=2", "fd-t del=Hi.", "fd-n add=2", "fd-t add=Hello."]);
   fireEvent.click(screen.getByRole("tab", { name: "Source" }));
-  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.");
+  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.\n");
 });

@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -74,7 +74,8 @@ test("secrets are listed but not opened, and nothing leads out of the folder", a
 test("a file previews as text, or says what it is when it can't", async () => {
   const root = await ex.explorerRoot(link.name);
   const text = ex.previewFile(root, "src/app.ts");
-  assert.deepEqual(text, { path: "src/app.ts", abs: join(repo, "src", "app.ts"), size: 20, text: "export const a = 1;\n" });
+  assert.match((text as any).version, /^[0-9a-f]{16}$/);
+  assert.deepEqual(text, { path: "src/app.ts", abs: join(repo, "src", "app.ts"), size: 20, text: "export const a = 1;\n", version: (text as any).version });
   assert.equal((ex.previewFile(root, "logo.png") as any).image, true);
   assert.equal((ex.previewFile(root, "data.bin") as any).binary, true);
   assert.equal((ex.previewFile(root, "big.txt") as any).tooLarge, true);
@@ -86,6 +87,50 @@ test("a file previews as text, or says what it is when it can't", async () => {
   assert.deepEqual(ex.videoFile(elsewhere, "clip.MP4"), { media: "video/mp4", abs: join(elsewhere, "clip.MP4"), size: 600 * 1024 });
   assert.throws(() => ex.videoFile(root, "README.md"), /isn't a video/);
   assert.throws(() => ex.previewFile(root, "src"), /isn't a file/);
+});
+
+test("a text file is saved in place, unless it changed since it was read or isn't one to edit", async () => {
+  const root = await ex.explorerRoot(link.name);
+  const at = join(repo, "b2.txt");
+  chmodSync(at, 0o755);
+  const read = ex.previewFile(root, "b2.txt") as any;
+  const done = ex.saveFile(root, "b2.txt", "two\nthree\n", read.version) as any;
+  assert.equal(done.saved.text, "two\nthree\n");
+  assert.notEqual(done.saved.version, read.version);
+  assert.equal(readFileSync(at, "utf8"), "two\nthree\n");
+  assert.equal(statSync(at).mode & 0o777, 0o755, "the file keeps its mode");
+  assert.deepEqual(readdirSync(repo).filter((n) => n.includes(".tmp-")), [], "nothing is left beside it");
+
+  // Written by someone else since: nothing is saved, and the answer is the file as it is now.
+  writeFileSync(at, "theirs\n");
+  const late = ex.saveFile(root, "b2.txt", "mine\n", done.saved.version) as any;
+  assert.equal(late.conflict.text, "theirs\n");
+  assert.equal(readFileSync(at, "utf8"), "theirs\n");
+  assert.equal("conflict" in ex.saveFile(root, "b2.txt", "mine\n", ""), true, "a save that names no version writes nothing either");
+  // Unless you say to write over it.
+  assert.equal((ex.saveFile(root, "b2.txt", "mine\n", "", true) as any).saved.text, "mine\n");
+  writeFileSync(at, "two\n");
+  chmodSync(at, 0o644);
+
+  // A symlink inside the folder stays one: the file it leads to is what's written.
+  const viaLink = ex.previewFile(root, "back/app.ts") as any;
+  ex.saveFile(root, "back/app.ts", "export const a = 2;\n", viaLink.version);
+  assert.equal(lstatSync(join(repo, "back")).isSymbolicLink(), true);
+  assert.equal(readFileSync(join(repo, "src", "app.ts"), "utf8"), "export const a = 2;\n");
+  writeFileSync(join(repo, "src", "app.ts"), "export const a = 1;\n");
+
+  assert.throws(() => ex.saveFile(root, ".env", "TOKEN=x\n", ""), /secret/);
+  assert.throws(() => ex.saveFile(root, "out/private.txt", "x", ""), /outside/);
+  assert.throws(() => ex.saveFile(root, "../x.txt", "x", ""), /leaves/);
+  assert.throws(() => ex.saveFile(root, ".git/config", "x", ""), /Git's own data/);
+  assert.throws(() => ex.saveFile(root, "nope.txt", "x", ""), /no longer there/);
+  assert.throws(() => ex.saveFile(root, "logo.png", "x", ""), /Only text files/);
+  assert.throws(() => ex.saveFile(root, "data.bin", "x", ""), /Only text files/);
+  assert.throws(() => ex.saveFile(root, "big.txt", "x", ""), /too large/);
+  assert.throws(() => ex.saveFile(root, "b10.txt", "x".repeat(600 * 1024), ""), /more text/);
+  assert.throws(() => ex.saveFile(root, "b10.txt", "a\0b", ""), /Only text files/);
+  assert.equal(readFileSync(join(repo, ".env"), "utf8"), "TOKEN=hunter2\n");
+  assert.equal(readFileSync(join(repo, "b10.txt"), "utf8"), "ten\n");
 });
 
 test("what git reports as changed is marked, from the folder's own top", async () => {
