@@ -252,3 +252,113 @@ test("O6: an append the crew makes twice on purpose, or with other words after a
   assert.equal(entries("Write the changelog.\n"), 1, "the cut-off append, once");
   assert.equal(entries("Write the changelog, then tag."), 1, "the new words, added");
 });
+
+// ---------- a failure on record (O8) ----------
+// post_review fails as told (`fails`: the error it throws), and the outpost closes as it comes back
+// when `closes` is set. npm test beside it closes the outpost before the turn's answers are saved.
+function reviewer() {
+  const state = { tries: 0, posted: 0, fails: "" as string, closes: false };
+  const tool = { def: { name: "post_review", description: "post", input_schema: { type: "object" as const, properties: { body: { type: "string" } } } },
+    run: async () => {
+      state.tries++;
+      try {
+        if (state.fails) throw Object.assign(new Error(state.fails), state.fails.includes("ETIMEDOUT") ? { code: "ETIMEDOUT" } : {});
+        state.posted++;
+        return "Review posted.";
+      } finally { if (state.closes) markCampClosing(); }
+    } };
+  return { state, tool };
+}
+const review = { name: "post_review", input: { body: "Looks good." } };
+
+test("O8: a call that failed before the break runs again when the picked-up run asks for it, instead of being handed the old error", async () => {
+  const { shell } = remote();
+  const { state, tool } = reviewer();
+  const { brokeOff, finished } = runsIn("t-o8", [shell, tool]);
+  state.fails = "gh: error connecting to api.github.com (connect ECONNREFUSED)";
+  await brokeOff([{ tools: [review, long] }]);
+  assert.equal(state.tries, 1);
+
+  state.fails = "";
+  await finished([{ tools: [review] }, { text: "Posted." }]);
+  assert.match(sent(0), /Interrupted/, "picked up from a transcript without the failure");
+  const answered = JSON.stringify(api.seen[1]?.body.messages.at(-1));
+  assert.doesNotMatch(answered, /Recorded result reused|ECONNREFUSED/, "not handed the old error");
+  assert.match(answered, /Review posted/);
+  assert.equal(state.tries, 2);
+  assert.equal(state.posted, 1);
+});
+
+test("O8: a failure run again and cut off as it comes back is held back on the next pick-up, like any call with no outcome", async () => {
+  const { shell } = remote();
+  const { state, tool } = reviewer();
+  const { brokeOff, finished } = runsIn("t-o8-cut", [shell, tool]);
+  state.fails = "HTTP 502 from api.github.com";
+  await brokeOff([{ tools: [review, long] }]);
+  state.fails = "";
+  state.closes = true;
+  await brokeOff([{ tools: [review, long] }]);
+  state.closes = false;
+  assert.equal(state.posted, 1, "the retry ran");
+
+  await finished([{ tools: [review] }, { text: "It's up already." }]);
+  assert.match(JSON.stringify(api.seen[1]?.body.messages.at(-1)), WARNING, "held back: it may have taken effect");
+  assert.equal(state.posted, 1);
+});
+
+test("O8: a call that timed out waiting for the other end may have taken effect: it's held back, not run again or replayed", async () => {
+  const { shell } = remote();
+  const { state, tool } = reviewer();
+  const { brokeOff, finished } = runsIn("t-o8-timeout", [shell, tool]);
+  state.fails = "request to api.github.com failed: ETIMEDOUT";
+  await brokeOff([{ tools: [review, long] }]);
+  state.fails = "";
+
+  await finished([{ tools: [review] }, { text: "Checked." }]);
+  const answered = JSON.stringify(api.seen[1]?.body.messages.at(-1));
+  assert.match(answered, WARNING);
+  assert.doesNotMatch(answered, /Recorded result reused/);
+  assert.equal(state.tries, 1);
+});
+
+// ---------- browser actions after a restart (O7) ----------
+// browser_type as the journal sees it: it says which tab it acts in (journalIn). A restart is a new tab.
+function typist() {
+  const state = { tab: "tab-1", typed: [] as string[] };
+  const tool = { def: { name: "browser_type", description: "type", input_schema: { type: "object" as const, properties: { text: { type: "string" }, submit: { type: "boolean" } } } },
+    journalIn: () => state.tab,
+    run: async ({ text }: any) => { state.typed.push(`${state.tab}:${text}`); return `Typed it. Now at ${state.tab}.`; } };
+  return { state, tool };
+}
+const typeIt = (submit = false) => ({ name: "browser_type", input: { text: "hello", ...(submit ? { submit } : {}) } });
+const LOST = /page it acted on is gone/;
+
+test("O7: a browser action on record is reused while its tab is the one in hand", async () => {
+  const { shell } = remote();
+  const { state, tool } = typist();
+  const { brokeOff, finished } = runsIn("t-o7-same", [shell, tool]);
+  await brokeOff([{ tools: [typeIt(true), long] }]);
+  await finished([{ tools: [typeIt(true)] }, { text: "Sent." }]);
+  assert.match(JSON.stringify(api.seen[1]?.body.messages.at(-1)), /Recorded result reused/);
+  assert.deepEqual(state.typed, ["tab-1:hello"]);
+});
+
+test("O7: after a restart a browser action on record isn't reused or repeated: the crew is told the page was lost, and asking again runs it", async () => {
+  const { shell } = remote();
+  const { state, tool } = typist();
+  const { brokeOff, finished } = runsIn("t-o7-lost", [shell, tool]);
+  await brokeOff([{ tools: [typeIt(true), long] }]);
+  state.tab = "tab-2"; // the outpost restarted: a new browser, a new tab
+
+  await finished([{ tools: [typeIt(true)] }, { tools: [typeIt(true)] }, { text: "Typed again." }]);
+  const told = JSON.stringify(api.seen[1]?.body.messages.at(-1));
+  assert.match(told, LOST);
+  assert.doesNotMatch(told, /Recorded result reused/);
+  assert.deepEqual(state.typed, ["tab-1:hello", "tab-2:hello"], "not typed again until asked for again");
+});
+
+test("O7: the browser's click, type and key say which tab they act in; the others aren't journaled", async () => {
+  const { browserFor } = await import("../../src/tools/browser.tool.ts");
+  const named = browserFor("scribe").filter((t: any) => typeof t.journalIn === "function").map((t: any) => t.def.name);
+  assert.deepEqual(named.sort(), ["browser_click", "browser_key", "browser_type"]);
+});
