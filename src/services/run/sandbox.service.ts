@@ -39,7 +39,9 @@
 //    for another: the working folder itself, and each repository found in it when the command
 //    starts, with the folders above it. On Linux the rules cover the repositories
 //    there when the command starts; bubblewrap can only cover a name that exists, so a .git or a
-//    .git/commondir made where there was none isn't refused there.
+//    .git/commondir made where there was none isn't refused there. Instead it is moved aside when
+//    the command ends, with a line in the feed and in what the crew is told (gitLook below), so
+//    "git init" and "git clone" in a project need the unsandboxed approval on Linux too.
 //  - Nor a linked folder's hook settings (.outpost/, .claude/settings.json and settings.local.json),
 //    whose hooks the camp runs once you trust them: a command could otherwise switch them off
 //    for the rest of a run. A worktree of the folder isn't covered (they aren't read from there).
@@ -55,8 +57,9 @@
 // a folder made in a temp folder, with a repository and a git config of its own in it, can be
 // moved in whole (one rename, or one clone of the folder: the sandbox is asked about the folder's
 // name, not what is in it, and has no rule that tells such a move from making or removing a
-// folder), to a new place or in place of a folder that held no repository. On Linux a command can
-// make one where there was none. What that config names never runs when the camp runs git there:
+// folder), to a new place or in place of a folder that held no repository. On Linux one made where
+// there was none is moved aside when the command ends, but only as far as that look reaches
+// (gitLook: a few folders down, outside node_modules and the like). What that config names never runs when the camp runs git there:
 // every git the camp starts switches it off (utils/gitsafe.ts, gitSafeEnv below). Git you run
 // yourself inside such a folder, or an editor that runs it for you, reads that config as usual.
 // The project's own repository and the ones already in it can't be replaced this way.
@@ -73,7 +76,7 @@
 // sandbox has its own localhost.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, renameSync, statSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { CAMP, CODE_ROOT } from "../../config/paths.js";
@@ -443,6 +446,116 @@ function gitIn(root: string): { dirs: string[]; files: string[] } {
   const isFile = (p: string) => { try { return lstatSync(p).isFile(); } catch { return false; } };
   return { dirs: [...(basename(root) === ".git" && isDir(root) ? [root] : []), ...found.filter(isDir)], files: found.filter(isFile) };
 }
+// ---------- Linux: what a sandboxed command made where git looks ----------
+// bubblewrap can only cover a name that is there (bwrapArgs), so a sandboxed command can still make
+// a .git where there was none (in a new folder, or for a gitlink it adds to the index, which your
+// next git status then treats as a submodule) or a .git/commondir that sends git to another
+// folder's config and hooks. Your next plain git run there would read what it wrote. So the camp
+// looks before and after each sandboxed command, in the folders it may write, and moves aside
+// (renames, never deletes) each that is new: gitLook below, called by runShell in tools.tool.ts.
+//
+// The look is bounded to keep it cheap: GIT_LOOK_DEPTH folders down, at most GIT_LOOK_DIRS folders
+// each time, skipping WALK_SKIP (node_modules, build output, caches) and the plan's read-only
+// folders. A .git made deeper than that, inside one of those folders, or past the budget in a
+// folder the look before didn't reach, is left where it is. A new worktree's folder under
+// .git/worktrees (the camp makes its own worktrees while a command may be running) isn't touched:
+// git reads it only through a .git file that names it, and that .git file would be new.
+export const GIT_LOOK_DEPTH = 6;
+export const GIT_LOOK_DIRS = 5_000;
+// What one look found: the paths named .git and the commondir files in them (marks), the folders it
+// read (seen: the ones it walked, each .git folder it looked in, each .git/worktrees/<name>), and
+// whether it read all it was meant to (whole: no budget ran out).
+export type GitMarks = { marks: string[]; seen: string[]; whole: boolean };
+
+export function gitMarks(roots: string[], o: { skip?: string[]; depth?: number; maxDirs?: number } = {}): GitMarks {
+  const depth = o.depth ?? GIT_LOOK_DEPTH, maxDirs = o.maxDirs ?? GIT_LOOK_DIRS;
+  const skip = o.skip ?? [];
+  const marks: string[] = [], seen: string[] = [];
+  let whole = true;
+  // A .git folder: its commondir, and each worktree's under .git/worktrees.
+  const inGit = (g: string) => {
+    seen.push(g);
+    if (existsSync(join(g, "commondir"))) marks.push(join(g, "commondir"));
+    const trees = join(g, "worktrees");
+    let names: string[] = [];
+    try { names = readdirSync(trees); } catch { return; }
+    for (const n of names) {
+      const t = join(trees, n);
+      if (!isDir(t)) continue;
+      seen.push(t);
+      if (existsSync(join(t, "commondir"))) marks.push(join(t, "commondir"));
+    }
+  };
+  for (const root of [...new Set(roots)]) {
+    if (basename(root) === ".git" && isDir(root)) { inGit(root); continue; } // a worktree's common folder
+    const queue: [dir: string, d: number][] = [[root, 0]];
+    let dirs = 0;
+    for (let head = 0; head < queue.length; head++) {
+      if (dirs++ >= maxDirs) { whole = false; break; }
+      const [dir, d] = queue[head];
+      let entries: Dirent[];
+      try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+      seen.push(dir);
+      for (const e of entries) {
+        const p = join(dir, e.name);
+        if (e.name === ".git") { marks.push(p); if (isDir(p)) inGit(p); continue; }
+        if (d < depth && !WALK_SKIP.has(e.name) && !skip.some((s) => within(p, s)) && isSubdir(dir, e)) queue.push([p, d + 1]);
+      }
+    }
+  }
+  return { marks, seen, whole };
+}
+
+// The marks that are new after a command: in `after` but not `before`, and only where the look
+// before would have seen them (its folder was read then, or that look was whole and the folder is
+// new). One inside a new .git goes with it. Pure: the look is gitMarks, the moving gitLook.
+export function plantedGit(before: GitMarks, after: GitMarks): string[] {
+  const had = new Set(before.marks), read = new Set(before.seen);
+  const fresh = after.marks.filter((p) => {
+    if (had.has(p)) return false;
+    const at = dirname(p);
+    if (read.has(at)) return true;
+    // A folder the look before didn't read: new, if it read everything (a .git there only, since a
+    // commondir sits in a .git folder or a worktree's, and a new one of those is dealt with above).
+    return before.whole && basename(p) === ".git";
+  });
+  return fresh.filter((p) => !fresh.some((q) => q !== p && basename(q) === ".git" && within(p, q))).sort();
+}
+
+// The sibling a planted entry is moved to: its name, then ".sandbox-made-" and the time.
+export function asideName(p: string, now: Date = new Date(), taken: (p: string) => boolean = (q) => { try { lstatSync(q); return true; } catch { return false; } }): string {
+  const at = now.toISOString().replace(/\.\d+Z$/, "").replace(/[-:]/g, "").replace("T", "-");
+  const base = `${p}.sandbox-made-${at}`;
+  let name = base;
+  for (let n = 2; taken(name); n++) name = `${base}-${n}`;
+  return name;
+}
+
+export type MovedAside = { from: string; to: string | null }; // to: null when it couldn't be moved
+// Before a command runs in `plan`'s sandbox (Linux), a look at what is there; call what it returns
+// once the command has ended: it moves aside each .git and commondir the command made and says
+// which. Elsewhere (macOS refuses them outright) and for a plan with nothing writable, nothing.
+export function gitLook(plan: SandboxPlan, kind: SandboxKind | null = sandboxKind()): (() => MovedAside[]) | null {
+  if (kind !== "bwrap") return null;
+  const roots = [...plan.writable, ...(plan.writableAgain ?? [])].filter((p) => existsSync(p));
+  if (!roots.length) return null;
+  const skip = (plan.readOnly ?? []).filter((r) => !(plan.writableAgain ?? []).some((a) => within(a, r)));
+  const before = gitMarks(roots, { skip });
+  return () => plantedGit(before, gitMarks(roots, { skip })).map((from) => {
+    const to = asideName(from);
+    try { renameSync(from, to); return { from, to }; } catch { return { from, to: null }; }
+  });
+}
+
+// What the feed and the crew are told, in one line. show: how a path is written (displayPath).
+export function movedAsideNote(moved: MovedAside[], show: (p: string) => string = (p) => p): string {
+  const done = moved.filter((m) => m.to).map((m) => `${show(m.from)} → ${basename(m.to!)}`);
+  const stuck = moved.filter((m) => !m.to).map((m) => show(m.from));
+  return `[The sandbox moved aside what this command made where git looks, which a git run there outside the sandbox would have read: ` +
+    [done.length ? done.join(", ") : "", stuck.length ? `couldn't move ${stuck.join(", ")}` : ""].filter(Boolean).join("; ") +
+    `. To make a repository in a project (git init, git clone, git submodule add), run that command with unsandboxed: true, which asks the user.]`;
+}
+
 // Linux: a linked folder's hook settings, to bind read-only. bubblewrap can only cover what is
 // there, so: the .outpost folder whole; Claude Code's settings files one by one, or the whole
 // .claude folder when one of them is missing (it can't be made there then). A folder that has no
