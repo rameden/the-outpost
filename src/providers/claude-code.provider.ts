@@ -13,7 +13,7 @@
 // - Usage counts against your plan's limits. Claude Code reports what it would have cost on the
 //   API; the camp shows that as an estimate and uses it for budgets.
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Options, SDKMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
@@ -26,6 +26,7 @@ import { costOf } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, type UsageWindow } from "../stores/limits.store.js";
 import { zeroUsage as zero } from "../utils/usage.js";
 import { inReply } from "../services/run/replyin.service.js";
+import { leash } from "../utils/leash.js";
 
 const run = promisify(execFile);
 export const LOGIN_HELP = "Run `claude auth login` in a terminal and sign in with your Claude account (Pro or Max), then try again.";
@@ -41,11 +42,31 @@ export function claudeExecutable(env = process.env) {
 // The SDK runs your own `claude`, whatever version that is, so the MCP servers go on its command
 // line ('argv'), which every version reads. Sending them in the start-up request ('initialize', the
 // SDK's default since 0.3.333) needs Claude Code 2.1.326 or newer.
-type SdkStart = Pick<Options, "pathToClaudeCodeExecutable" | "mcpServersDelivery">;
-function claudeStart(): { run: { file: string }; sdk: SdkStart } {
+// It's started the way the SDK would start it, and put on a leash (utils/leash.ts): an outpost
+// killed outright would otherwise leave a CLI that's waiting on the model running until the reply
+// came, and asking for another. stderr: the last of what it said there, for when it fails (the SDK
+// adds it to its own error only when it starts the CLI itself).
+type SdkStart = Pick<Options, "pathToClaudeCodeExecutable" | "mcpServersDelivery" | "spawnClaudeCodeProcess">;
+function claudeStart(stderr?: { tail: string }): { run: { file: string }; sdk: SdkStart } {
   const name = claudeExecutable();
-  return { run: { file: name }, sdk: { pathToClaudeCodeExecutable: name, mcpServersDelivery: "argv" } };
+  const spawnClaudeCodeProcess: SdkStart["spawnClaudeCodeProcess"] = ({ command, args, cwd, env, signal }) => {
+    const child = spawn(command, args, { cwd, env, signal, stdio: ["pipe", "pipe", "pipe"] });
+    child.on("error", () => { /* the SDK hears of it too, and says so */ });
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (d: string) => { if (stderr) stderr.tail = (stderr.tail + d).slice(-2000); });
+    child.stderr.on("error", () => { /* closed with the CLI */ });
+    leash(child);
+    return child;
+  };
+  return { run: { file: name }, sdk: { pathToClaudeCodeExecutable: name, mcpServersDelivery: "argv", spawnClaudeCodeProcess } };
 }
+// The SDK's error for a CLI that exited badly, with what the CLI said on its way out.
+const withStderr = (err: unknown, stderr: { tail: string }): unknown => {
+  const said = stderr.tail.trim();
+  if (!(err instanceof Error) || !said || !/^Claude Code process (exited|terminated)/.test(err.message) || err.message.includes(said)) return err;
+  err.message += `\n${said.split("\n").slice(-12).join("\n")}`;
+  return err;
+};
 
 // The environment for the CLI: everything but API credentials (so it uses your login).
 function cliEnv(): Record<string, string> {
@@ -201,10 +222,11 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     return note;
   };
 
+  const stderr = { tail: "" };
   const options: Options = {
     abortController: abort,
     cwd: process.cwd(),
-    ...claudeStart().sdk,
+    ...claudeStart(stderr).sdk,
     model: r.model,
     ...(r.effort ? { effort: r.effort as Options["effort"] } : {}),
     systemPrompt: r.system,
@@ -331,7 +353,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     // below, so reaching a budget or running out of turns ends the run cleanly, not as a failure.
     // That includes a session that closed after its turn limit when it was asked to carry on.
     resultMsg ??= lastOutOfTurns();
-    if (!resultMsg) throw failure(err, soFar());
+    if (!resultMsg) throw failure(withStderr(err, stderr), soFar());
   } finally {
     finished();
     endReply();

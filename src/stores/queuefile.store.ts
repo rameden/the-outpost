@@ -87,7 +87,8 @@ export function saveQueue(q: SavedQueue, path = QUEUE_PATH) {
 export const forgetSavedForTests = () => { last = new Map(); };
 
 // What the record says about a run. began: it got as far as being written down as started.
-// endedAs: how it ended ("done", "stopped", "running" for one the camp went down under…).
+// endedAs: how it ended ("done", "stopped", "interrupted" for one the camp went down under, or
+// "running" when nothing has closed it…).
 export type RunRecord = { began: (id: string) => boolean; endedAs: (id: string) => string | undefined };
 
 // A run the outpost may pick up by itself. times: how many times in a row its work will then have
@@ -115,7 +116,7 @@ export function planRestore(saved: SavedQueue, record: RunRecord, now = Date.now
       cutOff.set(r.id, r.thread ?? "");
       if (r.thread) lastCutIn.set(r.thread, r.id);
       // ("stopped" is also how a run the outpost closed under is written down, in the moment it has left.)
-      if (!r.job && !r.label.startsWith("job:") && !r.stopped && (ended === "running" || ended === "stopped")) {
+      if (!r.job && !r.label.startsWith("job:") && !r.stopped && (ended === "running" || ended === "interrupted" || ended === "stopped")) {
         pickUp.push({ id: r.id, ...(r.task ? { task: r.task } : {}), times: (r.resumedFrom ?? 0) + 1,
           again: !!r.resumedFrom && typeof r.resumedAt === "number" && now - r.resumedAt < PICKUP_LOOP_MS });
       }

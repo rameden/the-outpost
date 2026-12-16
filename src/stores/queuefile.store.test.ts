@@ -14,13 +14,15 @@ const record = (began: Record<string, string>) => ({ began: (id: string) => id i
 const NOW = Date.parse("2026-12-09T12:00:00Z");
 
 test("a run the restart cut off part-way is picked up: one the outpost went down under, or closed under", () => {
-  const p = planRestore({ queued: [], running: [work("crashed"), work("closed"), work("goal", { label: "goal" })] }, record({ crashed: "running", closed: "stopped", goal: "running" }), NOW);
+  // ("interrupted": the start closed the record of one it went down under before the queue came back.)
+  const p = planRestore({ queued: [], running: [work("crashed"), work("closed"), work("goal", { label: "goal" }), work("killed")] }, record({ crashed: "running", closed: "stopped", goal: "running", killed: "interrupted" }), NOW);
   assert.deepEqual(p.pickUp, [
     { id: "crashed", task: "task crashed", times: 1, again: false },
     { id: "closed", task: "task closed", times: 1, again: false },
     { id: "goal", task: "task goal", times: 1, again: false },
+    { id: "killed", task: "task killed", times: 1, again: false },
   ]);
-  assert.deepEqual(p.cutOff, ["crashed", "closed", "goal"]);
+  assert.deepEqual(p.cutOff, ["crashed", "closed", "goal", "killed"]);
 });
 
 test("not picked up: a run that finished, failed or ended with something for you, one you had stopped, a scheduled job's, and one that never began", () => {

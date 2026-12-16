@@ -272,7 +272,7 @@ export function restoreQueue() {
   const threadOf = new Map(all.map((t) => [t.expedition, t.thread]));
   for (const r of saved.running) {
     const thread = threadOf.get(r.id) ?? r.thread;
-    if (r.stopped && thread && ["running", "stopped"].includes(String(turns.get(r.id)))) stoppedBeforeItClosed(thread, r.id);
+    if (r.stopped && thread && ["running", "interrupted", "stopped"].includes(String(turns.get(r.id)))) stoppedBeforeItClosed(thread, r.id);
   }
   // The runs the restart cut off part-way are picked up as a click on Resume would pick them up
   // (send.service.ts): each waits its turn like anything else, so not past a pause or a used-up
