@@ -6,6 +6,8 @@ import { camp, posts, show, stubPosts } from "../settings/settings.fixtures.tsx"
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+// Each server's plate, in order (a plate's tools are list items too).
+const plates = () => screen.getAllByRole("listitem").filter((li) => li.firstElementChild?.classList.contains("pc-plate"));
 
 const withServers = () => ({
   ...camp(),
@@ -25,7 +27,7 @@ test("each MCP server has a Reconnect button, which starts that server again", a
 
 test("a server says whether it's local or remote, and a remote one where it is", () => {
   show("connectors", withServers());
-  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  const cards = plates();
   expect(cards[0].textContent).toContain("Local");
   expect(cards[0].textContent).not.toContain("At ");
   expect(cards[1].textContent).toContain("Remote");
@@ -50,7 +52,7 @@ const withOAuth = () => ({
 
 test("a server that signs you in says so plainly, with Sign in, and Sign out once you have", async () => {
   show("connectors", withOAuth());
-  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  const cards = plates();
   expect(cards[0].textContent).toContain("Sign in needed");
   expect(cards[0].textContent).toContain("You haven't signed in to it yet.");
   expect(cards[1].textContent).toContain("signed in · allowed: read");
@@ -83,7 +85,7 @@ const withChanges = () => ({
 
 test("a remote server says plainly whether it's used in confidential projects; a local one says nothing", () => {
   show("connectors", withChanges());
-  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  const cards = plates();
   expect(cards[0].textContent).toContain("Not used in confidential projects");
   expect(cards[1].textContent).toContain("Used in confidential projects set to careful");
   expect(cards[2].textContent).not.toContain("confidential");
@@ -91,7 +93,7 @@ test("a remote server says plainly whether it's used in confidential projects; a
 
 test("tools that changed are flagged and held back, and Review changes opens the look before accepting", async () => {
   show("connectors", withChanges());
-  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  const cards = plates();
   expect(cards[0].textContent).toContain("Its tools changed since you accepted them");
   expect(cards[0].textContent).toContain("get_secrets · new");
   expect(cards[0].textContent).toContain("read_page · changed · would stop asking");
@@ -105,7 +107,7 @@ test("tools that changed are flagged and held back, and Review changes opens the
 
 test("from another machine, a server with changes says they're accepted at the machine", () => {
   show("connectors", { ...withChanges(), here: false } as CampState);
-  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  const cards = plates();
   expect(cards[0].textContent).toMatch(/accepting happens in a browser on the .*'s own machine/);
 });
 
@@ -113,13 +115,13 @@ test("a tool left out for a schema too long says why", () => {
   const S = withChanges();
   (S.connectors[1] as any).refused = [{ name: "list_huge", why: "Its input schema is 48,000 characters long, and a remote tool's may be 16,000 at most." }];
   show("connectors", S);
-  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  const cards = plates();
   expect(cards[1].textContent).toContain("Left out: list_huge (Its input schema is 48,000 characters long");
 });
 
 test("a server that wants more access says which scopes signing in again asks for", () => {
   show("connectors", withChanges());
-  const cards = screen.getAllByRole("listitem").filter((li) => li.className === "card");
+  const cards = plates();
   expect(cards[3].textContent).toContain("It needs more access than you granted: signing in again asks for read admin.");
   expect(screen.getAllByRole("button", { name: "Sign in again" })).toHaveLength(1);
 });

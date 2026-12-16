@@ -45,7 +45,6 @@
 .wizard-body textarea.wizard-brief { font: 13px/1.55 var(--sans); resize: vertical; }
 .wizard > .form-error { margin: 0; padding: 8px 18px; border-top: 1px solid var(--border); }
 .wizard .dialog-actions .wizard-back { margin-right: auto; }
-.hist-nav-item.hist-ticket .icon { color: var(--accent); }
 
 .wiki-page .wiki-blurb { margin: -4px 0 8px; }
 .wiki-page .hist-search { max-width: 420px; margin-left: max(0px, calc((100% - 860px) / 2)); margin-right: auto; } /* at the column's own left edge, like everything under it */
@@ -131,11 +130,6 @@
 
 
 /* Adding a trigger (Jobs tab): label above each field, full width. */
-.trigger-form { display: grid; gap: 10px; margin-top: 8px; }
-.trigger-form > label:not(.switch) { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.trigger-form input:not([type="checkbox"]), .trigger-form select, .trigger-form textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius-xs); padding: 6px 8px; min-width: 0; }
-.trigger-form textarea { min-height: 64px; resize: vertical; }
-.trigger-form input:focus-visible, .trigger-form select:focus-visible, .trigger-form textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
 
 /* Three folders or more: the bar holds one count, and each card in the box is folded to its name and what it's on. */

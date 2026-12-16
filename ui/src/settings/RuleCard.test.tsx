@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Proposal, RuleProposal } from "../types/camp.ts";
 import { ProposalCard } from "./ProposalCard.tsx";
 import { AllAtOnce } from "../components/Inbox.tsx";
-import { keep, trade } from "./memory.fixtures.ts";
+import { keep, said, trade } from "./memory.fixtures.ts";
 
 const posts: { path: string; body: any }[] = [];
 let answer: (path: string, body: any) => Response = () => new Response(JSON.stringify({ ok: true }));
@@ -26,7 +26,7 @@ test("a trade shows the rule now and what it becomes, where it came from, and th
   expect(c.getByText("Trade one rule for another?")).toBeTruthy();
   expect(c.getByText(/^Scribe's rules · proposed by scribe$/)).toBeTruthy();
   // The rule in force against the one it would become, as a diff; the draft opens to edit.
-  expect([...c.getAllByRole("cell")].map((x) => x.textContent)).toEqual(["Use British spelling", "Write in British English, in sentence case"]);
+  expect([...c.getByRole("table").querySelectorAll(".pc-diff__code")].map((x) => x.textContent)).toEqual(["Use British spelling", "Write in British English, in sentence case"]);
   fireEvent.click(c.getByRole("button", { name: "Edit the draft" }));
   expect((c.getByLabelText("The rule") as HTMLTextAreaElement).value).toBe("Write in British English, in sentence case");
   expect(c.getByText("42 of 200 characters")).toBeTruthy();
@@ -50,7 +50,7 @@ test("an add with steps shows them with the rule, so both are seen before approv
     skill: { owner: "scribe", name: "signed-amend", description: "Add a signature to a pushed commit", instructions: "1. git commit --amend -S --no-edit\n2. git push --force-with-lease" },
     failed: "Its steps couldn't be added as a skill, so the rule wasn't applied: There's already a skill named shared/signed-amend" };
   const c = card(add);
-  expect(c.getByText("Approving adds its steps as a skill too: scribe/signed-amend").nextElementSibling!.textContent).toBe("1. git commit --amend -S --no-edit\n2. git push --force-with-lease");
+  expect(c.getByText("Approving adds its steps as a skill too: scribe/signed-amend").nextElementSibling!.querySelector("pre")!.textContent).toBe("1. git commit --amend -S --no-edit\n2. git push --force-with-lease");
   expect(c.getByText(/already a skill named shared\/signed-amend/)).toBeTruthy();
   fireEvent.click(c.getByRole("button", { name: "Make it a rule" }));
   await waitFor(() => expect(posts.at(-1)?.body).toMatchObject({ id: "p9", action: "approve" }));
@@ -78,7 +78,7 @@ test("turned down with a reason; too long can't be approved; a full place's refu
   expect((await c3.findByRole("alert")).textContent).toMatch(/full \(20 of 20\)/);
   cleanup();
   const c4 = card({ ...trade, failed: "The rules for scribe are full (20 of 20)." });
-  expect(c4.getByRole("alert").textContent).toBe("The rules for scribe are full (20 of 20).");
+  expect(said(c4.getByRole("alert"))).toBe("The rules for scribe are full (20 of 20).");
 });
 
 test("a retire and a move change no words: there's nothing to edit, only to approve", async () => {
@@ -121,7 +121,7 @@ test("several rule changes approved at once, each on its own; what's refused is 
   render(<AllAtOnce proposals={[trade, add, keep]} refresh={refresh} />);
   fireEvent.click(screen.getByRole("button", { name: "Approve all 2 rule changes" }));
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/rules/settle", body: { ids: ["p3", "p6"], action: "approve", bulk: true } })); // bulk: none of them counts toward trust
-  expect((await screen.findByRole("alert")).textContent).toBe("Approved 1 of 2. The rest are still here, each saying why.");
+  expect(said(await screen.findByRole("alert"))).toBe("Approved 1 of 2. The rest are still here, each saying why.");
   expect(refresh).toHaveBeenCalled();
   // A suggestion to keep a note isn't among them: "Keep all" is for those, and there's only one.
   expect(screen.queryByRole("button", { name: /^Keep all/ })).toBeNull();

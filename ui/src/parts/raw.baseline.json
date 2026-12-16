@@ -1,0 +1,508 @@
+{
+ "browser/AskReport.tsx": {
+  "button": 4,
+  "input": 3
+ },
+ "browser/BookmarksBar.tsx": {
+  "button": 7,
+  "input": 1
+ },
+ "browser/BrowserEmpty.tsx": {
+  "button": 1
+ },
+ "browser/BrowserPanel.tsx": {
+  "button": 6
+ },
+ "browser/BrowserView.tsx": {
+  "textarea": 1
+ },
+ "browser/ConsolePane.tsx": {
+  "button": 3,
+  "input": 1,
+  "textarea": 1
+ },
+ "browser/DevTools.tsx": {
+  "button": 2
+ },
+ "browser/DriverBar.tsx": {
+  "button": 5
+ },
+ "browser/LookbackMenu.tsx": {
+  "button": 6
+ },
+ "browser/NetworkPane.tsx": {
+  "button": 4,
+  "input": 2,
+  "table": 1
+ },
+ "browser/PageDialog.tsx": {
+  "button": 2,
+  "input": 1
+ },
+ "browser/RecordBar.tsx": {
+  "button": 4,
+  "input": 1
+ },
+ "browser/ReportForm.tsx": {
+  "button": 3,
+  "input": 2,
+  "textarea": 2
+ },
+ "browser/ReportLeaving.tsx": {
+  "button": 4,
+  "input": 2,
+  "details": 2
+ },
+ "browser/ReportView.tsx": {
+  "button": 7,
+  "details": 1
+ },
+ "browser/RequestDetails.tsx": {
+  "button": 6,
+  "table": 1
+ },
+ "browser/Toolbar.tsx": {
+  "button": 18,
+  "input": 2
+ },
+ "browser/ViewportMenu.tsx": {
+  "button": 3
+ },
+ "components/AgentDrawer.tsx": {
+  "button": 10,
+  "textarea": 2
+ },
+ "components/AttachMenu.tsx": {
+  "button": 16,
+  "input": 2
+ },
+ "components/AttachmentChip.tsx": {
+  "button": 1
+ },
+ "components/BranchPicker.tsx": {
+  "button": 2,
+  "input": 1
+ },
+ "components/BriefMemory.tsx": {
+  "button": 3
+ },
+ "components/Calendar.tsx": {
+  "button": 3,
+  "input": 3
+ },
+ "components/Changes.tsx": {
+  "button": 4,
+  "input": 1
+ },
+ "components/ChatModel.tsx": {
+  "button": 1
+ },
+ "components/Chronicle.tsx": {
+  "button": 2,
+  "select": 1
+ },
+ "components/Composer.tsx": {
+  "button": 12,
+  "input": 4
+ },
+ "components/ComposerMeter.tsx": {
+  "button": 2
+ },
+ "components/CrewDialog.tsx": {
+  "button": 4,
+  "input": 16,
+  "select": 1,
+  "textarea": 1,
+  "details": 1
+ },
+ "components/CrewProcs.tsx": {
+  "button": 1
+ },
+ "components/CutOff.tsx": {
+  "button": 2
+ },
+ "components/DefaultProjectHint.tsx": {
+  "button": 2
+ },
+ "components/DiffTable.tsx": {
+  "button": 2
+ },
+ "components/DraftTicketsDialog.tsx": {
+  "button": 5,
+  "input": 2,
+  "select": 1
+ },
+ "components/FileEditor.tsx": {
+  "textarea": 1
+ },
+ "components/FileViewer.tsx": {
+  "button": 13
+ },
+ "components/Files.tsx": {
+  "button": 3
+ },
+ "components/FilesView.tsx": {
+  "button": 8,
+  "input": 3
+ },
+ "components/GameBar.tsx": {
+  "button": 6
+ },
+ "components/GoalBar.tsx": {
+  "button": 2
+ },
+ "components/Home.tsx": {
+  "button": 19,
+  "select": 1,
+  "details": 1
+ },
+ "components/Inbox.tsx": {
+  "button": 9
+ },
+ "components/JiraFilter.tsx": {
+  "button": 2,
+  "input": 1,
+  "select": 1
+ },
+ "components/JiraPage.tsx": {
+  "button": 5
+ },
+ "components/JiraPicker.tsx": {
+  "button": 2,
+  "input": 1
+ },
+ "components/JiraStandupBoard.tsx": {
+  "button": 1,
+  "select": 1
+ },
+ "components/JiraWriteBack.tsx": {
+  "button": 1,
+  "input": 3
+ },
+ "components/Markdown.tsx": {
+  "input": 1,
+  "table": 1
+ },
+ "components/MemoryHome.tsx": {
+  "button": 1
+ },
+ "components/MessageInput.tsx": {
+  "textarea": 1
+ },
+ "components/ModelPicker.tsx": {
+  "button": 3,
+  "input": 1,
+  "select": 1
+ },
+ "components/ModelSelect.tsx": {
+  "button": 3,
+  "select": 1
+ },
+ "components/MoveOutpost.tsx": {
+  "input": 1
+ },
+ "components/NightCard.tsx": {
+  "button": 4,
+  "details": 2
+ },
+ "components/NoteChecklist.tsx": {
+  "button": 3,
+  "input": 3
+ },
+ "components/NoteEditor.tsx": {
+  "button": 20,
+  "input": 1,
+  "textarea": 1
+ },
+ "components/Notes.tsx": {
+  "button": 6,
+  "input": 1
+ },
+ "components/OutpostTicketDialog.tsx": {
+  "button": 13,
+  "input": 2,
+  "select": 3,
+  "textarea": 2
+ },
+ "components/PackDialog.tsx": {
+  "button": 4,
+  "input": 7,
+  "select": 1,
+  "details": 1
+ },
+ "components/Payoff.tsx": {
+  "table": 1
+ },
+ "components/PickToNote.tsx": {
+  "button": 3
+ },
+ "components/ProjectDialog.tsx": {
+  "button": 7,
+  "input": 5,
+  "select": 7,
+  "textarea": 2,
+  "details": 1
+ },
+ "components/ProjectPage.tsx": {
+  "button": 12,
+  "input": 1,
+  "textarea": 1
+ },
+ "components/ProjectPick.tsx": {
+  "button": 5
+ },
+ "components/ProjectsOverview.tsx": {
+  "button": 2
+ },
+ "components/RatePage.tsx": {
+  "button": 8,
+  "input": 2
+ },
+ "components/ReadAloud.tsx": {
+  "button": 11
+ },
+ "components/ReviewSpend.tsx": {
+  "details": 1
+ },
+ "components/StatusStack.tsx": {
+  "button": 7,
+  "textarea": 1
+ },
+ "components/Terminal.tsx": {
+  "button": 14
+ },
+ "components/TicketDebrief.tsx": {
+  "button": 1
+ },
+ "components/TicketWizard.tsx": {
+  "button": 15,
+  "input": 8,
+  "textarea": 2,
+  "details": 1
+ },
+ "components/TicketsPage.tsx": {
+  "button": 14,
+  "input": 1,
+  "select": 3
+ },
+ "components/Waiting.tsx": {
+  "button": 4
+ },
+ "components/WeekCalendar.tsx": {
+  "button": 7,
+  "input": 1
+ },
+ "components/Wiki.tsx": {
+  "button": 10,
+  "input": 4,
+  "textarea": 1
+ },
+ "components/WorkIn.tsx": {
+  "button": 6
+ },
+ "components/WorkOptions.tsx": {
+  "button": 5,
+  "input": 1
+ },
+ "components/WorktreePicker.tsx": {
+  "button": 3,
+  "input": 1
+ },
+ "components/bits.tsx": {
+  "button": 2
+ },
+ "components/modal.fixtures.tsx": {
+  "button": 1
+ },
+ "constellation/Constellation.tsx": {
+  "button": 7
+ },
+ "constellation/LinePanel.tsx": {
+  "button": 13
+ },
+ "constellation/RunsPanel.tsx": {
+  "button": 3
+ },
+ "egg/Sortie.tsx": {
+  "button": 1
+ },
+ "feed/AdhdVersion.tsx": {
+  "button": 1
+ },
+ "feed/Aside.tsx": {
+  "button": 2
+ },
+ "feed/AskCard.tsx": {
+  "button": 20,
+  "input": 4,
+  "details": 2
+ },
+ "feed/BrowsingRow.tsx": {
+  "button": 2
+ },
+ "feed/Changes.tsx": {
+  "button": 1
+ },
+ "feed/CommitDialog.tsx": {
+  "button": 2,
+  "textarea": 1
+ },
+ "feed/Feed.tsx": {
+  "button": 4
+ },
+ "feed/FileCard.tsx": {
+  "button": 2
+ },
+ "feed/Findings.tsx": {
+  "button": 2,
+  "input": 1
+ },
+ "feed/FindingsDock.tsx": {
+  "button": 5,
+  "input": 1
+ },
+ "feed/Fork.tsx": {
+  "button": 3
+ },
+ "feed/NextStep.tsx": {
+  "button": 4
+ },
+ "feed/Nodes.tsx": {
+  "button": 7
+ },
+ "feed/PictureGrid.tsx": {
+  "button": 2
+ },
+ "feed/PlanList.tsx": {
+  "button": 3
+ },
+ "feed/PrDialog.tsx": {
+  "button": 2,
+  "input": 1,
+  "textarea": 1
+ },
+ "feed/ProcChips.tsx": {
+  "button": 2
+ },
+ "feed/Side.tsx": {
+  "button": 6,
+  "textarea": 1
+ },
+ "feed/ThreadStatus.tsx": {
+  "table": 3
+ },
+ "feed/Workspaces.tsx": {
+  "button": 5
+ },
+ "feed/hooks/useEditAsk.tsx": {
+  "button": 3,
+  "input": 2,
+  "textarea": 1
+ },
+ "feed/hooks/useEvalForm.tsx": {
+  "button": 3,
+  "textarea": 1
+ },
+ "feed/hooks/useFeedback.tsx": {
+  "button": 5,
+  "input": 1,
+  "textarea": 1
+ },
+ "feed/hooks/useScribeDraft.tsx": {
+  "button": 1
+ },
+ "feed/log/ActionLines.tsx": {
+  "button": 1
+ },
+ "feed/log/FileLine.tsx": {
+  "button": 1
+ },
+ "feed/log/FileRow.tsx": {
+  "button": 1
+ },
+ "feed/log/NowLines.tsx": {
+  "button": 1
+ },
+ "feed/log/ResultBox.tsx": {
+  "button": 1
+ },
+ "feed/log/Row.tsx": {
+  "button": 1
+ },
+ "finds/Finds.tsx": {
+  "button": 1
+ },
+ "hub/Hub.tsx": {
+  "button": 11,
+  "input": 2,
+  "textarea": 1
+ },
+ "hub/ReleaseNotes.tsx": {
+  "button": 4
+ },
+ "hub/Updates.tsx": {
+  "button": 6
+ },
+ "orbit/Act.tsx": {
+  "button": 4,
+  "input": 1
+ },
+ "orbit/Orbit.tsx": {
+  "button": 18
+ },
+ "orbit/Panel.tsx": {
+  "button": 5
+ },
+ "orbit/Timeline.tsx": {
+  "button": 3,
+  "input": 1
+ },
+ "orbit/hd/Maker.tsx": {
+  "button": 7,
+  "input": 1,
+  "details": 1
+ },
+ "panels/Connectors.tsx": {
+  "details": 1
+ },
+ "scenes/GroundControls.tsx": {
+  "button": 1
+ },
+ "standup/AllView.tsx": {
+  "button": 2
+ },
+ "standup/OpenWork.tsx": {
+  "button": 4,
+  "select": 1
+ },
+ "standup/ParkingLot.tsx": {
+  "button": 13,
+  "input": 4,
+  "textarea": 1
+ },
+ "standup/PeoplePanel.tsx": {
+  "button": 12,
+  "input": 3,
+  "select": 1
+ },
+ "standup/Route.tsx": {
+  "button": 5
+ },
+ "standup/Standup.tsx": {
+  "button": 19,
+  "input": 1
+ },
+ "trail/Ground.tsx": {
+  "button": 1
+ },
+ "trail/Trail.tsx": {
+  "button": 10,
+  "select": 1
+ },
+ "trickortreat/TrickOrTreat.tsx": {
+  "button": 1
+ },
+ "whiteout/RunOver.tsx": {
+  "button": 1
+ }
+}

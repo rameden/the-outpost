@@ -1,106 +1,87 @@
 /* ---------- Settings ---------- */
 .icon-btn { position: relative; }
 .icon-btn .badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
-/* A modal over the camp: dimmed backdrop, a centered panel. Full screen on a phone (below). */
-.settings-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 28px; background: var(--scrim); }
-.settings { width: min(1040px, 100%); height: min(780px, 100%); display: grid; grid-template-columns: 220px minmax(0, 1fr); background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); overflow: hidden; box-shadow: var(--shadow-dialog); }
-.set-nav { background: var(--surface); border-right: 1px solid var(--border); padding: 16px 10px; overflow: auto; }
+/* Settings is the catalog's Overlay (parts.css): a full-screen view with its sections down the left. */
+.settings { z-index: 50; }
+.set-nav { display: flex; flex-direction: column; gap: var(--space-1); width: 232px; }
+.set-nav .set-group:first-of-type .pc-nav__sec { margin-top: 0; border-top: 0; padding-top: 0; }
+.set-nav .pc-nav__item { padding-block: 5px; }
 .set-nav-select { display: none; }
-.set-nav-head { font: 600 18px/1.2 var(--display); padding: 4px 10px 14px; }
-.set-group + .set-group { margin-top: 14px; }
-.set-group-title { padding: 0 10px 6px; }
-.set-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; border-left: 2px solid transparent; border-radius: var(--radius-sm); color: var(--muted); font-size: 14px; }
-.set-nav-item:hover { color: var(--text); background: var(--surface-2); }
-.set-nav-item[aria-current="page"] { color: var(--text); background: var(--surface-2); font-weight: 600; border-left-color: var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-.set-nav-item[aria-current="page"] > .icon { color: var(--accent); }
-.set-nav-item .count { margin-left: auto; }
-.set-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 12px 0 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
-.crumbs { font-size: 14px; color: var(--muted); }
-.crumbs span { margin: 0 6px; color: var(--faint); }
-.crumbs b { color: var(--text); }
-.set-body { flex: 1; overflow: auto; padding: 4px 28px 40px; max-width: 920px; width: 100%; }
-/* A setting is a row between hairlines: its name and what it does on the left, its control on the
-   right, both starting at the top, and every control starting at the same place across. Where the
-   two don't fit beside each other (a narrow window) the control goes under the name. */
-.set-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 32px; padding: 16px 0; border-bottom: 1px solid var(--border); }
-.set-label { flex: 1 1 240px; min-width: 0; }
-.set-label b { font-size: 14px; font-weight: 600; }
-.set-label p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
-.set-label p.help-short { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.help-more { margin-top: 2px; font-size: 13px; }
-.set-control { flex: 1 1 320px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.set-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.set-body > * { max-width: 920px; }
+.set-body > .pc-crumbs { margin-bottom: var(--space-2); }
+/* A setting is a row between hairlines, as the catalog's SettingsScreen draws it: its name in mono
+   on the left, its control on the right with what it does under it. Where the two don't fit beside
+   each other (a narrow window) the control goes under the name. */
+.set-row { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-2) var(--space-6); align-items: start; padding: var(--space-3) 0; border-bottom: var(--stroke-hair) solid var(--border); }
+.set-label { min-width: 0; padding-top: 6px; }
+.set-right { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.set-help .pc-hint { margin: 0; max-width: 68ch; }
+.set-help .pc-hint.help-short { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.set-help .help-more { margin-left: -9px; }
+.set-control { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 /* A wide control (a box to write in, a list, a card) fills its side of the row. */
 .set-row.wide .set-control { display: block; }
-.set-control select, .set-control input:not([type="checkbox"]):not([type="radio"]), .list-edit textarea {
-  font: 14px var(--sans); color: var(--text); padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); min-width: 0;
-}
-.set-control > select, .set-control > input:not([type="checkbox"]) { width: 100%; max-width: 320px; }
+.set-control > .pc-input { width: 100%; max-width: 320px; }
+.set-control .pc-toggle.pc-switch { min-height: 34px; }
 /* Settings → Appearance: how often a decoration's visitors come, and how many at once. */
 .visitor-sliders { display: grid; gap: 6px; width: min(420px, 100%); }
-.visitor-sliders label { display: grid; grid-template-columns: 74px 1fr 92px; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
-.look-option .visitor-sliders input[type="range"] { width: 100%; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
-.visitor-sliders input[type="range"]:disabled { opacity: .45; }
-.visitor-sliders output { color: var(--text); font-weight: 600; }
-.set-control input.grow { width: 100%; max-width: none; flex: 1; }
-.set-control .switch { margin-right: 0; }
+.visitor-sliders > div { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: var(--space-3); }
+.set-control .pc-input.grow { width: 100%; max-width: none; flex: 1; }
 .set-actions { display: flex; align-items: center; gap: 8px; padding: 14px 0; flex-wrap: wrap; }
 .set-note { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
-.set-sub { font: 600 15px var(--display); margin: 24px 0 2px; }
+/* A heading inside a page: the catalog's mono capitals over a hairline. */
+.set-sub { margin: var(--space-6) 0 var(--space-1); padding-bottom: var(--space-2); border-bottom: var(--stroke-hair) solid var(--border); font: 600 11px/1.6 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 /* Settings → Crew uses the Memory page's rail (tabs.css), a little narrower to leave the form room. */
 /* Beside that rail a row has less room: its two sides give way sooner before the control goes under the name. */
-.set-crew .set-label { flex-basis: 180px; }
-.set-crew .set-control { flex-basis: 240px; }
+.set-crew .set-row { grid-template-columns: 160px minmax(0, 1fr); }
 @media (min-width: 981px) { .mem-crew.set-crew { grid-template-columns: 200px minmax(0, 1fr); gap: 24px; } }
 /* The dialog is narrower than the Memory page, so the rail turns into a row of avatars sooner. */
 @media (max-width: 980px) {
   .mem-crew.set-crew { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .set-crew .mem-rail { position: static; grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding-bottom: 4px; }
+  .set-crew .mem-rail { position: static; }
+  .set-crew .pc-nav { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .set-crew .set-rail-item { width: auto; flex: none; }
   .set-crew .mem-rail-text small, .set-crew .mem-rail-head { display: none; }
 }
-.seg { display: flex; gap: 6px; flex-wrap: wrap; }
-.seg-btn { --c: var(--c-other); border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-pill); padding: 5px 13px; font-size: 14px; color: var(--muted); }
-.seg-btn:hover { color: var(--text); }
-.seg-btn[aria-pressed="true"] { color: var(--text); border-color: var(--c); background: var(--accent-soft); font-weight: 600; }
-.choices { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
-.choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
-.choice input { accent-color: var(--accent); margin-top: 3px; flex: none; }
-.choice > span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
-.choice b { color: var(--text); font-size: 14px; }
-.choice.on { border-color: var(--accent); background: var(--accent-soft); }
-.choice.off { opacity: .55; cursor: default; }
+.set-rail-item .pc-nav__name { display: flex; align-items: center; gap: 10px; overflow: visible; }
+.set-rail-item .avatar { width: 34px; height: 34px; font-size: 17px; flex: none; }
+.choices { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); }
+.choice { align-items: flex-start; padding: var(--space-2) var(--space-3); border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.choice:has(input:disabled) { opacity: .55; cursor: default; }
+.choice .pc-check { margin-top: 3px; flex: none; }
+.choice-text { display: flex; flex-direction: column; gap: 2px; }
+.choice-name { font-weight: 600; }
 .list-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
-.list-edit textarea { width: 100%; min-height: 96px; font-family: var(--mono); font-size: 13px; resize: vertical; }
-.exact-fold > summary { cursor: pointer; font-size: 14px; }
+.list-edit .pc-input { width: 100%; min-height: 96px; font-family: var(--mono); font-size: 13px; resize: vertical; }
 .exact-tools { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-.exact-tools input { flex: 1; min-width: 0; }
+.exact-tools .pc-input { flex: 1; min-width: 0; }
 .exact-fold .exact-list { max-height: 420px; overflow-y: auto; }
 .exact-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .exact-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .exact-list code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .inline-form { display: flex; align-items: center; gap: 6px; width: 100%; }
-.inline-form input[type="number"] { width: 110px; }
+.inline-form .pc-input[type="number"] { width: 110px; }
 .checks { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
 .skill-owner + .skill-owner { margin-top: 12px; }
 .skill-owner .set-sub { margin-top: 10px; margin-bottom: 8px; font-size: 14px; }
 @media (max-width: 760px) {
-  .settings-backdrop { padding: 0; }
-  .settings { width: 100%; height: 100%; border: 0; border-radius: 0; grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .set-nav { display: flex; gap: 4px; overflow-x: auto; padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--border); }
-  .set-nav-head, .set-group-title { display: none; }
-  .set-group { display: flex; gap: 4px; }
-  .set-group + .set-group { margin-top: 0; }
-  .set-nav-item { width: auto; white-space: nowrap; }
-  .set-head { padding-left: 16px; padding-right: 8px; }
-  .set-body { padding-left: 16px; padding-right: 16px; }
-}
-@media (max-width: 640px) {
-  .set-nav { display: block; }
-  .set-nav-select { display: block; width: 100%; font: 600 15px var(--sans); color: var(--text); padding: 9px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
+  .settings .pc-overlay__main { flex-direction: column; }
+  .set-nav { width: auto; border-right: 0; border-bottom: var(--stroke-hair) solid var(--border); }
   .set-nav .set-group { display: none; }
+  .set-nav-select { display: block; width: 100%; }
+  .settings .pc-overlay__body { padding: var(--space-4); }
+  .set-row { grid-template-columns: minmax(0, 1fr); }
+  .set-label { padding-top: 0; }
 }
 
 /* The GitHub account chip in the header */
 .gh-mark { width: 14px; height: 14px; flex: none; }
 .gh-swap { color: var(--faint); font-size: 12px; }
 
+
+/* A Plate with no number puts its title in the head's first (auto) column and its stamp in the 1fr
+   one, which stretches the stamp across the head. Until the catalog's Plate handles a missing number,
+   the stamp keeps to the right here. */
+.set-body .pc-plate__head > .pc-stamp:last-child { justify-self: end; }

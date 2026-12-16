@@ -3,7 +3,7 @@
   /* Narrow: there's no room for zones side by side, so they stack in order down a page that
      scrolls. History becomes a short strip, and the message box and terminal stay in reach. */
   .app { display: block; height: auto; }
-  .top { position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+  .pc-top { position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
   .app .split, .app .zone { display: block; }
   .app .zone-line { display: none; }
   .app .zone { border-bottom: 1px solid var(--border); }
@@ -22,17 +22,14 @@
 @media (max-width: 760px) {
   /* The header is one row: the name, what the camp is doing (it scrolls sideways, what needs you
      first), and the switches that still mean something when the zones are stacked. */
-  .top { padding: 8px 12px; gap: 10px; flex-wrap: nowrap; }
+  .pc-top { padding: 8px 12px; gap: 10px; flex-wrap: nowrap; }
   .outpost-logo .outpost-mark { width: 24px; height: 24px; }
   .outpost-title { font-size: 15px; }
   .outpost-sub { font-size: 10px; }
   .wide-only { display: none; }
   /* The message box is 15px, and iOS zooms the page in when a field under 16px is focused. */
   .mi { font-size: 16px; }
-  .top-right { flex: 1; gap: 6px; }
   .top-chips { flex: 1; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
-  .top-chips > .chip-status { order: -1; }
-  .top-chips > :is(.chip.needs, .chip.news, .chip.paused, .chip.credit, .chip.offline) { order: -2; }
   /* The crew wraps onto as many lines as it needs and never scrolls sideways: a chip is as wide as
      what it says (a name, and a status while there is one), up to the whole line. */
   .crew { padding: 8px 12px; }
@@ -57,13 +54,10 @@
   .app .side-drawer { display: block; }
   .side-drawer > .zone-rail.open { display: none; }
   /* Drawn like the other zones' bars on the stack (.zone.collapsed > .zone-rail). */
-  .hist-narrow-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 16px; border: 0; background: var(--surface); color: var(--muted); font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; text-align: left; cursor: pointer; }
-  .hist-narrow-toggle:hover { color: var(--accent); background: var(--surface-2); }
-  .hist-narrow-toggle .icon { flex: none; width: 15px; height: 15px; }
-  .hist-narrow-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .hist-narrow-toggle { display: flex; justify-content: flex-start; width: 100%; padding: 6px 16px; border-radius: 0; background: var(--surface); font: 600 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
   .history:not(.nav-open) { display: none; }
   .history.nav-open { display: flex; position: fixed; top: 0; left: 0; bottom: 0; z-index: 46; width: min(320px, 88vw); max-height: none; overflow-y: auto; box-shadow: var(--shadow-drawer); }
-  .hist-scrim { display: block; position: fixed; inset: 0; z-index: 45; padding: 0; border: 0; background: var(--scrim); cursor: default; }
+  .hist-scrim { display: block; position: fixed; inset: 0; z-index: 45; background: var(--scrim); }
 }
 .fb-row { display: inline-flex; align-items: center; gap: 2px; }
 .exp-foot .icon-btn { width: 30px; height: 28px; }
@@ -93,29 +87,14 @@ pre.diff .hunk { color: var(--info); display: block; }
 pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .reply-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-2); font-size: 13px; color: var(--muted); }
 /* What the page says back to you, above the message box (StatusLine.tsx). */
-.status-line { display: grid; gap: 4px; padding: 0 clamp(16px, 3vw, 32px) 4px; }
-.status-line:empty { display: none; }
-.status-msg { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 1100px; margin-inline: auto; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: 13px; color: var(--muted); }
-.status-msg > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.status-msg.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+/* Where the status line (StatusLine.tsx, the catalog's) sits: above the message box, as wide as it. */
+.status-line { padding: 0 clamp(16px, 3vw, 32px) 4px; }
+.status-line:has(> .pc-statusline:empty) { display: none; }
+.status-line > .pc-statusline { max-width: 1100px; margin-inline: auto; }
 .reply-bar b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .badge.follow { background: var(--info-soft); color: var(--info); }
-/* Running on extra-usage credit: charged, so it shows, but nothing is blocked. */
-.chip.credit { color: var(--text); border-color: var(--accent); cursor: pointer; }
-.limit-row .credit-live { color: var(--accent); font-weight: 600; }
-.chip.paused { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); cursor: pointer; }
-/* The camp has been unreachable for a while: says what to do, so it may run to two lines. */
-.chip.offline { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); height: auto; min-height: 30px; padding-block: 4px; white-space: normal; text-align: left; max-width: 420px; }
-.limits { margin-top: 10px; display: grid; gap: 8px; }
-.limit-row { font-size: 13px; color: var(--muted); }
-.limit-as-of { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; font-size: 12px; color: var(--faint); }
-.limit-row .limit-top { display: flex; justify-content: space-between; gap: 8px; }
-.limit-row .limit-top b { color: var(--text); font-weight: 600; }
-.meter { height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; margin-top: 4px; }
-.meter > i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--good); }
-.meter.warn > i { background: var(--accent); }
-.meter.full > i { background: var(--bad); }
-.pause-note { margin-top: 10px; padding: 9px 11px; border-radius: var(--radius-md); background: var(--bad-soft); color: var(--bad); font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.limits { margin-top: var(--space-2); display: grid; gap: var(--space-3); }
+.limit-as-of { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; align-items: center; }
 
 /* Working in linked repositories: where the next request works, steering a running expedition,
    the worktrees a finished one worked in, and per-link checks. */
@@ -169,13 +148,11 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
   .exp-work.open .ws-rows { padding-left: 0; }
 }
 .checks-edit { margin-top: 8px; display: grid; gap: 6px; }
-.checks-edit summary { cursor: pointer; font-size: 13px; color: var(--muted); }
-.checks-edit textarea { width: 100%; min-height: 54px; padding: 7px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; }
+.checks-edit textarea { width: 100%; min-height: 54px; font: 13px var(--font-mono); }
 .checks-edit .hook-row { display: grid; grid-template-columns: auto minmax(7em, 10em) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .checks-edit .hook-row.no-tools { grid-template-columns: auto minmax(0, 1fr) auto; }
-.checks-edit .hook-row select, .checks-edit .hook-row input { min-width: 0; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
-.checks-edit .check-row { display: flex; gap: 6px; align-items: center; font-size: 13px; }
-.checks-edit .hook-row select { font-family: var(--sans); }
+.checks-edit .hook-row select, .checks-edit .hook-row input { min-width: 0; font: 13px var(--font-mono); }
+.checks-edit .hook-row select { font-family: var(--font-sans); }
 .checks-edit .hook-actions { display: flex; gap: 6px; }
 .checks-edit .repo-hooks-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .checks-edit .repo-hooks-list li { overflow-wrap: anywhere; }

@@ -1,5 +1,7 @@
-// What every overlay needs from the keyboard: Dialog.tsx uses it, and so does an overlay that draws
-// its own box (Settings, Orbit, a question), on its own element.
+// The page's one stack of overlays, and what each needs from the keyboard. Dialog.tsx uses it, and so
+// does an overlay that draws its own box (Settings, Orbit, a question), on its own element. The
+// Parts Catalog's Dialog, Overlay and Sheet use it too (parts.tsx's useModal hands off to this one),
+// so a part opened over one of the app's overlays is the top one, and Escape closes only it.
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 
@@ -8,6 +10,9 @@ const FIELDS = 'input:not([type="hidden"]):not([disabled]), textarea:not([disabl
 
 // Open overlays, bottom first: only the last one answers Escape and Tab.
 const open: HTMLElement[] = [];
+// Each open overlay's way to learn where it now sits, told whenever one opens or closes.
+const watchers = new Set<() => void>();
+const moved = () => watchers.forEach((w) => w());
 
 // What Tab can land on: not disabled, not hidden, and (where the browser can say) drawn at all,
 // so a button that CSS hides in this layout isn't taken for the last one.
@@ -15,26 +20,36 @@ const shown = (el: HTMLElement) => typeof el.checkVisibility !== "function" || e
 const focusables = (box: HTMLElement) =>
   [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !(el as HTMLButtonElement).disabled && !el.closest("[hidden], [inert]") && shown(el));
 const usable = (el: HTMLElement | null) => (el && !(el as HTMLButtonElement).disabled ? el : null);
+const focused = () => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
 export type ModalOptions = {
   onClose?: () => void;   // Escape closes it; leave it out when the overlay answers Escape itself
   focus?: "inside" | "box"; // on open: the [data-autofocus] control, else the first field, else the box (default); or the box itself
+  active?: boolean;       // false: on the page but not an overlay just now (a Sheet beside the page); default true
 };
 
 // Tab and Shift-Tab wrap inside `box`, focus goes in on open and back to the opener on close, and
 // (with onClose) Escape closes it when it's the top one. Keys the overlay handles itself still reach it.
-export function useModal(box: RefObject<HTMLElement | null>, { onClose, focus = "inside" }: ModalOptions = {}) {
+// Returns how many overlays are under it (0 for the first).
+export function useModal(box: RefObject<HTMLElement | null>, { onClose, focus = "inside", active = true }: ModalOptions = {}): number {
   // Where the keyboard was before anything inside could take it (an autoFocus field does, before effects run).
-  const [opener] = useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  const [opener] = useState(focused);
+  const [depth, setDepth] = useState(0);
   const close = useRef(onClose);
   close.current = onClose;
+  const before = useRef(false); // been an overlay before: then the opener is wherever the keyboard is when it becomes one again
 
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || !active) return;
+    const back = before.current ? focused() : opener;
+    before.current = true;
     // Under any overlay it holds (one drawn inside it mounts first); else on top.
     const under = open.findIndex((o) => el.contains(o));
     if (under >= 0) open.splice(under, 0, el); else open.push(el);
+    const where = () => setDepth(Math.max(0, open.indexOf(el)));
+    watchers.add(where);
+    moved();
     if (!el.contains(document.activeElement)) {
       const to = focus === "box" ? el : usable(el.querySelector<HTMLElement>("[data-autofocus]")) ?? el.querySelector<HTMLElement>(FIELDS) ?? el;
       to.focus({ preventScroll: true });
@@ -58,8 +73,11 @@ export function useModal(box: RefObject<HTMLElement | null>, { onClose, focus = 
       document.removeEventListener("keydown", onKey);
       const at = open.indexOf(el);
       if (at >= 0) open.splice(at, 1);
+      watchers.delete(where);
+      moved();
       const now = document.activeElement;
-      if (opener && opener.isConnected && !el.contains(opener) && (!now || now === document.body || el.contains(now))) opener.focus({ preventScroll: true });
+      if (back && back.isConnected && !el.contains(back) && (!now || now === document.body || el.contains(now))) back.focus({ preventScroll: true });
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
+  return depth;
 }
