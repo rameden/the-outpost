@@ -193,8 +193,8 @@ button.jira-epic-head:hover b { text-decoration: underline; text-underline-offse
 .ask-tickets { margin-top: 8px; font-size: 13px; }
 .wizard-whose { padding: 6px 2px 2px; }
 /* A question before something that costs something */
-.dialog.confirm { width: min(460px, calc(100vw - 32px)); }
-.confirm-host { position: relative; z-index: 60; } /* a question asked from anywhere (ask() in Confirm.tsx) sits above whatever asked it */
+.dialog.confirm { width: min(460px, calc(100vw - 32px)); } /* the terminal's and a broken panel's own questions (Terminal.tsx, ErrorBoundary.tsx) */
+.confirm-host { position: relative; z-index: 60; } /* a question drawn in place sits above whatever asked it */
 .confirm-body { font-size: 14px; color: var(--text); }
 .confirm-body p { margin: 0 0 10px; }
 .confirm-body p.meta { margin-top: 0; }

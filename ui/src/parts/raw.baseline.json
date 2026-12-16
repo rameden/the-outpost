@@ -108,12 +108,6 @@
  "components/ComposerMeter.tsx": {
   "button": 2
  },
- "components/Confirm.tsx": {
-  "button": 2
- },
- "components/CopyButton.tsx": {
-  "button": 1
- },
  "components/CrewDialog.tsx": {
   "button": 4,
   "input": 16,
@@ -236,10 +230,6 @@
   "select": 1,
   "details": 1
  },
- "components/Palette.tsx": {
-  "button": 1,
-  "input": 1
- },
  "components/Payoff.tsx": {
   "table": 1
  },
@@ -273,12 +263,6 @@
  },
  "components/ReviewSpend.tsx": {
   "details": 1
- },
- "components/ShortcutSheet.tsx": {
-  "button": 1
- },
- "components/StatusLine.tsx": {
-  "button": 1
  },
  "components/StatusStack.tsx": {
   "button": 7,

@@ -9,7 +9,8 @@
 //     styles/palettes.css, and the catalog's copy would set a palette from its own storage key;
 //   - the catalog's body rule and its copy of the palettes go from the stylesheet;
 //   - cx comes from utils/format.ts; the icons keep the app's comments on what each is for;
-//   - two React 19 typings the catalog writes for React 18 (Tooltip's timer and cloneElement).
+//   - two React 19 typings the catalog writes for React 18 (Tooltip's timer and cloneElement);
+//   - the app patches at the end: one modal stack, and what Confirm, ShortcutSheet and Palette lack.
 // Tokens are not synced here: tokens.css and palettes.css carry the catalog's values by hand, since the
 // app's are keyed on :root and the system's light/dark. Compare them when the catalog's tokens.json changes.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -73,6 +74,85 @@ if (tsx.includes(runCardHead)) {
   tsx = swap(tsx, "export function RunCard({ steps, quests = 0, queued = [],", "export function RunCard({ steps, quests = 0, questWords = [\"quest\", \"quests\"], queued = [],", "RunCard's signature");
   tsx = tsx.replace(runCardHead, "`${quests} ${questWords[quests === 1 ? 0 : 1]} out`");
 }
+
+// App patches: what the app needs from a part that the catalog doesn't have yet. Each is marked in
+// parts.tsx with "App patch (parts-sync.ts)". Put each into the catalog, then drop it here; this script
+// stops when the catalog's text a patch looks for has moved.
+
+// 1. One modal stack for the page: the app's hooks/useModal.ts. The catalog's useModal keeps a stack of
+// its own, which the app's full-screen views (Settings, Orbit, Trail…) aren't on, so a part's Dialog
+// over one of them took Escape alongside it, and closed both. The app's also orders an overlay drawn
+// inside another under it and leaves a menu or a question on top to answer Escape first.
+const stackStart = "const modalStack: number[] = [];", stackEnd = `${rule}// PC-52 Overlay`;
+const signature = "export function useModal(box: React.RefObject<HTMLElement | null>, onClose: () => void, active = true) {";
+if (!tsx.includes(signature)) throw new Error("The catalog's useModal takes something else now: check the app patch for the modal stack.");
+tsx = cut(tsx, stackStart, stackEnd, "the catalog's modal stack").replace(stackEnd, `// App patch (parts-sync.ts): the page has one stack, hooks/useModal.ts, which the app's own overlays
+// (Settings, Orbit, Trail, Constellation, Standup) are on too, so only the top one takes Escape.
+/** Puts a modal on the page's one stack: only the top one takes Escape and keeps Tab inside itself. Focus goes back where it was when it closes. Returns its depth (0 for the first). */
+${signature}
+  return usePageModal(box, { onClose, active });
+}
+
+${stackEnd}`);
+tsx = swap(tsx, 'import { cx } from "../utils/format.ts";', 'import { cx } from "../utils/format.ts";\nimport { useModal as usePageModal } from "../hooks/useModal.ts"; // App patch (parts-sync.ts): one modal stack', "the cx import");
+
+// 2. Confirm: a body of more than one paragraph (or a list, a fieldset) isn't put inside a <p>; and
+// `ready` (false: the act can't go ahead yet, as while Move waits for an outpost to be picked) disables
+// the act without busy's spinner, and leaves Cancel alone.
+tsx = swap(tsx, "  /** The act is under way: the button waits and says so. */\n  busy?: boolean;\n",
+  "  /** The act is under way: the button waits and says so. */\n  busy?: boolean;\n  /** App patch (parts-sync.ts). False: the act can't go ahead yet (nothing picked). Its button is disabled, without busy's spinner; Cancel stays. */\n  ready?: boolean;\n", "Confirm's busy prop");
+tsx = swap(tsx, "export function Confirm({ title, children, action, danger, busy, cancelLabel", "export function Confirm({ title, children, action, danger, busy, ready = true, cancelLabel", "Confirm's signature");
+tsx = swap(tsx, `if (ev.key === "Enter" && !(ev.target instanceof HTMLButtonElement) && !busy) {`, `if (ev.key === "Enter" && !(ev.target instanceof HTMLButtonElement) && !busy && ready) {`, "Confirm's Enter");
+tsx = swap(tsx, `<Button variant={danger ? "danger" : "primary"} className="pc-confirm__go" onClick={onConfirm}
+            disabled={busy}`, `<Button variant={danger ? "danger" : "primary"} className="pc-confirm__go" onClick={onConfirm}
+            disabled={busy || !ready}`, "Confirm's act button");
+tsx = swap(tsx, `{children && <div className="pc-dialog__body" id={bodyId}><p>{children}</p></div>}`,
+  `{children && <div className="pc-dialog__body" id={bodyId}>{/* App patch (parts-sync.ts): paragraphs of its own aren't put in a <p> */}{React.Children.toArray(children).every(c => typeof c === "string" || typeof c === "number") ? <p>{children}</p> : children}</div>}`, "Confirm's body");
+
+// 3. Shortcut sheet: each group is a region named for where its keys work.
+tsx = swap(tsx, `{groups.map(g => (
+          <section key={g.title}>`, `{groups.map(g => (
+          <section key={g.title} aria-label={g.title /* App patch (parts-sync.ts): a named region */}>`, "the shortcut sheet's groups");
+
+// 4. Palette: the app's palette ranks what's typed itself, loosely, and adds files and tickets as they're
+// found, so it keeps the query (query, onQuery) and the items are shown as given. It's named (label),
+// says why nothing matches (empty), moves eight at a time on PageUp and PageDown, and keeps the
+// active row in view.
+tsx = swap(tsx, `  onClose: () => void;
+  placeholder?: string;
+}
+
+/** ⌘K:`, `  onClose: () => void;
+  placeholder?: string;
+  /** App patch (parts-sync.ts). What's typed, kept by the caller, who narrows and ranks the items: they're shown as given. */
+  query?: string;
+  onQuery?: (query: string) => void;
+  /** App patch (parts-sync.ts). The palette's name. Default "Command palette". */
+  label?: string;
+  /** App patch (parts-sync.ts). Said when nothing matches. Default "Nothing matches." */
+  empty?: React.ReactNode;
+}
+
+/** ⌘K:`, "the palette's props");
+tsx = swap(tsx, `export function Palette({ items, onPick, onClose, placeholder = "Type a command or search" }: PaletteProps) {
+  const [q, setQ] = React.useState("");`, `export function Palette({ items, onPick, onClose, placeholder = "Type a command or search", query, onQuery, label = "Command palette", empty = "Nothing matches." }: PaletteProps) {
+  const [own, setOwn] = React.useState("");
+  const q = query ?? own, setQ = onQuery ?? setOwn;
+  const list = React.useRef<HTMLDivElement>(null);`, "the palette's signature");
+tsx = swap(tsx, "  const shown = items.filter(it => it.label.toLowerCase().includes(q.trim().toLowerCase()));",
+  "  const shown = query !== undefined ? items : items.filter(it => it.label.toLowerCase().includes(q.trim().toLowerCase()));", "the palette's filter");
+tsx = swap(tsx, "    return () => before?.focus?.();\n  }, []);\n  const onKey = (ev: React.KeyboardEvent) => {\n    const n = ordered.length;",
+  "    return () => before?.focus?.();\n  }, []);\n  React.useEffect(() => { list.current?.querySelector('[aria-selected=\"true\"]')?.scrollIntoView?.({ block: \"nearest\" }); }, [at, q]);\n  const onKey = (ev: React.KeyboardEvent) => {\n    const n = ordered.length;", "the palette's keys");
+tsx = swap(tsx, "const go = { ArrowDown: (at + 1) % n, ArrowUp: (at - 1 + n) % n, Home: 0, End: n - 1 } as Record<string, number>;",
+  "const go = { ArrowDown: (at + 1) % n, ArrowUp: (at - 1 + n) % n, Home: 0, End: n - 1, PageDown: Math.min(n - 1, at + 8), PageUp: Math.max(0, at - 8) } as Record<string, number>;", "the palette's moves");
+tsx = swap(tsx, `<section className="pc-dialog pc-palette" role="dialog" aria-modal="true" aria-label="Command palette">`,
+  `<section className="pc-dialog pc-palette" role="dialog" aria-modal="true" aria-label={label}>`, "the palette's name");
+tsx = swap(tsx, `aria-activedescendant={active ? optId(active) : undefined} placeholder={placeholder} value={q}`,
+  `aria-activedescendant={active ? optId(active) : undefined} aria-label={label} placeholder={placeholder} value={q}`, "the palette's box");
+tsx = swap(tsx, `<div className="pc-palette__list" id={listId} role="listbox" aria-label="Results">
+          {ordered.length === 0 && <p className="pc-palette__none">Nothing matches.</p>}`, `<div className="pc-palette__list" id={listId} role="listbox" aria-label="Results" ref={list}>
+          {ordered.length === 0 && <p className="pc-palette__none">{empty}</p>}`, "the palette's list");
+
 // The frame (phase 2) needs three things the catalog's parts don't have yet. Drop each patch once the
 // catalog has it (notes/parts-catalog-plan.md, "Missing from the catalog").
 // TopBar: the app's own logo (a link home, the machine tag) in place of the mark and name, and room

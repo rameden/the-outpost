@@ -87,11 +87,10 @@ pre.diff .hunk { color: var(--info); display: block; }
 pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .reply-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-2); font-size: 13px; color: var(--muted); }
 /* What the page says back to you, above the message box (StatusLine.tsx). */
-.status-line { display: grid; gap: 4px; padding: 0 clamp(16px, 3vw, 32px) 4px; }
-.status-line:empty { display: none; }
-.status-msg { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 1100px; margin-inline: auto; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: 13px; color: var(--muted); }
-.status-msg > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.status-msg.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+/* Where the status line (StatusLine.tsx, the catalog's) sits: above the message box, as wide as it. */
+.status-line { padding: 0 clamp(16px, 3vw, 32px) 4px; }
+.status-line:has(> .pc-statusline:empty) { display: none; }
+.status-line > .pc-statusline { max-width: 1100px; margin-inline: auto; }
 .reply-bar b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .badge.follow { background: var(--info-soft); color: var(--info); }
 .limits { margin-top: var(--space-2); display: grid; gap: var(--space-3); }
