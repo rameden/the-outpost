@@ -28,17 +28,15 @@ import { cx, plural, when } from "../utils/format.ts";
 import { isWriting, loadNotes, newNote, openNote, suggestIdeas, titleOf, useNotes } from "../stores/notes.store.ts";
 import type { Note } from "../types/camp.ts";
 import { Drawer, Icon } from "./bits.tsx";
+import { Rail } from "../parts/parts.tsx";
+import type { RailSide } from "./Zones.tsx";
 import { NoteEditor } from "./NoteEditor.tsx";
 import { checklistOf } from "../../../src/shared/checklist.ts";
 
 import { w } from "../utils/words.ts";
 // The slim tab down the edge that brings the panel back.
-export function NotesRail({ onShow }: { onShow: () => void }) {
-  return (
-    <button type="button" className="zone-rail" aria-label="Show notes" title="Show your notes" onClick={onShow}>
-      <Icon name="note" /><span>Notes</span>
-    </button>
-  );
+export function NotesRail({ onShow, side = "end" }: { onShow: () => void; side?: RailSide }) {
+  return <Rail side={side} icon="note" label="Notes" aria-label="Show notes" title="Show your notes" onClick={onShow} />;
 }
 
 // onInsert: put this text in the message box. onAttach: attach the note to the message as a file.

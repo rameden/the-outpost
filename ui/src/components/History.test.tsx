@@ -63,7 +63,7 @@ const project = (name: string) => screen.getByRole("button", { name: name }).clo
 test("conversations sit under their projects, and opening one selects it", () => {
   const { setView } = setup({ kind: "conversation", id: "c2" });
   // The Quartermaster's conversation is listed; the chat with the Scout waits behind the Scout's name.
-  expect(within(project("General")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Rebuild the UI⋯", "Scout1"]);
+  expect(within(project("General")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Rebuild the UI", "Scout1"]);
   expect(within(project("mi-web-app")).getByRole("button", { name: /^Fix the flaky test/ }).getAttribute("aria-current")).toBe("page");
   fireEvent.click(screen.getByRole("button", { name: /^Rebuild the UI/ }));
   expect(setView).toHaveBeenCalledWith({ kind: "conversation", id: "c1" });
@@ -189,7 +189,7 @@ test("search looks inside conversations and shows where the words were found", a
   fireEvent.change(screen.getByRole("textbox", { name: "Search conversations" }), { target: { value: "guard" } });
   await vi.waitFor(() => expect(screen.getByText(/the flaky parallel-edit guard/)).toBeTruthy());
   expect(posts.map((p) => p.path)).toEqual(["/api/history/search?q=guard"]);
-  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Fix the flaky testmi-web-app · …the flaky parallel-edit guard…"]);
+  expect(within(screen.getByRole("list", { name: "Found" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Fix the flaky testmi-web-app · …the flaky parallel-edit guard…"]);
   expect(screen.queryByRole("button", { name: "General" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Fix the flaky test/ }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "c2" });
@@ -215,7 +215,7 @@ test("a long project shows its newest conversations and a way to see them all; p
   const patch = vi.fn();
   render(<History S={{ ...S, history: many } as CampState} store={store} view={{ kind: "conversation", id: "m7" }} setView={setView} patch={patch} onNewProject={() => {}} onEditProject={() => {}} />);
   // The first five, plus the one you're in.
-  expect(within(project("mi-web-app")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chat 0⋯", "Chat 1⋯", "Chat 2⋯", "Chat 3⋯", "Chat 4⋯", "Chat 7⋯"]);
+  expect(within(project("mi-web-app")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chat 0", "Chat 1", "Chat 2", "Chat 3", "Chat 4", "Chat 7"]);
   fireEvent.click(screen.getByRole("button", { name: "View all 8" }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "project", id: "p1" });
   fireEvent.click(screen.getByRole("button", { name: "Options for mi-web-app" }));
@@ -263,7 +263,7 @@ test("projects can be dragged into a new order, or moved a step from their menu,
 test("Projects sits under New conversation and opens the projects page; its + opens the dialog; a project's name opens its page", () => {
   const { setView, onNewProject, onEditProject } = setup();
   const nav = screen.getByRole("navigation");
-  expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Projects", "+", "Tickets", "Activity", "Memory", "All runs"]);
+  expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Projects", "", "Tickets", "Activity", "Memory", "All runs"]);
   fireEvent.click(within(nav).getByRole("button", { name: /Projects$/ }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "projects" });
   expect(onNewProject).not.toHaveBeenCalled();
@@ -427,7 +427,7 @@ test("open, history keeps its rail, and clicking the rail closes it, as the rail
   const onHide = vi.fn(), onShow = vi.fn();
   const { container } = render(<History S={S} store={createFeedStore()} view={{ kind: "new" }} setView={() => {}} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}} onHide={onHide} />);
   expect(screen.getByRole("button", { name: "Hide the workspace" }).textContent).toBe("Workspace"); // its name, always shown
-  expect(container.querySelector(".hist-top")!.textContent).toBe("New conversation"); // no « beside it any more
+  expect(screen.getByRole("button", { name: "New conversation" }).textContent).toBe("New conversation"); // no « beside it any more
   fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
   expect(onHide).not.toHaveBeenCalled();
   fireEvent.click(container.querySelector(".zone-rail.open")!); // the rail's empty space
@@ -450,13 +450,13 @@ test("chats with a crew member are kept together under the project, behind their
   const draw = (view: View) => render(<History S={{ ...S, history } as CampState} store={store} view={view} setView={setView} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}} />);
   const { unmount } = draw({ kind: "new" });
   const items = () => within(project("mi-web-app")).getAllByRole("listitem").map((li) => li.textContent);
-  expect(items()).toEqual(["Fix the flaky test⋯", "Scout2", "Scribe1"]); // the Quartermaster's stays out in the open
+  expect(items()).toEqual(["Fix the flaky test", "Scout2", "Scribe1"]); // the Quartermaster's stays out in the open
   const scout = screen.getByRole("button", { name: /^Scout/ });
   expect(scout.getAttribute("aria-expanded")).toBe("false");
   expect(scout.closest("li")!.className).toContain("c-scout"); // in the Scout's colour
   fireEvent.click(scout);
   expect(scout.getAttribute("aria-expanded")).toBe("true");
-  expect(within(scout.closest("li")!).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Survey of mi-web-app⋯", "What changed in v5?⋯"]); // no "Scout ·" in front: it's under the name
+  expect(within(scout.closest("li")!).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Survey of mi-web-app", "What changed in v5?"]); // no "Scout ·" in front: it's under the name
   fireEvent.click(screen.getByRole("button", { name: /^What changed in v5\?/ }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "s2" });
   fireEvent.click(scout);
@@ -500,7 +500,7 @@ test("the sidebar offers Start a ticket, then Tickets, Activity and Memory under
   const { rerender } = render(<History S={linked} store={createFeedStore()} view={{ kind: "memory" }} setView={setView} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}}
     onStartTicket={onStartTicket} />);
   const nav = screen.getByRole("navigation");
-  expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Start a ticket", "Projects", "+", "Tickets", "Activity", "Memory", "All runs"]);
+  expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Start a ticket", "Projects", "", "Tickets", "Activity", "Memory", "All runs"]);
   expect(within(nav).getByRole("button", { name: "Memory" }).getAttribute("aria-current")).toBe("page"); // you're on it
   fireEvent.click(within(nav).getByRole("button", { name: "Activity" }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "activity" });
@@ -520,7 +520,7 @@ test("the sidebar offers Start a ticket, then Tickets, Activity and Memory under
   expect(onStartTicket).toHaveBeenCalledTimes(1);
   // Without Jira there are still Mae's own tickets to start.
   rerender(<History S={S} store={createFeedStore()} view={{ kind: "new" }} setView={setView} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}} onStartTicket={onStartTicket} />);
-  expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Start a ticket", "Projects", "+", "Tickets", "Activity", "Memory", "All runs"]);
+  expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Start a ticket", "Projects", "", "Tickets", "Activity", "Memory", "All runs"]);
 });
 
 test("words arriving in a reply don't redraw History: only a run starting, ending or asking does", () => {
@@ -556,7 +556,7 @@ test("a project's folders hold the conversations filed in them; new ones are nam
   render(<History S={{ ...S, history: filed } as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={vi.fn()} patch={patch} onNewProject={vi.fn()} onEditProject={vi.fn()} />);
   const web = project("mi-web-app");
   // The loose conversation first; the folders under it, each with what's in it.
-  const top = [...web.querySelector(".hist-list")!.children].map((li) => li.querySelector(".hist-title, .hist-agent-name")?.textContent);
+  const top = [...web.querySelector(".pc-nav")!.children].map((li) => li.querySelector(".pc-nav__name")?.textContent?.trim());
   expect(top).toEqual(["Fix the build", "Copy", "Dev"]);
   const copy = within(web).getByRole("button", { name: /^Copy/ }).closest("li")!;
   expect(within(copy).getByRole("button", { name: /^Launch copy/ })).toBeTruthy();

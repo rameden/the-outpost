@@ -317,7 +317,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 
 /* On a screen you touch, nothing can hover: what a pointer would uncover is simply there. */
 @media (hover: none) {
-  .member-edit, .hist-nav-row .hist-icon, .hist-row .hist-menu, .hist-project-head .hist-menu, .ft-at { visibility: visible; }
+  .ft-at { visibility: visible; }
   .term-lock { opacity: 1; }
   .mem-make { opacity: 1; }
 }
@@ -342,6 +342,11 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 .mem-rail-head { margin: 10px 10px 2px; font: 600 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .mem-rail-you { font-size: 11px; font-weight: 600; color: var(--muted); }
 .mem-rail-item .avatar .icon { width: 17px; height: 17px; color: var(--muted); }
+/* The Memory page's rail (MemoryRail.tsx) is a NavList: a place's picture, its name, and how full it is. */
+.mem-rail .pc-nav .avatar { width: 22px; height: 22px; font-size: 13px; flex: none; }
+.mem-rail .pc-nav .avatar .icon { width: 13px; height: 13px; color: var(--muted); }
+.mem-near { color: var(--accent); }
+.mem-over { color: var(--bad); font-weight: 600; }
 .mem-crew-view .mem-place { border-top: 0; padding-top: 0; }
 /* Rules are cards, so they stand apart from the plain list of notes; health and "never retire" share one line. */
 .mem-crew-view .mem-rules .mem-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 14px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }

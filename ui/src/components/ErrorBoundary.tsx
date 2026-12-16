@@ -9,6 +9,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { storeGet, storeRemove } from "../services/api.service.ts";
 import { reportError } from "../services/report-error.service.ts";
 import { page } from "../services/build.service.ts";
+import { Banner, Button, EmptyState } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 type Props = {
@@ -35,10 +36,10 @@ export class ErrorBoundary extends Component<Props, { error: Error | null; key: 
 export function ZoneBoundary({ name, resetKey, children }: { name: string; resetKey?: unknown; children: ReactNode }) {
   return (
     <ErrorBoundary resetKey={resetKey} fallback={(error, retry) => (
-      <div className="zone-empty zone-broken" role="alert">
-        <b>{name} couldn't be shown</b>
-        <span>{error.message || "Something went wrong while drawing it."}</span>
-        <button type="button" className="linkish" onClick={retry}>Try again</button>
+      <div className="zone-broken" role="alert">
+        <EmptyState title={`${name} couldn't be shown`} action={<Button small onClick={retry}>Try again</Button>}>
+          {error.message || "Something went wrong while drawing it."}
+        </EmptyState>
       </div>
     )}>{children}</ErrorBoundary>
   );
@@ -54,7 +55,7 @@ export function OverlayBoundary({ name, onClose, children }: { name: string; onC
         <div className="dialog confirm" role="alertdialog" aria-modal="true" aria-label={`${name} couldn't be shown`}>
           <h2>{name} couldn't be shown</h2>
           <div className="confirm-body"><p>{error.message || "Something went wrong while drawing it."}</p></div>
-          <div className="dialog-actions"><button type="button" className="btn primary" autoFocus onClick={onClose}>Close</button></div>
+          <div className="dialog-actions"><Button variant="primary" autoFocus onClick={onClose}>Close</Button></div>
         </div>
       </>
     )}>{children}</ErrorBoundary>
@@ -75,17 +76,18 @@ const SAVED_PLACE = ["camp-view", "camp-layout"];
 export function PageBoundary({ children }: { children: ReactNode }) {
   return (
     <ErrorBoundary fallback={(error) => (
-      <div className="page-broken" role="alert">
+      <div className="page-broken">
         <h1>The page hit a problem</h1>
-        <p>{error.message || "Something went wrong while drawing it."}</p>
-        <p className="meta">The {w("camp")} itself is unaffected: anything that was running still is.</p>
-        <div className="dialog-actions">
-          {SAVED_PLACE.some((k) => storeGet(k) !== null) && (
-            <button type="button" className="btn" title="Forget which conversation was open and how the page was arranged (in this browser), then reload. Use this if a plain reload ends up here again."
-              onClick={() => { SAVED_PLACE.forEach(storeRemove); page.assign("/"); }}>Reload on a new conversation, default layout</button>
-          )}
-          <button type="button" className="btn primary" onClick={() => page.reload()}>Reload</button>
-        </div>
+        <Banner tone="bad" blocking title={error.message || "Something went wrong while drawing it."}
+          actions={<>
+            {SAVED_PLACE.some((k) => storeGet(k) !== null) && (
+              <Button title="Forget which conversation was open and how the page was arranged (in this browser), then reload. Use this if a plain reload ends up here again."
+                onClick={() => { SAVED_PLACE.forEach(storeRemove); page.assign("/"); }}>Reload on a new conversation, default layout</Button>
+            )}
+            <Button variant="primary" onClick={() => page.reload()}>Reload</Button>
+          </>}>
+          The {w("camp")} itself is unaffected: anything that was running still is.
+        </Banner>
       </div>
     )}>{children}</ErrorBoundary>
   );
