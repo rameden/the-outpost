@@ -33,13 +33,13 @@ test("a zone that throws is the only thing lost: the top bar, the conversation a
   expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy(); // the camp opens on today's page
   expect(screen.getByText("Connecting…")).toBeTruthy();
   // What the page says back to you has its place by the message box from the start.
-  expect(document.querySelector(".status-line")?.getAttribute("aria-live")).toBe("polite");
+  expect(document.querySelector(".status-line [role=status]")?.getAttribute("aria-live")).toBe("polite");
 });
 
 test("what the page says back shows by the message box, where a conversation's view can see it", () => {
   const store = createFeedStore();
   render(<App store={store} />);
-  const line = document.querySelector<HTMLElement>(".status-line")!;
+  const line = document.querySelector<HTMLElement>(".status-line [role=status]")!;
   expect(line.childElementCount).toBe(0);
   act(() => say({ do: "command", name: "good" })); // what typing /good does, on a page with nothing to rate
   expect(within(line).getByText("There's no finished answer here to rate yet.")).toBeTruthy();
@@ -132,7 +132,7 @@ test("the trail map and the constellation are in the Views menu too: it or /trai
 
 test("Ctrl+K (⌘K on a Mac) opens the command palette and closes it again, but not from the terminal; /help opens it on the commands", () => {
   render(<App store={createFeedStore()} />);
-  const palette = () => screen.queryByRole("combobox", { name: /Go to a page/ }) as HTMLInputElement | null;
+  const palette = () => screen.queryByRole("combobox", { name: "Go to anything" }) as HTMLInputElement | null;
   expect(palette()).toBe(null);
   fireEvent.keyDown(window, { key: "k", code: "KeyK", ctrlKey: true });
   expect(palette()).toBeTruthy();

@@ -153,7 +153,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .md .code-block { position: relative; }
 .md .code-block > pre { margin: 0; }
 .md .code-copy { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: var(--radius-xs); background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity .12s, background .12s, color .12s; }
-.code-copy > .icon { width: 14px; height: 14px; }
+.code-copy > .pc-icon { width: 14px; height: 14px; }
 .md .code-block:hover > .code-copy, .md .code-copy:focus-visible, .md .code-copy[aria-label="Copied"] { opacity: 1; }
 .md .code-copy:hover { background: var(--surface-2); color: var(--text); }
 @media (hover: none) { .md .code-copy { opacity: 1; } } /* a phone has no hover: the button is always there */
