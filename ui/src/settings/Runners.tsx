@@ -7,7 +7,6 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import type { RunnerState } from "../../../src/providers/runners.provider.ts";
-import { Banner, Button, Stamp, Toggle } from "../parts/parts.tsx";
 import { w } from "../utils/words.ts";
 
 function status(r: RunnerState): { text: string; ok: boolean } {
@@ -32,23 +31,26 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
     <section className="prov" aria-label={r.name}>
       <div className="prov-head">
         <h4>{r.name}</h4>
-        <Stamp tone={s.ok ? "done" : "idle"}>{s.text}{r.version ? ` · ${r.version}` : ""}</Stamp>
+        <span className={s.ok ? "pill done" : "pill"}>{s.text}{r.version ? ` · ${r.version}` : ""}</span>
       </div>
       <p className="set-note">{r.held} This hasn't been tried against every version of the CLI, so it stays off until you switch it on.</p>
-      <Toggle kind="switch" label={r.on ? "On" : "Off"} checked={r.on} disabled={busy || away} aria-label={`Run ${r.name} as ${w("crew")}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, on: ev.target.checked })} />
+      <label className="switch">
+        <input type="checkbox" checked={r.on} disabled={busy || away} aria-label={`Run ${r.name} as ${w("crew")}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, on: ev.target.checked })} /> {r.on ? "On" : "Off"}
+      </label>
       {away && <p className="set-note" role="note">A runner is switched on only from the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>}
       {r.on && (
         <>
           <fieldset className="field" disabled={busy || away}>
             <legend>How it connects</legend>
             {r.ways.map((way) => (
-              <Toggle key={way.id} kind="radio" name={`runner-${r.id}`} checked={r.connect === way.id} disabled={!way.available} onChange={() => void send("/api/runners/set", { id: r.id, connect: way.id })}
-                label={<span>{way.label}
-                  <span className="pc-hint">{way.note}</span>
-                  {way.heldBack && way.id !== r.connect && <span className="pc-hint" role="status">Held back on this way of connecting until a check passes on it: {way.heldBack}</span>}
-                </span>} />
+              <label key={way.id} className="fb-keep">
+                <input type="radio" name={`runner-${r.id}`} checked={r.connect === way.id} disabled={!way.available} onChange={() => void send("/api/runners/set", { id: r.id, connect: way.id })} />
+                {way.label}
+                <span className="field-hint">{way.note}</span>
+                {way.heldBack && way.id !== r.connect && <span className="field-hint" role="status">Held back on this way of connecting until a check passes on it: {way.heldBack}</span>}
+              </label>
             ))}
-            {r.ways.length === 1 && <span className="pc-hint">{r.name} can only use its own account.</span>}
+            {r.ways.length === 1 && <span className="field-hint">{r.name} can only use its own account.</span>}
           </fieldset>
           {!r.ready && (r.problem || r.hint) && <p className="set-note" role="status"><b>{r.problem}</b> {r.hint}</p>}
           {r.selfTest && !r.selfTest.unsafe && (r.selfTest.ran || r.ready) && (
@@ -56,22 +58,25 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
           )}
           {r.toldApart && <p className="set-note">{r.toldApart}</p>}
           {r.ready && (
-            <div className="pc-field"><span className="pc-label">Its models</span>
-              <span className="pc-hint">They're in every model picker under “{r.name} (CLI)”. Auto only picks the ones you tick{r.connect === "signin" ? ", and counts them as costing nothing" : ""}.</span>
+            <div className="field">Its models
+              <span className="field-hint">They're in every model picker under “{r.name} (CLI)”. Auto only picks the ones you tick{r.connect === "signin" ? ", and counts them as costing nothing" : ""}.</span>
               <div className="auto-pick-list">
                 {r.models.map((m) => (
-                  <Toggle key={m.id} className="auto-pick-item" checked={m.auto} disabled={busy || away} aria-label={`Auto may use ${m.name} through ${r.name}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, model: m.id, auto: ev.target.checked })} label={<span>{m.name}</span>} />
+                  <label key={m.id} className="auto-pick-item">
+                    <input type="checkbox" checked={m.auto} disabled={busy || away} aria-label={`Auto may use ${m.name} through ${r.name}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, model: m.id, auto: ev.target.checked })} />
+                    <span>{m.name}</span>
+                  </label>
                 ))}
               </div>
             </div>
           )}
           <div className="set-actions">
-            <Button small disabled={busy || away} onClick={() => void send("/api/runners/check", { id: r.id })}>{busy ? "Checking…" : "Check again"}</Button>
-            <span className="pc-hint">Checking starts the CLI and makes a real model request or two, {r.connect === "signin" ? `on your ${r.name} account` : "billed to that key"}.</span>
+            <button type="button" className="btn small" disabled={busy || away} onClick={() => void send("/api/runners/check", { id: r.id })}>{busy ? "Checking…" : "Check again"}</button>
+            <span className="field-hint">Checking starts the CLI and makes a real model request or two, {r.connect === "signin" ? `on your ${r.name} account` : "billed to that key"}.</span>
           </div>
         </>
       )}
-      {error && <Banner tone="bad" title={error} />}
+      {error && <div className="form-error" role="alert">{error}</div>}
     </section>
   );
 }
@@ -89,7 +94,7 @@ export function Runners({ stamp, away, refresh }: { stamp: string; away: boolean
       <p className="set-note">A runner is another company's coding CLI, run on this machine as {w("crew")}. It uses the account you signed that CLI in with (your subscription there, so no dollar cost here), or, where the CLI allows it, an API key connected above, which is metered like any other key. Sign in to a CLI in the CLI itself: its credentials never pass through the {w("camp")}.</p>
       {list?.map((r) => <Runner key={r.id} r={r} away={away} changed={changed} />)}
       {!list && !error && <p className="set-note">Looking…</p>}
-      {error && <Banner tone="bad" title={error} />}
+      {error && <div className="form-error" role="alert">{error}</div>}
     </>
   );
 }

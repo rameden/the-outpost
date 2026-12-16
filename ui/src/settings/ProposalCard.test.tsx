@@ -5,7 +5,7 @@ import type { Proposal } from "../types/camp.ts";
 import { ProposalCard } from "./ProposalCard.tsx";
 import { a } from "../utils/words.ts";
 import { MemoryLines } from "./MemoryLines.tsx";
-import { diffRows, keep, state, tidy } from "./memory.fixtures.ts";
+import { keep, state, tidy } from "./memory.fixtures.ts";
 
 const posts: { path: string; body: any }[] = [];
 let answer: (path: string) => Response = () => new Response(JSON.stringify({ ok: true }));
@@ -44,13 +44,13 @@ test("what's waiting, as the Inbox shows it: a tidy you can read, edit and appro
   expect(t.getByText(/^Duplicates merged and superseded lines dropped/)).toBeTruthy();
   expect(t.queryByRole("status")).toBeNull();
   // The draft shows as the Files view shows a diff, against what's there now: every old line goes, the two new ones come.
-  const diff = () => diffRows(t.getByRole("table"));
+  const diff = () => [...t.getByRole("table", { name: /^Changes in Scribe's memory/ }).querySelectorAll("[role=row]")].map((r) => [...r.querySelectorAll("[role=cell]")].map((c) => c.textContent).join(" | "));
   expect(diff()).toEqual(["- a | - 2026-01-05 Use British spelling", "- b | - 2026-01-09 Headings in sentence case", "- c | ", "- d | "]);
   expect(t.getByLabelText("2 added, 4 removed")).toBeTruthy();
   // In one column, as git prints it.
   fireEvent.click(t.getByRole("button", { name: "Unified" }));
   expect(diff()).toEqual(["- a", "- b", "- c", "- d", "- 2026-01-05 Use British spelling", "- 2026-01-09 Headings in sentence case"]);
-  expect(t.getAllByRole("row").map((r) => r.querySelector(".pc-diff__sign")!.getAttribute("data-kind"))).toEqual(["del", "del", "del", "del", "add", "add"]);
+  expect([...t.getAllByRole("row")].map((r) => r.className)).toEqual(["fv-u-row del", "fv-u-row del", "fv-u-row del", "fv-u-row del", "fv-u-row add", "fv-u-row add"]);
   fireEvent.click(t.getByRole("button", { name: "Split" }));
   expect(t.queryByLabelText("The tidied Scribe's memory")).toBeNull();
   fireEvent.click(t.getByRole("button", { name: "Edit the draft" }));
@@ -80,8 +80,8 @@ test("a merge asked for on the map waits in the Inbox: both lines, the one draft
   cards([merge]);
   const m = within(screen.getByRole("listitem", { name: "A merge in Scribe's memory" }));
   // Both lines against the one drafted for them, as a diff; the draft opens to edit.
-  expect(diffRows(m.getByRole("table")))
-    .toEqual(["Use British spelling | Use British spelling, in docs too", "Use British spelling in docs | "]);
+  expect([...m.getByRole("table").querySelectorAll("[role=row]")].map((r) => [...r.querySelectorAll("[role=cell]")].map((c) => c.textContent).join(" | ")))
+    .toEqual(["Use British spelling | ", "Use British spelling in docs | Use British spelling, in docs too"]);
   fireEvent.click(m.getByRole("button", { name: "Edit the draft" }));
   expect((m.getByLabelText("The merged line") as HTMLTextAreaElement).value).toBe("Use British spelling, in docs too");
   fireEvent.change(m.getByLabelText("The merged line"), { target: { value: "British spelling everywhere" } });
@@ -127,11 +127,11 @@ test("an update that replaces what a note said shows what it replaces, old → n
   const additive: Proposal = { ...fold, id: "p8", mode: undefined, replacedSpecifics: undefined, replacedBy: undefined };
   const against: Proposal = { ...base, id: "p9", text: "Don't deploy to staging first any more", near: "Deploy to staging before every release", mode: "supersede" };
   cards([fold, additive, against]);
-  const [f, a, r] = screen.getAllByRole("listitem").filter((li) => li.getAttribute("aria-label")).map((li) => within(li));
+  const [f, a, r] = screen.getAllByRole("listitem").filter((li) => li.classList.contains("mem-wait")).map((li) => within(li));
   expect(f.getByText(/^Replaces:/).textContent).toBe("Replaces: 3000 → 8080");
   expect(f.getByText("3000", { selector: "code" })).toBeTruthy();
   // The note as it is against the update, the changed words marked.
-  expect([...f.getByRole("table").querySelectorAll(".pc-diff__code")].map((c) => c.textContent)).toEqual(["The dev server runs on port 3000", "The dev server runs on port 8080"]);
+  expect([...f.getAllByRole("cell")].map((c) => c.textContent)).toEqual(["The dev server runs on port 3000", "The dev server runs on port 8080"]);
   expect([...f.getByRole("table").querySelectorAll("mark")].map((x) => x.textContent)).toEqual(["3000", "8080"]);
   expect(a.queryByText(/^Replaces:/)).toBeNull();
   expect(r.getByText(/changes what a rule in force says/).textContent).toBe("This changes what a rule in force says: “Deploy to staging before every release”.");

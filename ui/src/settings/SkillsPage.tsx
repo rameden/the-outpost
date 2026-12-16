@@ -6,7 +6,6 @@ import { leadName, plural } from "../utils/format.ts";
 import { w, a as an } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { Icon } from "../components/bits.tsx";
-import { Button, Plate, PlateBody } from "../parts/parts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { SkillEditor } from "./SkillEditor.tsx";
@@ -21,7 +20,7 @@ export function SkillProposals({ S, onOpenInbox }: { S: CampState; onOpenInbox?:
   return (
     <p className="panel-note">
       Skills the {leadName()} proposed after {w("expeditions")}. Nothing goes live until you approve it.{" "}
-      {n ? <><b>{n} {plural(n, "proposal")} {n === 1 ? "is" : "are"} waiting.</b>{" "}{onOpenInbox && <Button variant="quiet" small onClick={onOpenInbox}>Answer {n === 1 ? "it" : "them"} in the Inbox</Button>}</> : "None is waiting."}
+      {n ? <><b>{n} {plural(n, "proposal")} {n === 1 ? "is" : "are"} waiting.</b>{" "}{onOpenInbox && <button type="button" className="linkish" onClick={onOpenInbox}>Answer {n === 1 ? "it" : "them"} in the Inbox</button>}</> : "None is waiting."}
     </p>
   );
 }
@@ -54,19 +53,15 @@ export function InstalledSkills({ S, refresh }: { S: CampState; refresh: () => v
           <div className="set-sub">{label(o)}</div>
           <ul className="list">
             {S.installedSkills.filter((s) => s.owner === o).map((s) => (
-              <li key={s.path}>
-                <Plate title={<><Icon name="bolt" /> {s.name}</>}
-                  foot={<>
-                    <Button variant="quiet" small title="Change this skill's instructions, or the files beside them" onClick={() => setEditing({ owner: s.owner, name: s.name })}>Edit</Button>
-                    <Button variant="quiet" small title="Take this skill off the disk" onClick={() => setAsking({ owner: s.owner, name: s.name })}>Remove</Button>
-                  </>}>
-                  <PlateBody>
-                    <div className="meta">{s.description || "No description."}</div><div className="meta"><code>{s.path}</code></div>
-                    {s.commands?.length > 0 && <div className="meta skill-commands">Runs without asking: {s.commands.map((c) => <code key={c}>{c}</code>)}</div>}
-                  </PlateBody>
-                  <SkillStanding skill={s} refresh={refresh} />
-                  <AlwaysOn S={S} skill={s} refresh={refresh} />
-                </Plate></li>
+              <li key={s.path} className="card"><div className="card-top"><span className="who"><Icon name="bolt" /> {s.name}</span>
+                  <span className="skill-actions">
+                    <button type="button" className="linkish" title="Change this skill's instructions, or the files beside them" onClick={() => setEditing({ owner: s.owner, name: s.name })}>Edit</button>
+                    <button type="button" className="linkish" title="Take this skill off the disk" onClick={() => setAsking({ owner: s.owner, name: s.name })}>Remove</button>
+                  </span></div>
+                <div className="meta">{s.description || "No description."}</div><div className="meta"><code>{s.path}</code></div>
+                {s.commands?.length > 0 && <div className="meta skill-commands">Runs without asking: {s.commands.map((c) => <code key={c}>{c}</code>)}</div>}
+                <SkillStanding skill={s} refresh={refresh} />
+                <AlwaysOn S={S} skill={s} refresh={refresh} /></li>
             ))}
           </ul>
         </div>

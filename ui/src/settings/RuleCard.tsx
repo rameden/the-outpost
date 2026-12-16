@@ -3,11 +3,10 @@
 // is, edit it first, or turn it down with a reason (remembered, so it isn't proposed again).
 // ProposalCard.tsx shows one of these for a rule proposal; the Inbox and the Memory page list them.
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import type { RuleChangeKind, RuleProposal } from "../types/camp.ts";
-import { Banner, Button, CodeBlock, Field, Input, Plate, PlateBody, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
 import { HoldNote } from "./AutoChanges.tsx";
 import { DraftDiff } from "./DraftDiff.tsx";
 
@@ -39,8 +38,8 @@ export function NeverRetire({ id, on, then }: { id: string; on: boolean; then: (
   };
   return (
     <>
-      <Toggle className="rule-never" label="Never retire on its own" checked={on} disabled={busy} onChange={(ev) => void flip(ev.target.checked)} />
-      {error && <Banner tone="bad" title={error} />}
+      <label className="rule-never"><input type="checkbox" checked={on} disabled={busy} onChange={(ev) => void flip(ev.target.checked)} /> Never retire on its own</label>
+      {error && <div className="form-error" role="alert">{error}</div>}
     </>
   );
 }
@@ -65,63 +64,83 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
   };
   const long = writes && text.trim().length > RULE_MAX;
   const failed = error || p.failed;
-  const side = (tag: ReactNode, children: ReactNode) => <div className="rule-side"><span className="pc-label">{tag}</span>{children}</div>;
   return (
-    <li aria-label={`${TITLE[p.change]} ${p.name}`}>
-      <Plate tone="wait" title={TITLE[p.change]} stamp={<Stamp tone="wait">Needs you</Stamp>}
-        foot={refusing ? <>
-          <Input aria-label="Why not" value={reason} placeholder="Why not? (optional, so it isn't proposed again)" onChange={(ev) => setReason(ev.target.value)} />
-          <Button small disabled={busy} onClick={() => settle("dismiss")}>Turn it down</Button>
-          <Button variant="quiet" small disabled={busy} onClick={() => { setRefusing(false); setReason(""); }}>Cancel</Button>
-        </> : <>
-          <Button small variant="primary" disabled={busy || (writes && (!text.trim() || long))} onClick={() => settle("approve")}>{APPROVE[p.change]}</Button>
-          <Button small disabled={busy} onClick={() => setRefusing(true)}>Turn down…</Button>
-        </>}>
-        <PlateBody>
-          <div className="mem-card">
-            <p className="pc-meta">{p.name}{p.to && <> to {p.toName === "everyone" ? "everyone's rules" : `${p.toName}'s rules`}</>}{p.by && <> · proposed by {BY[p.by] ?? p.by}</>}</p>
-            {writes && p.before.length > 0 ? (
-              // A rewrite of rules already in force: shown as a diff against them.
-              <div className="rule-side">
-                <DraftDiff before={p.before.join("\n")} text={text} onText={setText} name={p.name} field="The rule" rows={2} />
-                <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
-              </div>
-            ) : (
+    <li className="mem-wait rule-wait" aria-label={`${TITLE[p.change]} ${p.name}`}>
+      <div className="mem-wait-head">
+        <b>{TITLE[p.change]}</b>
+        <span>{p.name}{p.to && <> to {p.toName === "everyone" ? "everyone's rules" : `${p.toName}'s rules`}</>}{p.by && <> · proposed by {BY[p.by] ?? p.by}</>}</span>
+      </div>
+      {writes && p.before.length > 0 ? (
+        // A rewrite of rules already in force: shown as a diff against them.
+        <div className="rule-side">
+          <DraftDiff before={p.before.join("\n")} text={text} onText={setText} name={p.name} field="The rule" rows={2} />
+          <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
+        </div>
+      ) : (
+        <>
+          {p.before.length > 0 && (
+            <div className="rule-side">
+              <span className="rule-tag">{p.before.length > 1 ? "The rules now" : "The rule now"}</span>
+              <ul className="rule-before">{p.before.map((b, i) => <li key={i}>{b}</li>)}</ul>
+            </div>
+          )}
+          <div className="rule-side">
+            <span className="rule-tag">{p.change === "retire" ? "After" : p.change === "add" ? "The rule" : "Becomes"}</span>
+            {writes ? (
               <>
-                {p.before.length > 0 && side(p.before.length > 1 ? "The rules now" : "The rule now", <ul className="rule-before">{p.before.map((b, i) => <li key={i}>{b}</li>)}</ul>)}
-                {side(p.change === "retire" ? "After" : p.change === "add" ? "The rule" : "Becomes", writes ? (
-                  <>
-                    <TextArea rows={2} value={text} aria-label="The rule" onChange={(ev) => setText(ev.target.value)} />
-                    <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
-                  </>
-                ) : p.change === "retire" ? <p className="rule-gone">No longer loaded. It waits a week in the archive in case it's needed again.</p>
-                  : <p className="rule-after">{p.after}</p>)}
+                <textarea rows={2} value={text} aria-label="The rule" onChange={(ev) => setText(ev.target.value)} />
+                <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
               </>
-            )}
-            {writes && (
-              <Field label={<>Why <span className="pc-meta">(shown here, never in a prompt)</span></>}>
-                <Input type="text" value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder="The reason for it, in a sentence" />
-              </Field>
-            )}
-            {p.change === "retire" && p.rules?.length === 1 && <NeverRetire id={p.rules[0]} on={false} then={() => settle("dismiss", "You marked it never to retire on its own.")} />}
-            {p.reason && <p className="mem-wait-note">Why {p.change === "trade" ? "retire the old one" : p.change === "reword" ? "reword it" : "retire it"}: {p.reason}</p>}
-            {!writes && p.why && <p className="mem-wait-note">Its why: {p.why}</p>}
-            {p.skill && side(`${p.change === "split" ? "Approving moves its steps into a skill" : "Approving adds its steps as a skill too"}: ${p.skill.owner}/${p.skill.name}`, <CodeBlock lang="Skill steps">{p.skill.instructions}</CodeBlock>)}
-            {p.replaces.length > 0 && side(p.replaces.length === 1 ? "Approving takes out this note" : `Approving takes out these ${p.replaces.length} notes`,
-              <ul className="mem-left">{p.replaces.map((n, i) => <li key={i}>{n.text} <span className="meta">({whereName(n.where)})</span></li>)}</ul>)}
-            {p.evidence.length > 0 && side("From", (
-              <ul className="mem-left rule-evidence">{p.evidence.map((e, i) => (
-                <li key={i}>
-                  {e.thread ? <Button variant="quiet" small title="Open that conversation" onClick={() => say({ do: "open-conversation", id: e.thread! })}>{e.title || "a conversation"}</Button>
-                    : e.kind === "note" ? <>a note: {e.text}</> : <>{e.kind}{e.text ? `: ${e.text}` : ""}</>}
-                </li>
-              ))}</ul>
-            ))}
-            <HoldNote p={p} />
-            {failed && <Banner tone="bad" title={failed} />}
+            ) : p.change === "retire" ? <p className="rule-gone">No longer loaded. It waits a week in the archive in case it's needed again.</p>
+              : <p className="rule-after">{p.after}</p>}
           </div>
-        </PlateBody>
-      </Plate>
+        </>
+      )}
+      {writes && (
+        <label className="rule-why">Why <span className="meta">(shown here, never in a prompt)</span>
+          <input type="text" value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder="The reason for it, in a sentence" />
+        </label>
+      )}
+      {p.change === "retire" && p.rules?.length === 1 && <NeverRetire id={p.rules[0]} on={false} then={() => settle("dismiss", "You marked it never to retire on its own.")} />}
+      {p.reason && <p className="mem-wait-note">Why {p.change === "trade" ? "retire the old one" : p.change === "reword" ? "reword it" : "retire it"}: {p.reason}</p>}
+      {!writes && p.why && <p className="mem-wait-note">Its why: {p.why}</p>}
+      {p.skill && (
+        <div className="rule-side">
+          <span className="rule-tag">{p.change === "split" ? "Approving moves its steps into a skill" : "Approving adds its steps as a skill too"}: {p.skill.owner}/{p.skill.name}</span>
+          <pre className="mem-before">{p.skill.instructions}</pre>
+        </div>
+      )}
+      {p.replaces.length > 0 && (
+        <div className="rule-side">
+          <span className="rule-tag">{p.replaces.length === 1 ? "Approving takes out this note" : `Approving takes out these ${p.replaces.length} notes`}</span>
+          <ul className="mem-left">{p.replaces.map((n, i) => <li key={i}>{n.text} <span className="meta">({whereName(n.where)})</span></li>)}</ul>
+        </div>
+      )}
+      {p.evidence.length > 0 && (
+        <div className="rule-side">
+          <span className="rule-tag">From</span>
+          <ul className="mem-left rule-evidence">{p.evidence.map((e, i) => (
+            <li key={i}>
+              {e.thread ? <button type="button" className="linkish" title="Open that conversation" onClick={() => say({ do: "open-conversation", id: e.thread! })}>{e.title || "a conversation"}</button>
+                : e.kind === "note" ? <>a note: {e.text}</> : <>{e.kind}{e.text ? `: ${e.text}` : ""}</>}
+            </li>
+          ))}</ul>
+        </div>
+      )}
+      <HoldNote p={p} />
+      {failed && <div className="form-error" role="alert">{failed}</div>}
+      {refusing ? (
+        <div className="mem-wait-actions">
+          <input type="text" className="rule-reason" aria-label="Why not" value={reason} placeholder="Why not? (optional, so it isn't proposed again)" onChange={(ev) => setReason(ev.target.value)} />
+          <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Turn it down</button>
+          <button type="button" className="btn small" disabled={busy} onClick={() => { setRefusing(false); setReason(""); }}>Cancel</button>
+        </div>
+      ) : (
+        <div className="mem-wait-actions">
+          <button type="button" className="btn small primary" disabled={busy || (writes && (!text.trim() || long))} onClick={() => settle("approve")}>{APPROVE[p.change]}</button>
+          <button type="button" className="btn small" disabled={busy} onClick={() => setRefusing(true)}>Turn down…</button>
+        </div>
+      )}
     </li>
   );
 }
@@ -144,8 +163,8 @@ export function ApproveRules({ list, refresh }: { list: RuleProposal[]; refresh:
   };
   return (
     <>
-      <Button small disabled={busy} onClick={() => void run()}>{busy ? "Approving…" : `Approve all ${list.length} rule changes`}</Button>
-      {error && <Banner tone="bad" title={error} />}
+      <button type="button" className="btn small" disabled={busy} onClick={() => void run()}>{busy ? "Approving…" : `Approve all ${list.length} rule changes`}</button>
+      {error && <div className="form-error" role="alert">{error}</div>}
     </>
   );
 }

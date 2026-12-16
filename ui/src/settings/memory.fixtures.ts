@@ -22,10 +22,3 @@ export const tidy: Proposal = { id: "p1", kind: "tidy", where: "agent:scribe", n
 export const keep: Proposal = { id: "p2", kind: "keep", where: "about", name: "About you", created: "2026-03-02T11:00:00Z", text: "Wants a test with every change", run: "r9", thread: "t9", title: "Add the share button" };
 export const state = (memoryProposals: Proposal[] = [], care: { tidy: boolean; suggest: boolean; generalFeedback?: boolean } = { tidy: true, suggest: false }) => ({ memory: [about, scribe, scout], memoryProposals, settings: { memoryCare: care },
   characters: [{ id: "scribe", name: "Scribe" }, { id: "scout", name: "Scout" }], history: { projects: [{ id: "general", name: "General" }, { id: "web", name: "Web app" }], conversations: [] } }) as unknown as CampState;
-
-// What a Banner says, without its glyph.
-export const said = (banner: HTMLElement) => banner.querySelector(".pc-banner__body")?.textContent ?? "";
-
-// A Diff's lines as text: each row's code cells (old, then new in the split layout) joined with " | ".
-export const diffRows = (scope: HTMLElement) => [...scope.querySelectorAll(".pc-diff__table tr")].filter((r) => !r.classList.contains("pc-diff__hunk"))
-  .map((r) => [...r.querySelectorAll(".pc-diff__code")].map((c) => c.textContent).join(" | "));

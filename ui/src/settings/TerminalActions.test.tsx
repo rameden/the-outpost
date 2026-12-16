@@ -54,6 +54,6 @@ test("five at most; they can be reordered and removed; what the camp refuses is 
   fireEvent.change(card(1).getByLabelText("Quick action 1: name"), { target: { value: "" } });
   answer = () => new Response(JSON.stringify({ error: "Quick action 1 needs a name." }), { status: 400 });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect((await screen.findByRole("alert")).querySelector(".pc-banner__body")!.textContent).toBe("Quick action 1 needs a name.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Quick action 1 needs a name.");
   expect(names()).toEqual(["", "A", "C", "D"]); // still what you had
 });

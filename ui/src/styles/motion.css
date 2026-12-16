@@ -10,15 +10,16 @@
 .presence { display: contents; }
 @media (prefers-reduced-motion: no-preference) {
   /* Overlays: the dimmed backdrop fades, and what's on it settles into place. */
-  .drawer-backdrop { animation: fade-in var(--enter) ease-out; }
+  .drawer-backdrop, .settings-backdrop { animation: fade-in var(--enter) ease-out; }
   .dialog { animation: dialog-in var(--enter) var(--ease); }
   .drawer { animation: drawer-in 240ms var(--ease); }
-  .presence.leaving .drawer-backdrop { animation: fade-out var(--leave) ease-in forwards; }
+  .settings { animation: rise-in var(--enter) var(--ease); }
+  .presence.leaving :is(.drawer-backdrop, .settings-backdrop) { animation: fade-out var(--leave) ease-in forwards; }
   .presence.leaving .dialog { animation: dialog-out var(--leave) ease-in forwards; }
   .dialog.palette { animation-name: palette-in; }
   .presence.leaving .dialog.palette { animation-name: palette-out; }
   .presence.leaving .drawer { animation: drawer-out var(--leave) ease-in forwards; }
-  .presence.leaving .settings { animation: fade-out var(--leave) ease-in forwards; } /* Settings comes in with the catalog Overlay's own fade */
+  .presence.leaving .settings { animation: rise-out var(--leave) ease-in forwards; }
 
   /* Menus open from where they're anchored. They close at once: a menu that lingers gets in the way. */
   .popover { animation: pop-up 130ms var(--ease); transform-origin: bottom left; }

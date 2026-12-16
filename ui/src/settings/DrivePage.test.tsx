@@ -4,10 +4,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AutomaticPage, AutomaticSummary } from "./DrivePage.tsx";
 import { S, camp, page } from "./drive.fixtures.ts";
 
-// A TimeInput is hour, minute and AM/PM parts: what it reads as, and a key pressed on one of them.
-const parts = (el: HTMLElement) => ["Hours", "Minutes", "AM or PM"].map((n) => within(el).getByRole("spinbutton", { name: n }).getAttribute("aria-valuetext"));
-const press = (el: HTMLElement, part: string, key: string) => fireEvent.keyDown(within(el).getByRole("spinbutton", { name: part }), { key });
-
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 test("Automatic work: the brief and its time, the retro, the watch on your pull requests, and the trigger that turns feedback into work", async () => {
@@ -18,9 +14,9 @@ test("Automatic work: the brief and its time, the retro, the watch on your pull 
   const row = async (name: string) => (await screen.findByText(name)).closest(".set-row") as HTMLElement;
 
   const brief = await row("Morning brief");
-  expect(parts(within(brief).getByRole("group", { name: "When the morning brief is written" }))).toEqual(["8", "00", "AM"]);
-  press(within(brief).getByRole("group", { name: "When the morning brief is written" }), "Hours", "ArrowDown");
-  await waitFor(() => expect(asked).toContain('POST /api/drive {"briefAt":"07:00"}'));
+  expect(within(brief).getByLabelText("When the morning brief is written").getAttribute("value")).toBe("08:00");
+  fireEvent.change(within(brief).getByLabelText("When the morning brief is written"), { target: { value: "07:30" } });
+  await waitFor(() => expect(asked).toContain('POST /api/drive {"briefAt":"07:30"}'));
   fireEvent.click(within(brief).getByRole("checkbox"));
   await waitFor(() => expect(asked).toContain('POST /api/drive {"brief":false}'));
   fireEvent.click(within(brief).getByRole("button", { name: "Write one now" }));
@@ -67,14 +63,14 @@ test("Night shift: off until you switch it on, with its hours, a run on request 
   expect(row.textContent).toMatch(/Small changes to memory happen on their own and can be undone for 7 days; the rest wait for you to approve\./);
   expect(row.textContent).toMatch(/at most eight small model calls a night, and waits while your usage limit is used up/);
   expect((within(row).getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
-  expect(within(row).queryByRole("group", { name: "When the night shift may start" })).toBeNull(); // no hours to set while it's off
+  expect(within(row).queryByLabelText("When the night shift may start")).toBeNull(); // no hours to set while it's off
   expect(row.textContent).not.toMatch(/Last night shift/);
   fireEvent.click(within(row).getByRole("checkbox"));
   await waitFor(() => expect(asked).toContain('POST /api/drive {"night":true}'));
   fireEvent.click(within(row).getByRole("button", { name: "Run it now" }));
   await waitFor(() => expect(asked).toContain("POST /api/night {}"));
   // It comes after the ticket debrief, as its own row.
-  const titles = [...document.querySelectorAll(".set-row .set-label .pc-label")].map((b) => b.textContent);
+  const titles = [...document.querySelectorAll(".set-row .set-label > b")].map((b) => b.textContent);
   expect(titles.indexOf("Night shift")).toBe(titles.indexOf("Ticket debrief") + 1);
 });
 
@@ -84,12 +80,12 @@ test("Night shift, switched on: its two times can be changed, and the last night
   render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
   const row = (await screen.findByText("Night shift")).closest(".set-row") as HTMLElement;
   expect((within(row).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
-  const from = within(row).getByRole("group", { name: "When the night shift may start" }), to = within(row).getByRole("group", { name: "When the night shift stops" });
-  expect([parts(from), parts(to)]).toEqual([["11", "00", "PM"], ["5", "30", "AM"]]);
-  press(from, "Hours", "ArrowDown");
-  await waitFor(() => expect(asked).toContain('POST /api/drive {"nightFrom":"22:00"}'));
-  press(to, "Minutes", "ArrowDown");
-  await waitFor(() => expect(asked).toContain('POST /api/drive {"nightTo":"05:25"}'));
+  const from = within(row).getByLabelText("When the night shift may start") as HTMLInputElement, to = within(row).getByLabelText("When the night shift stops") as HTMLInputElement;
+  expect([from.value, to.value]).toEqual(["23:00", "05:30"]);
+  fireEvent.change(from, { target: { value: "00:30" } });
+  await waitFor(() => expect(asked).toContain('POST /api/drive {"nightFrom":"00:30"}'));
+  fireEvent.change(to, { target: { value: "04:00" } });
+  await waitFor(() => expect(asked).toContain('POST /api/drive {"nightTo":"04:00"}'));
   expect(row.textContent).toMatch(/Last night shift, .+: Drafted shorter versions of 2 memories, listed 5 old lines worth a look\./);
 });
 
@@ -98,17 +94,17 @@ test("Automatic work: each row says what it does in one line, and keeps the rest
   render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
   const brief = (await screen.findByText("Morning brief")).closest(".set-row") as HTMLElement;
   expect(within(brief).getByText("Each weekday, where your work stands: what's waiting on you, your tickets and your latest notes.")).toBeTruthy();
-  const more = brief.querySelector(".pc-disc") as HTMLElement;
-  expect(more.getAttribute("data-open")).toBeNull();
-  expect(more.querySelector(".pc-disc__head")!.textContent).toBe("▸How it works");
-  expect(more.querySelector(".pc-disc__body")!.textContent).toMatch(/no model is called/);
+  const more = brief.querySelector("details.set-more") as HTMLDetailsElement;
+  expect(more.open).toBe(false);
+  expect(more.querySelector("summary")!.textContent).toBe("How it works");
+  expect(more.textContent).toMatch(/no model is called/);
   // Every row has both: the line, and the longer account.
   const rows = [...document.querySelectorAll(".unasked-page .set-row")];
-  expect(rows.map((r) => r.querySelector(".set-label .pc-label")!.textContent)).toEqual(["Pause everything", "Morning brief", "AI news in the brief", "Weekly retro", "Ticket debrief", "Night shift", "Your pull requests", "Feedback on a pull request starts work"]);
+  expect(rows.map((r) => r.querySelector(".set-label > b")!.textContent)).toEqual(["Pause everything", "Morning brief", "AI news in the brief", "Weekly retro", "Ticket debrief", "Night shift", "Your pull requests", "Feedback on a pull request starts work"]);
   for (const r of rows) {
-    expect(r.querySelector(".set-help .pc-hint")!.textContent!.length).toBeGreaterThan(20);
-    expect(r.querySelectorAll(".pc-disc > .pc-disc__head")).toHaveLength(1);
-    expect((r.querySelector(".pc-disc__body") as HTMLElement).hidden).toBe(true);
+    expect(r.querySelector(".set-label > p")!.textContent!.length).toBeGreaterThan(20);
+    expect(r.querySelectorAll("details.set-more > summary")).toHaveLength(1);
+    expect((r.querySelector("details.set-more") as HTMLDetailsElement).open).toBe(false);
   }
   expect(screen.getByText(/^What the camp does before you ask/).textContent).toMatch(/nothing is kept or sent until you approve it\.$/);
 });

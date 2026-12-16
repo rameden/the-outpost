@@ -107,7 +107,8 @@
 .jira-write-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .jira-moment { display: grid; gap: 6px; align-content: start; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 
-.skill-import-body { display: grid; gap: 10px; padding: var(--space-3) var(--space-4); }
+.skill-import .card { display: grid; gap: 10px; }
+.skill-import details > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .skill-import pre.raw { max-height: 260px; overflow: auto; }
 .skill-files { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 13px; }
 .skill-files li { display: flex; justify-content: space-between; gap: 12px; }
@@ -127,10 +128,10 @@
 .skill-editor-file:hover:not(:disabled) { background: var(--surface-2); }
 .skill-editor-file.on { border-color: var(--accent); }
 .skill-editor-file:disabled { color: var(--faint); }
-.skill-editor-files .pc-input { margin-top: 6px; font: 13px var(--mono); min-width: 0; }
+.skill-editor-files input { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--field); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 13px var(--mono); min-width: 0; }
 .skill-editor-add { margin-top: 6px; text-align: left; padding: 4px 8px; font-size: 13px; }
 .skill-editor-text { width: 100%; height: 100%; border: 0; outline: 0; resize: none; padding: 14px 16px; background: var(--bg); color: var(--text); font: 13px/1.6 var(--mono); tab-size: 2; }
-.skill-editor > .pc-banner { margin: 0; border-top: 1px solid var(--border); }
+.skill-editor > .form-error { margin: 0; padding: 8px 16px; border-top: 1px solid var(--border); }
 .skill-editor .dialog-actions { align-items: center; }
 .skill-editor-note { margin-right: auto; min-width: 0; }
 @media (max-width: 720px) { .skill-editor-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } .skill-editor-files { border-right: 0; border-bottom: 1px solid var(--border); max-height: 120px; } }

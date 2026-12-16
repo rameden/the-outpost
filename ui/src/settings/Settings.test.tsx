@@ -28,12 +28,20 @@ test("the nav moves between sections and Escape closes", () => {
   expect(onClose).toHaveBeenCalled();
 });
 
-test("it's a full-screen view, the catalog's Overlay, that says where you are in it", () => {
-  show("approvals");
+test("it's a modal over the camp: clicking outside closes it, clicking or dragging inside doesn't", () => {
+  const { onClose } = show("general");
   const dialog = screen.getByRole("dialog", { name: "Settings" });
-  expect(dialog.classList.contains("pc-overlay")).toBe(true);
-  const crumbs = screen.getByRole("navigation", { name: "Where you are in Settings" });
-  expect(within(crumbs).getByText("Approvals").getAttribute("aria-current")).toBe("page");
+  const backdrop = dialog.parentElement!;
+  expect(backdrop.className).toBe("settings-backdrop");
+
+  fireEvent.mouseDown(dialog); fireEvent.click(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+  // A text selection that starts in a field and ends outside isn't a click outside.
+  fireEvent.mouseDown(screen.getByText("What runs the crew")); fireEvent.click(backdrop);
+  expect(onClose).not.toHaveBeenCalled();
+
+  fireEvent.mouseDown(backdrop); fireEvent.click(backdrop);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 test("what moved to the Activity page, and the wiki's page, aren't sections here; Memory, Skills and Connectors still are", () => {
@@ -47,7 +55,7 @@ test("Automatic work is a section under Camp, and the nav carries no counts: wha
   const waiting = { ...camp(), skills: [{ owner: "scribe", name: "release-notes", description: "", body: "" }], memoryProposals: [{ id: "m1" }], inbox: [{ heading: "h", body: "b", seen: false }] } as unknown as CampState;
   const { setSection } = show("general", waiting);
   const nav = screen.getByRole("navigation", { name: "Settings sections" });
-  const group = [...nav.querySelectorAll(".set-group")].find((g) => g.querySelector(".pc-nav__sec")?.textContent === "Camp") as HTMLElement;
+  const group = [...nav.querySelectorAll(".set-group-title")].find((t) => t.textContent === "Camp")!.parentElement!;
   expect(within(group).getByRole("button", { name: "Automatic work" })).toBeTruthy();
   fireEvent.click(within(nav).getByRole("button", { name: "Automatic work" }));
   expect(setSection).toHaveBeenLastCalledWith("automatic");
@@ -109,7 +117,7 @@ test("General keeps to the camp's basics: looks, notifications and other devices
 test("the nav is grouped as Camp, Look & sound, Safety, Access, Knowledge, in that order", () => {
   show("general");
   const nav = screen.getByRole("navigation", { name: "Settings sections" });
-  const titles = [...nav.querySelectorAll(".set-group .pc-nav__sec")].map((e) => e.textContent);
+  const titles = [...nav.querySelectorAll(".set-group-title")].map((e) => e.textContent);
   expect(titles).toEqual(["Camp", "Look & sound", "Safety", "Access", "Knowledge"]);
 });
 

@@ -30,7 +30,7 @@ test("not connected: paste a key to connect, and a refused key says why", async 
   answer = () => new Response(JSON.stringify({ error: "ElevenLabs didn't accept that key." }), { status: 400 });
   fireEvent.change(screen.getByLabelText("ElevenLabs API key"), { target: { value: "sk_wrong" } });
   fireEvent.click(connect);
-  expect((await screen.findByRole("alert")).textContent).toContain("ElevenLabs didn't accept that key.");
+  expect((await screen.findByRole("alert")).textContent).toBe("ElevenLabs didn't accept that key.");
   expect(refresh).not.toHaveBeenCalled();
 
   answer = () => new Response(JSON.stringify({ ok: true }));

@@ -3,17 +3,17 @@
 // written and nothing in it runs), and only then do you install it: who gets it, and which of
 // its commands, if any, may run without asking.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { toBase64 } from "../services/upload.service.ts";
 import type { CampState, PackPreview } from "../types/camp.ts";
-import { Banner, Button, Disclosure, Field, FileDrop, Plate, Select, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
 
 import { w, a as an } from "../utils/words.ts";
 const MAX = 8 * 1024 * 1024;
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${Math.round(n / 102.4) / 10} KB`);
 
 export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void }) {
+  const pick = useRef<HTMLInputElement>(null);
   const [pack, setPack] = useState<PackPreview | null>(null);
   const [owner, setOwner] = useState("shared");
   const [scripts, setScripts] = useState<string[]>([]);
@@ -49,48 +49,48 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
     <div className="wiki-group skill-import">
       <h4>Import a packaged skill</h4>
       <p>A <code>.skill</code> file is a zip of a skill's folder: its SKILL.md, with any scripts and reference pages beside it. Choosing one only opens it for you to look at.</p>
-      {!pack && <div className="card-actions"><FileDrop compact multiple={false} accept=".skill,.zip,application/zip" buttonLabel={busy ? "Opening…" : "Choose a .skill file…"} disabled={busy} onFiles={(f) => void open(f[0])} />{done && <span className="meta" role="status">{done}</span>}</div>}
+      <input ref={pick} type="file" accept=".skill,.zip,application/zip" hidden aria-label="A .skill file" onChange={(ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) void open(f); }} />
+      {!pack && <div className="card-actions"><button type="button" className="btn small" disabled={busy} onClick={() => pick.current?.click()}>{busy ? "Opening…" : "Choose a .skill file…"}</button>{done && <span className="meta" role="status">{done}</span>}</div>}
       {pack && (
-        <form aria-label={`Install ${pack.name}`} onSubmit={(ev) => { ev.preventDefault(); void install(); }}>
-          <Plate title={pack.name} stamp={<Stamp tone={replaces ? "run" : "idle"}>{replaces ? "Replaces the one installed" : "Not installed yet"}</Stamp>}
-            foot={<>
-              <Button type="submit" small variant="primary" disabled={busy}>{busy ? "Installing…" : replaces ? "Replace the installed skill" : "Install"}</Button>
-              <Button small onClick={() => { setPack(null); setError(""); }}>Cancel</Button>
-            </>}>
-            <div className="skill-import-body">
-              <div className="meta">{pack.description}</div>
-              <Disclosure summary="SKILL.md"><pre className="raw">{pack.body}</pre></Disclosure>
-              <Disclosure summary={`${pack.files.length} ${pack.files.length === 1 ? "file" : "files"}`}>
-                <ul className="skill-files">{pack.files.map((f) => <li key={f.path}><code>{f.path}</code><span className="meta">{kb(f.size)}</span></li>)}</ul>
-                {pack.skipped.length > 0 && <div className="meta">Left out (hidden, or not a name a skill's file can have): {pack.skipped.join(", ")}</div>}
-              </Disclosure>
-              <Field label="Who gets it">
-                <Select value={owner} onChange={(ev) => setOwner(ev.target.value)}>
-                  <option value="shared">Everyone (shared)</option>
-                  {S.characters.map((c) => <option key={c.id} value={c.id}>{who(c.id)}</option>)}
-                </Select>
-              </Field>
-              {pack.scripts.length > 0 && (
-                <fieldset className="skill-scripts">
-                  <legend>Its scripts</legend>
-                  <div className="pc-hint">Ticked, a script runs without asking whenever {an("crew")} member calls it exactly as written, for as long as the file stays as it is now. Unticked, it asks you each time, like any other command. Read a script before you tick it: it runs as you, outside the sandbox.</div>
-                  {pack.scripts.map((s) => (
-                    <div key={s.file} className="skill-script">
-                      <Toggle label={<code>{s.runner} skills/{owner}/{pack.name}/{s.file}</code>} checked={scripts.includes(s.file)} onChange={(ev) => setScripts((l) => (ev.target.checked ? [...l, s.file] : l.filter((x) => x !== s.file)))} />
-                      <Disclosure summary="Read it"><pre className="raw">{s.text}</pre></Disclosure>
-                    </div>
-                  ))}
-                </fieldset>
-              )}
-              <Field label="Other commands it may run without asking" hint={<>Each is the start of a command. They apply to the whole {w("crew")} while the skill is installed, and go when it's removed. A command still has to be one simple command that stays inside the {w("camp")}; anything else asks as usual.</>}>
-                <TextArea aria-label="Other commands it may run without asking" rows={2} spellCheck={false} placeholder={"One per line, like: pnpm add"} value={commands} onChange={(ev) => setCommands(ev.target.value)} />
-              </Field>
-              {error && <Banner tone="bad" title={error} />}
-            </div>
-          </Plate>
+        <form className="card" aria-label={`Install ${pack.name}`} onSubmit={(ev) => { ev.preventDefault(); void install(); }}>
+          <div className="card-top"><span className="who">{pack.name}</span><span className={replaces ? "pill live" : "pill"}>{replaces ? "Replaces the one installed" : "Not installed yet"}</span></div>
+          <div className="meta">{pack.description}</div>
+          <details><summary>SKILL.md</summary><pre className="raw">{pack.body}</pre></details>
+          <details><summary>{pack.files.length} {pack.files.length === 1 ? "file" : "files"}</summary>
+            <ul className="skill-files">{pack.files.map((f) => <li key={f.path}><code>{f.path}</code><span className="meta">{kb(f.size)}</span></li>)}</ul>
+            {pack.skipped.length > 0 && <div className="meta">Left out (hidden, or not a name a skill's file can have): {pack.skipped.join(", ")}</div>}
+          </details>
+          <label className="field">Who gets it
+            <select value={owner} onChange={(ev) => setOwner(ev.target.value)}>
+              <option value="shared">Everyone (shared)</option>
+              {S.characters.map((c) => <option key={c.id} value={c.id}>{who(c.id)}</option>)}
+            </select>
+          </label>
+          {pack.scripts.length > 0 && (
+            <fieldset className="skill-scripts">
+              <legend>Its scripts</legend>
+              <div className="field-hint">Ticked, a script runs without asking whenever {an("crew")} member calls it exactly as written, for as long as the file stays as it is now. Unticked, it asks you each time, like any other command. Read a script before you tick it: it runs as you, outside the sandbox.</div>
+              {pack.scripts.map((s) => (
+                <div key={s.file} className="skill-script">
+                  <label className="dialog-check"><input type="checkbox" checked={scripts.includes(s.file)} onChange={(ev) => setScripts((l) => (ev.target.checked ? [...l, s.file] : l.filter((x) => x !== s.file)))} />
+                    <code>{s.runner} skills/{owner}/{pack.name}/{s.file}</code></label>
+                  <details><summary>Read it</summary><pre className="raw">{s.text}</pre></details>
+                </div>
+              ))}
+            </fieldset>
+          )}
+          <label className="field">Other commands it may run without asking
+            <textarea aria-label="Other commands it may run without asking" rows={2} spellCheck={false} placeholder={"One per line, like: pnpm add"} value={commands} onChange={(ev) => setCommands(ev.target.value)} />
+            <span className="field-hint">Each is the start of a command. They apply to the whole {w("crew")} while the skill is installed, and go when it's removed. A command still has to be one simple command that stays inside the {w("camp")}; anything else asks as usual.</span>
+          </label>
+          {error && <div className="form-error" role="alert">{error}</div>}
+          <div className="card-actions">
+            <button type="submit" className="btn small primary" disabled={busy}>{busy ? "Installing…" : replaces ? "Replace the installed skill" : "Install"}</button>
+            <button type="button" className="btn small" onClick={() => { setPack(null); setError(""); }}>Cancel</button>
+          </div>
         </form>
       )}
-      {!pack && error && <Banner tone="bad" title={error} />}
+      {!pack && error && <div className="form-error" role="alert">{error}</div>}
     </div>
   );
 }
