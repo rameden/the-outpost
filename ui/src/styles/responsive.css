@@ -3,7 +3,7 @@
   /* Narrow: there's no room for zones side by side, so they stack in order down a page that
      scrolls. History becomes a short strip, and the message box and terminal stay in reach. */
   .app { display: block; height: auto; }
-  .top { position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+  .pc-top { position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
   .app .split, .app .zone { display: block; }
   .app .zone-line { display: none; }
   .app .zone { border-bottom: 1px solid var(--border); }
@@ -22,17 +22,14 @@
 @media (max-width: 760px) {
   /* The header is one row: the name, what the camp is doing (it scrolls sideways, what needs you
      first), and the switches that still mean something when the zones are stacked. */
-  .top { padding: 8px 12px; gap: 10px; flex-wrap: nowrap; }
+  .pc-top { padding: 8px 12px; gap: 10px; flex-wrap: nowrap; }
   .outpost-logo .outpost-mark { width: 24px; height: 24px; }
   .outpost-title { font-size: 15px; }
   .outpost-sub { font-size: 10px; }
   .wide-only { display: none; }
   /* The message box is 15px, and iOS zooms the page in when a field under 16px is focused. */
   .mi { font-size: 16px; }
-  .top-right { flex: 1; gap: 6px; }
   .top-chips { flex: 1; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
-  .top-chips > .chip-status { order: -1; }
-  .top-chips > :is(.chip.needs, .chip.news, .chip.paused, .chip.credit, .chip.offline) { order: -2; }
   /* The crew wraps onto as many lines as it needs and never scrolls sideways: a chip is as wide as
      what it says (a name, and a status while there is one), up to the whole line. */
   .crew { padding: 8px 12px; }
@@ -57,13 +54,10 @@
   .app .side-drawer { display: block; }
   .side-drawer > .zone-rail.open { display: none; }
   /* Drawn like the other zones' bars on the stack (.zone.collapsed > .zone-rail). */
-  .hist-narrow-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 16px; border: 0; background: var(--surface); color: var(--muted); font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; text-align: left; cursor: pointer; }
-  .hist-narrow-toggle:hover { color: var(--accent); background: var(--surface-2); }
-  .hist-narrow-toggle .icon { flex: none; width: 15px; height: 15px; }
-  .hist-narrow-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .hist-narrow-toggle { display: flex; justify-content: flex-start; width: 100%; padding: 6px 16px; border-radius: 0; background: var(--surface); font: 600 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
   .history:not(.nav-open) { display: none; }
   .history.nav-open { display: flex; position: fixed; top: 0; left: 0; bottom: 0; z-index: 46; width: min(320px, 88vw); max-height: none; overflow-y: auto; box-shadow: var(--shadow-drawer); }
-  .hist-scrim { display: block; position: fixed; inset: 0; z-index: 45; padding: 0; border: 0; background: var(--scrim); cursor: default; }
+  .hist-scrim { display: block; position: fixed; inset: 0; z-index: 45; background: var(--scrim); }
 }
 .fb-row { display: inline-flex; align-items: center; gap: 2px; }
 .exp-foot .icon-btn { width: 30px; height: 28px; }
@@ -100,12 +94,7 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .status-msg.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
 .reply-bar b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .badge.follow { background: var(--info-soft); color: var(--info); }
-/* Running on extra-usage credit: charged, so it shows, but nothing is blocked. */
-.chip.credit { color: var(--text); border-color: var(--accent); cursor: pointer; }
 .limit-row .credit-live { color: var(--accent); font-weight: 600; }
-.chip.paused { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); cursor: pointer; }
-/* The camp has been unreachable for a while: says what to do, so it may run to two lines. */
-.chip.offline { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); height: auto; min-height: 30px; padding-block: 4px; white-space: normal; text-align: left; max-width: 420px; }
 .limits { margin-top: 10px; display: grid; gap: 8px; }
 .limit-row { font-size: 13px; color: var(--muted); }
 .limit-as-of { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; font-size: 12px; color: var(--faint); }

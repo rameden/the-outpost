@@ -13,7 +13,7 @@
 import { useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { glide, motionOK } from "../utils/motion.ts";
-import { Icon } from "./bits.tsx";
+import { Button, Count, CrewTag, Rail, type Crew as PartCrew } from "../parts/parts.tsx";
 import { AvatarCostume } from "./Costume.tsx";
 import { CrewPicture } from "./CrewPicture.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
@@ -21,6 +21,9 @@ import { cClass, cx, shortModel } from "../utils/format.ts";
 import { w, a as an, cap } from "../utils/words.ts";
 import type { CampState, Character } from "../types/camp.ts";
 import { statusLine, type CrewStatus } from "../feed/reducer.ts";
+
+// The crew the catalog has a colour for; anyone else is "other", in the colour the camp gave them (cClass).
+const CREW = new Set<string>(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
 
 export type OpenPicker = (c: Character, anchor: HTMLElement) => void;
 
@@ -66,7 +69,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
     <div className="crew-zone">
       <div className="crew-area">
         <div className={cx("crew-half", opened && "opened")}>
-          {opened && S && <div className="crew-head"><span>{w("Crew")}</span><span className="crew-tally">{S.characters.length}{busy > 0 && ` · ${busy} out`}</span></div>}
+          {opened && S && <div className="crew-head"><span className="pc-label">{w("Crew")}</span><Count>{S.characters.length}{busy > 0 && ` · ${busy} out`}</Count></div>}
           <section className={cx("crew", slim && "slim")} aria-label={`The ${w("crew")}`} ref={bar}>
             {S?.characters.map((c) => {
               const st: CrewStatus = crew[c.name] ?? { status: "idle", line: "" };
@@ -75,43 +78,44 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
               const several = out.length > 1;
               const outLines = several ? `\n${out.map((q) => `• ${q.brief || cap(an("quest"))}: ${q.waiting ? "waiting for your OK" : q.line || "working"}`).join("\n")}` : "";
               const statusText = statusLine(st, out);
+              const busyNow = st.status !== "idle";
+              // A member is a card (opened up) or a name in the strip: their tag opens their page, and
+              // what they're doing follows the name while they're doing it (always, on a card).
               return (
-                <div key={c.id} className={cx("member", cClass(c.name), st.status !== "idle" && st.status)} role="button" tabIndex={0}
-                  title={slim ? `${c.name}: ${statusText}${outLines}\n${shortModel(c.model)} · ${c.effort} · Lv ${Math.floor(xp / 50) + 1}\n${c.role}\nClick to open ${c.name}'s page.`
-                    : `${several ? `${statusText}${outLines}\n\n` : ""}${c.role}\n${c.personality ?? ""}\nClick to open ${c.name}'s page.`} aria-label={`Open ${c.name}'s page`}
-                  onClick={() => onOpenAgent(c.id)}
-                  onKeyDown={(ev) => { if ((ev.key === "Enter" || ev.key === " ") && ev.target === ev.currentTarget) { ev.preventDefault(); onOpenAgent(c.id); } }}>
-                  <div className="avatar" aria-hidden="true">{pictureOf(c.id, c.emoji)}<AvatarCostume name={c.name} /></div>
-                  <div className="member-main">
-                    <div className="member-name">
-                      <span>{c.name}</span>
-                      {several && <span className="member-count" aria-label={`${out.length} ${w("quests")} out`}>×{out.length}</span>}
-                      {c.custom && onEdit && (
-                        <button type="button" className="member-edit" aria-label={`Edit ${c.name}`} title={`Edit ${c.name}`}
-                          onClick={(ev) => { ev.stopPropagation(); onEdit(c); }}>✎</button>
-                      )}
-                      <span className="member-level" title={`${xp} XP`}>Lv {Math.floor(xp / 50) + 1}</span>
+                <div key={c.id} className={cx("member", cClass(c.name), busyNow && st.status)}>
+                  <CrewTag crew={CREW.has(c.id) ? c.id as PartCrew : "other"} className={cClass(c.name)}
+                    meta={busyNow || opened ? <span className="member-status">{statusText}</span> : undefined}
+                    title={slim ? `${c.name}: ${statusText}${outLines}\n${shortModel(c.model)} · ${c.effort} · Lv ${Math.floor(xp / 50) + 1}\n${c.role}\nClick to open ${c.name}'s page.`
+                      : `${several ? `${statusText}${outLines}\n\n` : ""}${c.role}\n${c.personality ?? ""}\nClick to open ${c.name}'s page.`} aria-label={`Open ${c.name}'s page`}
+                    onClick={() => onOpenAgent(c.id)}>
+                    {/* One piece, so the tag keeps its three columns: the swatch, who, and what they're doing. */}
+                    <span className="member-who">
+                      <span className="avatar" aria-hidden="true">{pictureOf(c.id, c.emoji)}<AvatarCostume name={c.name} /></span>
+                      <span className="member-name">{c.name}</span>
+                      {several && <span aria-label={`${out.length} ${w("quests")} out`}><Count>×{out.length}</Count></span>}
+                    </span>
+                  </CrewTag>
+                  {opened && (
+                    <div className="member-kit">
+                      <Button small variant="quiet" className={cx("kit-btn", c.overridden && "custom")} title={c.overridden ? "Custom model (click to change)" : "Change model"}
+                        aria-haspopup="dialog" aria-expanded={pickerFor === c.id} onClick={(ev) => onOpenPicker(c, ev.currentTarget)}>
+                        {shortModel(c.model)} · {c.effort}{c.maxTurns !== c.defaultMaxTurns ? ` · ${c.maxTurns} turns` : ""} ▾
+                      </Button>
+                      {c.custom && onEdit && <Button small variant="quiet" icon="note" aria-label={`Edit ${c.name}`} title={`Edit ${c.name}`} onClick={() => onEdit(c)} />}
+                      <span className="pc-meta" title={`${xp} XP`}>Lv {Math.floor(xp / 50) + 1}</span>
                     </div>
-                    <button type="button" className={cx("kit-btn", c.overridden && "custom")} title={c.overridden ? "Custom model (click to change)" : "Change model"}
-                      aria-haspopup="dialog" aria-expanded={pickerFor === c.id}
-                      onClick={(ev) => { ev.stopPropagation(); onOpenPicker(c, ev.currentTarget); }}>
-                      <span>{shortModel(c.model)} · {c.effort}{c.maxTurns !== c.defaultMaxTurns ? ` · ${c.maxTurns} turns` : ""}</span>▾
-                    </button>
-                    <div className="member-status"><span className="dot" /><span>{statusText}</span></div>
-                  </div>
+                  )}
                 </div>
               );
             })}
-            {opened && S && onAdd && <button type="button" className="crew-add-card" aria-label={`Add ${an("crew")} member`} title={`Add ${an("crew")} member`} onClick={onAdd}>+</button>}
+            {opened && S && onAdd && <Button className="crew-add-card" icon="plus" aria-label={`Add ${an("crew")} member`} title={`Add ${an("crew")} member`} onClick={onAdd} />}
           </section>
-          {S && onAdd && !opened && <button type="button" className="hist-icon crew-add" aria-label={`Add ${an("crew")} member`} title={`Add ${an("crew")} member`} onClick={onAdd}>+</button>}
+          {S && onAdd && !opened && <Button small variant="quiet" className="crew-add" icon="plus" aria-label={`Add ${an("crew")} member`} title={`Add ${an("crew")} member`} onClick={onAdd} />}
         </div>
       </div>
       {S && (
-        <button type="button" className="zone-rail crew-rail" aria-expanded={!slim} aria-label={slim ? `Show more about the ${w("crew")}` : `Show less about the ${w("crew")}`}
-          title={slim ? `Open the ${w("crew")} up into cards: level, model, and what each is doing` : `Fold the ${w("crew")} down to a slim strip`} onClick={toggle}>
-          <span>{w("Crew")}</span><Icon name="chevron" />
-        </button>
+        <Rail side="flat" icon="chevron" label={w("Crew")} className="crew-rail" aria-expanded={!slim} aria-label={slim ? `Show more about the ${w("crew")}` : `Show less about the ${w("crew")}`}
+          title={slim ? `Open the ${w("crew")} up into cards: level, model, and what each is doing` : `Fold the ${w("crew")} down to a slim strip`} onClick={toggle} />
       )}
     </div>
   );

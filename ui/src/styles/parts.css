@@ -200,6 +200,9 @@ textarea.pc-input { min-height: 64px; resize: vertical; }
 .pc-nav__item:hover { background: var(--surface-2); }
 .pc-nav__item[aria-current] { outline: var(--stroke-mark) solid var(--accent); outline-offset: -2px; font-weight: 600; }
 .pc-nav__item[aria-current]:focus-visible { outline-offset: 2px; }
+.pc-nav__row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.pc-nav__row > .pc-nav__item { flex: 1; min-width: 0; }
+.pc-nav__row > .pc-nav { flex-basis: 100%; padding-left: var(--space-4); }
 .pc-nav__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pc-nav__aside { font: 12px/1.5 var(--font-mono); color: var(--faint); white-space: nowrap; }
 .pc-nav__aside--run { color: var(--good); }
