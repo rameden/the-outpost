@@ -27,6 +27,7 @@ import { clip } from "../../utils/helpers.js";
 import { plural } from "../../utils/text.js";
 import { commitStart } from "../../shared/drafts.js";
 import { campFile } from "../../config/paths.js";
+import { Backoff } from "../../utils/backoff.js";
 
 // ---------- Shared ----------
 // GitHub's review decision on a pull request, as the camp keeps it.
@@ -238,7 +239,8 @@ function adopted(conversation: string, link: string, was?: PrState, turns?: read
 // Look at every recent conversation's worktrees once. A pull request that has been merged or
 // closed is kept as it ended and not asked about again.
 let looking = false;
-export async function checkPullRequests(now = Date.now()): Promise<PrState[]> {
+// ask: how one worktree's pull request is looked at (swapped out in tests).
+export async function checkPullRequests(now = Date.now(), ask: typeof look = look): Promise<PrState[]> {
   if (looking) return prStates();
   looking = true;
   try {
@@ -252,10 +254,10 @@ export async function checkPullRequests(now = Date.now()): Promise<PrState[]> {
         if (was && was.state !== "OPEN") { next[ws.path] = { ...was, conversation: c.id }; continue; }
         if (!recent && !was) continue;
         const w = { conversation: c.id, link, path: ws.path };
-        let found = await look(w, was?.elsewhere ? undefined : was);
+        let found = await ask(w, was?.elsewhere ? undefined : was);
         if (!found) {
           const url = adopted(c.id, link, was, was?.elsewhere ? undefined : (turns ??= allTurns()));
-          if (url) found = await look(w, was?.elsewhere ? was : undefined, url);
+          if (url) found = await ask(w, was?.elsewhere ? was : undefined, url);
         }
         if (found) next[ws.path] = found;
         // Merged since the last look: say so on its ticket, if you've turned write-back on (jiramoments.service.ts).
@@ -266,10 +268,14 @@ export async function checkPullRequests(now = Date.now()): Promise<PrState[]> {
         }
       }
     }
+    // GitHub was asked across awaits: feedback you brought in meanwhile (markSeen) is on file now,
+    // not in `before`. It's kept, and what's on file is what this pass is measured against.
+    const onFile = loadWatch();
+    for (const p of Object.values(next)) { const on = onFile[p.path]; if (on?.seen && on.number === p.number) p.seen = on.seen; }
     const same = (p: PrState) => JSON.stringify({ ...p, checked: "", firstSeen: "" });
-    const changed = Object.keys(next).length !== Object.keys(before).length || Object.values(next).some((p) => !before[p.path] || same(p) !== same(before[p.path]));
+    const changed = Object.keys(next).length !== Object.keys(onFile).length || Object.values(next).some((p) => !onFile[p.path] || same(p) !== same(onFile[p.path]));
     if (changed) { saveWatch(next); emit({ type: "changed", what: "prs" }); }
-    return Object.values(changed ? next : before);
+    return Object.values(changed ? next : onFile);
   } finally { looking = false; }
 }
 
@@ -359,16 +365,35 @@ const QUERY = `query($q: String!) {
   }
 }`;
 
-// The GraphQL call itself (swapped out in tests).
+// The GraphQL call itself (swapped out in tests). A failure may carry retryAt (epoch ms): when
+// GitHub said to come back, for a rate limit.
 export type Fetcher = (query: string, search: string) => Promise<any>;
 export const ghFetcher: Fetcher = async (query, search) => {
   try {
-    return JSON.parse(await gh(["api", "graphql", "-f", `query=${query}`, "-f", `q=${search}`], { maxBuffer: 32 * 1024 * 1024 }));
+    // --include: the answer's headers come first, so a rate limit's reset can be read (below).
+    return JSON.parse(splitIncluded(await gh(["api", "--include", "graphql", "-f", `query=${query}`, "-f", `q=${search}`], { maxBuffer: 32 * 1024 * 1024 })).body);
   } catch (e: any) {
     if (e?.code === "ENOENT") throw new Error("The GitHub CLI (gh) isn't installed, so your pull requests can't be read from here.");
-    throw new Error(String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ").slice(0, 300));
+    if (e instanceof SyntaxError) throw new Error("GitHub's answer couldn't be read.");
+    const retryAt = retryAtOf(splitIncluded(String(e?.stdout ?? "")).headers, Date.now());
+    throw Object.assign(new Error(String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ").slice(0, 300)), retryAt ? { retryAt } : {});
   }
 };
+// What `gh api --include` printed: the status line and headers, then a blank line, then the answer.
+export function splitIncluded(out: string): { headers: string; body: string } {
+  if (!/^HTTP\/[\d.]+ \d{3}/.test(out)) return { headers: "", body: out };
+  const m = /\r?\n\r?\n/.exec(out);
+  return m ? { headers: out.slice(0, m.index), body: out.slice(m.index + m[0].length) } : { headers: out, body: "" };
+}
+// When GitHub said to come back (epoch ms), from an answer's headers: Retry-After (a secondary
+// limit, in seconds), or the rate limit's reset once none of it is left.
+export function retryAtOf(headers: string, now: number): number | undefined {
+  const h = (name: string) => new RegExp(`^${name}:\\s*(\\S+)`, "im").exec(headers)?.[1];
+  const after = Number(h("retry-after"));
+  if (after > 0) return now + after * 1000;
+  const reset = Number(h("x-ratelimit-reset"));
+  return h("x-ratelimit-remaining") === "0" && reset > 0 ? reset * 1000 : undefined;
+}
 
 // "owner/name" from a remote's address (https or ssh), or nothing if it isn't on github.com.
 export function repoOf(remote: string): string | undefined {
@@ -437,16 +462,25 @@ export function readPull(n: any, me: string, link: string): Pull {
 
 // ---------- The camp's copy ----------
 const none = (): Pulls => ({ fetched: "", login: "", pulls: [] });
+// A read that changed nothing isn't written: when it was read is kept here instead.
+let readAt = "";
 export function pulls(): Pulls {
   const p = readJsonFile(PULLS_PATH, none()) as Pulls;
-  return p && Array.isArray(p.pulls) ? p : none();
+  const known = p && Array.isArray(p.pulls) ? p : none();
+  return readAt > known.fetched ? { ...known, fetched: readAt } : known;
 }
+
+// While GitHub is failing, it's left alone for a while before it's asked again: two minutes after
+// the first failure, doubling to fifteen, or until a rate limit resets. Every caller (the ticks,
+// the triggers, the page, the brief) is told what was known, with why it couldn't be read.
+export const pullsBackoff = new Backoff(2 * 60_000, 15 * 60_000);
 
 // Read them again now. A failed read keeps what was known and says why.
 let reading: Promise<Pulls> | null = null;
 export function checkPulls(fetcher: Fetcher = ghFetcher, now = new Date()): Promise<Pulls> {
   return (reading ??= (async () => {
     const before = pulls();
+    if (pullsBackoff.waiting(now.getTime())) return before;
     try {
       const repos = await linkedRepositories();
       if (!repos.size) return savePulls({ fetched: now.toISOString(), login: before.login, pulls: [] }, before);
@@ -456,16 +490,20 @@ export function checkPulls(fetcher: Fetcher = ghFetcher, now = new Date()): Prom
       const me = String(data?.data?.viewer?.login ?? "");
       const list = ((data?.data?.search?.nodes ?? []) as any[]).filter((n) => n?.url && repos.has(String(n.repository?.nameWithOwner ?? "").toLowerCase()))
         .map((n) => readPull(n, me, repos.get(n.repository.nameWithOwner.toLowerCase())!));
+      pullsBackoff.succeeded();
       return savePulls({ fetched: now.toISOString(), login: me, pulls: list }, before);
     } catch (e: any) {
+      pullsBackoff.failed(now.getTime(), e?.retryAt);
       return savePulls({ ...before, error: String(e?.message ?? e).slice(0, 300) }, before);
     }
   })().finally(() => { reading = null; }));
 }
 function savePulls(next: Pulls, before: Pulls): Pulls {
   const same = (p: Pulls) => JSON.stringify({ ...p, fetched: "" });
+  if (same(next) === same(before)) { if (next.fetched > readAt) readAt = next.fetched; return next; }
   writeJsonAtomic(PULLS_PATH, next);
-  if (same(next) !== same(before)) emit({ type: "changed", what: "prs" });
+  readAt = "";
+  emit({ type: "changed", what: "prs" });
   return next;
 }
 // What's known, read again first if it's older than `maxAgeMs`.

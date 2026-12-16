@@ -7,6 +7,7 @@ import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { ghFetcher, linkedRepositories, type Fetcher } from "./pulls.service.js";
 import { campFile } from "../../config/paths.js";
+import { Backoff } from "../../utils/backoff.js";
 
 export const TEAM_PULLS_PATH = campFile("team-pulls.json");
 const MAX_PULLS = 50;
@@ -64,16 +65,23 @@ export function teamPullSays(p: TeamPull): string {
 }
 
 const none = (): TeamPulls => ({ fetched: "", login: "", pulls: [] });
+// A read that changed nothing isn't written: when it was read is kept here instead.
+let readAt = "";
 export function teamPulls(): TeamPulls {
   const p = readJsonFile(TEAM_PULLS_PATH, none()) as TeamPulls;
-  return p && Array.isArray(p.pulls) ? p : none();
+  const known = p && Array.isArray(p.pulls) ? p : none();
+  return readAt > known.fetched ? { ...known, fetched: readAt } : known;
 }
+
+// While GitHub is failing it's left alone for a while, as for your own (pullsBackoff in pulls.service.ts).
+export const teamBackoff = new Backoff(2 * 60_000, 15 * 60_000);
 
 // Read them again now. A failed read keeps what was known and says why.
 let reading: Promise<TeamPulls> | null = null;
 export function checkTeamPulls(fetcher: Fetcher = ghFetcher, now = new Date()): Promise<TeamPulls> {
   return (reading ??= (async () => {
     const before = teamPulls();
+    if (teamBackoff.waiting(now.getTime())) return before;
     try {
       const repos = await linkedRepositories();
       if (!repos.size) return save({ fetched: now.toISOString(), login: before.login, pulls: [] }, before);
@@ -84,16 +92,20 @@ export function checkTeamPulls(fetcher: Fetcher = ghFetcher, now = new Date()): 
         .filter((n) => n?.url && n.author?.__typename !== "Bot" && repos.has(String(n.repository?.nameWithOwner ?? "").toLowerCase()))
         .filter((n) => String(n.author?.login ?? "").toLowerCase() !== me.toLowerCase())
         .map((n) => readTeamPull(n, me, repos.get(n.repository.nameWithOwner.toLowerCase())!));
+      teamBackoff.succeeded();
       return save({ fetched: now.toISOString(), login: me, pulls: list }, before);
     } catch (e: any) {
+      teamBackoff.failed(now.getTime(), e?.retryAt);
       return save({ ...before, error: String(e?.message ?? e).slice(0, 300) }, before);
     }
   })().finally(() => { reading = null; }));
 }
 function save(next: TeamPulls, before: TeamPulls): TeamPulls {
   const same = (p: TeamPulls) => JSON.stringify({ ...p, fetched: "" });
+  if (same(next) === same(before)) { if (next.fetched > readAt) readAt = next.fetched; return next; }
   writeJsonAtomic(TEAM_PULLS_PATH, next);
-  if (same(next) !== same(before)) emit({ type: "changed", what: "prs" });
+  readAt = "";
+  emit({ type: "changed", what: "prs" });
   return next;
 }
 // What's known, read again first if it's older than `maxAgeMs`.
