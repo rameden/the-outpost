@@ -1,3 +1,4 @@
+import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // The Claude Code runtime: crew members run on YOUR Claude subscription, through the Claude Code
 // CLI installed on this computer and signed in with your Claude account (Pro or Max).
 //
@@ -135,6 +136,7 @@ export function setQuietLimitForTests(ms: number | null, every = 10) {
 }
 
 export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
+  legacyOnly();
   const login = await claudeLogin();
   if (!login.ok) throw new Error(login.problem);
   const query: QueryFn = queryOverride ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as QueryFn);
@@ -375,6 +377,7 @@ function failure(err: any, partial: CliFailure["partial"]): CliFailure {
 
 // A single question with no tools (the eval judge, on the subscription).
 export async function askClaudeCode(system: string, prompt: string, model: string): Promise<{ text: string; costUsd: number }> {
+  legacyOnly();
   const r = await runClaudeCode({
     model, system, task: prompt, tools: [], maxTurns: 1, messages: [],
     onDelta: () => {}, onText: () => {}, onTool: () => {},
@@ -458,6 +461,7 @@ let modelsCache: { at: number; models: ClaudeCodeModel[] } | null = null;
 // Asks Claude Code which models this login can use. It opens a session and closes it without
 // sending a message, so it uses none of your plan. Cached for 10 minutes; null if it can't tell.
 export async function claudeCodeModels(): Promise<ClaudeCodeModel[] | null> {
+  legacyOnly();
   if (modelsCache && Date.now() - modelsCache.at < 10 * 60_000) return modelsCache.models;
   if (queryOverride) return null; // tests
   try {

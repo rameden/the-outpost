@@ -173,7 +173,7 @@ test("the board is saved only once the run knows its conversation and its id (ru
   const was = everyField("t-order", "o1");
   keepBoard({ ...was, thread: undefined });
   keepBoard({ ...was, id: undefined });
-  keepBoard({ ...was, board: undefined });
+  keepBoard({ ...was, board: undefined, named: undefined }); // (with nobody named: with someone, that much is kept, SP-4-n below)
   assert.equal(boardLeftBy("t-order", "o1"), null, "nothing was saved");
   // A pick-up into a record without its id takes the board up in memory and saves nothing.
   keepBoard(was);
@@ -241,7 +241,7 @@ test("a step that finishes while its plan is being revised lands on the plan tha
 
 // SP-4-n (notes/hardening/run-loop.md): what crosses hangs on the board, and a run that breaks off
 // before any plan stands has none, so who the user named is lost to the run that picks it up.
-test("SP-4-n: a run that breaks off before any plan stands still hands on who the user named", { todo: "needs a record that doesn't hang on a board" }, () => {
+test("SP-4-n: a run that breaks off before any plan stands still hands on who the user named", () => {
   const was: Expedition = { planApproved: false, thread: "t-noboard", id: "p1", named: { id: "wizard", name: ROSTER.wizard!.name } };
   keepBoard(was);
   closeRun("t-noboard", "p1", LEFT_BY_FAILURE);

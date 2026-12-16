@@ -49,6 +49,7 @@ import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
 import { takesSignal } from "./utils/signals.js";
 import { tightenStateFolder } from "./utils/atomic.js";
 import { CAMP, outpostPath } from "./config/paths.js";
+import { closePlan } from "./routes/plan-owner.routes.js";
 import { listener } from "./routes/router.js";
 import { ACCESS, HERE, PORT, fromElsewhere, linkAt } from "./services/outposts/here.service.js";
 import { TOKEN } from "./services/outposts/key.service.js";
@@ -148,7 +149,7 @@ function shutDown(signal: string) {
   flushIndex();
   server.close();
   // A moment for stopped commands to end and the connectors to close, then out (the exit hooks do the rest).
-  void closeConnectors().catch(() => {}).finally(() => setTimeout(() => process.exit(0), 300));
+  void Promise.all([closePlan(), closeConnectors()]).catch(() => {}).finally(() => setTimeout(() => process.exit(0), 300));
   setTimeout(() => process.exit(0), 3000).unref();
 }
 // (Said out loud, so nothing else that ends the process on a signal does so ahead of this.)

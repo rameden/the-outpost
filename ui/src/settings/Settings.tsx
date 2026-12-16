@@ -9,7 +9,7 @@ import { FoldersPage } from "./FoldersPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { AutomaticPage } from "./DrivePage.tsx";
 import type { ActivityTab } from "../feed/conversation.ts";
-import { ModelsPage } from "./ModelsPage.tsx";
+import { OwnerModels } from "./PlanPilot.tsx";
 import { VoicePage } from "./VoicePage.tsx";
 import type { CampState, Link } from "../types/camp.ts";
 import { Icon } from "../components/bits.tsx";
@@ -86,7 +86,7 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "approvals" ? <Approvals S={S} refresh={refresh} />
             : section === "limits" ? <Limits S={S} refresh={refresh} onOpenModels={() => setSection("models")} />
             : section === "terminal" ? <TerminalActions S={S} refresh={refresh} />
-            : section === "models" ? <ModelsPage S={S} refresh={refresh} />
+            : section === "models" ? <OwnerModels S={S} refresh={refresh} />
             : section === "voice" ? <VoicePage S={S} refresh={refresh} />
             : section === "phone" ? <Phone key={`${S.settings.phone.topicSet}:${S.settings.phone.server}:${S.settings.phone.on}`} S={S} refresh={refresh} />
             : section === "automatic" ? <AutomaticPage S={S} refresh={refresh} onOpenSection={(s) => onOpenActivity?.(s === "jobs" ? "jobs" : "inbox")} />

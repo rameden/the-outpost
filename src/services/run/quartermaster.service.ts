@@ -890,9 +890,10 @@ export async function runExpedition(
   // by itself after a restart shows its plan again before it sends anyone, as it always has.)
   const named = namedIn(shown);
   if (named) exp.named = { id: named.id, name: named.name };
-  const follows = thread && opts.replyTo ? replyingTo(turn.thread, opts.replyTo, { resume: opts.resume }) : null;
+  const follows = thread && opts.replyTo ? replyingTo(turn.thread, opts.replyTo, { resume: opts.resume, by: opts.by }) : null;
   const left = follows?.picksUp ? boardLeftBy(turn.thread, opts.replyTo!) : null;
   if (left) pickUp(exp, left, follows!.resumed);
+  else if (exp.named) keepBoard(exp); // (kept before any plan stands, so a break before one still hands it on)
   exp.project = opts.project;
   exp.shown = shown;
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
@@ -1116,7 +1117,7 @@ export async function runDirect(
     ? note + task
     : task.map((b, i) => (b.type === "text" && i === task.length - 1 ? { ...b, text: note + b.text } : b));
   // (Stepping in for one turn carries nothing on for the run after it: it only reads what there is.)
-  const follows = thread && replyTo ? replyingTo(turn.thread, replyTo, { resume: more.resume, aside: more.aside }) : null;
+  const follows = thread && replyTo ? replyingTo(turn.thread, replyTo, { resume: more.resume, aside: more.aside, by: more.by }) : null;
   const carries = !follows ? undefined : !follows.picksUp ? (more.aside ? [] : carryOn(turn.thread, id, replyTo!, true)) : more.aside ? pickUpFrom(turn.thread, replyTo!) : carryOn(turn.thread, id, replyTo!);
   try {
     const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached) }, () => withQuest(questId, async () => {

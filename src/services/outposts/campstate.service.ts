@@ -38,6 +38,7 @@ import { serversFound } from "../code/lsp.service.js";
 import { prStates, needsYou } from "../projects/pulls.service.js";
 import { connectorStatus, mcpToolsFor } from "../integrations/mcp.service.js";
 import { phoneConfig } from "../integrations/phone.service.js";
+import { planStoreExists } from "../chatgpt/auth-store.service.js";
 import { voiceState } from "../integrations/voice.service.js";
 import { jiraStatus, writeBackSettings } from "../integrations/jira.service.js";
 import { linearStatus, linearWriteSettings } from "../integrations/linear.service.js";
@@ -185,6 +186,9 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
   for (const q of all) if (q.status === "done") { const who = currentName(q.character); xp[who] = (xp[who] ?? 0) + 10; }
   return {
     bootId: BOOT_ID,
+    ...(here && process.env.CAMP_CHATGPT_PLAN === "1" ? { planAvailable: true } : {}),
+    // Plan off, but an account may still be signed in: Settings offers to unlock and sign out only.
+    ...(here && process.env.CAMP_CHATGPT_PLAN !== "1" && planStoreExists() ? { planSignOut: true } : {}),
     here,
     characters: CREW_IDS.map((id) => {
       const c = CREW[id];

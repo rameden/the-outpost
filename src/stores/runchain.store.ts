@@ -33,6 +33,8 @@ type Carried = { carries: string[]; at: number; stopped?: true };
 type SavedChain = { v: 1; runs: Record<string, Carried> };
 
 const MOST_RUNS = 50; // a conversation's runs kept here, newest first: past that, an old break nobody came back for is let go
+// (A run you stopped is counted apart, up to as many again: a mark dropped for room would make what
+// it left look like a break, for any message to pick up.)
 const MOST_CARRIED = 50; // and how far back one run carries
 
 const live = new Set<string>(); // runs going in this process that are written here
@@ -45,7 +47,8 @@ function read(thread: string): Record<string, Carried> {
     .map(([run, c]) => [run, { carries: c.carries, at: c.at, ...(c.stopped === true ? { stopped: true as const } : {}) }]));
 }
 function write(thread: string, runs: Record<string, Carried>) {
-  const kept = Object.entries(runs).sort((a, b) => b[1].at - a[1].at).slice(0, MOST_RUNS);
+  const newest = Object.entries(runs).sort((a, b) => b[1].at - a[1].at);
+  const kept = [...newest.filter(([, c]) => c.stopped).slice(0, MOST_RUNS), ...newest.filter(([, c]) => !c.stopped).slice(0, MOST_RUNS)];
   if (!kept.length) { rmSync(pathOf(thread), { force: true }); return; }
   writeJsonAtomic(pathOf(thread), { v: 1, runs: Object.fromEntries(kept) } satisfies SavedChain);
 }
@@ -73,18 +76,21 @@ export function carryOn(thread: string, run: string, replyTo: string, clean = fa
 // The run is over, and what it left is: nothing (it ended on its own terms), so it goes, with the
 // runs it carried (but for one still going here, which may yet break off); or what whoever replies
 // picks up ("broke-off"), so it stays; or what only Resume picks up ("stopped"), so it stays, marked
-// (and is written in now if it replied to nothing, so there is a mark to find).
-export function closeCarried(thread: string, run: string, left: false | "broke-off" | "stopped") {
+// (and is written in now if it replied to nothing, so there is a mark to find). Says which runs
+// went, so what they left can go too (kept.service.ts).
+export function closeCarried(thread: string, run: string, left: false | "broke-off" | "stopped"): string[] {
   const mine = live.delete(run);
   try {
-    if (left === "stopped") return markStopped(thread, run);
-    if (left) return;
+    if (left === "stopped") { markStopped(thread, run); return []; }
+    if (left) return [];
     const runs = read(thread);
     // (One that replied to nothing is here only if Stop marked it, just as it finished: the mark goes too.)
-    if (!mine && !runs[run]) return;
-    for (const r of [run, ...(runs[run]?.carries ?? [])]) if (!live.has(r)) delete runs[r];
+    if (!mine && !runs[run]) return [];
+    const gone = [run, ...(runs[run]?.carries ?? [])].filter((r) => !live.has(r));
+    for (const r of gone) delete runs[r];
     write(thread, runs);
-  } catch { /* pruned later */ }
+    return gone;
+  } catch { return []; /* pruned later */ }
 }
 
 // You stopped this run: marked, and written in if it replied to nothing. Done when Stop is pressed
@@ -100,6 +106,9 @@ export function markStopped(thread: string, run: string) {
 
 // Whether this run was stopped by you, with what it left (or is still leaving) kept for Resume.
 export const stoppedByYou = (thread: string, run: string): boolean => read(thread)[run]?.stopped === true;
+// Whether the run is here at all. When it isn't (it replied to nothing and wasn't stopped, it ended on
+// its own terms, or the file was swept a week on), the chain can't say whether you stopped it.
+export const onRecord = (thread: string, run: string): boolean => !!read(thread)[run];
 
 // What a run left is let go of: it, and the runs it carried, are no longer anyone's to carry on.
 // Says which runs those were, so their transcripts, journals and board can go too (kept.service.ts).

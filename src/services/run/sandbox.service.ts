@@ -108,6 +108,8 @@ const HOME = homedir();
 const PRIVATE_HOME = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".claude", ".config/gh", ".config/gcloud", ".config/anthropic", "Library/Keychains",
   // Linux's keyrings on disk (the macOS keychain's counterpart; see busSockets for the running one).
   ".local/share/keyrings", ".local/share/kwalletd",
+  // ChatGPT plan: transcripts and approved reads are private even though only tokens are sealed.
+  "Library/Application Support/the-outpost-chatgpt-plan", ".local/share/the-outpost-chatgpt-plan",
   // Your browsers' own folders: history (which holds mission control's link, key and all, and a
   // sandboxed command can reach localhost), cookies, and saved sign-ins. Test browsers that tools
   // download for themselves (Playwright, Puppeteer) keep their files elsewhere and are unaffected.

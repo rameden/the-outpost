@@ -125,7 +125,7 @@ test("a repository's Claude Code hooks: the translated list and what was left ou
 });
 
 test("errors after an edit: off until turned on, and allowed without the sandbox only where there's none", async () => {
-  const site = (lsp?: object) => withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", ...(lsp ? { lsp } : {}), lspFound: { typescript: "typescript-language-server", python: null, sandbox: false } }] } as unknown as Partial<CampState>);
+  const site = (lsp?: object, onByDefault = false) => withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", ...(lsp ? { lsp } : {}), lspFound: { onByDefault, typescript: "typescript-language-server", python: null, sandbox: false } }] } as unknown as Partial<CampState>);
   const { unmount } = render(<FoldersPage S={site()} refresh={() => {}} onAttachLink={() => {}} />);
   expect(screen.getByText("Found here: TypeScript: typescript-language-server.")).toBeTruthy();
   expect(screen.queryByLabelText(/without the sandbox/)).toBeNull();
@@ -135,4 +135,18 @@ test("errors after an edit: off until turned on, and allowed without the sandbox
   render(<FoldersPage S={site({ on: true })} refresh={() => {}} onAttachLink={() => {}} />);
   fireEvent.click(screen.getByLabelText(/without the sandbox/));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/lsp", body: { name: "site", on: true, withoutSandbox: true } }));
+});
+
+test("errors after an edit: on by default where the folder's TypeScript makes it so, until turned off", async () => {
+  const site = (lsp?: object) => withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", ...(lsp ? { lsp } : {}), lspFound: { onByDefault: true, typescript: "node_modules/.bin/typescript-language-server", python: null, sandbox: true } }] } as unknown as Partial<CampState>);
+  const { unmount } = render(<FoldersPage S={site()} refresh={() => {}} onAttachLink={() => {}} />);
+  expect(screen.getByText(/On by default here/)).toBeTruthy();
+  const box = screen.getByLabelText(/Check edits here for errors/) as HTMLInputElement;
+  expect(box.checked).toBe(true);
+  fireEvent.click(box);
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/lsp", body: { name: "site", on: false, withoutSandbox: false } }));
+  unmount();
+  render(<FoldersPage S={site({ on: false })} refresh={() => {}} onAttachLink={() => {}} />);
+  expect((screen.getByLabelText(/Check edits here for errors/) as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByText(/On by default here/)).toBeNull();
 });

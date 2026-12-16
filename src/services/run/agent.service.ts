@@ -1,3 +1,4 @@
+import { currentPlan, PlanDecision, legacyOnly } from "../chatgpt/scope.service.js";
 // One agent loop, reused by every character in camp.
 // A character = persona + tools + skill folders. The loop doesn't care who it's running.
 
@@ -205,7 +206,9 @@ export type AgentFailure = Error & { partial?: AgentResult };
 // goes on with everything it read and changed still in context instead of being briefed cold.
 // Whoever sends it keeps one of these for the work and hands it to each run: a run that finds
 // messages here starts from them, and every run leaves its own here when it ends.
-export type Carried = { messages?: Anthropic.MessageParam[] };
+// authors: which model wrote each of those messages (null where none is known), so the run it is
+// sent back on gives each provider only what it can take (transcript.service.ts).
+export type Carried = { messages?: Anthropic.MessageParam[]; authors?: (string | null)[] };
 
 export type AgentResult = {
   text: string;        // the character's final words: a report, or the Quartermaster's summary
@@ -304,6 +307,17 @@ export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, p
 // asked to send work to someone is handing it over).
 const othersMentioned = (text: string, me: CrewId) => mentionedCrewAll(text).filter((c) => c.id !== me).map((c) => c.name);
 
+// Plan branch: select the workspace reader from this crew member's actual
+// tool set, without constructing a legacy prompt, opening Auto or a key client.
+export async function runPlanAgent(spec: AgentSpec, needsRead: boolean, loop: (reader?: Tool) => Promise<void>) {
+  const scope = currentPlan();
+  if (!scope || scope.signal !== currentSignal() || currentProjectId() || spec.id !== "scout") throw new PlanDecision();
+  scope.signal.throwIfAborted();
+  const reader = needsRead ? offeredNow(spec.tools.filter(t => "name" in t.def && t.def.name === "read_file"))[0] : undefined;
+  if (needsRead && !reader?.run) throw new PlanDecision();
+  await loop(reader);
+}
+
 export async function runAgent(
   spec: AgentSpec,
   task: RequestContent, // text, or text plus image/PDF blocks the user attached
@@ -313,6 +327,7 @@ export async function runAgent(
     leaf?: boolean;      // a helper sent by a quest (it keeps no notes about the project)
     carried?: Carried } = {} // its transcript, kept from one run to the next when it's sent back to the same work
 ): Promise<AgentResult> {
+  legacyOnly();
   const me = { who: spec.name, emoji: spec.emoji, depth: opts.depth ?? 0, questId: currentQuestId() };
   const onTab = (tool: string) => toolTab(tool, spec.id);
   const startedAt = Date.now();
@@ -423,7 +438,7 @@ export async function runAgent(
   // to another quest of the same crew member (the run's own agent is its lead).
   const runFor: Work = currentWork() ?? { key: currentQuestId() ? "quest" : "lead" };
   const journal = thread ? new OpJournal(`${thread}:${spec.id}`, runId, currentCarries(), currentExpeditionId() ?? "solo", runFor) : null;
-  const notice = (text: string) => emit({ type: "notice", ...me, text });
+  const notice = (text: string, retry?: true) => emit({ type: "notice", ...me, text, ...(retry ? { retry } : {}) });
   // The next allowance of turns begins: the feed says so, and what the run is told comes back.
   const carryOn = (): string => {
     carried++;
@@ -453,6 +468,8 @@ export async function runAgent(
   const prior = !restored && opts.carried?.messages?.length ? opts.carried.messages : null;
   const messages: Anthropic.MessageParam[] = restored ? resumeMessages(restored.messages, task)
     : prior ? resumeMessages(prior, task, SENT_BACK_NOTE, true) : [{ role: "user", content: task }];
+  // On a switch, or sent back on another model, each provider gets a transcript it can take (transcript.service.ts).
+  const transcript = new RouteTranscript(restored ?? (prior ? { messages: prior, authors: opts.carried?.authors } : null), messages);
   if (restored) {
     journal!.seedCounts(restored.ops);
     notice(`⏪ Picked up from the saved transcript of the run that was cut off (${restored.messages.length} messages), so finished steps aren't done again.`);
@@ -469,9 +486,10 @@ export async function runAgent(
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let lastIn = 0;         // what the last request to the API read in (on the subscription: ccReplies' last)
   let lastText = "";
-  let cutoffs = 0;
+  let cutoffs = 0;         // replies cut off in a row (one that finishes starts the count again)
   let stopChecks = 0;
   let turn = 0;
+  let asking = false;     // this turn's request is out and no reply has come: it isn't counted as a turn
   let spentHere = 0;      // what this run's replies cost, attempt by attempt
   let fellBack = false;   // another model carried on for at least one reply
   let reviewAtEnd = () => {}; // the learning review, once a run has finished well (set below, with the reviewers)
@@ -479,12 +497,12 @@ export async function runAgent(
     // (After a fallback the tokens were used at two models' rates: the cost worked out reply by reply is the right one.)
     const lastReply = [...ccReplies.values()].at(-1);
     const lastInput = lastReply ? inputSize(lastReply.usage) : lastIn;
-    const result: AgentResult = { text: lastText + note, status, turns: turn, usage, ...(lastInput ? { lastInput } : {}), model, effort, ...(fellBack || router ? { costUsd: spentHere } : {}),
+    const result: AgentResult = { text: lastText + note, status, turns: asking ? turn - 1 : turn, usage, ...(lastInput ? { lastInput } : {}), model, effort, ...(fellBack || router ? { costUsd: spentHere } : {}),
       ...(router ? { route: { choice: autoMode(router.mode), steps: router.steps, use: [...router.use.values()] } } : {}) };
     // Every conversation lands in this agent's own session history, so the next one can build on it.
     const asked = requestText(task).replace(/^\(Sent directly by the user[^)]*\)\s*/, "");
     // (A plain chat has no crew member to keep it for: its conversation is its record.)
-    if (opts.carried) opts.carried.messages = messages;
+    if (opts.carried) { opts.carried.messages = messages; opts.carried.authors = messages.map((m) => transcript.authorOf(m) ?? null); }
     const sent = sentTo(model);
     const stamp: RunStamp = { run: runId, ...(me.questId ? { quest: me.questId } : {}), ...(commit ? { commit } : {}), ...(sent.prompt ? { prompt: sent.prompt } : {}),
       ...(sent.tools ? { tools: sent.tools } : {}), ...(skillsHash ? { skills: skillsHash } : {}), ...(trace.path ? { trace: trace.path } : {}),
@@ -593,8 +611,6 @@ export async function runAgent(
       requestTokens: reqTokens(),
     });
   }
-  // On a switch, each provider gets a transcript it can take (transcript.service.ts).
-  const transcript = new RouteTranscript(restored, messages);
   // Saved after every message added (written in the background: what's on disk may be a save or two
   // behind, which the journal covers, as runstore.store.ts says).
   // Once the run is cut off (the outpost is closing, or you pressed Stop) nothing more is saved:
@@ -790,7 +806,7 @@ export async function runAgent(
   });
 
   reviewAtEnd = () => {
-    reviewer?.finish(() => structuredClone(router ? transcript.forRoute(messages, model) : messages));
+    reviewer?.finish(() => structuredClone(router || restored || prior ? transcript.forRoute(messages, model) : messages));
     codeReviewer?.finish(() => structuredClone(messages));
   };
 
@@ -924,15 +940,12 @@ export async function runAgent(
       trace.note("carry_on", { text }); // added to a message the trace already has
       saveRun();
     };
+    // Until this turn's reply comes, every way out (Stop, the budget, Auto's re-choice, a wait
+    // between tries, a failure) reports only the turns that got one: finish reads asking.
     for (turn = 1; ; turn++) {
-      if (signal?.aborted) {
-        turn--;
-        return finish("stopped", stoppedWithHandoff());
-      }
-      if (overBudget()) {
-        turn--;
-        return finish("over_budget", budgetNote());
-      }
+      asking = true;
+      if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
+      if (overBudget()) return finish("over_budget", budgetNote());
       if (turn > allowed) {
         if (carried >= extensions) break;
         carryOnHere();
@@ -940,21 +953,21 @@ export async function runAgent(
       // Auto: the route is checked before every dispatch (still available, still big enough), and
       // looked at again if the last turn's tool calls turned up a reason to.
       const fitBeforeCheck = await ensureFits();
-      if (fitBeforeCheck) { turn--; return fitBeforeCheck; }
+      if (fitBeforeCheck) return fitBeforeCheck;
       if (router) {
         const t = router.check(reqTokens());
-        if (t) { const stopped = await reroute(t.trigger, t.evidence); if (stopped) { turn--; return stopped; } }
+        if (t) { const stopped = await reroute(t.trigger, t.evidence); if (stopped) return stopped; }
       }
       let resp!: Reply;
       const askedAt = Date.now();
       const servedBy = () => router?.route;
       let route = servedBy();
       for (let attempt = 0, got = false; !got; attempt++) {
-        if (signal?.aborted) { turn--; return finish("stopped", stoppedWithHandoff()); }
+        if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
         const fitBeforeSend = await ensureFits();
-        if (fitBeforeSend) { turn--; return fitBeforeSend; }
+        if (fitBeforeSend) return fitBeforeSend;
         route = servedBy();
-        const outgoing = router || restored ? transcript.forRoute(messages, model) : messages;
+        const outgoing = router || restored || prior ? transcript.forRoute(messages, model) : messages;
         try {
           resp = await send(outgoing, (delta) => emit({ type: "text_delta", ...me, delta }));
           got = true;
@@ -968,12 +981,12 @@ export async function runAgent(
               : router.failed(retryAfterOf(err), retryWaits);
             if (next.do === "give_up") { err.message = `${err.message} (Auto ${next.why}.)`; throw err; }
             if (next.do === "wait") {
-              notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking ${model} again in ${Math.round(next.ms / 1000)}s.`);
+              notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking ${model} again in ${Math.round(next.ms / 1000)}s.`, true);
               if (!(await pause(next.ms, signal))) return finish("stopped", stoppedWithHandoff());
               continue;
             }
             const stopped = await reroute("provider_unavailable", next.evidence);
-            if (stopped) { turn--; return stopped; }
+            if (stopped) return stopped;
             continue;
           }
           // A pinned model, Claude or another provider's, gets the same few tries: a rate limit, a
@@ -984,7 +997,7 @@ export async function runAgent(
           }
           // No sooner than the provider asked for, within reason.
           const wait = Math.max(retryWaits[attempt], Math.min(retryAfterOf(err) ?? 0, MAX_RETRY_AFTER_MS));
-          notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking again in ${Math.round(wait / 1000)}s (${attempt + 1} of ${retryWaits.length}).`);
+          notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking again in ${Math.round(wait / 1000)}s (${attempt + 1} of ${retryWaits.length}).`, true);
           if (!(await pause(wait, signal))) return finish("stopped", stoppedWithHandoff());
         }
       }
@@ -1001,6 +1014,7 @@ export async function runAgent(
       const reply: Anthropic.MessageParam = { role: "assistant", content: kept as unknown as Anthropic.ContentBlockParam[] };
       transcript.author(reply, model);
       add(reply);
+      asking = false;
       const turnUsage = {
         input: resp.usage.input_tokens,
         output: resp.usage.output_tokens,
@@ -1074,6 +1088,7 @@ export async function runAgent(
       if (resp.stop_reason !== "tool_use" && resp.stop_reason !== "end_turn" && resp.stop_reason !== "stop_sequence") {
         throw new Error(`The model's reply stopped for a reason this run doesn't handle (${resp.stop_reason === null ? "none given" : `"${resp.stop_reason}"`}), so the run was ended rather than reported as done.`);
       }
+      cutoffs = 0; // a reply that finished: a later cut-off starts the count again
       // No tool requested: this character is done, unless the user said something in the meantime.
       if (resp.stop_reason !== "tool_use") {
         const said = takeSteer();
@@ -1118,7 +1133,6 @@ export async function runAgent(
       if (router) router.observe(calls, reqTokens());
       else pinnedChecks.note(calls);
     }
-    turn--; // the loop counter ran one past the last turn
     return finish("out_of_turns", turnsNote(spec.name, maxTurns, 1 + carried) + handoff());
   };
   // Every run's outcome goes in the routing log: Auto's, and a pinned model's (the baseline Auto is

@@ -497,6 +497,36 @@ test("a stop sequence is a finished answer; the token limit asks again, and give
   assert.equal(api.seen.length, 4);
 });
 
+test("cut-offs are counted in a row: a reply that finishes between them starts the count again (R7-c)", async () => {
+  api.seen.length = 0;
+  const spread = stopping("t-stop-max-spread", ["max_tokens", "max_tokens", "max_tokens", "tool_use", "max_tokens", "max_tokens", "max_tokens"]);
+  const r = await spread.going;
+  assert.equal(r.status, "done", "six cut-offs, but never four in a row");
+  assert.equal(api.seen.length, 8);
+  assert.deepEqual(spread.ran, ["echo 4"], "only the finished reply's call ran");
+});
+
+test("Stop while a pinned model's second turn waits to be asked again counts only the turn that got a reply (SP-1)", async () => {
+  const { setRetryWaitsForTests } = await import("./retry.service.ts");
+  setRetryWaitsForTests([5_000, 5_000]);
+  api.seen.length = 0;
+  const c = new AbortController();
+  const ran: string[] = [];
+  const bash = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: { command: { type: "string" } } } },
+    run: async ({ command }: any) => { ran.push(command); return "ok"; } };
+  const spec = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", tools: [bash], skillDirs: [] };
+  let n = 0;
+  script = () => (n++ === 0 ? { tools: [{ name: "bash", input: { command: "echo 1" } }] } : { status: 529 });
+  try {
+    const going = withExpedition({ id: "t-sp1-1", thread: "t-sp1", signal: c.signal }, () => runAgent(spec as any, "Do the thing", { plain: true }));
+    while (api.seen.length < 2) await new Promise((ok) => setTimeout(ok, 10));
+    c.abort();
+    const r = await going;
+    assert.equal(r.status, "stopped");
+    assert.deepEqual([r.turns, ran], [1, ["echo 1"]]);
+  } finally { setRetryWaitsForTests(null); }
+});
+
 test("a refusal ends the run as refused, and the turn's tool calls aren't run", async () => {
   const { ran, going } = stopping("t-stop-refusal", ["refusal"]);
   const r = await going;

@@ -337,6 +337,17 @@ test("a turn that ended at the model's token limit is reported as cut off, not a
   assert.match(r.text, /^Half an ans\n\n\[Stopped: the model reached its token limit/);
 });
 
+test("a turn that ended for a reason the protocol doesn't name, or for none, fails the run instead of ending it as done", async () => {
+  for (const [stop, said] of [["paused", /stopped for a reason this run doesn't handle \("paused"\)/], [null, /stopped for a reason this run doesn't handle \(none given\)/]] as const) {
+    fake({ stop, steps: [{ say: "Half" }] });
+    await assert.rejects(start().p, (e: any) => {
+      assert.match(e.message, said);
+      assert.equal(e.partial.text, "Half");
+      return true;
+    });
+  }
+});
+
 test("signed out is what the protocol's error code says, not any error that mentions authorization", async () => {
   fake({ newError: { code: -32603, message: "Failed to load authorization config: unexpected token" } });
   await assert.rejects(start().p, (e: any) => { assert.match(e.message, /Failed to load authorization config/); assert.doesNotMatch(e.message, /isn't signed in/); return true; });

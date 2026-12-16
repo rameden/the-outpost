@@ -1,6 +1,6 @@
 // The transcript as each route gets it (agent.service.ts holds the one per run).
 // On a switch, each provider gets a transcript it can take: reasoning another model wrote stays
-// with that model (Claude only takes back its own signed thinking), and so does the signature
+// with that model (Claude only takes back its own thinking, signed or redacted), and so does the signature
 // Gemini puts on its tool calls (Claude refuses a field it doesn't know; providers.provider.ts gives
 // Gemini a stand-in for calls it didn't make). Tool-call ids are made unique and in the form every
 // provider accepts.
@@ -31,8 +31,12 @@ export class RouteTranscript {
   forRoute(list: Msg[], target: string): Msg[] {
     return list.map((m) => {
       if (m.role !== "assistant" || !Array.isArray(m.content) || this.authors.get(m) === target) return m;
-      const toClaude = !otherModel(target);
-      const kept = (m.content as any[]).filter((b) => !(b?.type === "thinking" || b?.type === "redacted_thinking") || (toClaude && !!b.signature && !otherModel(this.authors.get(m) ?? "")))
+      // Claude's thinking goes back to Claude unchanged whichever Claude model wrote it: the API drops
+      // a block the target can't read, and taking one out ourselves can make it refuse the request.
+      // A thinking block is Claude's when it's signed, a redacted one when it carries its data.
+      const claudeOwn = !otherModel(target) && !otherModel(this.authors.get(m) ?? "");
+      const kept = (m.content as any[]).filter((b) => (b?.type !== "thinking" && b?.type !== "redacted_thinking")
+          || (claudeOwn && (b.type === "thinking" ? !!b.signature : !!b.data)))
         .map((b) => { if (b?.type !== "tool_use" || !("thought_signature" in b)) return b; const { thought_signature: _, ...call } = b; return call; });
       const same = kept.length === m.content.length && kept.every((b, i) => b === (m.content as any[])[i]);
       return same ? m : { ...m, content: kept.length ? kept : [{ type: "text", text: "(continued)" }] } as Msg;

@@ -257,6 +257,14 @@ test("the camp's request and the provider's reply are translated both ways", asy
   assert.equal((await p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] })).stop_reason, "max_tokens");
   say = () => ({ text: "", finish: "content_filter" });
   assert.equal((await p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] })).stop_reason, "refusal");
+  // A way of finishing it doesn't know is passed on as it came, never as a finished answer (R7-a);
+  // function_call is OpenAI's older name for tool_calls.
+  for (const finish of ["SAFETY", "RECITATION", "end_of_something_new"]) {
+    say = () => ({ text: "Partly", finish });
+    assert.equal((await p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] })).stop_reason, finish);
+  }
+  say = () => ({ calls: [{ name: "grep", args: '{"pattern":"x"}' }], finish: "function_call" });
+  assert.equal((await p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] })).stop_reason, "tool_use");
   // What goes wrong is said plainly.
   say = () => ({ status: 429, error: "Rate limit reached for model" });
   await assert.rejects(p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] }), /Groq says you've hit its rate limit: Rate limit reached for model Free tiers allow only so many requests a minute/);
@@ -312,6 +320,15 @@ test("a crew member set to another provider's model runs there: same tools, same
   // A provider that fails mid-run is a failed run with its reason, not a crash.
   say = () => ({ status: 500, error: "upstream exploded" });
   await assert.rejects(runDirect("scout", "Anything"), /Groq answered 500: upstream exploded/);
+  setAgentSettings("scout", { model: null });
+});
+
+test("a reply that ends for a reason the camp doesn't know fails the run, saying so, and its tool calls never run (R7-a)", async () => {
+  setAgentSettings("scout", { model: "groq:llama-fast" });
+  say = () => ({ text: "I'll write it.", calls: [{ name: "write_file", args: '{"path":"x.md","content":"x"}' }], finish: "SAFETY" });
+  await assert.rejects(runDirect("scout", "Write x.md"), /stopped for a reason this run doesn't handle \("SAFETY"\)/);
+  assert.equal(existsSync("x.md"), false, "the call in that reply wasn't run");
+  assert.equal(seen.filter((s) => s.path === "/chat/completions").length, 1, "not asked again: it isn't a passing failure");
   setAgentSettings("scout", { model: null });
 });
 
@@ -397,7 +414,7 @@ test("a pinned model whose reply breaks off part-way is asked again, the broken 
     const chats = seen.filter((s) => s.path === "/chat/completions");
     assert.deepEqual(chats[1].body.messages, chats[0].body.messages, "the second ask is the first again: nothing of the broken reply was kept");
     assert.ok(!events.some((e) => e.type === "tool"), "the broken reply's tool call never ran");
-    assert.ok(events.some((e) => e.type === "notice" && /reply was cut off \(Groq broke off its reply part-way: Provider disconnected unexpectedly\)\. Asking again in/.test(e.text)));
+    assert.ok(events.some((e) => e.type === "notice" && e.retry && /reply was cut off \(Groq broke off its reply part-way: Provider disconnected unexpectedly\)\. Asking again in/.test(e.text)), "the notice says it's a retry, so the page drops the words that had streamed");
     assert.deepEqual(events.filter((e) => e.type === "text").map((e) => e.text), ["Freezes start on the 15th."], "only the reply that finished is said");
 
     // It keeps breaking off: the first try and two more, then the run fails, saying why and that Auto could carry on.
@@ -867,6 +884,8 @@ test("OpenAI's Responses API: Sol and Terra call tools through it, with their re
   assert.equal((await sol()).stop_reason, "max_tokens");
   say = () => ({ calls: [{ name: "read_file", args: '{"path":"a' }] });
   assert.equal((await sol()).stop_reason, "max_tokens", "a call whose arguments don't parse isn't run");
+  say = () => ({ text: "Partly", incomplete: "something_new" });
+  assert.equal((await sol()).stop_reason, "incomplete: something_new", "an incomplete reply for a reason it doesn't know isn't a finished one");
   say = () => ({ refusal: "I can't help with that." });
   assert.deepEqual(await sol(), { stop_reason: "refusal", content: [{ type: "text", text: "I can't help with that." }], usage: { input_tokens: 321, output_tokens: 45 } });
   say = () => ({ text: "Partly", broke: { code: "server_error", message: "The server had an error." } });
@@ -910,6 +929,35 @@ test("Gemini: the signature on a reply's tool call goes back with it, and a call
   await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: history, tools });
   assert.ok(!JSON.stringify(seen.at(-1)!.body).includes("extra_content"));
   p.disconnectProvider("gemini");
+});
+
+test("TR-2: work Gemini did, sent back to a crew member pinned to Claude, reaches Claude without Gemini's signatures or thinking", async () => {
+  models = { data: [{ id: "models/gemini-4-neon", display_name: "Gemini 4 Neon" }] };
+  await p.connectProvider("gemini", "good-key-123456");
+  const ran: string[] = [];
+  const spec = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", skillDirs: [],
+    tools: [{ def: { name: "list_dir", description: "list", input_schema: { type: "object" as const, properties: { path: { type: "string" } } } }, run: async ({ path }: any) => { ran.push(path); return "a.md"; } }] };
+  const carried: any = {};
+  try {
+    // The first run, on Gemini: a signed tool call, then its report.
+    let n = 0;
+    say = () => (n++ === 0 ? { calls: [{ name: "list_dir", args: '{"path":"."}', id: "g1", signature: "sig-A" }] } : { text: "One file: a.md." });
+    const first = await withExpedition({ id: "tr2-1", thread: "tr2", model: "gemini:gemini-4-neon" }, () => runAgent(spec as any, "List the files", { plain: true, carried }));
+    assert.equal(first.status, "done");
+    assert.ok(JSON.stringify(carried.messages).includes("sig-A"), "the carried transcript holds Gemini's signature");
+    // A thought Gemini's reply carried (as another provider's reasoning would be kept): never Claude's to read.
+    carried.messages.find((m: any) => m.role === "assistant").content.unshift({ type: "thinking", thinking: "Gemini's own reasoning" });
+
+    // Sent back, on Claude with no Auto: Claude gets the work, without what only Gemini can read.
+    claude.seen.length = 0;
+    const back = await withExpedition({ id: "tr2-2", thread: "tr2", model: "claude-sonnet-5-5" }, () => runAgent(spec as any, "Now say how big it is", { plain: true, carried }));
+    assert.equal(back.status, "done");
+    const sent = claude.seen.at(-1)!.body.messages;
+    assert.ok(JSON.stringify(sent).includes('"g1"'), "the call Gemini made is still there");
+    assert.ok(!JSON.stringify(sent).includes("thought_signature"), "Gemini's signature isn't sent to Claude");
+    assert.ok(!JSON.stringify(sent).includes("Gemini's own reasoning"), "nor its thinking");
+    assert.deepEqual(ran, ["."]);
+  } finally { p.disconnectProvider("gemini"); }
 });
 
 test("a keys file that can't be read is no keys, with the file as it was kept beside it", () => {

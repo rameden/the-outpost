@@ -7,7 +7,7 @@ import { readSession } from "../memory/memory.service.js";
 import type { Carried } from "./agent.service.js";
 import type { PlanStepLine } from "./plans.service.js";
 import { boardFrom, boardToKeep, type PlanBoard } from "./planboard.service.js";
-import { saveBoard, type KeptReview, type KeptSession, type SavedBoard } from "../../stores/planboard.store.js";
+import { forgetBoard, saveBoard, type KeptReview, type KeptSession, type SavedBoard } from "../../stores/planboard.store.js";
 
 // parked: a plan you approved to start later (its text and its card). The run ends without
 // dispatching anyone, and the plan is kept with the conversation until you start it.
@@ -68,9 +68,12 @@ export function boardsFor(board: PlanBoard, n: number): PlanBoard[] {
 // needs of the work goes with it, so the run that picks this one up reviews all of it (carryReview).
 // A quest can come back after its run is over (a CLI's tool call that was still going when you
 // pressed Stop): what it adds still goes on the board the run left (planboard.store.ts, saveBoard).
+// Before any plan stands it is kept only if the user named someone: a board with no steps that holds
+// who, so a run that breaks off before it plans still hands that on (pickUp takes nothing else of it).
 export function keepBoard(exp: Expedition) {
   if (exp.thread && exp.id && exp.board) saveBoard(exp.thread, exp.id, { ...boardToKeep(exp.board), approved: exp.planApproved, review: reviewToKeep(exp),
     sessions: [...(exp.sessions ?? [])].flatMap(([n, s]): KeptSession[] => (s.file ? [{ n, who: s.who, file: s.file }] : [])), named: exp.named });
+  else if (exp.thread && exp.id && exp.named) saveBoard(exp.thread, exp.id, { steps: [], done: [], named: exp.named });
 }
 export const reviewToKeep = (exp: Expedition): KeptReview => ({ runs: exp.earlier ?? [],
   ...(exp.full ? { full: true } : {}), ...(exp.reviewed ? { reviewed: true } : {}),
@@ -120,7 +123,9 @@ export const planEvent = (exp: Expedition, steps: PlanStepLine[]) => {
 // done; the plan you approved, if this is the Resume of a run you stopped; what review needs of the
 // work; where each step's transcript is and who was named.
 export function pickUp(exp: Expedition, left: SavedBoard, resumed: boolean) {
-  exp.board = boardFrom(left);
-  if (resumed && left.approved) exp.planApproved = true;
+  // (One kept before any plan stood has no steps: there is no plan to stand again, nor one you approved.)
+  if (left.steps.length) exp.board = boardFrom(left);
+  if (resumed && left.approved && left.steps.length) exp.planApproved = true;
   carryReview(exp, left); carrySessions(exp, left); keepBoard(exp);
+  if (exp.thread && exp.id) forgetBoard(exp.thread, [left.run]); // (taken up as this run's: the run it was left by has nothing left to pick up)
 }

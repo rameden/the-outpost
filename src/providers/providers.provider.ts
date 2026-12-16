@@ -1,3 +1,4 @@
+import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // Other models: DeepSeek, Gemini, Groq, OpenAI (ChatGPT's models) and OpenRouter, beside Claude.
 //
 // All five accept the same request shape (OpenAI's chat completions), so one adapter serves
@@ -132,6 +133,7 @@ function save(s: Saved) {
 // Read once as the camp starts, so keys saved earlier are known to the redactor before any run.
 try { load(); } catch { /* no keys yet */ }
 function keyOf(p: Preset): { key: string; from: "env" | "camp" } | null {
+  legacyOnly();
   const env = process.env[p.env]?.trim();
   if (env) return { key: env, from: "env" };
   const kept = load()[p.id]?.key;
@@ -149,7 +151,10 @@ export function keepSideKey(id: SideKey, key: string | null) {
   save(saved);
 }
 
-export const anthropicKey = (): string | undefined => load().anthropic?.key || process.env.ANTHROPIC_API_KEY?.trim() || undefined;
+export const anthropicKey = (): string | undefined => {
+  legacyOnly();
+  return load().anthropic?.key || process.env.ANTHROPIC_API_KEY?.trim() || undefined;
+};
 export function anthropicKeyState() {
   const saved = !!load().anthropic?.key;
   const environment = !!process.env.ANTHROPIC_API_KEY?.trim();
@@ -211,6 +216,7 @@ type OpenedCall = {
 };
 
 async function openCall(p: Preset, key: string, path: string, init: RequestInit = {}, retries = 0, stream = false): Promise<OpenedCall> {
+  legacyOnly();
   const connectMs = streamLimitsForTests?.connectMs ?? CALL_TIMEOUT_MS;
   const caller = init.signal;
   if (caller?.aborted) throw abortError();
@@ -377,7 +383,10 @@ export function otherModel(model: string | undefined): { provider: ProviderId; n
 // The camp speaks Anthropic's message shape; these turn it into the provider's and back.
 type Block = { type: string; [k: string]: any };
 type Msg = { role: "user" | "assistant"; content: string | Block[] };
-export type ProviderReply = { content: Block[]; stop_reason: "end_turn" | "tool_use" | "max_tokens" | "refusal"; usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number } };
+// stop_reason: one of the four the loop knows, or, for a way of finishing this file doesn't know
+// (a raw SAFETY or RECITATION, a new value), the provider's own word as it came, so the loop's
+// unknown-reason check fails the run, naming it, instead of taking it for a finished answer.
+export type ProviderReply = { content: Block[]; stop_reason: "end_turn" | "tool_use" | "max_tokens" | "refusal" | (string & {}); usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number } };
 
 const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? b.text : b?.type === "image" ? "[an image]" : "")).join("\n") : String(c ?? ""));
 
@@ -434,6 +443,10 @@ export function toChatTools(defs: any[]): any[] {
 // request the model can't take (too long), no credit left. OpenRouter also says which in
 // metadata.error_type; Groq may say why it stopped early in x_groq.error instead. A tool call
 // Groq couldn't parse (tool_use_failed) is asked again: the next try usually writes it right.
+// The finish_reason values that mean a reply finished: OpenAI's own (function_call is its older
+// name for tool_calls), which DeepSeek, Gemini, Groq and OpenRouter send as well. length and
+// content_filter are mapped on their own; anything else isn't taken for a finished reply.
+const FINISHED = new Set(["stop", "tool_calls", "function_call"]);
 const STREAM_REFUSED = /content[_ ]?(filter|policy|management)|moderation|flagged|refusal|safety|prohibited|blocked|context[_ ]?length|too (long|many tokens)|maximum context|invalid[_ ]request|insufficient_quota|billing|credit|\b(400|401|402|403|404|413|422)\b|PERMISSION_DENIED|INVALID_ARGUMENT|FAILED_PRECONDITION|NOT_FOUND/i;
 export function streamError(name: string, error: unknown): ProviderError {
   const e: any = typeof error === "object" && error ? error : { message: error };
@@ -450,6 +463,7 @@ export function streamError(name: string, error: unknown): ProviderError {
 // quick: a short answer is wanted, so a model that thinks first is told not to (its thinking
 // counts against max_tokens, and would use up a small job's whole allowance before a word is said).
 export async function providerChat(o: { provider: string; model: string; system: string; messages: Msg[]; tools?: any[]; maxTokens?: number; signal?: AbortSignal; onDelta?: (text: string) => void; quick?: boolean; effort?: Effort }): Promise<ProviderReply> {
+  legacyOnly();
   const p = preset(o.provider);
   const k = p && keyOf(p);
   if (!p || !k) throw new ProviderError(`${p?.name ?? o.provider} isn't connected. Add its key under Settings → Models.`);
@@ -568,7 +582,8 @@ export async function providerChat(o: { provider: string; model: string; system:
     content.push({ type: "tool_use", id: c.id || `call_${Date.now()}_${i}`, name: c.name, input, ...(c.signature ? { thought_signature: c.signature } : {}) });
   }
   const hasCalls = content.some((b) => b.type === "tool_use");
-  const stop_reason = cut || finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal" : hasCalls ? "tool_use" : "end_turn";
+  const stop_reason = cut || finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal"
+    : !FINISHED.has(finish) ? finish : hasCalls ? "tool_use" : "end_turn";
   return { content, stop_reason, usage };
 }
 
@@ -835,12 +850,14 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
   // Words that streamed in without their item (it was cut off before the item closed) still count.
   if (!said && streamed.trim()) content.push({ type: "text", text: streamed });
   const hasCalls = content.some((b) => b.type === "tool_use");
-  const stop_reason = cut || why === "max_output_tokens" ? "max_tokens" : why === "content_filter" || (refused && !hasCalls) ? "refusal" : hasCalls ? "tool_use" : "end_turn";
+  const stop_reason = cut || why === "max_output_tokens" ? "max_tokens" : why === "content_filter" || (refused && !hasCalls) ? "refusal"
+    : status !== "completed" ? `${status}${why ? `: ${why}` : ""}` : hasCalls ? "tool_use" : "end_turn";
   return { content, stop_reason, usage };
 }
 
 // One short answer, no tools (the camp's own small jobs).
 export async function providerAsk(ref: { provider: string; model: string }, system: string, prompt: string, maxTokens = 1500): Promise<string> {
+  legacyOnly();
   const r = await providerChat({ ...ref, system, messages: [{ role: "user", content: prompt }], maxTokens, quick: true });
   return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
 }

@@ -24,7 +24,7 @@
 //   the error); a block can't undo the call, so its reason goes there too, for the model to read.
 // - PostEdit: after write_file or edit_file changed a file. What it prints goes on the end of the
 //   tool's result; a hook that changes the file (a formatter) says so, so the model reads it again.
-//   Where the folder has it on (link.lsp), its language servers come first: new errors in the file
+//   Where the folder has it on (lspOn), its language servers come first: new errors in the file
 //   and the files that import it (code/lsp.service.ts), then the folder's own hooks. (It runs
 //   before the PostToolUse hooks of the same call.)
 // - Stop: when a crew member is done, if it changed files in the folder: what its file tools wrote,

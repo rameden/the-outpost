@@ -35,7 +35,8 @@ export type CampEventBody =
   | ({ type: "file"; path: string; change: "created" | "updated"; bytes: number } & Who)
   // opens: the line a run opens with (what a plan of one step started on, without asking): the feed
   // puts it first in the run, above the steps the lead took before saying it.
-  | ({ type: "notice"; text: string; opens?: true } & Who)
+  // retry: its reply was cut off and the turn is asked again: the words that had streamed are dropped.
+  | ({ type: "notice"; text: string; opens?: true; retry?: true } & Who)
   // Auto chose (or changed, or looked again and kept) the model a crew member is running on, and why.
   | ({ type: "route"; model: string; effort?: string; choice: string; trigger: string; reason: string; switched: boolean } & Who)
   // brief: the quest in a line (how its brief opens), so two quests by the same crew member can be told apart

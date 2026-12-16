@@ -226,7 +226,7 @@ test("a linked folder: for writing only on the camp's machine; for reading from 
   await allowed("away", "/api/links/lsp", { name, on: true }); // already on: nothing changes
   await refused("/api/links/lsp", { name, on: true, withoutSandbox: true });
   await allowed("away", "/api/links/lsp", { name, on: false });
-  assert.equal((await ask("here", "/api/state")).json.links[0].lsp, undefined);
+  assert.deepEqual((await ask("here", "/api/state")).json.links[0].lsp, { on: false });
 });
 
 test("a sign-in link asked for through a proxy is for the proxy's address, not this machine's", async () => {
