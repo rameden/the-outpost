@@ -103,6 +103,7 @@ test("your pull requests are asked for by the repositories you've linked, and a 
   const down = await P.checkPulls(async () => { throw new Error("gh: not logged in"); });
   assert.equal(down.error, "gh: not logged in");
   assert.equal(down.pulls.length, 1, "what was known is kept");
+  P.pullsBackoff.succeeded(); // GitHub would be left alone for a while after that failure: this read is as if it had passed
   await P.checkPulls(async () => ({ data: { viewer: { login: "ryley" }, search: { nodes: [reviewed()] } } }), new Date(2026, 10, 12));
 });
 
