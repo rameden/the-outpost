@@ -19,7 +19,10 @@ const limit = (type: string, label: string, utilization: number | undefined, res
 const plan = (limits: unknown[]) => ({ runtime: "claude-code", limits, quests: [], budgetUsd: null }) as unknown as CampState;
 const chat = (tokens: number, window?: number, model = "claude-fable-5-2"): MeterConversation =>
   ({ context: { tokens, model, ...(window ? { window } : {}) }, expeditions: ["run-1"], project: "general" });
-const fig = (name: string) => document.querySelector(`.meter-fig[data-level="${name}"]`);
+const arc = (key: string) => document.querySelector(`.meter-arc[data-key="${key}"]`);
+const used = (key: string) => arc(key)?.querySelector(".meter-used")?.getAttribute("stroke-dasharray");
+const middle = () => document.querySelector(".meter-num");
+const label = () => screen.getByRole("button", { name: /^Context and limits/ }).getAttribute("aria-label");
 
 test("it's off until you turn it on, and goes again when you turn it off", () => {
   const S = plan([limit("five_hour", "5-hour limit", 0.72, at(15, 40))]);
@@ -30,12 +33,12 @@ test("it's off until you turn it on, and goes again when you turn it off", () =>
   cleanup();
   showMeter.set(true);
   render(<ComposerMeter S={S} conversation={chat(340_000, 1_000_000)} />);
-  expect(screen.getByRole("button", { name: /^Context and limits/ }).textContent).toMatch(/Context 34%.*5-hour limit 72%, resets 3:40 PM/);
+  expect(label()).toMatch(/Context 34%.*5-hour limit 72%, resets 3:40 PM/);
   // The same reset read the day after: it's no longer "today", so its date is with it.
   vi.setSystemTime(at(1, 0, 10));
   cleanup();
   render(<ComposerMeter S={S} conversation={chat(340_000, 1_000_000)} />);
-  expect(screen.getByRole("button", { name: /^Context and limits/ }).textContent).toMatch(/5-hour limit 72%, resets 12\/09 3:40 PM$/);
+  expect(label()).toMatch(/5-hour limit 72%, resets 12\/09 3:40 PM$/);
   cleanup();
   showMeter.set(false);
   render(<ComposerMeter S={S} conversation={chat(340_000, 1_000_000)} />);
@@ -53,20 +56,47 @@ test("amber from 80%, red from 95%", () => {
   expect(meterLevel(null)).toBe("");
   showMeter.set(true);
   render(<ComposerMeter S={plan([limit("five_hour", "5-hour limit", 0.96)])} conversation={chat(800_000, 1_000_000)} />);
-  expect(fig("warn")?.textContent).toBe("Context 80%");
-  expect(fig("full")?.textContent).toBe("5-hour limit 96%");
-  expect((fig("warn")?.querySelector(".meter-bar > i") as HTMLElement).style.width).toBe("80%");
+  expect(arc("context")?.getAttribute("data-level")).toBe("warn");
+  expect(arc("limit")?.getAttribute("data-level")).toBe("full");
+  expect(used("context")).toBe("80 100");
   cleanup();
   render(<ComposerMeter S={plan([limit("five_hour", "5-hour limit", 0.79)])} conversation={chat(190_000, 200_000)} />);
-  expect(fig("full")?.textContent).toBe("Context 95%");
-  expect(fig("ok")?.textContent).toBe("5-hour limit 79%");
+  expect(arc("context")?.getAttribute("data-level")).toBe("full");
+  expect(arc("limit")?.getAttribute("data-level")).toBe("ok");
 });
 
-test("a model whose window isn't known shows its token count, with no bar and no colour", () => {
+test("a model whose window isn't known shows its token count in words, with no ring and no colour", () => {
   showMeter.set(true);
   render(<ComposerMeter S={plan([])} conversation={chat(68_200, undefined, "deepseek:deepseek-chat")} />);
-  expect(fig("ok")?.textContent).toBe("Context 68.2k");
-  expect(document.querySelector(".meter-bar")).toBeNull();
+  expect(document.querySelector('.meter-fig[data-level="ok"]')?.textContent).toBe("Context 68.2k");
+  expect(document.querySelector(".meter-ring")).toBeNull();
+  cleanup();
+  // Beside a limit that has one: the limit's ring, and the context's words next to it.
+  render(<ComposerMeter S={plan([limit("seven_day", "weekly limit", 0.4)])} conversation={chat(68_200, undefined, "deepseek:deepseek-chat")} />);
+  expect(arc("limit")).not.toBeNull();
+  expect(arc("context")).toBeNull();
+  expect(document.querySelector(".meter-fig")?.textContent).toBe("Context 68.2k");
+});
+
+test("the limit is the outer ring, the context the inner, and the middle says the fuller of them", () => {
+  showMeter.set(true);
+  render(<ComposerMeter S={plan([limit("seven_day", "weekly limit", 0.75)])} conversation={chat(50_000, 1_000_000)} />);
+  expect(arc("limit")?.querySelector("circle")?.getAttribute("r")).toBe("12.5");
+  expect(arc("context")?.querySelector("circle")?.getAttribute("r")).toBe("9");
+  expect(middle()?.textContent).toBe("75");
+  expect(middle()?.getAttribute("data-key")).toBe("limit");
+  expect(middle()?.getAttribute("class")).toBe("meter-num");
+  cleanup();
+  render(<ComposerMeter S={plan([limit("seven_day", "weekly limit", 0.75)])} conversation={chat(880_000, 1_000_000)} />);
+  expect(middle()?.textContent).toBe("88");
+  expect(middle()?.getAttribute("data-key")).toBe("context");
+  expect(middle()?.getAttribute("class")).toBe("meter-num warn");
+  cleanup();
+  // A used-up limit reads 100, and an empty context draws its track and no arc.
+  render(<ComposerMeter S={plan([limit("five_hour", "5-hour limit", 0.2, undefined, "rejected")])} conversation={chat(0, 1_000_000)} />);
+  expect(middle()?.textContent).toBe("100");
+  expect(used("context")).toBeUndefined();
+  expect(arc("context")?.querySelector(".meter-track")).not.toBeNull();
 });
 
 test("the tightest plan limit is the one shown; a used-up one counts as full", () => {
