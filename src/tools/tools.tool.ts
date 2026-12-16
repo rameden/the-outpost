@@ -24,7 +24,7 @@ import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
 import { watchMemory } from "../services/run/memlimit.service.js";
 import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
-import { procsFull, startProc, stopProc, type ProcScope } from "../services/run/procs.service.js";
+import { procLogOwner, procsFull, procsRunFolder, startProc, stopProc, type ProcScope } from "../services/run/procs.service.js";
 import { foregroundEnded, foundAtStart, noteForeground } from "../services/run/foreground.service.js";
 import type { Reconciled } from "../services/run/oplog.service.js";
 import { questTreeOpen } from "../services/projects/questtrees.service.js";
@@ -108,6 +108,11 @@ const PRIVATE_CAMP_FILES = new Set([
   "PAUSE", // the switch that stops new work (pause.store.ts): yours to lift, not a running agent's
   "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.store.ts, signals.store.ts)
   "pr-study.json", // reviewers' words on each project's merged pull requests, kept between studies (prstudy.service.ts)
+  // The search index (searchindex.service.ts) holds the text of the records above, every agent's
+  // sessions and memory: reading it would get round the rest of this list. With its WAL beside it.
+  "index.db", "index.db-wal", "index.db-shm",
+  "sides.jsonl", // the /btw side conversations (threads.store.ts), as private as threads.jsonl
+  "notes-restored.json", // your notes as they came back out of the archive (notearchive.store.ts)
 ]);
 // And whole folders: checkpoints/ keeps copies of files as they were before each change, from every
 // conversation and project, whatever this one may see.
@@ -120,10 +125,25 @@ const PRIVATE_CAMP_FILES = new Set([
 // browser/ is the in-app browser's own Chrome profile (chrome.service.ts), with the cookies of whatever
 // you signed in to there, and your bookmarks: the crew use the browser through its tools, and their
 // pictures of it go to their own outputs.
-const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser"]);
+// incoming/ holds conversations handed over from another outpost (handover.service.ts); ops/ the
+// journal of every side-effecting tool call (oplog.service.ts); foreground/ the commands being
+// waited on (foreground.service.ts); procs/ what every background command printed (procs.service.ts),
+// across runs: a crew member reads its own run's logs there (ownProcLog), and no one else's.
+const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser", "incoming", "ops", "procs", "foreground"]);
 // A private file's other forms are as private as it is: the copy set aside when it couldn't be
-// read (settings.json.damaged-<time>), and the temp file a write goes through (….tmp-<pid>-<x>).
-const privateName = (name: string) => PRIVATE_CAMP_FILES.has(name.replace(/\.(damaged-[\w-]+|tmp-\d+-[a-z0-9]+)$/, ""));
+// read (settings.json.damaged-<time>), the temp file a write goes through (….tmp-<pid>-<x>), and
+// the search index's journal and the copy it's rebuilt in (index.db.rebuild.<pid>.<time>-wal).
+const privateName = (name: string) => PRIVATE_CAMP_FILES.has(name.replace(/-(wal|shm|journal)$/, "").replace(/\.(damaged-[\w-]+|tmp-\d+-[a-z0-9]+|rebuild\.\d+\.\d+)$/, ""));
+// A background command's log (camp/procs/<run>/<id>.log) that the reader may see, as the process
+// tools see its process (procs.tool.ts): one of this run's, or outside a run one of its own.
+function ownProcLog(rel: string, self?: string): boolean {
+  const parts = rel.split(sep);
+  if (parts[0] !== CAMP || parts[1] !== "procs" || parts.length !== 4) return false;
+  const exp = currentExpeditionId();
+  if (exp) return parts[2] === procsRunFolder(exp);
+  const owner = procLogOwner(parts.join("/"));
+  return !!owner && !owner.expedition && !!self && owner.agent === self;
+}
 
 // A folder's real path, and the real camp folder: a path can reach either through a symlink (on
 // macOS /var is one, to /private/var), so "is this inside that" compares real paths.
@@ -197,7 +217,7 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   if (top === CAMP && parts.length === 2 && privateName(parts[1])) {
     throw new Error(`${path} holds the user's private ${w("camp")} configuration and is off limits.`);
   }
-  if (top === CAMP && PRIVATE_CAMP_DIRS.has(parts[1])) throw new Error(`${path} is part of the ${w("camp")}'s own record keeping and is off limits.`);
+  if (top === CAMP && PRIVATE_CAMP_DIRS.has(parts[1]) && !(mode === "read" && ownProcLog(rel, self))) throw new Error(`${path} is part of the ${w("camp")}'s own record keeping and is off limits.`);
   // camp/spill/<agent>__<id>.txt: a tool's long output, set aside for the agent that ran it (spill.store.ts).
   // It can hold what that agent read from its own private memory, so it's that agent's alone.
   if (top === CAMP && parts[1] === "spill" && parts[2]) {
@@ -546,9 +566,14 @@ function sandboxUnreadable(self?: string): string[] {
   // (Their set-aside and half-written forms too: the ones there now. A sandbox names paths, not patterns.)
   let others: string[] = [];
   try { others = readdirSync(resolve(camp, CAMP)).filter((name) => !PRIVATE_CAMP_FILES.has(name) && privateName(name)); } catch { /* no camp folder yet */ }
-  const hidden = [...PRIVATE_CAMP_FILES, ...PRIVATE_CAMP_DIRS, ...others].map((name) => resolve(camp, campDir(name)));
-  const agents = resolve(camp, agentsDir());
   const list = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
+  // camp/procs/ but this run's own folder, which its commands may read as its file tools do (a
+  // folder another run makes while this command runs isn't covered: a sandbox names paths).
+  const procs = resolve(camp, campDir("procs"));
+  const run = currentExpeditionId();
+  const hidden = [...PRIVATE_CAMP_FILES, ...PRIVATE_CAMP_DIRS, ...others].filter((name) => !run || name !== "procs").map((name) => resolve(camp, campDir(name)));
+  if (run) hidden.push(...list(procs).filter((name) => name !== procsRunFolder(run)).map((name) => resolve(procs, name)));
+  const agents = resolve(camp, agentsDir());
   if (!self || !list(agents).includes(self)) return [...hidden, agents];
   for (const owner of list(agents)) {
     if (owner === self) continue;

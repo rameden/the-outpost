@@ -255,7 +255,7 @@ export async function startProc(o: StartOpts): Promise<Started> {
 
   const scope: ProcScope = o.scope ?? (o.owner.quest ? "quest" : "expedition");
   const id = nextId();
-  const dir = `${PROCS_DIR}/${safe(o.owner.expedition ?? "solo")}`;
+  const dir = `${PROCS_DIR}/${procsRunFolder(o.owner.expedition)}`;
   const log = `${dir}/${id}.log`;
   let logFd: number | null = null;
   try { mkdirSync(dir, { recursive: true }); logFd = openSync(log, "a"); } catch { /* no log: the buffer still has it */ }
@@ -393,6 +393,13 @@ export const endedOnRestartList = (): Kept[] => [...endedAtRestart.values()];
 // One that ended and was let go of (forgetEnded), for a crew member or the page asking after it.
 export const forgottenProc = (id: string): Forgotten | undefined => forgotten.get(id);
 export const forgottenList = (): Forgotten[] => [...forgotten.values()];
+// The folder under camp/procs/ a run's logs are kept in, and whose a log is (of the ones still
+// known): camp/procs/ is private (tools.tool.ts), and a crew member reads only its own run's.
+export const procsRunFolder = (expedition: string | undefined): string => safe(expedition ?? "solo");
+export function procLogOwner(log: string): ProcOwner | undefined {
+  for (const p of [...procs.values(), ...forgotten.values(), ...endedAtRestart.values()]) if (p.log === log) return p.owner;
+  return undefined;
+}
 
 // Lets go of ended ones by the rule at the top: kept while their run goes on and KEEP_AFTER_RUN_MS
 // after (outside a run, KEEP_SOLO_MS after it ended), and no more than KEEP_ENDED of them, or

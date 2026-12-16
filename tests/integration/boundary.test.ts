@@ -176,6 +176,49 @@ test("the access token, the feed, the conversations and the checkpoints are priv
   }
 });
 
+// SB3-p: what would get round the list above, and what every run's commands printed.
+test("the search index, the side conversations, restored notes, handed-over conversations, the tool journal and every command's output are private", () => {
+  const files = ["index.db", "index.db-wal", "index.db-shm", "index.db.rebuild.123.456", "index.db.rebuild.123.456-wal", "sides.jsonl", "notes-restored.json"];
+  for (const name of files) writeFileSync(join("camp", name), "x\n");
+  const dirs = ["incoming", "ops", "procs", "foreground"];
+  for (const dir of dirs) mkdirSync(join("camp", dir, "exp-1"), { recursive: true });
+  for (const name of files) assert.match(why(`camp/${name}`, "read"), /off limits/, name);
+  for (const dir of dirs) assert.match(why(`camp/${dir}/exp-1/a.json`, "read"), /off limits/, dir);
+  for (const plan of [sandboxPlanFor(camp), readOnlyPlanFor(camp)]) {
+    for (const name of [...files, ...dirs]) assert.ok(plan.unreadable!.includes(join(camp, "camp", name)), `${name} is unreadable in the sandbox`);
+  }
+  // uploads/ and the rest stay as they were.
+  assert.equal(why("camp/uploads/a.png", "read"), "");
+  assert.equal(why("camp/queue.json", "read"), "");
+});
+
+test("a background command's log is read by its own run (or, outside a run, by whoever started it), and by no one else", async () => {
+  const { startProc, localSpawner, stopProcs } = await import("../../src/services/run/procs.service.ts");
+  const start = async (expedition: string | undefined, agent: string) => {
+    const r = await startProc({ command: "echo hi", cwd: camp, owner: { ...(expedition ? { expedition } : {}), agent }, spawn: localSpawner("echo hi", camp), port: false });
+    assert.ok("proc" in r, JSON.stringify(r));
+    return r.proc.log;
+  };
+  mkdirSync("camp/procs/exp-1", { recursive: true });
+  try {
+    const inRun = await start("exp-a", "artificer"), solo = await start(undefined, "scribe");
+    const a = (fn: () => string) => withExpedition({ id: "exp-a" } as any, async () => fn());
+    const b = (fn: () => string) => withExpedition({ id: "exp-b" } as any, async () => fn());
+    assert.equal(await a(() => why(inRun, "read", "warden")), "", "a teammate in the same run reads it");
+    assert.match(await a(() => why(inRun, "write", "artificer")), /off limits/, "nobody writes it");
+    assert.match(await b(() => why(inRun, "read", "artificer")), /off limits/, "another run doesn't");
+    assert.match(why(inRun, "read", "artificer"), /off limits/, "nor does anyone outside a run");
+    assert.equal(why(solo, "read", "scribe"), "", "outside a run, whoever started it reads it");
+    assert.match(why(solo, "read", "scout"), /off limits/, "and nobody else");
+    assert.match(await a(() => why(solo, "read", "scribe")), /off limits/, "nor a run");
+    // A command in run exp-a reads exp-a's logs and not the others'.
+    const plan = await a(() => JSON.stringify(sandboxPlanFor(camp).unreadable));
+    const hidden: string[] = JSON.parse(plan);
+    assert.ok(!hidden.includes(join(camp, "camp/procs")) && !hidden.includes(join(camp, "camp/procs/exp-a")), "this run's own logs");
+    assert.ok(hidden.includes(join(camp, "camp/procs/solo")) && hidden.includes(join(camp, "camp/procs/exp-1")), "not the others'");
+  } finally { await stopProcs("all", "the test ended", 500); }
+});
+
 test("the in-app browser's profile is private: its cookies, and anything a Chrome there once said about how to reach it", async () => {
   mkdirSync("camp/browser/profile/Default", { recursive: true });
   writeFileSync("camp/browser/profile/Default/Cookies", "a signed-in session\n");
@@ -522,6 +565,14 @@ test("the sandbox profile: nothing is mounted, and the working folder and the re
   assert.ok(has("--bind", deep, deep), "bwrap pins depth-6 repo folder");
   // Nothing writable: no rule at all (one with no paths would refuse every removal, temp folders included).
   assert.doesNotMatch(sandboxProfile({ writable: [] }), /file-write-unlink/);
+});
+
+// SB12. Not tried live: sending an AppleEvent to an app would raise macOS's Automation prompt
+// wherever the rule didn't hold. That the profile still starts a command is every live test here.
+test("the sandbox profile: no AppleEvents, so osascript can't have Terminal (or any app) run something outside the sandbox", () => {
+  const profile = sandboxProfile({ writable: [camp] }).split("\n");
+  assert.ok(profile.includes("(deny appleevent-send)"));
+  assert.ok(profile.indexOf("(deny appleevent-send)") > profile.indexOf("(allow default)"), "after the allow, so it wins");
 });
 
 // SB2: a repository made in a temp folder (where git's config can be written), with a config that
