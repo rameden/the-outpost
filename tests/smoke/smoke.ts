@@ -15,6 +15,8 @@
 //   npm run smoke -- --keep      on a failure, leave the temp folder (the outpost's camp/ is in it) and say where
 //   npm run smoke -- --only chart,launch   just the first steps, up to and including the last one named
 //   npm run smoke -- --steps     list the steps and what each proves, and run nothing
+//   npm run smoke -- --area unattended   instead of the run's steps, those of work nobody is watching (unattended.ts):
+//                                a scheduled job, the outpost killed under one, a GitHub trigger with GitHub up and down
 //
 // It exits 0 when every step passed and 1 when one failed. Either way the outpost, its server, the
 // chart and their ports are gone when it returns (throwaway.ts), and it says so if they aren't.
@@ -26,16 +28,21 @@
 import { startStandIn } from "./model.ts";
 import { STEPS, runSteps } from "./steps.ts";
 import { makeThrowaway, type Throwaway } from "./throwaway.ts";
+import { GH_ENV, UNATTENDED_STEPS, closeGh } from "./unattended.ts";
 
 const args = process.argv.slice(2);
 const has = (flag: string) => args.includes(flag);
 const live = has("--live");
 const verbose = has("--verbose");
 const only = has("--only") ? (args[args.indexOf("--only") + 1] ?? "").split(",").filter(Boolean) : [];
+const area = has("--area") ? args[args.indexOf("--area") + 1] : "";
+const AREAS: Record<string, { steps: typeof STEPS; env: Record<string, string> }> = { "": { steps: STEPS, env: {} }, unattended: { steps: UNATTENDED_STEPS, env: GH_ENV } };
 
 const say = (line: string) => console.log(`smoke: ${line}`);
 
 async function main(): Promise<number> {
+  if (!AREAS[area]) { console.error(`smoke: no area called ${area}. The areas are: ${Object.keys(AREAS).filter(Boolean).join(", ")}.`); return 2; }
+  const STEPS = AREAS[area].steps;
   if (has("--steps")) { for (const [i, s] of STEPS.entries()) console.log(`${String(i + 1).padStart(2)}. ${s.name.padEnd(8)} ${s.proves}`); return 0; }
   const unknown = only.filter((n) => !STEPS.some((s) => s.name === n));
   if (unknown.length) { console.error(`smoke: no step called ${unknown.join(", ")}. The steps are: ${STEPS.map((s) => s.name).join(", ")}.`); return 2; }
@@ -59,12 +66,12 @@ async function main(): Promise<number> {
     if (ending) return;
     ending = true;
     say(`${sig}: stopping the outpost and removing it`);
-    void (async () => { await t?.close(); await model?.close(); process.exit(130); })();
+    void (async () => { await t?.close(); await model?.close(); closeGh(); process.exit(130); })();
   });
 
   let code = 1;
   try {
-    t = await makeThrowaway({ env: model?.env, patience: live ? 6 : 1, log: verbose ? (l) => console.log(`  | ${l}`) : undefined });
+    t = await makeThrowaway({ env: { ...model?.env, ...AREAS[area].env }, patience: live ? 6 : 1, log: verbose ? (l) => console.log(`  | ${l}`) : undefined });
     say(`Outpost ${t.outpost.name} on :${t.outpost.port}, its chart on :${t.chart.port}, in ${t.tmp}${live ? " (a real model answers)" : ""}`);
     const outcomes = await runSteps(steps, { ...t, model }, say);
     const failed = outcomes.find((o) => !o.ok);
@@ -84,6 +91,7 @@ async function main(): Promise<number> {
     const keep = has("--keep") && code !== 0 && !!t;
     const closed = await t?.close(keep);
     await model?.close();
+    closeGh();
     if (keep) say(`kept for a look: ${t!.tmp} (remove it when you're done)`);
     for (const l of closed?.left ?? []) { console.error(`smoke: left behind: ${l}`); code = 1; }
   }

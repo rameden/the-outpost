@@ -64,7 +64,20 @@ export const briefsIn = (body: any): number[] => body.messages.filter((m: any) =
 // Whether a request carries a transcript the outpost restored (src/stores/runstore.store.ts: RESTORED_NOTE).
 export const restoredIn = (body: any): boolean => body.messages.some((m: any) => blocksOf(m).some((b: any) => b.type === "text" && String(b.text).startsWith("[Outpost note: this task broke off part-way")));
 
+// What started a run with nobody at the page (unattended.ts): the scheduled job it is, or the
+// trigger item ("issues #1"), read from the brief it opens with. undefined for anything else.
+export function unattendedBy(body: any): string | undefined {
+  const opened = blocksOf(body.messages[0] ?? {}).map((b: any) => (b.type === "text" ? String(b.text) : "")).join("\n");
+  const job = /This is the scheduled job "([^"]+)"/.exec(opened)?.[1];
+  if (job) return `job ${job}`;
+  const trigger = /\(Started by the trigger "([^"]+)" for [^#]*(#\d+)/.exec(opened);
+  return trigger ? `${trigger[1]} ${trigger[2]}` : undefined;
+}
+
 function quartermaster(body: any): Reply {
+  // A job's or a trigger's run: a one-line report, and that's the whole run.
+  const by = unattendedBy(body);
+  if (by) return { text: `REPORT for ${by}.` };
   const calls = callsIn(body);
   const last = blocksOf(body.messages.at(-1));
   const results = last.filter((b) => b.type === "tool_result").map((b) => textOf(b.content)).join("\n");
