@@ -17,7 +17,7 @@ import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isClaudeSettings
 import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
-import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "../services/run/sandbox.service.js";
+import { childEnv, gitLook, gitSafeEnv, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
@@ -393,11 +393,24 @@ const leftNote = (why: LeftRunning): string => why === "group"
     ? `\n[It started something that detached itself from the command (as a daemon does) and still holds its output. The output so far is what you get. That process is not stopped when this ${w("quest")} ends: stop it yourself when it's done with. To start a server or a watcher and keep reading it, use bash with background: true instead.]`
     : "\n[Something it started may still be running: it detached itself from the command, so stopping the command couldn't reach it, and it still holds the command's output.]";
 
+// Linux: once a sandboxed command has ended, what it made where git looks is moved aside
+// (gitLook in sandbox.service.ts), and the feed says so. The line, for what the crew is told; "" if nothing was.
+function lookedAfter(look: (() => MovedAside[]) | null): string {
+  if (!look) return "";
+  let moved: MovedAside[];
+  try { moved = look(); } catch { return ""; }
+  if (!moved.length) return "";
+  const line = movedAsideNote(moved, displayPath);
+  emit({ type: "notice", who: "Sandbox", emoji: "🛡️", depth: 1, questId: currentQuestId(), text: line.replace(/^\[|\]$/g, "") });
+  return line;
+}
+
 export async function runShell(command: string, signalOrOpts?: AbortSignal | ShellOpts, timeout?: number): Promise<string> {
   const o: ShellOpts = signalOrOpts instanceof AbortSignal || signalOrOpts === undefined ? { signal: signalOrOpts, timeoutMs: timeout } : signalOrOpts;
   const { signal, cwd = CAMP_ROOT } = o;
   const timeoutMs = o.timeoutMs ?? SHELL_TIMEOUT_MS;
   if (signal?.aborted) return `Not run: the ${w("expedition")} was stopped.`;
+  const look = o.sandbox ? gitLook(o.sandbox) : null;
   const child = await spawnShell(command, { cwd, sandbox: o.sandbox, env: o.env, stdin: o.input === undefined ? "ignore" : "pipe" });
   return new Promise((done) => {
     const stdin = (child as ChildProcess).stdin;
@@ -456,7 +469,8 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
       // a closed pipe would on its next write).
       if (left === "stopped") { child.stdout?.destroy(); child.stderr?.destroy(); }
       const body = out.trim();
-      const note = left ? leftNote(left) : "";
+      const moved = lookedAfter(look);
+      const note = (left ? leftNote(left) : "") + (moved ? `\n${moved}` : "");
       if (ended) return finish(`${ended}\n${body}`.trim() + note);
       // A failing test run is useful output, not a crash.
       finish((code === 0 ? body || "(no output)" : `Exit code ${code ?? "?"}\n${body}`.trim()) + note);
@@ -650,11 +664,14 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
     // In bubblewrap's sandbox it has a network of its own, where nothing outside can reach a port: none is handed out.
     ...(o.sandbox && sandboxKind() === "bwrap" ? { port: false as const } : {}),
     spawn: async (port, id) => {
+      // (Linux: what it made where git looks is moved aside when it ends, and the feed says so.)
+      const look = o.sandbox ? gitLook(o.sandbox) : null;
       const child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe", proxyTag: id });
       // (the address bar can suggest a server it starts)
       noteShell(child.pid, command, dir, { expedition: owner.expedition, quest: owner.quest });
       // (and stopped if it holds more memory than one command may: memlimit.service.ts)
       watchMemory(child, (note) => { if (id) void stopProc(id, note); else void stopTree(child); });
+      if (look) child.once("exit", () => { lookedAfter(look); });
       return child;
     },
   });

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { sandboxKind, sandboxed, otherCamps, bwrapArgs } = await import("../../src/services/run/sandbox.service.ts");
+const { sandboxKind, sandboxed, otherCamps, bwrapArgs, gitLook } = await import("../../src/services/run/sandbox.service.ts");
 
 const kind = sandboxKind();
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-reach-")));
@@ -180,7 +180,7 @@ test("git: in the sandbox, commits, branches, stashes, rebases, gc and a worktre
   assert.equal(ranOutside(), false);
 });
 
-test("git, macOS: nor can a .git be made where there was none, nor a commondir that sends git to another folder's config", { skip: kind === "seatbelt" ? false : kind === "bwrap" ? "bubblewrap can only cover a name that is there: a .git or commondir made where there was none is the known gap on Linux (the header of sandbox.service.ts)" : "needs macOS's sandbox" }, async () => {
+test("git, macOS: nor can a .git be made where there was none, nor a commondir that sends git to another folder's config", { skip: kind === "seatbelt" ? false : kind === "bwrap" ? "bubblewrap can only cover a name that is there: on Linux they are moved aside after the command instead (the next test)" : "needs macOS's sandbox" }, async () => {
   const { box, evil, ranOutside } = gitBox("made");
   for (const command of [
     `printf '${evil}\\n' > repo/.git/commondir`,
@@ -192,6 +192,27 @@ test("git, macOS: nor can a .git be made where there was none, nor a commondir t
   }
   assert.ok(!existsSync(join(box, "repo", ".git", "commondir")));
   assert.equal(ranOutside(), false);
+});
+
+test("git, Linux: a .git or commondir made where there was none is moved aside when the command ends, so your next git run outside doesn't read it", { skip: linux }, async () => {
+  const { box, repo, evil, ranOutside } = gitBox("planted");
+  const sha = git(repo, "rev-parse", "HEAD");
+  const planted = [
+    [`printf '${evil}\\n' > repo/.git/commondir`, join(repo, ".git", "commondir")],
+    [`mkdir -p repo/new && cp -R "${evil}" repo/new/.git`, join(repo, "new", ".git")],
+    [`cd repo && git update-index --add --cacheinfo 160000,${sha},vend && mkdir vend && printf 'gitdir: ${evil}\\n' > vend/.git`, join(repo, "vend", ".git")],
+  ] as const;
+  for (const [command, made] of planted) {
+    const look = gitLook({ writable: [box] }, kind);
+    assert.ok(look);
+    await inRepoBox(box, command);
+    assert.ok(existsSync(made), `${command}: made (the gap this look is for)`);
+    const moved = look!();
+    assert.deepEqual(moved.map((m) => m.from), [made], command);
+    assert.ok(!existsSync(made) && moved[0].to && existsSync(moved[0].to), `${command}: moved aside, not deleted`);
+  }
+  try { git(join(repo, "new"), "status", "--short"); } catch { /* fine: it's the outer repository's folder again */ }
+  assert.equal(ranOutside(), false, "nothing planted ran");
 });
 
 // ---------- Other outposts ----------
