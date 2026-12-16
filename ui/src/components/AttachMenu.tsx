@@ -12,7 +12,8 @@ import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Icon as LineIcon } from "./bits.tsx";
 
 import { w, a as an } from "../utils/words.ts";
-import { handleOf } from "../utils/format.ts";
+import { cClass, handleOf } from "../utils/format.ts";
+import { CrewPicture } from "./CrewPicture.tsx";
 export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes" | "resources";
 type Fly = Exclude<MenuView, "main">;
 
@@ -167,7 +168,7 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
             {found.map((c, i) => (
               <button key={c.id} type="button" role="option" aria-selected={i === at} className={i === at ? "fly-item active" : "fly-item"}
                 title={c.role} onMouseEnter={() => setAt(i)} onClick={() => talkTo(c)}>
-                <span className="fly-emoji" aria-hidden="true">{c.emoji}</span>
+                <span className={`fly-emoji ${cClass(c.name)}`} aria-hidden="true"><CrewPicture id={c.id} emoji={c.emoji} /></span>
                 <span className="fly-name">{c.name}</span>
                 <small>{c.id === crew[0]?.id ? "Plans and sends the others (default)" : `Goes straight to them: @${handleOf(c)}`}</small>
                 {i === at && <kbd aria-hidden="true">↵</kbd>}
