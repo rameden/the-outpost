@@ -311,3 +311,19 @@ test("a crew member on a page: a row under the stretch of calls while their late
   expect(card("Check the page").querySelector(".lg-step .browsing")).toBeTruthy(); // under the stretch's lines
   expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
 });
+
+test("a next step the reply offered: its button shows once the run is done, sends it once, and goes", async () => {
+  vi.useRealTimers();
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const apply = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); });
+  apply({ type: "expedition_start", id: "n1", task: "Review PR 6002", source: "user", expeditionId: "n1" },
+    { type: "text", ...qm, text: "Comment 2 goes on line 11. Post it?", expeditionId: "n1" });
+  await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Review PR 6002" })).toBeTruthy());
+  expect(within(card("Review PR 6002")).queryByRole("button", { name: "Post" })).toBeNull();
+  apply({ type: "expedition_end", id: "n1", status: "done", text: "Comment 2 goes on line 11. Post it?", next: { id: "s1", label: "Post", who: "warden" } });
+  await vi.waitFor(() => expect(within(card("Review PR 6002")).getByRole("button", { name: "Post" })).toBeTruthy());
+  fireEvent.click(within(card("Review PR 6002")).getByRole("button", { name: "Post" }));
+  await vi.waitFor(() => expect(posts).toContainEqual({ path: "/api/send", body: { next: "s1" } }));
+  await vi.waitFor(() => expect(within(card("Review PR 6002")).queryByRole("button", { name: "Post" })).toBeNull());
+});

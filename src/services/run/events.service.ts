@@ -21,7 +21,9 @@ export type CampEventBody =
       attachments?: { kind: string; name: string; path?: string; url?: string }[] }
   // changed: files its file tools changed. workspaces: the worktrees it worked in, and where each stands.
   // repo: it had a linked git repository with a remote to work in (so there can be a pull request for what it did).
+  // next: the next step it offered, which the page shows as a button under the reply (nextstep.service.ts).
   | { type: "expedition_end"; id: string; status: string; text: string; changed?: number; repo?: boolean;
+      next?: { id: string; label: string; who: string };
       workspaces?: { link: string; path: string; branch: string; base?: string; created?: boolean; changed: number; commits: number }[] }
   | { type: "steer"; id: string; text: string } // you said something to a running expedition
   // Your rating of a finished run, and where its note was kept as a standing note (if you asked for that).

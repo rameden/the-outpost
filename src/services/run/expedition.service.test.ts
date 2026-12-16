@@ -29,7 +29,9 @@ function everyField(thread: string, id: string): Required<Expedition> {
     unchecked: new Map([["/work/repo", ["npm test"]]]), out: 1, linked: ["/work/other"],
     sessions: new Map([[1, { who: "scout", name: ROSTER.scout!.name, carried: { messages: TRANSCRIPT as any }, file }],
       [2, { who: "artificer", name: ROSTER.artificer!.name, carried: {} }]]), // step 2's transcript was never kept (no file)
-    widened: true, named: { id: "wizard", name: ROSTER.wizard!.name }, unlinkedTold: new Set(["owner/repo"]) };
+    widened: true, named: { id: "wizard", name: ROSTER.wizard!.name }, unlinkedTold: new Set(["owner/repo"]),
+    carrying: false, next: { id: "next-1", who: "warden", brief: "Post the review.", label: "Post" },
+    sentBack: { who: "scout", name: ROSTER.scout!.name, emoji: "🔭", status: "done", text: "Read it" } };
 }
 // The run that takes it up, as runExpedition builds it before the pick-up: plans need a yes, it has
 // its own id, it's in the same conversation, and the message that started it named nobody.
@@ -78,6 +80,9 @@ const NOT_CARRIED: Record<string, string> = {
   linked: "folders the run linked itself are kept with the conversation's turn (linkedHere), and come back as the reply's links",
   widened: "advice, once per run: the run that picks a plan up may send one long chain back to be made wider once more",
   unlinkedTold: "a hold for a pull request that can't be read is told once per run: the run that picks it up is told again",
+  next: "a next step offered is kept on the run's turn when it ends, and sent from there (nextstep.service.ts); a run cut off before it ended offers none",
+  sentBack: "what one dispatch brought back, for the run that sent it",
+  carrying: "only while an offered step is being sent",
 };
 // Of the board, what isn't on disk: nothing was out, waiting or merged-back-pending when the run that picks it up began (boardFrom).
 const BOARD_NOT_CARRIED = ["out", "ended", "waiting", "unmerged", "turned"] as const;

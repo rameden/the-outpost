@@ -4,7 +4,8 @@
 import { ROSTER } from "../../config/roster.js";
 import type { CrewId } from "../crew/crew.service.js";
 import { readSession } from "../memory/memory.service.js";
-import type { Carried } from "./agent.service.js";
+import type { AgentResult, Carried } from "./agent.service.js";
+import type { NextStep } from "./nextstep.service.js";
 import type { PlanStepLine } from "./plans.service.js";
 import { boardFrom, boardToKeep, type PlanBoard } from "./planboard.service.js";
 import { forgetBoard, saveBoard, type KeptReview, type KeptSession, type SavedBoard } from "../../stores/planboard.store.js";
@@ -31,8 +32,12 @@ export type Expedition = { planApproved: boolean; job?: string; parked?: { text:
   // a run that picks this one up reads it back from there when a fix needs it (backWith).
   sessions?: Map<number, { who: string; name: string; carried: Carried; file?: string }>;
   widened?: boolean;    // a plan that was one long chain has been sent back once to be made wider
+  carrying?: boolean; // sending an offered next step, with no turn of the Quartermaster's (quartermaster.service.ts, carryOut)
   named?: { id: string; name: string }; // the {member} the user asked for by name in their message (@testpilot), if any
-  unlinkedTold?: Set<string> };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
+  unlinkedTold?: Set<string>;
+  next?: NextStep; // the next step offered for the user to send with a button (nextstep.service.ts), if one was
+  // What the last {quest} dispatch sent came back with: a run that carries out an offered step answers with it.
+  sentBack?: { who: string; name: string; emoji: string; status: AgentResult["status"]; text: string } };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
 // What one {quest} needs of the run that sent it (quartermaster.service.ts, sendQuest).
 export type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors" | "earlier">;
 

@@ -1,0 +1,79 @@
+// A next step the Quartermaster offers at the end of a turn: one piece of work for one {member},
+// briefed in full, that the user only has to say yes to ("post it", "go ahead with the fix"). The
+// page shows it as a button under the reply, and pressing it sends that brief straight to them
+// (quartermaster.service.ts, runExpedition), with no turn of the Quartermaster's to read the yes and
+// send it again, nor one to retell their report. Offered steps are kept on the run's turn
+// (threads.store.ts, next); the run that carries one out says which (carriedOut).
+import { randomUUID } from "node:crypto";
+import { ROSTER } from "../../config/roster.js";
+import { CREW } from "../crew/crew.service.js";
+import { say, w } from "../crew/words.service.js";
+import type { Tool } from "../../tools/tools.tool.js";
+
+export type NextStep = { id: string; who: string; brief: string; label: string; size?: "small" | "full" };
+// What the offer is kept on while the run goes: the run's Expedition (expedition.service.ts).
+export type Offers = { next?: NextStep };
+
+const LABEL_MAX = 24;
+// The button's words: one line, a few words, as the user would say yes ("Post", "Run the fix").
+export function buttonLabel(raw: unknown): string | null {
+  const line = String(raw ?? "").replace(/\s+/g, " ").trim().replace(/^["'“‘]+|["'”’.!]+$/g, "").trim();
+  if (!line) return null;
+  return line.length > LABEL_MAX ? line.slice(0, LABEL_MAX - 1).trimEnd() + "…" : line;
+}
+
+export function makeOfferNextStep(exp: Offers): Tool {
+  const crew = Object.entries(ROSTER).filter(([id]) => id !== "quartermaster");
+  return {
+    def: {
+      name: "offer_next_step",
+      description: say(
+        "When you end your turn asking the user to OK one piece of work for one {member} (post the review, run the fix, send it as written), " +
+        "offer it here too. The page shows a button under your reply, and pressing it sends this brief to them as it stands, " +
+        "with no turn of yours in between: their report is the answer the user gets. So the brief must be complete, the way a dispatch brief is, " +
+        "with everything you're asking the user to OK already decided in it. Call it last, just before you end your turn, and still ask in your reply. " +
+        "Not for a plan of several steps, a choice between options, or work that needs anything from their answer but a yes. One offer a turn: a second replaces the first."),
+      input_schema: {
+        type: "object",
+        properties: {
+          adventurer: { type: "string", enum: crew.map(([id]) => id) },
+          brief: { type: "string" },
+          label: { type: "string", description: "The button's words, one to three: what the user says yes to (\"Post\", \"Run the fix\")." },
+          size: { type: "string", enum: ["small", "full"], description: "As for dispatch: small for a tweak to something already built, else full." },
+        },
+        required: ["adventurer", "brief", "label"],
+      },
+    },
+    run: async ({ adventurer, brief, label, size }) => {
+      const spec = ROSTER[String(adventurer)];
+      if (!spec || spec.id === "quartermaster") return `No ${w("member")} named ${adventurer}.`;
+      const text = String(brief ?? "").trim();
+      if (!text) return "Not offered: the brief is empty.";
+      const shown = buttonLabel(label);
+      if (!shown) return "Not offered: give the button a label.";
+      exp.next = { id: randomUUID(), who: spec.id, brief: text, label: shown, ...(size === "small" || size === "full" ? { size } : {}) };
+      return `Offered: a "${shown}" button under your reply sends this to ${spec.name}. End your turn now, with the question in your reply.`;
+    },
+  };
+}
+
+// Whether an offered step can still be sent, from the conversation's runs as they stand. It goes
+// once, and only while the run that offered it is still the conversation's latest: anything said
+// or run since (a reply, someone stepping in) may have changed what the yes would be to.
+type TurnLike = { thread: string; expedition: string; next?: NextStep; carriedOut?: string };
+export type StepCheck = { ok: true; step: NextStep; expedition: string } | { ok: false; status: 404 | 409 | 410; error: string };
+export function stepToSend<T extends TurnLike>(turns: readonly T[], id: string, sent: (id: string) => boolean): StepCheck {
+  const from = turns.find((t) => t.next?.id === id);
+  if (!from?.next) return { ok: false, status: 404, error: "That next step can't be found any more. Reply instead." };
+  if (sent(id) || turns.some((t) => t.carriedOut === id)) return { ok: false, status: 409, error: "That next step has already been sent." };
+  const latest = turns.filter((t) => t.thread === from.thread).at(-1);
+  if (latest?.expedition !== from.expedition) {
+    return { ok: false, status: 410, error: `The conversation has moved on since that was offered, so it won't be sent as it was. Reply to the ${CREW.quartermaster.name} instead.` };
+  }
+  return { ok: true, step: from.next, expedition: from.expedition };
+}
+
+// Sent ones, held here from the moment they're queued until their run is on record as carrying them out.
+const sentSteps = new Set<string>();
+export const markStepSent = (id: string) => { sentSteps.add(id); };
+export const stepSent = (id: string) => sentSteps.has(id);

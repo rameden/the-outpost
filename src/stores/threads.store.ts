@@ -50,7 +50,11 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // on). aside: when it was set aside without being started (a newer plan took its place, or you
   // removed it). started: the card of the held plan this run was started from.
   parked?: { text: string; ask: string; aside?: string };
-  started?: string };
+  started?: string;
+  // next: the one next step the Quartermaster offered at the end of this run, for the user to send
+  // with a button (nextstep.service.ts). carriedOut: the offered step this run was, sent that way.
+  next?: { id: string; who: string; brief: string; label: string; size?: "small" | "full" };
+  carriedOut?: string };
 
 // ---------- Side questions (services/run/side.service.ts) ----------
 // A question asked on the side of a conversation, and its answer. They're kept with the

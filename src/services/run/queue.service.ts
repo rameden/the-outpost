@@ -230,7 +230,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
     const c = chained();
     // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
     const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
-      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}) });
+      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}), ...(r.step ? { nextStep: r.step } : {}) });
     if (r.isNew) void titleConversation(id, r.text, res.text);
     void afterRun({ run: id, who: "quartermaster", project: where.project, task: r.text, reply: res.text });
     void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
