@@ -26,7 +26,7 @@ import { ask } from "./ask.service.js";
 import { emit } from "./events.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
-import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, withExpedition, withQuest, withWorkspaces, type Steering, type Work, type Workspace } from "./context.service.js";
+import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, stopsWithCall, withExpedition, withQuest, withWorkspaces, type Steering, type Work, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
 import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
@@ -193,9 +193,11 @@ const toolName = (t: Tool) => ("name" in t.def ? t.def.name : "");
 export const sendsHelpers = (spec: Pick<AgentSpec, "id">) => spec.id !== "quartermaster" && agentSettings(spec.id).helpers === true;
 export const leafOf = (spec: AgentSpec): AgentSpec => ({ ...spec, tools: spec.tools.filter((t) => !LEAF_BLOCKED.has(toolName(t))) });
 type Sender = { questId: string; name: string; emoji: string };
+// A quest sent by a CLI's run stops with that run, however it ends (stopsWithCall, context.service.ts).
+const endsWithRun = (t: Tool): Tool => ({ ...t, run: (input, ctx) => stopsWithCall(() => t.run!(input, ctx)) });
 function makeDispatchHelper(exp: QuestHome, sender: AgentSpec): Tool {
   const able = Object.entries(ROSTER).filter(([id]) => id !== "quartermaster");
-  return {
+  return endsWithRun({
     def: {
       name: "dispatch_helper",
       description: say(
@@ -225,7 +227,7 @@ function makeDispatchHelper(exp: QuestHome, sender: AgentSpec): Tool {
       const body = back.text.length > KEEP ? back.text.slice(0, KEEP * 0.7).trimEnd() + `\n[… ${back.text.length - KEEP} characters left out …]\n` + back.text.slice(-KEEP * 0.3).trimStart() : back.text;
       return `${spec.name}'s report (your helper):\n${body}` + (back.checks ? `\n\n${back.checks}` : "");
     },
-  };
+  });
 }
 // The crew member as it runs here: with dispatch_helper when it may send helpers.
 const withHelpers = (exp: QuestHome, spec: AgentSpec): AgentSpec =>
@@ -239,7 +241,7 @@ const eased = (spec: AgentSpec): AgentSpec => {
 // The adventurer runs its own full agent loop and returns only its report,
 // so the Quartermaster's context stays clean no matter how messy the quest was.
 function makeDispatch(exp: Expedition): Tool {
-  return {
+  return endsWithRun({
     def: {
       name: "dispatch",
       description: say(
@@ -368,7 +370,7 @@ function makeDispatch(exp: Expedition): Tool {
         for (const b of boards()) { b.out.set(onPlan!, Math.max(0, (b.out.get(onPlan!) ?? 0) - 1)); boardTurned(b); }
       }
     },
-  };
+  });
 }
 
 // A new project, started so that everything the camp does for a linked folder applies to it: its
@@ -550,7 +552,13 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
           const held = await lockFolders([f.key], spec.name, signal);
           if (!held) { tree = null; } else { const first = free; free = () => { first?.(); held(); }; here.push(f); continue; }
         }
-        if (!tree) { emit({ type: "return", ...me, status: "stopped" }); return null; }
+        if (!tree) {
+          // Stopped while it waited for this folder: the worktrees it had already cut come back
+          // (nothing was done in them yet, so they come down with their branches).
+          await bringBack("it was stopped before it started").catch(() => "");
+          emit({ type: "return", ...me, status: "stopped" });
+          return null;
+        }
         trees.push(tree);
         own[f.name] = { link: f.name, path: tree.path, branch: tree.branch, base: tree.base, created: true };
         emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
