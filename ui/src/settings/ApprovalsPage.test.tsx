@@ -15,6 +15,7 @@ test("the approval level, the allow-list, and removing an always-allowed command
   await act(async () => { fireEvent.click(screen.getByRole("radio", { name: /Ask every time/ })); });
   fireEvent.change(screen.getByLabelText("Allowed command prefixes"), { target: { value: "npm run build\npytest" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save allowed command prefixes" })); });
+  fireEvent.click(screen.getByRole("button", { name: /\d+ commands?$/ })); // the always-allowed list is folded
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove" })); });
   expect(posts).toEqual([
     { path: "/api/approvals", body: { level: "ask" } },
@@ -28,8 +29,10 @@ test("always-allowed commands fold to a count, can be searched, and are all remo
   const exact = ["npm test -- --watch=false", "cd /repo && pnpm exec jest one.test.ts 2>&1 | tail -30", "pnpm lint"];
   const refresh = vi.fn();
   render(<><Settings S={camp({ exact })} section="approvals" setSection={() => {}} refresh={refresh} onAttachLink={() => {}} onClose={() => {}} /><ConfirmHost /></>);
-  const fold = screen.getByText("3 commands").closest("details")!;
-  expect(fold.open).toBe(false);
+  const fold = screen.getByText("3 commands").closest(".exact-fold") as HTMLElement;
+  expect(within(fold).getByRole("button", { name: "3 commands" }).getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(within(fold).getByRole("button", { name: "3 commands" }));
+  expect(within(fold).getByRole("button", { name: "3 commands" }).getAttribute("aria-expanded")).toBe("true");
   fireEvent.change(screen.getByLabelText("Search always-allowed commands"), { target: { value: "PNPM" } });
   expect(within(fold).getByText("2 of 3 match")).toBeTruthy();
   expect(within(fold).queryByText("npm test -- --watch=false")).toBeNull();

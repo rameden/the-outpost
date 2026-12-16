@@ -11,6 +11,7 @@ import { cClass, cx, isAuto } from "../utils/format.ts";
 import { friendlyModel } from "../utils/modelNames.ts";
 import { w } from "../utils/words.ts";
 import type { AgentDetail, CampState, Character } from "../types/camp.ts";
+import { Button, Input, NavItem, NavList, Select, Toggle } from "../parts/parts.tsx";
 import { Row } from "./Row.tsx";
 
 function ModelForm({ c, runtime, refresh }: { c: Character; runtime: string; refresh: () => void }) {
@@ -41,17 +42,17 @@ function ModelForm({ c, runtime, refresh }: { c: Character; runtime: string; ref
         <ModelSelect label="Model" value={model} models={list?.models} auto defaultModel={c.defaultModel} onChange={setModel} />
       </Row>
       <Row label="Reasoning effort" help={list && !efforts.length ? "This model doesn't take an effort setting." : "Higher thinks longer and costs more."}>
-        <select aria-label="Effort" value={chosenEffort} disabled={!efforts.length} onChange={(ev) => setEffort(ev.target.value)}>
+        <Select aria-label="Effort" value={chosenEffort} disabled={!efforts.length} onChange={(ev) => setEffort(ev.target.value)}>
           <option value="">Model's own default</option>
           {efforts.map((e) => <option key={e} value={e}>{e}{e === c.defaultEffort ? ` (${w("crew")} default)` : ""}</option>)}
-        </select>
+        </Select>
       </Row>
       <Row label="Max turns per run" help={`One reply and its tool calls is a turn. ${w("Crew")} default: ${c.defaultMaxTurns}.`}>
-        <input aria-label="Max turns" type="number" min={5} max={200} step={5} value={turns} placeholder={String(c.defaultMaxTurns)} onChange={(ev) => setTurns(ev.target.value)} />
+        <Input aria-label="Max turns" type="number" min={5} max={200} step={5} value={turns} placeholder={String(c.defaultMaxTurns)} onChange={(ev) => setTurns(ev.target.value)} />
       </Row>
       <div className="set-actions">
-        <button className="btn small primary" type="submit" disabled={!list || !dirty}>Save</button>
-        <button className="btn small" type="button" disabled={!c.overridden} onClick={reset}>Reset to defaults</button>
+        <Button small variant="primary" type="submit" disabled={!list || !dirty}>Save</Button>
+        <Button small disabled={!c.overridden} onClick={reset}>Reset to defaults</Button>
         <span className="meta">{note}</span>
       </div>
     </form>
@@ -65,7 +66,7 @@ function RailItem({ c, on, onPick }: { c: Character; on: boolean; onPick: (id: s
   const runs = `${friendlyModel(c.model).replace(/^Claude /, "")}${effort}`; // the rail is narrow: "Opus 5.5 · high"
   const extra = `${c.maxTurns} turns${c.overridden ? " · changed" : ""}`;
   return (
-    <button type="button" className={cx("mem-rail-item", cClass(c.name))} aria-current={on ? "true" : undefined}
+    <NavItem className={cx("set-rail-item", cClass(c.name))} current={on}
       aria-label={`${c.name}: ${runs}, ${extra}`} onClick={() => onPick(c.id)}>
       <span className="avatar" aria-hidden="true"><CrewPicture id={c.id} emoji={c.emoji} /><AvatarCostume name={c.name} /></span>
       <span className="mem-rail-text">
@@ -73,7 +74,7 @@ function RailItem({ c, on, onPick }: { c: Character; on: boolean; onPick: (id: s
         <small>{runs}</small>
         <small>{extra}</small>
       </span>
-    </button>
+    </NavItem>
   );
 }
 
@@ -94,7 +95,7 @@ export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
     <div className="mem-crew set-crew">
       <nav className="mem-rail" aria-label={w("Crew")}>
         <h5 className="mem-rail-head">{w("Crew")}</h5>
-        {S.characters.map((x) => <RailItem key={x.id} c={x} on={x.id === c.id} onPick={pick} />)}
+        <NavList>{S.characters.map((x) => <RailItem key={x.id} c={x} on={x.id === c.id} onPick={pick} />)}</NavList>
       </nav>
       <div className="mem-crew-view">
         <section className={cx("mem-place", cClass(c.name))} aria-label={c.name}>
@@ -106,8 +107,8 @@ export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
             <>
               <h4 className="set-sub">Helpers</h4>
               <Row label="May send helpers" help={`While it works, ${c.name} can split its ${w("quest")} and send helpers from the ${w("crew")}, several at once. Helpers that change the same repository each get their own worktree. A helper can't send anyone, ask you anything, or write to memory, and the limit on ${w("quests")} at once still holds.`}>
-                <label className="switch"><input type="checkbox" checked={c.helpers} aria-label={`${c.name} may send helpers`}
-                  onChange={async (ev) => { try { await api("/api/agents", { id: c.id, helpers: ev.target.checked }); refresh(); } catch { /* the switch shows what was kept */ } }} /> {c.helpers ? "On" : "Off"}</label>
+                <Toggle kind="switch" label={c.helpers ? "On" : "Off"} checked={c.helpers} aria-label={`${c.name} may send helpers`}
+                  onChange={async (ev) => { try { await api("/api/agents", { id: c.id, helpers: ev.target.checked }); refresh(); } catch { /* the switch shows what was kept */ } }} />
               </Row>
             </>
           )}

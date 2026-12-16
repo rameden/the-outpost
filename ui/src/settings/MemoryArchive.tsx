@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { archivedNotes, errorText, restoreNote } from "../services/api.service.ts";
+import { Banner, Button, Disclosure } from "../parts/parts.tsx";
 import { date, dayOrText } from "../utils/format.ts";
 import type { ArchivedNote } from "../types/camp.ts";
 
@@ -23,7 +24,7 @@ export function MemoryArchive({ where, count, refresh }: { where: string; count?
     try { setLines((await archivedNotes(where)).lines); } catch (e) { setError(errorText(e)); }
     setLoading(false);
   };
-  const toggle = () => { const next = !open; setOpen(next); if (next && !lines && !loading) void load(); };
+  const toggle = (next: boolean) => { setOpen(next); if (next && !lines && !loading) void load(); };
   const restore = async (line: ArchivedNote) => {
     setBusy(line.text); setError("");
     try {
@@ -37,8 +38,8 @@ export function MemoryArchive({ where, count, refresh }: { where: string; count?
   const n = lines?.length ?? count;
   return (
     <div className="mem-archive">
-      <button type="button" className="mem-fold" aria-expanded={open} onClick={toggle}>{n === undefined ? "Archived" : `Archived (${n})`}</button>
-      {open && (
+      <Disclosure summary={n === undefined ? "Archived" : `Archived (${n})`} open={open} onToggle={toggle}>
+        {open && (
         <>
           {loading && <div className="meta" role="status">Looking…</div>}
           {lines && (
@@ -53,14 +54,15 @@ export function MemoryArchive({ where, count, refresh }: { where: string; count?
                       {l.why && <span>{l.why}</span>}
                     </small>
                   </div>
-                  <button type="button" className="linkish mem-restore" aria-label={`Restore: ${l.text}`} title="Put this note back among the notes" disabled={!!busy} onClick={() => restore(l)}>{busy === l.text ? "Restoring…" : "Restore"}</button>
+                  <Button variant="quiet" small className="mem-restore" aria-label={`Restore: ${l.text}`} title="Put this note back among the notes" disabled={!!busy} onClick={() => restore(l)}>{busy === l.text ? "Restoring…" : "Restore"}</Button>
                 </li>
               ))}
             </ul>
           )}
-          {error && <div className="form-error" role="alert">{error}</div>}
+          {error && <Banner tone="bad" title={error} />}
         </>
-      )}
+        )}
+      </Disclosure>
     </div>
   );
 }

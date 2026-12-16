@@ -29,7 +29,7 @@
 @media (max-width: 1100px) { .home-figure { opacity: .35; } }
 @media (max-width: 760px) { .home-figure { width: 70vw; } }
 /* Its cards are glass over the sky: the page's surface, a touch see-through, with the stars blurred behind. */
-.home :is(.home-last, .home-lines, .home-note, .home-night, .home-offer, .home-tile, .home-card) {
+.home :is(.home-last, .home-lines, .home-note, .home-night, .home-card) {
   background: color-mix(in srgb, var(--surface) 84%, transparent); -webkit-backdrop-filter: blur(10px) saturate(1.15); backdrop-filter: blur(10px) saturate(1.15); border-radius: var(--radius-xl); }
 .brand-home { height: auto; padding: 0; color: inherit; } /* the logo, a way home from another page (Header.tsx) */
 .home-hero { position: relative; display: grid; gap: 10px; padding: clamp(20px, 5vh, 56px) 0 12px; }
@@ -38,7 +38,7 @@
 .home-hero-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .home-hero-foot .meta { margin: 0 auto 0 0; }
 .home-hero-foot select { border-radius: var(--radius-pill); padding: 4px 12px; background: color-mix(in srgb, var(--surface) 84%, transparent); }
-.home-hero-foot select, .stats-pick select, .unasked-control input[type="time"] { padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 13px; }
+.home-hero-foot select { padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 13px; }
 .home-last { display: flex; align-items: center; gap: 12px; padding: 14px 16px; transition: border-color .15s; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
 .home-last:hover { border-color: var(--border-strong); }
 .home-last-title { font: 600 17px/1.3 var(--display); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -50,15 +50,10 @@
 .home-note > span:not(.meta) { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .home-note .meta { margin: 0; }
 .stats-page, .unasked-page { display: grid; gap: 12px; }
-.stats-pick { font-size: 13px; color: var(--muted); }
-.stats-weeks th, .stats-weeks td { text-align: right; font-variant-numeric: tabular-nums; }
-.stats-weeks th:first-child { text-align: left; }
-.stats-weeks thead th { font-size: 12px; font-weight: 600; color: var(--faint); }
-.unasked-control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.unasked-control .switch { margin-right: 0; }
-.unasked-control input[type="time"] { width: auto; flex: none; }
-.unasked-page .set-label p { margin: 4px 0 0; }
-.unasked-page .home-offer { margin-top: 10px; }
+.unasked-more { flex: 0 0 100%; min-width: 0; }
+.unasked-more p { margin: var(--space-1) 0 0; max-width: 68ch; }
+.unasked-more .pc-disc__body p { margin: 0; }
+.unasked-page .offer-card { margin-top: 10px; }
 .home-lines { gap: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .home-line { display: flex; align-items: center; gap: 12px; padding: 11px 16px; min-width: 0; transition: background .12s; }
 .home-line:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
@@ -156,13 +151,6 @@ button.home-line-title:hover { text-decoration: underline; text-underline-offset
 .home-line-out { flex: none; display: inline-flex; color: var(--muted); padding: 4px; border-radius: var(--radius-xs); }
 .home-line-out:hover { color: var(--text); background: var(--surface-2); }
 .home-line .btn, .home-line .pill { flex: none; }
-.home-offer { padding: 12px 14px; border: 2px solid var(--accent); border-radius: var(--radius-md); background: var(--surface); }
-.home-offer p { margin: 0; font-size: 14px; color: var(--muted); }
-.home-offer .card-top { flex-wrap: wrap; }
-.home-offer .card-top .who { white-space: normal; }
-.home-offer .card-top .pill { margin-left: auto; }
-.home-offer .card-actions { margin-top: 2px; }
-.home-offer .card-actions .meta { margin: 0; }
 /* "While you were away": what the night shift left (NightCard.tsx). A plain card: it's a report, not a call to act. */
 .home-night { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
 .home-night .card-top { flex-wrap: wrap; }
@@ -179,21 +167,10 @@ button.home-line-title:hover { text-decoration: underline; text-underline-offset
 .night-old p { margin: 0; }
 .home-night .card-actions { margin-top: 0; }
 .home-night .card-actions .meta, .night-old li .meta { margin: 0; }
-.unasked-page .set-label p.night-last { color: var(--text); }
+.unasked-page .night-last { color: var(--text); }
 .home-since { display: flex; flex-wrap: wrap; gap: 6px; }
 .home-since .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
-.home-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-.home-tile { display: grid; gap: 2px; align-content: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); min-width: 0; }
-.home-tile-label { font-size: 12px; color: var(--muted); }
-.home-tile-value { font: 600 26px/1.15 var(--sans); color: var(--text); font-variant-numeric: tabular-nums; }
-.home-tile-note { font-size: 12px; color: var(--faint); }
 .home-breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px 28px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .home-sub { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
-.home-bars { display: grid; grid-template-columns: max-content minmax(40px, 1fr) max-content; gap: 8px 10px; align-items: center; }
-.home-bar-row { display: contents; }
-.home-bar-name { font-size: 13px; color: var(--muted); }
-.home-bar-track { display: block; height: 8px; }
-.home-bar { display: block; height: 100%; min-width: 2px; background: var(--accent); border-radius: 0 4px 4px 0; }
-.home-bar-n { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
-.home .meta.bad, .stats-page .meta.bad, .unasked-page .meta.bad { color: var(--bad); }
+.home .meta.bad, .stats-page .meta.bad { color: var(--bad); }
 
