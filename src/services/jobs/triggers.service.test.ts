@@ -280,3 +280,49 @@ test("more than one look can read is noted, not started; after that only issues 
   assert.deepEqual(await poll(), ["ENG-9"], "only the one made since");
   assert.deepEqual(await poll(), []);
 });
+
+// ---------- When a trigger is looked at again ----------
+// The poll comes round every minute (decision 42). GitHub's triggers look each time; Jira's and
+// Linear's every five minutes, as before. A trigger whose source couldn't be read waits twice as
+// long each time it fails, up to half an hour, so a GitHub that's down isn't asked every minute.
+const { pollDue, POLL_MS, SLOW_POLL_MS, MAX_BACKOFF_MS } = await import("./triggers.service.ts");
+
+test("GitHub triggers are due every minute; Jira and Linear every five", () => {
+  const at = Date.parse("2026-12-16T12:00:00.000Z");
+  const ago = (ms: number) => new Date(at - ms).toISOString();
+  const github = (lastPoll?: string) => ({ name: "gh", kind: "github-pr", lastPoll }) as any;
+  const jira = (lastPoll?: string) => ({ name: "j", kind: "jira", lastPoll }) as any;
+  assert.equal(POLL_MS, 60_000);
+  assert.equal(SLOW_POLL_MS, 5 * 60_000);
+  assert.equal(pollDue(github(), at), true, "never looked: due");
+  assert.equal(pollDue(github(ago(POLL_MS)), at), true);
+  assert.equal(pollDue(github(ago(50_000)), at), true, "a tick that comes round a little early still looks");
+  assert.equal(pollDue(github(ago(20_000)), at), false, "just looked (a Check now a moment ago)");
+  assert.equal(pollDue(jira(), at), true);
+  assert.equal(pollDue(jira(ago(POLL_MS)), at), false);
+  assert.equal(pollDue(jira(ago(4 * 60_000)), at), false);
+  assert.equal(pollDue(jira(ago(SLOW_POLL_MS - 5_000)), at), true);
+  assert.equal(pollDue({ name: "l", kind: "linear", lastPoll: ago(2 * 60_000) } as any, at), false);
+});
+
+test("a trigger whose source fails backs off, up to half an hour, and a good read puts it back to every minute", async () => {
+  saveTriggers([{ name: "down", kind: "github-issue", link: "gone", label: "outpost", task: "Fix it.", enabled: true, created: day(1) } as any]);
+  const waits: number[] = [];
+  for (let n = 0; n < 7; n++) {
+    await pollTrigger(kept(), sources);
+    const t = kept(), last = Date.parse(t.lastPoll!);
+    assert.match(t.lastError ?? "", /isn't linked/);
+    // The shortest wait after which it's due again.
+    let wait = 0;
+    while (!pollDue(t, last + wait)) wait += 10_000;
+    waits.push(wait);
+  }
+  assert.deepEqual(waits.map((w) => Math.round(w / 60_000)), [2, 4, 8, 16, 30, 30, 30]);
+  assert.equal(MAX_BACKOFF_MS, 30 * 60_000);
+
+  // Read again (a Jira trigger reads fine here): back to its own spacing.
+  saveTriggers([{ ...kept(), kind: "jira", link: undefined }]);
+  await pollTrigger(kept(), sources);
+  assert.equal(kept().lastError, undefined);
+  assert.equal(pollDue(kept(), Date.parse(kept().lastPoll!) + SLOW_POLL_MS), true);
+});
