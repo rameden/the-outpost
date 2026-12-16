@@ -1,4 +1,4 @@
-// The meter at the message box's edge: how full this conversation's next turn will be, and how
+// The meter at the message box's edge, a ring in a ring: how full this conversation's next turn will be, and how
 // much of your plan's tightest limit is used (on an API key: the latest run's spend against the
 // budget). Off until you turn it on in Settings → Appearance. It asks the server for nothing of
 // its own: the context comes with the conversation, the limits with the camp's state.
@@ -78,6 +78,33 @@ export function meterFigures(S: CampState, conversation?: MeterConversation, now
   return out;
 }
 
+// The figures that have a fraction, as rings one inside the other: the plan limit (or the budget)
+// outside, the context inside, each in its level's colour. The middle says the fuller of them, in
+// its ring's colour, so the figure nearest its end is the one you read. A figure with no fraction (a
+// window that isn't known) has no ring: it stays as words beside it.
+const OUTER = 12.5, INNER = 9;
+const whole = (fraction: number) => Math.min(100, Math.round(fraction * 100));
+export function MeterRing({ figures }: { figures: Figure[] }) {
+  const ringed = figures.filter((f) => f.fraction != null).sort((a, b) => (a.key === "context" ? 1 : 0) - (b.key === "context" ? 1 : 0));
+  if (!ringed.length) return null;
+  const lead = ringed.reduce((a, b) => (b.fraction! > a.fraction! ? b : a));
+  const n = whole(lead.fraction!);
+  return (
+    <svg className="meter-ring" viewBox="0 0 28 28" aria-hidden="true">
+      {ringed.map((f, i) => {
+        const r = i === 0 ? OUTER : INNER, used = whole(f.fraction!);
+        return (
+          <g key={f.key} className={cx("meter-arc", f.key === "context" && "inner", meterLevel(f.fraction))} data-key={f.key} data-level={meterLevel(f.fraction) || "ok"}>
+            <circle className="meter-track" cx="14" cy="14" r={r} />
+            {used > 0 && <circle className="meter-used" cx="14" cy="14" r={r} pathLength={100} strokeDasharray={`${used} 100`} transform="rotate(-90 14 14)" />}
+          </g>
+        );
+      })}
+      <text className={cx("meter-num", meterLevel(lead.fraction))} data-key={lead.key} x="14" y="14" dy="0.36em" textAnchor="middle" fontSize={n >= 100 ? 7 : 9.5}>{n}</text>
+    </svg>
+  );
+}
+
 export function ComposerMeter({ S, conversation }: { S: CampState | null; conversation?: MeterConversation }) {
   const shown = showMeter.use();
   const [hover, setHover] = useState(false);
@@ -92,11 +119,9 @@ export function ComposerMeter({ S, conversation }: { S: CampState | null; conver
       onBlur={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setPinned(false); }}
       onKeyDown={(ev) => { if (ev.key === "Escape" && open) { ev.stopPropagation(); shut(); } }}>
       <button type="button" className="meter-btn" aria-label={`Context and limits: ${figures.map((f) => f.short).join("; ")}`} aria-expanded={open} onClick={() => setPinned((p) => !p)}>
-        {figures.map((f) => (
-          <span key={f.key} className={cx("meter-fig", meterLevel(f.fraction))} data-level={meterLevel(f.fraction) || "ok"}>
-            <span>{f.short}</span>
-            {f.fraction != null && <i className="meter-bar" aria-hidden="true"><i style={{ width: pct(f.fraction) }} /></i>}
-          </span>
+        <MeterRing figures={figures} />
+        {figures.filter((f) => f.fraction == null).map((f) => (
+          <span key={f.key} className="meter-fig" data-level="ok">{f.short}</span>
         ))}
       </button>
       {open && (
