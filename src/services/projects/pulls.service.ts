@@ -371,7 +371,7 @@ export type Fetcher = (query: string, search: string) => Promise<any>;
 export const ghFetcher: Fetcher = async (query, search) => {
   try {
     // --include: the answer's headers come first, so a rate limit's reset can be read (below).
-    return JSON.parse(splitIncluded(await gh(["api", "--include", "graphql", "-f", `query=${query}`, "-f", `q=${search}`], { maxBuffer: 32 * 1024 * 1024 })).body);
+    return JSON.parse(splitIncluded(await gh(["api", "graphql", "--include", "-f", `query=${query}`, "-f", `q=${search}`], { maxBuffer: 32 * 1024 * 1024 })).body);
   } catch (e: any) {
     if (e?.code === "ENOENT") throw new Error("The GitHub CLI (gh) isn't installed, so your pull requests can't be read from here.");
     if (e instanceof SyntaxError) throw new Error("GitHub's answer couldn't be read.");
