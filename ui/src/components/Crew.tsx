@@ -6,8 +6,7 @@
 // or turns.
 //
 // Opened up, the cards have a line over them with the label and a tally (how many, and how many
-// are out), and the + is a dashed card after the last one. The bar is the same in both looks: only
-// its type follows the look (styles/crew.css, and Ledger's mono in styles/ledger.css).
+// are out), and the + is a dashed card after the last one (styles/crew.css).
 // A crew member's picture is the mark drawn for them under the theme pack that's on, in their
 // colour (CrewPicture.tsx); anyone with no drawing keeps their emoji.
 

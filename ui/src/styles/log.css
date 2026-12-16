@@ -1,11 +1,9 @@
 /* The conversation as a log (feed/log/): how a run is drawn, in every look. Hairlines in the
    border colour, mono for meta text, and every colour a token, so palettes and packs carry
-   through. Corners come from the radius tokens, so the log is rounded like the rest of the page
-   and squared under the Ledger switch (ledger.css sets those tokens, and keeps what only that
-   look changes: the approval box on the surface, the browsing row's corners). */
+   through. Corners come from the radius tokens, so the log is rounded like the rest of the page. */
 
 /* The log: a head, then one aligned row per step. --lg-who is the width of the longest name in
-   it (ledger/Log.tsx), so the who column fits whatever the pack calls the crew. */
+   it (feed/log/Log.tsx), so the who column fits whatever the pack calls the crew. */
 .lg { display: flex; flex-direction: column; min-width: 0; }
 .lg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .lg-cap { font: 600 11px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }

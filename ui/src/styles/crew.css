@@ -6,9 +6,7 @@
 /* A crew member. Whoever is working has a solid 2px border in their colour all the way round;
    whoever is waiting on you has it in the accent: who is out is said by the border and the word,
    with no tint, shadow or pulse. Nothing changes size between states: the slim row keeps a clear
-   2px border the rest of the time, and a card gives its second pixel back in padding. The bar is
-   one shape in both looks; its small print is in each look's own type (Ledger's mono is set in
-   ledger.css). */
+   2px border the rest of the time, and a card gives its second pixel back in padding. */
 .member { --c: var(--c-other); position: relative; flex: 1 1 0; min-width: 212px; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; border: 2px solid var(--border); border-radius: var(--radius-sm); background: none; cursor: pointer; }
 .member:hover { border-color: var(--border-strong); background: var(--surface); }
 .member.active { border-color: var(--c); }
