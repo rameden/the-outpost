@@ -17,6 +17,7 @@ import { ChatGPTPlan, usePlanSettings } from "./ChatGPTPlan.tsx";
 import type { PlanClient } from "../services/chatgpt-plan.service.ts";
 import { ask } from "../components/Confirm.tsx";
 import { autoName, money } from "../utils/format.ts";
+import { Banner, Button, Input, Stamp, Toggle } from "../parts/parts.tsx";
 import type { CampState, ModelList, ProviderState } from "../types/camp.ts";
 
 import { w, a as an, cap } from "../utils/words.ts";
@@ -52,39 +53,37 @@ function Provider({ p, refresh, away, label = p.name }: { p: ModelProvider; refr
       <div className="prov-head">
         <h4>{label}</h4>
         {p.connected
-          ? <span className="pill done">Connected{p.models ? ` · ${p.models} ${p.models === 1 ? "model" : "models"}${p.free ? `, ${p.free} free` : ""}` : ""}</span>
-          : <span className="pill">Not connected</span>}
+          ? <Stamp tone="done">Connected{p.models ? ` · ${p.models} ${p.models === 1 ? "model" : "models"}${p.free ? `, ${p.free} free` : ""}` : ""}</Stamp>
+          : <Stamp>Not connected</Stamp>}
       </div>
       <p className="set-note">{p.privacy}</p>
       {p.connected && !anthropic && (
-        <label className="fb-keep prov-approve">
-          <input type="checkbox" checked={p.approved} disabled={busy}
-            onChange={(ev) => { setError(""); api("/api/providers/approve", { id: p.id, on: ev.target.checked }).then(refresh, (e) => setError(errorText(e))); }} />
-          {p.name} is approved for confidential projects
-          <span className="field-hint">{p.approved
+        <Toggle className="prov-approve" checked={p.approved} disabled={busy}
+          onChange={(ev) => { setError(""); api("/api/providers/approve", { id: p.id, on: ev.target.checked }).then(refresh, (e) => setError(errorText(e))); }}
+          label={<span>{p.name} is approved for confidential projects
+          <span className="pc-hint">{p.approved
             ? `Projects marked confidential (web: careful or off) may be sent to ${p.name}. This is your say-so: the ${w("camp")} can't check your agreement with them. While "Review with a different provider" is on (Limits & budget), ${p.name} may also stand in as the reviewer: it's sent the diff and bills you for that review.`
-            : `Until you tick this, a project marked confidential is never sent to ${p.name}, and it never stands in as the reviewer of the ${w("crew")}'s changes.`}</span>
-        </label>
+            : `Until you tick this, a project marked confidential is never sent to ${p.name}, and it never stands in as the reviewer of the ${w("crew")}'s changes.`}</span></span>} />
       )}
       {p.connected ? (
         <div className="set-actions">
           {p.from === "env"
             ? <>
               <span className="meta">Its key comes from where the {w("camp")} was started, so it's changed there.</span>
-              {anthropic && !away && <button type="button" className="btn small" disabled={busy} onClick={() => connect(true)}>{busy ? "Checking…" : "Import environment key"}</button>}
+              {anthropic && !away && <Button small disabled={busy} onClick={() => connect(true)}>{busy ? "Checking…" : "Import environment key"}</Button>}
             </>
-            : <button type="button" className="btn small danger" disabled={busy} onClick={disconnect}>Disconnect and forget the key</button>}
+            : <Button small variant="danger" disabled={busy} onClick={disconnect}>Disconnect and forget the key</Button>}
         </div>
       ) : anthropic && away ? (
         <p className="set-note" role="note">An Anthropic key is set only on the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>
       ) : (
         <form className="prov-key" onSubmit={(ev) => { ev.preventDefault(); if (key.trim()) void connect(); }}>
-          <input type="password" value={key} autoComplete="off" spellCheck={false} aria-label={`${p.name} API key`} placeholder={`Paste your ${p.name} API key`} onChange={(ev) => { setKey(ev.target.value); setError(""); }} />
-          <button type="submit" className="btn small primary" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Connect"}</button>
+          <Input type="password" value={key} autoComplete="off" spellCheck={false} aria-label={`${p.name} API key`} placeholder={`Paste your ${p.name} API key`} onChange={(ev) => { setKey(ev.target.value); setError(""); }} />
+          <Button small type="submit" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Connect"}</Button>
           <a href={p.keysAt} target="_blank" rel="noopener noreferrer">Get a key</a>
         </form>
       )}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </section>
   );
 }
@@ -141,7 +140,7 @@ function AutoModels({ models, excluded, refresh, onError }: { models: Models; ex
       <div className="auto-models" role="list">
         {claude.map((m) => (
           <div key={m.id} className="auto-row" role="listitem">
-            <label className="switch"><input type="checkbox" checked={!off(m.id)} aria-label={`Auto may use ${m.name}`} onChange={(ev) => set(m.id, ev.target.checked)} /> {m.name}</label>
+            <Toggle kind="switch" label={m.name} checked={!off(m.id)} aria-label={`Auto may use ${m.name}`} onChange={(ev) => set(m.id, ev.target.checked)} />
           </div>
         ))}
         {providers.map((p) => {
@@ -149,15 +148,15 @@ function AutoModels({ models, excluded, refresh, onError }: { models: Models; ex
           const allowed = whole ? 0 : p.list.filter((m) => !off(m.id)).length;
           return (
             <div key={p.id} className="auto-row" role="listitem">
-              <label className="switch"><input type="checkbox" checked={!whole} aria-label={`Auto may use ${p.name}`} onChange={(ev) => set(`${p.id}:`, ev.target.checked)} /> {p.name}</label>
+              <Toggle kind="switch" label={p.name} checked={!whole} aria-label={`Auto may use ${p.name}`} onChange={(ev) => set(`${p.id}:`, ev.target.checked)} />
               <span className="meta">{whole ? "Off" : allowed === p.list.length ? `All ${p.list.length} models` : `${allowed} of ${p.list.length} models`}</span>
-              <button type="button" className="btn small" disabled={whole} aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? "" : p.id)}>{open === p.id ? "Done" : "Choose…"}</button>
+              <Button small disabled={whole} aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? "" : p.id)}>{open === p.id ? "Done" : "Choose…"}</Button>
               {open === p.id && !whole && <ProviderModels name={p.name} list={p.list} off={off} set={set} />}
             </div>
           );
         })}
       </div>
-      {gone.length > 0 && <p className="set-note">Also kept out: {gone.map((x, i) => <span key={x}>{i ? ", " : ""}<code>{x}</code> <button type="button" className="btn small" onClick={() => set(x, true)}>Allow</button></span>)}</p>}
+      {gone.length > 0 && <p className="set-note">Also kept out: {gone.map((x, i) => <span key={x}>{i ? ", " : ""}<code>{x}</code> <Button small onClick={() => set(x, true)}>Allow</Button></span>)}</p>}
     </>
   );
 }
@@ -167,13 +166,11 @@ function ProviderModels({ name, list, off, set }: { name: string; list: Models; 
   const dupes = new Set(list.filter((m, i) => list.findIndex((n) => n.name === m.name) !== i).map((m) => m.name));
   return (
     <div className="auto-pick">
-      {list.length > 8 && <input type="search" className="auto-search" value={q} placeholder={`Search ${list.length} ${name} models`} aria-label={`Search ${name} models`} onChange={(ev) => setQ(ev.target.value)} />}
+      {list.length > 8 && <Input type="search" className="auto-search" value={q} placeholder={`Search ${list.length} ${name} models`} aria-label={`Search ${name} models`} onChange={(ev) => setQ(ev.target.value)} />}
       <div className="auto-pick-list">
         {shown.map((m) => (
-          <label key={m.id} className="auto-pick-item">
-            <input type="checkbox" checked={!off(m.id)} aria-label={`Auto may use ${m.name}${dupes.has(m.name) ? ` (${m.id})` : ""}`} onChange={(ev) => set(m.id, ev.target.checked)} />
-            <span>{m.name}{m.free ? <span className="meta"> · free</span> : null}{dupes.has(m.name) && <span className="meta"> · {m.id.slice(m.id.indexOf(":") + 1)}</span>}</span>
-          </label>
+          <Toggle key={m.id} className="auto-pick-item" checked={!off(m.id)} aria-label={`Auto may use ${m.name}${dupes.has(m.name) ? ` (${m.id})` : ""}`} onChange={(ev) => set(m.id, ev.target.checked)}
+            label={<span>{m.name}{m.free ? <span className="meta"> · free</span> : null}{dupes.has(m.name) && <span className="meta"> · {m.id.slice(m.id.indexOf(":") + 1)}</span>}</span>} />
         ))}
         {!shown.length && <p className="set-note">No {name} model matches “{q}”.</p>}
       </div>
@@ -212,18 +209,18 @@ export function ModelsPage({ S, refresh, plan }: { S: CampState; refresh: () => 
 
       <h4 className="set-sub">Small jobs</h4>
       <p className="set-note">Naming a conversation, tidying a memory, and suggesting what to keep after a run are done by one small model. They're short and simple, so a free model usually does.</p>
-      <div className="field prov-small">Model for small jobs
+      <div className="pc-field prov-small"><span className="pc-label">Model for small jobs</span>
         <ModelSelect label="Model for small jobs" value={small} models={list?.models} onChange={(v) => void setSmall(v)}
           extras={[{ value: "", label: "Claude Haiku (the default)" }, { value: "auto", label: "Auto (the cheapest model that's up to it)" }]} />
       </div>
       {small === "auto" && <p className="set-note">Auto sends each small job to the cheapest model that's connected and up to it (a free one, if you've connected one), and to the next best when that one fails or is rate limited. It chooses among Claude Haiku and other providers' models, never a large one.</p>}
-      {(error || listError) && <div className="form-error" role="alert">{error || listError}</div>}
+      {(error || listError) && <Banner tone="bad" title={error || listError} />}
 
       <h4 className="set-sub">Models guide</h4>
       <p className="set-note">A page in the wiki that lays out every model you can use, by cost, speed, and what each is good for. It's rewritten whenever you connect or disconnect a provider; the {w("crew")} can read it too.</p>
       <div className="set-actions">
-        <button type="button" className="btn small" disabled={guide === "writing"} onClick={writeGuide}>{guide === "writing" ? "Writing…" : "Update the guide"}</button>
-        <button type="button" className="btn small" onClick={() => say({ do: "open-file", path: "camp/wiki/notes/models-guide.md" })}>Open the guide</button>
+        <Button small disabled={guide === "writing"} onClick={writeGuide}>{guide === "writing" ? "Writing…" : "Update the guide"}</Button>
+        <Button small onClick={() => say({ do: "open-file", path: "camp/wiki/notes/models-guide.md" })}>Open the guide</Button>
         {guide === "done" && <span className="work-done" role="status">Written to the wiki.</span>}
       </div>
 

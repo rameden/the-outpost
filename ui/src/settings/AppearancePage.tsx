@@ -12,6 +12,7 @@ import type { CampState } from "../types/camp.ts";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Icon } from "../components/bits.tsx";
+import { Button, Segmented, Select, SwatchPicker, Slider, Toggle } from "../parts/parts.tsx";
 import { CrewPicture } from "../components/CrewPicture.tsx";
 import { Row } from "./Row.tsx";
 import { LookCard, LookGroup, LookNow, LookSheet } from "./LookSheet.tsx";
@@ -40,12 +41,13 @@ const decorChoices = (): { id: SeasonChoice; name: string; about: string; when: 
 ];
 // Which side wears a palette: a sun for light mode, a moon for dark.
 const SIDES: { side: Side; icon: "sun" | "moon"; name: string }[] = [{ side: "light", icon: "sun", name: "Light" }, { side: "dark", icon: "moon", name: "Dark" }];
+// Each palette's two inks, paper and accent, drawn as a swatch (the page's own are set by the palette on <html>, so these can't be read from it).
+const PALETTE_INKS: Record<PaletteId, [paper: string, accent: string]> = {
+  camp: ["#f5efe4", "#99590c"], harbor: ["#eef2f7", "#1d62ad"], moss: ["#f0f3ea", "#3b7528"], heather: ["#f4f0f5", "#8a3f96"],
+  ochre: ["#1c2541", "#e9b44c"], // its two namesakes: ochre on navy
+};
+const inkOf = (id: PaletteId) => { const [paper, accent] = PALETTE_INKS[id]; return `linear-gradient(90deg, ${paper} 0 60%, ${accent} 60% 100%)`; };
 const paletteName = (id: PaletteId) => PALETTES.find((p) => p.id === id)?.name ?? id;
-function sideMarks(look: Look, id: PaletteId) {
-  const on = SIDES.filter((s) => look[s.side] === id);
-  if (!on.length) return undefined;
-  return <>{on.map((s) => <span key={s.side} className="look-side" role="img" aria-label={`${s.name} mode`} title={`${s.name} mode wears these`}><Icon name={s.icon} /></span>)}</>;
-}
 
 // What a decoration hangs under the top bar, chosen on its card in the sheet: one small picture per
 // choice, stacked down the card's right side, the one it wears marked. Choosing one changes only
@@ -55,8 +57,8 @@ function GarlandPick({ season, name }: { season: SeasonId; name: string }) {
   return (
     <span className="garland-pick" role="group" aria-label={`What ${name} hangs under the top bar`}>
       {GARLANDS[season].options.map((o) => (
-        <button key={o.id} type="button" className="garland-opt" aria-pressed={hung === o.id} aria-label={o.name} title={o.name}
-          onClick={() => garland.set(season, o.id)}><GarlandIcon id={o.id} /></button>
+        <Button key={o.id} variant="quiet" small className="garland-opt" aria-pressed={hung === o.id} aria-label={o.name} title={o.name}
+          onClick={() => garland.set(season, o.id)}><GarlandIcon id={o.id} /></Button>
       ))}
     </span>
   );
@@ -74,31 +76,26 @@ function DecorOptions() {
       <h3>How it shows</h3>
       <div className="look-option">
         <span className="look-option-text"><b>How much</b><small>Everything is the whole decoration: what falls, the lights, and the scene along the bottom with its visitors. Ambient keeps what falls, the lights and what piles up along the bottom, with no visitors.</small></span>
-        <div className="seg" role="group" aria-label="How much of the decoration">
-          <button type="button" className="seg-btn" aria-pressed={!ambient} onClick={() => decorAmbient.set(false)}>Everything</button>
-          <button type="button" className="seg-btn" aria-pressed={ambient} onClick={() => decorAmbient.set(true)}>Ambient</button>
-        </div>
+        <Segmented label="How much of the decoration" value={ambient ? "ambient" : "all"} onChange={(v) => decorAmbient.set(v === "ambient")}
+          options={[{ value: "all", label: "Everything" }, { value: "ambient", label: "Ambient" }]} />
       </div>
       <div className="look-option">
         <span className="look-option-text"><b>Piles along the bottom</b><small>The snow, leaves, petals, confetti or blocks that build up along the bottom of the window, and the scene the visitors build and play in. Off keeps the bottom clear; what falls, the lights and the visitors stay.</small></span>
-        <label className="switch"><input type="checkbox" checked={piles} aria-label="Piles along the bottom" onChange={(ev) => decorPiles.set(ev.target.checked)} /> {piles ? "On" : "Off"}</label>
+        <Toggle kind="switch" label={piles ? "On" : "Off"} checked={piles} aria-label="Piles along the bottom" onChange={(ev) => decorPiles.set(ev.target.checked)} />
       </div>
       {!ambient && (
         <div className="look-option">
           <span className="look-option-text"><b>Visitors</b><small>How often a little visitor drops by to do an odd job, and how many can be about at once. Never keeps them away.</small></span>
           <div className="visitor-sliders">
-            <label>
-              <span>How often</span>
-              <input type="range" min={visitorPace.min} max={visitorPace.max} step={1} value={pace} aria-valuetext={paceName}
-                onChange={(ev) => visitorPace.set(Number(ev.target.value))} />
-              <output>{paceName}</output>
-            </label>
-            <label>
-              <span>At once</span>
-              <input type="range" min={visitorsAtOnce.min} max={visitorsAtOnce.max} step={1} value={many} disabled={pace === 0}
-                aria-valuetext={`Up to ${many}`} onChange={(ev) => visitorsAtOnce.set(Number(ev.target.value))} />
-              <output>{`Up to ${many}`}</output>
-            </label>
+            <div>
+              <span className="pc-label">How often</span>
+              <Slider label="How often" min={visitorPace.min} max={visitorPace.max} step={1} value={pace} format={() => paceName} onChange={(v) => visitorPace.set(v)} />
+            </div>
+            <div>
+              <span className="pc-label">At once</span>
+              <Slider label="At once" min={visitorsAtOnce.min} max={visitorsAtOnce.max} step={1} value={many} disabled={pace === 0}
+                format={(v) => `Up to ${v}`} onChange={(v) => visitorsAtOnce.set(v)} />
+            </div>
           </div>
         </div>
       )}
@@ -139,14 +136,14 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
   return (
     <>
       <Row label="Theme" help="Light or dark. Remembered in this browser.">
-        <select aria-label="Theme" value={theme} onChange={(ev) => { const t = ev.target.value as Mode; setTheme(t); setMode(t); }}>
+        <Select aria-label="Theme" value={theme} onChange={(ev) => { const t = ev.target.value as Mode; setTheme(t); setMode(t); }}>
           <option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option>
-        </select>
+        </Select>
       </Row>
       <Row label="Theme pack" wide help={<>Renames the {w("camp")}'s own six, for you <b>and for the {w("crew")} too</b>: from the next run on they call themselves and each other by the pack's names in what they write. It also changes a few of the page's words and the orb's colours, and puts its colours on (choose others below whenever you like). Winter, Halloween and New Year put their decoration on as well. Old names still work after @, and history keeps the names it was written with. You can make a pack of your own: it's kept in <code>camp/packs.json</code>, and it leaves the orb's colours as they are.</>}>
         <LookNow art={packNow && crewArt(packNow)} name={packNow?.name ?? "Guild"} about={packNow && crewNames(packNow)} change="Change theme pack" onChange={() => setSheet("pack")} />
         {(S.packsLeftOut ?? []).map((p) => (
-          <p key={p.id} className="field-hint pack-left-out" role="note">The pack "{p.id}" in <code>camp/packs.json</code> was left out. {p.why}</p>
+          <p key={p.id} className="pc-hint pack-left-out" role="note">The pack "{p.id}" in <code>camp/packs.json</code> was left out. {p.why}</p>
         ))}
       </Row>
       {sheet === "pack" && (
@@ -160,11 +157,11 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
                 );
                 return p.custom ? (
                   <span key={p.id} className="look-pair">{card}
-                    <button type="button" className="icon-btn look-edit" aria-label={`Edit the ${p.name} pack`} title={`Edit the ${p.name} pack`} onClick={() => { closeSheet(); setPackDialog({ pack: p }); }}>✎</button>
+                    <Button variant="quiet" small className="look-edit" aria-label={`Edit the ${p.name} pack`} title={`Edit the ${p.name} pack`} onClick={() => { closeSheet(); setPackDialog({ pack: p }); }}>✎</Button>
                   </span>
                 ) : card;
               })}
-              {g.mine && <button type="button" className="look-card pack-new" onClick={() => { closeSheet(); setPackDialog({ pack: null }); }}>New pack…</button>}
+              {g.mine && <Button className="look-card pack-new" onClick={() => { closeSheet(); setPackDialog({ pack: null }); }}>New pack…</Button>}
             </LookGroup>
           ))}
         </LookSheet>
@@ -174,7 +171,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           onClose={closePack} onSaved={() => { closePack(); refresh(); }} />
       )}
       <Row label="Colours" help="Each has a light and a dark side. What you pick goes on the mode showing, so light and dark can each keep their own; the tour wears them too." wide>
-        <LookNow art={<i className={`look-swatch p-${palette}`} />} name={paletteLine?.name ?? ""} change="Change colours" onChange={() => setSheet("colours")}
+        <LookNow art={<i className="look-swatch" style={{ background: inkOf(palette) }} />} name={paletteLine?.name ?? ""} change="Change colours" onChange={() => setSheet("colours")}
           about={look.light === look.dark ? paletteLine?.about : (
             <span className="look-sides">{SIDES.map((s) => <span key={s.side} className={s.side === look.side ? "look-showing" : undefined}><span className="look-side" role="img" aria-label={`${s.name} mode:`}><Icon name={s.icon} /></span>{paletteName(look[s.side])}</span>)}</span>
           )} />
@@ -183,27 +180,23 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
         <LookSheet title="Colours" onClose={closeSheet}>
           <div className="look-for">
             <span>Choosing for</span>
-            <div className="seg" role="group" aria-label="Choosing colours for">
-              {SIDES.map((s) => (
-                <button key={s.side} type="button" className="seg-btn" aria-pressed={look.side === s.side} onClick={() => { if (look.side !== s.side) { setTheme(s.side); setMode(s.side); } }}>
-                  <Icon name={s.icon} /> {s.name}
-                </button>
-              ))}
-            </div>
+            <Segmented label="Choosing colours for" value={look.side} onChange={(side) => { if (look.side !== side) { setTheme(side); setMode(side); } }}
+              options={SIDES.map((x) => ({ value: x.side, label: <><Icon name={x.icon} /> {x.name}</> }))} />
           </div>
-          <LookGroup label="Colours">
-            {PALETTES.map((p) => (
-              <LookCard key={p.id} className="colours" art={<i className={`look-swatch p-${p.id}`} />} name={p.name} about={p.about} on={palette === p.id}
-                marks={sideMarks(look, p.id)} onPick={() => setPalette(p.id)} />
-            ))}
-          </LookGroup>
+          <SwatchPicker label="Colours" size={40} showName={false} value={palette} onChange={(id) => setPalette(id as PaletteId)}
+            options={PALETTES.map((p) => ({ value: p.id, label: p.name, color: inkOf(p.id) }))} />
+          <div className="look-picked" aria-live="polite">
+            <b>{paletteLine?.name}</b>
+            <small>{paletteLine?.about}</small>
+            <span className="look-sides">{SIDES.map((x) => <span key={x.side}><span className="look-side" role="img" aria-label={`${x.name} mode:`}><Icon name={x.icon} /></span>{paletteName(look[x.side])}</span>)}</span>
+          </div>
         </LookSheet>
       )}
       <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, something hung under the top bar (the little pictures down each card choose what), a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. How much of it shows, whether anything piles up along the bottom, and its visitors are under Change. If your system asks for less motion, nothing moves.</>}>
         <LookNow art={decorNow.art} name={decorNow.name} about={decorAbout} change="Change decorations" onChange={() => setSheet("decor")} />
       </Row>
       <Row label="Show context and limits in the message box" help={`A small meter at the message box's edge: how full this conversation's context was at the end of its last run, and ${S.runtime === "claude-code" ? "how much of your plan's tightest limit is used, with when it resets" : "the latest run's spend against the budget, when one is set"}. It turns amber at 80% and red at 95%; hover it for both in full and a link to Usage. Remembered in this browser.`}>
-        <label className="switch"><input type="checkbox" checked={meterShown} aria-label="Show context and limits in the message box" onChange={(ev) => showMeter.set(ev.target.checked)} /> {meterShown ? "Shown" : "Hidden"}</label>
+        <Toggle kind="switch" label={meterShown ? "Shown" : "Hidden"} checked={meterShown} aria-label="Show context and limits in the message box" onChange={(ev) => showMeter.set(ev.target.checked)} />
       </Row>
       {sheet === "decor" && (
         <LookSheet title="Decorations" onClose={closeSheet}>

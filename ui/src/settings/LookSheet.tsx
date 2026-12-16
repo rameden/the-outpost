@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Dialog } from "../components/Dialog.tsx";
 import { cx } from "../utils/format.ts";
+import { Button } from "../parts/parts.tsx";
 
 // What's on now: a little picture of it, its name and a line about it, and Change. The whole card
 // opens the sheet; Change is still the button a keyboard or screen reader reaches, and its click
@@ -14,7 +15,7 @@ export function LookNow({ art, name, about, change, onChange }: {
     <div className="look-now" onClick={onChange}>
       {art && <span className="look-art" aria-hidden="true">{art}</span>}
       <span className="look-text"><b>{name}</b>{about && <small>{about}</small>}</span>
-      <button type="button" className="btn small" aria-label={change}>Change</button>
+      <Button small aria-label={change}>Change</Button>
     </div>
   );
 }
@@ -27,7 +28,7 @@ export function LookSheet({ title, onClose, children }: { title: string; onClose
     <Dialog className="dialog look-sheet" labelledBy="look-sheet-title" onClose={onClose}>
       <h2 id="look-sheet-title">{title}</h2>
       {children}
-      <div className="dialog-actions"><button type="button" className="btn primary" onClick={onClose}>Done</button></div>
+      <div className="dialog-actions"><Button variant="primary" onClick={onClose}>Done</Button></div>
     </Dialog>
   );
 }
@@ -43,16 +44,15 @@ export function LookGroup({ label, heading, children }: { label: string; heading
 }
 
 // One card: the picture, the name and a line about it. The one that's on has the accent border;
-// marks, if any, sit in its top corner (the colours say which side wears them).
-export function LookCard({ art, name, about, on, className, title, marks, onPick }: {
-  art?: ReactNode; name: string; about?: ReactNode; on: boolean; className?: string; title?: string; marks?: ReactNode; onPick: () => void;
+// 
+export function LookCard({ art, name, about, on, className, title, onPick }: {
+  art?: ReactNode; name: string; about?: ReactNode; on: boolean; className?: string; title?: string; onPick: () => void;
 }) {
   return (
-    <button type="button" className={cx("look-card", className)} aria-pressed={on} title={title} onClick={onPick}>
-      {marks && <span className="look-marks">{marks}</span>}
+    <Button className={cx("look-card", className)} aria-pressed={on} title={title} onClick={onPick}>
       {art && <span className="look-art" aria-hidden="true">{art}</span>}
       <b>{name}</b>
       {about && <small>{about}</small>}
-    </button>
+    </Button>
   );
 }

@@ -62,13 +62,13 @@ test("the slim strip still says what each is doing: on hover always, and in the 
   const scout = screen.getByRole("button", { name: "Open Scout's page" });
   expect(scout.title).toContain("Scout: At camp");
   expect(scout.title).toContain("sonnet-5-5 · medium · Lv 3");
-  expect(scout.classList.contains("active")).toBe(false);
+  expect(scout.closest(".member")!.classList.contains("active")).toBe(false);
   act(() => {
     store.apply({ type: "expedition_start", id: "e1", task: "Look into it", source: "user", thread: "e1", expeditionId: "e1", seq: 1, time: "2026-11-10T09:00:00Z" } as CampEvent);
     vi.advanceTimersByTime(50);
   });
   const qm = screen.getByRole("button", { name: "Open Quartermaster's page" });
-  expect(qm.classList.contains("active")).toBe(true);
+  expect(qm.closest(".member")!.classList.contains("active")).toBe(true);
   expect(qm.querySelector(".member-status")?.textContent).toBe("Planning the expedition");
   expect(qm.title).toContain("Quartermaster: Planning the expedition");
 });
@@ -82,16 +82,16 @@ test("a crew member with two quests out says so: a count by their name, and each
   send({ type: "expedition_start", id: "A", task: "Two things", source: "user" },
     { type: "dispatch", ...scout, questId: "q1", expeditionId: "A", brief: "Backend: thread links" });
   const card = () => screen.getByRole("button", { name: "Open Scout's page" });
-  expect(card().querySelector(".member-count")).toBeNull(); // one quest out reads as it always has
+  expect(card().querySelector(".pc-count")).toBeNull(); // one quest out reads as it always has
   send({ type: "dispatch", ...scout, questId: "q2", expeditionId: "A", brief: "Studio UI: Share in the menu" },
     { type: "tool", ...scout, tool: "grep", input: "{}", questId: "q1", expeditionId: "A" });
-  expect(card().querySelector(".member-count")!.textContent).toBe("×2");
+  expect(card().querySelector(".pc-count")!.textContent).toBe("×2");
   expect(card().querySelector(".member-status")!.textContent).toBe("2 quests out");
   expect(card().title).toContain("• Backend: thread links: Using grep\n• Studio UI: Share in the menu: Setting out");
   send({ type: "ask", id: "k", kind: "shell", title: "Run?", body: "", questId: "q2", expeditionId: "A" });
   expect(card().querySelector(".member-status")!.textContent).toBe("2 quests out · one needs your OK");
   send({ type: "return", ...scout, status: "done", questId: "q1", expeditionId: "A" });
-  expect(card().querySelector(".member-count")).toBeNull();
+  expect(card().querySelector(".pc-count")).toBeNull();
   expect(screen.queryByRole("group", { name: "Quests out now" })).toBeNull();
   expect(screen.queryByRole("separator")).toBeNull();
 });
@@ -103,7 +103,7 @@ test("with a decoration on, each crew member wears its costume over their icon, 
     const avatars = container.querySelectorAll(".member .avatar");
     expect(avatars.length).toBe(2);
     for (const a of avatars) {
-      expect(a.getAttribute("aria-hidden")).toBe("true");
+      expect(a.closest("[aria-hidden=\"true\"]")).not.toBeNull(); // the tag's mark hides it from screen readers
       expect(a.querySelector("svg.costume .costume-santa")).not.toBeNull();
     }
     expect(screen.getByRole("button", { name: "Open Scout's page" })).toBeTruthy();
@@ -119,9 +119,9 @@ test("the slim row is opened up by the rail under the roster", () => {
   const { container, bar } = show();
   expect(container.querySelector(".crew-head, .crew-add-card")).toBeNull();
   expect(container.querySelector(".crew-half")!.firstElementChild).toBe(bar()); // nothing beside the row before the crew
-  expect(screen.getByRole("button", { name: "Add a crew member" }).className).toBe("hist-icon crew-add");
+  expect(screen.getByRole("button", { name: "Add a crew member" }).classList.contains("crew-add")).toBe(true);
   const more = screen.getByRole("button", { name: "Show more about the crew" });
-  expect(more.className).toBe("zone-rail crew-rail");
+  expect(more.classList.contains("crew-rail")).toBe(true);
   expect(more.getAttribute("aria-expanded")).toBe("false");
   expect(more.parentElement!.className).toBe("crew-zone"); // under the roster, not in the row
   fireEvent.click(more);
@@ -140,20 +140,21 @@ test("the cards have a line over them with the tally, the + as a card after the 
     store.apply({ type: "expedition_start", id: "e1", task: "Look into it", source: "user", thread: "e1", expeditionId: "e1", seq: 1, time: "2026-11-10T09:00:00Z" } as CampEvent);
     vi.advanceTimersByTime(50);
   });
-  expect(head.querySelector(".crew-tally")!.textContent).toBe("2 · 1 out");
+  expect(head.querySelector(".pc-count")!.textContent).toBe("2 · 1 out");
   // The + is the last thing in the row of cards, and the only one.
   const add = screen.getByRole("button", { name: "Add a crew member" });
-  expect(add.className).toBe("crew-add-card");
+  expect(add.classList.contains("crew-add-card")).toBe(true);
   expect(bar().lastElementChild).toBe(add);
   fireEvent.click(add);
   expect(onAdd).toHaveBeenCalledTimes(1);
-  // A card is the markup it always was.
+  // A card is the crew member's tag (picture, name and what they're doing), then their model and level.
   const scout = screen.getByRole("button", { name: "Open Scout's page" });
-  expect([...scout.children].map((c) => c.className)).toEqual(["avatar", "member-main"]);
+  expect([...scout.children].map((c) => c.className)).toEqual(["pc-crew__mark", "member-who", "pc-meta"]);
+  expect(scout.nextElementSibling!.className).toBe("member-kit");
   fireEvent.click(screen.getByRole("button", { name: "Show less about the crew" }));
   expect(bar().classList.contains("slim")).toBe(true);
   expect(container.querySelector(".crew-head, .crew-add-card")).toBeNull();
-  expect(screen.getByRole("button", { name: "Show more about the crew" }).className).toBe("zone-rail crew-rail");
+  expect(screen.getByRole("button", { name: "Show more about the crew" }).classList.contains("crew-rail")).toBe(true);
 });
 
 test("a crew member's picture is the mark drawn for them", () => {

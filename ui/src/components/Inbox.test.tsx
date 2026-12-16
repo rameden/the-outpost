@@ -212,7 +212,7 @@ test("what the crew proposed to remember is approved or dropped on its card, wit
   const { refresh, setView } = show({ S });
   expect(screen.getByRole("status").textContent).toMatch(/^2 waiting on you\./);
   const box = section("Memory");
-  expect(box.getByRole("heading").textContent).toBe("Memory 2");
+  expect(box.getAllByRole("heading")[0].textContent).toBe("Memory 2");
   expect(box.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["Suggested for About you", "A shorter version of Scribe's memory"]);
   fireEvent.click(box.getByRole("button", { name: "Open Memory" }));
   expect(setView).toHaveBeenCalledWith({ kind: "memory" });

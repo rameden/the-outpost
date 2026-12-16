@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { Banner, Disclosure, Field, Select } from "../parts/parts.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 
 type Week = { week: string; label: string };
@@ -47,21 +48,22 @@ export function RulesReport({ now }: { now?: Date }) {
   const body = report?.week === week ? report.text.replace(/^# .*\n+/, "") : "";
   return (
     <div className="rules-report">
-      <button type="button" className="mem-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{title}</button>
-      {open && (
-        <div className="rules-report-body">
-          {weeks.length > 1 && (
-            <label className="rules-report-week">Week{" "}
-              <select aria-label="Which week's Rules report" value={week} onChange={(ev) => setWeek(ev.target.value)}>
-                {weeks.map((x) => <option key={x.week} value={x.week}>{x.label}</option>)}
-              </select>
-            </label>
-          )}
-          {error ? <div className="form-error" role="alert">{error}</div>
-            : body ? <Markdown text={body} className="rules-report-text" />
-            : <p className="meta">Loading…</p>}
-        </div>
-      )}
+      <Disclosure summary={title} open={open} onToggle={setOpen}>
+        {open && (
+          <div className="rules-report-body">
+            {weeks.length > 1 && (
+              <Field label="Week" className="rules-report-week">
+                <Select aria-label="Which week's Rules report" value={week} onChange={(ev) => setWeek(ev.target.value)}>
+                  {weeks.map((x) => <option key={x.week} value={x.week}>{x.label}</option>)}
+                </Select>
+              </Field>
+            )}
+            {error ? <Banner tone="bad" title={error} />
+              : body ? <Markdown text={body} className="rules-report-text" />
+              : <p className="meta">Loading…</p>}
+          </div>
+        )}
+      </Disclosure>
     </div>
   );
 }

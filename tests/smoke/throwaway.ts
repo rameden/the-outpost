@@ -134,6 +134,8 @@ export async function makeThrowaway(o: Options = {}) {
       if (a.status === 200) chartKey = String(a.body.key);
       return a;
     },
+    // The key signIn() was given (the perf run puts it in its browser's storage, as the chart's page keeps it).
+    get key() { return chartKey; },
     get: async (path: string) => json(await fetch(chartUrl + path, { headers: { "x-hub-token": chartKey } })),
     post: async (path: string, body: object = {}) => json(await fetch(chartUrl + path, { method: "POST", headers: { "x-hub-token": chartKey, "content-type": "application/json" }, body: JSON.stringify(body) })),
     // This outpost's line on the chart.

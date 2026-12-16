@@ -7,6 +7,7 @@ import { useState, type DragEvent } from "react";
 import { addZone, assign, canAssign, canRemove, defaultLayout, dirOf, dropPart, fitsContent, isGrow, MAX_ZONES, partName, PARTS, placed, removeZone, setSize, zonesOf, type Drop, type Layout, type Part, type Side, type Size, type Zone } from "../utils/layout.ts";
 import { cx } from "../utils/format.ts";
 import { Icon, type IconName } from "./bits.tsx";
+import { Button, Field, Select } from "../parts/parts.tsx";
 import { LayoutFrame } from "./Zones.tsx";
 import { Dialog } from "./Dialog.tsx";
 
@@ -102,49 +103,50 @@ export function LayoutEditor({ layout, onChange, onClose, select }: {
             <h2 id="layout-title">Layout</h2>
             <p>Click a zone to change it. Drag one onto another to trade places, or onto its edge to move it beside. Drag the lines to resize.</p>
           </div>
-          <button type="button" className="btn small" onClick={() => { const next = defaultLayout(); onChange(next); setPicked("z3"); }}>Reset</button>
-          <button type="button" className="btn small primary" onClick={onClose}>Done</button>
+          <Button small variant="quiet" onClick={() => { const next = defaultLayout(); onChange(next); setPicked("z3"); }}>Reset</Button>
+          <Button small variant="primary" onClick={onClose}>Done</Button>
         </header>
 
         <div className="layout-map" style={{ height: mapHeight }}>
           <LayoutFrame layout={layout} onChange={onChange} scale={scale} className="map-root">
             {(z) => (
-              <button type="button" className={cx("map-zone", z.id === zone.id && "selected", !z.part && "empty", carried && carried === z.part && "carried", over?.id === z.id && `drop-${over.where}`)} aria-pressed={z.id === zone.id}
+              <Button className={cx("map-zone", !z.part && "empty", carried && carried === z.part && "carried", over?.id === z.id && `drop-${over.where}`)} aria-pressed={z.id === zone.id}
                 aria-label={`${partName(z.part)} zone`} title={z.part ? PARTS.find((p) => p.id === z.part)?.about : "Nothing here yet"} onClick={() => setPicked(z.id)}
                 {...(z.part ? carry(z.part) : {})} onDragOver={(ev) => onDragOver(ev, z)} onDragLeave={() => { if (over?.id === z.id) setOver(null); }} onDrop={(ev) => onDrop(ev, z)}>
                 {z.part && <Icon name={PART_ICON[z.part]} />}<span>{partName(z.part)}</span>
-              </button>
+              </Button>
             )}
           </LayoutFrame>
         </div>
 
         <div className="layout-zone">
-          <label className="field">This zone shows
-            <select aria-label="This zone shows" value={zone.part ?? ""} onChange={(ev) => onChange(assign(layout, zone.id, (ev.target.value || null) as Part | null))}>
+          <Field label="This zone shows">
+            <Select aria-label="This zone shows" value={zone.part ?? ""} onChange={(ev) => onChange(assign(layout, zone.id, (ev.target.value || null) as Part | null))}>
               <option value="" disabled={!canAssign(layout, zone.id, null)}>Nothing (empty)</option>
               {PARTS.map((p) => {
                 const elsewhere = placed(layout, p.id) && zone.part !== p.id;
                 return <option key={p.id} value={p.id} disabled={!canAssign(layout, zone.id, p.id)}>{p.name}{elsewhere ? " (swap places)" : ""}</option>;
               })}
-            </select>
-          </label>
-          <label className="field">Its size
-            <select aria-label="Its size" value={fitted ? "auto" : modeOf(zone.size)} disabled={fitted}
+            </Select>
+          </Field>
+          <Field label="Its size">
+            <Select aria-label="Its size" value={fitted ? "auto" : modeOf(zone.size)} disabled={fitted}
               title={fitted ? "The roster's bar is always as tall as what's in it: slim, or opened up into cards" : undefined} onChange={(ev) => setMode(ev.target.value as Mode)}>
               <option value="grow">Shares the leftover space</option>
               <option value="px">Stays the size it is now</option>
               {fitted && <option value="auto">Fits what's in it</option>}
-            </select>
-          </label>
-          <div className="field layout-add">Add a zone beside it
+            </Select>
+          </Field>
+          <div className="layout-add" role="group" aria-labelledby="layout-add-label">
+            <span className="pc-label" id="layout-add-label">Add a zone beside it</span>
             <div>
               {SIDES.map((s) => (
-                <button key={s.side} type="button" className="btn small" disabled={full} aria-label={`Add a zone ${s.side === "left" || s.side === "right" ? `to the ${s.side}` : s.side}`}
-                  title={full ? `A layout holds up to ${MAX_ZONES} zones` : undefined} onClick={() => add(s.side)}>{s.label}</button>
+                <Button key={s.side} small disabled={full} aria-label={`Add a zone ${s.side === "left" || s.side === "right" ? `to the ${s.side}` : s.side}`}
+                  title={full ? `A layout holds up to ${MAX_ZONES} zones` : undefined} onClick={() => add(s.side)}>{s.label}</Button>
               ))}
-              <button type="button" className="btn small danger" disabled={!canRemove(layout, zone.id)}
+              <Button small variant="danger" disabled={!canRemove(layout, zone.id)}
                 title={zone.part === "chat" ? "Chat needs a zone. Put Chat somewhere else first." : zones.length === 1 ? "The last zone stays" : "Remove this zone. What it showed is taken off the page."}
-                onClick={remove}>Remove zone</button>
+                onClick={remove}>Remove zone</Button>
             </div>
           </div>
         </div>

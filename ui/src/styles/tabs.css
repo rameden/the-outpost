@@ -58,13 +58,15 @@
 .prov-notes b { color: var(--text); font-weight: 600; }
 /* Settings → Memory */
 .mem-waiting { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 10px; }
-.mem-wait { border: 2px solid var(--accent); border-radius: var(--radius-md); background: var(--accent-soft); padding: 12px 14px; display: grid; gap: 8px; }
-.mem-wait-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; }
-.mem-wait-head span, .mem-wait-note { color: var(--muted); font-size: 13px; margin: 0; }
+.mem-wait-note { color: var(--muted); font-size: 13px; margin: 0; }
 .outpost-about { display: grid; gap: 6px; width: 100%; }
-.mem-wait textarea, .mem-about, .outpost-about textarea { width: 100%; font: 13px/1.5 var(--sans); color: var(--text); padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); resize: vertical; }
+.outpost-about textarea { width: 100%; font: 13px/1.5 var(--sans); color: var(--text); padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); resize: vertical; }
 .mem-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.mem-before { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface); font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+/* A card waiting on you and Settings → Memory's plates: the body is a stack, the boxes fill it. */
+.mem-card, .mem-switches { display: grid; gap: var(--space-2); }
+.mem-switches .pc-hint { margin: calc(-1 * var(--space-1)) 0 var(--space-2) var(--space-6); }
+.mem-switches .pc-field { margin-top: var(--space-2); }
+.mem-card .pc-input, .mem-draft, .mem-about, .rule-edit .pc-input { width: 100%; box-sizing: border-box; resize: vertical; }
 /* A tidy's draft against what's there now, drawn as the Files view draws a diff (DiffTable). The
    table's bottom padding keeps a tinted line off the box's rounded corners. */
 .mem-diff { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; }
@@ -74,9 +76,6 @@
 .mem-care { display: grid; gap: 4px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .mem-care .field-hint { margin: -2px 0 8px 24px; }
 /* The setting for changes made on their own: a select, drawn as Settings draws its others. */
-.mem-care .mem-auto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
-.mem-care .mem-auto select { font: 14px var(--sans); color: var(--text); padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); }
-.mem-care .mem-auto + .field-hint { margin-left: 0; }
 /* Settings → Skills → Learning: the same box, with numbers you can type inside the hints. */
 .learn-care .field-hint { margin-left: 36px; line-height: 1.9; }
 .learn-count { width: 58px; padding: 2px 6px; margin: 0 2px; font: inherit; color: var(--text); border-radius: var(--radius-xs); border: 1px solid var(--field); background: var(--surface); }
@@ -102,7 +101,6 @@
 .mem-meter.over { color: var(--bad); }
 .mem-meter.over .mem-bar > span { background: var(--bad); }
 .mem-warn { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bad-soft); color: var(--text); font-size: 13px; }
-.mem-wait .mem-warn { margin: 0; }
 .mem-left { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
 .mem-lines { list-style: none; margin: 0; padding: 0; }
 .mem-lines li { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
@@ -120,44 +118,39 @@
 .look-crew { display: inline-flex; align-items: center; gap: 1px; font-size: 15px; }
 .look-crew > span { display: inline-flex; }
 .look-crew .avatar-mark { width: 15px; height: 15px; margin: 0 2px; }
-.look-swatch { display: block; width: 40px; height: 26px; border-radius: var(--radius-xs); border: 1px solid var(--border-strong); background: linear-gradient(90deg, var(--sw-paper) 0 60%, var(--sw-accent) 60% 100%); }
-.look-swatch.p-camp { --sw-paper: #f5efe4; --sw-accent: #99590c; }
-.look-swatch.p-harbor { --sw-paper: #eef2f7; --sw-accent: #1d62ad; }
-.look-swatch.p-moss { --sw-paper: #f0f3ea; --sw-accent: #3b7528; }
-.look-swatch.p-heather { --sw-paper: #f4f0f5; --sw-accent: #8a3f96; }
-.look-swatch.p-ochre { --sw-paper: #1c2541; --sw-accent: #e9b44c; } /* its two namesakes: ochre on navy */
+.look-swatch { display: block; width: 40px; height: 26px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 var(--stroke-hair) var(--border-strong); } /* a palette's paper and accent: its background is set where it is drawn */
 .dialog.look-sheet { width: min(760px, calc(100vw - 32px)); }
 .look-group + .look-group { margin-top: 16px; }
 .look-group h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: none; }
 .look-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
-.look-card { display: grid; align-content: start; justify-items: start; gap: 4px; padding: 10px 12px; text-align: left; border: 2px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: inherit; }
+.pc-btn.look-card { display: grid; align-content: start; justify-items: start; gap: 4px; padding: 10px 12px; text-align: left; border: 2px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; position: relative; }
+.pc-btn.look-card:hover { border-color: var(--border-strong); background: var(--surface); }
 .look-card b { font-size: 14px; font-weight: 600; }
 .look-card .look-art { justify-content: flex-start; min-width: 0; margin-bottom: 2px; }
-.look-card:hover { border-color: var(--border-strong); }
-.look-card[aria-pressed="true"] { border-color: var(--accent); }
-/* Colours: a sun and a moon mark the palettes light and dark mode wear, in the card's corner and on the line above. */
-.look-card { position: relative; }
-.look-marks { position: absolute; top: 8px; right: 8px; display: inline-flex; gap: 4px; color: var(--muted); }
-.look-card[aria-pressed="true"] .look-marks { color: var(--accent); }
+.pc-btn.look-card[aria-pressed="true"] { border-color: var(--accent); }
+/* Colours: a sun and a moon mark what light and dark mode wear, on the line above and under the swatches. */
 .look-side { display: inline-flex; }
 .look-side .icon { width: 14px; height: 14px; }
 .look-sides { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
 .look-sides > span { display: inline-flex; align-items: center; gap: 4px; }
 .look-sides > .look-showing { color: var(--text); }
+/* Under the colour swatches: the chosen palette's name and line, and what light and dark each wear. */
+.look-picked { display: grid; gap: 2px; margin-top: var(--space-3); }
+.look-picked > b { font-weight: 600; }
+.look-picked > small { color: var(--muted); }
+.look-picked > .look-sides { margin-top: var(--space-1); color: var(--muted); font-size: 13px; }
 .look-for { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
-.look-for .seg-btn { display: inline-flex; align-items: center; gap: 6px; }
-.look-for .seg-btn .icon { width: 14px; height: 14px; }
 /* A pack of your own: its edit button sits in the card's corner, and "New pack…" is the dashed one at the end. */
 .look-pair { position: relative; display: grid; }
-.look-pair .look-card { padding-right: 32px; }
-.look-edit { position: absolute; top: 6px; right: 6px; font-size: 13px; }
+.look-pair .pc-btn.look-card { padding-right: 32px; }
+.pc-btn.look-edit { position: absolute; top: 6px; right: 6px; }
 /* A decoration's top bar choices (GarlandPick): small pictures stacked down the card's right side,
    the one it wears in a solid accent border. */
-.decor-pair .look-card { padding-right: 42px; }
+.decor-pair .pc-btn.look-card { padding-right: 42px; }
 .garland-pick { position: absolute; top: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
-.garland-opt { display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: var(--radius-xs); background: none; opacity: .7; }
-.garland-opt:hover { opacity: 1; border-color: var(--border-strong); }
-.garland-opt[aria-pressed="true"] { opacity: 1; border-color: var(--accent); }
+.pc-btn.garland-opt { display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: var(--radius-sm); background: none; opacity: .7; }
+.pc-btn.garland-opt:hover { opacity: 1; border-color: var(--border-strong); }
+.pc-btn.garland-opt[aria-pressed="true"] { opacity: 1; border-color: var(--accent); }
 .garland-icon { display: block; }
 /* How a decoration shows (DecorOptions), under its cards: one line each, what it is on the left and
    its control on the right, a rule above them all. */
@@ -167,12 +160,12 @@
 .look-option-text { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .look-option-text b { font-size: 14px; font-weight: 600; }
 .look-option-text small { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
-.look-option > .seg { flex: none; flex-wrap: nowrap; }
-.look-option > .switch { flex: none; margin-right: 0; }
+.look-option > .pc-switch { flex: none; }
+.look-option > .pc-seg { flex: none; }
 .look-option > .visitor-sliders { flex: none; width: min(340px, 50%); }
 @media (max-width: 600px) { .look-option { flex-direction: column; align-items: flex-start; } .look-option > .visitor-sliders { width: 100%; } }
-.look-card.pack-new { place-items: center; align-content: center; min-height: 72px; border-style: dashed; color: var(--muted); font-weight: 600; }
-.look-card.pack-new:hover { color: var(--text); }
+.pc-btn.look-card.pack-new { place-items: center; align-content: center; min-height: 72px; border-style: dashed; color: var(--muted); font-weight: 600; }
+.pc-btn.look-card.pack-new:hover { color: var(--text); }
 .pack-left-out { margin: 8px 0 0; color: var(--bad); }
 /* The pack dialog: who (or which word) on the left, what this pack calls it on the right. */
 .pack-names { display: grid; gap: 6px; }
@@ -204,11 +197,6 @@
 .mem-rules { margin-bottom: 6px; }
 /* A place's archived notes (MemoryArchive.tsx): a quiet fold under the notes, its lines in quieter text. */
 .mem-archive { margin-top: 4px; }
-.mem-fold { border: 0; border-bottom: 2px solid transparent; background: none; padding: 4px 0 2px; font-size: 13px; color: var(--muted); cursor: pointer; }
-.mem-fold::before { content: "▸ "; }
-.mem-fold[aria-expanded="true"]::before { content: "▾ "; }
-.mem-fold:hover { color: var(--text); }
-.mem-fold:focus-visible { outline: none; border-bottom-color: var(--accent); color: var(--text); }
 .mem-lines.archived li > div > span { color: var(--muted); }
 .mem-restore { font-size: 12px; white-space: nowrap; padding-top: 2px; }
 .mem-ask { margin-top: 2px; }
@@ -217,9 +205,6 @@
 /* The weekly Rules report (RulesReport.tsx): the same quiet fold, the report under it in ordinary text. */
 .rules-report { margin: 2px 0 6px; }
 .rules-report-body { display: grid; gap: 8px; margin: 4px 0 8px; padding-left: 14px; }
-.rules-report-week { font-size: 12px; color: var(--muted); }
-.rules-report-week select { font: 12px var(--sans); color: var(--text); padding: 3px 6px; border-radius: var(--radius-xs); border: 1px solid var(--field); background: var(--surface); }
-.rules-report-week select:focus-visible { outline: none; border: 2px solid var(--accent); padding: 2px 5px; }
 .rules-report-text { font-size: 13.5px; }
 .mem-rules > .mem-wait-actions { margin-top: 8px; }
 .mem-rules .mem-waiting { margin-bottom: 8px; }
@@ -229,19 +214,13 @@
 .rule-broke { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--bad); vertical-align: middle; }
 .rule-acts { display: flex; gap: 10px; flex: none; padding-top: 2px; font-size: 12px; }
 .rule-edit { display: grid; gap: 6px; margin-top: 6px; }
-.rule-edit textarea, .rule-edit input, .rule-edit select, .rule-why input, .rule-reason { font: 13px/1.5 var(--sans); color: var(--text); padding: 6px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); }
-.rule-edit textarea { width: 100%; resize: vertical; }
-.rule-edit textarea:focus-visible, .rule-edit input:focus-visible, .rule-edit select:focus-visible, .rule-why input:focus-visible, .rule-reason:focus-visible { outline: none; border: 2px solid var(--accent); padding: 5px 8px; }
 /* A rule change waiting (RuleCard.tsx): the rule as it is, then as it would be. */
 .rule-side { display: grid; gap: 4px; }
-.rule-tag { font-size: 12px; color: var(--muted); }
 .rule-before { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
 .rule-after, .rule-gone { margin: 0; font-size: 14px; }
 .rule-gone { color: var(--muted); }
 .rule-count { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .rule-count.over { color: var(--bad); }
-.rule-why { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
-.rule-why input { width: 100%; }
 /* What memory's upkeep did on its own (AutoChanges.tsx): one row a change, its undo at the end. */
 .upkeep-strip { margin-bottom: 14px; }
 .upkeep-strip .set-sub .meta { font-weight: 400; margin-left: 4px; }
@@ -249,14 +228,13 @@
 .upkeep-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .upkeep-list li:last-child { border-bottom: none; }
 .upkeep-list li.undone > span:first-child { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
-.upkeep-list .btn, .upkeep-acts { flex: none; }
+.upkeep-list .pc-btn, .upkeep-acts { flex: none; }
 .upkeep-acts { display: flex; align-items: center; gap: 10px; }
 .upkeep-hold { color: var(--text); }
 .mem-upkeep { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-top: 6px; }
 .mem-upkeep select { font: 13px var(--sans); color: var(--text); padding: 4px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); }
 .mem-upkeep select:focus-visible { outline: none; border: 2px solid var(--accent); padding: 3px 7px; }
-.rule-reason { flex: 1; min-width: 200px; }
-.mem-origin .linkish { font-size: 12px; }
+.mem-origin .pc-btn { font-size: 12px; }
 .panel-note { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
 .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 28px 10px; }
 .empty b { display: block; color: var(--text); font-family: var(--display); font-size: 16px; margin-bottom: 4px; }
@@ -317,13 +295,12 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 
 /* On a screen you touch, nothing can hover: what a pointer would uncover is simply there. */
 @media (hover: none) {
-  .member-edit, .hist-nav-row .hist-icon, .hist-row .hist-menu, .hist-project-head .hist-menu, .ft-at { visibility: visible; }
+  .ft-at { visibility: visible; }
   .term-lock { opacity: 1; }
   .mem-make { opacity: 1; }
 }
 
-.rule-never { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
-.rule-never input { margin: 0; accent-color: var(--accent); }
+.pc-toggle.rule-never { font-size: 12px; color: var(--muted); }
 
 /* Memory → By member (MemoryRail.tsx): the crew down the left with their avatars, the one picked on
    the right. The one picked is marked by a border all the way round, in their colour. */
@@ -342,6 +319,11 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 .mem-rail-head { margin: 10px 10px 2px; font: 600 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .mem-rail-you { font-size: 11px; font-weight: 600; color: var(--muted); }
 .mem-rail-item .avatar .icon { width: 17px; height: 17px; color: var(--muted); }
+/* The Memory page's rail (MemoryRail.tsx) is a NavList: a place's picture, its name, and how full it is. */
+.mem-rail .pc-nav .avatar { width: 22px; height: 22px; font-size: 13px; flex: none; }
+.mem-rail .pc-nav .avatar .icon { width: 13px; height: 13px; color: var(--muted); }
+.mem-near { color: var(--accent); }
+.mem-over { color: var(--bad); font-weight: 600; }
 .mem-crew-view .mem-place { border-top: 0; padding-top: 0; }
 /* Rules are cards, so they stand apart from the plain list of notes; health and "never retire" share one line. */
 .mem-crew-view .mem-rules .mem-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 14px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
@@ -349,10 +331,10 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 .mem-crew-view .mem-rules li > div > :not(.rule-health):not(.rule-never) { grid-column: 1 / -1; }
 .mem-crew-view .mem-rules li > .rule-acts { padding-top: 0; }
 /* A row's actions show when you point at it or tab into it, so the page isn't a column of links. */
-.mem-crew-view .mem-lines li :is(.rule-acts, .mem-make, .att-x), .mem-crew-view .rule-never:not(:has(input:checked)) { opacity: 0; transition: opacity .12s; }
-.mem-crew-view .mem-lines li:is(:hover, :focus-within) :is(.rule-acts, .mem-make, .att-x, .rule-never) { opacity: 1; }
+.mem-crew-view .mem-lines li :is(.rule-acts, .mem-make, .mem-forget), .mem-crew-view .rule-never:not(:has(input:checked)) { opacity: 0; transition: opacity .12s; }
+.mem-crew-view .mem-lines li:is(:hover, :focus-within) :is(.rule-acts, .mem-make, .mem-forget, .rule-never) { opacity: 1; }
 @media (hover: none) {
-  .mem-crew-view .mem-lines li :is(.rule-acts, .mem-make, .att-x), .mem-crew-view .rule-never:not(:has(input:checked)) { opacity: 1; }
+  .mem-crew-view .mem-lines li :is(.rule-acts, .mem-make, .mem-forget), .mem-crew-view .rule-never:not(:has(input:checked)) { opacity: 1; }
 }
 /* A narrow window: the crew is a row of avatars across the top. */
 @media (max-width: 760px) {
