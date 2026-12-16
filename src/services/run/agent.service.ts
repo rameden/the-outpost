@@ -30,7 +30,7 @@ import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../pr
 import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
-import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, isUnattended, type Work } from "./context.service.js";
+import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, holding, isUnattended, steerChanges, steersSince, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
@@ -519,14 +519,14 @@ export async function runAgent(
     return result;
   };
 
-  // Messages the user sends while this expedition runs reach every agent working in it.
+  // Messages the user sends while this expedition runs reach every agent working in it (and one
+  // said to this agent alone reaches only them).
   const steering = currentSteering();
   let steerSeen = steering?.messages.length ?? 0;
   const takeSteer = (): string | null => {
-    if (!steering || steering.messages.length <= steerSeen) return null;
-    const fresh = steering.messages.slice(steerSeen).map((m) => m.text);
-    steerSeen = steering.messages.length;
-    return steerNote(fresh);
+    const { texts, seen } = steersSince(steering, steerSeen, spec.id);
+    steerSeen = seen;
+    return texts.length ? steerNote(texts) : null;
   };
 
   // When a run uses every turn or is stopped, the report says what it got done, so the next run
@@ -890,7 +890,7 @@ export async function runAgent(
       saveRun();
       try {
         const r = await cli.run({
-          model, system: systemFor(model), task: cliTask, tools, signal, messages, steering, spillAs: spec.id, onMessage: saveRun,
+          model, system: systemFor(model), task: cliTask, tools, signal, messages, steering, who: spec.id, spillAs: spec.id, onMessage: saveRun,
           // Each tool round trip counts as a turn, like the API loop's.
           maxTurns,
           // The shared tally moves with every reply, so parallel quests and the Quartermaster see
@@ -1091,7 +1091,10 @@ export async function runAgent(
       cutoffs = 0; // a reply that finished: a later cut-off starts the count again
       // No tool requested: this character is done, unless the user said something in the meantime.
       if (resp.stop_reason !== "tool_use") {
-        const said = takeSteer();
+        let said = takeSteer();
+        // Something is out that will answer this agent when it's back (a plan step the user sent
+        // again from the page, for the Quartermaster): it waits for that rather than finish.
+        while (!said && holding(steering, spec.id) && !signal?.aborted) { await steerChanges(steering!, signal); said = takeSteer(); }
         // A linked folder's Stop hooks, here as well as with the quest's checks: a ✗ goes back to the
         // model before it reports. Twice at most, so a hook that never passes can't keep it here.
         if (!said && stopChecks < MAX_STOP_CHECKS && (opts.depth ?? 0) < 2 && !signal?.aborted) {
