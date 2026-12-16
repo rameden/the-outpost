@@ -469,7 +469,7 @@ export function App({ store }: { store: FeedStore }) {
                 : <ZoneBoundary name="Files">
                     {/* On a narrow page the panel sits over everything: the rest is dimmed, and a press there closes it (styles/notes.css). */}
                     <button type="button" className="files-scrim" aria-label="Hide the files" tabIndex={-1} onClick={toggleFiles} />
-                    <FilesPanel roots={fileRoots} refreshKey={running} onHide={toggleFiles} onMention={onMention} rootExtra={worktreeStep} />
+                    <FilesPanel roots={fileRoots} refreshKey={running} away={S?.here === false} onHide={toggleFiles} onMention={onMention} rootExtra={worktreeStep} />
                   </ZoneBoundary>;
               case "notes": return state === "collapsed"
                 ? <NotesRail onShow={toggleNotes} />
@@ -574,7 +574,7 @@ export function App({ store }: { store: FeedStore }) {
       {keysOpen && <Suspense fallback={null}><ShortcutSheet onClose={() => setKeysOpen(false)} /></Suspense>}
       <Presence>{opened && (
         <OverlayBoundary key={`${opened.root.link}|${opened.rel}`} name="This file" onClose={closeOpened}>
-          <FileViewer root={opened.root} rel={opened.rel} line={opened.line} onClose={closeOpened} onMention={(p) => { onMention(p); setOpened(null); }} />
+          <FileViewer root={opened.root} rel={opened.rel} line={opened.line} away={S?.here === false} onClose={closeOpened} onMention={(p) => { onMention(p); setOpened(null); }} />
         </OverlayBoundary>
       )}</Presence>
       {picker && picking && S && (

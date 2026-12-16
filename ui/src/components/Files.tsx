@@ -84,8 +84,8 @@ export function FilesRail({ onShow }: { onShow: () => void }) {
 
 // refreshKey: changes when the crew starts or finishes a run, so the tree is read again.
 // rootExtra: something to show under a root's row (where a worktree's branch stands, from App).
-export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 0, onHide, onMention, rootExtra }: {
-  roots: FileRoot[]; refreshKey?: number; onHide: () => void; onMention: (path: string) => void; rootExtra?: (root: FileRoot) => ReactNode;
+export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 0, away = false, onHide, onMention, rootExtra }: {
+  roots: FileRoot[]; refreshKey?: number; away?: boolean; onHide: () => void; onMention: (path: string) => void; rootExtra?: (root: FileRoot) => ReactNode;
 }) {
   const [dirs, setDirs] = useState<Record<string, Folder>>({});
   const [changed, setChanged] = useState<Record<string, Record<string, string>>>({});
@@ -254,7 +254,7 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
         </div>
         {changes.length > 0 && <Changes changes={changes} onOpen={openChange} onReveal={reveal} onMention={onMention} onShowAll={showAll} />}
         <Presence>{allOpen && <FilesView changes={changes} onClose={() => setAllOpen(false)} onMention={onMention} onCommitted={() => setTick((t) => t + 1)} />}</Presence>
-        <Presence>{viewing && <FileViewer root={viewing.root} rel={viewing.rel} changes={viewing.changes} onClose={closeViewing} onMention={(p) => { onMention(p); setViewing(null); }} />}</Presence>
+        <Presence>{viewing && <FileViewer root={viewing.root} rel={viewing.rel} changes={viewing.changes} away={away} onSaved={() => setTick((t) => t + 1)} onClose={closeViewing} onMention={(p) => { onMention(p); setViewing(null); }} />}</Presence>
       </aside>
     </Drawer>
   );

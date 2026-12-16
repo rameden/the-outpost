@@ -55,7 +55,13 @@ test("a folder linked, its tree, and the link taken away", async () => {
   const name = encodeURIComponent(link.json.name);
   await pins(s, [
     ["GET", `/api/tree?link=${name}`, null, 200, ["changed", "entries", "root"]],
-    ["GET", `/api/tree/file?link=${name}&path=notes.md`, null, 200, ["abs", "path", "size", "text"]],
+    ["GET", `/api/tree/file?link=${name}&path=notes.md`, null, 200, ["abs", "path", "size", "text", "version"]],
+    // Your own edit: refused when the file isn't what the page read, written when you say so anyway.
+    ["POST", `/api/tree/file?link=${name}&path=notes.md`, { text: "# Mine\n", was: "0000000000000000" }, 409, ["error", "now"]],
+    ["POST", `/api/tree/file?link=${name}&path=notes.md`, { text: "# Mine\n" }, 409, ["error", "now"]],
+    ["POST", `/api/tree/file?link=${name}&path=notes.md`, { text: "# Notes\n\nA line to find.\n", over: true }, 200, ["abs", "path", "size", "text", "version"]],
+    ["POST", `/api/tree/file?link=${name}&path=nope.md`, { text: "x", was: "" }, 400, ["error"]],
+    ["POST", "/api/tree/file?link=@camp&path=wiki/x.md", { text: "x", was: "" }, 400, ["error"]],
     ["GET", `/api/tree/find?link=${name}&q=notes`, null, 200, ["files"]],
     ["POST", "/api/links/verify", { name: link.json.name, commands: ["npm test"] }, 200, ["ok"]],
     ["POST", "/api/links/setup", { name: link.json.name, commands: ["npm ci"] }, 200, ["ok"]],

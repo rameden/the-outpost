@@ -113,3 +113,124 @@ test("the page around it redrawing (a new onClose each time) doesn't read the fi
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(gets.length).toBe(1);
 });
+
+// A camp that keeps one file and takes saves of it: what was sent, and what it answers.
+function campWith(first: string, answer: (sent: { text: string; was?: string; over?: boolean }) => Response | null = () => null) {
+  const disk = { text: first, version: "v1" };
+  const posts: { text: string; was?: string; over?: boolean }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const about = { path: "src/app.ts", abs: "/repo/src/app.ts" };
+    if (init?.method === "POST") {
+      const sent = JSON.parse(String(init.body));
+      posts.push(sent);
+      const other = answer(sent);
+      if (other) return other;
+      disk.text = sent.text; disk.version = `v${posts.length + 1}`;
+    }
+    return new Response(JSON.stringify({ ...about, size: disk.text.length, ...disk }));
+  }));
+  return { disk, posts };
+}
+const typeIn = (box: HTMLElement, value: string) => fireEvent.change(box, { target: { value } });
+
+test("a file in a linked folder is edited where it's shown: Save and ⌘S write it, Revert puts it back", async () => {
+  const { posts } = campWith("const a = 1;\n");
+  const onSaved = vi.fn();
+  render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" onClose={() => {}} onMention={() => {}} onSaved={onSaved} />);
+  const box = await screen.findByRole("textbox", { name: "Edit src/app.ts" }) as HTMLTextAreaElement;
+  expect(box.value).toBe("const a = 1;\n");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+  typeIn(box, "const a = 2;\n");
+  expect(screen.getByRole("img", { name: "Unsaved changes" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+  expect(box.value).toBe("const a = 1;\n");
+  expect(screen.queryByRole("img", { name: "Unsaved changes" })).toBeNull();
+
+  typeIn(box, "const a = 2;\n");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
+  expect(posts).toEqual([{ text: "const a = 2;\n", was: "v1", over: false }]);
+  expect(onSaved).toHaveBeenCalledTimes(1);
+
+  // The next save names the version the last one left.
+  typeIn(box, "const a = 3;\n");
+  fireEvent.keyDown(box, { key: "s", metaKey: true });
+  await waitFor(() => expect(posts.length).toBe(2));
+  expect(posts[1]).toEqual({ text: "const a = 3;\n", was: "v2", over: false });
+});
+
+test("a file with Windows line endings keeps them when it's saved", async () => {
+  const { posts } = campWith("one\r\ntwo\r\n");
+  render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" onClose={() => {}} onMention={() => {}} />);
+  const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+  expect(box.value).toBe("one\ntwo\n");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  typeIn(box, "one\ntwo\nthree\n");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(posts.length).toBe(1));
+  expect(posts[0].text).toBe("one\r\ntwo\r\nthree\r\n");
+});
+
+test("a file that changed on disk isn't written over: load it as it is, or save over it", async () => {
+  const theirs = { path: "src/app.ts", abs: "/repo/src/app.ts", size: 7, text: "theirs\n", version: "v9" };
+  const { posts } = campWith("mine\n", (sent) => (sent.over ? null : new Response(JSON.stringify({ error: "This file changed on disk since you opened it.", now: theirs }), { status: 409 })));
+  render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" onClose={() => {}} onMention={() => {}} />);
+  const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+  typeIn(box, "mine, edited\n");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("changed on disk");
+  expect(box.value).toBe("mine, edited\n");
+
+  fireEvent.click(screen.getByRole("button", { name: "Save mine over it" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(posts[1]).toEqual({ text: "mine, edited\n", was: "v1", over: true });
+
+  typeIn(box, "again\n");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Load it as it is now" }));
+  expect(box.value).toBe("theirs\n");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+});
+
+test("closing with changes unsaved asks first: keep editing, discard, or save and go", async () => {
+  const { posts } = campWith("a\n");
+  const onClose = vi.fn(), onMention = vi.fn();
+  render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" onClose={onClose} onMention={onMention} />);
+  const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+  typeIn(box, "b\n");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  expect(box.value).toBe("b\n");
+
+  fireEvent.click(screen.getByRole("button", { name: "Mention in message" }));
+  expect(onMention).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onMention).toHaveBeenCalledWith("links/demo/src/app.ts"));
+  expect(posts.map((p) => p.text)).toEqual(["b\n"]);
+
+  typeIn(box, "c\n");
+  fireEvent.click(screen.getByRole("button", { name: "Close the file" }));
+  fireEvent.click(screen.getByRole("button", { name: "Discard them" }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(posts.length).toBe(1);
+});
+
+test("the camp's own files are read, not edited", async () => {
+  text = "plain\n";
+  render(<FileViewer root={{ link: "@camp" }} rel="agents/scribe/outputs/notes.txt" onClose={() => {}} onMention={() => {}} />);
+  const fly = await screen.findByRole("dialog");
+  await waitFor(() => expect(fly.querySelector(".file-code")?.textContent).toBe("plain"));
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("in a browser that isn't on the camp's own machine, a file is read and not edited", async () => {
+  campWith("const a = 1;\n");
+  render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" away onClose={() => {}} onMention={() => {}} />);
+  const fly = await screen.findByRole("dialog");
+  await waitFor(() => expect(fly.querySelector(".file-code")?.textContent).toBe("const a = 1;"));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(fly.textContent).toContain("Files are edited on the camp's own machine.");
+});

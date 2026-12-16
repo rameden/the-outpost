@@ -236,6 +236,20 @@
 .file-mark { position: absolute; left: 0; right: 0; height: 19.5px; background: var(--accent-soft); border-left: 2px solid var(--accent); pointer-events: none; } /* the line an answer pointed at */
 .file-mark ~ pre { position: relative; }
 .file-mark ~ .file-nums { background: none; }
+/* A file being edited (FileEditor.tsx): the box you type in lies exactly over the same text in its
+   colours, with its own letters clear. Past the length that's coloured as you type (.plain) the
+   box's letters show and the copy under it only keeps the size. */
+.file-edit { min-width: max(100%, max-content); min-height: 100%; }
+.file-edit-pane { position: relative; flex: 1; align-self: stretch; }
+.file-edit .file-nums { z-index: 1; } /* stays over the text as it scrolls sideways under it */
+.file-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 10px 16px 10px 12px; border: 0; border-radius: 0; outline: 0; resize: none; overflow: hidden; background: none; font: inherit; white-space: pre; tab-size: 2; color: transparent; caret-color: var(--text); }
+.file-edit-pane .file-code::after { content: " "; } /* a last line that's empty has no height without it */
+.file-edit-pane.plain .file-input { color: var(--text); }
+.file-edit-pane.plain .file-code { visibility: hidden; }
+.file-dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.file-trouble { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--bad); }
+.file-trouble span { margin-right: auto; }
+.file-unsaved { margin-right: auto; align-self: center; font-size: 13px; color: var(--muted); }
 /* File or Changes */
 .file-tabs { display: flex; gap: 2px; flex: none; margin-right: 6px; }
 .file-tabs button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 3px 9px; font-size: 13px; font-weight: 600; color: var(--muted); }

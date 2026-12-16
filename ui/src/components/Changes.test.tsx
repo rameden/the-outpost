@@ -66,7 +66,7 @@ test("a changed file opens at what changed in it; a deleted one has nothing to o
   expect(gets.slice(-2)).toEqual(["/api/tree/file?link=demo&path=src%2Fapp.ts", "/api/tree/diff?link=demo&path=src%2Fapp.ts"]);
   // The file itself is a tab away, as it is when opened from the tree.
   fireEvent.click(within(dialog).getByRole("tab", { name: "File" }));
-  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.");
+  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.\n");
 });
 
 test("a new folder is shown in the tree, and the @ puts a change in your message", async () => {

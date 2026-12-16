@@ -9,6 +9,7 @@
 //    never read, the same files that are off limits to the crew.
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { imageType } from "../run/attachments.service.js";
@@ -18,13 +19,15 @@ import { samePath } from "../../utils/platform.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
 import { w } from "../crew/words.service.js";
 import { CAMP, outpostDir } from "../../config/paths.js";
+import { writeAtomic } from "../../utils/atomic.js";
 
 // secret: listed, but not opened. outside: a symlink that leads out of the folder.
 export type TreeEntry = { name: string; dir: boolean; size?: number; secret?: true; outside?: true };
 // changed: files git reports as changed, by path from the top of the folder ("M" modified,
 // "A" added, "D" deleted, "U" untracked). A path ending in / is a whole untracked folder.
 export type Listing = { root: string; entries: TreeEntry[]; more?: number; changed?: Record<string, string> };
-export type FilePreview = { path: string; abs: string; size: number } & ({ text: string } | { image: true } | { video: true } | { binary: true } | { tooLarge: true });
+// version: what the text was when it was read, which a save sends back (saveFile).
+export type FilePreview = { path: string; abs: string; size: number } & ({ text: string; version: string } | { image: true } | { video: true } | { binary: true } | { tooLarge: true });
 
 const MAX_ENTRIES = 1500;           // per folder; the rest is counted, not listed
 const MAX_PREVIEW = 512 * 1024;     // text shown in the page
@@ -134,8 +137,9 @@ function checkedFile(root: string, rel: string) {
   if (inPrivateCamp(real)) throw new Error("That's one of the outpost's own private files (its token, keys, records), so it isn't opened here.");
   const st = statSync(abs);
   if (!st.isFile()) throw new Error("That isn't a file.");
-  return { abs, size: st.size, path: parts.join("/") };
+  return { abs, real, size: st.size, mode: st.mode, path: parts.join("/") };
 }
+const versionOf = (buf: Buffer) => createHash("sha256").update(buf).digest("hex").slice(0, 16);
 
 // A file, for the page to show: its text, or what it is when it can't be shown as text.
 export function previewFile(root: string, rel: string): FilePreview {
@@ -145,7 +149,25 @@ export function previewFile(root: string, rel: string): FilePreview {
   if (videoType(abs)) return { ...about, video: true };
   if (size > MAX_PREVIEW) return { ...about, tooLarge: true };
   const buf = readFileSync(abs);
-  return buf.includes(0) ? { ...about, binary: true } : { ...about, text: buf.toString("utf8") };
+  return buf.includes(0) ? { ...about, binary: true } : { ...about, text: buf.toString("utf8"), version: versionOf(buf) };
+}
+
+// Your own edit of a file, from the page: a text file the page could show, written in place (a
+// symlink inside the folder stays one, and the file keeps its mode). was: the version the page
+// read. If the file is no longer that (the crew, or you elsewhere, wrote it since), nothing is
+// written and the answer is the file as it is now, for the page to offer in place of what you
+// typed; over: write over whatever is there.
+export function saveFile(root: string, rel: string, text: string, was: string, over = false): { saved: FilePreview } | { conflict: FilePreview } {
+  const { abs, real, mode } = checkedFile(root, rel);
+  if (imageType(abs) || videoType(abs)) throw new Error("Only text files are edited here.");
+  const next = Buffer.from(text, "utf8");
+  if (next.length > MAX_PREVIEW) throw new Error("That's more text than is edited here.");
+  if (next.includes(0)) throw new Error("Only text files are edited here.");
+  const now = previewFile(root, rel);
+  if (!("text" in now)) throw new Error("tooLarge" in now ? "This file is too large to edit here." : "Only text files are edited here.");
+  if (!over && now.version !== was) return { conflict: now };
+  writeAtomic(real, next, { mode: mode & 0o777 });
+  return { saved: previewFile(root, rel) };
 }
 
 // An image's own bytes (the preview's <img> fetches these).

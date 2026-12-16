@@ -270,6 +270,7 @@
   {"method":"GET","path":"/api/tree","match":"prefix","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/tree/diff","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/tree/file","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/tree/file","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"GET","path":"/api/tree/find","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/tree/raw","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
   {"method":"GET","path":"/api/tree/video","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
