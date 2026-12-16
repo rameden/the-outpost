@@ -38,9 +38,10 @@ export type LinkAccess = "read" | "write";
 // (campstate.service.ts); never saved.
 export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; hooks?: LinkHook[]; trustedHooks?: string; repoHooks?: RepoHooks | null; trustedClaudeHooks?: string; claudeHooks?: ClaudeHooks | null; lsp?: LinkLsp; lspFound?: LspFound; campMade?: boolean };
 // lsp: whether edits here are checked by the folder's language servers (code/lsp.service.ts), and
-// whether those may run where there's no sandbox. lspFound: the servers found (state only).
+// whether those may run where there's no sandbox; without it the default holds (lspDecide).
+// lspFound: the servers found, and whether they're on here by default (state only).
 export type LinkLsp = { on: boolean; withoutSandbox?: boolean };
-export type LspFound = { typescript: string | null; python: string | null; go: string | null; rust: string | null; sandbox: boolean };
+export type LspFound = { onByDefault: boolean; typescript: string | null; python: string | null; go: string | null; rust: string | null; sandbox: boolean };
 
 // Where links/<name>/ points for the expedition that's running: its own worktree if it has one,
 // else the folder that was linked.
@@ -95,12 +96,13 @@ export function setLinkHooks(name: string, hooks: LinkHook[]): boolean {
   saveLinks(links);
   return true;
 }
-// Turns the language servers' errors after an edit on or off (null), and whether they may run without the sandbox.
-export function setLinkLsp(name: string, lsp: LinkLsp | null): boolean {
+// Turns the language servers' errors after an edit on or off, kept either way so it wins over the
+// default, and whether they may run without the sandbox.
+export function setLinkLsp(name: string, lsp: LinkLsp): boolean {
   const links = loadLinks();
   const link = links.find((l) => l.name === name);
   if (!link) return false;
-  if (lsp?.on) link.lsp = { on: true, ...(lsp.withoutSandbox ? { withoutSandbox: true } : {}) }; else delete link.lsp;
+  link.lsp = lsp.on ? { on: true, ...(lsp.withoutSandbox ? { withoutSandbox: true } : {}) } : { on: false };
   saveLinks(links);
   return true;
 }

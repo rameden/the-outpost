@@ -1,6 +1,7 @@
 // Language servers: errors right after an edit, and navigation by type (TypeScript, Python, Go, Rust).
 //
-// When a linked folder has it on (link.lsp, off by default), write_file and edit_file there are
+// When a linked folder has it on (lspOn: its own setting, link.lsp, or else the default, which is on
+// only for a TypeScript folder whose own node_modules holds TypeScript 5 or 6), write_file and edit_file there are
 // followed by a word with the folder's language server: the first step of the PostEdit hooks
 // (hooks.service.ts), before the folder's own. It waits at most BUDGET_MS and adds to the tool's
 // result only errors that are *new*: in the edited file and in the files that import it, that
@@ -35,7 +36,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { childEnv, gitSafeEnv, sandboxed, sandboxKind, type SandboxKind, type SandboxPlan } from "../run/sandbox.service.js";
-import { linkRoot, type Link, type LspFound } from "../projects/links.service.js";
+import { linkRoot, type Link, type LinkLsp, type LspFound } from "../projects/links.service.js";
 import { inside } from "../../utils/paths.js";
 
 export type Lang = "typescript" | "python" | "go" | "rust";
@@ -141,7 +142,7 @@ const foundCache = new Map<string, { at: number; found: LspFound }>(); // (the p
 export function serversFound(link: Link): LspFound {
   const had = foundCache.get(link.path);
   if (had && Date.now() - had.at < 30_000 && !seams.detect) return had.found;
-  const out: LspFound = { typescript: null, python: null, go: null, rust: null, sandbox: (seams.kind !== undefined ? seams.kind : sandboxKind()) !== null };
+  const out: LspFound = { onByDefault: lspDecide(undefined, lspFolder(link.path)), typescript: null, python: null, go: null, rust: null, sandbox: (seams.kind !== undefined ? seams.kind : sandboxKind()) !== null };
   for (const lang of LANGS) {
     const f = findServer(lang, link.path);
     out[lang] = f ? (f.bin.includes(`${sep}node_modules${sep}`) || f.bin.includes(`${sep}.venv${sep}`) || f.bin.includes(`${sep}venv${sep}`) ? relative(link.path, f.bin).split(sep).join("/") : basename(f.bin)) : null;
@@ -161,7 +162,38 @@ export type LspSeams = {
 let seams: LspSeams = {};
 export function setLspSeams(s: LspSeams) { seams = s; }
 
-export const lspOn = (link: Link) => !!link.lsp?.on;
+// Whether a folder's language servers are on. Its own setting, on or off, always wins. Without one
+// they're on only for a TypeScript folder (a tsconfig.json at its root) whose own node_modules holds
+// TypeScript 5 or 6: TypeScript 7 has no tsserver, and a folder without TypeScript of its own would
+// get the camp's. Every other language stays opt-in. (The eval code-typeerror-unnamed: with the
+// server on the crew found the caller that imports a function under another name in 8 of 8 trials,
+// against 1 of 8 without it, on 0.72x the tokens in.)
+export type LspFolder = { tsconfig: boolean; typescript: number | null }; // (TypeScript's major version in its node_modules)
+export function lspDecide(setting: LinkLsp | undefined, folder: LspFolder): boolean {
+  if (setting) return setting.on === true;
+  return folder.tsconfig && (folder.typescript === 5 || folder.typescript === 6);
+}
+
+// What the default is read from, looked at again after 30s (lspOn is asked on every tool call).
+const folderCache = new Map<string, { at: number; folder: LspFolder }>();
+export function lspFolder(path: string): LspFolder {
+  const had = folderCache.get(path);
+  if (had && Date.now() - had.at < 30_000) return had.folder;
+  let typescript: number | null = null;
+  try {
+    const m = /^(\d+)\./.exec(String(JSON.parse(readFileSync(join(path, "node_modules", "typescript", "package.json"), "utf8")).version ?? ""));
+    if (m) typescript = Number(m[1]);
+  } catch { /* none of its own */ }
+  const folder = { tsconfig: existsSync(join(path, "tsconfig.json")), typescript };
+  folderCache.set(path, { at: Date.now(), folder });
+  if (folderCache.size > 100) folderCache.delete(folderCache.keys().next().value!);
+  return folder;
+}
+
+export const lspOn = (link: Link) => lspDecide(link.lsp, lspFolder(link.path));
+// On only because of the default (no setting of the folder's own): then a missing server or sandbox
+// isn't worth telling the crew about.
+const byDefault = (link: Link) => !link.lsp && lspOn(link);
 
 // Whether the folder's servers may run here: on, and in the sandbox (or allowed without one).
 export function lspAllowed(link: Link): { ok: true; kind: SandboxKind | null } | { ok: false; why: string } {
@@ -482,7 +514,7 @@ function once(tell: ((text: string) => void) | undefined, key: string, text: str
 export function serverFor(link: Link, lang: Lang, tell?: (text: string) => void): Server | null {
   const may = lspAllowed(link);
   if (!may.ok) {
-    if (lspOn(link)) once(tell, `refused|${link.name}`, `Language servers in links/${link.name} are off: ${may.why}.`);
+    if (lspOn(link) && !byDefault(link)) once(tell, `refused|${link.name}`, `Language servers in links/${link.name} are off: ${may.why}.`);
     return null;
   }
   const root = realOf(linkRoot(link));
@@ -495,7 +527,7 @@ export function serverFor(link: Link, lang: Lang, tell?: (text: string) => void)
   if (!found) {
     failedAt.set(key, Date.now());
     const want = SPECS[lang].bins.map(([b]) => b).join(lang === "python" ? " or " : "");
-    once(tell, `missing|${link.name}|${lang}`, `No ${NAMES[lang]} language server for links/${link.name}, so edits there aren't checked for errors. Install ${want} in the project or on your PATH; the camp never downloads one.`);
+    if (!byDefault(link)) once(tell, `missing|${link.name}|${lang}`, `No ${NAMES[lang]} language server for links/${link.name}, so edits there aren't checked for errors. Install ${want} in the project or on your PATH; the camp never downloads one.`);
     return null;
   }
   while (pool.size >= (seams.max ?? MAX_SERVERS)) {

@@ -52,6 +52,45 @@ test("off unless the folder opts in: nothing starts", async () => {
   assert.deepEqual(lsp.lspServers(), []);
 });
 
+test("the default: on for TypeScript with TypeScript 5 or 6 of its own, opt-in elsewhere; the folder's own setting wins", () => {
+  const ts = (typescript: number | null) => ({ tsconfig: true, typescript });
+  assert.equal(lsp.lspDecide(undefined, ts(5)), true);
+  assert.equal(lsp.lspDecide(undefined, ts(6)), true);
+  assert.equal(lsp.lspDecide(undefined, ts(7)), false); // no tsserver
+  assert.equal(lsp.lspDecide(undefined, ts(4)), false);
+  assert.equal(lsp.lspDecide(undefined, ts(null)), false); // none of its own
+  assert.equal(lsp.lspDecide(undefined, { tsconfig: false, typescript: 5 }), false); // not a TypeScript folder (Python, Go, Rust…)
+  assert.equal(lsp.lspDecide(undefined, { tsconfig: false, typescript: null }), false);
+  assert.equal(lsp.lspDecide({ on: true }, ts(null)), true);
+  assert.equal(lsp.lspDecide({ on: true }, { tsconfig: false, typescript: null }), true);
+  assert.equal(lsp.lspDecide({ on: false }, ts(5)), false);
+  assert.equal(lsp.lspDecide({ on: false }, ts(6)), false);
+});
+
+test("the default is read from the folder: its tsconfig.json and node_modules/typescript", () => {
+  const pkg = (version: string) => JSON.stringify({ name: "typescript", version });
+  assert.deepEqual(lsp.lspFolder(folder({ "tsconfig.json": "{}", "node_modules/typescript/package.json": pkg("5.9.3") }).link.path), { tsconfig: true, typescript: 5 });
+  assert.deepEqual(lsp.lspFolder(folder({ "tsconfig.json": "{}", "node_modules/typescript/package.json": pkg("7.0.0-dev.1") }).link.path), { tsconfig: true, typescript: 7 });
+  assert.deepEqual(lsp.lspFolder(folder({ "pyproject.toml": "" }).link.path), { tsconfig: false, typescript: null });
+  const six = folder({ "tsconfig.json": "{}", "node_modules/typescript/package.json": pkg("6.0.2"), "a.ts": "x\n" }, null);
+  assert.equal(lsp.lspOn(six.link), true);
+  assert.equal(lsp.lspOn({ ...six.link, lsp: { on: false } }), false);
+  assert.equal(lsp.serversFound(six.link).onByDefault, true);
+});
+
+test("on by default: nothing starts until a tool call works in the folder, and a refusal isn't told", async () => {
+  const { link, at } = folder({ "tsconfig.json": "{}", "node_modules/typescript/package.json": JSON.stringify({ version: "5.4.0" }), "a.ts": "x\n" }, null);
+  assert.equal(lsp.lspOn(link), true);
+  assert.deepEqual(lsp.lspServers(), []);
+  const said: string[] = [];
+  lsp.lspWarm(link, [at("a.ts")], (t) => said.push(t)); // no sandbox, and none allowed: refused, quietly
+  assert.deepEqual(said, []);
+  assert.deepEqual(lsp.lspServers(), []);
+  lsp.setLspSeams({ ...stub, kind: "seatbelt" });
+  lsp.lspWarm(link, [at("a.ts")]);
+  assert.equal(lsp.lspServers().length, 1);
+});
+
 test("no sandbox: refused, and said once, unless the folder allows running without it", () => {
   const { link, at } = folder({ "a.ts": "x\n" }, { on: true });
   const said: string[] = [];
