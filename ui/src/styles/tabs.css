@@ -121,9 +121,9 @@
 .look-crew > span { display: inline-flex; }
 .look-crew .avatar-mark { width: 15px; height: 15px; margin: 0 2px; }
 .look-swatch { display: block; width: 40px; height: 26px; border-radius: var(--radius-xs); border: 1px solid var(--border-strong); background: linear-gradient(90deg, var(--sw-paper) 0 60%, var(--sw-accent) 60% 100%); }
-.look-swatch.p-camp { --sw-paper: #f5efe4; --sw-accent: #9e5c0c; }
+.look-swatch.p-camp { --sw-paper: #f5efe4; --sw-accent: #99590c; }
 .look-swatch.p-harbor { --sw-paper: #eef2f7; --sw-accent: #1d62ad; }
-.look-swatch.p-moss { --sw-paper: #f0f3ea; --sw-accent: #3d7a2a; }
+.look-swatch.p-moss { --sw-paper: #f0f3ea; --sw-accent: #3b7528; }
 .look-swatch.p-heather { --sw-paper: #f4f0f5; --sw-accent: #8a3f96; }
 .look-swatch.p-ochre { --sw-paper: #1c2541; --sw-accent: #e9b44c; } /* its two namesakes: ochre on navy */
 .dialog.look-sheet { width: min(760px, calc(100vw - 32px)); }
