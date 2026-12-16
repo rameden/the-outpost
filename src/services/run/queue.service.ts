@@ -1,3 +1,4 @@
+import { legacyOnly } from "../chatgpt/scope.service.js";
 // The work queue: several expeditions at once and, past the limit, work waiting its turn. It holds
 // what's waiting and what's running, makes a message sent from the page into a piece of work, keeps
 // the queue on disk across a restart, stops work, and sends a goal's next round (which goes
@@ -95,6 +96,7 @@ export const aboutWork = (w: Work) => ({
 });
 
 export function enqueue(work: Omit<Work, "id" | "steering">): Work {
+  legacyOnly();
   const w = { ...work, id: randomUUID(), steering: newSteering() };
   queue.push(w);
   drain();
@@ -143,6 +145,7 @@ export function drain() {
 const beside = new Map<string, AbortController>();
 export const besideWork = (): ReadonlySet<string> => new Set(beside.keys());
 export function startBeside(run: (signal: AbortSignal, id: string) => Promise<unknown>, id: string = randomUUID()): string {
+  legacyOnly();
   const controller = new AbortController();
   beside.set(id, controller);
   void run(controller.signal, id)

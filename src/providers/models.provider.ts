@@ -1,3 +1,4 @@
+import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // The models you can pick from: Claude's (from Claude Code on your subscription, or the Models API
 // with an API key) and those of each provider you've connected, and what a crew member runs on.
 
@@ -36,6 +37,7 @@ let modelCache: { at: number; models: ModelInfo[]; live: boolean; runtime: Runti
 // The models you can use, with the effort levels each one supports: from Claude Code on your
 // subscription, or from the Models API with an API key.
 export async function listModels(): Promise<{ models: ModelInfo[]; live: boolean }> {
+  legacyOnly();
   const claude = await claudeModels();
   // After Claude's: the models of each provider you've connected, with the effort levels the ones that reason take.
   // Ask every provider at once — a slow one shouldn't hold up the others.
@@ -53,6 +55,7 @@ export async function listModels(): Promise<{ models: ModelInfo[]; live: boolean
   return { models: [...claude.models, ...lists.flat(), ...runners], live: claude.live };
 }
 export async function claudeModels(): Promise<{ models: ModelInfo[]; live: boolean }> {
+  legacyOnly();
   const runtime = campRuntime();
   if (modelCache && modelCache.runtime === runtime && Date.now() - modelCache.at < 10 * 60_000) return modelCache;
   if (runtime === "claude-code") {

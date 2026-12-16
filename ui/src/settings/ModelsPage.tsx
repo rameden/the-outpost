@@ -13,6 +13,8 @@ import { AUTO_CHOICES } from "../components/ModelPicker.tsx";
 import { forgetModelLists, useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { Runners } from "./Runners.tsx";
+import { ChatGPTPlan, usePlanSettings } from "./ChatGPTPlan.tsx";
+import type { PlanClient } from "../services/chatgpt-plan.service.ts";
 import { ask } from "../components/Confirm.tsx";
 import { autoName, money } from "../utils/format.ts";
 import type { CampState, ModelList, ProviderState } from "../types/camp.ts";
@@ -22,7 +24,7 @@ type ModelProvider = Omit<ProviderState, "id"> & { id: ProviderState["id"] | "an
 
 // away: this browser isn't on the camp's own machine. The Anthropic key is set only there (the
 // camp refuses it from anywhere else); the saved one can still be forgotten from here.
-function Provider({ p, refresh, away }: { p: ModelProvider; refresh: () => void; away?: boolean }) {
+function Provider({ p, refresh, away, label = p.name }: { p: ModelProvider; refresh: () => void; away?: boolean; label?: string }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -46,9 +48,9 @@ function Provider({ p, refresh, away }: { p: ModelProvider; refresh: () => void;
     setBusy(false);
   };
   return (
-    <section className="prov" aria-label={p.name}>
+    <section className="prov" aria-label={label}>
       <div className="prov-head">
-        <h4>{p.name}</h4>
+        <h4>{label}</h4>
         {p.connected
           ? <span className="pill done">Connected{p.models ? ` · ${p.models} ${p.models === 1 ? "model" : "models"}${p.free ? `, ${p.free} free` : ""}` : ""}</span>
           : <span className="pill">Not connected</span>}
@@ -179,7 +181,8 @@ function ProviderModels({ name, list, off, set }: { name: string; list: Models; 
   );
 }
 
-export function ModelsPage({ S, refresh }: { S: CampState; refresh: () => void }) {
+export function ModelsPage({ S, refresh, plan }: { S: CampState; refresh: () => void; plan?: PlanClient }) {
+  const panel = usePlanSettings(S.here === false ? undefined : plan);
   const providers = S.providers ?? [];
   const connected = [S.anthropic?.connected ? `anthropic:${S.anthropic.from}` : "", ...providers.filter((p) => p.connected).map((p) => p.id)].join(",");
   // The list changes with what's connected.
@@ -196,9 +199,11 @@ export function ModelsPage({ S, refresh }: { S: CampState; refresh: () => void }
   const other = small === "auto" || /^(deepseek|gemini|groq|openai|openrouter):/.test(small);
   return (
     <>
+      {panel ? <ChatGPTPlan panel={panel} /> : null}
       <p className="set-note">Keys are kept on this machine in <code>camp/providers.json</code>, which only you can read and no {w("crew")} member can open, and are never shown again.</p>
       <Provider p={{ id: "anthropic", name: "Anthropic", connected: S.anthropic?.connected ?? false, from: S.anthropic?.from ?? undefined, environment: S.anthropic?.environment, keysAt: "https://console.anthropic.com/settings/keys", privacy: "Claude API usage is billed separately from your Claude subscription and has its own limits.", models: 0, free: 0, approved: true }} refresh={refresh} away={S.here === false} />
-      {providers.map((p) => <Provider key={p.id} p={p} refresh={refresh} />)}
+      {providers.map((p) => <Provider key={p.id} p={p} refresh={refresh}
+        label={panel?.data.status?.enabled && p.id === "openai" ? "OpenAI API · metered" : p.name} />)}
 
       <Runners stamp={connected} away={S.here === false} refresh={refresh} />
 

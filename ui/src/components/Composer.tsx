@@ -22,6 +22,7 @@ import { Icon } from "./bits.tsx";
 import { cx, handleOf, leadName } from "../utils/format.ts";
 import { w, cap, a as an } from "../utils/words.ts";
 import { ChatModel } from "./ChatModel.tsx";
+import { PlanPilot } from "../settings/PlanPilot.tsx";
 import { ProjectPick } from "./ProjectPick.tsx";
 import { tell } from "./StatusLine.tsx";
 import { goalStanding, ownLine, parseTyped } from "../utils/goal.ts";
@@ -797,6 +798,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           {!(optIn && followsUp && !there) && <WorkIn repos={workRepos} choice={shownChoice} setChoice={setWorkChoice} followUp={followsUp} open={menu === "work"} working={working} without={notUsed} plain={plainFolders} optIn={optIn}
             onOpen={() => { setMention(null); setWorkAlone(true); setMenu(menu === "work" ? null : "work"); }} />}
           {/* Outside a project you choose who answers: the model for this conversation. */}
+          {S?.planAvailable && S.here && <PlanPilot />}
           {optIn && S && !followedProject && <ChatModel S={S} picked={chatModelNow} standing={followed?.model} onPick={pickChatModel} />}
           {inFlight.length > 0 && (
             <span className="after-pick">

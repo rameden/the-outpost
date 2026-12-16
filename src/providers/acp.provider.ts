@@ -1,3 +1,4 @@
+import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // Runners: other companies' coding CLIs, run as a subprocess over the Agent Client Protocol (ACP:
 // JSON-RPC, one message a line, over the CLI's stdin and stdout). GitHub Copilot is the one here.
 // A runner is a few lines of configuration (RUNNERS, below); everything else in this file is the
@@ -162,6 +163,7 @@ function kept<T>(map: Map<string, Kept<T>>, key: string, how: { force?: boolean;
 export type Preflight = { ok: boolean; installed: boolean; version?: string; problem?: string; hint?: string };
 const preflights = new Map<string, Kept<Preflight>>();
 export function preflight(cfg: RunnerConfig, connect: RunnerConnect, force = false): Promise<Preflight> {
+  legacyOnly();
   return kept(preflights, `${cfg.id}:${connect === "signin" ? "signin" : "key"}`, { force }, () => lookAtCli(cfg, connect));
 }
 async function lookAtCli(cfg: RunnerConfig, connect: RunnerConnect): Promise<Preflight> {
@@ -314,6 +316,7 @@ export type RunnerProbe = Preflight & { signedIn?: boolean; models: { id: string
 const probes = new Map<string, Kept<RunnerProbe>>();
 export const forgetRunnerProbes = () => { probes.clear(); preflights.clear(); };
 export function probeRunner(id: RunnerId, connect: RunnerConnect, force = false): Promise<RunnerProbe> {
+  legacyOnly();
   return kept(probes, `${id}:${connect}`, { force, stale: true }, () => lookAtAccount(id, connect, force));
 }
 async function lookAtAccount(id: RunnerId, connect: RunnerConnect, force: boolean): Promise<RunnerProbe> {
@@ -399,6 +402,7 @@ const noteReports = (id: RunnerId, connect: RunnerConnect, inFull: boolean) => {
   if (reportsInFull(id, connect) !== inFull) setRunnerSettings(id, { inFull: { ...runnerSettings(id).inFull, [connect]: inFull } });
 };
 export function runAcp(r: AcpRun): Promise<CliResult> {
+  legacyOnly();
   const held = heldBackFor(r.runner, r.connect);
   if (held) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't run: when it was last checked, ${held.replace(/^./, (c) => c.toLowerCase())} Check it again under Settings → Models once that is understood.`));
   // Nor before a check has passed on this way of connecting. What a check found is kept with the
@@ -717,6 +721,7 @@ export const lastSelfTest = (id: RunnerId, connect: RunnerConnect): SelfTest | u
 // (holds: false leaves what is kept with the settings, as a restart does.)
 export const forgetSelfTestsForTests = (holds = true) => { selfTests.clear(); if (holds) for (const id of Object.keys(RUNNERS)) setRunnerSettings(id, { held: {}, inFull: {} }); };
 export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?: string; model?: string; pricedAs?: string } | { skip: string } = {}): Promise<SelfTest> {
+  legacyOnly();
   const cfg = RUNNERS[id];
   const done = (t: Omit<SelfTest, "ok"> & { ok?: boolean }): SelfTest => {
     const out: SelfTest = { ...t, ok: t.ran && t.reached && !t.unsafe && (t.ok ?? true) };

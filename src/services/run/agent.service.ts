@@ -1,3 +1,4 @@
+import { currentPlan, PlanDecision, legacyOnly } from "../chatgpt/scope.service.js";
 // One agent loop, reused by every character in camp.
 // A character = persona + tools + skill folders. The loop doesn't care who it's running.
 
@@ -306,6 +307,17 @@ export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, p
 // asked to send work to someone is handing it over).
 const othersMentioned = (text: string, me: CrewId) => mentionedCrewAll(text).filter((c) => c.id !== me).map((c) => c.name);
 
+// Plan branch: select the workspace reader from this crew member's actual
+// tool set, without constructing a legacy prompt, opening Auto or a key client.
+export async function runPlanAgent(spec: AgentSpec, needsRead: boolean, loop: (reader?: Tool) => Promise<void>) {
+  const scope = currentPlan();
+  if (!scope || scope.signal !== currentSignal() || currentProjectId() || spec.id !== "scout") throw new PlanDecision();
+  scope.signal.throwIfAborted();
+  const reader = needsRead ? offeredNow(spec.tools.filter(t => "name" in t.def && t.def.name === "read_file"))[0] : undefined;
+  if (needsRead && !reader?.run) throw new PlanDecision();
+  await loop(reader);
+}
+
 export async function runAgent(
   spec: AgentSpec,
   task: RequestContent, // text, or text plus image/PDF blocks the user attached
@@ -315,6 +327,7 @@ export async function runAgent(
     leaf?: boolean;      // a helper sent by a quest (it keeps no notes about the project)
     carried?: Carried } = {} // its transcript, kept from one run to the next when it's sent back to the same work
 ): Promise<AgentResult> {
+  legacyOnly();
   const me = { who: spec.name, emoji: spec.emoji, depth: opts.depth ?? 0, questId: currentQuestId() };
   const onTab = (tool: string) => toolTab(tool, spec.id);
   const startedAt = Date.now();

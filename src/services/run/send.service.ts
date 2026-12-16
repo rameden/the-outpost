@@ -35,6 +35,7 @@ const answer = (status: number, body: unknown): Answer => ({ status, body });
 // What a message may carry: each field is explained where sendMessage reads it. The ones the
 // page may send in more than one form (a model or null, a goal or true) come as they were sent.
 export const SENT = {
+  planSelection: sent, policy: sent, providerPolicy: sent, provider: sent, registrationRef: sent,
   text: textOf, attachments: sent, resume: optionalText, start: optionalText, replyTo: optionalText,
   aside: isTrue, brief: sent, chat: sent, project: sent, jira: optionalText, linear: optionalText, ticket: optionalText,
   after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent,
@@ -42,6 +43,12 @@ export const SENT = {
 export type Sent = Body<typeof SENT>;
 
 export async function sendMessage(body: Sent): Promise<Answer> {
+  // Never let the legacy shape reader silently discard plan intent and bill a default provider.
+  if (body.planSelection !== undefined || body.policy !== undefined || body.providerPolicy !== undefined
+    || body.registrationRef !== undefined || body.provider === "chatgpt_plan"
+    || (body.model != null && (typeof body.model !== "string" || /^chatgpt_plan(?::|$)/.test(body.model)))) {
+    return answer(400, { error: "Use the local plan pilot. No request sent." });
+  }
   noteAsked(); // the night shift waits until you've been quiet a while
   return body.resume ? resumeCutOff(body.resume, { said: body }) : send(body);
 }
