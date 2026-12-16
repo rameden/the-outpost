@@ -23,7 +23,10 @@ const types = (m: Msg) => (m.content as any[]).map((b) => b.type);
 // Who wrote it, what it holds, and the target: which block types reach that target.
 const thinkingTable: [string, string | null, any[], string, string[]][] = [
   ["Claude's signed thinking back to Claude", CLAUDE, [signed, text], OTHER_CLAUDE, ["thinking", "text"]],
-  ["TR-1: Claude's redacted thinking (no signature field) is dropped going to another Claude", CLAUDE, [redacted, text], OTHER_CLAUDE, ["text"]],
+  ["TR-1: Claude's redacted thinking goes back to another Claude unchanged", CLAUDE, [redacted, text], OTHER_CLAUDE, ["redacted_thinking", "text"]],
+  ["Claude's redacted thinking to Gemini", CLAUDE, [redacted, text], GEMINI, ["text"]],
+  ["redacted thinking from another provider to Claude", GEMINI, [redacted, text], CLAUDE, ["text"]],
+  ["no author (compacted), redacted thinking, to Claude", null, [redacted, text], CLAUDE, ["redacted_thinking", "text"]],
   ["Claude's unsigned thinking to Claude", CLAUDE, [unsigned, text], OTHER_CLAUDE, ["text"]],
   ["Claude's signed thinking to Gemini", CLAUDE, [signed, text], GEMINI, ["text"]],
   ["Claude's signed thinking to GPT", CLAUDE, [signed, text], GPT, ["text"]],

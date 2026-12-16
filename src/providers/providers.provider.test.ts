@@ -931,6 +931,35 @@ test("Gemini: the signature on a reply's tool call goes back with it, and a call
   p.disconnectProvider("gemini");
 });
 
+test("TR-2: work Gemini did, sent back to a crew member pinned to Claude, reaches Claude without Gemini's signatures or thinking", async () => {
+  models = { data: [{ id: "models/gemini-4-neon", display_name: "Gemini 4 Neon" }] };
+  await p.connectProvider("gemini", "good-key-123456");
+  const ran: string[] = [];
+  const spec = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", skillDirs: [],
+    tools: [{ def: { name: "list_dir", description: "list", input_schema: { type: "object" as const, properties: { path: { type: "string" } } } }, run: async ({ path }: any) => { ran.push(path); return "a.md"; } }] };
+  const carried: any = {};
+  try {
+    // The first run, on Gemini: a signed tool call, then its report.
+    let n = 0;
+    say = () => (n++ === 0 ? { calls: [{ name: "list_dir", args: '{"path":"."}', id: "g1", signature: "sig-A" }] } : { text: "One file: a.md." });
+    const first = await withExpedition({ id: "tr2-1", thread: "tr2", model: "gemini:gemini-4-neon" }, () => runAgent(spec as any, "List the files", { plain: true, carried }));
+    assert.equal(first.status, "done");
+    assert.ok(JSON.stringify(carried.messages).includes("sig-A"), "the carried transcript holds Gemini's signature");
+    // A thought Gemini's reply carried (as another provider's reasoning would be kept): never Claude's to read.
+    carried.messages.find((m: any) => m.role === "assistant").content.unshift({ type: "thinking", thinking: "Gemini's own reasoning" });
+
+    // Sent back, on Claude with no Auto: Claude gets the work, without what only Gemini can read.
+    claude.seen.length = 0;
+    const back = await withExpedition({ id: "tr2-2", thread: "tr2", model: "claude-sonnet-5-5" }, () => runAgent(spec as any, "Now say how big it is", { plain: true, carried }));
+    assert.equal(back.status, "done");
+    const sent = claude.seen.at(-1)!.body.messages;
+    assert.ok(JSON.stringify(sent).includes('"g1"'), "the call Gemini made is still there");
+    assert.ok(!JSON.stringify(sent).includes("thought_signature"), "Gemini's signature isn't sent to Claude");
+    assert.ok(!JSON.stringify(sent).includes("Gemini's own reasoning"), "nor its thinking");
+    assert.deepEqual(ran, ["."]);
+  } finally { p.disconnectProvider("gemini"); }
+});
+
 test("a keys file that can't be read is no keys, with the file as it was kept beside it", () => {
   writeFileSync(p.PROVIDERS_PATH, '{"groq": {"key": "gsk_cut-off-mid-wri');
   assert.equal(stateOf("groq").connected, false);
