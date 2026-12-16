@@ -63,6 +63,16 @@ const timer = "React.useRef<ReturnType<typeof setTimeout>>()";
 if (tsx.includes(timer)) tsx = tsx.replaceAll(timer, "React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)");
 const clone = 'React.cloneElement(children, { "aria-describedby": id })';
 if (tsx.includes(clone)) tsx = tsx.replace(clone, 'React.cloneElement(children as React.ReactElement<{ "aria-describedby"?: string }>, { "aria-describedby": id })');
+// Pack words: a part never says "quest" outright (tests/integration/pack-words.test.ts). RunCard takes
+// the pack's word from its caller, w("quest") and w("quests"); the Guild's is the default. Drop this
+// once the catalog's RunCard takes the word itself.
+const runCardHead = '`${quests} quest${quests === 1 ? "" : "s"} out`';
+if (tsx.includes(runCardHead)) {
+  tsx = swap(tsx, "  /** Quests the crew has out right now, counted in the head. */\n  quests?: number;\n",
+    "  /** Quests the crew has out right now, counted in the head. */\n  quests?: number;\n  /** The pack's word for one quest and for several: [w(\"quest\"), w(\"quests\")]. */\n  questWords?: [string, string];\n", "RunCard's quests prop");
+  tsx = swap(tsx, "export function RunCard({ steps, quests = 0, queued = [],", "export function RunCard({ steps, quests = 0, questWords = [\"quest\", \"quests\"], queued = [],", "RunCard's signature");
+  tsx = tsx.replace(runCardHead, "`${quests} ${questWords[quests === 1 ? 0 : 1]} out`");
+}
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.

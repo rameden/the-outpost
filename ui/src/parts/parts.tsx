@@ -1082,6 +1082,8 @@ export interface RunCardProps {
   steps: RunStep[];
   /** Quests the crew has out right now, counted in the head. */
   quests?: number;
+  /** The pack's word for one quest and for several: [w("quest"), w("quests")]. */
+  questWords?: [string, string];
   /** Messages waiting their turn, numbered under the plan. */
   queued?: React.ReactNode[];
   /** Send a queued message now, in the middle of the run. */
@@ -1092,11 +1094,11 @@ export interface RunCardProps {
 }
 
 /** The running plan above the message box: one ruled head that counts, and the steps folded under it. */
-export function RunCard({ steps, quests = 0, queued = [], onSteer, onRemove, defaultOpen = false }: RunCardProps) {
+export function RunCard({ steps, quests = 0, questWords = ["quest", "quests"], queued = [], onSteer, onRemove, defaultOpen = false }: RunCardProps) {
   const [open, setOpen] = React.useState(defaultOpen);
   const id = React.useId();
   const done = steps.filter(s => s.state === "done").length;
-  const head = [`Plan: ${done} of ${steps.length} done`, quests > 0 && `${quests} quest${quests === 1 ? "" : "s"} out`,
+  const head = [`Plan: ${done} of ${steps.length} done`, quests > 0 && `${quests} ${questWords[quests === 1 ? 0 : 1]} out`,
     queued.length > 0 && `${queued.length} queued`].filter(Boolean).join(" · ");
   return (
     <section className={cx("pc-run", open && "pc-run--open")}>
