@@ -205,7 +205,9 @@ export type AgentFailure = Error & { partial?: AgentResult };
 // goes on with everything it read and changed still in context instead of being briefed cold.
 // Whoever sends it keeps one of these for the work and hands it to each run: a run that finds
 // messages here starts from them, and every run leaves its own here when it ends.
-export type Carried = { messages?: Anthropic.MessageParam[] };
+// authors: which model wrote each of those messages (null where none is known), so the run it is
+// sent back on gives each provider only what it can take (transcript.service.ts).
+export type Carried = { messages?: Anthropic.MessageParam[]; authors?: (string | null)[] };
 
 export type AgentResult = {
   text: string;        // the character's final words: a report, or the Quartermaster's summary
@@ -453,6 +455,8 @@ export async function runAgent(
   const prior = !restored && opts.carried?.messages?.length ? opts.carried.messages : null;
   const messages: Anthropic.MessageParam[] = restored ? resumeMessages(restored.messages, task)
     : prior ? resumeMessages(prior, task, SENT_BACK_NOTE, true) : [{ role: "user", content: task }];
+  // On a switch, or sent back on another model, each provider gets a transcript it can take (transcript.service.ts).
+  const transcript = new RouteTranscript(restored ?? (prior ? { messages: prior, authors: opts.carried?.authors } : null), messages);
   if (restored) {
     journal!.seedCounts(restored.ops);
     notice(`⏪ Picked up from the saved transcript of the run that was cut off (${restored.messages.length} messages), so finished steps aren't done again.`);
@@ -485,7 +489,7 @@ export async function runAgent(
     // Every conversation lands in this agent's own session history, so the next one can build on it.
     const asked = requestText(task).replace(/^\(Sent directly by the user[^)]*\)\s*/, "");
     // (A plain chat has no crew member to keep it for: its conversation is its record.)
-    if (opts.carried) opts.carried.messages = messages;
+    if (opts.carried) { opts.carried.messages = messages; opts.carried.authors = messages.map((m) => transcript.authorOf(m) ?? null); }
     const sent = sentTo(model);
     const stamp: RunStamp = { run: runId, ...(me.questId ? { quest: me.questId } : {}), ...(commit ? { commit } : {}), ...(sent.prompt ? { prompt: sent.prompt } : {}),
       ...(sent.tools ? { tools: sent.tools } : {}), ...(skillsHash ? { skills: skillsHash } : {}), ...(trace.path ? { trace: trace.path } : {}),
@@ -594,8 +598,6 @@ export async function runAgent(
       requestTokens: reqTokens(),
     });
   }
-  // On a switch, each provider gets a transcript it can take (transcript.service.ts).
-  const transcript = new RouteTranscript(restored, messages);
   // Saved after every message added (written in the background: what's on disk may be a save or two
   // behind, which the journal covers, as runstore.store.ts says).
   // Once the run is cut off (the outpost is closing, or you pressed Stop) nothing more is saved:
@@ -791,7 +793,7 @@ export async function runAgent(
   });
 
   reviewAtEnd = () => {
-    reviewer?.finish(() => structuredClone(router ? transcript.forRoute(messages, model) : messages));
+    reviewer?.finish(() => structuredClone(router || restored || prior ? transcript.forRoute(messages, model) : messages));
     codeReviewer?.finish(() => structuredClone(messages));
   };
 
@@ -952,7 +954,7 @@ export async function runAgent(
         const fitBeforeSend = await ensureFits();
         if (fitBeforeSend) return fitBeforeSend;
         route = servedBy();
-        const outgoing = router || restored ? transcript.forRoute(messages, model) : messages;
+        const outgoing = router || restored || prior ? transcript.forRoute(messages, model) : messages;
         try {
           resp = await send(outgoing, (delta) => emit({ type: "text_delta", ...me, delta }));
           got = true;
