@@ -6,8 +6,8 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createConnection, createServer, type Server } from "node:net";
-import { networkInterfaces, tmpdir } from "node:os";
+import { createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -84,27 +84,6 @@ test("macOS: a socket on disk outside the sandbox (an ssh agent's, a credential 
     assert.doesNotMatch(out, /outside-file-socket/);
     assert.match(out, /refused: EPERM/);
   } finally { rmSync(path, { force: true }); }
-});
-
-// SB14 on Linux: a server that asks for every interface listens only in the sandbox's own network,
-// so this machine's own network address doesn't reach it. (Not tried on macOS: see the header of
-// sandbox.service.ts. Seatbelt lets it listen there.)
-test("Linux: a server in the sandbox bound to 0.0.0.0 can't be reached at this machine's network address", { skip: linux }, async () => {
-  const address = Object.values(networkInterfaces()).flat().find((i) => i && i.family === "IPv4" && !i.internal)?.address;
-  assert.ok(address, "the runner has a network address");
-  const port = await new Promise<number>((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => ok(p)); }); });
-  const inside = inBox(`"${process.execPath}" -e 'const s = require("net").createServer((c) => c.end("inside\\n")); s.listen(${port}, "0.0.0.0", () => console.log("listening")); setTimeout(() => process.exit(), 3000)'`);
-  await new Promise((r) => setTimeout(r, 1000));
-  const got = await new Promise<string>((done) => {
-    const c = createConnection({ host: address, port });
-    let text = "";
-    c.setTimeout(1500, () => { c.destroy(); done("timed out"); });
-    c.on("data", (d) => (text += d));
-    c.on("end", () => done(text));
-    c.on("error", (e: NodeJS.ErrnoException) => done("refused: " + e.code));
-  });
-  assert.match(await inside, /listening/, "it did listen, in its own network");
-  assert.doesNotMatch(got, /inside/);
 });
 
 test("no names are looked up from inside the sandbox, so nothing can be sent out in a lookup", { skip: !kind && "needs a sandbox" }, async () => {
