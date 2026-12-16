@@ -2,7 +2,7 @@
 // here against the four records it covers (the transcripts, the journal, the board, the chain).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, utimesSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("kept");
@@ -198,4 +198,72 @@ test("a conversation's records are let go of without touching another's", async 
   assert.deepEqual(files("t-mine"), []);
   assert.equal(files("t-mine-too").length, 3);
   assert.deepEqual(openIn("t-mine-too"), ["s1:q1:scribe:1"]);
+});
+
+// ---------- What F4's review left (12/16/2026) ----------
+
+test("F4-r6: only a message of yours lets a stopped run's records go: a trigger, a job or a goal's round after it takes nothing up and lets nothing go", async () => {
+  await cutOff("t-unasked", "s1", "stopped");
+  for (const by of ["trigger:pr-feedback", "job:nightly", "goal"]) {
+    assert.deepEqual(replyingTo("t-unasked", "s1", { by }), { picksUp: false, resumed: false }, by);
+    assert.equal(files("t-unasked").length, 3, `${by}: the transcript, the board and the chain are still there`);
+    assert.deepEqual(openIn("t-unasked"), ["s1:q1:scribe:1"], `${by}: and the journal's run is still open`);
+  }
+  assert.deepEqual(replyingTo("t-unasked", "s1", { resume: true }), { picksUp: true, resumed: true }, "Resume still carries it on");
+  // A run that broke off is picked up by whatever replies, as before.
+  await cutOff("t-unasked2", "b1", "broke-off");
+  assert.deepEqual(replyingTo("t-unasked2", "b1", { by: "trigger:x" }), { picksUp: true, resumed: false });
+});
+
+test("F4-r6: a run that ends stopped with nobody having stopped it (an ACP runner's own cancelled) is a break, not one you stopped", () => {
+  const nobody = new AbortController(); // never aborted, never marked
+  assert.equal(leftBy("stopped", nobody.signal), "broke-off");
+  const pressed = new AbortController();
+  pressed.abort(); // Stop in the terminal, an eval or headless run: the signal aborted, with no mark
+  assert.equal(leftBy("stopped", pressed.signal), "stopped");
+  assert.equal(leftBy("stopped"), "stopped", "a run with no signal reads as before");
+});
+
+test("F4-r3: a message that arrives while a stopped run winds down lets what that run leaves go once it has closed", async () => {
+  carryOn("t-late", "l2", "l1");
+  saveBoard("t-late", "l2", { steps, done: [] });
+  const stop = new AbortController();
+  youStopped(stop.signal, "t-late", "l2");
+  stop.abort();
+  assert.deepEqual(replyingTo("t-late", "l2"), { picksUp: false, resumed: false }, "a reply sent meanwhile starts clean");
+  // The stopped run gets to its end now and leaves what a stopped run leaves.
+  closeRun("t-late", "l2", leftBy("stopped", stop.signal));
+  assert.equal(stoppedByYou("t-late", "l2"), false, "no mark is left for Resume to find");
+  assert.equal(boardLeftBy("t-late", "l2"), null, "and its board went");
+  assert.deepEqual(files("t-late"), []);
+});
+
+test("F4-r4: a stopped run's journal that outlived the chain's sweep still says it was stopped: a new message starts clean and ends its runs", async () => {
+  await cutOff("t-swept", "s1", "stopped");
+  // A week on, the runs folder's sweep took the transcript, the board and the chain; an aside kept the journal fresh.
+  for (const f of files("t-swept")) rmSync(`${RUNS_DIR}/${f}`);
+  assert.deepEqual(openIn("t-swept"), ["s1:q1:scribe:1"]);
+  assert.deepEqual(replyingTo("t-swept", "s1", { aside: true }), { picksUp: false, resumed: false }, "an aside takes nothing up");
+  assert.deepEqual(openIn("t-swept"), ["s1:q1:scribe:1"], "and lets nothing go");
+  assert.deepEqual(replyingTo("t-swept", "s1"), { picksUp: false, resumed: false }, "a new message takes nothing up");
+  assert.deepEqual(openIn("t-swept"), [], "and the journal's run is ended");
+});
+
+test("F4-r5: a run that replies to another after a run you stopped doesn't take the stopped run's board, and ending lets go of the boards it carried", async () => {
+  await cutOff("t-boards", "s1", "stopped");
+  // An earlier turn is replied to (or a trigger replies, and picks nothing up): a plan of its own, and it breaks off.
+  carryOn("t-boards", "x1", "s0", true);
+  saveBoard("t-boards", "x1", { steps: [{ n: 1, text: "Something else" }], done: [] });
+  closeRun("t-boards", "x1", "broke-off");
+  assert.deepEqual(boardLeftBy("t-boards", "x1")?.steps.map((s) => s.text), ["Something else"]);
+  assert.deepEqual(replyingTo("t-boards", "s1", { resume: true }), { picksUp: true, resumed: true });
+  assert.deepEqual(boardLeftBy("t-boards", "s1")?.done.map((d) => d.n), [1], "Resume still finds the stopped run's plan with step 1 done");
+  // The Resume takes it up and finishes: nothing of either is left.
+  carryOn("t-boards", "s2", "s1");
+  saveBoard("t-boards", "s2", { steps, done: [{ n: 1, who: "Scribe", report: "Drafted." }, { n: 2, who: "Scribe", report: "Polished." }] });
+  closeRun("t-boards", "s2", false);
+  assert.equal(boardLeftBy("t-boards", "s1"), null);
+  assert.equal(boardLeftBy("t-boards", "s2"), null);
+  assert.deepEqual(boardLeftBy("t-boards", "x1")?.steps.map((s) => s.text), ["Something else"], "x1's, which nothing carried, is still there");
+  assert.equal(files("t-boards").filter((f) => f.includes("plan-board")).length, 1);
 });
