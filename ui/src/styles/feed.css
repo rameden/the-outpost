@@ -135,13 +135,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 /* A reply drawn as it comes in (the crew drawer): the same as a finished one, with the caret after its last block. */
 .md.live > :last-child::after, .md.live:empty::after { content: "▍"; color: var(--faint); animation: caret 1s steps(1) infinite; }
 @media (prefers-reduced-motion: reduce) { .md.streaming::after, .md.live > :last-child::after, .md.live:empty::after { animation: none; } }
-.spend-card { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); padding: 12px; margin-bottom: 14px; }
-.spend-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.spend-row div { display: flex; flex-direction: column; }
-.spend-row b { font: 600 18px/1.2 var(--display); }
-.spend-row span { font-size: 12px; color: var(--faint); }
-.budget-form { display: flex; gap: 6px; align-items: center; margin-top: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
-.budget-form input { width: 90px; padding: 5px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); }
+.spend-plate { margin-bottom: var(--space-4); }
 .tool-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .tool-chips code { font-size: 12px; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--muted); }
 .tool-chips code.write { background: var(--accent-soft); color: var(--accent-deep); }
@@ -232,5 +226,5 @@ button.jump-latest:hover { background: var(--surface-2); }
 .mcp-tool { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .mcp-tool-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mcp-tool-head code { font-size: 13px; }
-.mcp-part .file-body { max-height: 320px; }
+.mcp-part .pc-diff__scroll { max-height: 320px; overflow: auto; }
 .mcp-text { margin: 0; padding: 8px 12px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }

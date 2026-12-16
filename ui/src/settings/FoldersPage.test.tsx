@@ -56,6 +56,7 @@ test("Attach hands the folder over", () => {
 test("a folder's hooks: added as rows, and saved with the empty ones left out", async () => {
   const refresh = vi.fn();
   render(<FoldersPage S={withLinks()} refresh={refresh} onAttachLink={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Hooks on the .+'s tool calls/ })); // folded while there are none
   const save = screen.getByRole("button", { name: "Save hooks" }) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Add hook" }));
@@ -71,6 +72,7 @@ test("a folder's hooks: added as rows, and saved with the empty ones left out", 
 
 test("a Stop hook is for no tool: its matcher is off, and it's saved without one", async () => {
   render(<FoldersPage S={withLinks()} refresh={vi.fn()} onAttachLink={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Hooks on the .+'s tool calls/ }));
   fireEvent.click(screen.getByRole("button", { name: "Add hook" }));
   fireEvent.change(screen.getByLabelText("Tools hook 1 is for"), { target: { value: "bash" } });
   fireEvent.change(screen.getByLabelText("When hook 1 runs"), { target: { value: "Stop" } });
@@ -119,6 +121,7 @@ test("a repository's Claude Code hooks: the translated list and what was left ou
   render(<FoldersPage S={withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 1, claudeHooks }] } as Partial<CampState>)} refresh={() => {}} onAttachLink={() => {}} />);
   expect(screen.getByText(/Claude Code hooks in the repository's \.claude\/settings\.json \(not trusted\)/)).toBeTruthy();
   expect(screen.getByText("npx prettier --write")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Claude Code hooks in the repository/ })); // opt-in, so folded until it changes
   expect(screen.getByText(/SessionStart is the camp's own/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Trust these hooks" }));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks/trust", body: { name: "site", sha256, from: "claude" } }));

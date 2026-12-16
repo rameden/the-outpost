@@ -8,7 +8,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { plural } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Icon } from "./bits.tsx";
+import { Button, Input, Plate, PlateBody, Stamp, Toggle } from "../parts/parts.tsx";
 import { complain } from "./StatusLine.tsx";
 
 type Skill = CampState["installedSkills"][number];
@@ -39,12 +39,12 @@ export function SkillStanding({ skill, refresh }: { skill: Skill; refresh: () =>
       <span>{usedLine(skill)}</span>
       {!!skill.suggested && <span title="Runs whose task this skill fitted were pointed to it. A low share opened means its description doesn't say plainly what it's for.">{hitLine(skill)}</span>}
       {byCrew && <span>Written by {skill.createdBy}</span>}
-      {byCrew && skill.state === "stale" && <span className="pill bad" title="Nobody has used it in a while. If that goes on, it moves to the archive (nothing is deleted).">Stale</span>}
-      {byCrew && skill.pinned && <span className="pill live" title="Pinned: it's never marked stale or archived.">Pinned</span>}
+      {byCrew && skill.state === "stale" && <span title="Nobody has used it in a while. If that goes on, it moves to the archive (nothing is deleted)."><Stamp tone="fail">Stale</Stamp></span>}
+      {byCrew && skill.pinned && <span title="Pinned: it's never marked stale or archived."><Stamp tone="done">Pinned</Stamp></span>}
       {byCrew && (
-        <button type="button" className="linkish" aria-pressed={skill.pinned}
+        <Button small variant="quiet" icon="pin" aria-pressed={skill.pinned}
           title={skill.pinned ? "Let the curator look at this skill again" : "Keep this skill where it is: never stale, never archived"}
-          onClick={() => post("/api/skills/pin", { owner: skill.owner, name: skill.name, pinned: !skill.pinned }, refresh)}>{skill.pinned ? "Unpin" : "Pin"}</button>
+          onClick={() => post("/api/skills/pin", { owner: skill.owner, name: skill.name, pinned: !skill.pinned }, refresh)}>{skill.pinned ? "Unpin" : "Pin"}</Button>
       )}
     </div>
   );
@@ -59,14 +59,15 @@ export function ArchivedSkills({ S, refresh }: { S: CampState; refresh: () => vo
       <h4>Archived</h4>
       <p>Skills the {w("crew")} wrote that nobody used for a long while. They're kept whole in skills/_archive/, out of every prompt, until you restore them.</p>
       <ul className="list">
-        {list.map((s) => (
-          <li key={s.path} className="card">
-            <div className="card-top"><span className="who"><Icon name="bolt" /> {s.owner}/{s.name}</span>
-              <span className="skill-actions">
-                <button type="button" className="linkish" title="Put this skill back where it was" onClick={() => post("/api/skills/restore", { owner: s.owner, name: s.name }, refresh)}>Restore</button>
-              </span></div>
-            <div className="meta">{s.description || "No description."}</div>
-            <div className="meta skill-standing">{s.archived && <span>Archived {ago(s.archived)}</span>}<span>{usedLine(s)}</span>{s.createdBy && <span>Written by {s.createdBy}</span>}</div>
+        {list.map((s, i) => (
+          <li key={s.path}>
+            <Plate className="rec" no={`ARCHIVED ${String(i + 1).padStart(2, "0")}`} title={`${s.owner}/${s.name}`} stamp={<Stamp>Archived</Stamp>}
+              foot={<Button small title="Put this skill back where it was" onClick={() => post("/api/skills/restore", { owner: s.owner, name: s.name }, refresh)}>Restore</Button>}>
+              <PlateBody>
+                <div className="meta">{s.description || "No description."}</div>
+                <div className="meta skill-standing">{s.archived && <span>Archived {ago(s.archived)}</span>}<span>{usedLine(s)}</span>{s.createdBy && <span>Written by {s.createdBy}</span>}</div>
+              </PlateBody>
+            </Plate>
           </li>
         ))}
       </ul>
@@ -83,7 +84,7 @@ function Count({ label, value, min, max, disabled, onSave }: { label: string; va
     if (!Number.isFinite(n) || n === value) return setText(String(value));
     onSave(Math.min(max, Math.max(min, n)));
   };
-  return <input className="learn-count" type="number" aria-label={label} min={min} max={max} step={1} value={text} disabled={disabled}
+  return <Input className="learn-count" type="number" aria-label={label} min={min} max={max} step={1} value={text} disabled={disabled}
     onChange={(ev) => setText(ev.target.value)} onBlur={save} onKeyDown={(ev) => { if (ev.key === "Enter") (ev.target as HTMLInputElement).blur(); }} />;
 }
 
@@ -110,12 +111,12 @@ export function LearningSettings({ S, refresh }: { S: CampState; refresh: () => 
       <h4>Learning</h4>
       <p>How the {w("crew")} gets better at your work between runs. Nothing here changes a memory or a skill by itself: it proposes, and you approve.</p>
       <div className="mem-care learn-care">
-        <label className="switch"><input type="checkbox" checked={l.review} onChange={(ev) => set({ review: ev.target.checked })} /> Review long runs for what's worth keeping</label>
+        <Toggle kind="switch" label="Review long runs for what's worth keeping" checked={l.review} onChange={(ev) => set({ review: ev.target.checked })} />
         <span className="field-hint">
           When a run of at least <Count label="Fewest tool calls for a review" value={l.every} min={2} max={200} disabled={!l.review} onSave={(every) => set({ every })} /> tool calls finishes well, a copy of it is asked whether anything in it is worth remembering or turning into a skill. Work that keeps coming back with no skill for it is pointed out to that review.
           It can only propose: memory lines wait on the Memory page and skills in the Inbox. The copy reads the run's own prompt from the cache, so a review costs a small part of a turn; what they add up to is in Usage.
         </span>
-        <label className="switch"><input type="checkbox" checked={l.curator} onChange={(ev) => set({ curator: ev.target.checked })} /> Set aside skills the {w("crew")} wrote and nobody uses</label>
+        <Toggle kind="switch" label={`Set aside skills the ${w("crew")} wrote and nobody uses`} checked={l.curator} onChange={(ev) => set({ curator: ev.target.checked })} />
         <span className="field-hint">
           Unused for <Count label="Days until a skill is stale" value={l.staleDays} min={1} max={365} disabled={!l.curator} onSave={(staleDays) => set({ staleDays })} /> days, a skill is marked stale;
           after <Count label="Days until a skill is archived" value={l.archiveDays} min={2} max={730} disabled={!l.curator} onSave={(archiveDays) => set({ archiveDays })} /> it moves to the archive.
@@ -124,7 +125,7 @@ export function LearningSettings({ S, refresh }: { S: CampState; refresh: () => 
         </span>
         <div className="learn-last">
           <span className="meta" role="status">{looked ?? (last ? `Last look ${ago(last.at)}: ${last.checked} ${plural(last.checked, "skill")} checked, ${last.archived.length} archived.` : "It hasn't looked yet.")}</span>
-          <button type="button" className="btn small" disabled={looking} onClick={look}>{looking ? "Looking…" : "Look now"}</button>
+          <Button small disabled={looking} onClick={look}>{looking ? "Looking…" : "Look now"}</Button>
         </div>
       </div>
     </div>
