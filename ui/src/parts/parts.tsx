@@ -1,15 +1,14 @@
 // The Parts Catalog: every piece of the page is drawn from these parts.
-// Mirrored from the design system "The Parts Catalog" (its components/src/index.tsx), less its theme-pack
-// section: the app's own packs and palettes are in stores/themes.store.ts. Each part draws with the pc-*
-// classes in styles/parts.css and the tokens in styles/tokens.css and palettes.css, so it follows
-// data-theme and data-palette with no props. Change a part in the catalog first, then here, so the two
-// stay one design. What the catalog doesn't have yet is listed in notes/parts-catalog-plan.md.
+// Written by scripts/parts-sync.ts from the design system "The Parts Catalog" (its components/src/index.tsx):
+// change a part in the catalog, then run the script, so the two stay one design. Each part draws with the
+// pc-* classes in styles/parts.css and the tokens in styles/tokens.css and palettes.css, so it follows
+// data-theme and data-palette with no props. What the catalog doesn't have yet: notes/parts-catalog-plan.md.
 
 import * as React from "react";
 import { cx } from "../utils/format.ts";
 
 // ---------------------------------------------------------------------------
-// The app's 81 line icons (24 grid, 1.8 stroke, round caps). components/bits.tsx draws them too.
+// The app's 81 line icons, from ui/src/components/bits.tsx (24 grid, 1.8 stroke, round caps)
 // ---------------------------------------------------------------------------
 
 export const ICONS = {
@@ -598,17 +597,33 @@ export interface ComposerProps {
   label?: string;
   /** Tallest the box grows before it scrolls, in px. Default 240. */
   maxHeight?: number;
+  /** Crew to offer after @. Giving this or commands swaps the plain box for a RichInput (value and onChange then only report). */
+  mentions?: Suggestion[];
+  /** Commands to offer after / at the start of a line. */
+  commands?: Suggestion[];
+  /** With a RichInput: called with the text and the tokens on Send. */
+  onSendRich?: (value: RichValue) => void;
+  /** With a RichInput: words to start with. */
+  defaultText?: string;
+  /** With a RichInput: focus it at the end of its words on mount. */
+  autoFocus?: boolean;
 }
 
-/** The message box: a ruled box that grows with the text, takes a 2px accent edge on focus, and has Send or Stop at its foot. */
+/** The message box: a ruled box that grows with the text, takes a 2px accent edge on focus, and has Send or Stop at its foot. Give it mentions or commands and it becomes the app's contentEditable box, with @ and / suggestions at the caret. */
 export function Composer({ placeholder, value, onChange, onSend, onAttach, attachments, meta, sendLabel = "Send",
-  running, onStop, label = "Message", maxHeight = 240 }: ComposerProps) {
-  const [own, setOwn] = React.useState("");
+  running, onStop, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus }: ComposerProps) {
+  const [own, setOwn] = React.useState(defaultText ?? "");
   const box = React.useRef<HTMLTextAreaElement>(null);
-  const text = value ?? own;
-  const set = (t: string) => { if (value === undefined) setOwn(t); onChange?.(t); };
+  const rich = React.useRef<RichInputHandle>(null);
+  const isRich = !!(mentions || commands);
+  const text = isRich ? own : value ?? own;
+  const set = (t: string) => { if (value === undefined || isRich) setOwn(t); onChange?.(t); };
   const empty = !text.trim();
-  const send = () => { if (empty) return; onSend?.(text); if (value === undefined) setOwn(""); };
+  const send = () => {
+    if (empty) return;
+    if (isRich) { const v = rich.current?.value() ?? { text, tokens: [] }; onSend?.(v.text); onSendRich?.(v); rich.current?.clear(); return; }
+    onSend?.(text); if (value === undefined) setOwn("");
+  };
   React.useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -619,8 +634,11 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
   return (
     <div className="pc-composer">
       {attachments && <div className="pc-composer__chips">{attachments}</div>}
-      <textarea ref={box} rows={1} aria-label={label} placeholder={placeholder} value={text} onChange={e => set(e.target.value)}
-        onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} />
+      {isRich
+        ? <RichInput ref={rich} mentions={mentions} commands={commands} placeholder={placeholder} label={label} maxHeight={maxHeight}
+            defaultValue={defaultText} autoFocus={autoFocus} onChange={v => set(v.text)} onSubmit={send} />
+        : <textarea ref={box} rows={1} aria-label={label} placeholder={placeholder} value={text} onChange={e => set(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} />}
       <div className="pc-composer__foot">
         {onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" onClick={onAttach} />}
         {meta && <span className="pc-meta">{meta}</span>}
@@ -849,21 +867,19 @@ export interface DialogProps {
   closeOnScrim?: boolean;
 }
 
-/** A plate that floats over a faded page for one short task. Escape closes it; focus goes in when it opens. */
+/** A plate that floats over a faded page for one short task. Focus goes in when it opens, Tab stays inside it, and Escape closes it. A dialog opened from a dialog stacks on top: only the top one takes Escape and the keyboard, the ones under it go inert, and closing it hands focus back to the button in the one below. */
 export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true }: DialogProps) {
   const box = React.useRef<HTMLElement>(null);
   const id = React.useId();
+  const depth = useModal(box, onClose);
   React.useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    const first = box.current?.querySelector<HTMLElement>("input, textarea, select, button:not([aria-label='Close'])");
+    const first = box.current?.querySelector<HTMLElement>("input, textarea, select, [contenteditable='true'], button:not([aria-label='Close'])");
     (first ?? box.current)?.focus();
-    return () => before?.focus?.();
   }, []);
-  const onKey = (ev: React.KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); onClose(); } };
   return (
     <>
-      <div className="pc-scrim" onClick={closeOnScrim ? onClose : undefined} />
-      <section ref={box} className="pc-dialog" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onKeyDown={onKey}>
+      <div className="pc-scrim" data-depth={depth || undefined} onClick={closeOnScrim ? onClose : undefined} />
+      <section ref={box} className="pc-dialog" data-depth={depth || undefined} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
         <header className="pc-dialog__head">
           {no !== undefined && <span className="pc-no">{no}</span>}
           <h2 className="pc-dialog__title" id={id}>{title}</h2>
@@ -2083,6 +2099,8 @@ export interface ComboOption {
   label: string;
   /** Mono words at the right: a path, a count. */
   meta?: React.ReactNode;
+  /** A heading the option sits under. Options with the same group are drawn together, in the order the groups first appear. */
+  group?: string;
 }
 
 export interface ComboboxProps {
@@ -2096,29 +2114,42 @@ export interface ComboboxProps {
   empty?: React.ReactNode;
   /** Open with the list showing, before anyone types: a picker that sits in a sheet. */
   defaultOpen?: boolean;
+  /** Take what's typed as the value when Enter is pressed with no row chosen: an address bar, a branch name. No row is active until you arrow to one. */
+  freeText?: boolean;
+  /** With freeText: the words at the list's foot. Default "Enter to use what you typed". */
+  freeTextHint?: React.ReactNode;
+  /** An icon at the left of the box: globe for an address bar. */
+  icon?: IconName;
 }
 
-/** A box you type in to filter a long list, then pick with the arrows and Enter: a repository, a crew member, a file. */
-export function Combobox({ label, options, value, onChange, placeholder, empty = "No match", defaultOpen = false }: ComboboxProps) {
+/** A box you type in to filter a long list, then pick with the arrows and Enter: a repository, a crew member, a file. Options can sit under group headings, and with freeText it also takes what you typed, like an address bar. */
+export function Combobox({ label, options, value, onChange, placeholder, empty = "No match", defaultOpen = false, freeText = false,
+  freeTextHint = "Enter to use what you typed", icon }: ComboboxProps) {
   const chosen = options.find(o => o.value === value);
-  const [text, setText] = React.useState(chosen?.label ?? "");
+  const shownValue = chosen?.label ?? (freeText ? value ?? "" : "");
+  const [text, setText] = React.useState(shownValue);
   const [open, setOpen] = React.useState(defaultOpen);
-  const [active, setActive] = React.useState(0);
+  const [active, setActive] = React.useState(freeText ? -1 : 0);
   const id = React.useId();
   const q = text.trim().toLowerCase();
-  const shown = !q || (chosen && text === chosen.label) ? options : options.filter(o => o.label.toLowerCase().includes(q));
-  React.useEffect(() => { setText(chosen?.label ?? ""); }, [chosen?.label]);
+  const hits = !q || (chosen && text === chosen.label) ? options : options.filter(o => o.label.toLowerCase().includes(q) || (o.group ?? "").toLowerCase().includes(q));
+  const order: string[] = [];
+  hits.forEach(o => { const g = o.group ?? ""; if (!order.includes(g)) order.push(g); });
+  const shown = order.flatMap(g => hits.filter(o => (o.group ?? "") === g));
+  React.useEffect(() => { setText(shownValue); }, [shownValue]);
   const pick = (o: ComboOption) => { onChange(o.value); setText(o.label); setOpen(false); };
+  const putBack = () => setText(shownValue);
   const onKey = (ev: React.KeyboardEvent<HTMLInputElement>) => {
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
-      if (!open) { setOpen(true); setActive(Math.max(0, shown.findIndex(o => o.value === value))); return; }
-      const step = ev.key === "ArrowDown" ? 1 : -1;
-      setActive(a => (a + step + shown.length) % Math.max(1, shown.length));
-    } else if (ev.key === "Enter" && open && shown[active]) {
-      ev.preventDefault(); pick(shown[active]);
+      if (!open) { setOpen(true); setActive(Math.max(freeText ? -1 : 0, shown.findIndex(o => o.value === value))); return; }
+      const step = ev.key === "ArrowDown" ? 1 : -1, n = Math.max(1, shown.length);
+      setActive(a => (a < 0 ? (step > 0 ? 0 : n - 1) : (a + step + n) % n));
+    } else if (ev.key === "Enter") {
+      if (open && active >= 0 && shown[active]) { ev.preventDefault(); pick(shown[active]); }
+      else if (freeText && text.trim()) { ev.preventDefault(); onChange(text.trim()); setOpen(false); }
     } else if (ev.key === "Escape") {
-      if (open) { ev.stopPropagation(); setOpen(false); setText(chosen?.label ?? ""); }
+      if (open) { ev.stopPropagation(); setOpen(false); putBack(); }
     }
   };
   const mark = (s: string) => {
@@ -2126,23 +2157,1718 @@ export function Combobox({ label, options, value, onChange, placeholder, empty =
     return at < 0 ? s : <>{s.slice(0, at)}<b>{s.slice(at, at + q.length)}</b>{s.slice(at + q.length)}</>;
   };
   return (
-    <span className="pc-combo" data-open={open || undefined}>
+    <span className={cx("pc-combo", icon && "pc-combo--icon")} data-open={open || undefined}>
+      {icon && <Icon name={icon} className="pc-combo__icon" />}
       <input className="pc-input pc-combo__input" role="combobox" aria-label={label} aria-expanded={open} aria-controls={id} aria-autocomplete="list"
-        aria-activedescendant={open && shown[active] ? id + "-" + active : undefined} value={text} placeholder={placeholder}
-        onChange={e => { setText(e.target.value); setOpen(true); setActive(0); }} onKeyDown={onKey}
-        onFocus={() => setOpen(true)} onBlur={() => { setOpen(false); setText(chosen?.label ?? ""); }} />
-      <Icon name="chevron" className="pc-combo__chev" />
-      <ul className="pc-combo__list" id={id} role="listbox" hidden={!open} aria-label={label}>
-        {shown.length === 0 && <li className="pc-combo__empty" role="presentation">{empty}</li>}
+        aria-activedescendant={open && active >= 0 && shown[active] ? id + "-" + active : undefined} value={text} placeholder={placeholder}
+        onChange={e => { setText(e.target.value); setOpen(true); setActive(freeText ? -1 : 0); }} onKeyDown={onKey}
+        onFocus={() => setOpen(true)} onBlur={() => { setOpen(false); if (!freeText) putBack(); }} />
+      {!freeText && <Icon name="chevron" className="pc-combo__chev" />}
+      <ul className="pc-combo__list" id={id} role="listbox" hidden={!open || (freeText && !q && !shown.length)} aria-label={label}>
+        {shown.length === 0 && !freeText && <li className="pc-combo__empty" role="presentation">{empty}</li>}
         {shown.map((o, i) => (
-          <li key={o.value} id={id + "-" + i} role="option" aria-selected={o.value === value} data-active={i === active || undefined}
-            className="pc-combo__opt" onMouseDown={e => { e.preventDefault(); pick(o); }} onMouseEnter={() => setActive(i)}>
-            <Icon name="check" className="pc-tick" />
-            <span className="pc-combo__label">{mark(o.label)}</span>
-            {o.meta && <span className="pc-meta">{o.meta}</span>}
+          <React.Fragment key={o.value}>
+            {o.group && (i === 0 || shown[i - 1].group !== o.group) && <li className="pc-combo__group" role="presentation">{o.group}</li>}
+            <li id={id + "-" + i} role="option" aria-selected={o.value === value} data-active={i === active || undefined}
+              className="pc-combo__opt" onMouseDown={e => { e.preventDefault(); pick(o); }} onMouseEnter={() => setActive(i)}>
+              <Icon name="check" className="pc-tick" />
+              <span className="pc-combo__label">{mark(o.label)}</span>
+              {o.meta && <span className="pc-meta">{o.meta}</span>}
+            </li>
+          </React.Fragment>
+        ))}
+        {freeText && q && <li className="pc-combo__free" role="presentation"><Kbd>↵</Kbd>{freeTextHint}</li>}
+      </ul>
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-50 Popover: anything that floats next to the thing that opened it
+// ---------------------------------------------------------------------------
+
+/** Which side of its anchor a floating part opens on, and which edge it lines up with. It flips to the other side when there's no room, and stays 8px inside the window. */
+export type Placement = "top" | "bottom" | "left" | "right" | "top-start" | "top-end" | "bottom-start" | "bottom-end" | "left-start" | "left-end" | "right-start" | "right-end";
+
+/** What a floating part is placed against: an element, a ref to one, or a point (a click, a caret, a text selection) in window coordinates. */
+export type Anchor = Element | React.RefObject<Element | null> | { x: number; y: number; width?: number; height?: number } | null | undefined;
+
+const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1']), [contenteditable='true']";
+
+function anchorEl(a: Anchor): Element | null {
+  if (!a) return null;
+  if (typeof Element !== "undefined" && a instanceof Element) return a;
+  if ("current" in a) return a.current;
+  return null;
+}
+
+function anchorRect(a: Anchor): { left: number; top: number; right: number; bottom: number; width: number; height: number } | null {
+  if (!a) return null;
+  const el = anchorEl(a);
+  if (el) return el.getBoundingClientRect();
+  if ("current" in a || !("x" in a)) return null;
+  const pt = a as { x: number; y: number; width?: number; height?: number };
+  const w = pt.width ?? 0, h = pt.height ?? 0;
+  return { left: pt.x, top: pt.y, right: pt.x + w, bottom: pt.y + h, width: w, height: h };
+}
+
+const OPPOSITE: Record<string, string> = { top: "bottom", bottom: "top", left: "right", right: "left" };
+
+/** Works out where a box of w by h goes next to rect r. */
+export function placeNear(r: { left: number; top: number; right: number; bottom: number; width: number; height: number },
+  w: number, h: number, placement: Placement = "bottom-start", gap = 6) {
+  const vw = window.innerWidth, vh = window.innerHeight, pad = 8;
+  let [side, align = "center"] = placement.split("-");
+  const fits = (s: string) => s === "bottom" ? r.bottom + gap + h <= vh - pad : s === "top" ? r.top - gap - h >= pad
+    : s === "right" ? r.right + gap + w <= vw - pad : r.left - gap - w >= pad;
+  if (!fits(side) && fits(OPPOSITE[side])) side = OPPOSITE[side];
+  let x: number, y: number;
+  if (side === "top" || side === "bottom") {
+    y = side === "bottom" ? r.bottom + gap : r.top - gap - h;
+    x = align === "start" ? r.left : align === "end" ? r.right - w : r.left + r.width / 2 - w / 2;
+  } else {
+    x = side === "right" ? r.right + gap : r.left - gap - w;
+    y = align === "start" ? r.top : align === "end" ? r.bottom - h : r.top + r.height / 2 - h / 2;
+  }
+  x = Math.max(pad, Math.min(x, vw - w - pad));
+  y = Math.max(pad, Math.min(y, vh - h - pad));
+  return { x, y, side };
+}
+
+/** Keeps a fixed-position element next to its anchor while it's open: on scroll, on resize, and when its own size changes. */
+export function useAnchored(box: React.RefObject<HTMLElement | null>, anchor: Anchor, open: boolean, placement: Placement = "bottom-start", gap = 6, matchWidth = false) {
+  const update = React.useCallback(() => {
+    const el = box.current, r = anchorRect(anchor);
+    if (!el || !r) return;
+    if (matchWidth) el.style.minWidth = r.width + "px";
+    const p = placeNear(r, el.offsetWidth, el.offsetHeight, placement, gap);
+    el.style.left = p.x + "px"; el.style.top = p.y + "px"; el.style.visibility = "visible";
+    el.dataset.side = p.side;
+  }, [box, anchor, placement, gap, matchWidth]);
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    const ro = typeof ResizeObserver === "function" && box.current ? new ResizeObserver(update) : null;
+    if (ro && box.current) ro.observe(box.current);
+    return () => { window.removeEventListener("scroll", update, true); window.removeEventListener("resize", update); ro?.disconnect(); };
+  }, [open, update]);
+  return update;
+}
+
+export interface PopoverProps {
+  open: boolean;
+  /** Called with why it closed: Escape, a press outside it, or a pick inside it (a menu row). */
+  onClose: (why: "escape" | "outside" | "pick") => void;
+  /** What it opens next to. A press on the anchor itself doesn't count as outside. */
+  anchor: Anchor;
+  /** bottom-start by default. */
+  placement?: Placement;
+  /** Space between the anchor and the panel, in px. Default 6. */
+  gap?: number;
+  /** At least as wide as the anchor: a select's list. */
+  matchWidth?: boolean;
+  /** Move focus into the panel when it opens. Default true; a suggestion list under a text box leaves focus where it is. */
+  initialFocus?: boolean;
+  /** Draw the plate (surface, float line, padding). Leave off when the child is already a Menu. */
+  plate?: boolean;
+  /** Close when a menu row inside is pressed. Default true. */
+  closeOnPick?: boolean;
+  role?: string;
+  label?: string;
+  id?: string;
+  className?: string;
+  children: React.ReactNode;
+}
+
+/** Floats next to its anchor and stays there: it flips when there's no room, closes on Escape or a press outside, and gives focus back to its button. Menu, ModelPicker, AttachMenu and the pickers sit in one. */
+export function Popover({ open, onClose, anchor, placement = "bottom-start", gap = 6, matchWidth, initialFocus = true, plate,
+  closeOnPick = true, role, label, id, className, children }: PopoverProps) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const close = React.useRef(onClose); close.current = onClose;
+  useAnchored(box, anchor, open, placement, gap, matchWidth);
+  React.useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (box.current?.contains(t) || anchorEl(anchor)?.contains(t)) return;
+      close.current("outside");
+    };
+    document.addEventListener("pointerdown", down, true);
+    if (initialFocus) box.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, [open, anchor, initialFocus]);
+  if (!open) return null;
+  const giveBack = () => { const a = anchorEl(anchor) as HTMLElement | null; a?.focus?.(); };
+  return (
+    <div ref={box} id={id} role={role} aria-label={label} className={cx("pc-pop", plate && "pc-pop--plate", className)} style={{ visibility: "hidden" }}
+      onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); close.current("escape"); giveBack(); } }}
+      onClick={e => { if (closeOnPick && (e.target as Element).closest?.(".pc-menu__item:not(:disabled)")) { close.current("pick"); giveBack(); } }}>
+      {children}
+    </div>
+  );
+}
+
+export interface MenuButtonProps extends Omit<ButtonProps, "children" | "onClick"> {
+  /** The button's words. A chevron follows them. */
+  children: React.ReactNode;
+  /** MenuItems, MenuLabels and MenuSeparators. */
+  menu: React.ReactNode;
+  /** The menu's name for screen readers. */
+  menuLabel?: string;
+  placement?: Placement;
+  defaultOpen?: boolean;
+}
+
+/** A button that opens a Menu next to itself. Down arrow opens it too; Escape and a pick put focus back on the button. */
+export function MenuButton({ children, menu, menuLabel, placement = "bottom-start", defaultOpen = false, ...button }: MenuButtonProps) {
+  const [open, setOpen] = React.useState(defaultOpen);
+  const btn = React.useRef<HTMLButtonElement>(null);
+  const id = React.useId();
+  return (
+    <>
+      <Button ref={btn} {...button} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+        onClick={() => setOpen(o => !o)} onKeyDown={e => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); setOpen(true); } }}>
+        {children}<Icon name="chevron" />
+      </Button>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={btn} placement={placement} id={id} initialFocus={!defaultOpen}>
+        <Menu label={menuLabel}>{menu}</Menu>
+      </Popover>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-51 Context menu
+// ---------------------------------------------------------------------------
+
+export interface ContextMenuProps {
+  /** What the menu is for: the bookmarks bar, a row. */
+  children: React.ReactNode;
+  /** MenuItems. */
+  menu: React.ReactNode;
+  label?: string;
+  className?: string;
+}
+
+/** A Menu that opens where the right click (or long press) landed, and from the keyboard with Shift+F10 or the menu key. */
+export function ContextMenu({ children, menu, label, className }: ContextMenuProps) {
+  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
+  const from = React.useRef<HTMLElement | null>(null);
+  return (
+    <div className={cx("pc-ctx", className)}
+      onContextMenu={e => { e.preventDefault(); from.current = e.target as HTMLElement; setAt({ x: e.clientX, y: e.clientY }); }}
+      onKeyDown={e => {
+        if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+          e.preventDefault(); from.current = e.target as HTMLElement;
+          const r = from.current.getBoundingClientRect(); setAt({ x: r.left + 8, y: r.bottom });
+        }
+      }}>
+      {children}
+      <Popover open={!!at} anchor={at} placement="bottom-start" gap={2}
+        onClose={why => { setAt(null); if (why !== "outside") from.current?.focus?.(); }}>
+        <Menu label={label}>{menu}</Menu>
+      </Popover>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Modals: one stack for Dialog, Confirm, Palette, Overlay and a modal Sheet
+// ---------------------------------------------------------------------------
+
+const modalStack: number[] = [];
+const modalSubs = new Set<() => void>();
+let modalSeq = 0;
+const tellModals = () => modalSubs.forEach(f => f());
+
+/** Puts a modal on the stack. Only the top one takes Escape and keeps Tab inside itself; the ones under it go inert. Focus goes back where it was when it closes. Returns its depth (0 for the first). */
+export function useModal(box: React.RefObject<HTMLElement | null>, onClose: () => void, active = true) {
+  const me = React.useRef(0);
+  if (!me.current) me.current = ++modalSeq;
+  const close = React.useRef(onClose); close.current = onClose;
+  const [depth, setDepth] = React.useState(0);
+  React.useEffect(() => {
+    if (!active) return;
+    const id = me.current, before = document.activeElement as HTMLElement | null;
+    modalStack.push(id);
+    const sync = () => {
+      const top = modalStack[modalStack.length - 1] === id;
+      setDepth(modalStack.indexOf(id));
+      const el = box.current as (HTMLElement & { inert?: boolean }) | null;
+      if (el) { el.inert = !top; if (top) el.removeAttribute("aria-hidden"); else el.setAttribute("aria-hidden", "true"); }
+    };
+    modalSubs.add(sync); tellModals();
+    const key = (e: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== id || !box.current) return;
+      if (e.key === "Escape") { e.preventDefault(); close.current(); return; }
+      if (e.key !== "Tab") return;
+      const all = Array.from(box.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(n => n.offsetParent !== null || n === document.activeElement);
+      if (!all.length) { e.preventDefault(); box.current.focus(); return; }
+      const first = all[0], last = all[all.length - 1], now = document.activeElement;
+      if (e.shiftKey && (now === first || !box.current.contains(now))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (now === last || !box.current.contains(now))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      const at = modalStack.indexOf(id); if (at >= 0) modalStack.splice(at, 1);
+      modalSubs.delete(sync); tellModals();
+      if (before && document.contains(before)) before.focus?.();
+    };
+  }, [active, box]);
+  return depth;
+}
+
+// ---------------------------------------------------------------------------
+// PC-52 Overlay: full screen
+// ---------------------------------------------------------------------------
+
+export interface OverlayProps {
+  title: React.ReactNode;
+  /** A mono id before the title. */
+  no?: React.ReactNode;
+  onClose: () => void;
+  /** Buttons in the head, before Close. */
+  actions?: React.ReactNode;
+  /** A column down the left: usually a NavList of the overlay's own pages. */
+  nav?: React.ReactNode;
+  children: React.ReactNode;
+  /** Fill the nearest positioned parent instead of the window: a preview, a frame. */
+  contained?: boolean;
+}
+
+/** A whole screen over the app for a place you go and come back from: Settings, Orbit, Trail, Constellation, Standup. Page-coloured, a ruled head with Close and Esc, and an optional nav down the left. */
+export function Overlay({ title, no, onClose, actions, nav, children, contained }: OverlayProps) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const id = React.useId();
+  useModal(box, onClose);
+  React.useEffect(() => { (box.current?.querySelector(".pc-overlay__body")?.querySelector<HTMLElement>(FOCUSABLE) ?? box.current)?.focus(); }, []);
+  return (
+    <div ref={box} className={cx("pc-overlay", contained && "pc-overlay--contained")} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
+      <header className="pc-overlay__head">
+        {no !== undefined && <span className="pc-no">{no}</span>}
+        <h1 className="pc-overlay__title" id={id}>{title}</h1>
+        <div className="pc-overlay__actions">{actions}<Button variant="quiet" small icon="x" onClick={onClose} kbd="Esc">Close</Button></div>
+      </header>
+      <div className="pc-overlay__main">
+        {nav && <nav className="pc-overlay__nav">{nav}</nav>}
+        <div className="pc-overlay__body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-53 Sheet: a side drawer with no crew member
+// ---------------------------------------------------------------------------
+
+export interface SheetProps {
+  title: React.ReactNode;
+  no?: React.ReactNode;
+  /** Mono facts under the title: size, kind, when. */
+  meta?: React.ReactNode[];
+  onClose: () => void;
+  /** right (default) or left. */
+  side?: "right" | "left";
+  /** Width in px. Default 480. */
+  width?: number;
+  /** Buttons in the head, before Close. */
+  actions?: React.ReactNode;
+  tabs?: React.ReactNode;
+  foot?: React.ReactNode;
+  /** Fade the page and hold focus inside, like a Dialog. Default false: the page stays usable beside it. */
+  modal?: boolean;
+  children?: React.ReactNode;
+}
+
+/** A panel in from the side for a file, a ticket or a feed item. The Drawer's frame without the crew member's square. */
+export function Sheet({ title, no, meta, onClose, side = "right", width = 480, actions, tabs, foot, modal, children }: SheetProps) {
+  const box = React.useRef<HTMLElement>(null);
+  const id = React.useId();
+  useModal(box, onClose, !!modal);
+  return (
+    <>
+      {modal && <div className="pc-scrim" onClick={onClose} />}
+      <aside ref={box} className="pc-sheet" data-side={side} style={{ width }} role={modal ? "dialog" : "complementary"} aria-modal={modal || undefined}
+        aria-labelledby={id} tabIndex={-1} onKeyDown={e => { if (!modal && e.key === "Escape") onClose(); }}>
+        <header className="pc-sheet__head">
+          <div className="pc-sheet__titles">
+            {no !== undefined && <span className="pc-no">{no}</span>}
+            <h2 className="pc-sheet__title" id={id}>{title}</h2>
+            {meta && meta.length > 0 && <div className="pc-drawer__meta">{meta.map((m, i) => <span key={i}>{m}</span>)}</div>}
+          </div>
+          {actions}
+          <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />
+        </header>
+        {tabs}
+        <div className="pc-sheet__body">{children}</div>
+        {foot && <footer className="pc-sheet__foot">{foot}</footer>}
+      </aside>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-54 Selection toolbar
+// ---------------------------------------------------------------------------
+
+export interface SelectionToolbarProps {
+  /** The words people select from. */
+  children: React.ReactNode;
+  /** The buttons, given the selected words and a way to clear the selection. Small quiet Buttons, two to four. */
+  actions: (text: string, clear: () => void) => React.ReactNode;
+  label?: string;
+}
+
+/** A short row of buttons that floats over words you've selected: Pick to note, Copy, Ask. It goes when the selection does. */
+export function SelectionToolbar({ children, actions, label = "Selection" }: SelectionToolbarProps) {
+  const wrap = React.useRef<HTMLDivElement>(null);
+  const [sel, setSel] = React.useState<{ text: string; at: { x: number; y: number; width: number; height: number } } | null>(null);
+  React.useEffect(() => {
+    const on = () => {
+      const s = document.getSelection();
+      if (!s || s.isCollapsed || !s.rangeCount) { setSel(null); return; }
+      const r = s.getRangeAt(0);
+      if (!wrap.current?.contains(r.commonAncestorContainer)) { setSel(null); return; }
+      const text = s.toString().trim(), b = r.getBoundingClientRect();
+      setSel(text ? { text, at: { x: b.left, y: b.top, width: b.width, height: b.height } } : null);
+    };
+    document.addEventListener("selectionchange", on);
+    return () => document.removeEventListener("selectionchange", on);
+  }, []);
+  const clear = () => { document.getSelection()?.removeAllRanges(); setSel(null); };
+  return (
+    <div ref={wrap} className="pc-seltool-wrap">
+      {children}
+      <Popover open={!!sel} anchor={sel?.at} placement="top" initialFocus={false} closeOnPick={false} role="toolbar" label={label}
+        className="pc-seltool" onClose={why => { if (why === "escape") clear(); }}>
+        <div onMouseDown={e => e.preventDefault()} className="pc-seltool__row">{sel && actions(sel.text, clear)}</div>
+      </Popover>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-55 Slider
+// ---------------------------------------------------------------------------
+
+export interface SliderProps {
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  /** Its name for screen readers, when no Field label wraps it. */
+  label?: string;
+  /** How the value reads at the right, in mono: 14 px, 0:42, 80%. Return null to hide it. */
+  format?: (value: number) => React.ReactNode;
+  /** Ticks under the track, with optional mono labels. */
+  marks?: Array<number | { value: number; label: React.ReactNode }>;
+  disabled?: boolean;
+  id?: string;
+}
+
+/** A ruled track filled with the accent up to a square handle, its value in mono at the right. Arrow keys step, Page keys jump, Home and End go to the ends. */
+export function Slider({ value, onChange, min = 0, max = 100, step = 1, label, format, marks, disabled, id }: SliderProps) {
+  const span = max - min || 1;
+  const at = (v: number) => Math.max(0, Math.min(100, ((v - min) / span) * 100));
+  const shown = format ? format(value) : value;
+  const pos = (p: number) => `calc(${p}% + ${(7 - p * 0.14).toFixed(2)}px)`;
+  return (
+    <span className={cx("pc-slider", marks && "pc-slider--marks")} style={{ "--pct": at(value) + "%" } as React.CSSProperties}>
+      <input type="range" className="pc-slider__input" id={id} min={min} max={max} step={step} value={value} disabled={disabled}
+        aria-label={label} aria-valuetext={typeof shown === "string" ? shown : undefined} onChange={e => onChange(Number(e.target.value))} />
+      {shown !== null && <output className="pc-slider__value">{shown}</output>}
+      {marks && (
+        <span className="pc-slider__marks" aria-hidden="true">
+          {marks.map(m => { const v = typeof m === "number" ? m : m.value; const l = typeof m === "number" ? null : m.label;
+            return <span key={v} className="pc-slider__mark" style={{ left: pos(at(v)) }}>{l}</span>; })}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-56 Time input
+// ---------------------------------------------------------------------------
+
+export interface TimeInputProps {
+  /** 24-hour "HH:MM", whatever the display. */
+  value: string;
+  onChange: (value: string) => void;
+  label?: string;
+  /** Show 1:30 PM instead of 13:30. Default true. */
+  hour12?: boolean;
+  /** Minutes per arrow press on the minutes. Default 5. */
+  step?: number;
+  disabled?: boolean;
+}
+
+/** A time in one box, as hour, minute and AM/PM parts in mono. Arrows change the focused part, digits type it, A and P set the half of the day, left and right move between parts. */
+export function TimeInput({ value, onChange, label = "Time", hour12 = true, step = 5, disabled }: TimeInputProps) {
+  const [h, m] = (/^\d{1,2}:\d{2}$/.test(value) ? value : "00:00").split(":").map(Number);
+  const typed = React.useRef({ part: "", text: "", at: 0 });
+  const parts = React.useRef<Array<HTMLSpanElement | null>>([]);
+  const set = (hh: number, mm: number) => onChange(String((hh + 24) % 24).padStart(2, "0") + ":" + String((mm + 60) % 60).padStart(2, "0"));
+  const pm = h >= 12, shownH = hour12 ? ((h + 11) % 12) + 1 : h;
+  const move = (i: number, d: number) => parts.current[i + d]?.focus();
+  const key = (part: "h" | "m" | "p", i: number) => (e: React.KeyboardEvent) => {
+    if (disabled) return;
+    const k = e.key;
+    if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); move(i, k === "ArrowLeft" ? -1 : 1); return; }
+    if (k === "ArrowUp" || k === "ArrowDown") {
+      e.preventDefault(); const d = k === "ArrowUp" ? 1 : -1;
+      if (part === "h") set(h + d, m);
+      else if (part === "m") { const n = Math.round((m + d * step) / step) * step; set(h, ((n % 60) + 60) % 60); }
+      else set(h + 12, m);
+      return;
+    }
+    if (part === "p" && /^[ap]$/i.test(k)) { e.preventDefault(); const want = k.toLowerCase() === "p"; if (want !== pm) set(h + 12, m); return; }
+    if (/^\d$/.test(k) && part !== "p") {
+      e.preventDefault();
+      const t = typed.current, now = Date.now();
+      t.text = (t.part === part && now - t.at < 1200 ? t.text : "") + k; t.part = part; t.at = now;
+      let n = Number(t.text);
+      if (part === "h") {
+        if (hour12) { n = Math.min(12, Math.max(n, t.text.length > 1 ? 1 : 0)); set(n === 0 ? h : (n % 12) + (pm ? 12 : 0), m); }
+        else set(Math.min(23, n), m);
+        if (t.text.length > 1 || n > (hour12 ? 1 : 2)) { t.text = ""; move(i, 1); }
+      } else {
+        set(h, Math.min(59, n));
+        if (t.text.length > 1 || n > 5) { t.text = ""; if (hour12) move(i, 1); }
+      }
+    }
+  };
+  const seg = (part: "h" | "m" | "p", i: number, text: string, name: string, now: number, lo: number, hi: number) => (
+    <span ref={el => { parts.current[i] = el; }} className="pc-time__part" role="spinbutton" tabIndex={disabled ? -1 : 0} aria-label={name}
+      aria-valuenow={now} aria-valuemin={lo} aria-valuemax={hi} aria-valuetext={text} onKeyDown={key(part, i)}>{text}</span>
+  );
+  return (
+    <span className="pc-input pc-time" role="group" aria-label={label} aria-disabled={disabled || undefined}>
+      {seg("h", 0, hour12 ? String(shownH) : String(h).padStart(2, "0"), "Hours", shownH, hour12 ? 1 : 0, hour12 ? 12 : 23)}
+      <span className="pc-time__colon" aria-hidden="true">:</span>
+      {seg("m", 1, String(m).padStart(2, "0"), "Minutes", m, 0, 59)}
+      {hour12 && seg("p", 2, pm ? "PM" : "AM", "AM or PM", pm ? 1 : 0, 0, 1)}
+      <Icon name="clock" className="pc-time__icon" />
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-57 Swatch picker
+// ---------------------------------------------------------------------------
+
+export interface Swatch {
+  value: string;
+  label: string;
+  /** Any CSS colour, or a token: var(--c-scout). */
+  color: string;
+}
+
+/** The crew colours, as swatches. */
+export const CREW_SWATCHES: Swatch[] = (["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "other"] as Crew[])
+  .map(c => ({ value: c, label: c === "other" ? "Other" : c[0].toUpperCase() + c.slice(1), color: `var(--c-${c})` }));
+
+export interface SwatchPickerProps {
+  /** Default: the crew colours. */
+  options?: Swatch[];
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  /** Square size in px. Default 28. */
+  size?: number;
+  /** Say the chosen colour's name at the end of the row. Default true. */
+  showName?: boolean;
+}
+
+/** A row of colour squares to pick one: a crew member's colour, an accent. The chosen one gets a 2px ring in the text colour and its name is said beside the row, so colour isn't the only sign. */
+export function SwatchPicker({ options = CREW_SWATCHES, value, onChange, label, size = 28, showName = true }: SwatchPickerProps) {
+  const refs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const at = Math.max(0, options.findIndex(o => o.value === value));
+  const go = (i: number) => { const n = (i + options.length) % options.length; onChange(options[n].value); refs.current[n]?.focus(); };
+  return (
+    <span className="pc-swatches">
+      <span role="radiogroup" aria-label={label} className="pc-swatches__row" onKeyDown={e => {
+        const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+        if (d) { e.preventDefault(); go(at + d); }
+      }}>
+        {options.map((o, i) => (
+          <button key={o.value} ref={el => { refs.current[i] = el; }} type="button" role="radio" aria-checked={o.value === value} aria-label={o.label}
+            tabIndex={i === at ? 0 : -1} className="pc-swatch" style={{ width: size, height: size, background: o.color }} onClick={() => onChange(o.value)} />
+        ))}
+      </span>
+      {showName && <span className="pc-meta" aria-hidden="true">{options[at]?.label}</span>}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-58 File drop
+// ---------------------------------------------------------------------------
+
+export interface FileDropProps {
+  onFiles: (files: File[]) => void;
+  /** As on an input: image/*, .zip. */
+  accept?: string;
+  multiple?: boolean;
+  /** Big words in the well. */
+  title?: React.ReactNode;
+  /** What goes in, how big. */
+  hint?: React.ReactNode;
+  buttonLabel?: string;
+  /** Just the button, still taking a drop: a toolbar's or composer's Attach. */
+  compact?: boolean;
+  disabled?: boolean;
+}
+
+/** A well to drop files on, with a button that opens the picker. While files hang over it the dashed edge turns into a 2px accent line. */
+export function FileDrop({ onFiles, accept, multiple = true, title = "Drop files here", hint, buttonLabel = "Choose files", compact, disabled }: FileDropProps) {
+  const input = React.useRef<HTMLInputElement>(null);
+  const [over, setOver] = React.useState(false);
+  const depth = React.useRef(0);
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  const drag = {
+    onDragEnter: (e: React.DragEvent) => { if (disabled || !hasFiles(e)) return; e.preventDefault(); depth.current++; setOver(true); },
+    onDragOver: (e: React.DragEvent) => { if (disabled || !hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; },
+    onDragLeave: () => { depth.current = Math.max(0, depth.current - 1); if (!depth.current) setOver(false); },
+    onDrop: (e: React.DragEvent) => {
+      if (disabled || !hasFiles(e)) return; e.preventDefault(); depth.current = 0; setOver(false);
+      const files = Array.from(e.dataTransfer.files); if (files.length) onFiles(multiple ? files : files.slice(0, 1));
+    },
+  };
+  const picker = <input ref={input} type="file" hidden accept={accept} multiple={multiple} disabled={disabled}
+    onChange={e => { const f = Array.from(e.target.files ?? []); if (f.length) onFiles(f); e.target.value = ""; }} />;
+  if (compact) return (
+    <span className={cx("pc-drop", "pc-drop--compact")} data-over={over || undefined} {...drag}>
+      <Button variant="quiet" small icon="plus" disabled={disabled} onClick={() => input.current?.click()}>{buttonLabel}</Button>{picker}
+    </span>
+  );
+  return (
+    <div className="pc-drop" data-over={over || undefined} aria-disabled={disabled || undefined} {...drag}>
+      <Icon name="file" className="pc-drop__icon" />
+      <span className="pc-drop__title">{over ? "Let go to add them" : title}</span>
+      {hint && <span className="pc-hint">{hint}</span>}
+      <Button small disabled={disabled} onClick={() => input.current?.click()}>{buttonLabel}</Button>
+      {picker}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-59 Tag
+// ---------------------------------------------------------------------------
+
+export interface TagProps {
+  children: React.ReactNode;
+  /** A small square before the words, in any colour or token. */
+  color?: string;
+  /** Shorthand for a crew member's colour. */
+  crew?: Crew;
+  /** Shows an × to take the tag off. */
+  onRemove?: () => void;
+  /** Makes the tag a filter you can press. */
+  onClick?: () => void;
+  /** With onClick: the filter is on. */
+  selected?: boolean;
+  title?: string;
+}
+
+/** A label that names a thing, not a state: a ticket's label, a note's topic, a workspace, a release line. Ruled, one corner, muted words. A state is a Stamp. */
+export function Tag({ children, color, crew, onRemove, onClick, selected, title }: TagProps) {
+  const dot = (color || crew) && <span className="pc-tag__dot" style={{ background: color ?? `var(--c-${crew})` }} aria-hidden="true" />;
+  const words = typeof children === "string" ? children : "tag";
+  if (onClick) return (
+    <button type="button" className="pc-tag pc-tag--button" aria-pressed={selected} title={title} onClick={onClick}>{dot}<span>{children}</span></button>
+  );
+  return (
+    <span className="pc-tag" title={title}>{dot}<span>{children}</span>
+      {onRemove && <button type="button" className="pc-tag__x" aria-label={"Remove " + words} onClick={onRemove}><Icon name="x" /></button>}
+    </span>
+  );
+}
+
+/** A wrapping row of Tags, as a list. */
+export function TagList({ children, label }: { children: React.ReactNode; label?: string }) {
+  return <ul className="pc-tags" aria-label={label}>{React.Children.map(children, (c, i) => c && <li key={i}>{c}</li>)}</ul>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-60 Rich input: a message box with @ and / suggestions
+// ---------------------------------------------------------------------------
+
+export interface Suggestion {
+  id: string;
+  label: string;
+  /** Mono words at the right: a role, what the command does. */
+  meta?: React.ReactNode;
+  icon?: IconName;
+  /** Shows the crew member's square. */
+  crew?: Crew;
+}
+
+export interface RichToken { kind: "mention" | "command"; id: string; label: string }
+export interface RichValue { text: string; tokens: RichToken[] }
+export interface RichInputHandle { clear(): void; focus(): void; value(): RichValue }
+
+export interface RichInputProps {
+  /** Offered after @: the crew, people. */
+  mentions?: Suggestion[];
+  /** Offered after / at the start of a line. */
+  commands?: Suggestion[];
+  placeholder?: string;
+  label?: string;
+  defaultValue?: string;
+  onChange?: (value: RichValue) => void;
+  /** ⌘↵ or Ctrl↵. */
+  onSubmit?: (value: RichValue) => void;
+  /** Tallest it grows before it scrolls, in px. Default 240. */
+  maxHeight?: number;
+  /** Focus it on mount, caret at the end, and offer suggestions if the text ends in a trigger. */
+  autoFocus?: boolean;
+  className?: string;
+}
+
+function readRich(root: HTMLElement | null): RichValue {
+  const tokens: RichToken[] = [];
+  let text = "";
+  const walk = (n: Node) => {
+    n.childNodes.forEach(c => {
+      if (c.nodeType === 3) text += (c.textContent ?? "").replace(/ /g, " ");
+      else if (c instanceof HTMLElement) {
+        if (c.dataset.token) { tokens.push({ kind: c.dataset.token as RichToken["kind"], id: c.dataset.id ?? "", label: c.dataset.label ?? "" }); text += c.textContent; }
+        else if (c.tagName === "BR") text += "\n";
+        else { if (c.tagName === "DIV" && text && !text.endsWith("\n")) text += "\n"; walk(c); }
+      }
+    });
+  };
+  if (root) walk(root);
+  return { text, tokens };
+}
+
+/** The message box the app actually has: it grows with the text, and @ or / opens a list of crew or commands right at the caret. A pick goes in as a token that deletes as one piece. */
+export const RichInput = React.forwardRef<RichInputHandle, RichInputProps>(function RichInput(
+  { mentions = [], commands = [], placeholder, label = "Message", defaultValue, onChange, onSubmit, maxHeight = 240, autoFocus, className }, ref) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const [q, setQ] = React.useState<{ kind: "mention" | "command"; text: string; node: Text; start: number; end: number; at: { x: number; y: number; width: number; height: number } } | null>(null);
+  const [active, setActive] = React.useState(0);
+  const [empty, setEmpty] = React.useState(!defaultValue);
+  const id = React.useId();
+  const list = q ? (q.kind === "mention" ? mentions : commands).filter(s => s.label.toLowerCase().includes(q.text.toLowerCase())).slice(0, 8) : [];
+  const emit = () => { const v = readRich(box.current); setEmpty(!v.text.trim()); onChange?.(v); };
+  const look = () => {
+    const s = document.getSelection();
+    if (!s || !s.isCollapsed || !s.anchorNode || s.anchorNode.nodeType !== 3 || !box.current?.contains(s.anchorNode)) { setQ(null); return; }
+    const node = s.anchorNode as Text, end = s.anchorOffset, before = (node.textContent ?? "").slice(0, end);
+    const m = before.match(/(^|[\s ])([@/])([\w.-]*)$/);
+    if (!m) { setQ(null); return; }
+    const kind = m[2] === "@" ? "mention" : "command";
+    const start = end - m[3].length - 1, r = document.createRange();
+    if (kind === "command") {
+      r.setStart(box.current!, 0); r.setEnd(node, start);
+      if ((r.toString().split("\n").pop() ?? "").trim()) { setQ(null); return; }
+    }
+    r.setStart(node, start); r.setEnd(node, end);
+    const b = r.getBoundingClientRect();
+    setQ(old => { if (!old || old.text !== m[3] || old.kind !== kind) setActive(0); return { kind, text: m[3], node, start, end, at: { x: b.left, y: b.top, width: b.width, height: b.height } }; });
+  };
+  const pick = (sug: Suggestion) => {
+    if (!q) return;
+    const r = document.createRange(); r.setStart(q.node, q.start); r.setEnd(q.node, Math.min(q.end, q.node.length)); r.deleteContents();
+    const t = document.createElement("span");
+    t.className = "pc-token"; t.contentEditable = "false"; t.dataset.token = q.kind; t.dataset.id = sug.id; t.dataset.label = sug.label;
+    if (sug.crew) t.dataset.crew = sug.crew;
+    t.textContent = (q.kind === "mention" ? "@" : "/") + sug.label;
+    const space = document.createTextNode(" ");
+    r.insertNode(space); r.insertNode(t);
+    const s = document.getSelection(); const c = document.createRange(); c.setStart(space, 1); c.collapse(true); s?.removeAllRanges(); s?.addRange(c);
+    setQ(null); emit();
+  };
+  React.useImperativeHandle(ref, () => ({
+    clear: () => { if (box.current) box.current.innerHTML = ""; setQ(null); emit(); },
+    focus: () => box.current?.focus(),
+    value: () => readRich(box.current),
+  }));
+  React.useEffect(() => {
+    if (defaultValue && box.current) box.current.textContent = defaultValue;
+    if (autoFocus && box.current) {
+      box.current.focus();
+      const s = document.getSelection(), r = document.createRange(), last = box.current.lastChild;
+      if (last && last.nodeType === 3) { r.setStart(last, (last.textContent ?? "").length); r.collapse(true); s?.removeAllRanges(); s?.addRange(r); look(); }
+    }
+  }, []);
+  const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (q && list.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive(a => (a + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(list[Math.min(active, list.length - 1)]); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQ(null); return; }
+    }
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSubmit?.(readRich(box.current)); }
+  };
+  const open = !!q && list.length > 0;
+  return (
+    <div className={cx("pc-rich", className)}>
+      <div ref={box} className="pc-rich__box" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label}
+        aria-autocomplete="list" aria-expanded={open} aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
+        data-placeholder={placeholder} data-empty={empty || undefined} style={{ maxHeight }}
+        onInput={() => { emit(); look(); }} onKeyDown={onKey} onKeyUp={e => { if (!["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) look(); }}
+        onClick={look} onBlur={() => setTimeout(() => setQ(null), 120)}
+        onPaste={e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); }} />
+      <Popover open={open} anchor={q?.at} placement="top-start" initialFocus={false} closeOnPick={false} onClose={() => setQ(null)}>
+        <ul className="pc-suggest" role="listbox" id={id} aria-label={q?.kind === "command" ? "Commands" : "Crew"}>
+          {list.map((s, i) => (
+            <li key={s.id} id={`${id}-${i}`} role="option" aria-selected={i === active} className="pc-suggest__opt"
+              onMouseDown={e => { e.preventDefault(); pick(s); }} onMouseEnter={() => setActive(i)}>
+              {s.crew ? <span className="pc-suggest__mark" data-crew={s.crew} /> : s.icon ? <Icon name={s.icon} /> : <span className="pc-suggest__sigil">{q?.kind === "command" ? "/" : "@"}</span>}
+              <span className="pc-suggest__label">{s.label}</span>
+              {s.meta && <span className="pc-meta">{s.meta}</span>}
+            </li>
+          ))}
+        </ul>
+      </Popover>
+    </div>
+  );
+});
+
+// ---------------------------------------------------------------------------
+// PC-61 Split pane
+// ---------------------------------------------------------------------------
+
+export interface SplitPaneProps {
+  /** The two panes. */
+  children: [React.ReactNode, React.ReactNode];
+  /** row (side by side, default) or column (one above the other). */
+  direction?: "row" | "column";
+  /** The first pane's share, in percent. Default 50. */
+  defaultSize?: number;
+  min?: number;
+  max?: number;
+  /** The handle's name for screen readers. */
+  label?: string;
+  onResize?: (percent: number) => void;
+  className?: string;
+  style?: React.CSSProperties;
+}
+
+/** Two panes with a handle between them: drag it, or focus it and use the arrows (Shift for bigger steps). Enter folds the first pane to its smallest and back; a double click puts it back where it started. */
+export function SplitPane({ children, direction = "row", defaultSize = 50, min = 15, max = 85, label = "Resize panes", onResize, className, style }: SplitPaneProps) {
+  const [size, setSize] = React.useState(defaultSize);
+  const [dragging, setDragging] = React.useState(false);
+  const wrap = React.useRef<HTMLDivElement>(null);
+  const was = React.useRef(defaultSize);
+  const set = (p: number) => { const v = Math.max(min, Math.min(max, p)); setSize(v); onResize?.(v); };
+  const row = direction === "row";
+  const fromPointer = (e: React.PointerEvent) => {
+    const r = wrap.current?.getBoundingClientRect(); if (!r) return;
+    set(row ? ((e.clientX - r.left) / r.width) * 100 : ((e.clientY - r.top) / r.height) * 100);
+  };
+  return (
+    <div ref={wrap} className={cx("pc-pane", className)} data-dir={direction} data-dragging={dragging || undefined} style={style}>
+      <div className="pc-pane__a" style={{ flexBasis: size + "%" }}>{children[0]}</div>
+      <div className="pc-pane__handle" role="separator" tabIndex={0} aria-label={label} aria-orientation={row ? "vertical" : "horizontal"}
+        aria-valuenow={Math.round(size)} aria-valuemin={min} aria-valuemax={max}
+        onPointerDown={e => { e.preventDefault(); (e.target as Element).setPointerCapture(e.pointerId); setDragging(true); }}
+        onPointerMove={e => { if (dragging) fromPointer(e); }}
+        onPointerUp={e => { setDragging(false); (e.target as Element).releasePointerCapture?.(e.pointerId); }}
+        onDoubleClick={() => set(defaultSize)}
+        onKeyDown={e => {
+          const back = row ? "ArrowLeft" : "ArrowUp", fwd = row ? "ArrowRight" : "ArrowDown", step = e.shiftKey ? 10 : 2;
+          if (e.key === back || e.key === fwd) { e.preventDefault(); set(size + (e.key === fwd ? step : -step)); }
+          else if (e.key === "Home") { e.preventDefault(); set(min); }
+          else if (e.key === "End") { e.preventDefault(); set(max); }
+          else if (e.key === "Enter") { e.preventDefault(); if (size > min) { was.current = size; set(min); } else set(was.current); }
+        }}>
+        <span className="pc-pane__grip" aria-hidden="true" />
+      </div>
+      <div className="pc-pane__b">{children[1]}</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-62 Tree
+// ---------------------------------------------------------------------------
+
+export interface TreeNode {
+  id: string;
+  label: React.ReactNode;
+  /** Default: folder for a node with children, file for one without. */
+  icon?: IconName;
+  /** Mono words at the right: a count, a size, a status. */
+  meta?: React.ReactNode;
+  children?: TreeNode[];
+}
+
+export interface TreeProps {
+  items: TreeNode[];
+  label: string;
+  selected?: string | null;
+  onSelect?: (id: string, node: TreeNode) => void;
+  /** Open folders, when you keep them yourself. */
+  expanded?: string[];
+  defaultExpanded?: string[];
+  onExpand?: (ids: string[]) => void;
+}
+
+/** Folders and files in rows that fold. Up and down move, right opens a folder or steps in, left closes it or steps out, Enter picks. A hairline down each open folder shows what's inside it. */
+export function Tree({ items, label, selected = null, onSelect, expanded, defaultExpanded = [], onExpand }: TreeProps) {
+  const [own, setOwn] = React.useState<string[]>(defaultExpanded);
+  const open = expanded ?? own;
+  const setOpen = (ids: string[]) => { if (!expanded) setOwn(ids); onExpand?.(ids); };
+  const flat: Array<{ node: TreeNode; level: number; parent: string | null }> = [];
+  const walk = (nodes: TreeNode[], level: number, parent: string | null) => nodes.forEach(n => {
+    flat.push({ node: n, level, parent });
+    if (n.children?.length && open.includes(n.id)) walk(n.children, level + 1, n.id);
+  });
+  walk(items, 1, null);
+  const [focus, setFocus] = React.useState<string | null>(null);
+  const current = flat.some(f => f.node.id === focus) ? focus : (selected && flat.some(f => f.node.id === selected) ? selected : flat[0]?.node.id);
+  const root = React.useRef<HTMLUListElement>(null);
+  const goTo = (id: string) => { setFocus(id); requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus()); };
+  const toggle = (id: string) => setOpen(open.includes(id) ? open.filter(x => x !== id) : [...open, id]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const i = flat.findIndex(f => f.node.id === current); const f = flat[i]; if (!f) return;
+    const has = !!f.node.children?.length, isOpen = open.includes(f.node.id);
+    const k = e.key;
+    if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); const n = flat[i + (k === "ArrowDown" ? 1 : -1)]; if (n) goTo(n.node.id); }
+    else if (k === "Home" || k === "End") { e.preventDefault(); goTo(flat[k === "Home" ? 0 : flat.length - 1].node.id); }
+    else if (k === "ArrowRight") { e.preventDefault(); if (has && !isOpen) toggle(f.node.id); else if (has) goTo(f.node.children![0].id); }
+    else if (k === "ArrowLeft") { e.preventDefault(); if (has && isOpen) toggle(f.node.id); else if (f.parent) goTo(f.parent); }
+    else if (k === "Enter" || k === " ") { e.preventDefault(); if (has && k === " ") toggle(f.node.id); onSelect?.(f.node.id, f.node); }
+  };
+  const draw = (nodes: TreeNode[], level: number): React.ReactNode => nodes.map(n => {
+    const has = !!n.children?.length, isOpen = has && open.includes(n.id);
+    return (
+      <li key={n.id} role="treeitem" data-id={n.id} aria-level={level} aria-expanded={has ? isOpen : undefined} aria-selected={n.id === selected}
+        tabIndex={n.id === current ? 0 : -1} className="pc-tree__item" onFocus={e => { if (e.target === e.currentTarget) setFocus(n.id); }}>
+        <span className="pc-tree__row" style={{ paddingLeft: 4 + (level - 1) * 16 }}
+          onClick={e => { e.stopPropagation(); setFocus(n.id); if (has) toggle(n.id); onSelect?.(n.id, n); }}>
+          <span className="pc-tree__chev" data-open={isOpen || undefined}>{has && <Icon name="chevronRight" />}</span>
+          <Icon name={n.icon ?? (has ? "folder" : "file")} />
+          <span className="pc-tree__label">{n.label}</span>
+          {n.meta !== undefined && <span className="pc-meta">{n.meta}</span>}
+        </span>
+        {isOpen && <ul role="group" className="pc-tree__group" style={{ "--guide": 12 + (level - 1) * 16 + "px" } as React.CSSProperties}>{draw(n.children!, level + 1)}</ul>}
+      </li>
+    );
+  });
+  return <ul ref={root} role="tree" aria-label={label} className="pc-tree" onKeyDown={onKey}>{draw(items, 1)}</ul>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-63 Pager and Breadcrumb
+// ---------------------------------------------------------------------------
+
+export interface PagerProps {
+  /** From 1. */
+  page: number;
+  pages: number;
+  onPage: (page: number) => void;
+  /** Words in place of "N of M": a week's dates. */
+  of?: React.ReactNode;
+  label?: string;
+  /** Names for the two buttons. Default Previous and Next. */
+  prevLabel?: string;
+  nextLabel?: string;
+}
+
+/** Previous, where you are, next. The middle reads "3 of 12" in mono, or the words you give it. */
+export function Pager({ page, pages, onPage, of, label = "Pages", prevLabel = "Previous", nextLabel = "Next" }: PagerProps) {
+  return (
+    <nav className="pc-pager" aria-label={label}>
+      <Button variant="quiet" small icon="chevronLeft" aria-label={prevLabel} disabled={page <= 1} onClick={() => onPage(page - 1)} />
+      <span className="pc-pager__at" aria-live="polite">{of ?? <><b>{page}</b> of {pages}</>}</span>
+      <Button variant="quiet" small icon="chevronRight" aria-label={nextLabel} disabled={page >= pages} onClick={() => onPage(page + 1)} />
+    </nav>
+  );
+}
+
+export interface Crumb { label: React.ReactNode; href?: string; onClick?: () => void }
+
+/** Where you are inside a place, from its top: Settings / Crew / Scout. Each step but the last goes back up; the last is where you are. */
+export function Breadcrumb({ items, label = "Breadcrumb" }: { items: Crumb[]; label?: string }) {
+  return (
+    <nav className="pc-crumbs" aria-label={label}>
+      <ol>
+        {items.map((c, i) => {
+          const last = i === items.length - 1;
+          return (
+            <li key={i}>
+              {last ? <span aria-current="page">{c.label}</span>
+                : c.href ? <a href={c.href} onClick={c.onClick ? e => { e.preventDefault(); c.onClick!(); } : undefined}>{c.label}</a>
+                : <button type="button" onClick={c.onClick}>{c.label}</button>}
+              {!last && <span className="pc-crumbs__sep" aria-hidden="true">/</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-64 Stepper
+// ---------------------------------------------------------------------------
+
+export interface Step {
+  label: React.ReactNode;
+  /** Mono words under the label: a time, a count. */
+  meta?: React.ReactNode;
+  /** Overrides what current works out. */
+  state?: "done" | "current" | "todo" | "blocked";
+}
+
+export interface StepperProps {
+  steps: Step[];
+  /** The step you're on, from 0. Steps before it are done. */
+  current: number;
+  /** horizontal (a wizard's head, default) or vertical (a route's waypoints). */
+  orientation?: "horizontal" | "vertical";
+  label?: string;
+  /** Lets people go back to a done step. */
+  onStep?: (index: number) => void;
+}
+
+/** Numbered steps on a ruled track: done ones filled amber with a tick and the track drawn in, the current one ringed, the rest in field lines, a blocked one hatched. */
+export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep }: StepperProps) {
+  return (
+    <ol className="pc-stepper" data-orient={orientation} aria-label={label}>
+      {steps.map((s, i) => {
+        const state = s.state ?? (i < current ? "done" : i === current ? "current" : "todo");
+        const mark = <span className="pc-stepper__mark" aria-hidden="true">{state === "done" ? <Icon name="check" /> : i + 1}</span>;
+        const words = <span className="pc-stepper__words"><span className="pc-stepper__label">{s.label}</span>{s.meta && <span className="pc-meta">{s.meta}</span>}</span>;
+        const said = state === "done" ? "done" : state === "current" ? "current" : state === "blocked" ? "blocked" : "not started";
+        return (
+          <li key={i} className="pc-stepper__item" data-state={state} aria-current={state === "current" ? "step" : undefined}>
+            {onStep && state === "done"
+              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>{mark}{words}<span className="pc-sr">, {said}</span></button>
+              : <>{mark}{words}<span className="pc-sr">, {said}</span></>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-65 Reorder list and Drop target
+// ---------------------------------------------------------------------------
+
+export interface ReorderListProps<T extends { id: string }> {
+  items: T[];
+  onReorder: (items: T[]) => void;
+  render: (item: T) => React.ReactNode;
+  /** The list's name. */
+  label: string;
+  /** What the handle calls one row, for screen readers. Default: its id. */
+  name?: (item: T) => string;
+}
+
+const DRAG_TYPE = "application/x-pc-item";
+
+/** Rows you drag by their handle to put in order; a 2px accent line shows where one will land. From the keyboard: Space on a handle picks the row up, the arrows move it, Space puts it down, Escape puts it back. */
+export function ReorderList<T extends { id: string }>({ items, onReorder, render, label, name = it => it.id }: ReorderListProps<T>) {
+  const [drag, setDrag] = React.useState<string | null>(null);
+  const [over, setOver] = React.useState<{ id: string; pos: "before" | "after" } | null>(null);
+  const [held, setHeld] = React.useState<{ id: string; from: T[] } | null>(null);
+  const [said, setSaid] = React.useState("");
+  const handles = React.useRef(new Map<string, HTMLButtonElement | null>());
+  const moveTo = (id: string, target: string, pos: "before" | "after") => {
+    if (id === target) return items;
+    const rest = items.filter(i => i.id !== id), it = items.find(i => i.id === id)!;
+    let at = rest.findIndex(i => i.id === target); if (pos === "after") at++;
+    rest.splice(at, 0, it); return rest;
+  };
+  const keyOn = (it: T) => (e: React.KeyboardEvent) => {
+    const i = items.findIndex(x => x.id === it.id);
+    if (e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      if (held) { setHeld(null); setSaid(`${name(it)} put down, ${i + 1} of ${items.length}.`); }
+      else { setHeld({ id: it.id, from: items }); setSaid(`${name(it)} picked up. Use the arrows to move it, Space to put it down.`); }
+    } else if (held && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault(); const j = i + (e.key === "ArrowDown" ? 1 : -1); if (j < 0 || j >= items.length) return;
+      const next = items.slice(); next.splice(i, 1); next.splice(j, 0, it); onReorder(next);
+      setSaid(`${j + 1} of ${items.length}.`); requestAnimationFrame(() => handles.current.get(it.id)?.focus());
+    } else if (held && e.key === "Escape") {
+      e.preventDefault(); onReorder(held.from); setHeld(null); setSaid(`${name(it)} put back.`);
+    }
+  };
+  return (
+    <>
+      <ul className="pc-reorder" aria-label={label}>
+        {items.map(it => (
+          <li key={it.id} className="pc-reorder__row" data-drag={drag === it.id || undefined} data-held={held?.id === it.id || undefined}
+            data-drop={over?.id === it.id && drag !== it.id ? over.pos : undefined}
+            onDragOver={e => {
+              if (!drag) return; e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect(); setOver({ id: it.id, pos: e.clientY < r.top + r.height / 2 ? "before" : "after" });
+            }}
+            onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.id === it.id ? null : o)); }}
+            onDrop={e => { if (!drag || !over) return; e.preventDefault(); onReorder(moveTo(drag, over.id, over.pos)); setDrag(null); setOver(null); }}>
+            <button type="button" className="pc-reorder__grip" aria-label={"Move " + name(it)} aria-pressed={held?.id === it.id}
+              ref={el => { handles.current.set(it.id, el); }} draggable
+              onDragStart={e => { setDrag(it.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData(DRAG_TYPE, it.id); e.dataTransfer.setData("text/plain", name(it));
+                const row = e.currentTarget.parentElement; if (row) e.dataTransfer.setDragImage(row, 16, 16); }}
+              onDragEnd={() => { setDrag(null); setOver(null); }} onKeyDown={keyOn(it)}>
+              <svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><rect x="1" y="2" width="2" height="2" /><rect x="7" y="2" width="2" height="2" /><rect x="1" y="7" width="2" height="2" /><rect x="7" y="7" width="2" height="2" /><rect x="1" y="12" width="2" height="2" /><rect x="7" y="12" width="2" height="2" /></g></svg>
+            </button>
+            <div className="pc-reorder__body">{render(it)}</div>
           </li>
         ))}
       </ul>
+      <span className="pc-sr" aria-live="assertive">{said}</span>
+    </>
+  );
+}
+
+export interface DropTargetProps {
+  /** Gets the dragged row's id (from a ReorderList, or anything that sets the same data). */
+  onDrop: (id: string) => void;
+  children: React.ReactNode;
+  /** Words for screen readers and the hint while something hangs over it. */
+  label?: string;
+  className?: string;
+}
+
+/** A place to drop a dragged row: a folder, a group, the bar. While a row hangs over it, it takes the 2px accent line. */
+export function DropTarget({ onDrop, children, label, className }: DropTargetProps) {
+  const [over, setOver] = React.useState(false);
+  const ok = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes(DRAG_TYPE);
+  return (
+    <div className={cx("pc-droptarget", className)} data-over={over || undefined} aria-label={label}
+      onDragEnter={e => { if (ok(e)) { e.preventDefault(); setOver(true); } }}
+      onDragOver={e => { if (ok(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={e => { if (!ok(e)) return; e.preventDefault(); setOver(false); const id = e.dataTransfer.getData(DRAG_TYPE); if (id) onDrop(id); }}>
+      {children}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-66 Week calendar
+// ---------------------------------------------------------------------------
+
+export interface CalEvent {
+  id: string;
+  /** Which column, from 0. */
+  day: number;
+  /** "HH:MM", 24-hour. */
+  start: string;
+  end: string;
+  title: React.ReactNode;
+  crew?: Crew;
+  /** Mono words under the time. */
+  meta?: React.ReactNode;
+}
+
+export interface WeekCalendarProps {
+  /** One per column: Mon, and its date. */
+  days: Array<{ label: React.ReactNode; date?: React.ReactNode; today?: boolean }>;
+  events: CalEvent[];
+  /** First and last hour shown. Default 8 to 18. */
+  from?: number;
+  to?: number;
+  /** Px per hour. Default 44. */
+  hourHeight?: number;
+  /** "HH:MM": draws the now line across today's column. */
+  now?: string;
+  onEvent?: (id: string) => void;
+  /** Above the grid at the right: usually a Pager for the weeks. */
+  head?: React.ReactNode;
+  title?: React.ReactNode;
+  label?: string;
+}
+
+const mins = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
+const clock = (t: string) => { const [h, m] = t.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, "0")}`; };
+
+/** A week in columns and hours: ruled hour lines, today's head in the accent, a now line, and each block with its crew colour down its left edge. Blocks that overlap sit side by side. */
+export function WeekCalendar({ days, events, from = 8, to = 18, hourHeight = 44, now, onEvent, head, title, label = "Week" }: WeekCalendarProps) {
+  const hours = Array.from({ length: to - from }, (_, i) => from + i);
+  const top = (t: string) => ((mins(t) - from * 60) / 60) * hourHeight;
+  const lay = (list: CalEvent[]) => {
+    const sorted = list.slice().sort((a, b) => mins(a.start) - mins(b.start));
+    const cols: number[] = []; const placed: Array<{ e: CalEvent; col: number; of: number }> = [];
+    let group: Array<{ e: CalEvent; col: number; of: number }> = []; let groupEnd = 0;
+    sorted.forEach(e => {
+      if (mins(e.start) >= groupEnd && group.length) { const n = Math.max(...group.map(g => g.col)) + 1; group.forEach(g => (g.of = n)); group = []; cols.length = 0; }
+      let c = cols.findIndex(end => end <= mins(e.start)); if (c < 0) { c = cols.length; cols.push(0); }
+      cols[c] = mins(e.end); const p = { e, col: c, of: 1 }; group.push(p); placed.push(p); groupEnd = Math.max(groupEnd, mins(e.end));
+    });
+    if (group.length) { const n = Math.max(...group.map(g => g.col)) + 1; group.forEach(g => (g.of = n)); }
+    return placed;
+  };
+  const grid = { gridTemplateColumns: `48px repeat(${days.length}, minmax(0, 1fr))` };
+  return (
+    <section className="pc-week" aria-label={label}>
+      {(title || head) && <header className="pc-week__top">{title && <h3 className="pc-week__title">{title}</h3>}{head}</header>}
+      <div className="pc-week__heads" style={grid}>
+        <span />
+        {days.map((d, i) => <span key={i} className="pc-week__day" data-today={d.today || undefined}><span className="pc-label">{d.label}</span>{d.date !== undefined && <span className="pc-week__date">{d.date}</span>}</span>)}
+      </div>
+      <div className="pc-week__grid" style={{ ...grid, height: hours.length * hourHeight, "--hour": hourHeight + "px" } as React.CSSProperties}>
+        <div className="pc-week__hours">{hours.map(h => <span key={h} style={{ top: (h - from) * hourHeight }}>{((h + 11) % 12) + 1} {h < 12 ? "AM" : "PM"}</span>)}</div>
+        {days.map((d, i) => (
+          <div key={i} className="pc-week__col" data-today={d.today || undefined}>
+            {lay(events.filter(e => e.day === i)).map(({ e, col, of }) => {
+              const style = { top: top(e.start), height: Math.max(18, top(e.end) - top(e.start) - 2), left: `calc(${(col / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` };
+              const short = style.height < 36 || undefined;
+              const body = <><span className="pc-week__ev-title">{e.title}</span><span className="pc-week__ev-time">{clock(e.start)} to {clock(e.end)}{e.meta ? <> · {e.meta}</> : null}</span></>;
+              return onEvent
+                ? <button key={e.id} type="button" className="pc-week__ev" data-short={short} data-crew={e.crew} style={style} onClick={() => onEvent(e.id)}>{body}</button>
+                : <div key={e.id} className="pc-week__ev" data-short={short} data-crew={e.crew} style={style}>{body}</div>;
+            })}
+            {d.today && now && mins(now) >= from * 60 && mins(now) <= to * 60 && <span className="pc-week__now" style={{ top: top(now) }} aria-label={"Now, " + clock(now)} />}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-67 Charts: stacked bar with legend, bar list
+// ---------------------------------------------------------------------------
+
+export type ChartTone = "accent" | "good" | "bad" | "info" | "field" | "muted";
+
+export interface ChartPart {
+  label: string;
+  value: number;
+  /** One of the crew colours. */
+  crew?: Crew;
+  tone?: ChartTone;
+  /** Any CSS colour or token, if neither of the above. */
+  color?: string;
+}
+
+const AUTO_COLOURS = ["var(--accent)", "var(--info)", "var(--good)", "var(--c-wizard)", "var(--c-scribe)", "var(--field)"];
+const partColour = (p: ChartPart, i: number) => p.color ?? (p.crew ? `var(--c-${p.crew})` : p.tone ? `var(--${p.tone})` : AUTO_COLOURS[i % AUTO_COLOURS.length]);
+
+export interface StackedBarProps {
+  parts: ChartPart[];
+  label: React.ReactNode;
+  /** How a value reads in mono. Default: the number. */
+  format?: (value: number) => string;
+  /** Words after the total: runs, hours. */
+  unit?: string;
+  /** The key under the bar. Default true. */
+  legend?: boolean;
+}
+
+/** One ruled bar split into its parts, with a key under it that gives each part's number and share, so you never have to judge widths. */
+export function StackedBar({ parts, label, format = v => String(v), unit, legend = true }: StackedBarProps) {
+  const sum = parts.reduce((a, p) => a + p.value, 0) || 1;
+  const said = parts.map(p => `${p.label} ${format(p.value)}`).join(", ");
+  return (
+    <figure className="pc-stack">
+      <figcaption className="pc-stack__head"><span className="pc-label">{label}</span><span className="pc-meta">{format(sum)}{unit ? " " + unit : ""}</span></figcaption>
+      <div className="pc-stack__bar" role="img" aria-label={`${typeof label === "string" ? label + ": " : ""}${said}`}>
+        {parts.map((p, i) => p.value > 0 && <span key={p.label} style={{ flexGrow: p.value, background: partColour(p, i) }} />)}
+      </div>
+      {legend && (
+        <ul className="pc-legend">
+          {parts.map((p, i) => (
+            <li key={p.label}><span className="pc-legend__key" style={{ background: partColour(p, i) }} aria-hidden="true" />
+              <span className="pc-legend__label">{p.label}</span><span className="pc-legend__value">{format(p.value)}</span>
+              <span className="pc-meta">{Math.round((p.value / sum) * 100)}%</span></li>
+          ))}
+        </ul>
+      )}
+    </figure>
+  );
+}
+
+export interface BarListProps {
+  items: Array<ChartPart & { meta?: React.ReactNode }>;
+  label: string;
+  /** The longest bar's value. Default: the biggest value. */
+  max?: number;
+  format?: (value: number) => string;
+}
+
+/** A ranked list: the name, a ruled track filled to its share, and the number in mono. Reads well at any length, unlike a pie. */
+export function BarList({ items, label, max, format = v => String(v) }: BarListProps) {
+  const top = max ?? Math.max(1, ...items.map(i => i.value));
+  return (
+    <ul className="pc-barlist" aria-label={label}>
+      {items.map((it, i) => (
+        <li key={it.label}>
+          <span className="pc-barlist__label">{it.label}{it.meta && <span className="pc-meta"> {it.meta}</span>}</span>
+          <span className="pc-barlist__track" aria-hidden="true"><span style={{ width: Math.min(100, (it.value / top) * 100) + "%", background: partColour(it, it.tone || it.crew || it.color ? i : 0) }} /></span>
+          <span className="pc-barlist__value">{format(it.value)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-68 Stat tile
+// ---------------------------------------------------------------------------
+
+export interface StatProps {
+  /** Mono capitals over the number. */
+  label: React.ReactNode;
+  value: React.ReactNode;
+  /** Small words after the number: runs, h, %. */
+  unit?: React.ReactNode;
+  /** A change, in mono under the number: +12 this week. */
+  delta?: React.ReactNode;
+  /** good (green), bad (red) or plain (default). The words still say which way it went. */
+  tone?: "good" | "bad" | "plain";
+  /** One line under it: compared with what. */
+  foot?: React.ReactNode;
+}
+
+/** One big number with a mono label over it, for a stats page or a thread's head. */
+export function Stat({ label, value, unit, delta, tone = "plain", foot }: StatProps) {
+  return (
+    <div className="pc-stat">
+      <span className="pc-stat__label">{label}</span>
+      <span className="pc-stat__value">{value}{unit && <span className="pc-stat__unit">{unit}</span>}</span>
+      {delta && <span className="pc-stat__delta" data-tone={tone}>{delta}</span>}
+      {foot && <span className="pc-stat__foot">{foot}</span>}
+    </div>
+  );
+}
+
+/** Stats side by side with a hairline between them. */
+export function StatRow({ children, label }: { children: React.ReactNode; label?: string }) {
+  return <div className="pc-statrow" role="group" aria-label={label}>{children}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-69 Crew mark
+// ---------------------------------------------------------------------------
+
+export interface CrewMarkProps {
+  crew: Crew;
+  /** Their name: said to screen readers and shown on hover, since the square alone says nothing. */
+  label: string;
+  /** 12, 16 (default), 24, 32 or 40. */
+  size?: 12 | 16 | 24 | 32 | 40;
+  /** A letter in the square, from 24px up. */
+  initial?: string;
+  /** working (a notch in the corner), held (hatched), off (outlined, no fill). */
+  state?: "working" | "held" | "off";
+}
+
+/** A crew member's square on its own, where there's no room for the name: the crew strip, a memory rail, a drawer's head. */
+export function CrewMark({ crew, label, size = 16, initial, state }: CrewMarkProps) {
+  return (
+    <span className="pc-mark" data-crew={crew} data-state={state} role="img" aria-label={state ? `${label}, ${state}` : label} title={label}
+      style={{ width: size, height: size }}>
+      {initial && size >= 24 && <span className="pc-mark__initial" style={{ fontSize: Math.round(size * 0.45) }}>{initial.slice(0, 1)}</span>}
     </span>
+  );
+}
+
+/** A row of CrewMarks, as a list. */
+export function CrewStrip({ members, size = 16, label = "Crew" }: { members: Array<Omit<CrewMarkProps, "size">>; size?: CrewMarkProps["size"]; label?: string }) {
+  return <ul className="pc-crewstrip" aria-label={label}>{members.map((m, i) => <li key={i}><CrewMark {...m} size={size} /></li>)}</ul>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-70 Image viewer and image grid
+// ---------------------------------------------------------------------------
+
+export interface MediaItem {
+  src: string;
+  alt: string;
+  kind?: "image" | "video";
+  poster?: string;
+  caption?: React.ReactNode;
+  /** Mono facts: size, when. */
+  meta?: React.ReactNode;
+}
+
+export interface ImageViewerProps {
+  items: MediaItem[];
+  index: number;
+  onIndex?: (index: number) => void;
+  onClose?: () => void;
+  label?: string;
+}
+
+/** One picture or clip at a time, on the page's colour: zoom out, fit, zoom in, the pager, Close. Arrows step through, + and − zoom, 0 fits. */
+export function ImageViewer({ items, index, onIndex, onClose, label = "Viewer" }: ImageViewerProps) {
+  const [zoom, setZoom] = React.useState<number | "fit">("fit");
+  const it = items[index];
+  React.useEffect(() => setZoom("fit"), [index]);
+  const z = zoom === "fit" ? 1 : zoom;
+  const step = (d: number) => setZoom(Math.max(0.25, Math.min(4, Math.round((z + d) * 4) / 4)));
+  if (!it) return null;
+  const video = it.kind === "video";
+  return (
+    <section className="pc-viewer" aria-label={label} tabIndex={0} onKeyDown={e => {
+      if (e.key === "ArrowLeft" && index > 0) onIndex?.(index - 1);
+      else if (e.key === "ArrowRight" && index < items.length - 1) onIndex?.(index + 1);
+      else if (!video && (e.key === "+" || e.key === "=")) step(0.25);
+      else if (!video && e.key === "-") step(-0.25);
+      else if (!video && e.key === "0") setZoom("fit");
+      else if (e.key === "Escape") onClose?.();
+    }}>
+      <header className="pc-viewer__bar">
+        {items.length > 1 && onIndex ? <Pager page={index + 1} pages={items.length} onPage={p => onIndex(p - 1)} label="Pictures" /> : <span />}
+        {!video && (
+          <span className="pc-viewer__zoom">
+            <Button variant="quiet" small aria-label="Zoom out" onClick={() => step(-0.25)}>−</Button>
+            <Button variant="quiet" small onClick={() => setZoom("fit")} aria-pressed={zoom === "fit"}>{zoom === "fit" ? "Fit" : Math.round(z * 100) + "%"}</Button>
+            <Button variant="quiet" small aria-label="Zoom in" onClick={() => step(0.25)}>+</Button>
+          </span>
+        )}
+        {onClose && <Button variant="quiet" small icon="x" aria-label="Close" onClick={onClose} />}
+      </header>
+      <div className="pc-viewer__stage" data-fit={zoom === "fit" || undefined}>
+        {video ? <video src={it.src} poster={it.poster} controls aria-label={it.alt} />
+          : <img src={it.src} alt={it.alt} style={zoom === "fit" ? undefined : { width: `${z * 100}%`, maxWidth: "none", maxHeight: "none" }} draggable={false} />}
+      </div>
+      {(it.caption || it.meta) && <footer className="pc-viewer__foot"><span>{it.caption}</span>{it.meta && <span className="pc-meta">{it.meta}</span>}</footer>}
+    </section>
+  );
+}
+
+export interface ImageGridProps {
+  items: MediaItem[];
+  onOpen?: (index: number) => void;
+  label: string;
+  /** Smallest tile width, px. Default 132. */
+  min?: number;
+}
+
+/** Thumbnails in a ruled grid, 4:3 and cropped to fill; a clip says VIDEO in mono. Press one to open it in the viewer. */
+export function ImageGrid({ items, onOpen, label, min = 132 }: ImageGridProps) {
+  return (
+    <ul className="pc-imagegrid" aria-label={label} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))` }}>
+      {items.map((it, i) => (
+        <li key={i}>
+          <button type="button" className="pc-imagegrid__tile" onClick={() => onOpen?.(i)} aria-label={"Open " + it.alt}>
+            <img src={it.poster ?? it.src} alt="" loading="lazy" />
+            {it.kind === "video" && <span className="pc-imagegrid__badge">VIDEO</span>}
+          </button>
+          {it.caption && <span className="pc-imagegrid__cap">{it.caption}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-71 Console
+// ---------------------------------------------------------------------------
+
+export interface ConsoleLine {
+  /** in (what was typed), out (its answer), log, info, warn or error. */
+  kind: "in" | "out" | "log" | "info" | "warn" | "error";
+  text: string;
+  /** Mono at the right: file and line. */
+  source?: string;
+}
+
+export interface ConsoleProps {
+  lines: ConsoleLine[];
+  /** Shows the input line at the foot. Enter runs, Shift+Enter adds a line, up and down go through what you ran. */
+  onRun?: (code: string) => void;
+  onClear?: () => void;
+  label?: string;
+  prompt?: string;
+  placeholder?: string;
+}
+
+const SIGIL: Record<ConsoleLine["kind"], string> = { in: ">", out: "<", log: " ", info: "i", warn: "!", error: "×" };
+
+/** A page's console: mono lines with a sign in its own column, warnings and errors on their soft tints, and a prompt at the foot that remembers what you ran. */
+export function Console({ lines, onRun, onClear, label = "Console", prompt = ">", placeholder = "Type an expression" }: ConsoleProps) {
+  const [code, setCode] = React.useState("");
+  const past = React.useRef<string[]>([]); const at = React.useRef(-1);
+  const scroll = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => { const el = scroll.current; if (el) el.scrollTop = el.scrollHeight; }, [lines.length]);
+  const errors = lines.filter(l => l.kind === "error").length, warns = lines.filter(l => l.kind === "warn").length;
+  return (
+    <section className="pc-console" aria-label={label}>
+      <header className="pc-console__bar">
+        <span className="pc-label">{label}</span>
+        <span className="pc-meta">{errors} {errors === 1 ? "error" : "errors"} · {warns} {warns === 1 ? "warning" : "warnings"}</span>
+        {onClear && <Button variant="quiet" small onClick={onClear}>Clear</Button>}
+      </header>
+      <div ref={scroll} className="pc-console__lines" role="log" aria-live="polite">
+        {lines.map((l, i) => (
+          <div key={i} className="pc-console__line" data-kind={l.kind}>
+            <span className="pc-console__sigil" aria-label={l.kind === "log" ? undefined : l.kind}>{SIGIL[l.kind]}</span>
+            <pre>{l.text}</pre>
+            {l.source && <span className="pc-console__src">{l.source}</span>}
+          </div>
+        ))}
+      </div>
+      {onRun && (
+        <label className="pc-console__in">
+          <span className="pc-console__sigil" aria-hidden="true">{prompt}</span>
+          <textarea rows={1} value={code} placeholder={placeholder} aria-label="Run in the console" spellCheck={false}
+            onChange={e => setCode(e.target.value)} onKeyDown={e => {
+              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!code.trim()) return; past.current.unshift(code); at.current = -1; onRun(code); setCode(""); }
+              else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !code.includes("\n")) {
+                const n = at.current + (e.key === "ArrowUp" ? 1 : -1); if (n < -1 || n >= past.current.length) return;
+                e.preventDefault(); at.current = n; setCode(n < 0 ? "" : past.current[n]);
+              }
+            }} />
+        </label>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-72 Code editor
+// ---------------------------------------------------------------------------
+
+export interface CodeEditorProps {
+  value: string;
+  onChange?: (value: string) => void;
+  /** Mono in the head. */
+  filename?: string;
+  language?: string;
+  /** Unsaved changes: a dot after the name. */
+  dirty?: boolean;
+  readOnly?: boolean;
+  /** ⌘S or Ctrl+S. */
+  onSave?: () => void;
+  label?: string;
+  tabSize?: number;
+  /** Lines tall at the least. Default 10. */
+  rows?: number;
+}
+
+/** A file to edit in mono with line numbers: Tab indents (Shift+Tab takes it back), Enter keeps the indent, ⌘S saves, Escape lets Tab leave the box. The head says the file and where the caret is. */
+export function CodeEditor({ value, onChange, filename, language, dirty, readOnly, onSave, label = "Code", tabSize = 2, rows = 10 }: CodeEditorProps) {
+  const ta = React.useRef<HTMLTextAreaElement>(null), gut = React.useRef<HTMLPreElement>(null);
+  const [caret, setCaret] = React.useState({ ln: 1, col: 1 });
+  const free = React.useRef(false);
+  const count = value.split("\n").length;
+  const where = () => { const el = ta.current; if (!el) return; const b = el.value.slice(0, el.selectionStart).split("\n"); setCaret({ ln: b.length, col: b[b.length - 1].length + 1 }); };
+  const edit = (next: string, s: number, e: number) => { onChange?.(next); requestAnimationFrame(() => { ta.current?.setSelectionRange(s, e); where(); }); };
+  const onKey = (ev: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const el = ev.currentTarget, s = el.selectionStart, e = el.selectionEnd, pad = " ".repeat(tabSize);
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); onSave?.(); return; }
+    if (ev.key === "Escape") { free.current = true; return; }
+    if (readOnly) return;
+    if (ev.key === "Tab" && !free.current) {
+      ev.preventDefault();
+      const ls = value.lastIndexOf("\n", s - 1) + 1;
+      if (ev.shiftKey) {
+        const block = value.slice(ls, e), out = block.replace(new RegExp(`^ {1,${tabSize}}`, "gm"), "");
+        edit(value.slice(0, ls) + out + value.slice(e), Math.max(ls, s - (block.length - out.length > 0 ? Math.min(tabSize, block.length - out.length) : 0)), e - (block.length - out.length));
+      } else if (s !== e && value.slice(s, e).includes("\n")) {
+        const block = value.slice(ls, e), out = block.replace(/^/gm, pad);
+        edit(value.slice(0, ls) + out + value.slice(e), s + tabSize, e + (out.length - block.length));
+      } else edit(value.slice(0, s) + pad + value.slice(e), s + tabSize, s + tabSize);
+    } else if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      const ls = value.lastIndexOf("\n", s - 1) + 1, indent = (value.slice(ls, s).match(/^\s*/) ?? [""])[0];
+      edit(value.slice(0, s) + "\n" + indent + value.slice(e), s + 1 + indent.length, s + 1 + indent.length);
+    }
+  };
+  return (
+    <section className="pc-editor" aria-label={label}>
+      <header className="pc-editor__head">
+        {filename && <span className="pc-editor__file">{filename}{dirty && <span className="pc-editor__dirty" aria-label="unsaved">●</span>}</span>}
+        {language && <span className="pc-meta">{language}</span>}
+        {readOnly && <span className="pc-ro"><Icon name="lock" />Read only</span>}
+        <span className="pc-meta pc-editor__pos">Ln {caret.ln}, Col {caret.col}</span>
+      </header>
+      <div className="pc-editor__body" style={{ minHeight: rows * 20 + 16 }}>
+        <pre ref={gut} className="pc-editor__gutter" aria-hidden="true">
+          {Array.from({ length: count }, (_, i) => <span key={i} data-on={i + 1 === caret.ln || undefined}>{i + 1}{"\n"}</span>)}
+        </pre>
+        <textarea ref={ta} className="pc-editor__text" value={value} readOnly={readOnly} spellCheck={false} wrap="off" aria-label={label + (filename ? ", " + filename : "")}
+          autoCapitalize="off" autoCorrect="off" onChange={e => onChange?.(e.target.value)} onKeyDown={onKey}
+          onKeyUp={where} onClick={where} onSelect={where} onFocus={() => { free.current = false; }}
+          onScroll={e => { if (gut.current) gut.current.scrollTop = e.currentTarget.scrollTop; }} />
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-73 Media controls
+// ---------------------------------------------------------------------------
+
+export interface MediaControlsProps {
+  playing: boolean;
+  onPlay: () => void;
+  onPause: () => void;
+  /** Seconds. */
+  position: number;
+  duration: number;
+  onSeek: (seconds: number) => void;
+  rate?: number;
+  onRate?: (rate: number) => void;
+  rates?: number[];
+  /** Seconds per skip. Default 10. */
+  skip?: number;
+  /** What's playing. */
+  title?: React.ReactNode;
+  label?: string;
+}
+
+const mmss = (s: number) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(r).padStart(2, "0"); };
+
+/** Play and pause in the one filled button, skip back and on either side, a Slider to scrub with the times in mono, and the speed. For Read aloud and clips. */
+export function MediaControls({ playing, onPlay, onPause, position, duration, onSeek, rate = 1, onRate, rates = [0.75, 1, 1.25, 1.5, 2], skip = 10, title, label = "Player" }: MediaControlsProps) {
+  return (
+    <div className="pc-media" role="group" aria-label={label}>
+      <span className="pc-media__buttons">
+        <Button variant="quiet" small icon="back" aria-label={`Back ${skip} seconds`} onClick={() => onSeek(Math.max(0, position - skip))} />
+        <Button variant="primary" icon={playing ? "pause" : "play"} aria-label={playing ? "Pause" : "Play"} onClick={playing ? onPause : onPlay} />
+        <Button variant="quiet" small icon="forward" aria-label={`On ${skip} seconds`} onClick={() => onSeek(Math.min(duration, position + skip))} />
+      </span>
+      <span className="pc-media__scrub">
+        {title && <span className="pc-media__title">{title}</span>}
+        <Slider value={position} min={0} max={Math.max(1, duration)} step={1} label="Position" onChange={onSeek} format={v => `${mmss(v)} / ${mmss(duration)}`} />
+      </span>
+      {onRate && <Button variant="outline" small aria-label={`Speed ${rate} times`} onClick={() => onRate(rates[(rates.indexOf(rate) + 1) % rates.length] ?? 1)}>{rate}×</Button>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-74 Loading bar
+// ---------------------------------------------------------------------------
+
+/** A 2px line along a frame's top edge while a page loads and you can't say how far it's got. With reduced motion it holds still as a dashed line. */
+export function LoadingBar({ label = "Loading", active = true }: { label?: string; active?: boolean }) {
+  if (!active) return null;
+  return <div className="pc-loading" role="progressbar" aria-label={label} aria-busy="true"><span className="pc-loading__run" /></div>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-75 Screenshot timeline and redaction
+// ---------------------------------------------------------------------------
+
+export interface Shot {
+  id: string;
+  src: string;
+  /** Mono time: 0:04. */
+  at: string;
+  /** What happened then. */
+  label?: string;
+  /** A mono flag on the frame. */
+  flag?: "click" | "nav" | "error";
+}
+
+/** A bug report's screenshots in order along a ruled line, each with its time. The one you're on gets the 2px accent line; an error frame says ERR. Arrows step through. */
+export function ShotTimeline({ shots, selected, onSelect, label = "Screenshots" }: { shots: Shot[]; selected?: string; onSelect?: (id: string) => void; label?: string }) {
+  const i = Math.max(0, shots.findIndex(s => s.id === selected));
+  const refs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  return (
+    <div className="pc-shots" role="listbox" aria-label={label} aria-orientation="horizontal" onKeyDown={e => {
+      const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (!d) return;
+      e.preventDefault(); const n = Math.max(0, Math.min(shots.length - 1, i + d)); onSelect?.(shots[n].id); refs.current[n]?.focus();
+    }}>
+      {shots.map((s, k) => (
+        <button key={s.id} ref={el => { refs.current[k] = el; }} type="button" role="option" aria-selected={k === i} tabIndex={k === i ? 0 : -1}
+          className="pc-shot" onClick={() => onSelect?.(s.id)}>
+          <span className="pc-shot__frame"><img src={s.src} alt="" />{s.flag && <span className="pc-shot__flag" data-flag={s.flag}>{s.flag === "error" ? "ERR" : s.flag.toUpperCase()}</span>}</span>
+          <span className="pc-shot__at">{s.at}</span>
+          {s.label && <span className="pc-shot__label">{s.label}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export interface RedactBox { id: string; x: number; y: number; w: number; h: number }
+
+export interface RedactorProps {
+  src: string;
+  alt: string;
+  /** Boxes as shares of the picture's width and height, 0 to 1. */
+  boxes: RedactBox[];
+  onChange: (boxes: RedactBox[]) => void;
+  label?: string;
+}
+
+/** A screenshot to hide things on before it's sent: drag over anything private and a solid block covers it. Each block has its own remove button; Undo and Clear sit in the head. */
+export function Redactor({ src, alt, boxes, onChange, label = "Hide what's private" }: RedactorProps) {
+  const stage = React.useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = React.useState<{ x0: number; y0: number; x: number; y: number } | null>(null);
+  const at = (e: React.PointerEvent) => { const r = stage.current!.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) }; };
+  const box = (d: { x0: number; y0: number; x: number; y: number }) => ({ x: Math.min(d.x0, d.x), y: Math.min(d.y0, d.y), w: Math.abs(d.x - d.x0), h: Math.abs(d.y - d.y0) });
+  const pct = (b: { x: number; y: number; w: number; h: number }) => ({ left: b.x * 100 + "%", top: b.y * 100 + "%", width: b.w * 100 + "%", height: b.h * 100 + "%" });
+  return (
+    <section className="pc-redact" aria-label={label}>
+      <header className="pc-redact__bar">
+        <span className="pc-label">{label}</span>
+        <span className="pc-meta">{boxes.length} hidden</span>
+        <Button variant="quiet" small disabled={!boxes.length} onClick={() => onChange(boxes.slice(0, -1))}>Undo</Button>
+        <Button variant="quiet" small disabled={!boxes.length} onClick={() => onChange([])}>Clear</Button>
+      </header>
+      <div ref={stage} className="pc-redact__stage"
+        onPointerDown={e => { if ((e.target as Element).closest("button")) return; e.preventDefault(); (e.currentTarget as Element).setPointerCapture(e.pointerId); const p = at(e); setDraft({ x0: p.x, y0: p.y, x: p.x, y: p.y }); }}
+        onPointerMove={e => { if (draft) { const p = at(e); setDraft({ ...draft, x: p.x, y: p.y }); } }}
+        onPointerUp={() => { if (draft) { const b = box(draft); if (b.w > 0.01 && b.h > 0.01) onChange([...boxes, { id: Math.random().toString(36).slice(2, 8), ...b }]); setDraft(null); } }}>
+        <img src={src} alt={alt} draggable={false} />
+        {boxes.map((b, i) => (
+          <span key={b.id} className="pc-redact__box" style={pct(b)}>
+            <button type="button" className="pc-redact__x" aria-label={`Show block ${i + 1} again`} onClick={() => onChange(boxes.filter(x => x.id !== b.id))}><Icon name="x" /></button>
+          </span>
+        ))}
+        {draft && <span className="pc-redact__box pc-redact__box--draft" style={pct(box(draft))} />}
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-76 Point tips: a Tooltip for a point inside an SVG drawing
+// ---------------------------------------------------------------------------
+
+const TipCtx = React.createContext<((t: { tip: React.ReactNode; x: number; y: number; id: string } | null) => void) | null>(null);
+
+/** Wraps a chart or drawing so the TipPoints inside its SVG can show a tip. The tip is ordinary HTML, drawn above the point. */
+export function TipLayer({ children, className }: { children: React.ReactNode; className?: string }) {
+  const wrap = React.useRef<HTMLSpanElement>(null);
+  const [tip, setTip] = React.useState<{ tip: React.ReactNode; x: number; y: number; id: string } | null>(null);
+  return (
+    <TipCtx.Provider value={setTip}>
+      <span ref={wrap} className={cx("pc-tiplayer", className)}>
+        {children}
+        {tip && <span role="tooltip" id={tip.id} className="pc-tip pc-tip--point" style={{ left: tip.x, top: tip.y }}>{tip.tip}</span>}
+      </span>
+    </TipCtx.Provider>
+  );
+}
+
+export interface TipPointProps {
+  tip: React.ReactNode;
+  /** SVG user units, when there are no children: a 16px target is drawn there. */
+  x?: number;
+  y?: number;
+  /** An SVG shape to attach to: a bar, a dot, a node. */
+  children?: React.ReactElement;
+  /** Show it now, without hover or focus (for a preview, or a chosen point). */
+  shown?: boolean;
+}
+
+/** Goes inside the SVG of a TipLayer. It's a focusable group: hover or focus shows the tip over it, Escape hides it. */
+export function TipPoint({ tip, x, y, children, shown }: TipPointProps) {
+  const set = React.useContext(TipCtx);
+  const g = React.useRef<SVGGElement>(null);
+  const id = React.useId();
+  const show = () => {
+    const el = g.current, layer = el?.closest(".pc-tiplayer"); if (!el || !layer || !set) return;
+    const r = el.getBoundingClientRect(), l = layer.getBoundingClientRect();
+    set({ tip, id, x: r.left - l.left + r.width / 2, y: r.top - l.top });
+  };
+  const hide = () => set?.(null);
+  React.useEffect(() => { if (shown) show(); }, [shown]);
+  return (
+    <g ref={g} className="pc-tippoint" tabIndex={0} role="img" aria-label={typeof tip === "string" ? tip : undefined} aria-describedby={id}
+      onMouseEnter={show} onMouseLeave={shown ? undefined : hide} onFocus={show} onBlur={shown ? undefined : hide} onKeyDown={e => { if (e.key === "Escape") hide(); }}>
+      {children ?? <circle cx={x} cy={y} r={8} className="pc-tippoint__hit" />}
+    </g>
   );
 }
