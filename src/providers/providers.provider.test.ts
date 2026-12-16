@@ -257,6 +257,14 @@ test("the camp's request and the provider's reply are translated both ways", asy
   assert.equal((await p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] })).stop_reason, "max_tokens");
   say = () => ({ text: "", finish: "content_filter" });
   assert.equal((await p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] })).stop_reason, "refusal");
+  // A way of finishing it doesn't know is passed on as it came, never as a finished answer (R7-a);
+  // function_call is OpenAI's older name for tool_calls.
+  for (const finish of ["SAFETY", "RECITATION", "end_of_something_new"]) {
+    say = () => ({ text: "Partly", finish });
+    assert.equal((await p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] })).stop_reason, finish);
+  }
+  say = () => ({ calls: [{ name: "grep", args: '{"pattern":"x"}' }], finish: "function_call" });
+  assert.equal((await p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] })).stop_reason, "tool_use");
   // What goes wrong is said plainly.
   say = () => ({ status: 429, error: "Rate limit reached for model" });
   await assert.rejects(p.providerChat({ provider: "groq", model: "m", system: "", messages: [{ role: "user", content: "x" }] }), /Groq says you've hit its rate limit: Rate limit reached for model Free tiers allow only so many requests a minute/);
@@ -312,6 +320,15 @@ test("a crew member set to another provider's model runs there: same tools, same
   // A provider that fails mid-run is a failed run with its reason, not a crash.
   say = () => ({ status: 500, error: "upstream exploded" });
   await assert.rejects(runDirect("scout", "Anything"), /Groq answered 500: upstream exploded/);
+  setAgentSettings("scout", { model: null });
+});
+
+test("a reply that ends for a reason the camp doesn't know fails the run, saying so, and its tool calls never run (R7-a)", async () => {
+  setAgentSettings("scout", { model: "groq:llama-fast" });
+  say = () => ({ text: "I'll write it.", calls: [{ name: "write_file", args: '{"path":"x.md","content":"x"}' }], finish: "SAFETY" });
+  await assert.rejects(runDirect("scout", "Write x.md"), /stopped for a reason this run doesn't handle \("SAFETY"\)/);
+  assert.equal(existsSync("x.md"), false, "the call in that reply wasn't run");
+  assert.equal(seen.filter((s) => s.path === "/chat/completions").length, 1, "not asked again: it isn't a passing failure");
   setAgentSettings("scout", { model: null });
 });
 
@@ -867,6 +884,8 @@ test("OpenAI's Responses API: Sol and Terra call tools through it, with their re
   assert.equal((await sol()).stop_reason, "max_tokens");
   say = () => ({ calls: [{ name: "read_file", args: '{"path":"a' }] });
   assert.equal((await sol()).stop_reason, "max_tokens", "a call whose arguments don't parse isn't run");
+  say = () => ({ text: "Partly", incomplete: "something_new" });
+  assert.equal((await sol()).stop_reason, "incomplete: something_new", "an incomplete reply for a reason it doesn't know isn't a finished one");
   say = () => ({ refusal: "I can't help with that." });
   assert.deepEqual(await sol(), { stop_reason: "refusal", content: [{ type: "text", text: "I can't help with that." }], usage: { input_tokens: 321, output_tokens: 45 } });
   say = () => ({ text: "Partly", broke: { code: "server_error", message: "The server had an error." } });

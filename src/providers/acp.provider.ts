@@ -661,6 +661,8 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       if (res?.stopReason === "cancelled") { status = "stopped"; break; }
       // The model ran out of tokens, which isn't the work being finished: it's said so, not passed off as done.
       if (res?.stopReason === "max_tokens") { status = "cut_off"; break; }
+      // Any other reason, or none, is never taken for a finished answer: the run fails, naming it.
+      if (res?.stopReason !== "end_turn") throw new Error(`${cfg.name} stopped for a reason this run doesn't handle (${res?.stopReason == null ? "none given" : `"${String(res.stopReason).slice(0, 60)}"`}), so the run was ended rather than reported as done.`);
       if (r.overBudget?.()) { ended = "budget"; break; }
       // Something you said while it worked that no tool result carried: it gets a turn of its own.
       const s = r.steering;

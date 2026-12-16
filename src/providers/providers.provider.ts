@@ -377,7 +377,10 @@ export function otherModel(model: string | undefined): { provider: ProviderId; n
 // The camp speaks Anthropic's message shape; these turn it into the provider's and back.
 type Block = { type: string; [k: string]: any };
 type Msg = { role: "user" | "assistant"; content: string | Block[] };
-export type ProviderReply = { content: Block[]; stop_reason: "end_turn" | "tool_use" | "max_tokens" | "refusal"; usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number } };
+// stop_reason: one of the four the loop knows, or, for a way of finishing this file doesn't know
+// (a raw SAFETY or RECITATION, a new value), the provider's own word as it came, so the loop's
+// unknown-reason check fails the run, naming it, instead of taking it for a finished answer.
+export type ProviderReply = { content: Block[]; stop_reason: "end_turn" | "tool_use" | "max_tokens" | "refusal" | (string & {}); usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number } };
 
 const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? b.text : b?.type === "image" ? "[an image]" : "")).join("\n") : String(c ?? ""));
 
@@ -434,6 +437,10 @@ export function toChatTools(defs: any[]): any[] {
 // request the model can't take (too long), no credit left. OpenRouter also says which in
 // metadata.error_type; Groq may say why it stopped early in x_groq.error instead. A tool call
 // Groq couldn't parse (tool_use_failed) is asked again: the next try usually writes it right.
+// The finish_reason values that mean a reply finished: OpenAI's own (function_call is its older
+// name for tool_calls), which DeepSeek, Gemini, Groq and OpenRouter send as well. length and
+// content_filter are mapped on their own; anything else isn't taken for a finished reply.
+const FINISHED = new Set(["stop", "tool_calls", "function_call"]);
 const STREAM_REFUSED = /content[_ ]?(filter|policy|management)|moderation|flagged|refusal|safety|prohibited|blocked|context[_ ]?length|too (long|many tokens)|maximum context|invalid[_ ]request|insufficient_quota|billing|credit|\b(400|401|402|403|404|413|422)\b|PERMISSION_DENIED|INVALID_ARGUMENT|FAILED_PRECONDITION|NOT_FOUND/i;
 export function streamError(name: string, error: unknown): ProviderError {
   const e: any = typeof error === "object" && error ? error : { message: error };
@@ -568,7 +575,8 @@ export async function providerChat(o: { provider: string; model: string; system:
     content.push({ type: "tool_use", id: c.id || `call_${Date.now()}_${i}`, name: c.name, input, ...(c.signature ? { thought_signature: c.signature } : {}) });
   }
   const hasCalls = content.some((b) => b.type === "tool_use");
-  const stop_reason = cut || finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal" : hasCalls ? "tool_use" : "end_turn";
+  const stop_reason = cut || finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal"
+    : !FINISHED.has(finish) ? finish : hasCalls ? "tool_use" : "end_turn";
   return { content, stop_reason, usage };
 }
 
@@ -835,7 +843,8 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
   // Words that streamed in without their item (it was cut off before the item closed) still count.
   if (!said && streamed.trim()) content.push({ type: "text", text: streamed });
   const hasCalls = content.some((b) => b.type === "tool_use");
-  const stop_reason = cut || why === "max_output_tokens" ? "max_tokens" : why === "content_filter" || (refused && !hasCalls) ? "refusal" : hasCalls ? "tool_use" : "end_turn";
+  const stop_reason = cut || why === "max_output_tokens" ? "max_tokens" : why === "content_filter" || (refused && !hasCalls) ? "refusal"
+    : status !== "completed" ? `${status}${why ? `: ${why}` : ""}` : hasCalls ? "tool_use" : "end_turn";
   return { content, stop_reason, usage };
 }
 

@@ -217,6 +217,7 @@ test("Stop during a backoff: no further provider or tool call starts", async () 
   stop.abort();
   const r = await running;
   assert.equal(r?.status, "stopped");
+  assert.equal(r?.turns, 0, "no reply came, so no turn is counted (SP-1)");
   await new Promise((ok) => setTimeout(ok, 200));
   assert.equal(api.seen.length, 1);
   assert.ok(!events.some((e) => e.type === "tool"));

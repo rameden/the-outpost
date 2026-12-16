@@ -181,7 +181,7 @@ async function prompt(id, text) {
     }
   }
   promptId = null;
-  send({ id, result: { stopReason: cancelled && !cfg.ignoreCancel ? "cancelled" : cfg.stop ?? "end_turn", ...(cfg.usage ? { usage: cfg.usage } : {}) } });
+  send({ id, result: { stopReason: cancelled && !cfg.ignoreCancel ? "cancelled" : ("stop" in cfg ? cfg.stop : "end_turn"), ...(cfg.usage ? { usage: cfg.usage } : {}) } });
 }
 
 if (cfg.stubborn) process.on("SIGTERM", () => {});
