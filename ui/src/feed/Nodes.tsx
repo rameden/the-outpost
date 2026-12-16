@@ -7,7 +7,7 @@ import { memo, useContext, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
-import { autoName, cClass, clock, crewId, cx, emojiNow, handlesNow, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
+import { autoName, cClass, clock, crewId, crewName, cx, emojiNow, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { Markdown } from "../components/Markdown.tsx";
@@ -31,7 +31,7 @@ import { AdhdBadge, useAdhdVersion } from "./AdhdVersion.tsx";
 import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
-import type { ExpNode, FeedNode, QuestNode, QuestTree } from "./reducer.ts";
+import type { ExpNode, FeedNode, NextStepOffer, QuestNode, QuestTree } from "./reducer.ts";
 import { CrewPicture } from "../components/CrewPicture.tsx";
 import { Log } from "./log/Log.tsx";
 import { LogRow } from "./log/LogRow.tsx";
@@ -157,6 +157,24 @@ const took = (s: number) => s < 90 ? `${s}s` : `${Math.round(s / 60)} min`;
 
 // While an expedition runs, its Stop is the message box's button. A run whose Stop isn't there (one
 // in All runs, or an earlier run still going beside the newest) gets a small one under its corner.
+// The next step the reply offered, sent with one press: straight to whoever it's for, briefed as
+// it was written, with no turn of the lead's to read the yes first (nextstep.service.ts). Gone once
+// sent, or once the conversation has moved on (the server says so if the page hadn't caught up).
+function NextStepButton({ next }: { next: NextStepOffer }) {
+  const [state, setState] = useState<"idle" | "sending" | "gone">("idle");
+  if (state === "gone") return null;
+  async function send() {
+    setState("sending");
+    try { await api("/api/send", { next: next.id }); setState("gone"); } catch (e) { setState("gone"); complain(errorText(e)); }
+  }
+  return (
+    <button type="button" className="btn small primary" disabled={state === "sending"} onClick={send}
+      title={`Send this to ${crewName(next.who)} as offered, without another turn of the ${leadName()}'s`}>
+      {state === "sending" ? "Sending…" : next.label}
+    </button>
+  );
+}
+
 // A scheduled job has nobody to talk to, and says so.
 function RunFoot({ stop, job }: { stop: ReactNode; job: boolean }) {
   return <div className="run-stop">{job && <span className="steer-note">A scheduled job is running.</span>}{stop}</div>;
@@ -208,6 +226,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
             {rated && feedback.thumbs}
             {rated && evalForm.button}
             {!ok && <span className={cx("pill", "bad")}>{spaced(end.status)}</span>}
+            {ok && end.next && <NextStepButton key={end.next.id} next={end.next} />}
             {!ok && exp.source !== "job" && (
               <button type="button" className="btn small primary" title={`Start again from what this ${w("expedition")} had done, without redoing finished work`} disabled={resuming} onClick={resume}>Resume</button>
             )}

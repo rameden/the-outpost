@@ -759,3 +759,19 @@ describe("a delta leaves the rest of the feed alone", () => {
     expect(next.live).toBe(s.live);
   });
 });
+
+describe("a next step offered at the end of a run", () => {
+  const next = { id: "s1", label: "Post", who: "warden" };
+  const startIn = (id: string, thread: string): Body => ({ type: "expedition_start", id, task: "Review it", source: "user", thread });
+  test("it's kept on the run's end for the button, and dropped when the conversation moves on", () => {
+    const s = feedOf([
+      startIn("A", "t"), startIn("X", "u"),
+      { type: "expedition_end", id: "A", status: "done", text: "Post it?", next },
+      { type: "expedition_end", id: "X", status: "done", text: "Other", next: { ...next, id: "s2" } },
+    ]);
+    expect(exp(s, "A").end?.next).toEqual(next);
+    const moved = feedOf([startIn("B", "t")], s);
+    expect(exp(moved, "A").end?.next).toBeUndefined();
+    expect(exp(moved, "X").end?.next).toEqual({ ...next, id: "s2" }); // another conversation's stays
+  });
+});

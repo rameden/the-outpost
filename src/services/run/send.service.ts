@@ -25,6 +25,7 @@ import { noteFollowup, recordSignal, sendsFindingsBack } from "../../stores/sign
 import { oneTicket } from "../integrations/trackers.service.js";
 import { writeBackTo } from "../integrations/writeback.service.js";
 import { campHooksFor } from "./hooks.service.js";
+import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
 import { endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, threadBusy } from "./queue.service.js";
@@ -36,7 +37,7 @@ const answer = (status: number, body: unknown): Answer => ({ status, body });
 // page may send in more than one form (a model or null, a goal or true) come as they were sent.
 export const SENT = {
   planSelection: sent, policy: sent, providerPolicy: sent, provider: sent, registrationRef: sent,
-  text: textOf, attachments: sent, resume: optionalText, start: optionalText, replyTo: optionalText,
+  text: textOf, attachments: sent, resume: optionalText, start: optionalText, next: optionalText, replyTo: optionalText,
   aside: isTrue, brief: sent, chat: sent, project: sent, jira: optionalText, linear: optionalText, ticket: optionalText,
   after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent,
 };
@@ -92,6 +93,20 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
     carriesOn = planned.expedition;
     text ||= "Start the plan.";
   }
+  // { next: <step id> }: send the next step offered at the end of a run, with its button
+  // (nextstep.service.ts). It carries on that conversation, goes once, and only while that run is
+  // still the conversation's latest, with nothing else going or waiting in it.
+  let step: NextStep | undefined;
+  if (body.next !== undefined) {
+    const id = body.next;
+    const check = stepToSend(allTurns(), id, (s) => stepSent(s) || queuedWork().some((q) => q.request?.step?.id === s));
+    if (!check.ok) return answer(check.status, { error: check.error });
+    const from = turnOf(check.expedition);
+    if (from && threadBusy(from.thread)) return answer(409, { error: "Something else is going in this conversation, so this wasn't sent. Reply instead, or send it once that's done." });
+    step = check.step;
+    carriesOn = check.expedition;
+    text ||= step.label;
+  }
   // { aside: true, brief: "opinion" | "review" }, with "@who" as the text: the standing brief for a second opinion or a review (review.ts).
   const brief: unknown = body.brief;
   if (body.aside && isAsideBrief(brief) && /^@\w+$/.test(text)) text = `${text} ${ASIDE_BRIEFS[brief]}`;
@@ -103,7 +118,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   // The camp's UserPromptSubmit hooks (hooks.service.ts), on a message you wrote (not a resume or a
   // plan being started): they can add context for its run, or stop it here, with the reason in the feed.
   let hookContext: string | undefined;
-  if (!resume && !held) {
+  if (!resume && !held && !step) {
     const said = await campHooksFor("UserPromptSubmit", { prompt: text, session: body.replyTo, ...(body.replyTo ? { run: { expedition: body.replyTo } } : {}) },
       { who: "Hooks", emoji: "🪝", depth: 0, ...(body.replyTo ? { expeditionId: body.replyTo } : {}) });
     if (said.blocked) return answer(422, { error: `A hook stopped this message, so it wasn't sent (${said.blocked.command}): ${said.blocked.reason}`, blocked: true });
@@ -204,10 +219,11 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
     ...(target && target.id !== "quartermaster" ? { to: target.id } : {}), ...(direct ? { named: direct[1] } : {}),
     text, attachments, ...(replyTo ? { replyTo } : {}), ...(resume && replyTo === resume ? { resume: true } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
     isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
-    ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside, ...(hookContext ? { hookContext } : {}),
+    ...(held ? { plan: held } : {}), ...(step ? { step } : {}), ...(aside ? { aside } : {}), editable: !held && !step && !resume && !aside, ...(hookContext ? { hookContext } : {}),
   };
   const w = enqueue({ ...sentWork(request, built), ...(resume && auto ? { resumedFrom: auto, resumedAt: Date.now(), restored: keptMessages(thread ? pickUpFrom(thread.thread, resume) : resume) } : {}) });
   if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
+  if (step) markStepSent(step.id);
   // Resuming a run the restart cut off: what was queued behind it waits for this run instead.
   if (resume) followResumed(resume, w.id);
   const position = queuedWork().indexOf(w) + 1; // 0: it started right away
@@ -218,7 +234,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   // run it's about is the one the conversation is with (someone who stepped in for a turn
   // isn't it). Not while the conversation still has work going or waiting (that's a message
   // sent alongside, not an answer to how it went), and not for starting a plan you'd approved.
-  if (replyTo && thread && !held && !auto) {
+  if (replyTo && thread && !held && !step && !auto) {
     const before = allTurns().filter((t) => t.thread === conversation && t.expedition !== w.id);
     const last = [...before].reverse().find((t) => !t.aside) ?? before[before.length - 1];
     const about = { thread: conversation, project: project.id };

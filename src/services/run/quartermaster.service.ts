@@ -60,6 +60,8 @@ import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping }
 import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange, workChanged } from "./changereview.service.js";
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
+import { makeOfferNextStep, type NextStep } from "./nextstep.service.js";
+import { zeroUsage } from "../../utils/usage.js";
 import { warmLinked } from "../code/repomap.service.js";
 import { stopLspServersFor } from "../code/lsp.service.js";
 import { forgetCodeRoot } from "../code/codecache.service.js";
@@ -272,6 +274,7 @@ function makeDispatch(exp: Expedition): Tool {
       let spec = ROSTER[adventurer];
       if (!spec) return `No ${w("member")} named ${adventurer}.`;
       if (exp.parked) return "Blocked: the user approved the plan to start later, not now. Don't start any work; end your turn.";
+      if (!exp.carrying) exp.next = undefined; // (a next step offered before this went out is out of date)
       // A small change one {member} makes alone goes straight out with no plan drawn up: it stands as a
       // plan of one step (plans.service.ts, straight). Worked out before anything is awaited, so of two sent in one turn only the first does.
       const fix = follows == null ? undefined : Number(follows);
@@ -283,7 +286,7 @@ function makeDispatch(exp: Expedition): Tool {
         (size === "small" ? "" : ' Only a small change (size "small"), the one piece of work, goes out without a plan.');
       if (direct === "stand") {
         standPlan(exp, [{ n: 1, text: `${spec.name}: ${briefLine(brief)}` }]);
-        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `🗺️ A small change, so no plan: sent straight to ${spec.name}.` });
+        if (!exp.carrying) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `🗺️ A small change, so no plan: sent straight to ${spec.name}.` });
       }
       // Someone whose only way to a pull request is pull_request can't read one in a repository that
       // isn't linked. Said here, once for each repository, instead of sending them out to find that out.
@@ -335,6 +338,7 @@ function makeDispatch(exp: Expedition): Tool {
         if (shownStep !== undefined && carried.messages?.length) (exp.sessions ??= new Map()).set(shownStep, { who: spec.id, name: spec.name, carried, ...(back?.result.session ? { file: back.result.session } : {}) });
         if (!back) { ended("stopped"); keepBoard(exp); return `Not sent: the ${w("expedition")} was stopped.`; }
         ended(back.result.status);
+        exp.sentBack = { who: spec.id, name: spec.name, emoji: spec.emoji, status: back.result.status, text: back.text };
         if (back.result.status === "done") for (const b of boards()) {
           if (back.kept) b.unmerged.set(onPlan!, back.kept); else b.unmerged.delete(onPlan!);
           b.reports.set(onPlan!, { who: spec.name, text: shortened(back.text, REPORT_HAND_ON) });
@@ -800,6 +804,7 @@ function buildQuartermaster(exp: Expedition, cost: Pick<AgentSpec, "model" | "ef
     tools: [
       makeSubmitPlan(exp),
       makeDispatch(exp),
+      makeOfferNextStep(exp),
       makeStartProject(exp),
       askUser,
       webSearch,
@@ -858,7 +863,8 @@ export async function runExpedition(
     by?: string;         // what started it, when it wasn't you typing ("trigger:<name>", "job:<name>")
     inConversation?: boolean; // a scheduled job's run that is a turn of a conversation (its own, or the one replyTo continues): written down and listed like one you sent
     review?: boolean;    // have the changes reviewed before the report (or not) for this run, whatever the project and camp are set to
-    approvedPlan?: { text: string; ask: string } } = {} // a plan you approved earlier to start later, being started now
+    approvedPlan?: { text: string; ask: string }; // a plan you approved earlier to start later, being started now
+    nextStep?: NextStep } = {} // a next step offered at the end of the run this replies to, sent with its button: it goes out with no turn of the Quartermaster's
 ): Promise<AgentResult> {
   const exp: Expedition = { planApproved: !APPROVE_PLANS || !!opts.unattended || !!opts.approvedPlan, job: opts.job };
   // Scheduled runs start from JOB_DEFAULTS (cheap), interactive ones from QM_DEFAULTS; how you've
@@ -879,7 +885,7 @@ export async function runExpedition(
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
   // One that was removed since is made again first (or the run is told where it works instead).
   const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(opts.workspaces ?? thread?.workspaces, where.scope));
-  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}) };
+  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}), ...(opts.nextStep ? { carriedOut: opts.nextStep.id } : {}) };
   exp.thread = turn.thread;
   exp.id = id;
   // Picked up from a run that left a plan standing (it broke off, or you stopped it and this is its
@@ -915,7 +921,9 @@ export async function runExpedition(
       // A plan picked up where nobody is asked to approve it again: its list goes out as it stands.
       else if (left && exp.planApproved && left.steps.length >= 2) emit(planEvent(exp, left.steps));
       const reviewOn = (opts.review ?? reviewsHere(where.project)) && !opts.job;
-      const result = await runAgent(buildQuartermaster(exp, cost, forRun), task, {
+      // An offered step sent with its button goes straight out; only if it couldn't be does the Quartermaster take the turn.
+      const carried = opts.nextStep ? await carryOut(exp, opts.nextStep) : undefined;
+      const result = carried && "status" in carried ? carried : await runAgent(buildQuartermaster(exp, cost, forRun), task, {
         source: opts.source ?? (opts.job ? "job" : "user"),
         extraSystem:
           `## Skill catalog (every live skill in the ${w("camp")}, by owner)\nWho has which skill decides who gets the work, and every brief names the skills that fit it ` +
@@ -926,6 +934,7 @@ export async function runExpedition(
           (opening ? `\n\n${opening}` : "") +
           (opts.extraSystem ? `\n\n${opts.extraSystem}` : "") +
           (exp.named ? `\n\n${namedNote(exp.named.name)}` : "") +
+          (carried && "notSent" in carried ? `\n\n${notSentNote(carried.notSent)}` : "") +
           (opts.approvedPlan ? `\n\n${heldPlanNote(opts.approvedPlan.text, held.length >= 2, held.some((s) => s.after?.length))}` : "") +
           (thread ? `\n\n${thread.history}` : ""),
       });
@@ -939,9 +948,11 @@ export async function runExpedition(
     logQuest(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, result, opts.job, where.project, id);
     // Its board goes or stays with its transcripts (agent.service.ts, close), by the one rule (kept.service.ts).
     closeRun(turn.thread, id, leftBy(result.status, opts.signal));
-    if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}) });
+    // A next step offered stands only on a run that finished, and one that's on record to be sent from.
+    const next = kept && result.status === "done" ? exp.next : undefined;
+    if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}), ...(next ? { next } : {}) });
     await endOfRun(id);
-    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
+    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, ...(next ? { next: { id: next.id, label: next.label, who: next.who } } : {}), workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);
@@ -952,6 +963,38 @@ export async function runExpedition(
     throw err;
   }
 }
+
+// An offered next step the user sent with its button: it goes to whoever it was for, as briefed,
+// and their report is the answer, with no turn of the Quartermaster's before or after. Sent as a
+// dispatch is (the same checks, review and board), the user's press standing as the yes to it.
+// Not sent after all (a pull request in a folder that isn't linked, nobody of that name now): the
+// Quartermaster takes the turn as usual, told why.
+async function carryOut(exp: Expedition, step: NextStep): Promise<AgentResult | { notSent: string }> {
+  const spec = ROSTER[step.who];
+  if (!spec) return { notSent: `nobody named ${step.who} is on the roster now.` };
+  emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `▶️ Sent straight to ${spec.name}, as offered.` });
+  const approved = exp.planApproved;
+  exp.planApproved = true;
+  exp.carrying = true;
+  let said: unknown;
+  try {
+    said = await makeDispatch(exp).run!({ adventurer: spec.id, brief: step.brief, ...(step.size ? { size: step.size } : {}) });
+  } finally {
+    exp.planApproved = approved;
+    exp.carrying = false;
+  }
+  const back = exp.sentBack;
+  const model = resolveModel(spec).model;
+  if (!back) {
+    if (currentSignal()?.aborted) return { text: "", status: "stopped", turns: 0, usage: zeroUsage(), model };
+    return { notSent: typeof said === "string" ? said : JSON.stringify(said) };
+  }
+  if (back.text.trim()) emit({ type: "text", who: back.name, emoji: back.emoji, depth: 0, text: back.text });
+  return { text: back.text, status: back.status, turns: 0, usage: zeroUsage(), model };
+}
+const notSentNote = (why: string) =>
+  `## The step you offered\nThe user pressed the button to send the next step you offered at the end of your last turn, but it wasn't sent: ${why}\n` +
+  "Sort that out and carry on with what they said yes to, or tell them what stands in the way.";
 
 // The {member} a message asks for by name, @ anywhere in it ("can we have our @testpilot look at this?").
 // A message that starts with @ never gets here (it goes to them directly), and in a plain chat an @
