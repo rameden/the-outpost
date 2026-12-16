@@ -12,6 +12,7 @@ import { pruneUploads } from "../outposts/uploads.service.js";
 import { tidyReports } from "../browser/reportkeeping.service.js";
 import { freshPulls } from "../projects/pulls.service.js";
 import { freshTeamPulls } from "../projects/teampulls.service.js";
+import { markClosedTickets } from "../projects/donechats.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
 import { debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
 import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
@@ -173,6 +174,12 @@ function unaskedTick() {
 // Your pull requests, and your teammates' open ones, are read again every minute while the watch
 // is on (the same switch as prs.ts), so what's new on them reaches the Activity page soon after it
 // happens. Each read is one search query to GitHub; a read is skipped if one went out just before.
+// Conversations whose ticket has closed are marked done (donechats.service.ts), every five minutes.
+export function startDoneWatch() {
+  const round = () => { void markClosedTickets().catch((e) => failed("done chats", e)); };
+  setInterval(round, 5 * 60_000).unref();
+  setTimeout(round, 45_000).unref();
+}
 export function startPullRefresh() {
   const read = () => { if (prWatchOn()) { void freshPulls(50_000).catch(() => { /* next time */ }); void freshTeamPulls(50_000).catch(() => {}); } };
   setInterval(read, 60_000).unref();

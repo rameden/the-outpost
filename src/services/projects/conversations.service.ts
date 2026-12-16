@@ -61,9 +61,11 @@ export type Category = { id: string; name: string };
 export type ProjectDetails = { name?: unknown; description?: unknown; links?: unknown; link?: unknown; pins?: unknown; pinned?: unknown; settings?: unknown };
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
-type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from
+type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string; done?: string | false; doneBy?: DoneBy }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from; done: when it was marked done (false: you took the mark off, so its ticket closing doesn't put it back); doneBy: who marked it
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta>; defaultProject?: string }; // defaultProject: where a chat from Today starts, unless you pick another
 
+// Who marked a conversation done: you, or its ticket closing (donechats.service.ts).
+export type DoneBy = "you" | "ticket";
 export type Conversation = {
   id: string;            // the thread: its first run's id
   title: string;
@@ -79,6 +81,9 @@ export type Conversation = {
   jira?: string;         // the Jira ticket it's working on (its key), if it was started from one
   linear?: string;       // the Linear issue it's working on (its identifier), the same way
   ticket?: string;       // the Outpost ticket it's working on (tickets.service.ts), if it was started from one
+  // Marked done: its work is finished, so it sits at the bottom of its project, faded, until it's
+  // archived. A run in it after the mark (you replied) takes the mark off again.
+  done?: { at: string; by: DoneBy };
   model?: string;        // the model you picked for it, as of its latest run (none: whoever it's with uses their own)
   // How full its context was at the end of its latest run: what that run's last model request read
   // in, the model it ran on, and that model's window (none: not a model whose window is known).
@@ -235,11 +240,12 @@ export function history(): History {
     // Unfiled, but it used exactly one project's folder: offer to move it there.
     const owners = project === GENERAL ? s.projects.filter((p) => p.links?.some((l) => used.has(l))) : [];
     const context = contextAt(turns);
+    const done = doneOf(meta, last.time);
     conversations.push({
       id, title: meta.title || title, project, ...(category ? { category } : {}), ...(owners.length === 1 ? { suggest: owners[0].id } : {}),
       created: first.time, updated: last.time, agent: own.agent, direct: own.direct, ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}), ...(own.model ? { model: own.model } : {}),
       expeditions: [...expeditions], status: last.status,
-      ...copyFolders(inPlay), ...(meta.via ? { via: meta.via } : {}), ...(context ? { context } : {}),
+      ...copyFolders(inPlay), ...(meta.via ? { via: meta.via } : {}), ...(context ? { context } : {}), ...(done ? { done } : {}),
     });
   }
   conversations.sort((a, b) => b.updated.localeCompare(a.updated));
@@ -381,6 +387,34 @@ export function autoTitle(thread: string, title: string): boolean {
   s.meta[thread] = { ...(s.meta[thread] ?? {}), title: cleanName(title), titled: true };
   save(s);
   return true;
+}
+// ---------- Done ----------
+// A conversation is done while its mark is newer than its latest run: replying in it starts a run
+// after the mark, which takes it off. The mark itself is kept, so its ticket closing (which only
+// marks one that's never been marked) doesn't put it back.
+function doneOf(meta: Meta, lastRun: string): Conversation["done"] {
+  return typeof meta.done === "string" && meta.done >= lastRun ? { at: meta.done, by: meta.doneBy ?? "you" } : undefined;
+}
+// Mark it done, or take the mark off (and keep it off: its ticket closing won't put it back).
+export function markDone(thread: string, on: boolean, now = new Date()): boolean {
+  if (!turnsOf(thread).length) return false;
+  setMeta(thread, on ? { done: now.toISOString(), doneBy: "you" } : { done: false, doneBy: undefined });
+  return true;
+}
+// Its ticket has closed: marked done, unless it's been marked (or unmarked) before.
+export function markDoneByTicket(thread: string, now = new Date()): boolean {
+  const s = load();
+  if (s.meta[thread]?.done !== undefined || s.meta[thread]?.removed || !turnsOf(thread).length) return false;
+  s.meta[thread] = { ...(s.meta[thread] ?? {}), done: now.toISOString(), doneBy: "ticket" };
+  save(s);
+  return true;
+}
+// The conversations whose ticket closing would mark them done: never marked either way, and
+// working on a ticket.
+export function awaitingTicket(): Pick<Conversation, "id" | "jira" | "linear" | "ticket">[] {
+  const meta = load().meta;
+  return history().conversations.filter((c) => meta[c.id]?.done === undefined && (c.jira || c.linear || c.ticket))
+    .map(({ id, jira, linear, ticket }) => ({ id, ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}) }));
 }
 export const hasTitle = (thread: string) => !!load().meta[thread]?.titled;
 export const removeConversation = (thread: string) => setMeta(thread, { removed: true });

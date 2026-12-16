@@ -184,6 +184,8 @@ export function jiraClient(creds: JiraCredentials) {
     myself: () => call<{ accountId: string; displayName: string; emailAddress?: string }>("GET", "/rest/api/3/myself"),
     // One ticket, with who has it and its comments.
     issue: (key: string) => call<JiraIssue>("GET", `/rest/api/3/issue/${encodeURIComponent(key)}?fields=${[...ISSUE_FIELDS, "assignee", "comment", "attachment"].join(",")}`),
+    // One ticket's status category alone ("new", "indeterminate", "done"), for the done-chat watch.
+    statusCategory: async (key: string) => (await call<JiraIssue>("GET", `/rest/api/3/issue/${encodeURIComponent(key)}?fields=status`)).fields?.status?.statusCategory?.key ?? null,
     // One attachment's bytes, at most `max` of them. Jira answers with a redirect to Atlassian's
     // media store: that one step is followed, by hand, and only to an Atlassian address over https,
     // without the token (the address it gives is signed for this one file).
@@ -809,7 +811,8 @@ export async function writeBack(event: WriteEvent, key: string | undefined, deta
 export const jiraTracker: TicketTracker = {
   id: "jira", name: "Jira", noun: "ticket", key: JIRA_KEY, note: JIRA_NOTE,
   connected: jiraConnected,
-  pulled: () => pulledTickets(), find: findIssues, detail: ticketDetail, image: ticketImage, read: readIssue, tool: jiraTool,
+  pulled: () => pulledTickets(), find: findIssues, detail: ticketDetail,
+  closed: async (key) => (await client().statusCategory(key)) === "done", image: ticketImage, read: readIssue, tool: jiraTool,
   writeSettings: writeBackSettings, saveWriteSettings: saveWriteBack, writesAt, writeBack,
   fixable: (e) => e instanceof JiraError && e.fixable,
 };

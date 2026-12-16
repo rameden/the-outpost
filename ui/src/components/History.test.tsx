@@ -109,6 +109,23 @@ test("moving a conversation to another project asks the camp, and the list comes
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+test("a done conversation sits at the bottom of its project, faded with a check, and its menu marks it done or not", async () => {
+  vi.useRealTimers();
+  const done = { ...HISTORY, conversations: [conv("d1", "Ship the release", "general", { updated: "2026-11-11T09:00:00Z", done: { at: "2026-11-11T10:00:00Z", by: "ticket" } }), ...HISTORY.conversations] };
+  render(<History S={{ ...S, history: done } as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={() => {}} patch={vi.fn()} onNewProject={() => {}} onEditProject={() => {}} />);
+  const rows = within(project("General")).getAllByRole("listitem").filter((li) => li.classList.contains("hist-row"));
+  expect(rows.map((li) => li.textContent?.replace(/⋯$/, ""))).toEqual(["Rebuild the UI", expect.stringMatching(/Ship the release$/)]);
+  expect(rows[1].classList.contains("done")).toBe(true);
+  expect(within(rows[1]).getByTitle(/^Done: its ticket closed/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Options for Ship the release" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Not done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Options for Rebuild the UI" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as done" }));
+  await vi.waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts.map((p) => p.body)).toEqual([{ action: "conversation.done", id: "d1", done: false }, { action: "conversation.done", id: "c1", done: true }]);
+});
+
 test("dragging a conversation onto another project moves it there; its own project doesn't take it", async () => {
   vi.useRealTimers();
   const { patch } = setup();

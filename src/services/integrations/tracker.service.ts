@@ -68,6 +68,7 @@ export interface TicketTracker {
   pulled(): Promise<TicketPull>;       // what the camp's saved filter matches now
   find(query: string, limit?: number): Promise<TicketRef[]>; // for a picker: the filter's with nothing typed, a key, or words
   detail(key: string): Promise<TicketDetail>;                // one ticket in full, for the page
+  closed(key: string): Promise<boolean>;                     // is it done (or cancelled) now? One light read, for the done-chat watch
   image(key: string, id: string): Promise<{ type: string; bytes: Buffer }>; // one of that ticket's images, for the page
   read(key: string, save?: SaveImage): Promise<ReadTicket>;  // one ticket as text, for the crew
   tool(): Tool;                        // the crew's own tool for it (read-only)

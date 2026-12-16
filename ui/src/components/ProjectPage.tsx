@@ -9,7 +9,7 @@ import { activityOf, type View } from "../feed/conversation.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { WorkspaceBox } from "../feed/Workspaces.tsx";
 import { MergedWork } from "../feed/context/MergedWork.tsx";
-import { crewName, money, nameNow, plural, shortModel, spaced, when } from "../utils/format.ts";
+import { crewName, cx, money, nameNow, plural, shortModel, spaced, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, Conversation, History, Project, ProjectPageData, SendResult } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
@@ -19,7 +19,7 @@ import { ChronicleSection } from "./Chronicle.tsx";
 import { PayoffSection } from "./Payoff.tsx";
 import { Presence } from "./Presence.tsx";
 import { complain } from "./StatusLine.tsx";
-import { ofProject } from "../utils/projects.ts";
+import { doneLast, doneSays, ofProject } from "../utils/projects.ts";
 import { w } from "../utils/words.ts";
 
 // The project's defaults, as short labels.
@@ -74,7 +74,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
   patch: (fn: (s: CampState) => CampState) => void; onEdit: (p: Project) => void; onDelete: (p: Project) => void;
 }) {
   const activity = useFeed(store, activityOf);
-  const list = ofProject(S, project.id);
+  const list = doneLast(ofProject(S, project.id));
   const general = project.id === "general";
   const [page, setPage] = useState<ProjectPageData | null>(null);
   const [surveying, setSurveying] = useState(false);
@@ -232,8 +232,9 @@ function ConversationRow({ c, activity, onOpen }: { c: Conversation; activity?: 
   const running = activity?.running;
   const ok = c.status === "done";
   return (
-    <li>
+    <li className={cx(c.done && "done")}>
       <button type="button" className="proj-row" onClick={onOpen}>
+        {c.done && <span className="done-check" title={doneSays(c.done)}><Icon name="check" /><span className="sr-only">{doneSays(c.done)}</span></span>}
         <span className="proj-row-title">{c.direct ? `${crewName(c.agent)} · ` : ""}{c.title}</span>
         {activity?.needs ? <span className="hist-needs" title={`${activity.needs} waiting for your decision`}>{activity.needs}</span> : null}
         {running ? <span className="pill live">Running</span> : !ok && <span className="pill bad">{spaced(c.status === "running" ? "interrupted" : c.status)}</span>}

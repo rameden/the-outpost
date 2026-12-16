@@ -144,6 +144,9 @@ export function linearClient(apiKey: string) {
     // Writing (only ever called at a moment you've turned on; see writeBack below).
     comment: (issueId: string, body: string) => call<{ commentCreate: { success: boolean } }>(
       "mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }", { input: { issueId, body } }, true),
+    // One issue's state type alone (completed and canceled are closed), for the done-chat watch.
+    stateType: async (id: string) => (await call<{ issue: { state?: { type?: string } | null } | null }>(
+      "query($id: String!) { issue(id: $id) { state { type } } }", { id })).issue?.state?.type ?? null,
     states: async (id: string) => (await call<{ issue: { team: { states: { nodes: { id: string; name: string; type: string }[] } } } | null }>(
       "query($id: String!) { issue(id: $id) { team { states { nodes { id name type } } } } }", { id })).issue?.team.states.nodes ?? [],
     move: (id: string, stateId: string) => call<{ issueUpdate: { success: boolean } }>(
@@ -506,7 +509,8 @@ export async function linearWriteBack(event: WriteEvent, key: string | undefined
 export const linearTracker: TicketTracker = {
   id: "linear", name: "Linear", noun: "issue", key: LINEAR_KEY, note: LINEAR_NOTE,
   connected: linearConnected,
-  pulled: () => pulledIssues(), find: findLinearIssues, detail: linearDetail, image: linearImage, read: readLinearIssue, tool: linearTool,
+  pulled: () => pulledIssues(), find: findLinearIssues, detail: linearDetail,
+  closed: async (key) => { const t = await client().stateType(checkKey(key)); return t === "completed" || t === "canceled"; }, image: linearImage, read: readLinearIssue, tool: linearTool,
   writeSettings: linearWriteSettings, saveWriteSettings: saveLinearWrite, writesAt: linearWritesAt, writeBack: linearWriteBack,
   fixable: (e) => e instanceof LinearError && e.fixable,
 };
