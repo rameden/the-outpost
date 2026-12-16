@@ -10,8 +10,9 @@ import { FigmaConnection } from "../components/FigmaConnection.tsx";
 import { CalendarConnection } from "../components/Calendar.tsx";
 import { SlackConnection } from "../components/Slack.tsx";
 import { api, errorText } from "../services/api.service.ts";
-import { Empty, Icon } from "../components/bits.tsx";
 import { cx } from "../utils/format.ts";
+import { Banner, Button, Disclosure, EmptyState, Input, Plate, PlateBody, Select, Stamp, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
+import { plateNo } from "./plateNo.ts";
 import type { Link } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
@@ -28,6 +29,12 @@ const COMMANDS = {
   setup: { title: "Setup for new worktrees", noun: "setup", example: "npm ci",
     get hint() { return `Commands the ${w("camp")} runs once in each new worktree it makes for this repository, before the ${w("crew")} starts there, one per line. They run without the sandbox, since installs need the network.`; } },
 } as const;
+// A fold that opens by itself when what it holds asks for it (open), as a <details> did: it's drawn
+// again when that changes, so it follows, and in between it stays as you left it.
+function Fold({ open, summary, children }: { open: boolean; summary: string; children: React.ReactNode }) {
+  return <div className="checks-edit"><Disclosure key={String(open)} defaultOpen={open} summary={summary}>{children}</Disclosure></div>;
+}
+
 export function LinkCommands({ link, kind, refresh, open }: { link: Link; kind: keyof typeof COMMANDS; refresh: () => void; open?: boolean }) {
   const list = link[kind] ?? [];
   const saved = list.join("\n");
@@ -38,12 +45,11 @@ export function LinkCommands({ link, kind, refresh, open }: { link: Link; kind: 
     try { await api(`/api/links/${kind}`, { name: link.name, commands: text.split("\n") }); refresh(); } catch (e) { complain(errorText(e)); }
   }
   return (
-    <details className="checks-edit" open={open ?? !!list.length}>
-      <summary>{c.title}{list.length ? ` (${list.length})` : ""}</summary>
+    <Fold open={open ?? !!list.length} summary={`${c.title}${list.length ? ` (${list.length})` : ""}`}>
       <div className="meta">{c.hint} For example <code>{c.example}</code>.</div>
-      <textarea spellCheck={false} aria-label={`${c.title} for ${link.name}`} value={text} onChange={(ev) => setText(ev.target.value)} />
-      <div><button type="button" className="btn small primary" disabled={text.trim() === saved} onClick={save}>Save {c.noun}</button></div>
-    </details>
+      <TextArea spellCheck={false} aria-label={`${c.title} for ${link.name}`} value={text} onChange={(ev) => setText(ev.target.value)} />
+      <div><Button small variant="primary" disabled={text.trim() === saved} onClick={save}>Save {c.noun}</Button></div>
+    </Fold>
   );
 }
 
@@ -80,17 +86,17 @@ export function HookRows({ saved, events, onSave }: { saved: Hook[]; events: Hoo
     <>
       {rows.map((h, i) => (
         <div className={cx("hook-row", !tools && "no-tools")} key={i}>
-          <select aria-label={`When hook ${i + 1} runs`} value={h.event} onChange={(ev) => set(i, { event: ev.target.value as Hook["event"] })}>
+          <Select aria-label={`When hook ${i + 1} runs`} value={h.event} onChange={(ev) => set(i, { event: ev.target.value as Hook["event"] })}>
             {events.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
-          </select>
-          {tools && <input aria-label={`Tools hook ${i + 1} is for`} placeholder={forTools(h.event) ? "every tool" : "no tool"} disabled={!forTools(h.event)} spellCheck={false} value={forTools(h.event) ? h.matcher ?? "" : ""} onChange={(ev) => set(i, { matcher: ev.target.value })} />}
-          <input aria-label={`Command of hook ${i + 1}`} placeholder="command" spellCheck={false} value={h.command} onChange={(ev) => set(i, { command: ev.target.value })} />
-          <button type="button" className="btn small" aria-label={`Remove hook ${i + 1}`} onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>Remove</button>
+          </Select>
+          {tools && <Input aria-label={`Tools hook ${i + 1} is for`} placeholder={forTools(h.event) ? "every tool" : "no tool"} disabled={!forTools(h.event)} spellCheck={false} value={forTools(h.event) ? h.matcher ?? "" : ""} onChange={(ev) => set(i, { matcher: ev.target.value })} />}
+          <Input aria-label={`Command of hook ${i + 1}`} placeholder="command" spellCheck={false} value={h.command} onChange={(ev) => set(i, { command: ev.target.value })} />
+          <Button small variant="quiet" aria-label={`Remove hook ${i + 1}`} onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>Remove</Button>
         </div>
       ))}
       <div className="hook-actions">
-        <button type="button" className="btn small" onClick={() => setRows((r) => [...r, { event: events.find((e) => e.id === "PostEdit")?.id ?? events[0].id, command: "" }])}>Add hook</button>
-        <button type="button" className="btn small primary" disabled={sameHooks(kept, saved)} onClick={() => onSave(kept.map((h) => ({ ...h, command: h.command.trim(), matcher: (forTools(h.event) && h.matcher?.trim()) || undefined })))}>Save hooks</button>
+        <Button small icon="plus" onClick={() => setRows((r) => [...r, { event: events.find((e) => e.id === "PostEdit")?.id ?? events[0].id, command: "" }])}>Add hook</Button>
+        <Button small variant="primary" disabled={sameHooks(kept, saved)} onClick={() => onSave(kept.map((h) => ({ ...h, command: h.command.trim(), matcher: (forTools(h.event) && h.matcher?.trim()) || undefined })))}>Save hooks</Button>
       </div>
     </>
   );
@@ -106,8 +112,7 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
     <LinkLsp link={link} refresh={refresh} />
     {link.repoHooks && <RepoHooksTrust link={link} repo={link.repoHooks} refresh={refresh} open={open} />}
     {link.claudeHooks && <RepoHooksTrust link={link} repo={link.claudeHooks} from="claude" refresh={refresh} open={open} />}
-    <details className="checks-edit" open={open ?? !!saved.length}>
-      <summary>Hooks on the {w("crew")}'s tool calls{saved.length ? ` (${saved.length})` : ""}</summary>
+    <Fold open={open ?? !!saved.length} summary={`Hooks on the ${w("crew")}'s tool calls${saved.length ? ` (${saved.length})` : ""}`}>
       <div className="meta">
         Commands the {w("camp")} runs by itself when the {w("crew")} works in this folder: before a tool runs (exit 2 blocks it, and what it prints to stderr is why), after write_file or edit_file changes a file (what it prints goes back to the {w("crew")}; a formatter that changes the file is noticed), or when a {w("crew")} member is done with changes here (it runs with the checks: exit 2 sends them back to fix what it says).
         Before a long run's conversation is made smaller, what a hook prints (or gives as additionalContext) goes to the summary as something to keep; that's on the API runtime only, since Claude Code compacts on its own.
@@ -115,7 +120,7 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
         For example <code>npx prettier --write "$OUTPOST_FILES"</code> after an edit.
       </div>
       <HookRows saved={saved} events={HOOK_EVENTS} onSave={save} />
-    </details>
+    </Fold>
     </>
   );
 }
@@ -129,7 +134,7 @@ export function CampHooks({ hooks = [], refresh, away }: { hooks?: Hook[]; refre
   return (
     <div className="checks-edit">
       <HookRows saved={hooks} events={CAMP_HOOK_EVENTS} onSave={save} />
-      {away && <div className="field-hint" role="note">Hooks are added or changed only on the {w("camp")}'s own machine. From here you can take them away.</div>}
+      {away && <div className="meta" role="note">Hooks are added or changed only on the {w("camp")}'s own machine. From here you can take them away.</div>}
     </div>
   );
 }
@@ -148,8 +153,7 @@ export function LinkLsp({ link, refresh }: { link: Link; refresh: () => void }) 
   }
   const servers = found ? [found.typescript && `TypeScript: ${found.typescript}`, found.python && `Python: ${found.python}`, found.go && `Go: ${found.go}`, found.rust && `Rust: ${found.rust}`].filter(Boolean) : [];
   return (
-    <details className="checks-edit" open={on}>
-      <summary>Language servers{on ? " (on)" : ""}</summary>
+    <Fold open={on} summary={`Language servers${on ? " (on)" : ""}`}>
       <div className="meta">
         After write_file or edit_file changes a TypeScript, JavaScript, Python, Go or Rust file here, the folder's language server is asked for errors, and the {w("crew")} is told of new ones in that file and the files that import it (it waits at most 1.5 seconds). With them on, find_references follows types rather than names, symbols shows types, and the Warden can ask for a file's errors. The {w("camp")} only uses servers it finds in the folder (node_modules/.bin, .venv/bin), on your PATH or in Go's and Cargo's bin folders, and never downloads one: typescript-language-server, pyright or pylsp, gopls, and rust-analyzer (with build scripts and proc macros off).
         They run the project's own code (tsconfig plugins, the Python environment), so they run inside the sandbox, unable to change the folder or reach the network.
@@ -157,17 +161,12 @@ export function LinkLsp({ link, refresh }: { link: Link; refresh: () => void }) 
       </div>
       {!link.lsp && <div className="meta">{found?.onByDefault ? "On by default here (TypeScript with TypeScript 5 or 6 of its own)." : "Off by default here."}</div>}
       {found && <div className="meta">{servers.length ? `Found here: ${servers.join(", ")}.` : "None found here yet."}</div>}
-      <label className="check-row">
-        <input type="checkbox" checked={on} disabled={busy} onChange={(ev) => save({ on: ev.target.checked, withoutSandbox: !!link.lsp?.withoutSandbox })} />
-        {" "}Check edits here for errors
-      </label>
+      <Toggle kind="switch" label="Check edits here for errors" checked={on} disabled={busy} onChange={(ev) => save({ on: ev.target.checked, withoutSandbox: !!link.lsp?.withoutSandbox })} />
       {on && found && !found.sandbox && (
-        <label className="check-row">
-          <input type="checkbox" checked={!!link.lsp?.withoutSandbox} disabled={busy} onChange={(ev) => save({ on: true, withoutSandbox: ev.target.checked })} />
-          {" "}Run them without the sandbox (this machine has none, so they don't run otherwise)
-        </label>
+        <Toggle label="Run them without the sandbox (this machine has none, so they don't run otherwise)" checked={!!link.lsp?.withoutSandbox} disabled={busy}
+          onChange={(ev) => save({ on: true, withoutSandbox: ev.target.checked })} />
       )}
-    </details>
+    </Fold>
   );
 }
 
@@ -190,8 +189,8 @@ export function RepoHooksTrust({ link, repo, from, refresh, open }: { link: Link
   }
   const label = (e: Hook["event"]) => HOOK_EVENTS.find((x) => x.id === e)?.label ?? e;
   return (
-    <details className="checks-edit repo-hooks" open={(claude ? repo.state === "changed" : needs) || (open ?? false)}>
-      <summary>{claude ? "Claude Code hooks in the repository's .claude/settings.json" : "Hooks in the repository's .outpost/hooks.json"} ({REPO_STATE[repo.state]})</summary>
+    <Fold open={(claude ? repo.state === "changed" : needs) || (open ?? false)}
+      summary={`${claude ? "Claude Code hooks in the repository's .claude/settings.json" : "Hooks in the repository's .outpost/hooks.json"} (${REPO_STATE[repo.state]})`}>
       <div className="meta">
         {claude && <>Claude Code doesn't run these here. The {w("camp")} can run them as its own hooks instead: PreToolUse, Stop and PreCompact as they are, PostToolUse on Edit, Write or MultiEdit after edits, with Claude Code's tool names as the {w("camp")}'s (Bash is bash, Edit is edit_file). Settings.local.json counts too. Only the hooks are pinned, so the permissions Claude Code writes there don't turn them off.{" "}</>}
         {repo.state === "untrusted" && <>This repository declares hooks of its own. They're off until you trust the file as it is now. Then they run by themselves on the {w("crew")}'s tool calls here, always inside the sandbox (never on a machine without one), and they turn off again if the file changes (another branch, someone's edit).</>}
@@ -216,10 +215,10 @@ export function RepoHooksTrust({ link, repo, from, refresh, open }: { link: Link
       {!claude && repo.dropped > 0 && <div className="meta">{repo.dropped} {repo.dropped === 1 ? "entry isn't a hook" : "entries aren't hooks"} the {w("camp")} knows, and {repo.dropped === 1 ? "is" : "are"} left out.</div>}
       {repo.sha256 && <div className="meta">sha256 <code>{repo.sha256.slice(0, 12)}</code></div>}
       <div className="hook-actions">
-        {needs && <button type="button" className="btn small primary" disabled={busy} onClick={() => trust(repo.sha256!)}>{repo.state === "changed" ? "Trust it as it is now" : "Trust these hooks"}</button>}
-        {!!trusted && <button type="button" className="btn small" disabled={busy} onClick={() => trust(null)}>Stop trusting</button>}
+        {needs && <Button small variant="primary" disabled={busy} onClick={() => trust(repo.sha256!)}>{repo.state === "changed" ? "Trust it as it is now" : "Trust these hooks"}</Button>}
+        {!!trusted && <Button small disabled={busy} onClick={() => trust(null)}>Stop trusting</Button>}
       </div>
-    </details>
+    </Fold>
   );
 }
 
@@ -266,48 +265,53 @@ export function Connectors({ S, refresh }: Panel) {
         <h4>MCP connectors</h4>
         <p>Servers from camp/mcp.json: local ones the {w("camp")} starts, and remote ones it reaches over the network. Read-only unless a server allows writes, and then each write asks you first.</p>
       </div>
-      {!S.connectors.length ? <Empty title="No connectors yet">Copy mcp.example.json (in the app's folder) to camp/mcp.json inside this outpost's folder, fill in a server (GitHub, a notes folder…) and list which {w("crew")} members may use it. A new server shows up here on the next refresh and is used on the {w("crew")}'s next run. If you change one that's already connected, press Reconnect on it.</Empty> : (
+      {!S.connectors.length ? <EmptyState no="MCP 00" title="No connectors yet">Copy mcp.example.json (in the app's folder) to camp/mcp.json inside this outpost's folder, fill in a server (GitHub, a notes folder…) and list which {w("crew")} members may use it. A new server shows up here on the next refresh and is used on the {w("crew")}'s next run. If you change one that's already connected, press Reconnect on it.</EmptyState> : (
         <ul className="list">
-          {S.connectors.map((c) => {
+          {S.connectors.map((c, i) => {
             const ok = c.state === "connected";
             const remote = c.kind === "remote";
             const oauth = remote && c.auth === "oauth";
             const wantsSignIn = c.state === "signin";
             const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => `${x.emoji} ${x.name}`).join(", ") || "nobody yet";
             return (
-              <li className="card" key={c.name}>
-                <div className="card-top"><span className="who"><Icon name="plug" /> {c.name} <span className="pill" title={remote ? `A server the ${w("camp")} reaches over the network` : `A server the ${w("camp")} starts on this machine`}>{remote ? "Remote" : "Local"}</span></span><span className={cx("pill", ok ? "done" : (c.state === "error" || wantsSignIn) && "bad")}>{ok ? "Connected" : wantsSignIn ? "Sign in needed" : c.state === "error" ? "Error" : "Not started"}</span></div>
-                {c.description && <div className="meta">{c.description}</div>}
-                {remote && c.host && <div className="meta">At <code>{c.host}</code></div>}
-                <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
-                {remote && <div className="meta">{c.confidentialOk
-                  ? <>Used in confidential projects set to careful (<code>"confidentialOk": true</code>), not in ones with the web off.</>
-                  : <>Not used in confidential projects: what the {w("crew")} sends it leaves this machine. Add <code>"confidentialOk": true</code> to its entry to allow it in ones set to careful.</>}</div>}
-                {oauth && <div className="meta">Signs you in with OAuth · {c.signedIn ? "signed in" : "not signed in"}{c.signedIn && c.scope ? <> · allowed: <code>{c.scope}</code></> : null}</div>}
-                {wantsSignIn
-                  ? <div className="meta" role="status">{c.wantsScope !== undefined ? <>It needs more access than you granted{c.wantsScope ? <>: signing in again asks for <code>{c.wantsScope}</code></> : null}.</> : c.signedIn ? "The sign-in has run out and couldn't be renewed." : "You haven't signed in to it yet."} Until you sign in, the {w("crew")} works without its tools. Signing in happens in a browser on the {w("camp")}'s own machine.</div>
-                  : c.error && <div className="clamp open" style={{ color: "var(--bad)" }}>{c.error}</div>}
-                {!!c.changes?.length && (
-                  <div className="mcp-changes" role="status">
-                    <div className="meta">Its tools changed since you accepted them. Until you accept, the {w("crew")} works without {c.changes.length === 1 ? "this one" : "these"}:</div>
-                    <div className="tool-chips">{c.changes.map((t) => <code key={t.name} className="held" title={t.change === "new" ? "A tool it didn't have before" : t.asksNoMore ? "Changed so that it would run without asking you" : "Its description, input or hints changed"}>{t.name} · {t.change === "new" ? "new" : "changed"}{t.asksNoMore ? " · would stop asking" : ""}</code>)}</div>
-                    {!here && <div className="meta">See what changed with Review; accepting happens in a browser on the {w("camp")}'s own machine.</div>}
-                  </div>
-                )}
-                {!!c.refused?.length && (
-                  <div className="meta" role="status">Left out: {c.refused.map((r) => <span key={r.name}><code>{r.name}</code> ({r.why}) </span>)}</div>
-                )}
-                <div className="tool-chips">{c.tools.map((t) => <code key={t.name} className={t.write ? "write" : ""} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</code>)}</div>
-                <div className="card-actions">
-                  <button type="button" className="btn small" disabled={reconnecting === c.name} onClick={() => reconnect(c.name)}
-                    title="Start this server again, with its entry in camp/mcp.json as it is now">{reconnecting === c.name ? "Reconnecting…" : "Reconnect"}</button>
-                  {!!c.changes?.length && <button type="button" className="btn small primary" onClick={() => setReviewing(c.name)}
-                    title={here ? "See what each tool said then and says now, and accept the ones you want" : "See what each tool said then and says now"}>Review changes</button>}
-                  {oauth && (!c.signedIn || wantsSignIn) && <button type="button" className="btn small primary" disabled={signing === c.name} onClick={() => signIn(c.name)}
-                    title="Opens the server's own sign-in page in a new tab">{c.signedIn ? "Sign in again" : "Sign in"}</button>}
-                  {oauth && c.signedIn && <button type="button" className="btn small" disabled={signing === c.name} onClick={() => signOut(c.name)}
-                    title="Deletes this server's tokens from this outpost, and revokes them where the server can">Sign out</button>}
-                </div>
+              <li key={c.name}>
+                <Plate className="rec" no={plateNo("MCP", i)} title={c.name}
+                  stamp={<Stamp tone={ok ? "done" : wantsSignIn ? "wait" : c.state === "error" ? "fail" : "idle"}>{ok ? "Connected" : wantsSignIn ? "Sign in needed" : c.state === "error" ? "Error" : "Not started"}</Stamp>}
+                  foot={<>
+                    <Button small disabled={reconnecting === c.name} onClick={() => reconnect(c.name)}
+                      title="Start this server again, with its entry in camp/mcp.json as it is now">{reconnecting === c.name ? "Reconnecting…" : "Reconnect"}</Button>
+                    {!!c.changes?.length && <Button small variant="primary" onClick={() => setReviewing(c.name)}
+                      title={here ? "See what each tool said then and says now, and accept the ones you want" : "See what each tool said then and says now"}>Review changes</Button>}
+                    {oauth && (!c.signedIn || wantsSignIn) && <Button small variant="primary" disabled={signing === c.name} onClick={() => signIn(c.name)}
+                      title="Opens the server's own sign-in page in a new tab">{c.signedIn ? "Sign in again" : "Sign in"}</Button>}
+                    {oauth && c.signedIn && <Button small disabled={signing === c.name} onClick={() => signOut(c.name)}
+                      title="Deletes this server's tokens from this outpost, and revokes them where the server can">Sign out</Button>}
+                  </>}>
+                  <PlateBody>
+                    <div><Tag title={remote ? `A server the ${w("camp")} reaches over the network` : `A server the ${w("camp")} starts on this machine`}>{remote ? "Remote" : "Local"}</Tag></div>
+                    {c.description && <div className="meta">{c.description}</div>}
+                    {remote && c.host && <div className="meta">At <code>{c.host}</code></div>}
+                    <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
+                    {remote && <div className="meta">{c.confidentialOk
+                      ? <>Used in confidential projects set to careful (<code>"confidentialOk": true</code>), not in ones with the web off.</>
+                      : <>Not used in confidential projects: what the {w("crew")} sends it leaves this machine. Add <code>"confidentialOk": true</code> to its entry to allow it in ones set to careful.</>}</div>}
+                    {oauth && <div className="meta">Signs you in with OAuth · {c.signedIn ? "signed in" : "not signed in"}{c.signedIn && c.scope ? <> · allowed: <code>{c.scope}</code></> : null}</div>}
+                    {wantsSignIn
+                      ? <div className="meta" role="status">{c.wantsScope !== undefined ? <>It needs more access than you granted{c.wantsScope ? <>: signing in again asks for <code>{c.wantsScope}</code></> : null}.</> : c.signedIn ? "The sign-in has run out and couldn't be renewed." : "You haven't signed in to it yet."} Until you sign in, the {w("crew")} works without its tools. Signing in happens in a browser on the {w("camp")}'s own machine.</div>
+                      : c.error && <Banner tone="bad" title={c.error} />}
+                    {!!c.changes?.length && (
+                      <div className="mcp-changes" role="status">
+                        <div className="meta">Its tools changed since you accepted them. Until you accept, the {w("crew")} works without {c.changes.length === 1 ? "this one" : "these"}:</div>
+                        <TagList label="Tools held back">{c.changes.map((t) => <Tag key={t.name} color="var(--bad)" title={t.change === "new" ? "A tool it didn't have before" : t.asksNoMore ? "Changed so that it would run without asking you" : "Its description, input or hints changed"}>{t.name} · {t.change === "new" ? "new" : "changed"}{t.asksNoMore ? " · would stop asking" : ""}</Tag>)}</TagList>
+                        {!here && <div className="meta">See what changed with Review; accepting happens in a browser on the {w("camp")}'s own machine.</div>}
+                      </div>
+                    )}
+                    {!!c.refused?.length && (
+                      <div className="meta" role="status">Left out: {c.refused.map((r) => <span key={r.name}><code>{r.name}</code> ({r.why}) </span>)}</div>
+                    )}
+                    {!!c.tools.length && <TagList label="Its tools">{c.tools.map((t) => <Tag key={t.name} color={t.write ? "var(--accent)" : undefined} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</Tag>)}</TagList>}
+                  </PlateBody>
+                </Plate>
               </li>
             );
           })}
