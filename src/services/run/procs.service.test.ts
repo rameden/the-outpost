@@ -209,7 +209,7 @@ test("two quests side by side are handed different ports, in PORT, from the pool
 });
 
 test("a port something already listens on isn't handed out", async () => {
-  await P.resetProcsForTests(); // (the pool starts from its first port again)
+  await P.resetProcsForTests({ from: P.PORT_POOL.from }); // (the pool's first port is the one tried first)
   const net = await import("node:net");
   const holder = net.createServer();
   const held = await new Promise<boolean>((ok) => { holder.once("error", () => ok(false)); holder.listen(P.PORT_POOL.from, "127.0.0.1", () => ok(true)); });
