@@ -423,7 +423,7 @@ export async function runAgent(
   // to another quest of the same crew member (the run's own agent is its lead).
   const runFor: Work = currentWork() ?? { key: currentQuestId() ? "quest" : "lead" };
   const journal = thread ? new OpJournal(`${thread}:${spec.id}`, runId, currentCarries(), currentExpeditionId() ?? "solo", runFor) : null;
-  const notice = (text: string) => emit({ type: "notice", ...me, text });
+  const notice = (text: string, retry?: true) => emit({ type: "notice", ...me, text, ...(retry ? { retry } : {}) });
   // The next allowance of turns begins: the feed says so, and what the run is told comes back.
   const carryOn = (): string => {
     carried++;
@@ -968,7 +968,7 @@ export async function runAgent(
               : router.failed(retryAfterOf(err), retryWaits);
             if (next.do === "give_up") { err.message = `${err.message} (Auto ${next.why}.)`; throw err; }
             if (next.do === "wait") {
-              notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking ${model} again in ${Math.round(next.ms / 1000)}s.`);
+              notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking ${model} again in ${Math.round(next.ms / 1000)}s.`, true);
               if (!(await pause(next.ms, signal))) return finish("stopped", stoppedWithHandoff());
               continue;
             }
@@ -984,7 +984,7 @@ export async function runAgent(
           }
           // No sooner than the provider asked for, within reason.
           const wait = Math.max(retryWaits[attempt], Math.min(retryAfterOf(err) ?? 0, MAX_RETRY_AFTER_MS));
-          notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking again in ${Math.round(wait / 1000)}s (${attempt + 1} of ${retryWaits.length}).`);
+          notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking again in ${Math.round(wait / 1000)}s (${attempt + 1} of ${retryWaits.length}).`, true);
           if (!(await pause(wait, signal))) return finish("stopped", stoppedWithHandoff());
         }
       }

@@ -397,7 +397,7 @@ test("a pinned model whose reply breaks off part-way is asked again, the broken 
     const chats = seen.filter((s) => s.path === "/chat/completions");
     assert.deepEqual(chats[1].body.messages, chats[0].body.messages, "the second ask is the first again: nothing of the broken reply was kept");
     assert.ok(!events.some((e) => e.type === "tool"), "the broken reply's tool call never ran");
-    assert.ok(events.some((e) => e.type === "notice" && /reply was cut off \(Groq broke off its reply part-way: Provider disconnected unexpectedly\)\. Asking again in/.test(e.text)));
+    assert.ok(events.some((e) => e.type === "notice" && e.retry && /reply was cut off \(Groq broke off its reply part-way: Provider disconnected unexpectedly\)\. Asking again in/.test(e.text)), "the notice says it's a retry, so the page drops the words that had streamed");
     assert.deepEqual(events.filter((e) => e.type === "text").map((e) => e.text), ["Freezes start on the 15th."], "only the reply that finished is said");
 
     // It keeps breaking off: the first try and two more, then the run fails, saying why and that Auto could carry on.

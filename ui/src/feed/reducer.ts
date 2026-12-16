@@ -199,6 +199,27 @@ function finishLive(s: FeedState, match: (key: string) => boolean) {
   s.live = live;
 }
 
+// A reply cut off and asked again: what had streamed of it is taken away, so the retry's words
+// start a new message below the notice.
+function dropLive(s: FeedState, key: string) {
+  const id = s.live[key];
+  if (!id) return;
+  const drop = (nodes: FeedNode[]): FeedNode[] => {
+    const at = nodes.findLastIndex((n) => n.id === id);
+    if (at >= 0) return nodes.toSpliced(at, 1);
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const n = nodes[i];
+      if (!isBranch(n)) continue;
+      const inner = drop(n.nodes);
+      if (inner !== n.nodes) return nodes.with(i, { ...n, nodes: inner });
+    }
+    return nodes;
+  };
+  s.items = drop(s.items);
+  const { [key]: _gone, ...live } = s.live;
+  s.live = live;
+}
+
 function startExpedition(s: FeedState, e: EventOf<"expedition_start">) {
   const node: ExpNode = {
     kind: "exp", id: `x${e.seq}`, expId: e.id, task: e.task, source: e.source, job: e.job, followUp: !!e.replyTo, thread: e.thread,
@@ -427,6 +448,7 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
       break;
     case "file": addFile(s, e); break;
     case "notice":
+      if (e.retry) dropLive(s, liveKey(e));
       if (opens(e)) placeOpening(s, notice(`n${e.seq}`, e.text), e.expeditionId);
       else place(s, notice(`n${e.seq}`, e.text), e.questId, e.expeditionId);
       break;
