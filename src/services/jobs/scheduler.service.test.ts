@@ -4,12 +4,15 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const dir = enterSandbox("schedlock");
-const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_LOCK } = await import("./scheduler.service.ts");
+const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_LOCK, runJob } = await import("./scheduler.service.ts");
+const { loadJobs, saveJobs, approveScript, claimJob } = await import("./jobs.service.ts");
+const { onEvent } = await import("../run/events.service.ts");
+const { markCampClosing } = await import("../run/oplog.service.ts");
 const { processStart } = await import("../../utils/procstart.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 
@@ -111,4 +114,88 @@ test("claimers racing for a stale lock end with exactly one holder", { timeout: 
     await new Promise((r) => setTimeout(r, 200));
     rmSync(SCHEDULER_LOCK, { force: true });
   }
+});
+
+// ---------- A job that watches files (audit D2) ----------
+// A change in what a watch job watches counts as handled only once a run of it has ended well
+// (reported, or said there was nothing new). A run that fails, is stopped, or is cut off by the
+// outpost closing leaves it unhandled, so the next pass sees the same change again; and so does a
+// run the outpost went down under between its slot being stamped and its end.
+const HOUR = 3_600_000;
+function watchJob(name: string, more: Record<string, unknown> = {}) {
+  const folder = join(dir, `watched-${name}`);
+  mkdirSync(folder, { recursive: true });
+  const t0 = Date.now() - 2 * HOUR;
+  // What it watches changed once, an hour ago: after the last run that reported, before any run here.
+  const changed = new Date(t0 + HOUR);
+  writeFileSync(join(folder, "notes.md"), "a change\n");
+  utimesSync(join(folder, "notes.md"), changed, changed);
+  utimesSync(folder, changed, changed);
+  const at = new Date(t0).toISOString();
+  saveJobs([...loadJobs().filter((j) => j.name !== name), {
+    name, schedule: "every 30m", task: "Look at the notes.", created: at, enabled: true,
+    lastRun: at, lastReport: "what it said last time", lastReportAt: at, watch: [folder], noAgent: true, ...more,
+  }]);
+}
+const jobNow = (name: string) => loadJobs().find((j) => j.name === name)!;
+function setScript(name: string, script: string) {
+  saveJobs(loadJobs().map((j) => (j.name === name ? { ...j, script } : j)));
+  approveScript(name, script);
+}
+// One pass of the scheduler over the job, as it comes due: what the run came to.
+async function pass(name: string, signal?: AbortSignal): Promise<string> {
+  let outcome = "none";
+  const off = onEvent((e: any) => { if (e.type === "job" && e.name === name && e.outcome !== "running") outcome = e.outcome; });
+  try { await runJob(jobNow(name), signal); } finally { off(); }
+  return outcome;
+}
+
+test("a watch job whose run ended well isn't run again until what it watches changes", async () => {
+  watchJob("w-ok");
+  setScript("w-ok", "echo all looked at");
+  assert.equal(await pass("w-ok"), "reported");
+  assert.equal(await pass("w-ok"), "quiet", "nothing changed since: skipped");
+});
+
+test("a watch job whose run failed sees the same change on the next pass", async () => {
+  watchJob("w-fail"); // no agent and no script: the run fails
+  assert.equal(await pass("w-fail"), "failed");
+  setScript("w-fail", "echo looked at it now");
+  assert.equal(await pass("w-fail"), "reported", "the change it failed on is still there to see");
+  assert.equal(await pass("w-fail"), "quiet");
+});
+
+test("a watch job whose run was stopped sees the same change on the next pass", async () => {
+  watchJob("w-stop");
+  setScript("w-stop", "sleep 5");
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 300);
+  assert.equal(await pass("w-stop", stop.signal), "failed");
+  setScript("w-stop", "echo looked at it now");
+  assert.equal(await pass("w-stop"), "reported");
+});
+
+test("a watch job cut off by the outpost closing sees the same change on the next pass", async () => {
+  watchJob("w-closed");
+  setScript("w-closed", "sleep 5");
+  const stop = new AbortController();
+  setTimeout(() => { markCampClosing(true); stop.abort(); }, 300);
+  try { assert.equal(await pass("w-closed", stop.signal), "failed"); } finally { markCampClosing(false); }
+  setScript("w-closed", "echo looked at it now");
+  assert.equal(await pass("w-closed"), "reported");
+});
+
+test("a watch job the outpost went down under after its slot was stamped sees the change when it next runs", async () => {
+  watchJob("w-down");
+  setScript("w-down", "echo looked at it now");
+  const before = claimJob("w-down");
+  assert.ok(before, "handed out: lastRun stamped now");
+  // …and the outpost dies here, the run never ending and its slot never handed back.
+  assert.equal(await pass("w-down"), "reported");
+});
+
+test("a watch job that keeps failing runs once per slot, not on every tick", () => {
+  watchJob("w-again");
+  assert.ok(claimJob("w-again"), "due: handed out");
+  assert.equal(claimJob("w-again"), null, "the same slot isn't handed out twice, however its run ends");
 });

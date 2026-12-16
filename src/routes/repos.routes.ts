@@ -42,11 +42,13 @@ export function openPulls(read: Pulls, team: TeamPulls = { fetched: "", login: "
 }
 export type OpenPulls = ReturnType<typeof openPulls>;
 const PULLS_FRESH_MS = 60_000; // older than this, opening the list asks GitHub again, behind the answer
-// Read both again without anyone waiting, and say so when done (even when nothing changed, so the
-// page's "Checked" time moves on).
+// Read both again without anyone waiting, and say so when done if anything moved (when nothing else
+// changed, so the page's "Checked" time moves on). While GitHub is left alone after a failure nothing
+// moves, and nothing is said: the page asks again on hearing it, which would ask again here.
 function refreshPullsBehind() {
+  const was = JSON.stringify([pulls(), teamPulls()]);
   void Promise.all([freshPulls(PULLS_FRESH_MS), freshTeamPulls(PULLS_FRESH_MS)])
-    .then(() => emit({ type: "changed", what: "prs" }), () => { /* the next look tries again */ });
+    .then((now) => { if (JSON.stringify(now) !== was) emit({ type: "changed", what: "prs" }); }, () => { /* the next look tries again */ });
 }
 
 export const reposRoutes: Route[] = [

@@ -26,7 +26,7 @@ export type FileNode = { kind: "file"; id: string; who: string; path: string; ch
 // opens: the line its run opens with, kept first in the run (placeOpening).
 export type NoticeNode = { kind: "notice"; id: string; text: string; kept?: string; opens?: true };
 // Auto chose a model for a crew member, or switched part-way: which, under what preference, and why.
-export type RouteNode = { kind: "route"; id: string; who: string; model: string; effort?: string; choice: string; reason: string; switched: boolean };
+export type RouteNode = { kind: "route"; id: string; who: string; model: string; effort?: string; choice: string; reason: string; switched: boolean; time?: string };
 const notice = (id: string, kept: string): NoticeNode => ({ kind: "notice", id, text: shown(kept), kept });
 export type SysNode = { kind: "sys"; id: string; text: string };
 export type SteerNode = { kind: "steer"; id: string; text: string }; // what you said to it while it worked
@@ -73,11 +73,12 @@ export type ExpNode = {
   kind: "exp"; id: string; expId: string; task: string; source: "user" | "direct" | "job"; job?: string; followUp: boolean;
   thread?: string; // the conversation it belongs to (jobs have none)
   attachments: Attached[]; time: string; nodes: FeedNode[];
-  end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean; provisional?: boolean } | null; // null: still running. repo: it had a linked git repository with a remote to work in; provisional: closed synthetically by closeRuns and may be superseded by an authoritative end
+  end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean; provisional?: boolean; next?: NextStepOffer } | null; // null: still running. repo: it had a linked git repository with a remote to work in; provisional: closed synthetically by closeRuns and may be superseded by an authoritative end; next: the next step it offered, sent with a button, until the conversation moves on
   feedback?: { rating: "up" | "down"; note?: string; kept?: string }; // what you said about it once it finished
   adhd?: boolean; // written with ADHD-style replies on: its answer is badged ADHD'ed
   procs?: ProcChip[]; // background processes started at the top of the run, not by a quest
 };
+export type NextStepOffer = NonNullable<EventOf<"expedition_end">["next"]>;
 export type FeedNode = MsgNode | ToolNode | FileNode | PlanNode | NoticeNode | RouteNode | SysNode | SteerNode | AskNode | QuestNode | ExpNode;
 
 // A running expedition: where its card is, its quests by id, and who is working in it.
@@ -225,6 +226,8 @@ function startExpedition(s: FeedState, e: EventOf<"expedition_start">) {
     kind: "exp", id: `x${e.seq}`, expId: e.id, task: e.task, source: e.source, job: e.job, followUp: !!e.replyTo, thread: e.thread,
     attachments: e.attachments ?? [], time: e.time, nodes: [], end: null, ...(e.adhd ? { adhd: true } : {}),
   };
+  // The conversation moves on: a next step an earlier run offered can't be sent from its button any more.
+  if (e.thread) s.items = s.items.map((n) => (n.kind === "exp" && n.thread === e.thread && n.end?.next ? { ...n, end: { ...n.end, next: undefined } } : n));
   s.items = [...s.items, node];
   // A plain chat has nobody from the crew in it: the Quartermaster isn't planning anything.
   const crewless = e.source === "direct" || !!e.chat;
@@ -263,7 +266,7 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">, provisional =
   s.items = replaceNode(s.items, exp.node, (n) => n.kind !== "exp" ? n : {
     ...n,
     nodes: failed ? [...n.nodes, notice(`n${e.seq}`, keptEnd(e.text))] : n.nodes,
-    end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}), ...(provisional ? { provisional: true } : {}) },
+    end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}), ...(provisional ? { provisional: true } : {}), ...(e.next ? { next: e.next } : {}) },
   });
   if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));
   // Nothing it started outlives it (procs.service.ts stops them all), though their own "exited" may not have come.
@@ -454,7 +457,7 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
       break;
     case "route":
       finishLive(s, (k) => k === liveKey(e)); // a new model's words start a new message
-      place(s, { kind: "route", id: `r${e.seq}`, who: e.who, model: e.model, ...(e.effort ? { effort: e.effort } : {}), choice: e.choice, reason: e.reason, switched: e.switched }, e.questId, e.expeditionId);
+      place(s, { kind: "route", id: `r${e.seq}`, who: e.who, model: e.model, ...(e.effort ? { effort: e.effort } : {}), choice: e.choice, reason: e.reason, switched: e.switched, ...(e.time ? { time: e.time } : {}) }, e.questId, e.expeditionId);
       break;
     case "dispatch": addDispatch(s, e); break;
     case "quest_tree": {

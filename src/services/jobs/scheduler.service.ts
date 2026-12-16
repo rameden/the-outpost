@@ -317,15 +317,22 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
   // Mark first: the next run time moves on before any work starts, so a crash can't run it twice.
   if (!opts.claimed) updateJob(job.name, { lastRun: started.toISOString() });
   // Cheap gate, only for a job that asked for it (job.watch): when nothing it watches has changed
-  // since the last run, stay quiet without a Quartermaster pass. Every other job always runs, and
-  // so does any run you asked for.
-  if (!opts.asked && nothingChanged(job, previousRun)) {
+  // since the last run that ended well, stay quiet without a Quartermaster pass. Every other job
+  // always runs, and so does any run you asked for. Not since the last run: lastRun is stamped
+  // before the run, so one that failed, was stopped or was cut off would otherwise lose the change.
+  if (!opts.asked && nothingChanged(job, job.seenUpTo ?? job.lastReportAt ?? previousRun)) {
     emit({ type: "job", name: job.name, outcome: "quiet" });
     return;
   }
+  // The run ended well: what the job watches has been looked at up to when it started.
+  const seen = job.watch?.length ? { seenUpTo: started.toISOString() } : {};
+  const quiet = () => {
+    if (job.watch?.length) updateJob(job.name, seen);
+    emit({ type: "job", name: job.name, outcome: "quiet" });
+  };
   const report = (text: string) => {
     toInbox(`${dateTime(started)} · ${job.name}`, text);
-    updateJob(job.name, { lastReport: text.slice(0, 3000), lastReportAt: started.toISOString() });
+    updateJob(job.name, { lastReport: text.slice(0, 3000), lastReportAt: started.toISOString(), ...seen });
     notify(`${OUTPOST.name}: ${job.name}`, text);
     emit({ type: "job", name: job.name, outcome: "reported", text });
   };
@@ -340,12 +347,12 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       }
       if (ran.kind === "failed") throw new Error(ran.why);
       if (ran.kind === "skip") {
-        emit({ type: "job", name: job.name, outcome: "quiet" });
+        quiet();
         return;
       }
       if (job.noAgent) {
         // The script is the whole job: what it printed is the report, and no model is called.
-        if (isQuiet(ran.text)) emit({ type: "job", name: job.name, outcome: "quiet" });
+        if (isQuiet(ran.text)) quiet();
         else report(ran.text);
         return;
       }
@@ -382,7 +389,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       return; // a half-finished run isn't a report
     }
     if (isQuiet(result.text)) {
-      emit({ type: "job", name: job.name, outcome: "quiet" });
+      quiet();
       return;
     }
     report(result.text.trim());

@@ -13,9 +13,10 @@ import { Fold } from "./Fold.tsx";
 import { NowLines } from "./NowLines.tsx";
 import { Row } from "./Row.tsx";
 
-// Who a stretch is by, and when it began: from its first line that says.
+// Who a stretch is by, and when it began: from its first line that says. Picking the model counts,
+// so a stretch that has only done that yet shows its time rather than a blank cell.
 export const whoOf = (steps: StepsNode): string | undefined => steps.nodes.find((n): n is FeedNode & { who: string } => "who" in n)?.who;
-const startOf = (steps: StepsNode) => steps.nodes.find((n) => n.kind === "tool" && n.time);
+const startOf = (steps: StepsNode) => steps.nodes.find((n): n is FeedNode & { kind: "tool" | "route" } => (n.kind === "tool" || n.kind === "route") && !!n.time)?.time;
 
 // children: what stays under the row whether it's open or not (the browsing row, when the stretch is on a page).
 // lead: under a plan, everything the lead did and noted while the plan ran, as the one row (Log.tsx):
@@ -27,14 +28,14 @@ export function OwnRow({ steps, now, lead, view, children }: { steps: StepsNode;
   const notes = steps.nodes.filter((n) => n.kind === "notice");
   const acts = steps.nodes.filter((n) => n.kind !== "notice");
   const sum = summarize(acts);
-  const first = startOf(steps);
+  const began = startOf(steps);
   const note = notes.at(-1);
   const did = acts.length > 0 ? sum.text : "";
   return (
     <div className={cx("lg-step", open && "open")}>
       <Row
         state={now ? "working" : "past"}
-        time={!lead && first?.kind === "tool" && first.time ? clock(first.time) : undefined}
+        time={!lead && began ? clock(began) : undefined}
         who={whoOf(steps)}
         what={<>
           {note?.kind === "notice" ? note.kept ?? note.text : did}

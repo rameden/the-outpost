@@ -48,6 +48,7 @@ export type SentRequest = {
   workspaces?: Record<string, Workspace>;
   review?: boolean;
   plan?: { text: string; ask: string };
+  step?: { id: string; who: string; brief: string; label: string; size?: "small" | "full" }; // a next step offered at the end of a run, sent with its button (nextstep.service.ts)
   aside?: boolean;
   editable: boolean;
   goal?: { thread: string; set: string };

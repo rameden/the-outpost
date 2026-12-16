@@ -191,6 +191,16 @@ test("the lead's own calls are a row that opens to them, and whatever else a run
   expect([...own.parentElement!.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual([`readdocs/git.md${at(5)}`, "rungit status"]); // the same minute: said once
 });
 
+test("the lead's row shows when it began from picking the model, before its first call comes in", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, start("o1"),
+    { type: "route", ...qm, model: "claude-opus-5-5", choice: "auto", trigger: "start", reason: "a plan", switched: false, expeditionId: "o1", at: 3 });
+  expect(rows()).toEqual([[at(3), "Quartermaster", "Picked a model", "working", ""]]);
+  send(store, { type: "tool", ...qm, tool: "read_file", input: "docs/git.md", expeditionId: "o1", at: 5 });
+  expect(rows()[0][0]).toBe(at(3));
+});
+
 test("a step that's on a page in the browser keeps the feed's browsing row under its lines", () => {
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
