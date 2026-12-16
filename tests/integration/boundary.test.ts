@@ -524,6 +524,14 @@ test("the sandbox profile: nothing is mounted, and the working folder and the re
   assert.doesNotMatch(sandboxProfile({ writable: [] }), /file-write-unlink/);
 });
 
+// SB12. Not tried live: sending an AppleEvent to an app would raise macOS's Automation prompt
+// wherever the rule didn't hold. That the profile still starts a command is every live test here.
+test("the sandbox profile: no AppleEvents, so osascript can't have Terminal (or any app) run something outside the sandbox", () => {
+  const profile = sandboxProfile({ writable: [camp] }).split("\n");
+  assert.ok(profile.includes("(deny appleevent-send)"));
+  assert.ok(profile.indexOf("(deny appleevent-send)") > profile.indexOf("(allow default)"), "after the allow, so it wins");
+});
+
 // SB2: a repository made in a temp folder (where git's config can be written), with a config that
 // names a program, brought into the project by moving the folder it is in.
 test("live: a sandboxed command can't swap the project, or a repository in it, for one made in a temp folder, nor mount one there; one moved in beside them runs nothing when the camp runs git", { skip: !live }, async () => {

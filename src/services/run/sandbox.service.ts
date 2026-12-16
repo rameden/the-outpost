@@ -276,6 +276,10 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // outside this sandbox, with the network and every file. A command could otherwise make a
     // small .app in its own folder and open it. `open` fails with error -54 instead.
     "(deny lsopen)",
+    // Nor through AppleEvents: `osascript -e 'tell application "Terminal" to do script …'` would
+    // have an app that's already running do it, outside this sandbox. Only macOS's Automation
+    // prompt stood in the way, and an app that already has that permission isn't asked again.
+    "(deny appleevent-send)",
     // Nothing mounted: a command could otherwise fill a disk image in a temp folder (a repository
     // with a config and hooks of its own, say) and have it mounted over the project or a folder in
     // it, which no rule about writing files sees. hdiutil and diskutil fail instead.
