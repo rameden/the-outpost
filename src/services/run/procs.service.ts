@@ -183,7 +183,13 @@ function textFrom(p: Live, from: number): { text: string; lost: number } {
 export const PORT_POOL = { from: 3100, to: 3999 };
 const PORT_TRIES = 64;
 const handedOut = new Map<number, string>(); // port → the process it's for ("" while it's being checked)
-let lastPort = PORT_POOL.from - 1;
+// Where the walk round the pool starts: somewhere in it at random, not its first port. Every process
+// that hands ports out (each outpost on the machine, each test file run side by side) keeps its own
+// walk, and a port is only free between the check and the server's listen: all starting at the
+// first port, two of them starting servers at once were handed the same one, and the second
+// server's listen failed.
+const startOfWalk = () => PORT_POOL.from - 1 + Math.floor(Math.random() * (PORT_POOL.to - PORT_POOL.from + 1));
+let lastPort = startOfWalk();
 
 // Whether nothing on this machine listens on port at host (any address, without one).
 const freeAt = (port: number, host?: string) => new Promise<boolean>((ok) => {
@@ -656,13 +662,14 @@ const safe = (s: string) => s.replace(/[^\w.-]+/g, "_").slice(0, 80) || "solo";
 const signalNumber = (sig: NodeJS.Signals): number | undefined => osConstants.signals[sig];
 
 // For tests: forget everything (after stopping what's running).
-export async function resetProcsForTests(): Promise<void> {
+// from: the port the walk round the pool tries first (else somewhere at random, as at the start).
+export async function resetProcsForTests(o: { from?: number } = {}): Promise<void> {
   await stopProcs("all", undefined, 200);
   procs.clear();
   forgotten.clear();
   runOver.clear();
   handedOut.clear();
-  lastPort = PORT_POOL.from - 1;
+  lastPort = o.from !== undefined ? o.from - 1 : startOfWalk();
   endedAtRestart.clear();
   next = 0;
 }

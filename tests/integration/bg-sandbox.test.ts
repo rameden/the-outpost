@@ -85,7 +85,7 @@ test("macOS: a sandboxed background server listens and is reached, without askin
   assert.ok(id, reply);
   assert.equal(asked.length, before, "it ran in the sandbox, so nobody was asked");
   const up = await waitFor(id!, { port: "any", timeoutSec: 15 });
-  assert.ok(up?.port, `serving: ${JSON.stringify(up)}`);
+  assert.ok(up?.port, `serving: ${JSON.stringify(up)}\n${readOutput(id!, "test", { since: "all" })?.text}`);
   assert.equal(await get(up!.port!), "hi from the sandbox");
   await stopProcs("all", "done", 500);
 });
@@ -122,7 +122,7 @@ test("Linux: a background server asks to run outside the sandbox, saying why, an
   const id = idOf(reply)!;
   assert.ok(id, reply);
   const up = await waitFor(id, { port: "any", timeoutSec: 15 });
-  assert.ok(up?.port, `serving: ${JSON.stringify(up)}`);
+  assert.ok(up?.port, `serving: ${JSON.stringify(up)}\n${readOutput(id!, "test", { since: "all" })?.text}`);
   assert.equal(await get(up!.port!), "hi from the sandbox", "outside the sandbox, it's reached");
   await stopProcs("all", "done", 500);
 });

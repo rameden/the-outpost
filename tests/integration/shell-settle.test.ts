@@ -82,6 +82,16 @@ test("Stop comes back with a detached process still running", async () => {
   await stopHolder(holderOf(out));
 });
 
+test("a Stop that comes while the command is being started stops it, rather than being missed", async () => {
+  // (CI-1: an abort between the check for one and the listener for it was lost, and the command ran on.)
+  const stop = new AbortController();
+  const started = Date.now();
+  const going = runShell("sleep 20", { signal: stop.signal, cwd: process.cwd() });
+  stop.abort(); // before runShell has got past starting it
+  assert.match(await going, /^Stopped by the user\./);
+  assert.ok(Date.now() - started < 10_000, "it didn't run to its end");
+});
+
 test("the ordinary cases are as they were", async () => {
   let exits = 0;
   assert.equal(await runShell("echo plain", { onExit: () => { exits++; } }), "plain");

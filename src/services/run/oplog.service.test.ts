@@ -1,6 +1,6 @@
 // The journal of what a task changed: which runs a reply picks up from when a crew member has had
 // more than one run in a conversation, and what's left on record when the outpost closes mid-call.
-import { test, after } from "node:test";
+import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -9,6 +9,9 @@ enterSandbox("oplog");
 const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, endRunsOf, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
 const { runShell, rl } = await import("../../tools/tools.tool.ts");
 after(() => { markCampClosing(false); rl.close(); });
+// The outpost-closing flag is put back after every test: left set by one that failed part-way, every
+// journaled call in the tests after it would be taken as cut off, and they'd fail with it.
+afterEach(() => markCampClosing(false));
 
 const journalOf = (task: string) => `${OPS_DIR}/${task.replace(/[^\w.-]+/g, "_")}.jsonl`;
 const push = { command: "git push origin main" };

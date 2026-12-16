@@ -433,6 +433,10 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     // More memory than one command may hold (memlimit.service.ts): stopped, and told why.
     watchMemory(child, (note) => kill(note));
     signal?.addEventListener("abort", onAbort, { once: true });
+    // A Stop (or the outpost closing) that came while the command was being started, after the
+    // check above, has already fired: it would never reach the listener, and the command would run
+    // on to its end or the time limit. It's stopped now instead.
+    if (signal?.aborted) onAbort();
     const finish = (text: string) => {
       clearTimeout(timer);
       clearTimeout(pipesTimer);
