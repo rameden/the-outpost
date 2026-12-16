@@ -302,14 +302,16 @@ export interface CrewTagProps extends React.ButtonHTMLAttributes<HTMLButtonEleme
   meta?: React.ReactNode;
   /** The member whose page is open. */
   current?: boolean;
+  /** The member's own picture or icon, drawn in place of the colour swatch. */
+  mark?: React.ReactNode;
   children: React.ReactNode;
 }
 
-/** A crew member's swatch, name and what they're doing, as a button that opens their page. */
-export function CrewTag({ crew, meta, current, className, children, ...rest }: CrewTagProps) {
+/** A crew member's swatch (or own mark), name and what they're doing, as a button that opens their page. */
+export function CrewTag({ crew, meta, current, mark, className, children, ...rest }: CrewTagProps) {
   return (
-    <button type="button" {...rest} className={cx("pc-crew", className)} data-crew={crew} aria-current={current || undefined}>
-      {children}{meta !== undefined && <> <span className="pc-meta">{meta}</span></>}
+    <button type="button" {...rest} className={cx("pc-crew", mark != null && "pc-crew--mark", className)} data-crew={crew} aria-current={current || undefined}>
+      {mark != null && <span className="pc-crew__mark" aria-hidden="true">{mark}</span>}{children}{meta !== undefined && <> <span className="pc-meta">{meta}</span></>}
     </button>
   );
 }

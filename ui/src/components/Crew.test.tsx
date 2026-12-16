@@ -103,7 +103,7 @@ test("with a decoration on, each crew member wears its costume over their icon, 
     const avatars = container.querySelectorAll(".member .avatar");
     expect(avatars.length).toBe(2);
     for (const a of avatars) {
-      expect(a.getAttribute("aria-hidden")).toBe("true");
+      expect(a.closest("[aria-hidden=\"true\"]")).not.toBeNull(); // the tag's mark hides it from screen readers
       expect(a.querySelector("svg.costume .costume-santa")).not.toBeNull();
     }
     expect(screen.getByRole("button", { name: "Open Scout's page" })).toBeTruthy();
@@ -149,7 +149,7 @@ test("the cards have a line over them with the tally, the + as a card after the 
   expect(onAdd).toHaveBeenCalledTimes(1);
   // A card is the crew member's tag (picture, name and what they're doing), then their model and level.
   const scout = screen.getByRole("button", { name: "Open Scout's page" });
-  expect([...scout.children].map((c) => c.className)).toEqual(["member-who", "pc-meta"]);
+  expect([...scout.children].map((c) => c.className)).toEqual(["pc-crew__mark", "member-who", "pc-meta"]);
   expect(scout.nextElementSibling!.className).toBe("member-kit");
   fireEvent.click(screen.getByRole("button", { name: "Show less about the crew" }));
   expect(bar().classList.contains("slim")).toBe(true);

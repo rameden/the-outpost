@@ -13,7 +13,7 @@
 /* A crew member: their tag, and opened up, their model and level under it. Whoever is out has a
    solid 2px edge in their colour all the way round; whoever is waiting on you, in the accent. */
 .member { --c: var(--c-other); min-width: 0; display: grid; gap: 4px; }
-.member > .pc-crew { width: 100%; box-sizing: border-box; grid-template-columns: 10px minmax(0, max-content) minmax(0, 1fr); }
+.member > .pc-crew { width: 100%; box-sizing: border-box; grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr); }
 .member.active > .pc-crew { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
 .member.waiting > .pc-crew { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .member-who { display: flex; align-items: center; gap: 6px; min-width: 0; }
