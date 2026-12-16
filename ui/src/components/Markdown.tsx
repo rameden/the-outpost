@@ -170,7 +170,7 @@ const CodeBlock = memo(function CodeBlock({ code, lang, closed }: { code: string
       {coloured !== null
         ? <pre><code className="hljs" data-lang={lang} dangerouslySetInnerHTML={{ __html: coloured }} /></pre>
         : <pre><code>{code}</code></pre>}
-      <CopyButton className="code-copy" text={code} label="Copy the code" />
+      <CopyButton className="icon-btn code-copy" text={code} label="Copy the code" />
     </div>
   );
 });

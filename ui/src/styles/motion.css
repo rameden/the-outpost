@@ -15,7 +15,8 @@
   .drawer { animation: drawer-in 240ms var(--ease); }
   .presence.leaving .drawer-backdrop { animation: fade-out var(--leave) ease-in forwards; }
   .presence.leaving .dialog { animation: dialog-out var(--leave) ease-in forwards; }
-  .presence.leaving .modal-layer { animation: fade-out var(--leave) ease-in forwards; } /* a part's modal (its own way in is the catalog's) */
+  .dialog.palette { animation-name: palette-in; }
+  .presence.leaving .dialog.palette { animation-name: palette-out; }
   .presence.leaving .drawer { animation: drawer-out var(--leave) ease-in forwards; }
   .presence.leaving .settings { animation: fade-out var(--leave) ease-in forwards; } /* Settings comes in with the catalog Overlay's own fade */
 
@@ -46,6 +47,8 @@
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes dialog-in { from { opacity: 0; transform: translate(-50%, -48.5%) scale(.98); } }
 @keyframes dialog-out { to { opacity: 0; transform: translate(-50%, -49%) scale(.985); } }
+@keyframes palette-in { from { opacity: 0; transform: translate(-50%, -8px) scale(.985); } }
+@keyframes palette-out { to { opacity: 0; transform: translate(-50%, -6px) scale(.99); } }
 @keyframes drawer-in { from { opacity: 0; transform: translateX(32px); } }
 @keyframes drawer-out { to { opacity: 0; transform: translateX(32px); } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }

@@ -1,19 +1,22 @@
 // Small pieces used across the panels.
 
 import { useState, type ReactNode } from "react";
-import { EmptyState, Icon as PartIcon, type ICONS } from "../parts/parts.tsx";
+import { ICONS } from "../parts/parts.tsx";
 
-// One set of line icons, so the chrome doesn't mix emoji and odd glyphs: the Parts Catalog's Icon.
-// It keeps the .icon class too, which the places that size an icon (a smaller one in a chip, say)
-// still go by. Decorative: the button around it carries the label.
+// One set of line icons, so the chrome doesn't mix emoji and odd glyphs: the Parts Catalog's
+// (parts/parts.tsx), drawn here at the app's .icon size. Decorative: the button around it carries the label.
 export type IconName = keyof typeof ICONS;
 export function Icon({ name }: { name: IconName }) {
-  return <PartIcon name={name} className="icon" />;
+  return (
+    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
 }
 
-// "Nothing here yet", with a title and a line of explanation: the catalog's EmptyState.
+// "Nothing here yet", with a title and a line of explanation.
 export function Empty({ title, children }: { title: string; children: ReactNode }) {
-  return <EmptyState title={title}>{children}</EmptyState>;
+  return <div className="empty"><b>{title}</b>{children}</div>;
 }
 
 // Two lines of text that open up when clicked.

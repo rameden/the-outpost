@@ -4,21 +4,25 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Presence } from "./Presence.tsx";
-import { Layer, useModalPart } from "./Dialog.tsx";
-import { Confirm as PartConfirm } from "../parts/parts.tsx";
+import { useModal } from "../hooks/useModal.ts";
 
-// The catalog's Confirm: Enter goes ahead and Escape is Cancel. The cursor starts on the act, or on
-// Cancel when the act is a danger. On the page's one stack, so Tab stays inside it and it's on top of
-// whatever asked. busy: the act is under way; ready={false}: it can't go ahead yet (nothing picked).
-export function Confirm({ title, children, action, danger, busy, ready, onConfirm, onCancel }: {
-  title: string; children: ReactNode; action: string; danger?: boolean; busy?: boolean; ready?: boolean; onConfirm: () => void; onCancel: () => void;
+export function Confirm({ title, children, action, danger, busy, onConfirm, onCancel }: {
+  title: string; children: ReactNode; action: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
-  const layer = useRef<HTMLDivElement>(null);
-  useModalPart(layer, ".pc-confirm", { onClose: onCancel });
+  const box = useRef<HTMLDivElement>(null);
+  useModal(box, { onClose: onCancel }); // focus on the button that goes ahead, Tab kept inside, Escape is Cancel
   return (
-    <Layer ref={layer} className="confirm-layer">
-      <PartConfirm title={title} action={action} danger={danger} busy={busy} ready={ready} onConfirm={onConfirm} onCancel={onCancel}>{children}</PartConfirm>
-    </Layer>
+    <>
+      <div className="drawer-backdrop" onClick={onCancel} />
+      <div className="dialog confirm" ref={box} role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body" tabIndex={-1}>
+        <h2 id="confirm-title">{title}</h2>
+        <div className="confirm-body" id="confirm-body">{children}</div>
+        <div className="dialog-actions">
+          <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+          <button type="button" data-autofocus className={danger ? "btn danger" : "btn primary"} disabled={busy} onClick={onConfirm}>{action}</button>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -45,7 +49,10 @@ export function ConfirmHost() {
   const no = useCallback(() => answer(false), [answer]);
   return (
     <Presence>{asked && (
-      <Confirm title={asked.title} action={asked.action} danger={asked.danger} onConfirm={yes} onCancel={no}>{asked.body && <p>{asked.body}</p>}{asked.more}</Confirm>
+      // Above whatever asked it, Settings included.
+      <div className="confirm-host">
+        <Confirm title={asked.title} action={asked.action} danger={asked.danger} onConfirm={yes} onCancel={no}>{asked.body && <p>{asked.body}</p>}{asked.more}</Confirm>
+      </div>
     )}</Presence>
   );
 }

@@ -6,7 +6,6 @@
 
 import * as React from "react";
 import { cx } from "../utils/format.ts";
-import { useModal as usePageModal } from "../hooks/useModal.ts"; // App patch (parts-sync.ts): one modal stack
 
 // ---------------------------------------------------------------------------
 // The app's 81 line icons, from ui/src/components/bits.tsx (24 grid, 1.8 stroke, round caps)
@@ -1040,15 +1039,13 @@ export interface ConfirmProps {
   danger?: boolean;
   /** The act is under way: the button waits and says so. */
   busy?: boolean;
-  /** App patch (parts-sync.ts). False: the act can't go ahead yet (nothing picked). Its button is disabled, without busy's spinner; Cancel stays. */
-  ready?: boolean;
   cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 /** A short yes-or-no before an act that can't be taken back. Enter does it, Escape cancels. */
-export function Confirm({ title, children, action, danger, busy, ready = true, cancelLabel = "Cancel", onConfirm, onCancel }: ConfirmProps) {
+export function Confirm({ title, children, action, danger, busy, cancelLabel = "Cancel", onConfirm, onCancel }: ConfirmProps) {
   const box = React.useRef<HTMLElement>(null);
   const titleId = React.useId();
   const bodyId = React.useId();
@@ -1059,7 +1056,7 @@ export function Confirm({ title, children, action, danger, busy, ready = true, c
   }, [danger]);
   const onKey = (ev: React.KeyboardEvent) => {
     if (ev.key === "Escape") { ev.stopPropagation(); onCancel(); }
-    if (ev.key === "Enter" && !(ev.target instanceof HTMLButtonElement) && !busy && ready) { ev.preventDefault(); onConfirm(); }
+    if (ev.key === "Enter" && !(ev.target instanceof HTMLButtonElement) && !busy) { ev.preventDefault(); onConfirm(); }
   };
   return (
     <>
@@ -1067,11 +1064,11 @@ export function Confirm({ title, children, action, danger, busy, ready = true, c
       <section ref={box} className="pc-dialog pc-confirm" role="alertdialog" aria-modal="true"
         aria-labelledby={titleId} aria-describedby={children ? bodyId : undefined} tabIndex={-1} onKeyDown={onKey}>
         <header className="pc-dialog__head"><h2 className="pc-dialog__title" id={titleId}>{title}</h2></header>
-        {children && <div className="pc-dialog__body" id={bodyId}>{/* App patch (parts-sync.ts): paragraphs of its own aren't put in a <p> */}{React.Children.toArray(children).every(c => typeof c === "string" || typeof c === "number") ? <p>{children}</p> : children}</div>}
+        {children && <div className="pc-dialog__body" id={bodyId}><p>{children}</p></div>}
         <footer className="pc-dialog__foot">
           <Button variant="quiet" className="pc-confirm__cancel" onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
           <Button variant={danger ? "danger" : "primary"} className="pc-confirm__go" onClick={onConfirm}
-            disabled={busy || !ready} aria-busy={busy || undefined}>{busy ? <><Spinner label="" />{action}</> : action}</Button>
+            disabled={busy} aria-busy={busy || undefined}>{busy ? <><Spinner label="" />{action}</> : action}</Button>
         </footer>
       </section>
     </>
@@ -1457,24 +1454,15 @@ export interface PaletteProps {
   onPick: (item: PaletteItem) => void;
   onClose: () => void;
   placeholder?: string;
-  /** App patch (parts-sync.ts). What's typed, kept by the caller, who narrows and ranks the items: they're shown as given. */
-  query?: string;
-  onQuery?: (query: string) => void;
-  /** App patch (parts-sync.ts). The palette's name. Default "Command palette". */
-  label?: string;
-  /** App patch (parts-sync.ts). Said when nothing matches. Default "Nothing matches." */
-  empty?: React.ReactNode;
 }
 
 /** ⌘K: one box to type in and a grouped list under it. Arrows, Home, End, Enter and Escape work in the box. */
-export function Palette({ items, onPick, onClose, placeholder = "Type a command or search", query, onQuery, label = "Command palette", empty = "Nothing matches." }: PaletteProps) {
-  const [own, setOwn] = React.useState("");
-  const q = query ?? own, setQ = onQuery ?? setOwn;
-  const list = React.useRef<HTMLDivElement>(null);
+export function Palette({ items, onPick, onClose, placeholder = "Type a command or search" }: PaletteProps) {
+  const [q, setQ] = React.useState("");
   const [at, setAt] = React.useState(0);
   const input = React.useRef<HTMLInputElement>(null);
   const listId = React.useId();
-  const shown = query !== undefined ? items : items.filter(it => it.label.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = items.filter(it => it.label.toLowerCase().includes(q.trim().toLowerCase()));
   const groups: string[] = [];
   shown.forEach(it => { if (!groups.includes(it.group)) groups.push(it.group); });
   const ordered = groups.flatMap(g => shown.filter(it => it.group === g));
@@ -1484,12 +1472,11 @@ export function Palette({ items, onPick, onClose, placeholder = "Type a command 
     input.current?.focus();
     return () => before?.focus?.();
   }, []);
-  React.useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [at, q]);
   const onKey = (ev: React.KeyboardEvent) => {
     const n = ordered.length;
     if (ev.key === "Escape") { ev.stopPropagation(); onClose(); return; }
     if (!n) return;
-    const go = { ArrowDown: (at + 1) % n, ArrowUp: (at - 1 + n) % n, Home: 0, End: n - 1, PageDown: Math.min(n - 1, at + 8), PageUp: Math.max(0, at - 8) } as Record<string, number>;
+    const go = { ArrowDown: (at + 1) % n, ArrowUp: (at - 1 + n) % n, Home: 0, End: n - 1 } as Record<string, number>;
     if (ev.key in go) { ev.preventDefault(); setAt(go[ev.key]); }
     if (ev.key === "Enter" && active) { ev.preventDefault(); onPick(active); }
   };
@@ -1497,16 +1484,16 @@ export function Palette({ items, onPick, onClose, placeholder = "Type a command 
   return (
     <>
       <div className="pc-scrim" onClick={onClose} />
-      <section className="pc-dialog pc-palette" role="dialog" aria-modal="true" aria-label={label}>
+      <section className="pc-dialog pc-palette" role="dialog" aria-modal="true" aria-label="Command palette">
         <div className="pc-palette__search">
           <Icon name="search" />
           <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
-            aria-activedescendant={active ? optId(active) : undefined} aria-label={label} placeholder={placeholder} value={q}
+            aria-activedescendant={active ? optId(active) : undefined} placeholder={placeholder} value={q}
             onChange={e => { setQ(e.target.value); setAt(0); }} onKeyDown={onKey} />
           <Kbd>esc</Kbd>
         </div>
-        <div className="pc-palette__list" id={listId} role="listbox" aria-label="Results" ref={list}>
-          {ordered.length === 0 && <p className="pc-palette__none">{empty}</p>}
+        <div className="pc-palette__list" id={listId} role="listbox" aria-label="Results">
+          {ordered.length === 0 && <p className="pc-palette__none">Nothing matches.</p>}
           {groups.map(g => (
             <div key={g} role="group" aria-label={g}>
               <div className="pc-menu__label">{g}</div>
@@ -1547,7 +1534,7 @@ export function ShortcutSheet({ groups, onClose }: ShortcutSheetProps) {
     <Dialog no="KEYS" title="Keyboard shortcuts" onClose={onClose} foot={<Button variant="primary" onClick={onClose}>Done</Button>}>
       <div className="pc-keys">
         {groups.map(g => (
-          <section key={g.title} aria-label={g.title /* App patch (parts-sync.ts): a named region */}>
+          <section key={g.title}>
             <h3 className="pc-label">{g.title}</h3>
             <dl>
               {g.items.map((it, i) => (
@@ -2407,11 +2394,47 @@ export function ContextMenu({ children, menu, label, className }: ContextMenuPro
 // Modals: one stack for Dialog, Confirm, Palette, Overlay and a modal Sheet
 // ---------------------------------------------------------------------------
 
-// App patch (parts-sync.ts): the page has one stack, hooks/useModal.ts, which the app's own overlays
-// (Settings, Orbit, Trail, Constellation, Standup) are on too, so only the top one takes Escape.
-/** Puts a modal on the page's one stack: only the top one takes Escape and keeps Tab inside itself. Focus goes back where it was when it closes. Returns its depth (0 for the first). */
+const modalStack: number[] = [];
+const modalSubs = new Set<() => void>();
+let modalSeq = 0;
+const tellModals = () => modalSubs.forEach(f => f());
+
+/** Puts a modal on the stack. Only the top one takes Escape and keeps Tab inside itself; the ones under it go inert. Focus goes back where it was when it closes. Returns its depth (0 for the first). */
 export function useModal(box: React.RefObject<HTMLElement | null>, onClose: () => void, active = true) {
-  return usePageModal(box, { onClose, active });
+  const me = React.useRef(0);
+  if (!me.current) me.current = ++modalSeq;
+  const close = React.useRef(onClose); close.current = onClose;
+  const [depth, setDepth] = React.useState(0);
+  React.useEffect(() => {
+    if (!active) return;
+    const id = me.current, before = document.activeElement as HTMLElement | null;
+    modalStack.push(id);
+    const sync = () => {
+      const top = modalStack[modalStack.length - 1] === id;
+      setDepth(modalStack.indexOf(id));
+      const el = box.current as (HTMLElement & { inert?: boolean }) | null;
+      if (el) { el.inert = !top; if (top) el.removeAttribute("aria-hidden"); else el.setAttribute("aria-hidden", "true"); }
+    };
+    modalSubs.add(sync); tellModals();
+    const key = (e: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== id || !box.current) return;
+      if (e.key === "Escape") { e.preventDefault(); close.current(); return; }
+      if (e.key !== "Tab") return;
+      const all = Array.from(box.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(n => n.offsetParent !== null || n === document.activeElement);
+      if (!all.length) { e.preventDefault(); box.current.focus(); return; }
+      const first = all[0], last = all[all.length - 1], now = document.activeElement;
+      if (e.shiftKey && (now === first || !box.current.contains(now))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (now === last || !box.current.contains(now))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      const at = modalStack.indexOf(id); if (at >= 0) modalStack.splice(at, 1);
+      modalSubs.delete(sync); tellModals();
+      if (before && document.contains(before)) before.focus?.();
+    };
+  }, [active, box]);
+  return depth;
 }
 
 // ---------------------------------------------------------------------------

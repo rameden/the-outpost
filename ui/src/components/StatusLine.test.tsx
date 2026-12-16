@@ -18,7 +18,7 @@ test("a plain line shows for about four seconds; an error stays until dismissed;
   act(() => tell(store, "Rated 👍"));
   act(() => tell(store, "Couldn't find src/a.ts in the folders attached here.", true));
   expect(within(line).getByText("Rated 👍")).toBeTruthy();
-  expect(within(line).getByText("Couldn't find src/a.ts in the folders attached here.").closest(".pc-statusline__item")!.getAttribute("data-tone")).toBe("bad");
+  expect(within(line).getByText("Couldn't find src/a.ts in the folders attached here.").parentElement!.className).toBe("status-msg bad");
   expect(store.getState().items.map((n) => n.kind === "sys" && n.text)).toEqual(["Rated 👍", "Couldn't find src/a.ts in the folders attached here."]);
 
   act(() => { vi.advanceTimersByTime(3900); });
@@ -35,7 +35,7 @@ test("a plain line shows for about four seconds; an error stays until dismissed;
 test("lines that come one after another each get their own few seconds, and only the last three are kept", () => {
   const store = createFeedStore();
   render(<StatusLine />);
-  const texts = () => [...screen.getByRole("status").querySelectorAll(".pc-statusline__text")].map((s) => s.textContent);
+  const texts = () => [...screen.getByRole("status").querySelectorAll(".status-msg > span")].map((s) => s.textContent);
   act(() => tell(store, "one"));
   act(() => { vi.advanceTimersByTime(2000); });
   act(() => { tell(store, "two"); tell(store, "three"); tell(store, "four"); });
