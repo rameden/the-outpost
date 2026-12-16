@@ -555,7 +555,9 @@ test("a project's folders hold the conversations filed in them; new ones are nam
   const patch = vi.fn();
   render(<History S={{ ...S, history: filed } as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={vi.fn()} patch={patch} onNewProject={vi.fn()} onEditProject={vi.fn()} />);
   const web = project("mi-web-app");
-  // Folders first, each with what's in it; the loose conversation after them.
+  // The loose conversation first; the folders under it, each with what's in it.
+  const top = [...web.querySelector(".hist-list")!.children].map((li) => li.querySelector(".hist-title, .hist-agent-name")?.textContent);
+  expect(top).toEqual(["Fix the build", "Copy", "Dev"]);
   const copy = within(web).getByRole("button", { name: /^Copy/ }).closest("li")!;
   expect(within(copy).getByRole("button", { name: /^Launch copy/ })).toBeTruthy();
   expect(within(web).getByText(/Drag a conversation here/)).toBeTruthy(); // Dev is empty

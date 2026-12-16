@@ -307,7 +307,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   const section = (p: Project) => {
     const list = grouped.get(p.id) ?? [];
     const open = !closed.includes(p.id);
-    // A conversation in one of the project's folders is listed in it; the rest are loose below them.
+    // A conversation in one of the project's folders is listed in it; the rest are loose, above the folders.
     const cats = p.categories ?? [];
     const loose = list.filter((c) => !c.category || !cats.some((f) => f.id === c.category));
     // The Quartermaster's conversations are listed as they are; a direct chat with a crew member
@@ -467,9 +467,10 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         </header>
         {open && (list.length || cats.length || adding
           ? <ul className="hist-list">
+              {/* Chats in no folder first, then the folders under them. */}
+              {shown.map((c) => row(c))}{[...byAgent].map(group)}
               {cats.map(folder)}
               {adding && <li className="hist-agent hist-folder">{nameField(`Name the new folder in ${p.name}`)}</li>}
-              {shown.map((c) => row(c))}{[...byAgent].map(group)}
             </ul>
           : <div className="hist-empty">No conversations yet.</div>)}
         {open && own.length > shown.length && (
