@@ -30,6 +30,7 @@ import { flag, optionalText, sent, text, whole } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 import { warmLinked } from "../services/code/repomap.service.js";
+import { lspOn } from "../services/code/lsp.service.js";
 
 
 // A project archived: its rules go to the rule archive with it, at once (ruleopt.service.ts).
@@ -239,9 +240,9 @@ export const projectsRoutes: Route[] = [
     const link = findLink(body.name);
     if (!link) return send(res, 404, { ok: false });
     const on = body.on === true, withoutSandbox = on && body.withoutSandbox === true;
-    const loosens = (on && !link.lsp?.on) || (withoutSandbox && !link.lsp?.withoutSandbox);
+    const loosens = (on && !lspOn(link)) || (withoutSandbox && !link.lsp?.withoutSandbox);
     if (loosens && !fromHere(req)) throw refuse(403, onlyHere("A folder's language servers are turned on", "From here you can turn them off."));
-    const ok = setLinkLsp(body.name, on ? { on, withoutSandbox } : null);
+    const ok = setLinkLsp(body.name, { on, withoutSandbox });
     if (ok) emit({ type: "changed", what: "links" });
     return send(res, ok ? 200 : 404, { ok });
   }),

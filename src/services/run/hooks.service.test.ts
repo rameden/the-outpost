@@ -188,11 +188,11 @@ test("PostEdit: the folder's language server comes first, with only the errors t
     assert.doesNotMatch(out, /already there/);
     assert.ok(out.indexOf("the edit's") < out.indexOf("hook ran"), "the server's word comes before the hooks'");
     // Off: no server's word.
-    setLinkLsp(link.name, null);
+    setLinkLsp(link.name, { on: false });
     const off = String(await inQuest(() => write.run!({ path: `${L}/m.ts`, content: "ERR(another)\n" })));
     assert.doesNotMatch(off, /language server/);
   } finally {
-    setLinkLsp(link.name, null);
+    setLinkLsp(link.name, { on: false });
     lsp.killLspServersNow();
   }
 });
