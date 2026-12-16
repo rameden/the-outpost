@@ -212,7 +212,7 @@ test("what the crew proposed to remember is approved or dropped on its card, wit
   const { refresh, setView } = show({ S });
   expect(screen.getByRole("status").textContent).toMatch(/^2 waiting on you\./);
   const box = section("Memory");
-  expect(box.getAllByRole("heading")[0].textContent).toBe("Memory 2");
+  expect(box.getByRole("heading").textContent).toBe("Memory 2");
   expect(box.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["Suggested for About you", "A shorter version of Scribe's memory"]);
   fireEvent.click(box.getByRole("button", { name: "Open Memory" }));
   expect(setView).toHaveBeenCalledWith({ kind: "memory" });
@@ -225,7 +225,7 @@ test("skills the lead proposed are approved or rejected here", async () => {
   const S = camp({ skills: [{ owner: "scribe", name: "release-notes", reason: "It worked twice.", proposed: "Write them from the merged pull requests." }] });
   const { refresh } = show({ S });
   const box = section("Skills");
-  expect(box.getAllByRole("heading")[0].textContent).toBe("Skills 1"); // then each proposal's own
+  expect(box.getByRole("heading").textContent).toBe("Skills 1");
   expect(box.getByText("Write them from the merged pull requests.")).toBeTruthy();
   fireEvent.click(box.getByRole("button", { name: "Approve" }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));

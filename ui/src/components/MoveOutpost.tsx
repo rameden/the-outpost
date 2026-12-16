@@ -45,7 +45,7 @@ export function MoveOutpost({ id, title, onMoved, onClose }: {
   const why = failed ?? choices?.refusal ?? (none ? "There's no other outpost on this machine yet. Make one from the star chart first." : null);
   return createPortal(
     <div className="confirm-host">
-      <Confirm title={`Move "${title}" to another outpost?`} action={busy ? "Moving…" : "Move"} busy={busy} ready={!!picked && !why} onConfirm={go} onCancel={onClose}>
+      <Confirm title={`Move "${title}" to another outpost?`} action={busy ? "Moving…" : "Move"} busy={busy || !picked || !!why} onConfirm={go} onCancel={onClose}>
         {!choices && !failed && <p className="meta">Looking for the other outposts…</p>}
         {why && <p role="alert">{why}</p>}
         {choices && !why && (

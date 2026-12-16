@@ -4,8 +4,6 @@ import type { PlanRecord } from "../../../src/services/run/plan-agent.service.ts
 import type { PlanSelection } from "../../../src/shared/chatgpt-plan.ts";
 import { api, unlockPlan } from "../services/api.service.ts";
 import { chatgptPlan } from "../services/chatgpt-plan.service.ts";
-import { Dialog } from "../components/Dialog.tsx";
-import { Button, Field, Input, Select, Stamp, TextArea } from "../parts/parts.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { ChatGPTPlanLabel, ChatGPTPlanPaused } from "./ChatGPTPlanRun.tsx";
 
@@ -25,7 +23,7 @@ export function OwnerModels({ S, refresh }: { S: CampState; refresh: () => void 
   return <>
     {(available || signOutOnly) && !open && <section className="prov plan-card">
       {signOutOnly ? <p>The ChatGPT plan is off, but an account may still be signed in on this outpost.</p> : null}
-      <Button small disabled={!!code} onClick={() => void unlock()}>{signOutOnly ? "Unlock to sign out of ChatGPT plan" : "Unlock ChatGPT plan"}</Button>
+      <button type="button" className="btn small" disabled={!!code} onClick={() => void unlock()}>{signOutOnly ? "Unlock to sign out of ChatGPT plan" : "Unlock ChatGPT plan"}</button>
       {code && <p>Check the local desktop prompt for {code}. Only allow a matching code.</p>}
       {error && <p role="alert">Access denied. Use the local browser and desktop confirmation.</p>}
     </section>}
@@ -35,7 +33,7 @@ export function OwnerModels({ S, refresh }: { S: CampState; refresh: () => void 
 
 export function PlanPilot() {
   const [open, show] = useState(false);
-  return <><Button small onClick={() => show(true)}>Plan pilot</Button>
+  return <><button type="button" className="btn small" onClick={() => show(true)}>Plan pilot</button>
     {open && <PilotWindow close={() => show(false)} />}</>;
 }
 const base = "/api/chatgpt-plan/";
@@ -81,32 +79,28 @@ function PilotWindow({ close }: { close: () => void }) {
     void change({ action: "start", ...target, question, id, file: file || undefined, required: file ? ["text", "read_file"] : ["text"] })
       .then(() => { ask(""); approve(""); follow(undefined); }).catch(() => {});
   }
-  // The app's Dialog: it shares Settings' modal stack, so Escape here closes this and not Settings too.
-  return <Dialog onClose={close} labelledBy="plan-pilot-title" className="dialog">
-    <h2 id="plan-pilot-title">Navigator · plan pilot</h2>
-    <div className="plan-pilot">
-      <p className="pc-hint">Text only. No hosted tools, images, audio or video. Runs share your ChatGPT allowance and may use credits.</p>
-      {error && <p role="alert">{error}</p>}
-      {!choices.length ? <p>Unlock and test a model in Settings → Models first.</p> : <>
-        <div className="plan-pilot-pick">
-          <Select aria-label="Tested plan model" value={model} onChange={e => { pick(e.target.value); follow(undefined); }}>
-            {choices.map(x => <option key={x.model}>{x.model}</option>)}
-          </Select> <ChatGPTPlanLabel enabled selection={target} />
-        </div>
-        <TextArea aria-label="Ask Navigator" value={question} onKeyDown={e => e.stopPropagation()} onChange={e => ask(e.target.value)} />
-        <Field label="Optional: approve reading and sending this local file to ChatGPT">
-          <Input placeholder="project.txt" value={file} onKeyDown={e => e.stopPropagation()} onChange={e => approve(e.target.value)} />
-        </Field>
-        {id && <p>Following up: {runs.find(r => r.id === id)?.question} <Button small variant="quiet" onClick={() => follow(undefined)}>Start fresh</Button></p>}
-        <Button small variant="primary" disabled={busy || !question.trim()} onClick={start}>{file ? "Approve read and send" : "Send on plan"}</Button>
-      </>}
-      {runs.map(r => <article key={r.id}>
-        <h4>{r.question}</h4><ChatGPTPlanLabel enabled selection={r.selection} /> {r.selection.model} <Stamp tone={r.state === "completed" ? "done" : r.state === "running" ? "run" : r.state === "paused" ? "wait" : "idle"}>{r.state}</Stamp>
-        <p>{r.text}</p>
-        {r.state === "paused" && <ChatGPTPlanPaused enabled selection={r.selection} issue={r.issue ?? "unknown"} resume={() => change({ action: "resume", id: r.id })} />}
-        {r.state === "completed" && r.selection.model === model && <Button small onClick={() => follow(r.id)}>Follow up</Button>}
-        {(r.state === "queued" || r.state === "running") && <Button small onClick={() => void change({ action: "cancel", id: r.id }).catch(() => {})}>Stop</Button>}
-      </article>)}
-    </div>
-  </Dialog>;
+  return <dialog ref={el => { if (el && !el.open) el.showModal(); }} onCancel={close} className="plan-pilot">
+    <button type="button" className="btn small" onClick={close}>Close</button>
+    <h3>Navigator · plan pilot</h3>
+    <p>Text only. No hosted tools, images, audio or video. Runs share your ChatGPT allowance and may use credits.</p>
+    {error && <p role="alert">{error}</p>}
+    {!choices.length ? <p>Unlock and test a model in Settings → Models first.</p> : <>
+      <select aria-label="Tested plan model" value={model} onChange={e => { pick(e.target.value); follow(undefined); }}>
+        {choices.map(x => <option key={x.model}>{x.model}</option>)}
+      </select> <ChatGPTPlanLabel enabled selection={target} />
+      <textarea aria-label="Ask Navigator" value={question} onKeyDown={e => e.stopPropagation()} onChange={e => ask(e.target.value)} />
+      <label>Optional: approve reading and sending this local file to ChatGPT
+        <input placeholder="project.txt" value={file} onKeyDown={e => e.stopPropagation()} onChange={e => approve(e.target.value)} />
+      </label>
+      {id && <p>Following up: {runs.find(r => r.id === id)?.question} <button type="button" onClick={() => follow(undefined)}>Start fresh</button></p>}
+      <button type="button" className="btn small primary" disabled={busy || !question.trim()} onClick={start}>{file ? "Approve read and send" : "Send on plan"}</button>
+    </>}
+    {runs.map(r => <article key={r.id}>
+      <h4>{r.question}</h4><ChatGPTPlanLabel enabled selection={r.selection} /> {r.selection.model} · {r.state}
+      <p>{r.text}</p>
+      {r.state === "paused" && <ChatGPTPlanPaused enabled selection={r.selection} issue={r.issue ?? "unknown"} resume={() => change({ action: "resume", id: r.id })} />}
+      {r.state === "completed" && r.selection.model === model && <button type="button" className="btn small" onClick={() => follow(r.id)}>Follow up</button>}
+      {(r.state === "queued" || r.state === "running") && <button type="button" className="btn small" onClick={() => void change({ action: "cancel", id: r.id }).catch(() => {})}>Stop</button>}
+    </article>)}
+  </dialog>;
 }

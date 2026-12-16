@@ -56,7 +56,7 @@ test("turning on: the tokens, people, channel and project are sent once, the box
 
   answer = () => ({ status: 400, json: { error: "\"general\" isn't a Slack channel ID." } });
   fireEvent.click(button("Turn on"));
-  expect((await screen.findByRole("alert")).textContent).toContain("\"general\" isn't a Slack channel ID.");
+  expect((await screen.findByRole("alert")).textContent).toBe("\"general\" isn't a Slack channel ID.");
   expect(refresh).not.toHaveBeenCalled();
   expect((screen.getByLabelText("Bot token") as HTMLInputElement).value).toBe("xoxb-1-2-abc"); // kept to fix and try again
 

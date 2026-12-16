@@ -28,7 +28,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 test("a runner is off to begin with, says how it's held to approvals, and is switched on with one click", async () => {
   const refresh = vi.fn();
   render(<Runners stamp="" away={false} refresh={refresh} />);
-  expect(await screen.findByText("Off", { selector: ".pc-stamp" })).toBeTruthy();
+  expect(await screen.findByText("Off", { selector: ".pill" })).toBeTruthy();
   expect(screen.getByText(/own shell and file tools are switched off/)).toBeTruthy();
   expect(screen.queryByText("How it connects")).toBeNull();
   fireEvent.click(screen.getByLabelText(/Run GitHub Copilot as/));

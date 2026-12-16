@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryLines } from "./MemoryLines.tsx";
-import { keep, said, state, tidy, trade } from "./memory.fixtures.ts";
+import { keep, state, tidy, trade } from "./memory.fixtures.ts";
 
 const posts: { path: string; body: any }[] = [];
 let answer: (path: string) => Response = () => new Response(JSON.stringify({ ok: true }));
@@ -81,7 +81,7 @@ test("each place's rules, apart from its notes: the why, the count against the c
   fireEvent.click(rules.getByRole("button", { name: "Retire: Use British spelling" }));
   fireEvent.change(rules.getByLabelText("Why retire: Use British spelling"), { target: { value: "Covered by the style guide" } });
   fireEvent.click(rules.getByRole("button", { name: "Propose" }));
-  expect(said(await rules.findByRole("alert"))).toBe("That was turned down before.");
+  expect((await rules.findByRole("alert")).textContent).toBe("That was turned down before.");
   expect(posts.at(-1)).toEqual({ path: "/api/rules/propose", body: { change: "retire", rules: ["r_scribe1"], reason: "Covered by the style guide" } });
   fireEvent.click(rules.getByRole("button", { name: "Cancel" }));
   expect(rules.getByRole("button", { name: "Reword: Use British spelling" })).toBeTruthy();
@@ -150,7 +150,7 @@ test("inline note edit updates one note in place and shows errors on refusal", a
   fireEvent.click(place.getByRole("button", { name: "Edit: No emoji in headings" }));
   fireEvent.change(place.getByLabelText("Edit note: No emoji in headings"), { target: { value: "Line 1\nLine 2" } });
   fireEvent.click(place.getByRole("button", { name: "Save" }));
-  expect(said(await place.findByRole("alert"))).toBe("A note is one line.");
+  expect((await place.findByRole("alert")).textContent).toBe("A note is one line.");
   fireEvent.click(place.getByRole("button", { name: "Cancel" }));
   expect(place.queryByLabelText("Edit note: No emoji in headings")).toBeNull();
 });
@@ -219,7 +219,7 @@ test("Find duplicates: looks in that place now, says so while it runs, and says 
   expect(await press(report({ groups: 2, paused: true, calls: 0, skipped: { ...report().skipped, left: 2 } }))).toMatch(/^Found 2 groups, but your usage limit is used up/);
   answer = () => new Response(JSON.stringify({ error: "Already looking for duplicates in this place." }), { status: 400 });
   fireEvent.click(place.getByRole("button", { name: "Find duplicates" }));
-  expect(said(await place.findByRole("alert"))).toBe("Already looking for duplicates in this place.");
+  expect((await place.findByRole("alert")).textContent).toBe("Already looking for duplicates in this place.");
   expect(place.queryByRole("status", { name: "What Find duplicates found" })).toBeNull();
   // A memory with fewer than two notes has nothing to compare.
   expect(within(screen.getByRole("region", { name: "Scout's memory" })).queryByRole("button", { name: "Find duplicates" })).toBeNull();

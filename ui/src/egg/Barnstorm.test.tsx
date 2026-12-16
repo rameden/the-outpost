@@ -184,7 +184,7 @@ test("the plane at the end of the top bar's ··· menu starts it, then is its p
   expect(pause.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(pause);
   rerender(<Header S={S} store={createFeedStore()} conn="live" refresh={() => {}} onBarnstorm={toggle} barnstorm="paused" />);
-  expect(more().classList.contains("egg-paused") && !more().classList.contains("on")).toBe(true); // not running, but there to come back to
+  expect([...more().classList]).toEqual(["icon-btn", "egg-paused"]); // not running, but there to come back to
   const resume = row("Resume Barnstorm");
   expect(resume.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(resume);

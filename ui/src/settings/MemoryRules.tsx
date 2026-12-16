@@ -9,7 +9,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, MemoryPlace, PlaceHealth, Rule, RuleHealth, RuleProposal } from "../types/camp.ts";
-import { Banner, Button, Field, Input, Select, TextArea } from "../parts/parts.tsx";
 import { date } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { ApproveRules, NeverRetire, RULE_MAX, RuleCard } from "./RuleCard.tsx";
@@ -71,23 +70,23 @@ function RuleRow({ r, S, health, editing, setEditing, refresh }: { r: Rule; S: C
         {open && (
           <div className="rule-edit">
             {open === "reword" && <>
-              <TextArea rows={2} value={text} aria-label={`New words for: ${r.text}`} onChange={(ev) => setText(ev.target.value)} />
-              <Input type="text" value={why} aria-label="Why" placeholder="Why (shown here, never in a prompt)" onChange={(ev) => setWhy(ev.target.value)} />
+              <textarea rows={2} value={text} aria-label={`New words for: ${r.text}`} onChange={(ev) => setText(ev.target.value)} />
+              <input type="text" value={why} aria-label="Why" placeholder="Why (shown here, never in a prompt)" onChange={(ev) => setWhy(ev.target.value)} />
               {text.trim().length > RULE_MAX && <span className="rule-count over">{text.trim().length} of {RULE_MAX} characters: a rule is one short line.</span>}
             </>}
             {open === "move" && (
-              <Field label="Move to">
-                <Select aria-label={`Where to move: ${r.text}`} value={to} onChange={(ev) => setTo(ev.target.value)}>
+              <label className="rule-to">Move to{" "}
+                <select aria-label={`Where to move: ${r.text}`} value={to} onChange={(ev) => setTo(ev.target.value)}>
                   {others.map((p) => <option key={p.place} value={p.place}>{p.name}</option>)}
-                </Select>
-              </Field>
+                </select>
+              </label>
             )}
-            {open === "retire" && <Input type="text" value={reason} aria-label={`Why retire: ${r.text}`} placeholder="Why retire it? (optional)" onChange={(ev) => setReason(ev.target.value)} />}
+            {open === "retire" && <input type="text" value={reason} aria-label={`Why retire: ${r.text}`} placeholder="Why retire it? (optional)" onChange={(ev) => setReason(ev.target.value)} />}
             <div className="mem-wait-actions">
-              <Button small variant="primary" disabled={busy || (open === "reword" && (!text.trim() || text.trim() === r.text && why === (r.why ?? "")))} onClick={() => void propose()}>Propose</Button>
-              <Button variant="quiet" small disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
+              <button type="button" className="btn small primary" disabled={busy || (open === "reword" && (!text.trim() || text.trim() === r.text && why === (r.why ?? "")))} onClick={() => void propose()}>Propose</button>
+              <button type="button" className="btn small" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
             </div>
-            {error && <Banner tone="bad" title={error} />}
+            {error && <div className="form-error" role="alert">{error}</div>}
           </div>
         )}
         {health && <HealthLine h={health} />}
@@ -95,9 +94,9 @@ function RuleRow({ r, S, health, editing, setEditing, refresh }: { r: Rule; S: C
       </div>
       {!open && (
         <span className="rule-acts">
-          <Button variant="quiet" small aria-label={`Reword: ${r.text}`} onClick={() => start("reword")}>Reword</Button>
-          <Button variant="quiet" small aria-label={`Move: ${r.text}`} disabled={!others.length} onClick={() => start("move")}>Move</Button>
-          <Button variant="quiet" small aria-label={`Retire: ${r.text}`} onClick={() => start("retire")}>Retire</Button>
+          <button type="button" className="linkish" aria-label={`Reword: ${r.text}`} onClick={() => start("reword")}>Reword</button>
+          <button type="button" className="linkish" aria-label={`Move: ${r.text}`} disabled={!others.length} onClick={() => start("move")}>Move</button>
+          <button type="button" className="linkish" aria-label={`Retire: ${r.text}`} onClick={() => start("retire")}>Retire</button>
         </span>
       )}
     </li>
@@ -148,18 +147,18 @@ export function MemoryRules({ m, S, refresh }: { m: MemoryPlace; S: CampState; r
       <div className="mem-sub-head">
         <h5>Rules</h5>
         <span className={full ? "mem-meter over" : "mem-meter"} title={`A place holds at most ${cap} rules. Each is loaded in full ahead of the notes.`}>{rules.length} of {cap}</span>
-        {!adding && <Button small onClick={startAdd}>Add rule</Button>}
+        {!adding && <button type="button" className="btn small" onClick={startAdd}>Add rule</button>}
       </div>
       {adding && (
         <div className="rule-edit">
-          <TextArea rows={2} value={addText} aria-label={`New rule for ${m.name}`} placeholder="One short line saying what to do" onChange={(ev) => setAddText(ev.target.value)} />
-          <Input type="text" value={addWhy} aria-label="Why" placeholder="Why (shown here, never in a prompt)" onChange={(ev) => setAddWhy(ev.target.value)} />
+          <textarea rows={2} value={addText} aria-label={`New rule for ${m.name}`} placeholder="One short line saying what to do" onChange={(ev) => setAddText(ev.target.value)} />
+          <input type="text" value={addWhy} aria-label="Why" placeholder="Why (shown here, never in a prompt)" onChange={(ev) => setAddWhy(ev.target.value)} />
           {addText.trim().length > RULE_MAX && <span className="rule-count over">{addText.trim().length} of {RULE_MAX} characters: a rule is one short line.</span>}
           <div className="mem-wait-actions">
-            <Button small variant="primary" disabled={addBusy || !addText.trim()} onClick={() => void proposeAdd()}>Propose</Button>
-            <Button variant="quiet" small disabled={addBusy} onClick={() => setAdding(false)}>Cancel</Button>
+            <button type="button" className="btn small primary" disabled={addBusy || !addText.trim()} onClick={() => void proposeAdd()}>Propose</button>
+            <button type="button" className="btn small" disabled={addBusy} onClick={() => setAdding(false)}>Cancel</button>
           </div>
-          {addError && <Banner tone="bad" title={addError} />}
+          {addError && <div className="form-error" role="alert">{addError}</div>}
         </div>
       )}
       {m.kind === "about" && <RulesReport />}

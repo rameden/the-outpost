@@ -6,7 +6,6 @@
 // dismiss it.
 
 import { useEffect, useState } from "react";
-import { StatusLine as Lines } from "../parts/parts.tsx";
 import { errorText } from "../services/api.service.ts";
 import { hear, say } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
@@ -49,11 +48,15 @@ export function StatusLine({ skipFed }: { skipFed?: boolean } = {}) {
     const t = setTimeout(() => setLines((list) => list.filter((l) => l.error || l.until > Date.now())), Math.max(0, due.until - Date.now()));
     return () => clearTimeout(t);
   }, [due]);
-  // Always on the page, even when empty: a screen reader announces what appears inside it. The
-  // catalog's StatusLine draws the lines; .status-line is where it sits.
+  // Always on the page, even when empty: a screen reader announces what appears inside it.
   return (
-    <div className="status-line">
-      <Lines items={lines.map((l) => ({ id: l.id, text: l.text, tone: l.error ? "bad" : "info" }))} onDismiss={(id) => setLines((list) => list.filter((x) => x.id !== id))} />
+    <div className="status-line" role="status" aria-live="polite">
+      {lines.map((l) => (
+        <div key={l.id} className={l.error ? "status-msg bad" : "status-msg"}>
+          <span>{l.text}</span>
+          <button type="button" className="att-x" aria-label="Dismiss" title="Dismiss" onClick={() => setLines((list) => list.filter((x) => x.id !== l.id))}>×</button>
+        </div>
+      ))}
     </div>
   );
 }

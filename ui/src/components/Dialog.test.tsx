@@ -1,11 +1,8 @@
 // The shared dialog: Escape closes the top one, Tab stays inside, focus goes in and comes back.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { Dialog } from "./Dialog.tsx";
-import { useModal } from "../hooks/useModal.ts";
-import { Overlay } from "../parts/parts.tsx";
-import { expectTabWraps } from "./modal.fixtures.tsx";
 
 afterEach(cleanup);
 
@@ -66,48 +63,4 @@ test("with two open, Escape closes only the top one", () => {
   fireEvent.keyDown(document, { key: "Escape" });
   expect(b).toHaveBeenCalledTimes(1);
   expect(a).not.toHaveBeenCalled();
-});
-
-// A full-screen view that keeps its own box, as Settings and Orbit do, with a part's Dialog opened from it.
-function View({ onClose, onRename }: { onClose: () => void; onRename: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [renaming, setRenaming] = useState(false);
-  useModal(box, { onClose });
-  return (
-    <div ref={box} role="dialog" aria-label="Settings" tabIndex={-1}>
-      <button type="button" onClick={() => setRenaming(true)}>Rename</button>
-      {renaming && (
-        <Dialog title="Rename the outpost" onClose={() => { onRename(); setRenaming(false); }}
-          foot={<><button type="button" onClick={() => setRenaming(false)}>Cancel</button><button type="button">Save</button></>}>
-          <input aria-label="Name" />
-        </Dialog>
-      )}
-    </div>
-  );
-}
-
-test("one stack: the catalog's Dialog over a full-screen view takes Escape and Tab, and the view stays open", () => {
-  const closed = vi.fn(), renamed = vi.fn();
-  render(<View onClose={closed} onRename={renamed} />);
-  const rename = screen.getByRole("button", { name: "Rename" });
-  rename.focus();
-  fireEvent.click(rename);
-  const dialog = screen.getByRole("dialog", { name: "Rename the outpost" });
-  expect(document.activeElement).toBe(screen.getByLabelText("Name"));
-  expectTabWraps(dialog);
-  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(renamed).toHaveBeenCalledTimes(1);
-  expect(closed).not.toHaveBeenCalled();
-  expect(screen.queryByRole("dialog", { name: "Rename the outpost" })).toBeNull();
-  expect(document.activeElement).toBe(rename);
-  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(closed).toHaveBeenCalledTimes(1);
-});
-
-test("one stack: the app's dialog over the catalog's Overlay closes first", () => {
-  const overlay = vi.fn(), dialog = vi.fn();
-  render(<Overlay title="Orbit" onClose={overlay}><Dialog label="Rename" onClose={dialog}><button>a</button><button>b</button></Dialog></Overlay>);
-  fireEvent.keyDown(document, { key: "Escape" });
-  expect(dialog).toHaveBeenCalledTimes(1);
-  expect(overlay).not.toHaveBeenCalled();
 });

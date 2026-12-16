@@ -35,7 +35,7 @@ test("linking: the address, email and token are sent to be checked; a refusal is
   expect((screen.getByLabelText("API token") as HTMLInputElement).type).toBe("password");
   answer = () => ({ status: 400, json: { error: "Jira didn't accept that email and API token." } });
   fireEvent.click(link);
-  expect((await screen.findByRole("alert")).textContent).toContain("Jira didn't accept that email and API token.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Jira didn't accept that email and API token.");
   expect(refresh).not.toHaveBeenCalled();
 
   answer = () => ({ json: on().jira });

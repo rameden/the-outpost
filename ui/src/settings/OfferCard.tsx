@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { Button, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
+import { Icon } from "../components/bits.tsx";
 import type { Offer } from "../types/camp.ts";
 import { outpostName } from "../config/outpost.ts";
 
@@ -14,15 +14,13 @@ export function OfferCard({ offer, onDone }: { offer: Offer; onDone: () => void 
     setBusy(false);
   }
   return (
-    <Plate className="offer-card" title={offer.what} stamp={<Stamp>Offer</Stamp>}
-      foot={<>
-        <Button small variant="primary" disabled={busy} onClick={on}>{busy ? "Turning it on…" : "Turn it on"}</Button>
-        <span className="pc-meta">{note || "It only starts work for what arrives from now on, and you can switch it off again here."}</span>
-      </>}>
-      <PlateBody>
-        <p className="pc-meta">{outpostName()} could take this over</p>
-        <p>{offer.why}</p>
-      </PlateBody>
-    </Plate>
+    <section className="home-offer">
+      <div className="card-top"><span className="who"><Icon name="spark" /> {offer.what}</span><span className="pill live">{outpostName()} could take this over</span></div>
+      <p>{offer.why}</p>
+      <div className="card-actions">
+        <button type="button" className="btn small primary" disabled={busy} onClick={on}>{busy ? "Turning it on…" : "Turn it on"}</button>
+        <span className="meta">{note || "It only starts work for what arrives from now on, and you can switch it off again here."}</span>
+      </div>
+    </section>
   );
 }

@@ -37,14 +37,13 @@ test("the crew bar has a + in its corner that opens the dialog; added crew membe
   // Under the roster area, the "Crew" rail: it opens the bar up, or folds it down.
   const rail = screen.getByRole("button", { name: "Show more about the crew" });
   expect(rail.textContent).toBe("Crew");
-  expect(rail.className).toContain("pc-rail"); // the same rail History, Files and the terminal have
+  expect(rail.className).toContain("zone-rail"); // the same rail History, Files and the terminal have
   expect(rail.getAttribute("aria-expanded")).toBe("false");
   expect(rail.previousElementSibling?.className).toBe("crew-area");
   expect(rail.parentElement!.lastElementChild).toBe(rail);
   expect(bar.querySelector("button.member-add, .crew-toggle")).toBeNull(); // nothing but the crew inside the bar itself
   fireEvent.click(screen.getByRole("button", { name: "Add a crew member" }));
   expect(onAdd).toHaveBeenCalled();
-  fireEvent.click(rail); // the pencil is on the cards, opened up
   fireEvent.click(screen.getByRole("button", { name: "Edit Test Pilot" }));
   expect(onEdit).toHaveBeenCalledWith(PILOT);
   expect(onOpenAgent).not.toHaveBeenCalled(); // the pencil doesn't also open their page

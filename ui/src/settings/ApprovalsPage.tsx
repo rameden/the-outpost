@@ -6,7 +6,6 @@ import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
-import { Button, Disclosure, Input, TextArea, Toggle } from "../parts/parts.tsx";
 import { Row } from "./Row.tsx";
 import { Choices } from "./Choices.tsx";
 import { CampHooks } from "../panels/Connectors.tsx";
@@ -24,9 +23,9 @@ function ListEditor({ label, value, placeholder, onSave, away }: { label: string
   const loosens = away === "shorter" ? now.some((l) => !value.includes(l)) : away === "longer" ? value.some((l) => !now.includes(l)) : false;
   return (
     <div className="list-edit">
-      <TextArea aria-label={label} spellCheck={false} placeholder={placeholder} value={text} onChange={(ev) => setText(ev.target.value)} />
-      <div><Button small variant="primary" aria-label={`Save ${label.toLowerCase()}`} disabled={text === saved || loosens} onClick={() => onSave(text.split("\n"))}>Save</Button></div>
-      {loosens && <div className="pc-hint" role="note">{away === "shorter" ? "Lines are added" : "Lines are changed or taken out"} only on the {w("camp")}'s own machine. From here you can {away === "shorter" ? "take lines out" : "add lines"}.</div>}
+      <textarea aria-label={label} spellCheck={false} placeholder={placeholder} value={text} onChange={(ev) => setText(ev.target.value)} />
+      <div><button type="button" className="btn small primary" aria-label={`Save ${label.toLowerCase()}`} disabled={text === saved || loosens} onClick={() => onSave(text.split("\n"))}>Save</button></div>
+      {loosens && <div className="field-hint" role="note">{away === "shorter" ? "Lines are added" : "Lines are changed or taken out"} only on the {w("camp")}'s own machine. From here you can {away === "shorter" ? "take lines out" : "add lines"}.</div>}
     </div>
   );
 }
@@ -42,22 +41,21 @@ function ExactList({ exact, save }: { exact: string[]; save: (exact: string[]) =
     if (await ask({ title: `Remove all ${exact.length} always-allowed ${plural(exact.length, "command")}?`, body: "You'll be asked about each of them again the next time it comes up.", action: "Remove all", danger: true })) save([]);
   };
   return (
-    <div className="exact-fold">
-    <Disclosure summary={`${exact.length} ${plural(exact.length, "command")}`}>
+    <details className="exact-fold">
+      <summary>{exact.length} {plural(exact.length, "command")}</summary>
       <div className="exact-tools">
-        <Input type="search" placeholder="Search these commands…" aria-label="Search always-allowed commands" value={find} onChange={(ev) => setFind(ev.target.value)} />
-        <Button small variant="danger" onClick={removeAll}>Remove all</Button>
+        <input type="search" placeholder="Search these commands…" aria-label="Search always-allowed commands" value={find} onChange={(ev) => setFind(ev.target.value)} />
+        <button type="button" className="btn small danger" onClick={removeAll}>Remove all</button>
       </div>
       {q && <div className="meta" role="status">{shownNow.length ? `${shownNow.length} of ${exact.length} match` : "None match."}</div>}
       <ul className="exact-list">
         {shownNow.map((cmd) => (
           <li key={cmd}><code>{cmd}</code>
-            <Button small variant="danger" onClick={() => save(exact.filter((x) => x !== cmd))}>Remove</Button>
+            <button type="button" className="btn small danger" onClick={() => save(exact.filter((x) => x !== cmd))}>Remove</button>
           </li>
         ))}
       </ul>
-    </Disclosure>
-    </div>
+    </details>
   );
 }
 
@@ -69,7 +67,7 @@ export function Approvals({ S, refresh }: { S: CampState; refresh: () => void })
   const away = S.here === false;
   const LEVELS = ["ask", "safe", "sandbox", "god"];
   const higher = (id: string) => (away && LEVELS.indexOf(id) > LEVELS.indexOf(st.approval) ? `Raised only on the ${w("camp")}'s own machine.` : undefined);
-  const onlyThere = <span className="pc-hint" role="note">Turned on only on the {w("camp")}'s own machine.</span>;
+  const onlyThere = <span className="field-hint" role="note">Turned on only on the {w("camp")}'s own machine.</span>;
   return (
     <>
       {away && <p className="set-note" role="note">You're on another machine. From here these can be made stricter, not looser: a higher approval level, a looser rule, the reviewer and letting the {w("crew")} edit the {w("camp")}'s own code are changed only on the {w("camp")}'s own machine, in a browser there.</p>}
@@ -93,11 +91,11 @@ export function Approvals({ S, refresh }: { S: CampState; refresh: () => void })
         <ListEditor label="Commands that always ask" value={st.askAlways} placeholder={"npm install*\ngit commit*"} onSave={(ask) => tryIt(() => api("/api/shell", { ask }), refresh)} away={away ? "longer" : undefined} />
       </Row>
       <Row label="Approval reviewer" help="Before a command waits for you, the smallest model looks at it. It can run a routine one (tests, builds, formatters, read-only commands) and says so in the feed, or leave it for you with its reason. It never declines for you, and it can't clear anything with sudo, deleting, pushing, installs or the network, or anything in a scheduled job. Each look is a small call.">
-        <Toggle kind="switch" label={st.reviewer ? "On" : "Off"} aria-label="Approval reviewer" checked={st.reviewer} disabled={away && !st.reviewer} onChange={(ev) => tryIt(() => api("/api/shell-reviewer", { on: ev.target.checked }), refresh)} />
+        <label className="switch"><input type="checkbox" checked={st.reviewer} disabled={away && !st.reviewer} onChange={(ev) => tryIt(() => api("/api/shell-reviewer", { on: ev.target.checked }), refresh)} /> {st.reviewer ? "On" : "Off"}</label>
         {away && !st.reviewer && onlyThere}
       </Row>
       <Row label="Approvals in plain words" help="When a shell command or a connector call waits for you, the smallest model adds a short summary to its card: what it does, what it changes, what it contacts outside this machine, and anything worth a second look. It's a reading aid: it never approves anything, it can be wrong, and what runs is the command on the card. Each summary is one small call (free if your small jobs run on a free model, under Models); the same command isn't summarized twice.">
-        <Toggle kind="switch" label={st.plainApprovals ? "On" : "Off"} aria-label="Approvals in plain words" checked={st.plainApprovals} onChange={(ev) => tryIt(() => api("/api/plain-approvals", { on: ev.target.checked }), refresh)} />
+        <label className="switch"><input type="checkbox" checked={st.plainApprovals} onChange={(ev) => tryIt(() => api("/api/plain-approvals", { on: ev.target.checked }), refresh)} /> {st.plainApprovals ? "On" : "Off"}</label>
       </Row>
       <Row label="Your allow-list" help={<>Command prefixes that run without asking, one per line. <code>npm run build</code> also allows <code>npm run build --watch</code>, and <code>*</code> matches anything (<code>npm run test:*</code>). A command can be wrapped and still match: a <code>cd</code> into a linked folder first, <code>export PATH=…</code> of the usual tool folders, a <code>TZ=UTC</code>-style prefix, and <code>2&gt;&amp;1 | tail -30; echo "EXIT: $?"</code> after it. Every other part of the command has to match a line here or a built-in safe command, or you're asked. Never run and Always ask win over this list. Test runners run project code the {nameNow("Artificer")} can edit, so add them only if that's fine with you.</>} wide>
         <ListEditor label="Allowed command prefixes" value={st.allow} placeholder={"npm run build\npytest"} onSave={(allow) => tryIt(() => api("/api/shell", { allow }), refresh)} away={away ? "shorter" : undefined} />
@@ -109,8 +107,8 @@ export function Approvals({ S, refresh }: { S: CampState; refresh: () => void })
         <div className="tool-chips" style={{ margin: 0 }}>{st.defaultAllow.map((c) => <code key={c}>{c}</code>)}</div>
       </Row>
       <Row label={`Let the ${w("crew")} edit the ${w("camp")}'s own code`} help={`src/, tests/, evals/ and package.json are read-only to the ${w("crew")} unless this is on. Leave it off unless you're asking them to improve the ${w("camp")} itself.`}>
-        <Toggle kind="switch" label={st.selfEdit ? "On" : "Off"} aria-label={`Let the ${w("crew")} edit the ${w("camp")}'s own code`} checked={st.selfEdit} disabled={away && !st.selfEdit}
-          onChange={async (ev) => { const on = ev.target.checked; if (!on || await ask({ title: `Let the ${w("crew")} change the ${w("camp")}'s own source code?`, action: "Let them", danger: true })) void tryIt(() => api("/api/self-edit", { on }), refresh); }} />
+        <label className="switch"><input type="checkbox" checked={st.selfEdit} disabled={away && !st.selfEdit}
+          onChange={async (ev) => { const on = ev.target.checked; if (!on || await ask({ title: `Let the ${w("crew")} change the ${w("camp")}'s own source code?`, action: "Let them", danger: true })) void tryIt(() => api("/api/self-edit", { on }), refresh); }} /> {st.selfEdit ? "On" : "Off"}</label>
         {away && !st.selfEdit && onlyThere}
       </Row>
       <Row label="Hooks for every conversation" help={<>Commands the {w("camp")} runs by itself, as you, in its own folder: when a conversation starts (a message, a scheduled job, a trigger), or when you send a message, before it's queued. They get JSON on stdin, as Claude Code's hooks do (the message is <code>prompt</code>). What they print, or give as <code>additionalContext</code>, goes to the run as context; on a message, exit 2 (or <code>{'{"decision": "block", "reason": …}'}</code>) stops it, and the feed says why. Hooks for a folder's tool calls are in that folder's settings.</>} wide>

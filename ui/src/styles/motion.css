@@ -10,17 +10,20 @@
 .presence { display: contents; }
 @media (prefers-reduced-motion: no-preference) {
   /* Overlays: the dimmed backdrop fades, and what's on it settles into place. */
-  .drawer-backdrop { animation: fade-in var(--enter) ease-out; }
+  .drawer-backdrop, .settings-backdrop { animation: fade-in var(--enter) ease-out; }
   .dialog { animation: dialog-in var(--enter) var(--ease); }
   .drawer { animation: drawer-in 240ms var(--ease); }
-  .presence.leaving .drawer-backdrop { animation: fade-out var(--leave) ease-in forwards; }
+  .settings { animation: rise-in var(--enter) var(--ease); }
+  .presence.leaving :is(.drawer-backdrop, .settings-backdrop) { animation: fade-out var(--leave) ease-in forwards; }
   .presence.leaving .dialog { animation: dialog-out var(--leave) ease-in forwards; }
-  .presence.leaving .modal-layer { animation: fade-out var(--leave) ease-in forwards; } /* a part's modal (its own way in is the catalog's) */
+  .dialog.palette { animation-name: palette-in; }
+  .presence.leaving .dialog.palette { animation-name: palette-out; }
   .presence.leaving .drawer { animation: drawer-out var(--leave) ease-in forwards; }
-  .presence.leaving .settings { animation: fade-out var(--leave) ease-in forwards; } /* Settings comes in with the catalog Overlay's own fade */
+  .presence.leaving .settings { animation: rise-out var(--leave) ease-in forwards; }
 
   /* Menus open from where they're anchored. They close at once: a menu that lingers gets in the way. */
   .popover { animation: pop-up 130ms var(--ease); transform-origin: bottom left; }
+  .hist-pop { animation: pop-down 130ms var(--ease); transform-origin: top right; }
   .popover.model-picker { animation-name: pop-down; transform-origin: top left; }
   .fly { animation: fly-in 130ms var(--ease); }
 
@@ -36,16 +39,20 @@
   .app .zone[data-in="col"][data-edge="start"] { --dy: -28px; }
 
   /* Things that open up */
-  .crew-rail > .pc-icon { transition: transform 240ms var(--ease); }
+  .hist-list { animation: row-in 160ms ease-out; }
+  .member { transition: border-color 240ms var(--ease), background-color 240ms var(--ease); }
+  .zone-rail.crew-rail > .icon:last-child { transition: transform 240ms var(--ease); }
   .crew-head { animation: row-in 240ms var(--ease); }
   .crew-add-card { animation: fade-in 240ms var(--ease); }
-  .member-kit { animation: fade-in 240ms var(--ease); }
+  .crew:not(.slim) :is(.kit-btn, .member-level), .crew .member-status > span:last-child { animation: fade-in 240ms var(--ease); }
   details[open] > :not(summary) { animation: row-in 160ms ease-out; }
 }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes dialog-in { from { opacity: 0; transform: translate(-50%, -48.5%) scale(.98); } }
 @keyframes dialog-out { to { opacity: 0; transform: translate(-50%, -49%) scale(.985); } }
+@keyframes palette-in { from { opacity: 0; transform: translate(-50%, -8px) scale(.985); } }
+@keyframes palette-out { to { opacity: 0; transform: translate(-50%, -6px) scale(.99); } }
 @keyframes drawer-in { from { opacity: 0; transform: translateX(32px); } }
 @keyframes drawer-out { to { opacity: 0; transform: translateX(32px); } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }

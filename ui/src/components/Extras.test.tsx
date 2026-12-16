@@ -113,7 +113,7 @@ test("importing a skill: the file is opened and described first; installing says
     : { json: { ok: true, owner: "scout", name: "pdf-tables", files: 2, commands: ["python3 skills/scout/pdf-tables/scripts/extract.py", "pnpm add"] } });
   const refresh = vi.fn();
   render(<SkillImport S={S} refresh={refresh} />);
-  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["PK-not-really"], "pdf-tables.skill")] } });
+  fireEvent.change(screen.getByLabelText("A .skill file"), { target: { files: [new File(["PK-not-really"], "pdf-tables.skill")] } });
   const form = await screen.findByRole("form", { name: "Install pdf-tables" });
   expect(calls[0].url).toBe("/api/skills/inspect");
   expect(calls[0].body.name).toBe("pdf-tables.skill");
@@ -143,7 +143,7 @@ test("importing a skill: the file is opened and described first; installing says
 test("a file that isn't a skill is turned away with the reason", async () => {
   answer = () => ({ status: 400, json: { error: "That isn't a .skill file (a .skill is a zip of a skill's folder)." } });
   render(<SkillImport S={S} refresh={() => {}} />);
-  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["hello"], "notes.txt")] } });
+  fireEvent.change(screen.getByLabelText("A .skill file"), { target: { files: [new File(["hello"], "notes.txt")] } });
   expect((await screen.findByRole("alert")).textContent).toMatch(/isn't a \.skill file/);
   expect(screen.queryByRole("form")).toBeNull();
 });
@@ -220,7 +220,7 @@ test("editing a skill: its files open as text, a save goes to the camp, and a re
   fireEvent.change(box, { target: { value: "# No front matter" } });
   expect(within(dialog).getByText("changed, not saved")).toBeTruthy();
   fireEvent.click(save);
-  expect((await within(dialog).findByRole("alert")).querySelector(".pc-banner__body")!.textContent).toBe("SKILL.md needs its front matter.");
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("SKILL.md needs its front matter.");
   expect(box.value).toBe("# No front matter");
   expect(onSaved).not.toHaveBeenCalled();
   // Leaving with unsaved changes is asked about first.
