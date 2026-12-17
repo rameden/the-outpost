@@ -21,7 +21,7 @@ test("the section names the page knows without loading Settings are the ones its
 
 test("the nav moves between sections and Escape closes", () => {
   const { setSection, onClose } = show("general");
-  expect(screen.getByText("What runs the crew")).toBeTruthy();
+  expect(screen.getByText("Outpost name")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Approvals/ }));
   expect(setSection).toHaveBeenCalledWith("approvals");
   fireEvent.keyDown(document, { key: "Escape" });
@@ -37,7 +37,7 @@ test("it's a modal over the camp: clicking outside closes it, clicking or draggi
   fireEvent.mouseDown(dialog); fireEvent.click(dialog);
   expect(onClose).not.toHaveBeenCalled();
   // A text selection that starts in a field and ends outside isn't a click outside.
-  fireEvent.mouseDown(screen.getByText("What runs the crew")); fireEvent.click(backdrop);
+  fireEvent.mouseDown(screen.getByText("Outpost name")); fireEvent.click(backdrop);
   expect(onClose).not.toHaveBeenCalled();
 
   fireEvent.mouseDown(backdrop); fireEvent.click(backdrop);

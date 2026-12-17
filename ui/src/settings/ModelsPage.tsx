@@ -1,4 +1,5 @@
-// Settings → Models: other companies' models beside Claude (DeepSeek, Gemini, Groq, OpenAI, OpenRouter).
+// Settings → Models: first, what runs the crew (the Claude subscription or the API); then other
+// companies' models beside Claude (DeepSeek, Gemini, Groq, OpenAI, OpenRouter).
 //
 // Connect one by pasting its API key: the camp checks it with the provider, keeps it on your
 // machine (camp/providers.json, readable only by you, off limits to the crew), and never shows it
@@ -6,7 +7,7 @@
 // what Auto is (the camp choosing a model for each task) and how it has done so far, and which
 // model does the camp's own small jobs.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AUTO_CHOICES } from "../components/ModelPicker.tsx";
@@ -16,6 +17,9 @@ import { Runners } from "./Runners.tsx";
 import { ChatGPTPlan, usePlanSettings } from "./ChatGPTPlan.tsx";
 import type { PlanClient } from "../services/chatgpt-plan.service.ts";
 import { ask } from "../components/Confirm.tsx";
+import { Row } from "./Row.tsx";
+import { switchRuntime } from "../services/runtime.service.ts";
+import { Choices } from "./Choices.tsx";
 import { autoName, money } from "../utils/format.ts";
 import type { CampState, ModelList, ProviderState } from "../types/camp.ts";
 
@@ -86,6 +90,19 @@ function Provider({ p, refresh, away, label = p.name }: { p: ModelProvider; refr
       )}
       {error && <div className="form-error" role="alert">{error}</div>}
     </section>
+  );
+}
+
+// OpenAI's two ways in, in a row as "What runs the crew" at the top lays out Claude's two: the API
+// key, billed by the token, and the ChatGPT plan (when this setup offers it), which spends your
+// ChatGPT allowance instead.
+function OpenAI({ p, refresh, plan, metered }: { p: ProviderState; refresh: () => void; plan?: ReactNode; metered: boolean }) {
+  if (!plan) return <Provider p={p} refresh={refresh} />;
+  return (
+    <Row label="OpenAI" wide help={<>Two ways to run OpenAI's models. An <b>API key</b> from platform.openai.com is billed by the token; the <b>ChatGPT plan</b> signs in with your ChatGPT account and counts against its usage instead. A ChatGPT subscription doesn't cover the API.</>}>
+      <Provider p={p} refresh={refresh} label={metered ? "OpenAI API · metered" : "OpenAI API"} />
+      {plan}
+    </Row>
   );
 }
 
@@ -181,8 +198,32 @@ function ProviderModels({ name, list, off, set }: { name: string; list: Models; 
   );
 }
 
-export function ModelsPage({ S, refresh, plan }: { S: CampState; refresh: () => void; plan?: PlanClient }) {
+// What runs the crew: the Claude subscription (through Claude Code) or the API. First on the page,
+// since it decides which of the rest applies.
+function RuntimeChoice({ S, refresh }: { S: CampState; refresh: () => void }) {
+  const locked = S.settings.runtimeLocked;
+  const plan = S.login?.plan ? S.login.plan[0].toUpperCase() + S.login.plan.slice(1) : "";
+  async function setRuntime(next: string) {
+    if (next === S.runtime) return;
+    await switchRuntime(next, refresh);
+  }
+  return (
+    <Row label={`What runs the ${w("crew")}`} help={locked ? `CAMP_RUNTIME=${locked} is set for this server, so it can't be changed here.` : "Applies from the next run. Nothing running is interrupted."} wide>
+      <Choices name="Runtime" value={S.runtime} onChange={setRuntime} options={[
+        { id: "claude-code", label: `Claude subscription${plan ? ` (${plan})` : ""}`, help: S.login && !S.login.ok ? S.login.problem ?? "Not signed in" : "Through Claude Code. Counts against your plan's usage limits.", disabled: locked ? "Set by CAMP_RUNTIME" : undefined },
+        { id: "api", label: "API key", help: "Billed per token to your Anthropic API account.", disabled: locked ? "Set by CAMP_RUNTIME" : undefined },
+      ]} />
+    </Row>
+  );
+}
+
+// locked: the ChatGPT plan's card while it waits to be unlocked on this machine (PlanPilot's OwnerModels).
+export function ModelsPage({ S, refresh, plan, locked }: { S: CampState; refresh: () => void; plan?: PlanClient; locked?: ReactNode }) {
   const panel = usePlanSettings(S.here === false ? undefined : plan);
+  // The panel draws nothing while it loads or when the plan is off with no sign-in kept.
+  const status = panel?.data.status;
+  const planShown = !!panel && (status ? status.enabled || !!status.signOut : !!panel.data.error);
+  const planCard = planShown ? <ChatGPTPlan panel={panel!} /> : locked;
   const providers = S.providers ?? [];
   const connected = [S.anthropic?.connected ? `anthropic:${S.anthropic.from}` : "", ...providers.filter((p) => p.connected).map((p) => p.id)].join(",");
   // The list changes with what's connected.
@@ -199,11 +240,12 @@ export function ModelsPage({ S, refresh, plan }: { S: CampState; refresh: () => 
   const other = small === "auto" || /^(deepseek|gemini|groq|openai|openrouter):/.test(small);
   return (
     <>
-      {panel ? <ChatGPTPlan panel={panel} /> : null}
+      <RuntimeChoice S={S} refresh={refresh} />
       <p className="set-note">Keys are kept on this machine in <code>camp/providers.json</code>, which only you can read and no {w("crew")} member can open, and are never shown again.</p>
       <Provider p={{ id: "anthropic", name: "Anthropic", connected: S.anthropic?.connected ?? false, from: S.anthropic?.from ?? undefined, environment: S.anthropic?.environment, keysAt: "https://console.anthropic.com/settings/keys", privacy: "Claude API usage is billed separately from your Claude subscription and has its own limits.", models: 0, free: 0, approved: true }} refresh={refresh} away={S.here === false} />
-      {providers.map((p) => <Provider key={p.id} p={p} refresh={refresh}
-        label={panel?.data.status?.enabled && p.id === "openai" ? "OpenAI API · metered" : p.name} />)}
+      {providers.map((p) => p.id !== "openai" ? <Provider key={p.id} p={p} refresh={refresh} />
+        : <OpenAI key={p.id} p={p} refresh={refresh} plan={planCard} metered={!!status?.enabled} />)}
+      {providers.some((p) => p.id === "openai") ? null : planCard}
 
       <Runners stamp={connected} away={S.here === false} refresh={refresh} />
 

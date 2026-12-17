@@ -20,15 +20,18 @@ export function OwnerModels({ S, refresh }: { S: CampState; refresh: () => void 
   const available = !!(S.planAvailable && S.here);
   // Plan off, but a sign-in is kept on this machine: the same unlock, for sign-out only.
   const signOutOnly = !available && !!(S.planSignOut && S.here);
-  return <>
-    {(available || signOutOnly) && !open && <section className="prov plan-card">
-      {signOutOnly ? <p>The ChatGPT plan is off, but an account may still be signed in on this outpost.</p> : null}
+  // Locked, it's a card beside OpenAI's on the Models page; unlocked, the plan's own panel takes its place.
+  const locked = (available || signOutOnly) && !open ? <section className="prov plan-card" aria-label="ChatGPT plan">
+    <div className="prov-head"><h4>ChatGPT plan</h4><span className="pill">Locked</span></div>
+    <p className="set-note">{signOutOnly ? "The ChatGPT plan is off, but an account may still be signed in on this outpost."
+      : "Unlocking asks for a yes on this machine's desktop, so only someone at it can sign in or change the plan."}</p>
+    <div className="set-actions">
       <button type="button" className="btn small" disabled={!!code} onClick={() => void unlock()}>{signOutOnly ? "Unlock to sign out of ChatGPT plan" : "Unlock ChatGPT plan"}</button>
-      {code && <p>Check the local desktop prompt for {code}. Only allow a matching code.</p>}
-      {error && <p role="alert">Access denied. Use the local browser and desktop confirmation.</p>}
-    </section>}
-    <ModelsPage S={S} refresh={refresh} plan={(available || signOutOnly) && open ? chatgptPlan : undefined} />
-  </>;
+    </div>
+    {code && <p>Check the local desktop prompt for {code}. Only allow a matching code.</p>}
+    {error && <p role="alert">Access denied. Use the local browser and desktop confirmation.</p>}
+  </section> : undefined;
+  return <ModelsPage S={S} refresh={refresh} locked={locked} plan={(available || signOutOnly) && open ? chatgptPlan : undefined} />;
 }
 
 export function PlanPilot() {

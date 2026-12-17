@@ -200,6 +200,25 @@ function finishLive(s: FeedState, match: (key: string) => boolean) {
   s.live = live;
 }
 
+// What an event does to the reply its speaker has streaming. "close": it ends where it is, and the
+// next words start a new message (a tool call between them, or the run coming back). "drop": it
+// broke off and is asked again, by the same model after a retry notice or by another under Auto
+// (a route line only comes mid-turn when the reply before it broke): its words are never kept, so
+// they're taken away and the retry's start a new message below. The feed and a crew member's
+// drawer both go by this.
+export function liveEnd(e: CampEvent): "close" | "drop" | null {
+  if (e.type === "tool" || e.type === "return") return "close";
+  if (e.type === "notice") return e.retry ? "drop" : null;
+  if (e.type === "route") return "drop";
+  return null;
+}
+
+function endLive(s: FeedState, e: Extract<CampEvent, { who: string }>) {
+  const end = liveEnd(e);
+  if (end === "drop") dropLive(s, liveKey(e));
+  else if (end === "close") finishLive(s, (k) => k === liveKey(e));
+}
+
 // A reply cut off and asked again: what had streamed of it is taken away, so the retry's words
 // start a new message below the notice.
 function dropLive(s: FeedState, key: string) {
@@ -354,8 +373,7 @@ function addDispatch(s: FeedState, e: EventOf<"dispatch">) {
 }
 
 function addReturn(s: FeedState, e: EventOf<"return">) {
-  const key = liveKey(e);
-  finishLive(s, (k) => k === key);
+  endLive(s, e);
   const quest = e.expeditionId && e.questId ? s.open[e.expeditionId]?.quests[e.questId] : undefined;
   if (quest) s.items = replaceNode(s.items, quest.node, (n) => (n.kind === "quest" ? { ...n, status: e.status, ...(e.time ? { ended: e.time } : {}) } : n));
   const plan = quest && e.expeditionId ? s.open[e.expeditionId]?.plan : undefined;
@@ -444,19 +462,19 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
     case "text_delta": addDelta(s, e); break;
     case "text": addText(s, e); break;
     case "tool":
-      finishLive(s, (k) => k === liveKey(e)); // the next words after a tool call start a new message
+      endLive(s, e); // the next words after a tool call start a new message
       place(s, { kind: "tool", id: `t${e.seq}`, who: e.who, tool: e.tool, input: e.input, ...(e.time ? { time: e.time } : {}), ...(e.tab ? { tab: e.tab } : {}) }, e.questId, e.expeditionId);
       setCrew(s, e.who, "active", `Using ${e.tool}`);
       touchQuest(s, e, { line: `Using ${e.tool}` });
       break;
     case "file": addFile(s, e); break;
     case "notice":
-      if (e.retry) dropLive(s, liveKey(e));
+      endLive(s, e);
       if (opens(e)) placeOpening(s, notice(`n${e.seq}`, e.text), e.expeditionId);
       else place(s, notice(`n${e.seq}`, e.text), e.questId, e.expeditionId);
       break;
     case "route":
-      finishLive(s, (k) => k === liveKey(e)); // a new model's words start a new message
+      endLive(s, e); // a new model's words start a new message, and a broken reply's go
       place(s, { kind: "route", id: `r${e.seq}`, who: e.who, model: e.model, ...(e.effort ? { effort: e.effort } : {}), choice: e.choice, reason: e.reason, switched: e.switched, ...(e.time ? { time: e.time } : {}) }, e.questId, e.expeditionId);
       break;
     case "dispatch": addDispatch(s, e); break;

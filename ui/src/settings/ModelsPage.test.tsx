@@ -1,5 +1,5 @@
 // Settings → Models: connecting a provider with a key, forgetting it, and choosing the small-jobs model.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState, ProviderState } from "../types/camp.ts";
 import { ConfirmHost } from "../components/Confirm.tsx";
@@ -73,6 +73,19 @@ test("plan off with a kept sign-in: unlock, then Sign out through the owner leas
   expect(screen.getByText(/Remote revocation could not be confirmed/)).toBeTruthy();
   expect(seen).toEqual([{ path: "/api/chatgpt-plan/unlock", lease: null }, { path: "/api/chatgpt-plan/status", lease: "a".repeat(64) },
     { path: "/api/chatgpt-plan/signout", lease: "a".repeat(64) }]);
+});
+
+test("the ChatGPT plan sits with OpenAI's API card in one row, not at the top of the page", () => {
+  const S = { ...state([prov("groq", "Groq"), prov("openai", "OpenAI")]), here: true, planAvailable: true } as CampState;
+  const { container } = render(<OwnerModels S={S} refresh={vi.fn()} />);
+  const unlock = screen.getByRole("button", { name: "Unlock ChatGPT plan" });
+  const row = unlock.closest(".set-row") as HTMLElement;
+  expect(within(row).getByText("OpenAI", { selector: "b" })).toBeTruthy();
+  expect(within(row).getByRole("region", { name: "OpenAI API" })).toBeTruthy();
+  expect(within(row).queryByRole("region", { name: "Groq" })).toBeNull();
+  // Below the Anthropic and Groq cards, not above everything.
+  const cards = [...container.querySelectorAll("section.prov")].map((el) => el.getAttribute("aria-label"));
+  expect(cards).toEqual(["Anthropic", "Groq", "OpenAI API", "ChatGPT plan"]);
 });
 
 test("Anthropic uses the same masked connect flow as the other providers", async () => {
@@ -283,4 +296,14 @@ test("Claude models switch one by one; another provider switches as a whole or o
   fireEvent.click(screen.getByLabelText("Auto may use OpenRouter"));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/providers/auto-exclude", body: { model: "openrouter:", on: false } }));
   expect(refresh).toHaveBeenCalled();
+});
+
+test("what runs the crew is first on Models, and switching it to the API asks first, then sends it", async () => {
+  const { container } = render(<><div><ModelsPage S={state([])} refresh={() => {}} /></div><ConfirmHost /></>);
+  const group = screen.getByRole("radiogroup", { name: "Runtime" });
+  expect(container.firstElementChild?.firstElementChild?.contains(group)).toBe(true);
+  await act(async () => { fireEvent.click(within(group).getByRole("radio", { name: /API key/ })); });
+  expect(posts.some((p) => p.path === "/api/runtime")).toBe(false);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Switch to the API" })); });
+  expect(posts).toContainEqual({ path: "/api/runtime", body: { runtime: "api" } });
 });

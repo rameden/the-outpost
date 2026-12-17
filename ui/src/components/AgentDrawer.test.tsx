@@ -1,6 +1,6 @@
 // An agent's page, its chat box: one message at a time, like the main message box.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import { AgentDrawer } from "./AgentDrawer.tsx";
 
@@ -129,4 +129,55 @@ test("a run you started by messaging them shows your message first", async () =>
   // Its expedition ending forgets the run.
   ev({ type: "expedition_end", id: "x2", expeditionId: "x2", status: "done", text: "" });
   expect(store.runSoFar("Scout")).toEqual([]);
+});
+
+// A reply that breaks off and is asked again: in the drawer as in the feed, the broken words go and
+// the retry starts its own message; nothing stays marked as streaming once the run has moved on.
+describe("a reply cut off and asked again", () => {
+  const scout = { who: "Scout", emoji: "🔭", depth: 1, questId: "q1", expeditionId: "x1" };
+  const cutOff = { type: "notice", ...scout, text: "⏳ The reply was cut off (Network error). Asking again in 2s (1 of 3).", retry: true };
+  const route = { type: "route", ...scout, model: "gpt-5", choice: "auto", trigger: "provider_unavailable", reason: "cut off", switched: true };
+  const setUp = (before: object[] = []) => {
+    const store = createFeedStore();
+    let seq = 0;
+    const ev = (e: object) => store.apply({ time: "2026-01-01T09:00:00.000Z", seq: ++seq, ...e } as never);
+    ev({ type: "dispatch", ...scout });
+    for (const e of before) ev(e);
+    const view = render(<AgentDrawer agentId="scout" tab="chat" setTab={() => {}} S={null} store={store} pickerOpen={false} onOpenPicker={() => {}} onClose={() => {}} />);
+    return { ev: (e: object) => act(() => { ev(e); }), ...view };
+  };
+  const bubbles = (c: HTMLElement) => [...c.querySelectorAll(".bubble.agent")].map((b) => b.textContent);
+
+  for (const [name, breaks] of [["a retry notice", cutOff], ["Auto switching model", route]] as const) {
+    test(`after ${name}, the retry's words start a new message and the broken ones go`, async () => {
+      const { ev, container } = setUp();
+      await screen.findByText(/sent them on/);
+      ev({ type: "text_delta", ...scout, delta: "Reading the policy fi" });
+      await screen.findByText(/Reading the policy fi/);
+      ev(breaks);
+      ev({ type: "text_delta", ...scout, delta: "Freezes start on Monday." });
+      await waitFor(() => expect(bubbles(container)).toEqual(["Freezes start on Monday."]));
+      ev({ type: "text", ...scout, text: "Freezes start on Monday." });
+      await waitFor(() => expect(container.querySelector(".md.live")).toBeNull());
+      expect(bubbles(container)).toEqual(["Freezes start on Monday."]);
+    });
+
+    test(`after ${name}, a retry that only calls tools leaves nothing streaming`, async () => {
+      const { ev, container } = setUp();
+      await screen.findByText(/sent them on/);
+      ev({ type: "text_delta", ...scout, delta: "Reading the policy fi" });
+      await screen.findByText(/Reading the policy fi/);
+      ev(breaks);
+      ev({ type: "tool", ...scout, tool: "read_file", input: "policy.md" });
+      await screen.findByText("read_file");
+      expect(bubbles(container)).toEqual([]);
+      expect(container.querySelector(".md.live")).toBeNull();
+    });
+
+    test(`opened after ${name}, the page shows only the retry's words`, async () => {
+      const { container } = setUp([{ type: "text_delta", ...scout, delta: "Reading the policy fi" }, breaks, { type: "text_delta", ...scout, delta: "Freezes start" }]);
+      await screen.findByText(/Freezes start/);
+      expect(bubbles(container)).toEqual(["Freezes start"]);
+    });
+  }
 });

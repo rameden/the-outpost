@@ -1,4 +1,4 @@
-// Settings → General: the outpost's name and what it's for, what runs the crew, and today's cost in the status menu.
+// Settings → General: the outpost's name and what it's for, and today's cost in the status menu.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
@@ -9,9 +9,9 @@ import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-test("General keeps runtime selection while Anthropic key management lives in Models", () => {
+test("General has neither what runs the crew nor the Anthropic key: both are on Models", () => {
   show("general", { ...camp(), anthropic: { connected: true, saved: true, environment: false, from: "camp" } });
-  expect(screen.getByRole("radiogroup", { name: "Runtime" })).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "Runtime" })).toBeNull();
   expect(screen.queryByLabelText("Anthropic API key")).toBeNull();
   expect(screen.queryByRole("button", { name: "Remove key" })).toBeNull();
 });
