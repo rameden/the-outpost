@@ -52,5 +52,4 @@
 .pc-composer__foot .pc-menu__item > .pc-meta { margin-right: 0; }
 .pc-composer__foot > .pc-btn--icon { flex: none; }
 .pc-composer__foot > .pc-composer__meter:not(:empty) { min-width: 32px; }
-.form-error { color: var(--bad); font-size: 13px; margin-top: 6px; }
 .paste-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
