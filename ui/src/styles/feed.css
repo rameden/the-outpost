@@ -95,10 +95,6 @@
 .md.live > :last-child::after, .md.live:empty::after { content: "▍"; color: var(--faint); animation: caret 1s steps(1) infinite; }
 @media (prefers-reduced-motion: reduce) { .md.live > :last-child::after, .md.live:empty::after { animation: none; } }
 .spend-plate { margin-bottom: var(--space-4); }
-.tool-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-.tool-chips code { font-size: 12px; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--muted); }
-.tool-chips code.write { background: var(--accent-soft); color: var(--accent-deep); }
-.tool-chips code.held { background: var(--bad-soft); color: var(--bad); } /* an MCP tool held back until you accept it */
 .mcp-changes { margin-top: 8px; }
 /* A crew member on a page: a small picture of their tab under the step, and the ways to it. */
 .browsing { display: flex; align-items: flex-start; gap: 12px; margin: 6px 0 2px 40px; width: min(520px, calc(100% - 40px)); padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }

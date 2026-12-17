@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, MemoryPlace, PlaceHealth, Rule, RuleHealth, RuleProposal } from "../types/camp.ts";
-import { Banner, Button, Field, Input, Select, TextArea } from "../parts/parts.tsx";
+import { Banner, Button, Dot, Field, Input, Select, TextArea } from "../parts/parts.tsx";
 import { date } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { ApproveRules, NeverRetire, RULE_MAX, RuleCard } from "./RuleCard.tsx";
@@ -66,7 +66,7 @@ function RuleRow({ r, S, health, editing, setEditing, refresh }: { r: Rule; S: C
   return (
     <li>
       <div>
-        <span>{health && health.broke > 0 && <span className="rule-broke" role="img" aria-label={`Broken in ${runs(health.broke)}`} title={`The learning review saw it broken in ${runs(health.broke)} in the last 30 days`} />}{r.text}</span>
+        <span>{health && health.broke > 0 && <span className="rule-broke" role="img" aria-label={`Broken in ${runs(health.broke)}`} title={`The learning review saw it broken in ${runs(health.broke)} in the last 30 days`}><Dot tone="warn" /></span>}{r.text}</span>
         <small>{r.why && <span className="rule-why-text">{r.why}</span>}{r.skill && <span>steps in the skill {r.skill}</span>}</small>
         {open && (
           <div className="rule-edit">

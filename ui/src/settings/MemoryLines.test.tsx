@@ -22,6 +22,8 @@ test("each memory: how full it is, what no longer fits, where a line came from, 
   expect(screen.queryByRole("region", { name: "Waiting for you" })).toBeNull();
   const place = within(screen.getByRole("region", { name: "Scribe's memory" }));
   expect(place.getByText("5,600 of 5,000 characters")).toBeTruthy();
+  // The gauge says full once lines no longer fit, in words as well as red.
+  expect(place.getByRole("meter", { name: "Characters a prompt loads" }).getAttribute("aria-valuetext")).toBe("5,600 of 5,000 characters, full");
   expect(place.getByRole("status").textContent).toMatch(/^This no longer all fits in a prompt\. 2 older lines are loaded only when a request is about them \(recall can still find them\)\. Make a line a rule to load it every time/);
   // Newest first; a line that isn't loaded says so.
   const rows = within(place.getByRole("list", { name: "Notes" })).getAllByRole("listitem").map((li) => li.textContent);

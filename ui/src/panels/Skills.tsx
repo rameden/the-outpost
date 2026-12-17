@@ -2,7 +2,7 @@
 
 import { api, errorText } from "../services/api.service.ts";
 import { CrewSkills } from "../components/CrewSkills.tsx";
-import { Button, Disclosure, EmptyState, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
+import { Button, CodeBlock, Disclosure, EmptyState, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
 import { leadName, stripFrontmatter } from "../utils/format.ts";
 import { plateNo } from "./plateNo.ts";
 import { complain } from "../components/StatusLine.tsx";
@@ -27,8 +27,8 @@ export function Skills({ S, refresh }: Panel) {
                 </>}>
                 <PlateBody>
                   <p className="rec-text"><b>Why</b> {s.reason || "No reason given."}</p>
-                  <pre className="raw">{stripFrontmatter(s.proposed)}</pre>
-                  {s.current && <Disclosure summary="Current version"><pre className="raw">{stripFrontmatter(s.current)}</pre></Disclosure>}
+                  <div className="raw-code"><CodeBlock lang="Markdown">{stripFrontmatter(s.proposed)}</CodeBlock></div>
+                  {s.current && <Disclosure summary="Current version"><div className="raw-code"><CodeBlock lang="Markdown">{stripFrontmatter(s.current)}</CodeBlock></div></Disclosure>}
                 </PlateBody>
               </Plate>
             </li>

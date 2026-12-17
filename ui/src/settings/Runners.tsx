@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import type { RunnerState } from "../../../src/providers/runners.provider.ts";
-import { Banner, Button, ProviderCard, SettingsActions, SettingsNote, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Choices, ProviderCard, SettingsActions, SettingsNote, Toggle } from "../parts/parts.tsx";
 import { w } from "../utils/words.ts";
 
 export function runnerStatus(r: RunnerState): { text: string; ok: boolean } {
@@ -38,14 +38,18 @@ export function Runner({ r, away, changed }: { r: RunnerState; away: boolean; ch
       {r.on && (
         <>
           <fieldset className="runner-ways" disabled={busy || away}>
-            <legend>How it connects</legend>
-            {r.ways.map((way) => (
-              <Toggle key={way.id} kind="radio" name={`runner-${r.id}`} checked={r.connect === way.id} disabled={!way.available} onChange={() => void send("/api/runners/set", { id: r.id, connect: way.id })}
-                label={<span>{way.label}
-                  <span className="pc-hint">{way.note}</span>
-                  {way.heldBack && way.id !== r.connect && <span className="pc-hint" role="status">Held back on this way of connecting until a check passes on it: {way.heldBack}</span>}
-                </span>} />
-            ))}
+            <legend className="pc-label">How it connects</legend>
+            <Choices name={`How ${r.name} connects`} value={r.connect} onChange={(connect) => void send("/api/runners/set", { id: r.id, connect })}
+              options={r.ways.map((way) => {
+                // A hold on a way that isn't the one chosen is said beside it; on the chosen one it's the problem shown below.
+                const held = way.heldBack && way.id !== r.connect ? `Held back on this way of connecting until a check passes on it: ${way.heldBack}` : "";
+                return {
+                  id: way.id, label: way.label,
+                  help: <>{way.note}{held && <span className="runner-held" role="status">{held}</span>}</>,
+                  // One that can't be picked says why in place of its help: its note says what it needs.
+                  disabled: way.available ? undefined : [way.note, held].filter(Boolean).join(" "),
+                };
+              })} />
             {r.ways.length === 1 && <span className="pc-hint">{r.name} can only use its own account.</span>}
           </fieldset>
           {!r.ready && (r.problem || r.hint) && <p className="pc-setnote" role="status"><b>{r.problem}</b> {r.hint}</p>}

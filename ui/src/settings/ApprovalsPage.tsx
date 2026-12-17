@@ -6,8 +6,7 @@ import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
-import { Button, Disclosure, Input, SettingRow, TextArea, Toggle } from "../parts/parts.tsx";
-import { Choices } from "./Choices.tsx";
+import { Button, Choices, Disclosure, Input, SettingRow, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
 import { CampHooks } from "../panels/Connectors.tsx";
 
 // away: this browser isn't on the camp's own machine, where a rule can only be made stricter.
@@ -105,7 +104,7 @@ export function Approvals({ S, refresh }: { S: CampState; refresh: () => void })
         <ExactList exact={st.exact} save={(exact) => tryIt(() => api("/api/shell", { exact }), refresh)} />
       </SettingRow>
       <SettingRow label="Built-in safe commands" help="Always allowed at the default level." wide>
-        <div className="tool-chips" style={{ margin: 0 }}>{st.defaultAllow.map((c) => <code key={c}>{c}</code>)}</div>
+        <TagList label="Built-in safe commands">{st.defaultAllow.map((c) => <Tag key={c}>{c}</Tag>)}</TagList>
       </SettingRow>
       <SettingRow label={`Let the ${w("crew")} edit the ${w("camp")}'s own code`} help={`src/, tests/, evals/ and package.json are read-only to the ${w("crew")} unless this is on. Leave it off unless you're asking them to improve the ${w("camp")} itself.`}>
         <Toggle kind="switch" label={st.selfEdit ? "On" : "Off"} aria-label={`Let the ${w("crew")} edit the ${w("camp")}'s own code`} checked={st.selfEdit} disabled={away && !st.selfEdit}

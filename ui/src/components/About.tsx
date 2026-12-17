@@ -5,7 +5,7 @@
 import { money, took, when } from "../utils/format.ts";
 import type { AgentDetail } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Facts, Pill, Stat, StatRow } from "../parts/parts.tsx";
+import { Facts, Pill, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
 
 export function About({ a }: { a: AgentDetail }) {
   const s = a.stats;
@@ -24,7 +24,7 @@ export function About({ a }: { a: AgentDetail }) {
         ["Model", <>{a.model} · {a.effort}{a.overridden && <> <span className="meta">(default: {a.defaultModel} · {a.defaultEffort})</span></>}</>],
         ["Also called", a.aliases.map((x) => `@${x}`).join(", ") || "–"],
         ["Last active", s.lastActive ? when(s.lastActive) : "Not yet"],
-        ["Tools", <span className="tool-chips">{a.tools.map((t, i) => <code key={i} className={t.startsWith("mcp__") ? "write" : ""}>{t}</code>)}</span>],
+        ["Tools", <TagList label="Tools">{a.tools.map((t, i) => <Tag key={i} title={t} color={t.startsWith("mcp__") ? "var(--accent)" : undefined}>{t}</Tag>)}</TagList>],
         ["Skills", a.skills.length ? a.skills.map((k) => <div key={`${k.owner}/${k.name}`}><b>{k.owner === "shared" ? "shared/" : ""}{k.name}</b>{k.always && <Pill tone="live" title={`Its instructions are in every one of this ${w("crew")} member's prompts (set under Settings → Skills)`}>Always on</Pill>} <span className="meta">{k.description}</span></div>) : "None yet"],
         ["Workspace", <code>camp/agents/{a.id}/</code>],
       ]} />

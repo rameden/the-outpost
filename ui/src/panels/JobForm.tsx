@@ -6,7 +6,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Banner, Button, Field, Input, Plate, PlateBody, Select, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, CheckList, Field, Input, Plate, PlateBody, Select, TextArea, Toggle } from "../parts/parts.tsx";
 
 export type JobRow = CampState["jobs"][number];
 
@@ -81,13 +81,10 @@ export function JobForm({ S, job, done }: { S: CampState; job?: JobRow; done: ()
             </Field>
           )}
           {others.length > 0 && (
-            <fieldset className="job-from">
-              <legend>Start from the latest report of</legend>
-              {others.map((j) => (
-                <Toggle key={j.name} label={j.name} checked={contextFrom.includes(j.name)}
-                  onChange={(ev) => setContextFrom((was) => (ev.target.checked ? [...was, j.name] : was.filter((n) => n !== j.name)))} />
-              ))}
-            </fieldset>
+            <Field label="Start from the latest report of">
+              <CheckList label="Start from the latest report of" items={others.map((j) => ({ id: j.name, label: j.name, checked: contextFrom.includes(j.name) }))}
+                onChange={(name, on) => setContextFrom((was) => (on ? [...was, name] : was.filter((n) => n !== name)))} />
+            </Field>
           )}
           <Field label="Only when these have changed (optional)" hint="Files or folders, comma-separated. A run is skipped while nothing in them has changed since the last one.">
             <Input id="job-watch" value={watch} placeholder="camp/wiki, links/web/CHANGELOG.md" spellCheck={false} onChange={(ev) => setWatch(ev.target.value)} />
