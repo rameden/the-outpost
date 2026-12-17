@@ -2,8 +2,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { clock } from "../../utils/format.ts";
-import { Detail } from "../context/Detail.tsx";
-import type { FeedDetail } from "../condense.ts";
 import type { FeedNode, QuestNode } from "../reducer.ts";
 import { LogRow } from "./LogRow.tsx";
 
@@ -15,7 +13,7 @@ const cells = (row: HTMLElement) => ["pc-qrow__time", "pc-qrow__who", "pc-qrow__
 // What the open row draws is the quest's own nodes: one the log has no form for goes to `view`, which here draws "what it did".
 const did: FeedNode = { kind: "route", id: "r1", who: "Scout", model: "claude-fable-5-2", choice: "auto:balanced", reason: "writing", switched: false };
 const view = (n: FeedNode) => (n.kind === "msg" ? <p className="update">{n.text}</p> : n.kind === "route" ? <p>what it did</p> : null);
-const show = (q: QuestNode, detail: FeedDetail = "condensed") => render(<Detail.Provider value={detail}><LogRow quest={{ ...q, nodes: [...q.nodes, did] }} view={view} /></Detail.Provider>);
+const show = (q: QuestNode) => render(<LogRow quest={{ ...q, nodes: [...q.nodes, did] }} view={view} />);
 const row = () => screen.getByRole("button");
 
 test("a quest that's back is a row of its cells: when it left, who, what for, a tick said as \"done\", and how long it took", () => {
@@ -60,7 +58,7 @@ test("a quest that failed or was stopped says so in words, and one waiting on yo
   expect(screen.getByText("what it did")).toBeTruthy();
 });
 
-test("a quest starts closed, out or back, condensed or detailed; a click opens it", () => {
+test("a quest starts closed, out or back; a click opens it", () => {
   show(quest({ status: "done" }));
   expect(row().getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("what it did")).toBeNull();
@@ -71,13 +69,6 @@ test("a quest starts closed, out or back, condensed or detailed; a click opens i
 
   show(quest()); // still out
   expect(row().getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText("what it did")).toBeNull();
-  fireEvent.click(row());
-  expect(screen.getByText("what it did")).toBeTruthy();
-  cleanup();
-
-  show(quest({ status: "done" }), "detailed");
-  expect(row().getAttribute("aria-expanded")).toBe("false"); // Detailed is what an open row shows, not which are open
   expect(screen.queryByText("what it did")).toBeNull();
   fireEvent.click(row());
   expect(screen.getByText("what it did")).toBeTruthy();
@@ -125,7 +116,7 @@ test("the line makes way when the row is open, and a quest that's back or has do
 });
 
 // What a closed row's quest has said (Updates.tsx), opened from the line.
-const showSaid = (q: QuestNode) => render(<Detail.Provider value="condensed"><LogRow quest={{ ...q, nodes: [...q.nodes, did] }} view={view} /></Detail.Provider>);
+const showSaid = (q: QuestNode) => render(<LogRow quest={{ ...q, nodes: [...q.nodes, did] }} view={view} />);
 const updates = () => [...document.querySelectorAll(".lg-said .update")].map((u) => u.textContent);
 
 test("however much a working quest has said, its closed row has the one line: the count on it opens every update, and shuts them", () => {
@@ -153,7 +144,7 @@ test("when the quest ends, the line under its closed row folds away and is gone:
   const { rerender } = showSaid(quest({ nodes }));
   expect(doing()).toHaveLength(1);
   expect(document.querySelector(".lg-fold")!.className).toBe("lg-fold");
-  rerender(<Detail.Provider value="condensed"><LogRow quest={quest({ nodes: [...nodes, did], status: "done", ended: "2026-12-10T21:56:10.000Z" })} view={view} /></Detail.Provider>);
+  rerender(<LogRow quest={quest({ nodes: [...nodes, did], status: "done", ended: "2026-12-10T21:56:10.000Z" })} view={view} />);
   expect(document.querySelector(".lg-fold")!.className).toBe("lg-fold shut"); // folding, still drawn
   expect(doing()).toHaveLength(1);
   act(() => { vi.advanceTimersByTime(300); });

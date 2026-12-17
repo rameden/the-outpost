@@ -53,7 +53,7 @@ test("the feed is the log: one row per step, in place of the quest sections", ()
   expect([...document.querySelectorAll(".lg-act")].map((l) => l.textContent)).toEqual(["webagent memorynow"]);
 });
 
-test("no step is open, out or back, until you open it, condensed or detailed; detailed shows every call of one you open", () => {
+test("no step is open, out or back, until you open it", () => {
   const events = [start("c1"),
     { type: "dispatch", ...scout, questId: "q1", expeditionId: "c1", brief: "Survey four harnesses", at: 60 },
     { type: "tool", ...scout, tool: "web_search", input: "agent memory", questId: "q1", expeditionId: "c1", at: 70 },
@@ -65,7 +65,7 @@ test("no step is open, out or back, until you open it, condensed or detailed; de
   const lines = () => [...document.querySelectorAll(".lg-act")].map((l) => l.textContent);
   const under = () => [...document.querySelectorAll(".lg-doing")].map((l) => l.textContent); // the line under a closed row that's out
   const store = createFeedStore();
-  const first = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, ...events);
   expect(rows()).toEqual([[at(60), "Scout", "Survey four harnesses", "done", "2m 10s"], [at(200), "Scribe", "Write the doc", "working", "10s"]]);
   expect(open()).toEqual(["false", "false"]);
@@ -75,17 +75,6 @@ test("no step is open, out or back, until you open it, condensed or detailed; de
   expect(open()).toEqual(["false", "true"]);
   expect(lines()).toEqual(["readnotes/findings.mdnow"]);
   expect(document.querySelector(".lg-doing")).toBeNull(); // open, the line is the step's own
-  first.unmount();
-
-  const again = createFeedStore();
-  render(<Feed store={again} onReply={() => {}} onExample={() => {}} detail="detailed" />);
-  send(again, ...events);
-  expect(open()).toEqual(["false", "false"]);
-  expect(under()).toEqual(["read notes/findings.mdnow"]); // only the line under the step that's out
-  expect(lines()).toEqual([]);
-  screen.getAllByRole("button", { name: /Scout|Scribe/ }).forEach((b) => fireEvent.click(b));
-  expect(open()).toEqual(["true", "true"]);
-  expect(lines()).toEqual([`webagent memory${at(70)}`, "readnotes/findings.mdnow"]);
 });
 
 test("a plan waiting on you stays a box, its numbered lines as rows and its buttons as they were; approved, it folds into the log's head", () => {

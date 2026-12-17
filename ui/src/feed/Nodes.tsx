@@ -24,7 +24,6 @@ import { AskOnSide, SideNotes } from "./Side.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { PlanList } from "./PlanList.tsx";
 import { ProcChips } from "./ProcChips.tsx";
-import { Detail } from "./context/Detail.tsx";
 import { RunOf } from "./context/RunOf.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
 import { Restyled } from "./context/Restyled.tsx";
@@ -42,8 +41,8 @@ export type OnReply = (expId: string, task: string) => void;
 // Each item is drawn on its own: one that can't be (a reply the page fails to lay out) leaves a
 // line saying so, and everything around it stays.
 // The items are read as a log (log/Log.tsx): quests and stretches of behind-the-scenes work are
-// its rows, and whatever the log has no form of its own for comes back to NodeView. Condensed
-// (the default) keeps an open row to its last few calls; detailed shows every one (context/Detail.tsx). Rows start shut under both.
+// its rows, and whatever the log has no form of its own for comes back to NodeView. A row is shut
+// until you open it, and an open one keeps to its last few calls, with a line that opens the rest.
 // live: the run or quest these are in is still going, so the newest stretch says what it's doing right now.
 export const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => (
   <Log nodes={nodes} live={live} view={(n) => <NodeView node={n} onReply={onReply} />} />

@@ -1,6 +1,6 @@
 // The condensed feed: which lines fold, and what the folded line says.
 import { expect, test } from "vitest";
-import { condense, isBehindTheScenes, parseDetail, sortOf, summarize } from "./condense.ts";
+import { condense, isBehindTheScenes, sortOf, summarize } from "./condense.ts";
 import type { AskNode, FeedNode } from "./reducer.ts";
 
 const tool = (id: string, name: string, who = "Scout"): FeedNode => ({ kind: "tool", id, who, tool: name, input: "{}" });
@@ -42,10 +42,4 @@ test("a command whose card came down without your answer is counted as neither a
   const withdrawn: FeedNode = { ...(ask("6", "Not answered (the expedition was stopped)") as AskNode), ended: "stopped" };
   const s = summarize([tool("1", "bash"), ask("4", "✓ Command allowed"), withdrawn]);
   expect([s.allowed, s.declined, s.unanswered]).toEqual([1, 0, 1]);
-});
-
-test("condensed is the default view", () => {
-  expect(parseDetail(null)).toBe("condensed");
-  expect(parseDetail("junk")).toBe("condensed");
-  expect(parseDetail("detailed")).toBe("detailed");
 });

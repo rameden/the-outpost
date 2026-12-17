@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { clock } from "../../utils/format.ts";
-import { Detail } from "../context/Detail.tsx";
 import type { FeedNode } from "../reducer.ts";
 import { ActionLines, KEPT } from "./ActionLines.tsx";
 
@@ -44,7 +43,7 @@ test("the newest line of a step that's still going is marked now", () => {
   expect(document.querySelectorAll(".lg-act.now")).toHaveLength(1);
 });
 
-test("condensed keeps a long stretch to its last lines, with a line that opens the rest; detailed shows every one", () => {
+test("a long stretch keeps to its last lines, with a line that opens the rest", () => {
   const many = Array.from({ length: KEPT + 7 }, (_, i) => tool(`t${i}`, "read_file", `src/${i}.ts`));
   render(<ActionLines view={view} nodes={many} />);
   expect(lines().map((l) => l[1])).toEqual(many.slice(-KEPT).map((n) => (n.kind === "tool" ? n.input : "")));
@@ -53,10 +52,6 @@ test("condensed keeps a long stretch to its last lines, with a line that opens t
   fireEvent.click(more);
   expect(lines()).toHaveLength(KEPT + 7);
   expect(screen.queryByRole("button")).toBeNull();
-  cleanup();
-
-  render(<Detail.Provider value="detailed"><ActionLines view={view} nodes={many} /></Detail.Provider>);
-  expect(lines()).toHaveLength(KEPT + 7);
 });
 
 test("what isn't a tool call (the model being picked, a command you answered) is drawn as the feed draws it, in its place", () => {

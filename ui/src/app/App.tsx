@@ -4,7 +4,6 @@
 
 import { SHOW_PROC } from "../services/bus.service.ts";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { storeGet, storeSet } from "../services/api.service.ts";
 import { Button, Dock, EmptyState } from "../parts/parts.tsx";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
@@ -48,7 +47,6 @@ import { Header } from "../components/Header.tsx";
 import { setErrorView } from "../services/report-error.service.ts";
 import { OverlayBoundary, ZoneBoundary } from "../components/ErrorBoundary.tsx";
 import { StatusLine, tell, complain } from "../components/StatusLine.tsx";
-import { DETAIL_KEY, parseDetail, type FeedDetail } from "../feed/condense.ts";
 import { Waiting } from "../components/Waiting.tsx";
 import { CutOff } from "../components/CutOff.tsx";
 import { activityOf } from "../feed/conversation.ts";
@@ -220,11 +218,8 @@ export function App({ store }: { store: FeedStore }) {
   }, []);
   const context = useSendContext(view, liveRun, conversation, project);
 
-  // The feed condensed (behind-the-scenes work folded, the default) or detailed (every line).
-  const [detail, setDetailState] = useState<FeedDetail>(() => parseDetail(storeGet(DETAIL_KEY)));
   // Status: the conversation's figures in place of its thread. Not remembered: a conversation opens on its thread.
   const [statusFor, setStatusFor] = useState<string | null>(null);
-  const setDetail = useCallback((d: FeedDetail) => { setDetailState(d); storeSet(DETAIL_KEY, d); setStatusFor(null); }, []);
   const showStatus = !!conversation && statusFor === conversation.id;
 
   // The folders attached to where you are, and the panels around the conversation: which are open, the layout
@@ -460,7 +455,7 @@ export function App({ store }: { store: FeedStore }) {
                         <Button small onClick={goHome}>Go to Today</Button></div></div></>
                   ) : (
                     <ConversationPane S={S} store={store} view={view} setView={setView} patch={patch} project={project} conversation={conversation} past={pastRead} liveRun={liveRun}
-                      detail={detail} setDetail={setDetail} showStatus={showStatus} onStatus={setStatusFor} worktrees={worktrees} mergedPaths={mergedPaths} running={convRunning}
+                      showStatus={showStatus} onStatus={setStatusFor} worktrees={worktrees} mergedPaths={mergedPaths} running={convRunning}
                       stepLooks={stepLooks} stepChanged={stepChanged} onShowRepos={showFiles} onReply={onReply} onExample={onExample} onOpenTicket={setTicketOpen} />
                   )}
                   </ZoneBoundary>
