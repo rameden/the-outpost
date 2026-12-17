@@ -170,13 +170,15 @@ async function main() {
   const { CREW } = await import("./services/crew/crew.service.js");
   const { say, w } = await import("./services/crew/words.service.js");
   const { takesSignal } = await import("./utils/signals.js");
+  const { youStopped } = await import("./services/run/kept.service.js");
   // Progress on stderr, so stdout is only the answer (written with process.stdout below).
   console.log = (...args: unknown[]) => console.error(...args);
   if (!a.quiet) attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
   const controller = new AbortController();
   // The first Ctrl+C is this run's, to stop by; one after that ends the process.
   const first = takesSignal("SIGINT");
-  process.once("SIGINT", () => { first(); controller.abort(); });
+  // (Said to be yours, as Stop on the page is: what the run leaves is a stopped run's, kept.service.ts.)
+  process.once("SIGINT", () => { first(); youStopped(controller.signal); controller.abort(); });
   // (What stops it before it starts, a project or a --link folder that isn't there, is said in a line.)
   const r = await runHeadless(a, controller.signal).catch((e: Error) => { console.error(e.message); process.exit(1); });
   if (a.json) process.stdout.write(JSON.stringify(r, null, 2) + "\n");

@@ -29,7 +29,11 @@ import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { RUNS_DIR } from "./runstore.store.js";
 
 // stopped: you stopped it, and what it left is kept for Resume.
-type Carried = { carries: string[]; at: number; stopped?: true };
+// then: the runs that came after a run you stopped without being a message of yours and without
+// taking it up (a job's or a trigger's turn, a goal's round, someone stepping in, the outpost
+// picking one of those up): a message of yours that replies to one of them comes after the stopped
+// run just as a reply to it does (stoppedBefore).
+type Carried = { carries: string[]; at: number; stopped?: true; then?: string[] };
 type SavedChain = { v: 1; runs: Record<string, Carried> };
 
 const MOST_RUNS = 50; // a conversation's runs kept here, newest first: past that, an old break nobody came back for is let go
@@ -44,7 +48,7 @@ function read(thread: string): Record<string, Carried> {
   const saved = readJsonFile<SavedChain | null>(pathOf(thread), null) as SavedChain | null;
   if (!saved || saved.v !== 1 || !saved.runs || typeof saved.runs !== "object") return {};
   return Object.fromEntries(Object.entries(saved.runs).filter(([, c]) => !!c && ids(c.carries) && typeof c.at === "number")
-    .map(([run, c]) => [run, { carries: c.carries, at: c.at, ...(c.stopped === true ? { stopped: true as const } : {}) }]));
+    .map(([run, c]) => [run, { carries: c.carries, at: c.at, ...(c.stopped === true ? { stopped: true as const, ...(ids(c.then) && c.then.length ? { then: c.then } : {}) } : {}) }]));
 }
 function write(thread: string, runs: Record<string, Carried>) {
   const newest = Object.entries(runs).sort((a, b) => b[1].at - a[1].at);
@@ -67,11 +71,30 @@ export function pickUpFrom(thread: string, replyTo: string): string[] {
 export function carryOn(thread: string, run: string, replyTo: string, clean = false): string[] {
   const carries = clean ? [] : pickUpFrom(thread, replyTo);
   try {
-    write(thread, { ...read(thread), [run]: { carries, at: Date.now() } });
+    write(thread, { ...after(read(thread), run, replyTo, carries), [run]: { carries, at: Date.now() } });
     live.add(run);
   } catch { /* picked up from the run it replies to, as before */ }
   return carries;
 }
+
+// A run starts as a reply to `replyTo` without taking a stopped run up: each run you stopped that
+// `replyTo` is, or that `replyTo` came after in this way, has this run after it too.
+const MOST_AFTER = 50; // how many are kept for one stopped run, the latest: a reply goes to the latest turn
+function after(runs: Record<string, Carried>, run: string, replyTo: string, carries: string[]): Record<string, Carried> {
+  for (const [id, c] of Object.entries(runs)) {
+    if (!c.stopped || carries.includes(id) || !(id === replyTo || c.then?.includes(replyTo))) continue;
+    runs[id] = { ...c, then: [...new Set([...(c.then ?? []), run])].slice(-MOST_AFTER) };
+  }
+  return runs;
+}
+// The same for a run that isn't written in here: someone stepping in for a turn, who carries nothing.
+export function followed(thread: string, run: string, replyTo: string) {
+  try { write(thread, after(read(thread), run, replyTo, [])); } catch { /* a reply to it then lets nothing go: the stopped run waits for Resume */ }
+}
+// The runs you stopped that `replyTo` came after without being a message of yours: a message of
+// yours that replies to it is a new message after them (kept.service.ts, replyingTo).
+export const stoppedBefore = (thread: string, replyTo: string): string[] =>
+  Object.entries(read(thread)).filter(([, c]) => c.stopped && c.then?.includes(replyTo)).map(([run]) => run);
 
 // The run is over, and what it left is: nothing (it ended on its own terms), so it goes, with the
 // runs it carried (but for one still going here, which may yet break off); or what whoever replies
@@ -104,7 +127,7 @@ export function markStopped(thread: string, run: string, going = false) {
   if (going) live.add(run);
   try {
     const runs = read(thread);
-    write(thread, { ...runs, [run]: { carries: runs[run]?.carries ?? [], at: Date.now(), stopped: true } });
+    write(thread, { ...runs, [run]: { carries: runs[run]?.carries ?? [], at: Date.now(), stopped: true, ...(runs[run]?.then ? { then: runs[run].then } : {}) } });
   } catch { /* it reads as a run that broke off */ }
 }
 
