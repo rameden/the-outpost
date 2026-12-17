@@ -26,6 +26,10 @@
 //   kill       the outpost's process killed outright (as a crash, or a machine that lost power, would
 //              end it), launched again from the chart, and the run picked up by itself
 //   reconnect  the page's event stream dropped, the run moving on meanwhile, and the stream brought back
+//   crash      the Quartermaster's CLI killed with the Artificer's quest out, so the run fails under
+//              them both, and a plain reply carries it on: a run that failed isn't one you stopped.
+//              Only where there is a CLI to die and a quest out (inGrid): Claude Code and the
+//              runner, mid tool call.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -35,11 +39,13 @@ import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
 import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "../throwaway.ts";
 
 export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between";
-export type Action = "stop" | "restart" | "kill" | "reconnect";
+export type Action = "stop" | "restart" | "kill" | "reconnect" | "crash";
 export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between"];
-export const ACTIONS: Action[] = ["stop", "restart", "kill", "reconnect"];
+export const ACTIONS: Action[] = ["stop", "restart", "kill", "reconnect", "crash"];
 export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members" };
-export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back" };
+export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on" };
+// The cells there are: every point and thing done on every path, but a CLI dying only where one runs.
+export const inGrid = (path: PathId, point: Point, action: Action) => action !== "crash" || (path !== "api" && point === "tool");
 
 export type Cell = { path: PathId; point: Point; action: Action; id: string };
 export const cellId = (path: PathId, point: Point, action: Action) => `${path === "claude-code" ? "cc" : path}-${point}-${action}`;
@@ -221,6 +227,35 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       // the resumed run asks for it afresh, and isn't told to go looking for what it might have done.
       if (cell.point === "approval") check("a command Stop kept from running isn't held back as one that may have run",
         since(at, (e) => e.type === "notice" && /had started before this task was picked up again/.test(String(e.text))).length === 0, since(at, (e) => e.type === "notice").map((e) => e.text));
+    } else if (cell.action === "crash") {
+      // The Quartermaster's CLI was started first; the Artificer's, for the quest, after it.
+      const clis = path.alive();
+      check("the Quartermaster's CLI and the Artificer's are both running", clis.length === 2, clis);
+      process.kill(clis[0]!, "SIGKILL");
+      const end = await t.event("the run's end on the event stream", (e) => e.type === "expedition_end" && e.id === first, at);
+      check("it ended as failed, not as stopped", end.status === "error", { status: end.status, text: end.text });
+      await nothingLeft("after the CLI died");
+      await t.until("the conversation on disk to have it as failed", () => turnOf(t, first)?.status === "error", 5_000);
+      check("the first command ran no more than it had", lines(j.log).join() === "a", lines(j.log));
+      // The quest ended with the call that sent it, which nobody stopped: nothing on record says you did.
+      const kept = t.outpost.list("camp/runs");
+      check("the failed run's plan is kept", kept.some((f) => f.endsWith("_plan-board.json")), kept);
+      check("the failed run isn't marked as stopped by you", !kept.some((f) => f.endsWith("_carried-on.json") && /"stopped":\s*true/.test(t.outpost.read(`camp/runs/${f}`) ?? "")), kept);
+      const journals = t.outpost.list("camp/ops").filter((f) => f.startsWith(thread) && f.endsWith(".jsonl"));
+      check("and no journal of it says so either", journals.length > 0 && !journals.some((f) => /"run_stopped"/.test(t.outpost.read(`camp/ops/${f}`) ?? "")), journals);
+
+      at = mark();
+      const r = await t.outpost.post("/api/send", { text: "Carry on from where that left off.", replyTo: first });
+      check("a plain reply is taken, as a run of its own", r.status === 200 && typeof r.body?.id === "string" && r.body.id !== first, r);
+      last = r.body.id;
+      runs.push(last);
+      const again = await t.event("the reply's run starting", (e) => e.type === "expedition_start" && e.id === last, at);
+      check("in the same conversation", String(again.thread) === thread, again.thread);
+      await finish(last);
+      const plans = since(at, (e) => e.type === "ask" && e.kind === "plan");
+      // A reply isn't a Resume: the plan stands as it was, and what it says to do is yours to approve again (pickUp, expedition.service.ts).
+      check("the plan that stood is put to you once more, by the reply's run", plans.length === 1, plans.map((e) => e.body));
+      carriedOn("the CLI died");
     } else if (cell.action === "restart" || cell.action === "kill") {
       const pid = t.outpost.pid();
       let left: number[] = [];
@@ -328,7 +363,7 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     // The record on disk: the conversation, the saved transcripts, the queue, the journals, the feed.
     await t.until("the conversation on disk to have the last run as done", () => turnOf(t, last)?.status === "done", 5_000);
     const statuses = runs.map((r) => turnOf(t, r)?.status);
-    const want = cell.action === "stop" ? ["stopped", "done"] : cell.action === "reconnect" ? ["done"] : ["interrupted|stopped", "done"];
+    const want = cell.action === "stop" ? ["stopped", "done"] : cell.action === "crash" ? ["error", "done"] : cell.action === "reconnect" ? ["done"] : ["interrupted|stopped", "done"];
     check("the conversation on disk holds each run as it ended", statuses.length === want.length && statuses.every((s, i) => want[i]!.split("|").includes(String(s))), statuses);
     if (cell.action === "restart" || cell.action === "kill") {
       // A run left "running" on record couldn't be rated, forked or gone back past (F1).

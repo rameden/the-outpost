@@ -1,7 +1,9 @@
 // A next step the Quartermaster offers: the button's words, and when an offered step can still be sent.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { buttonLabel, makeOfferNextStep, stepToSend, type NextStep, type Offers } from "./nextstep.service.ts";
+import { rl } from "./terminal.service.ts";
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 const step = (id: string): NextStep => ({ id, who: "warden", brief: "Post the review.", label: "Post" });
 const none = () => false;

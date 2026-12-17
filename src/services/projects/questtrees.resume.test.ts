@@ -34,6 +34,9 @@ function newRepo(name: string, files: Record<string, string>) {
 }
 
 const { runExpedition } = await import("../run/quartermaster.service.ts");
+const { youStopped } = await import("../run/kept.service.ts");
+// Stop, as the queue presses it: said to be you, then the signal (a bare abort is a break: kept.service.ts).
+const press = (c: AbortController) => { youStopped(c.signal); c.abort(); };
 const { cutQuestTree, closeQuestTree, takeUpTree, treesLeftFor, wantFolders, questBranch, questTreesForTests } = await import("./questtrees.service.ts");
 const { noteTree, treesLeft } = await import("../../stores/questtrees.store.ts");
 const { folderLocksForTests } = await import("./folderlock.service.ts");
@@ -98,7 +101,7 @@ test("stopped in its worktree, then Resume: it carries on in that worktree from 
     if (n === 1) return { tools: [WRITE_ONE(L)] };
     if (n === 2) return { tools: [ADD_TWO(L)] };
     await until(() => merged("Scribe")); // the other quest is back and in the folder: this one will be alone when it's sent again
-    stop.abort(); // you press Stop while its next reply is on its way
+    press(stop); // you press Stop while its next reply is on its way
     return { delayMs: 40, text: "never heard" };
   }, quartermaster([() => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }), () => ({ tools: BOTH })]));
   assert.equal((await runExpedition("Two changes in one repository", { id: "stop-a", links, signal: stop.signal })).status, "stopped");
@@ -139,7 +142,7 @@ test("a new message after Stop, not Resume: it starts clean, and the branch stay
   script = crew(L, async (n) => {
     if (n === 1) return { tools: [WRITE_ONE(L)] };
     await until(() => merged("Scribe"));
-    stop.abort();
+    press(stop);
     return { delayMs: 40, text: "never heard" };
   }, quartermaster([() => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }), () => ({ tools: BOTH })]));
   assert.equal((await runExpedition("Two changes in one repository", { id: "clean-a", links, signal: stop.signal })).status, "stopped");

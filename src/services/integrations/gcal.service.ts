@@ -33,6 +33,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Handler, Tool } from "../../tools/tools.tool.js";
 import { campMode, refuse } from "../../tools/tools.tool.js";
+import { mayHaveActed, notDone, outcomeUnknown } from "../../tools/outcome.js";
 import { ask } from "../run/ask.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { w as word } from "../crew/words.service.js";
@@ -260,7 +261,7 @@ async function apiCall<T>(method: string, path: string, body?: unknown, token?: 
       headers: { authorization: `Bearer ${token}`, accept: "application/json", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch (e: any) { throw new CalendarError(`Couldn't reach Google Calendar (${e?.cause?.code ?? e?.name ?? "network error"}).`, 0); }
+  } catch (e: any) { throw Object.assign(new CalendarError(`Couldn't reach Google Calendar (${e?.cause?.code ?? e?.name ?? "network error"}).`, 0), { cause: e }); } // (a timeout may have reached it: mayHaveActed)
   const text = await res.text();
   if (!res.ok) {
     if (res.status === 401) access = null; // try a fresh access token next time
@@ -447,11 +448,11 @@ export async function addEvent(input: { summary?: unknown; start?: unknown; end?
   if (!canWrite(s)) return refuse(ctx, "Not added: the user linked Google Calendar to be read only. They can allow adding events by linking it again in Settings → Connectors.");
   if (campMode.unattended) return refuse(ctx, "Not added: adding an event needs the user's yes, and nobody is here to give it.");
   const summary = oneLine(String(input.summary ?? ""), 300);
-  if (!summary) return "Give the event a title (summary).";
+  if (!summary) return notDone(ctx, "Give the event a title (summary).");
   const allDay = isDate(input.start);
   const start = parseTime(input.start, "start");
   const end = input.end ? parseTime(input.end, "end") : new Date(start.getTime() + (allDay ? DAY : 3_600_000));
-  if (end <= start) return "end must come after start.";
+  if (end <= start) return notDone(ctx, "end must come after start.");
   const cal = String(input.calendar ?? "").trim() || "primary";
   const description = String(input.description ?? "").slice(0, 4000), location = oneLine(String(input.location ?? ""), 300);
   const tz = s.timeZone ?? undefined;
@@ -463,7 +464,15 @@ export async function addEvent(input: { summary?: unknown; start?: unknown; end?
   const shown = eventText(body as GEvent, tz).replace(/^- /, "");
   const answer = await ask({ kind: "tool", title: "📅 Add this to your Google Calendar?", body: `${shown}\nCalendar: ${cal === "primary" ? `your primary calendar${s.email ? ` (${s.email})` : ""}` : cal}${description ? `\n\n${description}` : ""}` });
   if (answer.toLowerCase() !== "y") return refuse(ctx, "The user declined: the event wasn't added.");
-  const made = await apiCall<GEvent>("POST", `/calendars/${encodeURIComponent(cal)}/events?sendUpdates=none`, body);
+  const token = await accessToken(); // (signing in sends no event: a failure there added nothing)
+  let made: GEvent;
+  try { made = await apiCall<GEvent>("POST", `/calendars/${encodeURIComponent(cal)}/events?sendUpdates=none`, body, token); }
+  catch (e: any) {
+    // Google answered with an error, or never got the request: nothing was added. No answer, or one
+    // that couldn't be read: it may be there, so it's looked for before it's added again.
+    if (e instanceof CalendarError && !(e.status === 0 && mayHaveActed(e))) throw e;
+    return outcomeUnknown(ctx, `${e?.message ?? e} Whether the event was added isn't known: look for it ({action: "events"} around ${dayOf(start)}) before adding it again.`);
+  }
   return `Added: ${eventText(made, tz).replace(/^- /, "")}${made.htmlLink ? `\n${made.htmlLink}` : ""}`;
 }
 
@@ -504,7 +513,9 @@ export function calendarTool(): Tool {
         if (action === "add") return await addEvent(input, ctx);
         return 'action is "calendars", "events", "busy" or "add".';
       } catch (e: any) {
-        return e instanceof CalendarError ? e.message : `Google Calendar couldn't be read: ${e?.message ?? e}`;
+        const said = e instanceof CalendarError ? e.message : `Google Calendar couldn't be read: ${e?.message ?? e}`;
+        // (An add that failed this way added nothing: one that may have is answered in addEvent.)
+        return input?.action === "add" ? notDone(ctx, said) : said;
       }
     },
   };

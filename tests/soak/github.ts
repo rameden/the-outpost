@@ -20,7 +20,7 @@ import { join } from "node:path";
 export type Fault = "none" | "500" | "403" | "hang";
 type Comment = { token: string; who: string; at: string; body: string };
 type Pull = { number: number; title: string; branch: string; head: string; pushes: string[]; comments: Comment[]; opened: string };
-type Issue = { number: number; title: string; body: string; labels: string[]; token: string };
+type Issue = { number: number; title: string; body: string; labels: string[]; token: string; updated: string };
 type Repo = { name: string; path: string; issues: Issue[]; pulls: Pull[] };
 
 // What a call was, for the record: a read or a write (a comment, an edit, a push: anything that
@@ -38,8 +38,12 @@ export function callKind(args: string[]): "read" | "write" | "auth" | "other" {
   return "other";
 }
 
-export async function startGithub(dir: string, o: { me?: string; log?: (line: string) => void } = {}) {
+// now: the outpost's clock. What GitHub says happened when (a comment, a push, an issue changed) is on
+// the same clock as the outpost's, as real GitHub's and a machine's correct clock agree: a trigger
+// compares them with when it began watching. The records (`at`) keep the real time, which check.ts reads.
+export async function startGithub(dir: string, o: { me?: string; log?: (line: string) => void; now?: () => Date } = {}) {
   const me = o.me ?? "soak-me";
+  const stamp = () => (o.now?.() ?? new Date()).toISOString();
   const repos: Repo[] = [];
   let fault: Fault = "none";
   let nextToken = { I: 0, C: 0, P: 0 };
@@ -80,7 +84,7 @@ export async function startGithub(dir: string, o: { me?: string; log?: (line: st
       if (!r) return { code: 1, stderr: "none of the git remotes configured for this repository point to a known GitHub host\n" };
       const label = args[args.indexOf("--label") + 1];
       const list = r.issues.filter((i) => !label || i.labels.includes(label));
-      return { code: 0, stdout: JSON.stringify(list.map((i) => ({ number: i.number, title: i.title, body: i.body, url: `https://github.com/${r.name}/issues/${i.number}` }))), items: list.map((i) => ({ issue: `${r.name}#${i.number}`, token: i.token })) };
+      return { code: 0, stdout: JSON.stringify(list.map((i) => ({ number: i.number, title: i.title, body: i.body, url: `https://github.com/${r.name}/issues/${i.number}`, updatedAt: i.updated }))), items: list.map((i) => ({ issue: `${r.name}#${i.number}`, token: i.token })) };
     }
     if (a === "pr" && b === "view") return { code: 1, stderr: "no pull requests found for branch\n" };
     return { code: 1, stderr: `soak: the stand-in GitHub doesn't answer \`gh ${args.slice(0, 3).join(" ")}\`\n` };
@@ -129,19 +133,19 @@ export async function startGithub(dir: string, o: { me?: string; log?: (line: st
     openIssue(repo: string, labels: string[]) {
       const r = repos.find((x) => x.name === repo)!;
       const t = token("I");
-      const i: Issue = { number: r.issues.length + r.pulls.length + 1, title: `Soak issue ${t}`, body: `Something to do (${t}).`, labels, token: t };
+      const i: Issue = { number: r.issues.length + r.pulls.length + 1, title: `Soak issue ${t}`, body: `Something to do (${t}).`, labels, token: t, updated: stamp() };
       r.issues.push(i);
       record("events.jsonl", { event: "issue", repo, number: i.number, token: t, labels });
       return i;
     },
     label(repo: string, number: number, label: string) {
       const i = repos.find((x) => x.name === repo)!.issues.find((x) => x.number === number)!;
-      if (!i.labels.includes(label)) i.labels.push(label);
+      if (!i.labels.includes(label)) { i.labels.push(label); i.updated = stamp(); }
       record("events.jsonl", { event: "labelled", repo, number, token: i.token, label });
     },
     openPull(repo: string, branch: string) {
       const r = repos.find((x) => x.name === repo)!;
-      const at = new Date().toISOString();
+      const at = stamp();
       const p: Pull = { number: r.issues.length + r.pulls.length + 1, title: `Soak pull request on ${branch}`, branch, head: sha(), pushes: [at], comments: [], opened: at };
       r.pulls.push(p);
       record("events.jsonl", { event: "pull", repo, number: p.number, head: p.head.slice(0, 12) });
@@ -151,7 +155,7 @@ export async function startGithub(dir: string, o: { me?: string; log?: (line: st
     comment(repo: string, number: number) {
       const p = repos.find((x) => x.name === repo)!.pulls.find((x) => x.number === number)!;
       const t = token("C");
-      p.comments.push({ token: t, who: "soak-reviewer", at: new Date().toISOString(), body: `Please look at this (${t}).` });
+      p.comments.push({ token: t, who: "soak-reviewer", at: stamp(), body: `Please look at this (${t}).` });
       record("events.jsonl", { event: "comment", repo, number, token: t });
       return t;
     },
@@ -159,7 +163,7 @@ export async function startGithub(dir: string, o: { me?: string; log?: (line: st
     push(repo: string, number: number) {
       const p = repos.find((x) => x.name === repo)!.pulls.find((x) => x.number === number)!;
       p.head = sha();
-      p.pushes.push(new Date().toISOString());
+      p.pushes.push(stamp());
       const t = token("P");
       record("events.jsonl", { event: "push", repo, number, token: t, head: p.head.slice(0, 12) });
       return t;

@@ -281,6 +281,39 @@ test("a comment declined, whose card came down as the outpost closed, or with no
   }
 });
 
+// A comment Figma answered no to did nothing, and one it didn't answer may be up (oplog.service.ts,
+// ctx.outcome): picked up, the first is posted and the second is held back for the crew to look.
+// (Figma's stand-in here answers only the post: the next test sets its own.)
+test("a comment Figma refused is posted on the pick-up; one it didn't answer is held back", async () => {
+  const { OpJournal, journaled } = await import("../run/oplog.service.ts");
+  let posted = 0;
+  const answers: string[] = [];
+  f.useFigmaFetch(async (_input, init) => {
+    assert.equal(init?.method, "POST");
+    const a = answers.shift() ?? "ok";
+    if (a === "refuse") return new Response(JSON.stringify({ status: 400, err: "Invalid node" }), { status: 400 });
+    posted++;
+    if (a === "timeout") throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    return new Response(JSON.stringify({ id: `c${posted}` }), { status: 200 });
+  });
+  const tool = () => f.figmaCommentTool({ ask: async () => "y", unattended: () => false });
+  for (const [first, picked] of [["refuse", /^Posted as comment/], ["timeout", /^held: Not run: .*outcome was never recorded/s]] as const) {
+    answers.push(first);
+    const task = `t-figma-${first}:scribe`, input = { url: LINK, message: `After a ${first}.` };
+    const one = new OpJournal(task, "e1:q1:scribe:1", undefined, "e1");
+    one.begin();
+    const said = String(await journaled(tool(), one, () => {}).run!(input));
+    assert.match(said, first === "refuse" ? /Invalid node|400/i : /Whether the comment was posted isn't known/, said);
+    one.abandon();
+    const two = new OpJournal(task, "e2:q1:scribe:2", "e1", "e2");
+    two.begin();
+    const again = await journaled(tool(), two, () => {}).run!(input).then(String, (e: Error) => `held: ${e.message}`);
+    assert.match(again, picked, again);
+    two.end();
+  }
+  assert.equal(posted, 2, "each posted once");
+});
+
 test("a token without the scope says so in plain words", async () => {
   f.useFigmaFetch(async () => new Response(JSON.stringify({ status: 403, err: "Token lacks required scopes" }), { status: 403 }));
   f.forgetFigmaTriesForTests();

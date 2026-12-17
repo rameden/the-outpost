@@ -15,6 +15,7 @@ process.env.ANTHROPIC_BASE_URL = api.url; // must be set before agent.service.ts
 const { runAgent } = await import("./agent.service.ts");
 const { withExpedition } = await import("./context.service.ts");
 const { markCampClosing, OPS_DIR } = await import("./oplog.service.ts");
+const { youStopped } = await import("./kept.service.ts");
 const { RUNS_DIR, flushRuns, savedRun } = await import("../../stores/runstore.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 const NO_CHROME = "path" in (await import("../browser/chrome.service.ts")).findChrome() ? false : "no Chrome on this machine";
@@ -72,7 +73,7 @@ test("a run stopped by the outpost closing keeps its journal and transcript, and
 });
 
 test("a run you stopped keeps its journal and transcript as well: its Resume doesn't push twice, and is told to check the deploy Stop cut off", async () => {
-  const { r } = await runUntilStopped("t-stop", "e3", (c) => c.abort());
+  const { r } = await runUntilStopped("t-stop", "e3", (c) => { youStopped(c.signal); c.abort(); }); // (as Stop does: queue.service.ts)
   assert.equal(r.status, "stopped");
   assert.deepEqual(kinds("t-stop"), ["run_start", "started", "done", "started", "run_stopped"], "left open, the deploy without an outcome whatever it said as it was cut off, and marked as stopped by you");
   const file = `${RUNS_DIR}/t-stop_scribe.json`;
@@ -100,7 +101,7 @@ test("a call that finished before Stop is on record as done, and one Stop kept f
   const c = new AbortController();
   const ran: string[] = [];
   const bash = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: { command: { type: "string" } } } },
-    run: async ({ command }: any) => { ran.push(command); if (command === "git tag v1") c.abort(); return `ran ${command}`; } };
+    run: async ({ command }: any) => { ran.push(command); if (command === "git tag v1") { youStopped(c.signal); c.abort(); } return `ran ${command}`; } };
   const spec = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", tools: [bash], skillDirs: [] };
   let turn = 0;
   // One turn, three commands one after another: the first finishes, Stop lands as the second comes back, the third never starts.

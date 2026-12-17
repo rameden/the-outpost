@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("runchain");
-const { carryOn, closeCarried, forgetCarried, markStopped, pickUpFrom, stoppedByYou } = await import("./runchain.store.ts");
+const { carryOn, closeCarried, followed, forgetCarried, markStopped, pickUpFrom, stoppedBefore, stoppedByYou } = await import("./runchain.store.ts");
 const { RUNS_DIR } = await import("./runstore.store.ts");
 
 const fileOf = (thread: string) => `${RUNS_DIR}/${thread}_carried-on.json`;
@@ -103,4 +103,28 @@ test("a run stopped while it is going here, having replied to nothing, keeps its
   // One marked at the next start (the outpost went down before it closed) isn't going: it goes at once.
   markStopped("t-first2", "f2");
   assert.deepEqual(forgetCarried("t-first2", "f2"), ["f2"]);
+});
+
+test("the runs that come after a run you stopped without taking it up are kept with it: a reply to one of them comes after the stopped run", () => {
+  markStopped("t-then", "s1");
+  // A job's turn replies to it and picks nothing up; someone steps in after that (not written in here); the job runs again.
+  carryOn("t-then", "j1", "s1", true); closeCarried("t-then", "j1", false);
+  followed("t-then", "a1", "j1");
+  carryOn("t-then", "j2", "a1"); closeCarried("t-then", "j2", "broke-off");
+  for (const run of ["j1", "a1", "j2"]) assert.deepEqual(stoppedBefore("t-then", run), ["s1"], run);
+  assert.deepEqual(stoppedBefore("t-then", "s1"), [], "the stopped run itself is asked about as before (stoppedByYou)");
+  assert.deepEqual(stoppedBefore("t-then", "e0"), [], "a turn from before it comes after nothing");
+  assert.equal(stoppedByYou("t-then", "s1"), true, "and the mark is as it was");
+  // Its Resume carries it on: not a run that came after it without taking it up.
+  assert.deepEqual(carryOn("t-then", "r1", "s1"), ["s1"]);
+  assert.deepEqual(stoppedBefore("t-then", "r1"), []);
+  closeCarried("t-then", "r1", false);
+  assert.deepEqual(stoppedBefore("t-then", "j2"), [], "taken up and finished, the stopped run is gone, and so is what followed it");
+  // Marked again (Stop, then the close), what followed is still there.
+  markStopped("t-then2", "s1");
+  carryOn("t-then2", "j1", "s1", true); closeCarried("t-then2", "j1", false);
+  markStopped("t-then2", "s1");
+  assert.deepEqual(stoppedBefore("t-then2", "j1"), ["s1"]);
+  assert.deepEqual(forgetCarried("t-then2", "s1"), ["s1"]);
+  assert.deepEqual(stoppedBefore("t-then2", "j1"), []);
 });

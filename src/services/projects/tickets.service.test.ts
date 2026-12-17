@@ -111,3 +111,19 @@ test("a ticket made before the prefix changed keeps its MAE- key, and new ones c
   assert.equal(advanceTicket("MAE-40", "doing")?.status, "doing");
   assert.equal(createTicket({ title: "New" }).key, "OP-41");
 });
+
+test("an update to a ticket that isn't there yet changed nothing: picked up, it's made again rather than handed back the old answer", async () => {
+  const { OpJournal, journaled } = await import("../run/oplog.service.ts");
+  const task = "t-tickets-missing:scribe";
+  const one = new OpJournal(task, "e1:q1:scribe:1", undefined, "e1");
+  one.begin();
+  const t = ticketsTool();
+  const input = { action: "update", key: "OUT-999", status: "done" };
+  assert.match(String(await journaled(t, one, () => {}).run!(input)), /There's no ticket OUT-999/);
+  one.abandon();
+  const two = new OpJournal(task, "e2:q1:scribe:2", "e1", "e2");
+  two.begin();
+  const again = String(await journaled(t, two, () => {}).run!(input));
+  assert.doesNotMatch(again, /Recorded result reused/, again);
+  two.end();
+});
