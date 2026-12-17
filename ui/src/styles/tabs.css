@@ -1,9 +1,6 @@
 /* ---------- Tabs (the agent drawer) and record panels (in Settings) ---------- */
 /* The model for a conversation, beside the message box. */
 .model-pick { position: relative; display: inline-flex; min-width: 0; }
-/* The suggestion over the message box (DefaultProjectHint.tsx): a waiting row, as wide as the box is. */
-.default-hint { box-sizing: border-box; width: min(1100px, calc(100% - 2 * clamp(16px, 3vw, 32px))); margin: 0 auto 4px; }
-.default-hint > .pc-waiting-list { padding: 0; }
 /* Settings → Models */
 .prov { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 12px 14px; margin: 0 0 10px; }
 .prov-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
