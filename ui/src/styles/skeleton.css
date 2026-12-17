@@ -3,7 +3,7 @@
 .home-week-day .pc-skeleton { gap: 6px; margin-top: 4px; --bone-h: 18px; }
 .home-week-cals-menu .pc-skeleton { min-width: 160px; padding: 4px 0; }
 .jira-grid .skeleton-card { pointer-events: none; gap: 10px; }
-.jira-ticket .pc-skeleton { gap: 10px; }
+.jira-body .pc-skeleton { gap: 10px; }
 .bone-card, .bone-facts { display: block; }
 .bone-facts { --bone-h: 54px; }
 .home-skeleton { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }

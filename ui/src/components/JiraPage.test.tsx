@@ -58,8 +58,8 @@ test("the tickets the filter pulls in are cards, each with what you need at a gl
   expect(first.textContent).toContain("Story");
   expect(first.textContent).toContain("In Progress");
   expect(first.textContent).toMatch(/High · Ryley · changed /);
-  expect(first.querySelector(".jira-label")?.textContent).toBe("web");
-  expect(first.querySelector(".pill")?.className).toBe("pill live");
+  expect(first.querySelector(".pc-tag")?.textContent).toBe("web");
+  expect(first.querySelector(".pc-pill")?.className).toBe("pc-pill pc-pill--live");
   expect(screen.getByRole("button", { name: /^MP-601/ }).textContent).toContain("Unassigned");
   expect(screen.getByText("3 tickets")).toBeTruthy();
   expect(screen.getByText(/Jira: team\.atlassian\.net · Ryley A · read-only/)).toBeTruthy();

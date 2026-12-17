@@ -10,7 +10,7 @@
 // tracker: Linear's keys look like Jira's). An Outpost
 // ticket's details are its own; starting work on it moves it to In progress.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
@@ -20,6 +20,7 @@ import type { CampState, TicketDetail, PendingAttachment, RepoInfo, SendResult, 
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { Icon } from "./bits.tsx";
+import { Banner, Button, Choices, Disclosure, Facts, Field, FileDrop, Input, LinkButton, Pill, Stepper, TextArea, Toggle } from "../parts/parts.tsx";
 import { Pick, UseSwitch } from "./WorkOptions.tsx";
 import { startBrief, ticketBranch } from "./JiraPage.tsx";
 import { STATUS_NAMES, isOutpostKey, useTickets } from "../stores/tickets.store.ts";
@@ -102,7 +103,6 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const [extras, setExtras] = useState<PendingAttachment[]>([]);
   const batch = useRef<string | undefined>(undefined);
   const nextKey = useRef(0);
-  const pick = useRef<HTMLInputElement>(null);
   const [linkTyped, setLinkTyped] = useState("");
   const [dragging, setDragging] = useState(false);
   const putExtra = (a: Omit<PendingAttachment, "key">) => { const key = nextKey.current++; setExtras((l) => [...l, { ...a, key }]); setBrief(null); return key; };
@@ -161,6 +161,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const drafted = ticket ? startBrief({ key: ticket.key, summary: detail?.summary ?? ticket.summary, criteria: criteria.filter((c) => c.on && c.text.trim()).map((c) => c.text.trim()) }, notes, ready.map((a) => a.name)) : "";
   const [brief, setBrief] = useState<string | null>(null); // null: as drafted from the steps before
   const [busy, setBusy] = useState(false);
+  const formId = useId();
 
   const close = useCallback(() => { if (!busy) onClose(); }, [busy, onClose]);
 
@@ -182,34 +183,30 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const edit = (i: number, change: Partial<Criterion>) => { setCriteria((l) => l.map((c, j) => (j === i ? { ...c, ...change } : c))); setBrief(null); };
   const included = criteria.filter((c) => c.on && c.text.trim()).length;
 
+  const foot = (
+    <>
+      {step > 0 && <Button className="wizard-back" disabled={busy} onClick={() => go(step - 1)}>Back</Button>}
+      <Button variant="quiet" disabled={busy} onClick={close}>Cancel</Button>
+      {step < 4
+        ? <Button type="submit" form={formId} variant="primary" disabled={!canNext}>Next: {WIZARD_STEPS[step + 1]}</Button>
+        : <Button type="submit" form={formId} variant="primary" disabled={busy || uploading || !(brief ?? drafted).trim()}>{busy ? "Starting…" : uploading ? "Uploading…" : "Start the work"}</Button>}
+    </>
+  );
   return (
-    <Dialog as="form" className={cx("dialog file-view wizard", dragging && "dragging")} label="Start a ticket" onClose={close}
+    <Dialog title="Start a ticket" no={ticket?.key} onClose={close} foot={foot}>
+      <form id={formId} className={cx("wizard", dragging && "dragging")}
         onDragOver={(ev) => { if (step === 1 && [...ev.dataTransfer.types].includes("Files")) { ev.preventDefault(); setDragging(true); } }}
         onDragLeave={() => setDragging(false)}
         onDrop={(ev) => { if (step !== 1) return; ev.preventDefault(); setDragging(false); void addFiles([...ev.dataTransfer.files].filter((f) => f.type || f.size > 0)); }}
         onPaste={(ev) => { if (step !== 1) return; const files = [...ev.clipboardData.files]; if (files.length) { ev.preventDefault(); void addFiles(files); } }}
         onSubmit={(ev) => { ev.preventDefault(); if (step === 4) void startWork(); else next(); }}>
-        <header className="file-head">
-          <b>Start a ticket{ticket ? `: ${ticket.key}` : ""}</b>
-          <small>{ticket ? detail?.summary ?? ticket.summary : ""}</small>
-          <button type="button" className="hist-icon" aria-label="Close" title="Close (Esc)" onClick={close}>×</button>
-        </header>
-        <ol className="wizard-steps" aria-label="Steps">
-          {WIZARD_STEPS.map((name, i) => (
-            <li key={name}>
-              <button type="button" className={cx(i === step && "now", i < step && "done")} aria-current={i === step ? "step" : undefined} disabled={i > reached || busy}
-                onClick={() => go(i)}><span>{i + 1}</span>{name}</button>
-            </li>
-          ))}
-        </ol>
+        {ticket && <div className="meta wizard-summary-line">{detail?.summary ?? ticket.summary}</div>}
+        <Stepper label="Steps" steps={WIZARD_STEPS.map((label) => ({ label }))} current={step} reached={reached} disabled={busy} onStep={go} />
 
         <div className="wizard-body">
           {step === 0 && (
             <section aria-label="Choose a ticket">
-              <label className="fly-search wizard-search">
-                <Icon name="search" />
-                <input autoFocus aria-label="Find a ticket" placeholder={jiraOn || linearOn ? "A key like OP-3 or APP-123, or words…" : "A key like OP-3, or words…"} value={query} autoComplete="off" spellCheck={false} onChange={(ev) => setQuery(ev.target.value)} />
-              </label>
+              <Input type="search" className="wizard-search" autoFocus aria-label="Find a ticket" placeholder={jiraOn || linearOn ? "A key like OP-3 or APP-123, or words…" : "A key like OP-3, or words…"} value={query} autoComplete="off" spellCheck={false} onChange={(ev) => setQuery(ev.target.value)} />
               <div className="wizard-list" role="listbox" aria-label="Tickets">
                 {(jiraOn || linearOn) && <div className="section-label wizard-whose">Yours</div>}
                 {!ownShown.length && <div className="meta">{query.trim() ? "None of your tickets match." : "None of your tickets waiting. Make one on the Tickets page, or turn a note or a plan into some."}</div>}
@@ -246,30 +243,29 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
               {!detail ? (error ? null : <Skeleton label="Reading the ticket…"><Bone w="55%" /><Bone w="35%" /><Bone w="90%" /><Bone w="80%" /><Bone w="85%" /></Skeleton>) : (
                 <>
                   <div className="meta">{[detail.type, detail.status, detail.priority, mine ? null : detail.assignee ?? "Unassigned"].filter(Boolean).join(" · ")}{detail.epic ? ` · in ${detail.epic.key} ${detail.epic.summary}` : ""}</div>
-                  <details className="wizard-desc"><summary>What the ticket says</summary>{detail.description ? <Markdown text={detail.description} /> : <div className="meta">It has no description.</div>}</details>
+                  <Disclosure summary="What the ticket says">{detail.description ? <Markdown text={detail.description} /> : <div className="meta">It has no description.</div>}</Disclosure>
                   <h3>What "done" means</h3>
                   <div className="meta">{detail.criteria.length ? `From the ticket's acceptance criteria. Untick, reword or add to them: the ${w("crew")} is asked to go through these one by one at the end.` : `The ticket lists no acceptance criteria. Add your own, or leave it and the ${w("crew")} is asked to say what it takes "done" to mean before changing anything.`}</div>
                   <ul className="wizard-criteria">
                     {criteria.map((c, i) => (
                       <li key={i}>
-                        <input type="checkbox" checked={c.on} aria-label={`Include: ${c.text || "this one"}`} onChange={(ev) => edit(i, { on: ev.target.checked })} />
-                        <input aria-label={`Criterion ${i + 1}`} value={c.text} placeholder="What has to be true when it's done" onChange={(ev) => edit(i, { text: ev.target.value })} />
+                        <Toggle label={<span className="sr-only">Include</span>} checked={c.on} aria-label={`Include: ${c.text || "this one"}`} onChange={(ev) => edit(i, { on: ev.target.checked })} />
+                        <Input aria-label={`Criterion ${i + 1}`} value={c.text} placeholder="What has to be true when it's done" onChange={(ev) => edit(i, { text: ev.target.value })} />
                       </li>
                     ))}
                   </ul>
-                  <button type="button" className="linkish" onClick={() => { setCriteria((l) => [...l, { text: "", on: true }]); setBrief(null); }}>Add one</button>
-                  <label className="field">Anything else the {w("crew")} should know
-                    <textarea aria-label={`Anything else the ${w("crew")} should know`} rows={3} value={notes} placeholder="Where to look, what to leave alone, how you want it done… (optional)" onChange={(ev) => { setNotes(ev.target.value); setBrief(null); }} />
-                  </label>
+                  <span><LinkButton icon={false} onClick={() => { setCriteria((l) => [...l, { text: "", on: true }]); setBrief(null); }}>Add one</LinkButton></span>
+                  <Field label={`Anything else the ${w("crew")} should know`}>
+                    <TextArea rows={3} value={notes} placeholder="Where to look, what to leave alone, how you want it done… (optional)" onChange={(ev) => { setNotes(ev.target.value); setBrief(null); }} />
+                  </Field>
                   <h3>Extra context</h3>
                   <div className="meta">Designs, screenshots, a spec, a link to the Figma page: anything the ticket doesn't carry. The {w("crew")} gets them with the ticket and is told to look before it plans. Drop files here, paste an image, or:</div>
                   <div className="wizard-extras">
-                    <input ref={pick} type="file" multiple hidden aria-label="Files to attach" onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-                    <button type="button" className="btn small" onClick={() => pick.current?.click()}><Icon name="plus" /> Files or images…</button>
+                    <FileDrop compact buttonLabel="Files or images…" onFiles={(files) => void addFiles(files)} />
                     <span className="wizard-link">
-                      <input aria-label="A link to attach" placeholder="…or paste a link (Figma, a doc)" value={linkTyped} spellCheck={false} autoCapitalize="off"
+                      <Input aria-label="A link to attach" placeholder="…or paste a link (Figma, a doc)" value={linkTyped} spellCheck={false} autoCapitalize="off"
                         onChange={(ev) => setLinkTyped(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); addLink(); } }} />
-                      <button type="button" className="btn small" disabled={!linkTyped.trim()} onClick={addLink}>Add link</button>
+                      <Button small disabled={!linkTyped.trim()} onClick={addLink}>Add link</Button>
                     </span>
                   </div>
                   {extras.length > 0 && (
@@ -306,7 +302,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
                     </div>
                     <div className="work-row wizard-wt">
                       <Pick on={inWorktree} name="New worktree on" onClick={() => setOwnBranch(true)} title="A fresh branch in a folder of its own: your checkout isn't touched, and the work can become a pull request." />
-                      <input aria-label="Branch" className="work-branch-input" spellCheck={false} autoCapitalize="off" value={branchTyped} disabled={!inWorktree}
+                      <Input aria-label="Branch" className="work-branch-input" spellCheck={false} autoCapitalize="off" value={branchTyped} disabled={!inWorktree}
                         placeholder={ticket ? ticketBranch(ticket.key, detail?.summary ?? ticket.summary) : ""} onChange={(ev) => setBranchTyped(ev.target.value)} />
                     </div>
                   </div>
@@ -337,7 +333,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
               })}
               {!picking && links.length > 1 && (
                 <div className="work-bar">
-                  <button type="button" className="work-all" onClick={() => setLeft(left.length === links.length ? [] : [...links])}>{left.length === links.length ? "Use all" : "Use none"}</button>
+                  <Button small variant="quiet" onClick={() => setLeft(left.length === links.length ? [] : [...links])}>{left.length === links.length ? "Use all" : "Use none"}</Button>
                 </div>
               )}
             </section>
@@ -345,51 +341,42 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
 
           {step === 3 && (
             <section aria-label="Who does it">
-              <div className="wizard-who" role="radiogroup" aria-label="Who does it">
-                {S.characters.map((c) => (
-                  <label key={c.id} className={cx("wizard-pick", who === c.id && "on")}>
-                    <input type="radio" name="who" checked={who === c.id} onChange={() => setWho(c.id)} />
-                    <span><b>{c.emoji} {c.name}</b>{c.id === "quartermaster" && <span className="pill">Usual</span>}
-                      <small>{c.id === "quartermaster" ? "Plans it, shows you the plan, and sends whoever each part needs." : `Straight to ${c.name}, with no plan first. ${c.role}`}</small></span>
-                  </label>
-                ))}
-              </div>
+              <Choices name="Who does it" value={who} onChange={setWho} options={S.characters.map((c) => ({
+                id: c.id,
+                label: <>{c.emoji} {c.name}{c.id === "quartermaster" && <> <Pill>Usual</Pill></>}</>,
+                help: c.id === "quartermaster" ? "Plans it, shows you the plan, and sends whoever each part needs." : `Straight to ${c.name}, with no plan first. ${c.role}`,
+              }))} />
               {who === "quartermaster" ? (
-                <label className="dialog-check"><input type="checkbox" checked={review} onChange={(ev) => setReviewPick(ev.target.checked)} />
-                  Have the {nameNow("Warden")} review the changes before it reports{reviewPick === null ? ` (${reviewDefault ? "on" : "off"} for this project)` : ""}</label>
+                <Toggle checked={review} onChange={(ev) => setReviewPick(ev.target.checked)}
+                  label={<>Have the {nameNow("Warden")} review the changes before it reports{reviewPick === null ? ` (${reviewDefault ? "on" : "off"} for this project)` : ""}</>} />
               ) : <div className="meta">A review isn't part of a direct chat. When {member?.name ?? "they"} has finished, "Review changes…" on the answer asks someone else to read the diff.</div>}
             </section>
           )}
 
           {step === 4 && ticket && (
             <section aria-label="Check and start">
-              <dl className="wizard-summary">
-                <div><dt>Ticket</dt><dd><span className="jira-key">{ticket.key}</span> {detail?.summary ?? ticket.summary} <span className="meta">· attached as it stands now</span></dd></div>
-                {ready.length > 0 && <div><dt>Also attached</dt><dd>{ready.map((a) => a.name).join(", ")}</dd></div>}
-                <div><dt>Done means</dt><dd>{included ? `${included} ${plural(included, "criterion").replace("criterions", "criteria")}` : `the ${w("crew")} says what it takes "done" to mean first`}</dd></div>
-                <div><dt>Where</dt><dd>{chosen?.name ?? "General"}{inWorktree ? <> · a new worktree on <code>{branch}</code></> : editable.length ? " · your own checkout" : ""}{left.length ? ` · without ${left.join(", ")}` : ""}</dd></div>
-                <div><dt>Who</dt><dd>{member ? `${member.emoji} ${member.name}` : who}{who === "quartermaster" ? (review ? ` · the ${nameNow("Warden")} reviews the changes before it reports` : " · no review before it reports") : ""}</dd></div>
-                {mine && <div><dt>Ticket</dt><dd>moves to In progress as the work starts, and to Done when its pull request merges</dd></div>}
-                {!mine && (write => write?.on && write.moments?.start !== false && <div><dt>{TRACKERS[tracker].name}</dt><dd>a comment says work has started{write.startStatus ? `, and the ticket moves to ${write.startStatus}` : ""}</dd></div>)(S.settings?.[TRACKERS[tracker].write])}
-              </dl>
-              <label className="field">The brief
-                <textarea className="wizard-brief" aria-label="The brief" rows={11} value={brief ?? drafted} spellCheck={false} onChange={(ev) => setBrief(ev.target.value)} />
-                <span className="field-hint">This is what's sent, word for word. {brief !== null && brief !== drafted
-                  ? <button type="button" className="linkish" onClick={() => setBrief(null)}>Put back the one drafted from your choices</button>
-                  : "Change anything."}</span>
-              </label>
+              <div className="wizard-summary">
+                <Facts items={([] as Array<[string, React.ReactNode] | false | undefined | null>).concat([
+                  ["Ticket", <><span className="jira-key">{ticket.key}</span> {detail?.summary ?? ticket.summary} <span className="meta">· attached as it stands now</span></>],
+                  ready.length > 0 && ["Also attached", ready.map((a) => a.name).join(", ")],
+                  ["Done means", included ? `${included} ${plural(included, "criterion").replace("criterions", "criteria")}` : `the ${w("crew")} says what it takes "done" to mean first`],
+                  ["Where", <>{chosen?.name ?? "General"}{inWorktree ? <> · a new worktree on <code>{branch}</code></> : editable.length ? " · your own checkout" : ""}{left.length ? ` · without ${left.join(", ")}` : ""}</>],
+                  ["Who", `${member ? `${member.emoji} ${member.name}` : who}${who === "quartermaster" ? (review ? ` · the ${nameNow("Warden")} reviews the changes before it reports` : " · no review before it reports") : ""}`],
+                  mine && ["Ticket", "moves to In progress as the work starts, and to Done when its pull request merges"],
+                  !mine && ((write) => write?.on && write.moments?.start !== false && [TRACKERS[tracker].name as string, `a comment says work has started${write.startStatus ? `, and the ticket moves to ${write.startStatus}` : ""}`])(S.settings?.[TRACKERS[tracker].write]),
+                ]).filter((x): x is [string, React.ReactNode] => !!x)} />
+              </div>
+              <Field label="The brief" hint={<>This is what's sent, word for word. {brief !== null && brief !== drafted
+                ? <LinkButton inherit onClick={() => setBrief(null)}>Put back the one drafted from your choices</LinkButton>
+                : "Change anything."}</>}>
+                <TextArea className="wizard-brief" rows={11} value={brief ?? drafted} spellCheck={false} onChange={(ev) => setBrief(ev.target.value)} />
+              </Field>
             </section>
           )}
         </div>
 
-        {error && <div className="form-error" role="alert">{error}</div>}
-        <div className="dialog-actions">
-          {step > 0 && <button type="button" className="btn wizard-back" disabled={busy} onClick={() => go(step - 1)}>Back</button>}
-          <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
-          {step < 4
-            ? <button type="submit" className="btn primary" disabled={!canNext}>Next: {WIZARD_STEPS[step + 1]}</button>
-            : <button type="submit" className="btn primary" disabled={busy || uploading || !(brief ?? drafted).trim()}>{busy ? "Starting…" : uploading ? "Uploading…" : "Start the work"}</button>}
-        </div>
+        {error && <Banner tone="bad" title={error} />}
+      </form>
     </Dialog>
   );
 }
