@@ -13,7 +13,7 @@
 //   - the app patches at the end: one modal stack, and what Confirm, ShortcutSheet and Palette lack.
 // Tokens are not synced here: tokens.css and palettes.css carry the catalog's values by hand, since the
 // app's are keyed on :root and the system's light/dark. Compare them when the catalog's tokens.json changes.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const from = process.argv[2];
@@ -28,11 +28,15 @@ function cut(text: string, start: string, end: string, what: string): string {
 }
 function swap(text: string, old: string, next: string, what: string): string {
   if (!text.includes(old)) throw new Error(`Can't find ${what} in the catalog: has it changed? (Check by hand and update this script.)`);
+  if (text.indexOf(old) !== text.lastIndexOf(old)) throw new Error(`${what} is in the catalog more than once now: give the patch more of its text.`);
   return text.replace(old, next);
 }
 const rule = "// ---------------------------------------------------------------------------\n";
 
 // The parts.
+// The catalog's version, from the VERSION.txt saved beside its project folder ("Catalog version 1797483743-d1f8, …").
+const versionAt = join(from, "../VERSION.txt");
+const version = existsSync(versionAt) ? readFileSync(versionAt, "utf8").match(/Catalog version ([\w-]+)/)?.[1] : undefined;
 let tsx = readFileSync(join(from, "components/src/index.tsx"), "utf8");
 tsx = tsx.slice(tsx.indexOf('import * as React from "react";'));
 tsx = `// The Parts Catalog: every piece of the page is drawn from these parts.
@@ -40,7 +44,7 @@ tsx = `// The Parts Catalog: every piece of the page is drawn from these parts.
 // change a part in the catalog, then run the script, so the two stay one design. Each part draws with the
 // pc-* classes in styles/parts.css and the tokens in styles/tokens.css and palettes.css, so it follows
 // data-theme and data-palette with no props. What the catalog doesn't have yet: notes/parts-catalog-plan.md.
-
+${version ? `// Catalog version ${version}.\n` : ""}
 ` + tsx;
 tsx = cut(tsx, `${rule}// PC-49 Theme packs`, `${rule}// PC-50`, "the theme-pack section (PC-49)");
 tsx = swap(tsx, 'import * as React from "react";', 'import * as React from "react";\nimport { cx } from "../utils/format.ts";', "the React import");
@@ -581,16 +585,14 @@ tsx = swap(tsx, "<button type=\"button\" className=\"pc-imagegrid__tile\" onClic
 tsx = swap(tsx, "          {it.caption && <span className=\"pc-imagegrid__cap\">{it.caption}</span>}\n        </li>\n      ))}\n    </ul>",
   "          {it.caption && <span className=\"pc-imagegrid__cap\">{it.caption}</span>}\n        </li>\n      ))}\n      {more && <li>{more}</li>}\n    </ul>", "ImageGrid's last cell");
 // -- the dialogs, the branch strip and the standalone cards --
-// Dialog: the commit and pull request dialogs (feed/CommitDialog.tsx, feed/PrDialog.tsx) are forms, so Enter
-// in the title sends them and the button at the foot is their submit; and a pull request's description
-// needs more than 520px to be read over.
-tsx = swap(tsx, "  /** Close on a click on the scrim. Default true. */\n  closeOnScrim?: boolean;\n}",
-  "  /** Close on a click on the scrim. Default true. */\n  closeOnScrim?: boolean;\n  /** App patch (parts-sync.ts). The dialog is a form: Enter in a one-line field sends it, and so does a submit button at the foot. */\n  onSubmit?: (ev: React.FormEvent) => void;\n  /** App patch (parts-sync.ts). Its width in px where 520 is too narrow: a long text to read over. Never wider than the window. */\n  width?: number;\n}", "Dialog's props");
-tsx = swap(tsx, "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true }: DialogProps) {\n  const box = React.useRef<HTMLElement>(null);",
-  "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, onSubmit, width }: DialogProps) {\n  const box = React.useRef<HTMLElement>(null);\n  const Box = (onSubmit ? \"form\" : \"section\") as \"section\"; // App patch (parts-sync.ts): a form when it's given onSubmit", "Dialog's signature");
-tsx = swap(tsx, "<section ref={box} className=\"pc-dialog\" data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }} role=\"dialog\" aria-modal=\"true\" aria-labelledby={id} tabIndex={-1}>",
-  "<Box ref={box} className=\"pc-dialog\" data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined }} role=\"dialog\" aria-modal=\"true\" aria-labelledby={id} tabIndex={-1} onSubmit={onSubmit}>", "Dialog's box");
-tsx = swap(tsx, "        {foot && <footer className=\"pc-dialog__foot\">{foot}</footer>}\n      </section>\n    </>", "        {foot && <footer className=\"pc-dialog__foot\">{foot}</footer>}\n      </Box>\n    </>", "Dialog's box's end");
+// Dialog: a pull request's description needs more than 520px to be read over, and less than the wide kind's
+// fixed 680px height (feed/PrDialog.tsx). The catalog's own onSubmit makes a dialog a form.
+tsx = swap(tsx, "  /** Makes the dialog a form: Enter in a field, or a submit button in the foot, calls this. */\n  onSubmit?: () => void;\n}",
+  "  /** Makes the dialog a form: Enter in a field, or a submit button in the foot, calls this. */\n  onSubmit?: () => void;\n  /** App patch (parts-sync.ts). Its width in px where 520 is too narrow: a long text to read over. Never wider than the window. */\n  width?: number;\n}", "Dialog's props");
+tsx = swap(tsx, "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, sub, wide, top, onSubmit }: DialogProps) {",
+  "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, sub, wide, top, onSubmit, width }: DialogProps) {", "Dialog's signature");
+tsx = swap(tsx, '<Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }}',
+  '<Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined /* App patch (parts-sync.ts) */ }}', "Dialog's box");
 // NextStep: with work in several repositories the strip is named for the one it's about; a conversation
 // with no branch of its own (a failed run in your checkout) has no stages to show; and the branch says
 // which folder it's checked out in, on hover.
@@ -633,14 +635,23 @@ tsx = swap(tsx, "  /** idle (faint, the default), live (green) or warn (red). */
   "  /** idle (faint, the default), live (green) or warn (red). */\n  tone?: \"idle\" | \"live\" | \"warn\";\n  /** App patch (parts-sync.ts). Any CSS colour or token, for a state the tones don't cover. */\n  color?: string;\n}\n\n/** A 7px round mark", "Dot's props");
 tsx = swap(tsx, "export function Dot({ tone = \"idle\" }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} aria-hidden=\"true\" />;",
   "export function Dot({ tone = \"idle\", color }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} style={color ? { background: color } : undefined} aria-hidden=\"true\" />;", "Dot");
-// Stepper: the ticket wizard (components/TicketWizard.tsx) lets you go to any step you've reached, forward as well
-// as back, and holds every step still while the work starts. The part makes only a done step a button.
-tsx = swap(tsx, "  /** Lets people go back to a done step. */\n  onStep?: (index: number) => void;\n}",
-  "  /** Lets people go back to a done step. */\n  onStep?: (index: number) => void;\n  /** App patch (parts-sync.ts): the furthest step reached. Every step is a button, and those past it are disabled. */\n  reached?: number;\n  /** App patch (parts-sync.ts): no step can be pressed just now. */\n  disabled?: boolean;\n}", "Stepper's props");
-tsx = swap(tsx, 'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep }: StepperProps) {',
+// Stepper: the ticket wizard (components/TicketWizard.tsx) draws every step as a button, the current one too, with
+// those past the furthest reached disabled, and holds every step still while the work starts. The catalog's
+// Stepper takes reached itself now, but makes only the steps behind you buttons, and leaves busy to its caller
+// (Wizard drops onStep). With disabled given, the app's way; without it, the catalog's. Drop this once the
+// ticket wizard is on the catalog's Wizard.
+tsx = swap(tsx, "  /** The furthest step they've been to, from 0. With onStep, any step up to it can be gone back to, even one after the current. */\n  reached?: number;\n}",
+  "  /** The furthest step they've been to, from 0. With onStep, any step up to it can be gone back to, even one after the current. */\n  reached?: number;\n  /** App patch (parts-sync.ts): no step can be pressed just now. Given at all, every step is a button, and those past reached are disabled. */\n  disabled?: boolean;\n}", "Stepper's props");
+tsx = swap(tsx, 'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached }: StepperProps) {',
   'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached, disabled }: StepperProps) {', "Stepper's signature");
-tsx = swap(tsx, '{onStep && state === "done"\n              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>',
-  '{onStep && (reached !== undefined || state === "done")\n              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (reached !== undefined && i > reached)} onClick={() => onStep(i)}>', "Stepper's buttons");
+tsx = swap(tsx, '{onStep && i !== current && (state === "done" || (reached !== undefined && i <= reached))\n              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>',
+  '{onStep && (disabled !== undefined || (i !== current && (state === "done" || (reached !== undefined && i <= reached))))\n              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (disabled !== undefined && reached !== undefined && i > reached)} onClick={() => onStep(i)}>', "Stepper's buttons");
+// FolderAdd (PC-106, for the project dialog): the pack's word in "What the crew can do in it".
+tsx = swap(tsx, "  choosing?: boolean;\n  onCancel?: () => void;\n}",
+  "  choosing?: boolean;\n  onCancel?: () => void;\n  /** App patch (parts-sync.ts). The pack's words: { crew: \"staff\" }. */\n  words?: PackWords;\n}", "FolderAdd's props");
+tsx = swap(tsx, "export function FolderAdd({ path, onPath, access, onAccess, onAdd, onChoose, choosing, onCancel }: FolderAddProps) {",
+  "export function FolderAdd({ path, onPath, access, onAccess, onAdd, onChoose, choosing, onCancel, words }: FolderAddProps) {\n  const pw = packWords(words);", "FolderAdd's signature");
+tsx = swap(tsx, '<Segmented label="What the crew can do in it" value={access}', '<Segmented label={`What the ${pw.crew} can do in it`} value={access}', "FolderAdd's access");
 // Files, diffs and the terminal (components/Files.tsx, Changes.tsx, FilesView.tsx, FileViewer.tsx, FileEditor.tsx,
 // DiffTable.tsx, Terminal.tsx). The parts are the frame and the controls; the app keeps what each one does.
 // Tree: a row's tooltip and class (what kind of file it is, git's mark, a secret that's listed but not opened),
@@ -814,7 +825,7 @@ if (!css.includes(".pc-files__item")) css = swap(css, ".pc-files__letter {", `.p
 .pc-files__row[aria-disabled="true"] { cursor: default; color: var(--faint); }
 .pc-files__path.pc-files__path--own { display: flex; direction: ltr; }
 .pc-files__letter {`, "ChangedFiles' letter");
-if (!css.includes(".pc-diff__none")) css = swap(css, ".pc-diff__word {", ".pc-diff__none { padding: 12px; background: var(--bg); color: var(--muted); font: 13px/1.5 var(--font-sans); }\n.pc-diff__word {", "Diff's words");
+if (!css.includes(".pc-diff__none")) css = swap(css, "\n.pc-diff__word {", "\n.pc-diff__none { padding: 12px; background: var(--bg); color: var(--muted); font: 13px/1.5 var(--font-sans); }\n.pc-diff__word {", "Diff's words");
 if (!css.includes(".pc-editor--grow")) css = swap(css, ".pc-editor__text {", `.pc-editor--grow { overflow: visible; min-width: max(100%, max-content); }
 .pc-editor--grow .pc-editor__gutter { position: sticky; left: 0; z-index: 1; }
 .pc-editor__pane { position: relative; min-width: 0; }
