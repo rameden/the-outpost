@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
 import { PRIVATE_FILE, makeStateDir, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
-import { giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
+import { changingJobs, giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
 import { turnsOf } from "../../stores/threads.store.js";
 import { emit } from "../run/events.service.js";
@@ -149,8 +149,8 @@ export function releaseScheduler() {
 export const INBOX_PATH = campFile("inbox.md");
 
 function updateJob(name: string, patch: Partial<Job>) {
-  // Re-read first: the camp may have added or changed jobs meanwhile.
-  saveJobs(loadJobs().map((j) => (j.name === name ? { ...j, ...patch } : j)));
+  // Re-read first, under the lock: the camp, or the other process, may have changed jobs meanwhile.
+  changingJobs(() => saveJobs(loadJobs().map((j) => (j.name === name ? { ...j, ...patch } : j))));
 }
 
 // What a run is given beyond the job itself: what its script printed just now, and the latest

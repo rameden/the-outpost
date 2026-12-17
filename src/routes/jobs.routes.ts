@@ -1,7 +1,7 @@
 // Jobs and triggers: work that starts by the clock or when something arrives, and the inbox of what it left.
 
 import { emit } from "../services/run/events.service.js";
-import { loadJobs, saveJobs, approveScript, saveJobByHand, scriptApproved } from "../services/jobs/jobs.service.js";
+import { changingJobs, loadJobs, saveJobs, approveScript, saveJobByHand, scriptApproved } from "../services/jobs/jobs.service.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { isPaused } from "../stores/pause.store.js";
 import { cleanTrigger, loadTriggers, saveTriggers, setTriggerEnabled } from "../services/jobs/triggers.service.js";
@@ -67,10 +67,9 @@ export const jobsRoutes: Route[] = [
     if (!job) throw refuse(404, `No job named "${body.name}"`);
     const name = job.name;
     if (action === "enable" || action === "disable") {
-      saveJobs(jobs.map((j) => (j.name === name ? { ...j, enabled: action === "enable" } : j)));
+      changingJobs(() => saveJobs(loadJobs().map((j) => (j.name === name ? { ...j, enabled: action === "enable" } : j))));
     } else if (action === "delete") {
-      saveJobs(jobs.filter((j) => j.name !== name));
-      approveScript(name);
+      changingJobs(() => { saveJobs(loadJobs().filter((j) => j.name !== name)); approveScript(name); });
     } else if (action === "approve") {
       // The script was put in (or changed) outside mission control: this is you saying it may run as it now reads.
       if (job.script?.trim() && !scriptApproved(job) && !fromHere(req)) throw refuse(403, onlyHere("A job's script is approved", "From here you can switch the job off or delete it."));

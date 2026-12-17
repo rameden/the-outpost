@@ -36,7 +36,7 @@ import { open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { PRIVATE_FILE, makeStateDir, readJsonFile, writeAtomic } from "../utils/atomic.js";
-import { isLiveRun, savedFor } from "../services/run/oplog.service.js";
+import { isLiveRun, openInJournals, savedFor } from "../services/run/oplog.service.js";
 import type { Work } from "../services/run/context.service.js";
 import { DAY_MS as DAY } from "../utils/time.js";
 import { textOf } from "../utils/messages.js";
@@ -44,7 +44,7 @@ import { oncePerCamp } from "../utils/throttle.js";
 import { campDir } from "../config/paths.js";
 
 export const RUNS_DIR = campDir("runs");
-export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week is removed; the journal still covers its side effects
+export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week is removed, unless its run can still be picked up (pruneRuns)
 const SWEEP_EVERY = 6 * 3_600_000;
 
 type Msg = Anthropic.MessageParam;
@@ -280,22 +280,44 @@ export function transcriptText(messages: Msg[], max = 60_000): string {
   return text;
 }
 
-// Remove transcripts nobody came back for. Never one a run here is writing to.
+// Remove transcripts nobody came back for. Never one a run here is writing to, and never what a run
+// that can still be picked up left (kept.service.ts), whatever the clock says: a transcript whose run
+// its journal still holds open, nor a conversation's board or chain while any of its journals holds
+// a run open. Those go once the journal has (pruneJournals, oplog.service.ts, which waits on a clock
+// that doesn't jump), so a run is never picked up without the journal that says what it already did.
 export function pruneRuns(now = Date.now()): { files: number; bytes: number } {
   const gone = { files: 0, bytes: 0 };
   let names: string[];
   try { names = readdirSync(RUNS_DIR); } catch { return gone; }
+  let open: Map<string, Set<string>> | undefined; // read once, and only when an old file is found
   for (const name of names) {
     const path = `${RUNS_DIR}/${name}`;
     try {
       const st = statSync(path);
       if (!st.isFile() || held.has(path) || now - st.mtimeMs < RUN_KEEP_DAYS * DAY) continue;
+      if (waitedFor(name, path, (open ??= openInJournals()))) continue;
       rmSync(path);
       gone.files++;
       gone.bytes += st.size;
     } catch { /* gone meanwhile */ }
   }
   return gone;
+}
+// Whether a file in the runs folder is part of what a run that can still be picked up left. A board
+// (<thread>_plan-board[_<run>].json) or chain (<thread>_carried-on.json) is its conversation's: kept
+// while a journal of that conversation (<thread>_<agent>.jsonl) holds a run open. A transcript
+// (<thread>_<agent>[.n].json) is its run's: kept while its own journal holds that run open.
+function waitedFor(name: string, path: string, open: Map<string, Set<string>>): boolean {
+  const side = /^(.*)_(?:plan-board(?:_.*)?|carried-on)\.json$/.exec(name);
+  if (side) {
+    const thread = `${side[1]}_`.slice(0, 120); // a journal's name is cut there
+    return [...open.keys()].some((j) => j.startsWith(thread));
+  }
+  const base = /^(.*?)(?:\.\d+)?\.json$/.exec(name)?.[1];
+  const runs = base === undefined ? undefined : open.get(base);
+  if (!runs) return false;
+  const saved = readRun(path);
+  return !!saved && runs.has(saved.run);
 }
 const sweepDue = oncePerCamp(SWEEP_EVERY); // kept for each camp folder
 function sweep(now = Date.now()) {
