@@ -1,8 +1,7 @@
 /* ---------- Files view ----------
    Every change in one window (components/FilesView.tsx): the changed files by folder on the left
    (the catalog's ChangedFiles), the picked file's diff on the right (its Diff), split (old | new) or
-   unified. Its opening and closing come with .dialog (motion.css), so they stand down for reduced
-   motion like every other dialog. */
+   unified. */
 
 /* The button that opens it, at the end of the Changes rail and in the section's header. */
 .changes-rail-row { flex: none; display: flex; align-items: center; border-top: 1px solid var(--border); background: var(--surface); }
@@ -10,14 +9,16 @@
 .changes-rail-row > .changes-all { margin-right: 8px; }
 .pane-head > .changes-all { margin-left: auto; }
 
-/* The frame: large and centred. */
-.dialog.fv { width: min(1320px, calc(100vw - 48px)); height: calc(100dvh - 72px); max-height: none; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-.fv-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--border); min-width: 0; }
-.fv-head > .icon { width: 18px; height: 18px; flex: none; color: var(--accent); }
-.dialog.fv h2 { margin: 0; font: 600 17px/1.3 var(--display); }
-.fv-meta { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; color: var(--muted); }
+/* The frame: the catalog's wide Dialog, large and centred, the list and the diff filling its body. */
+.fv-keys { display: contents; }
+.fv-layer .pc-dialog--wide { height: calc(100dvh - 72px); max-height: none; }
+.fv-layer .pc-dialog__title { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; }
+.fv-layer .pc-dialog__title > .icon { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.fv-layer .pc-dialog--wide > .pc-dialog__head { border-bottom: var(--stroke-hair) solid var(--border); }
+.fv-layer .pc-dialog--wide > .pc-dialog__body { padding: 0; gap: 0; overflow: hidden; }
+.fv-meta { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; color: var(--muted); }
 .fv-meta .ft-branch { max-width: 320px; }
-.fv-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+.fv-bar { display: flex; justify-content: flex-end; padding: 4px 12px; border-bottom: var(--stroke-hair) solid var(--border); }
 .fv-pager { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .fv-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
@@ -48,7 +49,7 @@
 
 /* Narrow windows: the list over the diff. */
 @media (max-width: 760px) {
-  .dialog.fv { width: calc(100vw - 16px); height: calc(100dvh - 16px); }
+  .fv-layer .pc-dialog--wide { height: 100%; }
   .fv-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 38%) minmax(0, 1fr); }
   .fv-list-pane { border-right: 0; border-bottom: 1px solid var(--border); }
   .fv-meta .ft-branch, .fv-pager > span { display: none; }

@@ -9,7 +9,8 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { storeGet, storeRemove } from "../services/api.service.ts";
 import { reportError } from "../services/report-error.service.ts";
 import { page } from "../services/build.service.ts";
-import { Banner, Button, EmptyState, Notice } from "../parts/parts.tsx";
+import { Banner, Button, Dialog, EmptyState, Notice } from "../parts/parts.tsx";
+import { Layer } from "./Dialog.tsx";
 
 import { w } from "../utils/words.ts";
 type Props = {
@@ -50,14 +51,12 @@ export function ZoneBoundary({ name, resetKey, children }: { name: string; reset
 export function OverlayBoundary({ name, onClose, children }: { name: string; onClose: () => void; children: ReactNode }) {
   return (
     <ErrorBoundary fallback={(error) => (
-      <>
-        <div className="drawer-backdrop" onClick={onClose} />
-        <div className="dialog confirm" role="alertdialog" aria-modal="true" aria-label={`${name} couldn't be shown`}>
-          <h2>{name} couldn't be shown</h2>
-          <div className="confirm-body"><p>{error.message || "Something went wrong while drawing it."}</p></div>
-          <div className="dialog-actions"><Button variant="primary" autoFocus onClick={onClose}>Close</Button></div>
-        </div>
-      </>
+      <Layer>
+        <Dialog title={`${name} couldn't be shown`} onClose={onClose}
+          foot={<Button variant="primary" data-autofocus onClick={onClose}>Close</Button>}>
+          <p>{error.message || "Something went wrong while drawing it."}</p>
+        </Dialog>
+      </Layer>
     )}>{children}</ErrorBoundary>
   );
 }
