@@ -37,18 +37,21 @@ const show = (roots = [{ link: "demo" } as { link: string; path?: string; branch
 };
 // The tree itself: the list of changed files under it names some of the same files (Changes.test.tsx).
 const tree = () => within(screen.getByRole("tree", { name: "Attached folders" }));
-const row = (name: string) => tree().getByText(name).closest("button")!;
+// A row of the tree is a treeitem (it takes the focus and the keys); its drawn row, with the mark and the @, is inside it.
+const row = (name: string) => tree().getByText(name).closest("li")!;
+const drawn = (name: string) => tree().getByText(name).closest(".pc-tree__row")!;
+const focused = (name: string) => waitFor(() => expect(document.activeElement).toBe(row(name)));
 
 test("it lists the attached folder, and opens a folder when you click it", async () => {
   show();
   await tree().findByText("README.md");
   expect(row("demo").getAttribute("aria-expanded")).toBe("true");
   expect(tree().queryByText("app.ts")).toBeNull();
-  fireEvent.click(row("src"));
+  fireEvent.click(drawn("src"));
   await tree().findByText("app.ts");
   expect(gets).toEqual(["/api/tree?link=demo&path=", "/api/tree?link=demo&path=src"]);
   expect(row("src").getAttribute("aria-expanded")).toBe("true");
-  fireEvent.click(row("src"));
+  fireEvent.click(drawn("src"));
   expect(tree().queryByText("app.ts")).toBeNull();
 });
 
@@ -56,10 +59,10 @@ test("files git reports as changed carry a letter, and the folders around them a
   show();
   fireEvent.click(await tree().findByText("src"));
   await tree().findByText("app.ts");
-  expect(row("app.ts").textContent).toContain("M");
-  expect(row("src").textContent).toContain("•");
-  expect(row("notes").textContent).toContain("U");
-  expect(row("README.md").querySelector(".ft-mark")).toBeNull();
+  expect(drawn("app.ts").textContent).toContain("M");
+  expect(drawn("src").textContent).toContain("•");
+  expect(drawn("notes").textContent).toContain("U");
+  expect(drawn("README.md").querySelector(".ft-mark")).toBeNull();
 });
 
 test("the @ beside a row puts a reference to it in your message", async () => {
@@ -78,13 +81,13 @@ test("a file opens in a viewer with its text, and can be mentioned from there", 
   const dialog = await screen.findByRole("dialog", { name: "links/demo/README.md" });
   // A Markdown file opens laid out to read; its source is a tab away.
   await waitFor(() => expect(dialog.querySelector(".file-page h1")?.textContent).toBe("Demo"));
-  expect(dialog.className).toBe("drawer file-view"); // a flyout from the right, not a box in the middle
+  expect(dialog.getAttribute("data-side")).toBe("right"); // a sheet from the right, not a box in the middle
   fireEvent.click(screen.getByRole("tab", { name: "Source" }));
-  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.\n");
+  expect((within(dialog).getByRole("textbox", { name: "Edit README.md" }) as HTMLTextAreaElement).value).toBe("# Demo\nHello.\n");
   expect(dialog.textContent).toContain("2 lines");
-  expect(dialog.textContent).toContain("Markdown ·");                     // its language, told from its name
-  expect(dialog.querySelector(".file-code .hljs-section")?.textContent).toBe("# Demo"); // and coloured as that
-  expect(dialog.querySelector(".file-nums")?.textContent).toBe("1\n2\n3"); // the editor numbers the empty last line too
+  expect(dialog.textContent).toContain("Markdown");                       // its language, told from its name
+  expect(dialog.querySelector(".pc-editor__colour .hljs-section")?.textContent).toBe("# Demo"); // and coloured as that
+  expect([...dialog.querySelectorAll(".pc-editor__gutter span")].map((n) => n.textContent?.trim()).join("\n")).toBe("1\n2\n3"); // the editor numbers the empty last line too
   fireEvent.click(screen.getByRole("button", { name: "Mention in message" }));
   expect(onMention).toHaveBeenCalledWith("links/demo/README.md");
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -121,14 +124,15 @@ test("arrow keys walk the tree, refresh reads it again, and it hides", async () 
   await tree().findByText("README.md");
   row("demo").focus();
   fireEvent.keyDown(row("demo"), { key: "ArrowDown" });
-  expect(document.activeElement).toBe(row("notes"));
+  await focused("notes");
   fireEvent.keyDown(row("notes"), { key: "ArrowDown" });
+  await focused("src");
   fireEvent.keyDown(row("src"), { key: "ArrowRight" });
   await tree().findByText("app.ts");
   fireEvent.keyDown(row("src"), { key: "ArrowRight" });
-  expect(document.activeElement).toBe(row("app.ts"));
+  await focused("app.ts");
   fireEvent.keyDown(row("app.ts"), { key: "ArrowLeft" });
-  expect(document.activeElement).toBe(row("src"));
+  await focused("src");
 
   const before = gets.length;
   fireEvent.click(screen.getByRole("button", { name: "Refresh the files" }));
@@ -152,10 +156,12 @@ test("a file's changes since the last commit are shown old beside new", async ()
   const dialog = await screen.findByRole("dialog", { name: "links/demo/README.md" });
   await waitFor(() => expect(dialog.querySelector(".file-page")).not.toBeNull());
   fireEvent.click(screen.getByRole("tab", { name: "Changes" }));
-  await waitFor(() => expect(dialog.querySelectorAll(".fd-row").length).toBe(2));
+  const table = await within(dialog).findByRole("table", { name: "Changes since the last commit, old beside new" });
+  const rows = table.querySelectorAll("tbody tr");
+  expect(rows.length).toBe(2);
+  const cells = [...rows[1].children].map((c) => `${c.className}${c.getAttribute("data-kind") ? `[${c.getAttribute("data-kind")}]` : ""}=${c.textContent}`);
+  expect(cells).toEqual(["pc-diff__no=2", "pc-diff__sign[del]=−", "pc-diff__code[del]=Hi.", "pc-diff__no=2", "pc-diff__sign[add]=+", "pc-diff__code[add]=Hello."]);
   expect(gets.at(-1)).toBe("/api/tree/diff?link=demo&path=README.md");
-  const cells = [...dialog.querySelectorAll(".fd-row")[1].children].map((c) => `${c.className}=${c.textContent}`);
-  expect(cells).toEqual(["fd-n del=2", "fd-t del=Hi.", "fd-n add=2", "fd-t add=Hello."]);
   fireEvent.click(screen.getByRole("tab", { name: "Source" }));
-  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.\n");
+  expect((within(dialog).getByRole("textbox") as HTMLTextAreaElement).value).toBe("# Demo\nHello.\n");
 });

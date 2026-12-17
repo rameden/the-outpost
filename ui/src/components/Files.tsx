@@ -10,12 +10,12 @@
 // While anything has changed, the foot of the drawer lists every changed file in one place
 // (Changes.tsx): a section you can size, or fold down to a rail.
 
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorText, storeGet, storeSet, treeQuery } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
 import type { Listing, TreeEntry } from "../types/camp.ts";
 import { Drawer, Icon } from "./bits.tsx";
-import { Rail } from "../parts/parts.tsx";
+import { IconButton, Rail, Tree, type TreeNode } from "../parts/parts.tsx";
 import type { RailSide } from "./Zones.tsx";
 import { Presence } from "./Presence.tsx";
 import { FileViewer } from "./FileViewer.tsx";
@@ -72,8 +72,11 @@ function remembered(): string[] {
 }
 
 type Folder = { entries?: TreeEntry[]; more?: number; error?: string };
-type Item = { kind: "root" | "dir" | "file"; key: string; root: FileRoot; rel: string; name: string; depth: number; open?: boolean; entry?: TreeEntry; mark?: string };
-type Row = Item | { kind: "note"; key: string; depth: number; text: string; bad?: boolean };
+// A row of the tree that opens something: a linked folder (root), a folder in it, or a file.
+type Item = { kind: "root" | "dir" | "file"; root: FileRoot; rel: string; locked: boolean };
+const MARKS: Record<string, string> = { "•": "Has changes inside", M: "Modified", A: "Added", U: "Untracked", D: "Deleted" };
+// A row that only says something: loading, empty, an error, more than is shown.
+const note = (id: string, label: string, icon: TreeNode["icon"], bad = false): TreeNode => ({ id, label, icon, className: bad ? "ft-say bad" : "ft-say" });
 
 // The slim tab down the right edge that brings the flyout back.
 export function FilesRail({ onShow, side = "end" }: { onShow: () => void; side?: RailSide }) {
@@ -95,7 +98,6 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
   const closeViewing = useCallback(() => setViewing(null), []);
   const [allOpen, setAllOpen] = useState(false); // every change, in the files view
   const showAll = useCallback(() => setAllOpen(true), []);
-  const tree = useRef<HTMLDivElement>(null);
 
   // A worktree that has been removed since: show the linked folder itself instead.
   const roots = useMemo(() => {
@@ -138,11 +140,12 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
     return () => removeEventListener("focus", again);
   }, []);
 
-  const toggle = useCallback((row: Item) => {
-    if (row.kind === "root") return setShut((s) => { const n = new Set(s); if (!n.delete(rootKey(row.root))) n.add(rootKey(row.root)); return n; });
+  // Open or close a folder, or a linked folder at the top (they start open).
+  const toggle = useCallback((key: string) => {
+    if (key.endsWith("\n")) return setShut((s) => { const n = new Set(s), rk = key.slice(0, -1); if (!n.delete(rk)) n.add(rk); return n; });
     setOpen((s) => {
       const n = new Set(s);
-      if (!n.delete(row.key)) n.add(row.key);
+      if (!n.delete(key)) n.add(key);
       storeSet("camp-files-open", JSON.stringify([...n].slice(-200)));
       return n;
     });
@@ -163,9 +166,24 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
     });
   }, []);
 
-  // The tree as the rows on show, top to bottom.
-  const rows = useMemo(() => {
-    const out: Row[] = [];
+  // The tree as the part draws it, and what each row that opens something is.
+  const { nodes, items } = useMemo(() => {
+    const items = new Map<string, Item>();
+    const nodes: TreeNode[] = [];
+    // A folder that's closed has one child it never shows, so it has the arrow that opens it.
+    const shutUp = (key: string): TreeNode[] => [{ id: `${key}\nshut`, label: "" }];
+    // The row's end: git's mark, then the @ that puts it in your message (its clicks and keys are its own,
+    // not the row's).
+    const end = (name: string, ref: string, mark: string | undefined, locked: boolean) => (
+      <>
+        {mark && <span className="ft-mark" title={MARKS[mark]}>{mark}</span>}
+        {!locked && (
+          <span className="ft-at" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <IconButton icon="at" label={`Mention ${name} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)} />
+          </span>
+        )}
+      </>
+    );
     for (const root of roots) {
       const rk = rootKey(root);
       const marks = changed[rk] ?? {};
@@ -178,77 +196,64 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
       }
       const markOf = (rel: string, dir: boolean) =>
         fresh.some((f) => (rel + "/").startsWith(f)) ? "U" : dir ? (touched.has(rel) ? "•" : undefined) : marks[rel];
-      const walk = (rel: string, depth: number) => {
-        const f = dirs[keyOf(root, rel)];
-        if (!f) return out.push({ kind: "note", key: `${keyOf(root, rel)}\nloading`, depth, text: "Loading…" });
-        if (f.error) return out.push({ kind: "note", key: `${keyOf(root, rel)}\nerror`, depth, text: f.error, bad: true });
-        if (!f.entries?.length) out.push({ kind: "note", key: `${keyOf(root, rel)}\nempty`, depth, text: "Empty" });
+      const inside = (rel: string): TreeNode[] => {
+        const here = keyOf(root, rel);
+        const f = dirs[here];
+        if (!f) return [note(`${here}\nloading`, "Loading…", "clock")];
+        if (f.error) return [note(`${here}\nerror`, f.error, "x", true)];
+        const out: TreeNode[] = [];
+        if (!f.entries?.length) out.push(note(`${here}\nempty`, "Empty", "folder"));
         for (const e of f.entries ?? []) {
           const at = join(rel, e.name), key = keyOf(root, at);
-          const isOpen = e.dir && open.has(key);
-          out.push({ kind: e.dir ? "dir" : "file", key, root, rel: at, name: e.name, depth, open: isOpen, entry: e, mark: markOf(at, e.dir) });
-          if (isOpen) walk(at, depth + 1);
+          const locked = !!e.secret || !!e.outside;
+          const mark = markOf(at, e.dir);
+          const ref = refOf(root, at, e.dir);
+          items.set(key, { kind: e.dir ? "dir" : "file", root, rel: at, locked });
+          out.push({
+            id: key, label: e.name, icon: e.dir ? "folder" : isImage(e.name) ? "image" : "file", disabled: locked,
+            className: cx("ft-row", locked && "locked", mark && mark !== "•" && `ft-${mark}`, `fk-${kindOf(e.name, e.dir)}`),
+            title: e.secret ? `A secret (keys, .env, credentials): listed, but not opened here or by the ${w("crew")}`
+              : e.outside ? "A link that leads outside this folder, so it isn't followed"
+              : `${ref}${e.size != null ? ` · ${sizeText(e.size)}` : ""}`,
+            meta: end(e.name, ref, mark, locked),
+            children: e.dir && !locked ? (open.has(key) ? inside(at) : shutUp(key)) : undefined,
+          });
         }
-        if (f.more) out.push({ kind: "note", key: `${keyOf(root, rel)}\nmore`, depth, text: `…and ${f.more} more, not shown` });
+        if (f.more) out.push(note(`${here}\nmore`, `…and ${f.more} more, not shown`, "more"));
+        return out;
       };
-      const isOpen = !shut.has(rk);
-      out.push({ kind: "root", key: keyOf(root, ""), root, rel: "", name: root.link, depth: 0, open: isOpen, mark: Object.keys(marks).length ? "•" : undefined });
-      if (isOpen) walk("", 1);
+      const key = keyOf(root, ""), ref = refOf(root, "", true);
+      items.set(key, { kind: "root", root, rel: "", locked: false });
+      nodes.push({
+        id: key, icon: "folder", className: "ft-row ft-root fk-root",
+        label: <>{root.link}{root.branch && <span className="ft-branch"><Icon name="branch" />{root.branch}</span>}</>,
+        title: `${root.path ?? ref}${root.branch ? ` (worktree on ${root.branch})` : ""}`,
+        meta: end(root.link, ref, Object.keys(marks).length ? "•" : undefined, false),
+        children: shut.has(rk) ? shutUp(key) : inside(""),
+        under: rootExtra ? <div className="ft-stage">{rootExtra(root)}</div> : undefined,
+      });
     }
-    return out;
-  }, [roots, dirs, changed, open, shut]);
+    return { nodes, items };
+  }, [roots, dirs, changed, open, shut, rootExtra, onMention]);
 
-  // Arrow keys move through the rows; right and left open and close folders.
-  function onKeyDown(ev: KeyboardEvent) {
-    if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(ev.key)) return;
-    const buttons = [...(tree.current?.querySelectorAll<HTMLButtonElement>("button.ft-open") ?? [])];
-    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (i < 0) return;
-    ev.preventDefault();
-    const here = buttons[i], depth = Number(here.dataset.depth), isOpen = here.getAttribute("aria-expanded");
-    if (ev.key === "ArrowDown") buttons[i + 1]?.focus();
-    else if (ev.key === "ArrowUp") buttons[i - 1]?.focus();
-    else if (ev.key === "ArrowRight") { if (isOpen === "false") here.click(); else buttons[i + 1]?.focus(); }
-    else if (isOpen === "true") here.click();
-    else buttons.slice(0, i).reverse().find((b) => Number(b.dataset.depth) < depth)?.focus();
-  }
+  // Open folders, as the part keeps them: the linked folders you haven't closed, and the folders you opened.
+  const expanded = useMemo(() => [...roots.filter((r) => !shut.has(rootKey(r))).map((r) => keyOf(r, "")), ...open], [roots, shut, open]);
+  const onExpand = (ids: string[]) => {
+    const now = new Set(ids), was = new Set(expanded);
+    for (const id of [...expanded.filter((id) => !now.has(id)), ...ids.filter((id) => !was.has(id))]) if (items.has(id)) toggle(id);
+  };
+  const onSelect = (id: string) => {
+    const it = items.get(id);
+    if (it?.kind === "file" && !it.locked) setViewing({ root: it.root, rel: it.rel });
+  };
+  const viewingKey = viewing && !viewing.changes ? keyOf(viewing.root, viewing.rel) : null;
 
   return (
     <Drawer icon="folder" label="Files" onHide={onHide} hideLabel="Hide the files" hideTitle="Hide the files (Ctrl+Shift+E)"
-      tools={<button type="button" className="hist-icon" aria-label="Refresh the files" title="Read the folders again" onClick={() => setTick((t) => t + 1)}><Icon name="refresh" /></button>}>
+      tools={<IconButton icon="refresh" label="Refresh the files" title="Read the folders again" onClick={() => setTick((t) => t + 1)} />}>
       <aside className="files" aria-label="Files">
-        <div className="files-tree" role="tree" aria-label="Attached folders" ref={tree} onKeyDown={onKeyDown}>
-          {rows.map((row) => {
-            const indent = { "--depth": row.depth } as CSSProperties;
-            if (row.kind === "note") return <div key={row.key} className={cx("ft-note", row.bad && "bad")} style={indent}>{row.text}</div>;
-            const folder = row.kind !== "file";
-            const e = row.entry;
-            const locked = !!e?.secret || !!e?.outside;
-            const ref = refOf(row.root, row.rel, folder);
-            const title = e?.secret ? `A secret (keys, .env, credentials): listed, but not opened here or by the ${w("crew")}`
-              : e?.outside ? "A link that leads outside this folder, so it isn't followed"
-              : row.kind === "root" ? `${row.root.path ?? ref}${row.root.branch ? ` (worktree on ${row.root.branch})` : ""}`
-              : `${ref}${e?.size != null ? ` · ${sizeText(e.size)}` : ""}`;
-            return (
-              <Fragment key={row.key}>
-              <div role="treeitem" aria-level={row.depth + 1}
-                className={cx("ft-row", row.kind === "root" && "ft-root", locked && "locked", row.mark && row.mark !== "•" && `ft-${row.mark}`, `fk-${row.kind === "root" ? "root" : kindOf(row.name, folder)}`)} style={indent}>
-                <button type="button" className="ft-open" data-depth={row.depth} aria-expanded={folder && !locked ? !!row.open : undefined} aria-disabled={locked || undefined} title={title}
-                  onClick={() => { if (locked) return; if (row.kind === "file") setViewing({ root: row.root, rel: row.rel }); else toggle(row); }}>
-                  <span className="ft-twist">{folder && !locked && <Icon name={row.open ? "chevron" : "chevronRight"} />}</span>
-                  <Icon name={folder ? "folder" : isImage(row.name) ? "image" : "file"} />
-                  <span className="ft-name">{row.name}</span>
-                  {row.kind === "root" && row.root.branch && <span className="ft-branch"><Icon name="branch" />{row.root.branch}</span>}
-                  {row.mark && <span className="ft-mark" title={row.mark === "•" ? "Has changes inside" : { M: "Modified", A: "Added", U: "Untracked", D: "Deleted" }[row.mark]}>{row.mark}</span>}
-                </button>
-                {!locked && (
-                  <button type="button" className="ft-at" aria-label={`Mention ${row.name} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)}>@</button>
-                )}
-              </div>
-              {row.kind === "root" && rootExtra && <div className="ft-stage" role="none">{rootExtra(row.root)}</div>}
-              </Fragment>
-            );
-          })}
+        <div className="files-tree">
+          <Tree label="Attached folders" items={nodes} expanded={expanded} onExpand={onExpand} onSelect={onSelect} selected={viewingKey} />
         </div>
         {changes.length > 0 && <Changes changes={changes} onOpen={openChange} onReveal={reveal} onMention={onMention} onShowAll={showAll} />}
         <Presence>{allOpen && <FilesView changes={changes} onClose={() => setAllOpen(false)} onMention={onMention} onCommitted={() => setTick((t) => t + 1)} />}</Presence>

@@ -30,19 +30,20 @@ function show(roots = [{ link: "demo" }]) {
   return { ...r, onMention };
 }
 const section = () => screen.findByRole("region", { name: "Changed files" });
-const names = (el: HTMLElement) => [...el.querySelectorAll(".ch-open")].map((b) => b.getAttribute("aria-label"));
+const names = (el: HTMLElement) => [...el.querySelectorAll(".pc-files__row")].map((b) => b.getAttribute("aria-label"));
 
 test("it lists every changed file under the tree: the folder dimmed, the name, and what happened to it", async () => {
   show();
   const box = await section();
   expect(box.previousElementSibling?.getAttribute("role")).toBe("separator");
-  expect(box.previousElementSibling?.previousElementSibling?.getAttribute("role")).toBe("tree"); // under the tree, in the same drawer
+  expect(box.previousElementSibling?.previousElementSibling?.querySelector('[role="tree"]')).not.toBeNull(); // under the tree, in the same drawer
   expect(box.querySelector(".changes-sum")?.textContent).toBe("5 changed files");
   expect(names(box)).toEqual(["notes/: new (git doesn't know it yet)", "old.md: deleted", "README.md: modified", "src/app.ts: modified", "src/deep/in/here/list.tsx: added"]);
   const deep = within(box).getByRole("button", { name: "src/deep/in/here/list.tsx: added" });
   expect(deep.querySelector(".ch-dir")?.textContent).toBe("src/deep/in/here");
   expect(deep.querySelector(".ch-name")?.textContent).toBe("/list.tsx");
-  expect(deep.querySelector(".ch-mark")?.getAttribute("class")).toBe("ch-mark ch-A");
+  const letter = deep.querySelector(".pc-files__letter")!; // a letter now, not a square
+  expect([letter.textContent, letter.getAttribute("data-state")]).toEqual(["A", "added"]);
   expect(within(box).getByRole("button", { name: "README.md: modified" }).querySelector(".ch-dir")).toBeNull(); // nothing to dim at the top
 });
 
@@ -61,12 +62,12 @@ test("a changed file opens at what changed in it; a deleted one has nothing to o
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(within(box).getByRole("button", { name: "src/app.ts: modified" }));
   const dialog = await screen.findByRole("dialog", { name: "links/demo/src/app.ts" });
-  await waitFor(() => expect(dialog.querySelectorAll(".fd-row").length).toBe(2));
+  await waitFor(() => expect(dialog.querySelectorAll("table tbody tr").length).toBe(2));
   expect(within(dialog).getByRole("tab", { name: "Changes" }).getAttribute("aria-selected")).toBe("true");
   expect(gets.slice(-2)).toEqual(["/api/tree/file?link=demo&path=src%2Fapp.ts", "/api/tree/diff?link=demo&path=src%2Fapp.ts"]);
   // The file itself is a tab away, as it is when opened from the tree.
   fireEvent.click(within(dialog).getByRole("tab", { name: "File" }));
-  expect(dialog.querySelector(".file-code")?.textContent).toBe("# Demo\nHello.\n");
+  expect((within(dialog).getByRole("textbox") as HTMLTextAreaElement).value).toBe("# Demo\nHello.\n");
 });
 
 test("a new folder is shown in the tree, and the @ puts a change in your message", async () => {
@@ -122,16 +123,16 @@ test("its header folds it down to a rail that says what changed; the rail opens 
   expect(screen.queryByRole("region", { name: "Changed files" })).toBeNull();
   expect(screen.queryByRole("separator", { name: "Resize the changed files" })).toBeNull();
   const rail = screen.getByRole("button", { name: "Show the changed files (5 files · 2 modified · 2 new · 1 deleted)" });
-  expect(rail.className).toContain("zone-rail"); // the same rail History, Files and the terminal have
-  // Condensed: the total, then a count beside each kind's square. The words are in its tooltip.
-  expect(rail.textContent).toBe("Changes5221");
-  expect([...rail.querySelectorAll(".rail-counts .ch-mark")].map((m) => m.getAttribute("class"))).toEqual(["ch-mark ch-M", "ch-mark ch-A", "ch-mark ch-D"]);
+  expect(rail.className).toContain("pc-rail"); // the same rail History, Files and the terminal have
+  // Condensed: the total, then a count beside each kind's letter. The words are in its tooltip.
+  expect(rail.textContent).toBe("ChangesM2A2D15");
+  expect([...rail.querySelectorAll(".rail-counts .ch-letter")].map((m) => [m.getAttribute("data-state"), m.textContent])).toEqual([["changed", "M"], ["added", "A"], ["removed", "D"]]);
   expect(rail.title).toContain("5 files · 2 modified · 2 new · 1 deleted");
   // The rail shares a row with the button that opens every change in a window of its own.
   const row = rail.parentElement!;
   expect(row.className).toBe("changes-rail-row");
   expect(row.parentElement!.className).toBe("files");
-  expect(row.previousElementSibling?.getAttribute("role")).toBe("tree");
+  expect(row.previousElementSibling?.querySelector('[role="tree"]')).not.toBeNull();
   expect(rail.nextElementSibling).toBe(screen.getByRole("button", { name: "See every change" }));
   expect(localStorage.getItem("camp-changes")).toBe("closed");
   first.unmount();

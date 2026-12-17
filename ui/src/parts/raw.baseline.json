@@ -8,34 +8,11 @@
  "browser/RequestDetails.tsx": {
   "table": 1
  },
- "components/Changes.tsx": {
-  "button": 4,
-  "input": 1
- },
- "components/DiffTable.tsx": {
-  "button": 2
- },
- "components/FileEditor.tsx": {
-  "textarea": 1
- },
- "components/FileViewer.tsx": {
-  "button": 13
- },
- "components/Files.tsx": {
-  "button": 3
- },
- "components/FilesView.tsx": {
-  "button": 8,
-  "input": 3
- },
  "components/GameBar.tsx": {
   "button": 6
  },
  "components/Markdown.tsx": {
   "table": 1
- },
- "components/Terminal.tsx": {
-  "button": 14
  },
  "components/TicketWizard.tsx": {
   "button": 4

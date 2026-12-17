@@ -49,10 +49,13 @@ test("the crew's processes fold into one tab that opens out to theirs, and stays
   render(<TerminalPanel onHide={() => {}} />);
   const group = await screen.findByRole("button", { name: "Crew processes (2)" });
   expect(group.getAttribute("aria-expanded")).toBe("false");
-  expect(document.getElementById("term-procs")!.hasAttribute("inert")).toBe(true);
+  // Folded, their tabs aren't in the tablist; opened, they come after yours in the same one.
+  const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
+  expect(tabNames()).toEqual(["1: mae"]);
   fireEvent.click(group);
   expect(group.getAttribute("aria-expanded")).toBe("true");
-  expect(document.getElementById("term-procs")!.hasAttribute("inert")).toBe(false);
+  expect(tabNames()).toEqual(["1: mae", "p1: npm run dev :5173", "p2: npm run watch :3101 (ended)"]);
+  expect(screen.getByRole("tab", { name: "p1: npm run dev :5173" }).closest('[role="tablist"]')).toBe(screen.getByRole("tab", { name: "1: mae" }).closest('[role="tablist"]'));
   cleanup();
   render(<TerminalPanel onHide={() => {}} />);
   expect((await screen.findByRole("button", { name: "Crew processes (2)" })).getAttribute("aria-expanded")).toBe("true");

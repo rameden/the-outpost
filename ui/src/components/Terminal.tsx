@@ -12,7 +12,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api, errorText, storeGet, storeSet, termStreamUrl } from "../services/api.service.ts";
 import { cx, youActed } from "../utils/format.ts";
-import { DrawerHead, Icon } from "./bits.tsx";
+import { Banner, Button, Chip, EmptyState, Icon, IconButton, Terminal as TerminalFrame, type TerminalTab } from "../parts/parts.tsx";
 import type { TerminalInfo, TermAction } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { ProcOutput, portOf, procLabel, useCrewProcs } from "./CrewProcs.tsx";
@@ -220,14 +220,14 @@ function TerminalView({ id, onExit, onFit, onLink, onRestart }: {
   return (
     <>
       {link === "lost" && (
-        <div className="term-link" role="status">
-          No connection to the {w("camp")}, so this terminal isn't taking typing. Trying again… <button type="button" className="linkish" onClick={() => tryNow.current()}>Try now</button>
-        </div>
+        <Banner tone="wait" title={`No connection to the ${w("camp")}`} actions={<Button small onClick={() => tryNow.current()}>Try now</Button>}>
+          This terminal isn't taking typing. Trying again…
+        </Banner>
       )}
       {link === "gone" && (
-        <div className="form-error term-error" role="alert">
-          The {w("camp")} restarted, and this terminal's shell ended with it: nothing typed here goes anywhere. <button type="button" className="linkish" onClick={onRestart}>Start a new shell</button>
-        </div>
+        <Banner tone="bad" title={`The ${w("camp")} restarted, and this terminal's shell ended with it`} actions={<Button small onClick={onRestart}>Start a new shell</Button>}>
+          Nothing typed here goes anywhere.
+        </Banner>
       )}
       <div className={cx("term-view", link !== "live" && "off")} ref={box} />
     </>
@@ -266,9 +266,9 @@ function LockedWarning({ title, children, onNew, onHere, onCancel }: { title: st
         <h2 id="term-locked-title">{title}</h2>
         <div className="confirm-body" id="term-locked-body">{children}</div>
         <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn" onClick={onHere}>Unlock and run here</button>
-          <button type="button" ref={safe} className="btn primary" onClick={onNew}>Run in a new terminal</button>
+          <Button variant="quiet" onClick={onCancel}>Cancel</Button>
+          <Button onClick={onHere}>Unlock and run here</Button>
+          <Button ref={safe} variant="primary" onClick={onNew}>Run in a new terminal</Button>
         </div>
       </div>
     </>
@@ -341,7 +341,7 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
   }
 
   const shown = tabs?.find((t) => t.id === active) ?? tabs?.at(-1);
-  const pane = useRef<HTMLElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
   const toKeys = () => setTimeout(() => pane.current?.querySelector<HTMLElement>(".term-view textarea")?.focus(), 0);
   // The tab a "new terminal" action opened, while its shell is still alive: its chip leads back
   // there, so a dev server isn't started twice by a second click. Clicked while you're already
@@ -379,80 +379,76 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
     } catch (e) { setError(errorText(e)); }
   }
 
+  // The tabs: your shells, each with its lock and its close, then (opened out) the crew's processes.
+  const shellTabs: TerminalTab[] = (tabs ?? []).map((t, i) => ({
+    title: t.cwd,
+    label: `${i + 1}: ${t.title}${t.exited !== null ? " (ended)" : cut?.id === t.id ? (cut.link === "gone" ? " (gone)" : " (disconnected)") : ""}`,
+    tools: (
+      <>
+        <IconButton icon={t.locked ? "lock" : "unlock"} className={cx("term-lock", t.locked && "on")} on={!!t.locked} aria-pressed={!!t.locked} label={`${t.locked ? "Unlock" : "Lock"} terminal ${i + 1}`}
+          title={t.locked ? "Locked: quick actions won't type into this terminal (you still can). Click to unlock." : "Lock this terminal, so quick actions can't type into it"}
+          onClick={() => lock(t.id, !t.locked)} />
+        <IconButton icon="x" className="term-x" label={`Close terminal ${i + 1}`} title="Close this terminal (ends its shell)" onClick={() => close(t.id)} />
+      </>
+    ),
+  }));
+  const procs = procsOpen ? crew.procs : [];
+  const procTabs: TerminalTab[] = procs.map((p) => {
+    const port = portOf(p);
+    return { icon: "cpu", title: `${p.command}\n\nStarted by ${p.owner.agent}, in ${p.cwd}`, label: `${procLabel(p)}${port !== undefined ? ` :${port}` : ""}${p.state !== "running" ? " (ended)" : ""}` };
+  });
+  const shellCount = shellTabs.length;
+  // A process on show while its tabs are folded away: no tab is picked, and the fold says it's in there.
+  const at = procShown ? (procsOpen ? shellCount + procs.findIndex((p) => p.id === procShown.id) : -1) : (tabs ?? []).findIndex((t) => t.id === shown?.id);
+  const pick = (i: number) => { if (i < shellCount) choose((tabs ?? [])[i].id); else setProcTab(procs[i - shellCount].id); };
+
   return (
-    <section className="term" aria-label="Terminal" ref={pane}>
-      <DrawerHead className="term-head" icon="terminal" label="Terminal" onHide={onHide}
-        hideLabel="Hide the terminal" hideTitle="Hide the terminal (Ctrl+`). Your shells keep running.">
-        <div className="term-tabs" role="tablist">
-          {(tabs ?? []).map((t, i) => (
-            <span key={t.id} className={cx("term-tab", !procShown && shown?.id === t.id && "selected")}>
-              <button type="button" role="tab" aria-selected={!procShown && shown?.id === t.id} title={t.cwd} onClick={() => choose(t.id)}>{i + 1}: {t.title}{t.exited !== null ? " (ended)" : cut?.id === t.id ? (cut.link === "gone" ? " (gone)" : " (disconnected)") : ""}</button>
-              <button type="button" className={cx("term-lock", t.locked && "on")} aria-pressed={!!t.locked} aria-label={`${t.locked ? "Unlock" : "Lock"} terminal ${i + 1}`}
-                title={t.locked ? "Locked: quick actions won't type into this terminal (you still can). Click to unlock." : "Lock this terminal, so quick actions can't type into it"}
-                onClick={() => lock(t.id, !t.locked)}><Icon name={t.locked ? "lock" : "unlock"} /></button>
-              <button type="button" className="att-x" aria-label={`Close terminal ${i + 1}`} title="Close this terminal (ends its shell)" onClick={() => close(t.id)}>×</button>
-            </span>
-          ))}
-          {crew.procs.length > 0 && (
-            <>
-              <button type="button" className={cx("term-group", procsOpen && "open", !procsOpen && procShown && "selected")} aria-expanded={procsOpen} aria-controls="term-procs"
+    // Clicking the head anywhere but on its controls hides the pane, as a drawer's head does.
+    <div className="term" ref={pane} onClick={(e) => {
+      const t = e.target as Element;
+      if (t.closest(".pc-term__head") && !t.closest("button, a, input, select, textarea, [role=tab]")) onHide();
+    }}>
+      <TerminalFrame tabs={[...shellTabs, ...procTabs]} tab={at} onTab={pick} onNew={open} newLabel="New terminal"
+        close={<IconButton icon="down" label="Hide the terminal" title="Hide the terminal (Ctrl+`). Your shells keep running." onClick={onHide} />}
+        tools={(
+          <>
+            {crew.procs.length > 0 && (
+              <Button variant="quiet" small className={cx("term-group", procsOpen && "open", !procsOpen && procShown && "selected")} aria-expanded={procsOpen}
                 title={`Background processes the ${w("crew")} started. Read-only: you can watch them and stop them.\n\n${procsOpen ? "Click to fold their tabs away." : "Click to show their tabs."}`}
                 onClick={() => showProcs(!procsOpen)}>
                 {w("Crew")} processes ({crew.procs.length})<Icon name="chevronRight" />
-              </button>
-              <span id="term-procs" className={cx("term-procs", !procsOpen && "shut")} inert={!procsOpen}>
-                <span className="term-procs-in">
-                  {crew.procs.map((p) => {
-                    const port = portOf(p);
-                    return (
-                      <span key={p.id} className={cx("term-tab", "proc", procShown?.id === p.id && "selected", p.state !== "running" && "ended")}>
-                        <button type="button" role="tab" aria-selected={procShown?.id === p.id} title={`${p.command}\n\nStarted by ${p.owner.agent}, in ${p.cwd}`} onClick={() => setProcTab(p.id)}>
-                          {procLabel(p)}{port !== undefined ? ` :${port}` : ""}{p.state !== "running" ? " (ended)" : ""}
-                        </button>
-                      </span>
-                    );
-                  })}
-                </span>
-              </span>
-            </>
-          )}
-        </div>
-        {(actions.length > 0 || onSetUp) && (
-          <div className="term-actions" role="group" aria-label="Quick actions">
-            {actions.map((a) => {
-              const live = !!liveTab(a);
-              return (
-                <button key={a.label} type="button" className={cx("term-chip", live && "live")} title={actionTitle(a, live)} onClick={() => run(a)}>
-                  {a.where === "new" && <Icon name={live ? "terminal" : "plus"} />}<span>{a.label}</span>
-                </button>
-              );
-            })}
-            {onSetUp && (
-              <button type="button" className={actions.length ? "hist-icon" : "term-chip quiet"} aria-label="Set up quick actions"
-                title="Quick actions: your own commands as chips here, to run in this terminal or a new one. Set them up in Settings." onClick={onSetUp}>
-                <Icon name="gear" />{!actions.length && <span>Quick actions</span>}
-              </button>
+              </Button>
             )}
-          </div>
+            {(actions.length > 0 || onSetUp) && (
+              <div className="term-actions" role="group" aria-label="Quick actions">
+                {actions.map((a) => {
+                  const live = !!liveTab(a);
+                  return <Chip key={a.label} tone={live ? "busy" : "plain"} icon={a.where === "new" ? (live ? "terminal" : "plus") : undefined} title={actionTitle(a, live)} onClick={() => run(a)}>{a.label}</Chip>;
+                })}
+                {onSetUp && (actions.length
+                  ? <IconButton icon="gear" label="Set up quick actions" title="Quick actions: your own commands as chips here, to run in this terminal or a new one. Set them up in Settings." onClick={onSetUp} />
+                  : <Button variant="quiet" small icon="gear" aria-label="Set up quick actions" title="Quick actions: your own commands as chips here, to run in this terminal or a new one. Set them up in Settings." onClick={onSetUp}>Quick actions</Button>)}
+              </div>
+            )}
+          </>
+        )}>
+        {error && <Banner tone="bad" title={error} />}
+        {stopped && (
+          <LockedWarning title={`Terminal ${(tabs ?? []).findIndex((t) => t.id === stopped.tab.id) + 1} (${stopped.tab.title}) is locked`} onCancel={noAnswer}
+            onNew={() => { const a = stopped.action; setStopped(null); void run(a, "new"); }}
+            onHere={() => { const { action, tab } = stopped; setStopped(null); void lock(tab.id, false).then(() => run(action, "here")); }}>
+            <p><b>{stopped.action.label}</b> wasn't run. You locked this terminal so quick actions don't type into it.</p>
+            <pre className="term-would"><code>{actionLine(stopped.action)}</code></pre>
+          </LockedWarning>
         )}
-        <button type="button" className="hist-icon" aria-label="New terminal" title="New terminal" onClick={open}>+</button>
-      </DrawerHead>
-      {error && <div className="form-error term-error" role="alert">{error}</div>}
-      {stopped && (
-        <LockedWarning title={`Terminal ${(tabs ?? []).findIndex((t) => t.id === stopped.tab.id) + 1} (${stopped.tab.title}) is locked`} onCancel={noAnswer}
-          onNew={() => { const a = stopped.action; setStopped(null); void run(a, "new"); }}
-          onHere={() => { const { action, tab } = stopped; setStopped(null); void lock(tab.id, false).then(() => run(action, "here")); }}>
-          <p><b>{stopped.action.label}</b> wasn't run. You locked this terminal so quick actions don't type into it.</p>
-          <pre className="term-would"><code>{actionLine(stopped.action)}</code></pre>
-        </LockedWarning>
-      )}
-      {procShown
-        ? <ProcOutput key={procShown.id} proc={procShown} onChanged={crew.refresh} />
-        : shown
-        ? <TerminalView key={shown.id} id={shown.id} onFit={noteFit} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))}
-            onLink={(link) => setCut(link === "live" ? null : { id: shown.id, link })}
-            onRestart={() => { const dead = shown.id; setCut(null); setTabs((list) => (list ?? []).filter((t) => t.id !== dead)); void open(); }} />
-        : tabs && !error && <div className="term-empty">No terminal open. <button type="button" className="linkish" onClick={open}>Open one</button></div>}
-    </section>
+        {procShown
+          ? <ProcOutput key={procShown.id} proc={procShown} onChanged={crew.refresh} />
+          : shown
+          ? <TerminalView key={shown.id} id={shown.id} onFit={noteFit} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))}
+              onLink={(link) => setCut(link === "live" ? null : { id: shown.id, link })}
+              onRestart={() => { const dead = shown.id; setCut(null); setTabs((list) => (list ?? []).filter((t) => t.id !== dead)); void open(); }} />
+          : tabs && !error && <div className="term-empty"><EmptyState title="No terminal open" action={<Button small onClick={open}>Open one</Button>} /></div>}
+      </TerminalFrame>
+    </div>
   );
 });

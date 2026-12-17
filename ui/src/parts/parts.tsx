@@ -1405,6 +1405,10 @@ export interface DiffProps {
   view?: "unified" | "split";
   /** Buttons at the right of the head. */
   actions?: React.ReactNode;
+  /** App patch (parts-sync.ts). The table's name for screen readers. */
+  label?: string;
+  /** App patch (parts-sync.ts). Shown under the head in place of the lines: why there are none. */
+  children?: React.ReactNode;
 }
 
 /** The words that changed inside a changed line: underlined in good or bad, not tinted. */
@@ -1443,7 +1447,7 @@ function splitRows(lines: DiffLine[]) {
 }
 
 /** One file's changes as a ruled table: line numbers, a + or − in its own column, the code in mono. */
-export function Diff({ path, lines, view = "unified", actions }: DiffProps) {
+export function Diff({ path, lines, view = "unified", actions, label, children }: DiffProps) {
   const add = lines.filter(l => l.kind === "add").length;
   const del = lines.filter(l => l.kind === "del").length;
   const cell = (l: DiffLine | undefined, side: "old" | "new") => l ? (
@@ -1453,9 +1457,9 @@ export function Diff({ path, lines, view = "unified", actions }: DiffProps) {
   ) : <><td className="pc-diff__no" /><td className="pc-diff__sign" /><td className="pc-diff__code pc-diff__code--none" /></>;
   return (
     <section className="pc-diff">
-      <header className="pc-diff__head"><Icon name="file" /><span className="pc-diff__path">{path}</span><DiffCounts add={add} del={del} />{actions}</header>
-      <div className="pc-diff__scroll">
-        <table className={cx("pc-diff__table", view === "split" && "pc-diff__table--split")}>
+      <header className="pc-diff__head"><Icon name="file" /><span className="pc-diff__path">{path}</span>{lines.length > 0 && <DiffCounts add={add} del={del} />}{actions}</header>
+      {children !== undefined ? <div className="pc-diff__none">{children}</div> : <div className="pc-diff__scroll">
+        <table className={cx("pc-diff__table", view === "split" && "pc-diff__table--split")} aria-label={label}>
           <tbody>
             {view === "unified" ? lines.map((l, i) => l.kind === "hunk" ? (
               <tr key={i} className="pc-diff__hunk"><td colSpan={4}>{"⋯"} {l.text}</td></tr>
@@ -1470,7 +1474,7 @@ export function Diff({ path, lines, view = "unified", actions }: DiffProps) {
             ) : <tr key={i}>{cell(r.left, "old")}{cell(r.right, "new")}</tr>)}
           </tbody>
         </table>
-      </div>
+      </div>}
     </section>
   );
 }
@@ -1479,8 +1483,19 @@ export interface ChangedFile {
   path: string;
   /** added, removed or changed: a bold sans A, D or M before the path. */
   state?: "added" | "removed" | "changed";
-  add: number;
-  del: number;
+  /** App patch (parts-sync.ts): optional. Without both, no counts. */
+  add?: number;
+  del?: number;
+  /** App patch (parts-sync.ts). Drawn in place of the path. */
+  name?: React.ReactNode;
+  /** App patch (parts-sync.ts). The row's name for screen readers, and its tooltip. */
+  label?: string;
+  title?: string;
+  /** App patch (parts-sync.ts). Listed, but there's nothing to open. */
+  disabled?: boolean;
+  /** App patch (parts-sync.ts). A control before the row and after it. */
+  before?: React.ReactNode;
+  after?: React.ReactNode;
 }
 
 export interface ChangedFilesProps {
@@ -1496,12 +1511,14 @@ export function ChangedFiles({ files, current, onOpen }: ChangedFilesProps) {
   return (
     <ul className="pc-files">
       {files.map(f => (
-        <li key={f.path}>
-          <button type="button" className="pc-files__row" aria-current={f.path === current || undefined} onClick={() => onOpen?.(f.path)}>
+        <li key={f.path} className={f.before !== undefined || f.after !== undefined ? "pc-files__item" : undefined}>
+          {f.before}
+          <button type="button" className="pc-files__row" aria-current={f.path === current || undefined} aria-disabled={f.disabled || undefined} aria-label={f.label} title={f.title} onClick={() => onOpen?.(f.path)}>
             <span className="pc-files__letter" data-state={f.state ?? "changed"} title={f.state ?? "changed"}>{letter[f.state ?? "changed"]}</span>
-            <span className="pc-files__path">{f.path}</span>
-            <DiffCounts add={f.add} del={f.del} />
+            <span className={cx("pc-files__path", f.name !== undefined && "pc-files__path--own")}>{f.name ?? f.path}</span>
+            {f.add !== undefined && f.del !== undefined && <DiffCounts add={f.add} del={f.del} />}
           </button>
+          {f.after}
         </li>
       ))}
     </ul>
@@ -1805,37 +1822,61 @@ export interface TerminalLine {
   text: string;
 }
 
+/** App patch (parts-sync.ts). A tab with more than its name. */
+export interface TerminalTab {
+  label: React.ReactNode;
+  title?: string;
+  /** Default terminal. */
+  icon?: IconName;
+  /** Buttons after it: lock, close. */
+  tools?: React.ReactNode;
+}
+
 export interface TerminalProps {
-  /** Shell names, one tab each. */
-  tabs?: string[];
+  /** Shell names, one tab each. App patch (parts-sync.ts): or a TerminalTab. */
+  tabs?: Array<string | TerminalTab>;
   tab?: number;
   onTab?: (index: number) => void;
   onNew?: () => void;
   onClose?: () => void;
   /** Mono path at the right of the head. */
   cwd?: string;
-  lines: TerminalLine[];
+  /** App patch (parts-sync.ts): optional with children. */
+  lines?: TerminalLine[];
+  /** App patch (parts-sync.ts). In the head after the tabs. */
+  tools?: React.ReactNode;
+  /** App patch (parts-sync.ts). The + button's name. Default New shell. */
+  newLabel?: string;
+  /** App patch (parts-sync.ts). In place of Close. */
+  close?: React.ReactNode;
+  /** App patch (parts-sync.ts). The shell itself (xterm), in place of the lines. */
+  children?: React.ReactNode;
 }
 
 /** The terminal panel's frame: shell tabs in sans, then the lines on bg. The shell itself (xterm) goes in the body. */
-export function Terminal({ tabs = ["zsh"], tab = 0, onTab, onNew, onClose, cwd, lines }: TerminalProps) {
+export function Terminal({ tabs = ["zsh"], tab = 0, onTab, onNew, onClose, cwd, lines = [], tools, newLabel = "New shell", close, children }: TerminalProps) {
   return (
     <section className="pc-term" aria-label="Terminal">
       <header className="pc-term__head">
         <div role="tablist" aria-label="Shells" className="pc-term__tabs">
-          {tabs.map((t, i) => (
-            <button key={i} type="button" role="tab" aria-selected={i === tab} className="pc-term__tab" onClick={() => onTab?.(i)}>
-              <Icon name="terminal" />{t}
-            </button>
-          ))}
-          {onNew && <Button variant="quiet" small icon="plus" aria-label="New shell" onClick={onNew} />}
+          {tabs.map((t, i) => {
+            const own = typeof t === "string" ? { label: t } : t;
+            const button = (
+              <button key={i} type="button" role="tab" aria-selected={i === tab} className="pc-term__tab" title={own.title} onClick={() => onTab?.(i)}>
+                <Icon name={own.icon ?? "terminal"} />{own.label}
+              </button>
+            );
+            return own.tools === undefined ? button : <span key={i} className="pc-term__tabwrap" data-on={i === tab || undefined}>{button}{own.tools}</span>;
+          })}
+          {onNew && <Button variant="quiet" small icon="plus" aria-label={newLabel} title={newLabel} onClick={onNew} />}
         </div>
+        {tools}
         {cwd && <span className="pc-meta pc-term__cwd">{cwd}</span>}
-        {onClose && <Button variant="quiet" small icon="x" aria-label="Close the terminal" onClick={onClose} />}
+        {close ?? (onClose && <Button variant="quiet" small icon="x" aria-label="Close the terminal" onClick={onClose} />)}
       </header>
-      <pre className="pc-term__body" role="log">
+      {children !== undefined ? <div className="pc-term__screen">{children}</div> : <pre className="pc-term__body" role="log">
         {lines.map((l, i) => <div key={i} className="pc-term__line" data-kind={l.kind ?? "out"}>{l.kind === "in" && <span className="pc-term__prompt">$ </span>}{l.text}</div>)}
-      </pre>
+      </pre>}
     </section>
   );
 }
@@ -2731,11 +2772,14 @@ export interface SheetProps {
   foot?: React.ReactNode;
   /** Fade the page and hold focus inside, like a Dialog. Default false: the page stays usable beside it. */
   modal?: boolean;
+  /** App patch (parts-sync.ts). Close's name and its tooltip. */
+  closeLabel?: string;
+  closeTitle?: string;
   children?: React.ReactNode;
 }
 
 /** A panel in from the side for a file, a ticket or a feed item. The Drawer's frame without the crew member's ring. */
-export function Sheet({ title, no, meta, onClose, side = "right", width = 480, actions, tabs, foot, modal, children }: SheetProps) {
+export function Sheet({ title, no, meta, onClose, side = "right", width = 480, actions, tabs, foot, modal, closeLabel, closeTitle, children }: SheetProps) {
   const box = React.useRef<HTMLElement>(null);
   const id = React.useId();
   const depth = useModal(box, onClose, !!modal);
@@ -2753,7 +2797,7 @@ export function Sheet({ title, no, meta, onClose, side = "right", width = 480, a
             {meta && meta.length > 0 && <div className="pc-drawer__meta">{meta.map((m, i) => <span key={i}>{m}</span>)}</div>}
           </div>
           {actions}
-          <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />
+          <Button variant="quiet" icon="x" aria-label={closeLabel ?? "Close"} title={closeTitle} onClick={onClose} />
         </header>
         {tabs}
         <div className="pc-sheet__body">{children}</div>
@@ -3297,6 +3341,14 @@ export interface TreeNode {
   /** Quiet sans words at the right: a count, a size, a status. */
   meta?: React.ReactNode;
   children?: TreeNode[];
+  /** App patch (parts-sync.ts). The row's tooltip. */
+  title?: string;
+  /** App patch (parts-sync.ts). A class for the row. */
+  className?: string;
+  /** App patch (parts-sync.ts). Listed, but it can't be opened. */
+  disabled?: boolean;
+  /** App patch (parts-sync.ts). Drawn under the row, above what's inside it. Its keys are its own. */
+  under?: React.ReactNode;
 }
 
 export interface TreeProps {
@@ -3339,15 +3391,16 @@ export function Tree({ items, label, selected = null, onSelect, expanded, defaul
   const draw = (nodes: TreeNode[], level: number): React.ReactNode => nodes.map(n => {
     const has = !!n.children?.length, isOpen = has && open.includes(n.id);
     return (
-      <li key={n.id} role="treeitem" data-id={n.id} aria-level={level} aria-expanded={has ? isOpen : undefined} aria-selected={n.id === selected}
+      <li key={n.id} role="treeitem" data-id={n.id} aria-level={level} aria-expanded={has ? isOpen : undefined} aria-selected={n.id === selected} aria-disabled={n.disabled || undefined}
         tabIndex={n.id === current ? 0 : -1} className="pc-tree__item" onFocus={e => { if (e.target === e.currentTarget) setFocus(n.id); }}>
-        <span className="pc-tree__row" style={{ paddingLeft: 4 + (level - 1) * 16 }}
+        <span className={cx("pc-tree__row", n.className)} title={n.title} style={{ paddingLeft: 4 + (level - 1) * 16 }}
           onClick={e => { e.stopPropagation(); setFocus(n.id); if (has) toggle(n.id); onSelect?.(n.id, n); }}>
           <span className="pc-tree__chev" data-open={isOpen || undefined}>{has && <Icon name="chevronRight" />}</span>
           <Icon name={n.icon ?? (has ? "folder" : "file")} />
           <span className="pc-tree__label">{n.label}</span>
           {n.meta !== undefined && <span className="pc-meta">{n.meta}</span>}
         </span>
+        {n.under !== undefined && <div className="pc-tree__under" onKeyDown={e => e.stopPropagation()}>{n.under}</div>}
         {isOpen && <ul role="group" className="pc-tree__group" style={{ "--guide": 12 + (level - 1) * 16 + "px" } as React.CSSProperties}>{draw(n.children!, level + 1)}</ul>}
       </li>
     );
@@ -3951,10 +4004,20 @@ export interface CodeEditorProps {
   tabSize?: number;
   /** Lines tall at the least. Default 10. */
   rows?: number;
+  /** App patch (parts-sync.ts). No head: the page around it says the file. */
+  bare?: boolean;
+  /** App patch (parts-sync.ts). The text coloured as code (HTML), drawn under the box's clear letters. The editor then grows to its text, and the page around it scrolls. null: grows, letters plain. */
+  colour?: string | null;
+  /** App patch (parts-sync.ts). The caller's own Tab and Enter, in place of the part's. */
+  keys?: (ev: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** App patch (parts-sync.ts). A line to mark (from 1), brought into view. */
+  mark?: number;
 }
 
 /** A file to edit in mono with line numbers: Tab indents (Shift+Tab takes it back), Enter keeps the indent, ⌘S saves, Escape lets Tab leave the box. The head says the file and where the caret is. */
-export function CodeEditor({ value, onChange, filename, language, dirty, readOnly, onSave, label = "Code", tabSize = 2, rows = 10 }: CodeEditorProps) {
+export function CodeEditor({ value, onChange, filename, language, dirty, readOnly, onSave, label = "Code", tabSize = 2, rows = 10, bare, colour, keys, mark }: CodeEditorProps) {
+  const marked = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => { if (mark) marked.current?.scrollIntoView?.({ block: "center" }); }, [mark]);
   const ta = React.useRef<HTMLTextAreaElement>(null), gut = React.useRef<HTMLPreElement>(null);
   const [caret, setCaret] = React.useState({ ln: 1, col: 1 });
   const free = React.useRef(false);
@@ -3964,8 +4027,9 @@ export function CodeEditor({ value, onChange, filename, language, dirty, readOnl
   const onKey = (ev: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const el = ev.currentTarget, s = el.selectionStart, e = el.selectionEnd, pad = " ".repeat(tabSize);
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); onSave?.(); return; }
-    if (ev.key === "Escape") { if (!free.current && !ev.defaultPrevented) { free.current = true; ev.preventDefault(); } return; }
+    if (ev.key === "Escape") { if (!readOnly && !free.current && !ev.defaultPrevented) { free.current = true; ev.preventDefault(); } return; }
     if (readOnly) return;
+    if (keys) { if (!(ev.key === "Tab" && free.current)) keys(ev); return; }
     if (ev.key === "Tab" && !free.current) {
       ev.preventDefault();
       const ls = value.lastIndexOf("\n", s - 1) + 1;
@@ -3983,21 +4047,30 @@ export function CodeEditor({ value, onChange, filename, language, dirty, readOnl
     }
   };
   return (
-    <section className="pc-editor" aria-label={label}>
-      <header className="pc-editor__head">
+    <section className={cx("pc-editor", colour !== undefined && "pc-editor--grow")} aria-label={label}>
+      {!bare && <header className="pc-editor__head">
         {filename && <span className="pc-editor__file">{filename}{dirty && <span className="pc-editor__dirty" aria-label="unsaved">●</span>}</span>}
         {language && <span className="pc-meta">{language}</span>}
         {readOnly && <span className="pc-ro"><Icon name="lock" />Read only</span>}
         <span className="pc-meta pc-editor__pos">Ln {caret.ln}, Col {caret.col}</span>
-      </header>
+      </header>}
       <div className="pc-editor__body" style={{ minHeight: rows * 20 + 16 }}>
+        {mark ? <div ref={marked} className="pc-editor__mark" style={{ top: 10 + (mark - 1) * 20 }} aria-hidden="true" /> : null}
         <pre ref={gut} className="pc-editor__gutter" aria-hidden="true">
           {Array.from({ length: count }, (_, i) => <span key={i} data-on={i + 1 === caret.ln || undefined}>{i + 1}{"\n"}</span>)}
         </pre>
-        <textarea ref={ta} className="pc-editor__text" value={value} readOnly={readOnly} spellCheck={false} wrap="off" aria-label={label + (filename ? ", " + filename : "")}
+        {colour === undefined ? <textarea ref={ta} className="pc-editor__text" value={value} readOnly={readOnly} spellCheck={false} wrap="off" aria-label={label + (filename ? ", " + filename : "")}
+          autoCapitalize="off" autoCorrect="off" onChange={e => onChange?.(e.target.value)} onKeyDown={onKey}
+          onKeyUp={where} onClick={where} onSelect={where} onFocus={() => { free.current = false; }}
+          onScroll={e => { if (gut.current) gut.current.scrollTop = e.currentTarget.scrollTop; }} /> : (
+          <div className={cx("pc-editor__pane", colour === null && "pc-editor__pane--plain")}>
+            {colour !== null ? <pre className="pc-editor__colour" aria-hidden="true" dangerouslySetInnerHTML={{ __html: colour }} /> : <pre className="pc-editor__colour" aria-hidden="true">{value}</pre>}
+            <textarea ref={ta} className="pc-editor__text" value={value} readOnly={readOnly} spellCheck={false} wrap="off" aria-label={label + (filename ? ", " + filename : "")}
           autoCapitalize="off" autoCorrect="off" onChange={e => onChange?.(e.target.value)} onKeyDown={onKey}
           onKeyUp={where} onClick={where} onSelect={where} onFocus={() => { free.current = false; }}
           onScroll={e => { if (gut.current) gut.current.scrollTop = e.currentTarget.scrollTop; }} />
+          </div>
+        )}
       </div>
     </section>
   );

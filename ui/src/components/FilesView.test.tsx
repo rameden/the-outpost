@@ -38,11 +38,13 @@ function open(changes = CHANGES) {
   const r = render(<FilesView changes={changes} onClose={onClose} onMention={onMention} onCommitted={onCommitted} />);
   return { ...r, onClose, onMention, onCommitted, dialog: screen.getByRole("dialog", { name: "Changes" }) };
 }
-const fileNames = (d: HTMLElement) => [...d.querySelectorAll(".fv-file .fv-name")].map((n) => n.textContent);
-const shownFile = (d: HTMLElement) => d.querySelector(".fv-file-head b")?.textContent;
+const fileNames = (d: HTMLElement) => [...d.querySelectorAll(".pc-files__row .pc-files__path")].map((n) => n.textContent);
+const shownFile = (d: HTMLElement) => d.querySelector(".pc-diff__head .pc-diff__path")?.textContent;
 const key = (d: HTMLElement, k: string) => fireEvent.keyDown(d, { key: k });
 // A file's row button, by the name it shows.
-const file = (d: HTMLElement, name: string) => [...d.querySelectorAll<HTMLButtonElement>(".fv-file .fv-open")].find((b) => b.querySelector(".fv-name")?.textContent === name)!;
+// A row's or folder's line counts as drawn: "+2 −1".
+const counts = (el: Element) => el.querySelector(".pc-diffcounts")?.textContent?.replace(/\s+/g, "");
+const file = (d: HTMLElement, name: string) => [...d.querySelectorAll<HTMLButtonElement>(".pc-files__row")].find((b) => b.querySelector(".pc-files__path")?.textContent === name)!;
 
 test("the tree groups the files by folder, top of the folder first, names in order, and by root when there are several", () => {
   const tree = changeTree([...CHANGES, ...of({ link: "another" }, { "x.ts": "M" })]);
@@ -60,15 +62,15 @@ test("it lists the files under their folders with what happened and the line cou
   expect(fileNames(dialog)).toEqual(["notes/", "old.md", "README.md", "app.ts", "list.tsx"]);
   const src = within(dialog).getByRole("group", { name: "src" });
   expect(within(src).getByRole("button", { expanded: true }).textContent).toBe("src1");
-  expect(dialog.querySelector(".fv-file .ch-mark")?.getAttribute("class")).toBe("ch-mark ch-U");
-  await waitFor(() => expect(file(dialog, "app.ts").textContent).toContain("+2−1"));
+  expect(dialog.querySelector(".pc-files__letter")?.getAttribute("data-state")).toBe("added"); // a new folder counts as added
+  await waitFor(() => expect(counts(file(dialog, "app.ts"))).toBe("+2−1"));
   expect(dialog.querySelector(".fv-meta")?.textContent).toContain("5 files");
   expect(shownFile(dialog)).toBe("notes/");
   expect(dialog.textContent).toContain("A new folder git doesn't know yet");
   // A folder folds away; folded, it sums its files' counts.
   fireEvent.click(within(src).getByRole("button", { expanded: true }));
   expect(fileNames(dialog)).not.toContain("app.ts");
-  expect(within(src).getByRole("button", { expanded: false }).textContent).toContain("+2−1");
+  expect(counts(within(src).getByRole("button", { expanded: false }))).toBe("+2−1");
 });
 
 test("picking a file shows what changed in it; a deleted file has nothing to show", async () => {
@@ -76,7 +78,8 @@ test("picking a file shows what changed in it; a deleted file has nothing to sho
   fireEvent.click(file(dialog, "app.ts"));
   expect(shownFile(dialog)).toBe("src/app.ts");
   const table = await within(dialog).findByRole("table", { name: "Changes in app.ts, old beside new" });
-  expect([...table.querySelectorAll(".fd-row")].map((r) => [...r.children].map((c) => c.textContent))).toEqual([
+  const cells = (r: Element) => [...r.children].filter((c) => !c.matches(".pc-diff__sign")).map((c) => c.textContent);
+  expect([...table.querySelectorAll("tbody tr")].map(cells)).toEqual([
     ["1", "const a = 1;", "1", "const a = 1;"],
     ["2", "const b = 2;", "2", "const b = 3;"],
     ["", "", "3", "const c = 4;"],
@@ -132,7 +135,7 @@ test("split is the default; unified is a click away, and the choice is remembere
   expect(within(first.dialog).getByRole("button", { name: "Split" }).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(within(first.dialog).getByRole("button", { name: "Unified" }));
   const table = within(first.dialog).getByRole("table", { name: "Changes in README.md, in one column" });
-  expect([...table.querySelectorAll(".fv-u-row")].map((r) => `${r.className}|${r.textContent}`)).toEqual(["fv-u-row del|1−# Old", "fv-u-row add|1+# New"]);
+  expect([...table.querySelectorAll("tbody tr")].map((r) => `${r.querySelector(".pc-diff__code")!.getAttribute("data-kind")}|${r.querySelector(".pc-diff__code")!.textContent}`)).toEqual(["del|# Old", "add|# New"]);
   expect(localStorage.getItem("camp-diff-layout")).toBe("unified");
   first.unmount();
   const again = open();
@@ -171,7 +174,8 @@ test("your own checkout can't be committed from here, and the button says why", 
 
 test("with nothing changed it says so; Esc and the close button close it", () => {
   const { dialog, onClose } = open([]);
-  expect(dialog.textContent).toContain("Nothing has changed: every file matches its last commit.");
+  expect(dialog.textContent).toContain("Nothing has changed");
+  expect(dialog.textContent).toContain("Every file matches its last commit.");
   expect(within(dialog).queryByRole("region", { name: "Changed files" })).toBeNull();
   fireEvent.keyDown(document, { key: "Escape" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
