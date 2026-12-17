@@ -10,7 +10,7 @@ import { checklistOf } from "../../../src/shared/checklist.ts";
 import { editNote, isWriting, keepIdea, openNote, removeNote, ticketBrief, ticketText, titleOf, writeTicket } from "../stores/notes.store.ts";
 import type { Note } from "../types/camp.ts";
 import { createTicket, filedFrom, showTicket as openTicket, turnIntoTickets, useTickets } from "../stores/tickets.store.ts";
-import { Button, IconButton, Input, LinkButton, Tabs, TextArea } from "../parts/parts.tsx";
+import { Banner, Button, IconButton, Input, LinkButton, Tabs, TextArea } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import { w } from "../utils/words.ts";
 
@@ -90,7 +90,7 @@ export function NoteEditor({ note, unsaved, failed, nightShift = false, onInsert
       )}
       {showTicket ? (
         <div className="note-read note-ticket" role="tabpanel" aria-label="Ticket">
-          {ticket!.stale && <div className="note-stale" role="note">The note has changed since this was written. <LinkButton icon={false} inherit disabled={writing} onClick={write}>Write it again</LinkButton></div>}
+          {ticket!.stale && <div className="note-stale"><Banner tone="wait" title="The note has changed since this was written." actions={<Button small disabled={writing} onClick={write}>Write it again</Button>} /></div>}
           <Markdown text={ticketText(ticket!)} />
         </div>
       ) : view === "list"

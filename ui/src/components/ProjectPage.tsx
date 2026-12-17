@@ -21,7 +21,7 @@ import { Presence } from "./Presence.tsx";
 import { complain } from "./StatusLine.tsx";
 import { doneLast, doneSays, ofProject } from "../utils/projects.ts";
 import { w } from "../utils/words.ts";
-import { Button, Count, LinkButton, Pill, Stat, StatRow, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
+import { Button, ChangedFiles, Count, LinkButton, Pill, SpecTable, Stat, StatRow, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
 
 // The project's defaults, as short labels.
 function defaultsOf(p: Project): string[] {
@@ -200,21 +200,19 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
       {page && page.changed.length > 0 && (
         <section>
           <div className="section-label">Files changed recently</div>
-          <ul className="proj-files">
-            {page.changed.map((f) => (
-              <li key={f.path}><span className="chg">{f.change === "modified" ? "changed" : f.change}</span><code>{f.path}</code>
-                <LinkButton icon={false} onClick={() => setView({ kind: "conversation", id: f.conversation })}>{f.title}</LinkButton></li>
-            ))}
-          </ul>
+          <ChangedFiles files={page.changed.map((f) => ({
+            path: f.path, state: f.change === "created" ? "added" : f.change === "deleted" ? "removed" : "changed",
+            label: `${f.path}, ${f.change === "modified" ? "changed" : f.change}: open ${f.title || "the conversation"}`, title: f.title,
+            after: f.title ? <span className="pc-meta proj-file-from">{f.title}</span> : null, // (null still lines the row up with the others)
+          }))} onOpen={(path) => { const f = page.changed.find((x) => x.path === path); if (f) setView({ kind: "conversation", id: f.conversation }); }} />
         </section>
       )}
 
       {page && page.jobs.length > 0 && (
         <section>
           <div className="section-label">Scheduled jobs</div>
-          <ul className="proj-files">
-            {page.jobs.map((j) => <li key={j.name}><span className="chg">{j.enabled ? "on" : "off"}</span><code>{j.name}</code><span className="meta">{j.schedule}{j.lastRun ? ` · last ran ${when(j.lastRun)}` : " · hasn't run yet"}</span></li>)}
-          </ul>
+          <SpecTable columns={[{ key: "name", label: "Job" }, { key: "on", label: "On" }, { key: "schedule", label: "Runs" }, { key: "last", label: "Last ran" }]}
+            rows={page.jobs.map((j) => ({ name: <code>{j.name}</code>, on: j.enabled ? "on" : "off", schedule: j.schedule, last: j.lastRun ? when(j.lastRun) : "hasn't run yet" }))} />
         </section>
       )}
 

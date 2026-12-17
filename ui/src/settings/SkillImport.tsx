@@ -7,7 +7,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { toBase64 } from "../services/upload.service.ts";
 import type { CampState, PackPreview } from "../types/camp.ts";
-import { Banner, Button, Disclosure, Field, FileDrop, Plate, Select, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Field, FileDrop, Plate, Select, SettingsNote, SettingsSub, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
 
 import { w, a as an } from "../utils/words.ts";
 const MAX = 8 * 1024 * 1024;
@@ -47,8 +47,8 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
 
   return (
     <div className="wiki-group skill-import">
-      <h4>Import a packaged skill</h4>
-      <p>A <code>.skill</code> file is a zip of a skill's folder: its SKILL.md, with any scripts and reference pages beside it. Choosing one only opens it for you to look at.</p>
+      <SettingsSub>Import a packaged skill</SettingsSub>
+      <SettingsNote>A <code>.skill</code> file is a zip of a skill's folder: its SKILL.md, with any scripts and reference pages beside it. Choosing one only opens it for you to look at.</SettingsNote>
       {/* The catalog's drop well, as its FileDrop card draws a skill's: a file that isn't a .skill or a zip is left out
           there, with the reason, before anything is sent. */}
       {!pack && <FileDrop multiple={false} accept=".skill,.zip" title="Drop a .skill file" hint="Or a zip of a skill's folder, up to 8 MB."

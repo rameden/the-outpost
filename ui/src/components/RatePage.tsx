@@ -9,7 +9,7 @@ import { crewName, cx, plural, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Banner, Button, EmptyState, IconButton, Input, LinkButton, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, EmptyState, IconButton, Input, LinkButton, Plate, PlateBody, Toggle } from "../parts/parts.tsx";
 
 export type UnratedRun = { expedition: string; thread: string; title: string; agent: string; time: string; task: string; reply: string };
 type AutoRated = { expedition: string; title: string; task: string; rating: "up" | "down" | "skip"; why: string; by: "rules" | "model" };
@@ -112,25 +112,25 @@ function RateCard({ run, onRated, onOpenConversation }: { run: UnratedRun; onRat
     catch (e) { setError(errorText(e)); setBusy(false); }
   };
   return (
-    <article className="rate-card" aria-label={run.title || run.task}>
-      <div className="rate-meta">
-        <b>{run.title || "Untitled conversation"}</b>
-        <span>{crewName(run.agent)} · {when(run.time)}</span>
-        {onOpenConversation && <LinkButton icon={false} title="Open the conversation this run is in" onClick={() => onOpenConversation(run.thread)}>Open</LinkButton>}
-      </div>
-      <div className="rate-ask">{run.task}</div>
-      <div className={cx("rate-reply", long && !full && "clipped")}>
-        {run.reply.trim() ? <Markdown text={run.reply} /> : <span className="pc-meta">No answer was written.</span>}
-      </div>
-      {long && <LinkButton icon={false} className="rate-more" onClick={() => setFull((f) => !f)}>{full ? "Show less" : "Show all of it"}</LinkButton>}
-      {error && <Banner tone="bad" title={error} />}
-      <div className="rate-foot">
-        <Input type="text" value={note} aria-label="Note (optional)" placeholder="A note, if it needs one (optional)" maxLength={2000}
-          onChange={(e) => setNote(e.target.value)} />
-        <IconButton icon="up" label="Good answer" title="Good: more like this" disabled={busy} onClick={() => void rate("up")} />
-        <IconButton icon="down" label="Not what I wanted" disabled={busy} onClick={() => void rate("down")} />
-        <LinkButton icon={false} title="Neither good nor bad: take it off the list without a thumb" disabled={busy} onClick={() => void skip()}>Skip</LinkButton>
-      </div>
+    <article className="rate-item" aria-label={run.title || run.task}>
+      <Plate title={run.title || "Untitled conversation"} no={`${crewName(run.agent)} · ${when(run.time)}`}
+        action={onOpenConversation && <Button small title="Open the conversation this run is in" onClick={() => onOpenConversation(run.thread)}>Open</Button>}
+        foot={<>
+          <Input type="text" value={note} aria-label="Note (optional)" placeholder="A note, if it needs one (optional)" maxLength={2000}
+            onChange={(e) => setNote(e.target.value)} />
+          <IconButton icon="up" label="Good answer" title="Good: more like this" disabled={busy} onClick={() => void rate("up")} />
+          <IconButton icon="down" label="Not what I wanted" disabled={busy} onClick={() => void rate("down")} />
+          <LinkButton icon={false} title="Neither good nor bad: take it off the list without a thumb" disabled={busy} onClick={() => void skip()}>Skip</LinkButton>
+        </>}>
+        <PlateBody>
+          <div className="rate-ask">{run.task}</div>
+          <div className={cx("rate-reply", long && !full && "clipped")}>
+            {run.reply.trim() ? <Markdown text={run.reply} /> : <span className="pc-meta">No answer was written.</span>}
+          </div>
+          {long && <LinkButton icon={false} className="rate-more" onClick={() => setFull((f) => !f)}>{full ? "Show less" : "Show all of it"}</LinkButton>}
+          {error && <Banner tone="bad" title={error} />}
+        </PlateBody>
+      </Plate>
     </article>
   );
 }

@@ -11,7 +11,7 @@ import { CalendarConnection } from "../components/Calendar.tsx";
 import { SlackConnection } from "../components/Slack.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
-import { Banner, Button, Disclosure, EmptyState, Input, Plate, PlateBody, Select, Stamp, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, EmptyState, Input, Plate, PlateBody, Select, SettingsNote, SettingsSub, Stamp, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
 import { plateNo } from "./plateNo.ts";
 import type { Link } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
@@ -261,9 +261,9 @@ export function Connectors({ S, refresh }: Panel) {
       <FigmaConnection S={S} refresh={refresh} />
       <CalendarConnection S={S} refresh={refresh} />
       <SlackConnection S={S} refresh={refresh} />
-      <div className="wiki-group" style={{ marginTop: 18 }}>
-        <h4>MCP connectors</h4>
-        <p>Servers from camp/mcp.json: local ones the {w("camp")} starts, and remote ones it reaches over the network. Read-only unless a server allows writes, and then each write asks you first.</p>
+      <div className="wiki-group">
+        <SettingsSub>MCP connectors</SettingsSub>
+        <SettingsNote>Servers from camp/mcp.json: local ones the {w("camp")} starts, and remote ones it reaches over the network. Read-only unless a server allows writes, and then each write asks you first.</SettingsNote>
       </div>
       {!S.connectors.length ? <EmptyState no="MCP 00" title="No connectors yet">Copy mcp.example.json (in the app's folder) to camp/mcp.json inside this outpost's folder, fill in a server (GitHub, a notes folder…) and list which {w("crew")} members may use it. A new server shows up here on the next refresh and is used on the {w("crew")}'s next run. If you change one that's already connected, press Reconnect on it.</EmptyState> : (
         <ul className="list">

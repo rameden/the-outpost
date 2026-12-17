@@ -26,12 +26,12 @@ import type { CampState, TicketCard, JiraPull, TicketRef, LinearPull, OutpostTic
 import { STATUS_NAMES, STATUS_ORDER, loadTickets, newTicket, removeTicket, showTicket, updateTicket, useTickets } from "../stores/tickets.store.ts";
 import { ask } from "./Confirm.tsx";
 import { Icon } from "./bits.tsx";
-import { Banner, Button, Count, IconButton, Input, LinkButton, Pill, Select, Tag } from "../parts/parts.tsx";
+import { Banner, Button, Count, EmptyState, IconButton, Input, LinkButton, Plate, Select, Stamp, Tag, TagList } from "../parts/parts.tsx";
 import { useCached } from "../services/cache.service.ts";
 import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { JiraFilter, filterName } from "./JiraFilter.tsx";
 import { LinearFilter } from "./LinearConnection.tsx";
-import { TrackerTicket, pillTone, type TicketStart } from "./JiraPage.tsx";
+import { TrackerTicket, type TicketStart } from "./JiraPage.tsx";
 import { OutpostMark } from "./OutpostLogo.tsx";
 import { TRACKERS, type TicketAt, type Tracker } from "../utils/tracker.ts";
 
@@ -43,6 +43,8 @@ const EPIC_KEY = "camp-jira-by-epic";
 // What's being worked on first, then what's waiting, then what's done; each kind keeps its own order within.
 const RANK: Record<TicketStatus, number> = { doing: 0, todo: 1, done: 2 };
 const TRACKER_LIST = Object.keys(TRACKERS) as Tracker[];
+// Where a ticket stands, as the stamp in its plate's head: at work, done, or not started.
+const stampTone = (g: TicketStatus) => (g === "done" ? "done" : g === "doing" ? "run" : "idle");
 
 // One card on the page, whichever kind of ticket it is. id: unique on the page (a tracker's key can
 // be the same as another tracker's), and what the board's keys find a card by.
@@ -161,13 +163,13 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
   // takes its place (or the one before, if it was the last), so the keyboard isn't left nowhere.
   const remove = async (card: Extract<Card, { source: "outpost" }>) => {
     if (!await ask({ title: `Delete ${card.key}?`, body: `“${card.title}” is deleted for good, and its key isn't used again.`, action: "Delete ticket", danger: true })) return;
-    const list = [...document.querySelectorAll<HTMLElement>(".tickets-page .jira-card")];
+    const list = [...document.querySelectorAll<HTMLElement>(".tickets-page [data-key]")];
     const at = list.findIndex((c) => c.dataset.key === card.id);
     const after = list[at + 1]?.dataset.key ?? list[at - 1]?.dataset.key;
     try {
       await removeTicket(card.key);
       setMoved(`${card.key} deleted`);
-      if (after) document.querySelector<HTMLElement>(`.tickets-page .jira-card[data-key="${CSS.escape(after)}"]`)?.focus();
+      if (after) document.querySelector<HTMLElement>(`.tickets-page [data-key="${CSS.escape(after)}"]`)?.focus();
     } catch (e) { setMoved(errorText(e)); }
   };
   // Keyboard on the board: the arrows walk the cards (up and down to the nearest card in the next row),
@@ -176,7 +178,7 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
   const WORKFLOW: TicketStatus[] = ["todo", "doing", "done"];
   const onBoardKey = (ev: React.KeyboardEvent<HTMLElement>) => {
     const k = ev.key;
-    const el = (ev.target as HTMLElement).closest<HTMLElement>(".jira-card");
+    const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-key]");
     if (!el) return;
     if ((k === "Delete" || k === "Backspace") && !ev.shiftKey && !ev.altKey && !ev.metaKey && !ev.ctrlKey) {
       const card = drawn.find((c) => c.id === el.dataset.key);
@@ -195,7 +197,7 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
       updateTicket(card.key, { status: to }).then(() => setMoved(`${card.key} moved to ${STATUS_NAMES[to]}`), (e) => setMoved(errorText(e)));
       return;
     }
-    const cardsNow = [...(ev.currentTarget.closest(".tickets-page") ?? document).querySelectorAll<HTMLElement>(".jira-card")];
+    const cardsNow = [...(ev.currentTarget.closest(".tickets-page") ?? document).querySelectorAll<HTMLElement>("[data-key]")];
     const at = cardsNow.indexOf(el);
     let next: HTMLElement | undefined;
     if (k === "ArrowRight") next = cardsNow[at + 1];
@@ -314,19 +316,18 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
       )}
 
       {(!loaded || waiting.length > 0) && (
-        <Skeleton label={!loaded ? "Loading the tickets…" : `Asking ${waiting.map((t) => TRACKERS[t].name).join(" and ")}…`} className="proj-grid jira-grid">
+        <Skeleton label={!loaded ? "Loading the tickets…" : `Asking ${waiting.map((t) => TRACKERS[t].name).join(" and ")}…`} className="plate-grid">
           {Array.from({ length: 6 }, (_, i) => (
-            <div key={i} className="proj-card jira-card skeleton-card"><Bone w="40%" /><Lines n={2} /><Bone w="30%" /></div>
+            <div key={i} className="skeleton-card"><Bone w="40%" /><Lines n={2} /><Bone w="30%" /></div>
           ))}
         </Skeleton>
       )}
       {nothing && (
-        <div className="hist-empty tickets-empty">
-          <b>No tickets yet.</b>
-          <span>Write one with New ticket, turn a note or a plan into tickets (Turn into tickets, on the note or the plan), or ask the {leadName()} to file them.{TRACKER_LIST.filter((t) => on[t]).map((t) => ` ${TRACKERS[t].name}'s filter matches nothing right now.`).join("")}</span>
-        </div>
+        <EmptyState no="TICKETS 00" title="No tickets yet">
+          Write one with New ticket, turn a note or a plan into tickets (Turn into tickets, on the note or the plan), or ask the {leadName()} to file them.{TRACKER_LIST.filter((t) => on[t]).map((t) => ` ${TRACKERS[t].name}'s filter matches nothing right now.`).join("")}
+        </EmptyState>
       )}
-      {all.length > 0 && !shown.length && <div className="hist-empty">Nothing on the page matches. <LinkButton inherit onClick={clear}>Show them all</LinkButton></div>}
+      {all.length > 0 && !shown.length && <EmptyState quiet title="Nothing on the page matches."><LinkButton inherit onClick={clear}>Show them all</LinkButton></EmptyState>}
       {sections.map((sec) => (
         <section key={sec.epic ? epicId(sec.epic) : "none"} className="jira-section" aria-label={sec.titled ? (sec.epic ? `${sec.epic.key}: ${sec.epic.summary}` : "In no epic") : undefined}>
           {sec.titled && (sec.epic ? (
@@ -337,28 +338,31 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
               <span className="meta">{sec.list.length} {sec.list.length === 1 ? "ticket" : "tickets"} here</span>
             </div>
           ) : <div className="jira-epic-head loose"><b>In no epic</b><span className="meta">{sec.list.length} {sec.list.length === 1 ? "ticket" : "tickets"}</span></div>)}
-          <div className="proj-grid jira-grid" onKeyDown={onBoardKey}>
+          <ul className="plate-grid" onKeyDown={onBoardKey}>
             {sec.list.map((c) => c.source === "outpost" ? (
-              // The bin sits beside the card's button, not in it (a button can't hold another), over its bottom corner.
-              <div key={c.id} className="ticket-card-wrap">
-              <Button className="proj-card jira-card ticket-card" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>
-                <span className="jira-card-top"><OutpostMark title="Outpost ticket" /><span className="jira-key">{c.key}</span>{c.own.priority && <span className={cx("ticket-priority", c.own.priority)}>{c.own.priority}</span>}<Pill tone={pillTone(c.group)}>{STATUS_NAMES[c.group]}</Pill></span>
-                <b>{c.title}</b>
-                <Labels list={c.labels} />
-                <span className="meta">{[nameOf(c.own.project), c.own.criteria.length ? `${c.own.criteria.length} ${c.own.criteria.length === 1 ? "criterion" : "criteria"}` : "", changed(c.own.updated, c.group === "done")].filter(Boolean).join(" · ")}</span>
-              </Button>
-              <IconButton icon="trash" className="ticket-card-del" label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)} />
-              </div>
+              <li key={c.id}>
+                <Plate className="plate-opens ticket-plate" title={<LinkButton icon={false} inherit className="opens-title" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>{c.title}</LinkButton>}
+                  no={<><OutpostMark title="Outpost ticket" />{c.key}{c.own.priority && <span className={cx("ticket-priority", c.own.priority)}>{c.own.priority}</span>}</>}
+                  stamp={<Stamp tone={stampTone(c.group)}>{STATUS_NAMES[c.group]}</Stamp>}
+                  foot={<>
+                    <span className="pc-meta">{[nameOf(c.own.project), c.own.criteria.length ? `${c.own.criteria.length} ${c.own.criteria.length === 1 ? "criterion" : "criteria"}` : "", changed(c.own.updated, c.group === "done")].filter(Boolean).join(" · ")}</span>
+                    <IconButton icon="trash" className="ticket-card-del" label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)} />
+                  </>}>
+                  <Labels list={c.labels} />
+                </Plate>
+              </li>
             ) : (
-              <Button key={c.id} className={cx("proj-card jira-card", `from-${c.source}`)} data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>
-                <span className="jira-card-top"><span className="jira-key">{c.key}</span>{both && <span className="meta">{TRACKERS[c.source].name}</span>}{c.t.type && <span className="meta">{c.t.type}</span>}<Pill tone={pillTone(c.group)}>{c.t.status ?? STATUS_NAMES[c.group]}</Pill></span>
-                <b>{c.title}</b>
-                {c.t.epic && !sec.titled && <span className="jira-epic" title={`In ${c.t.epic.type ?? "its parent"} ${c.t.epic.key}`}><Icon name="bookmark" />{c.t.epic.key}{c.t.epic.summary ? ` · ${c.t.epic.summary}` : ""}</span>}
-                <Labels list={c.labels} />
-                <span className="meta">{[c.t.priority, c.t.assignee ?? "Unassigned", c.t.updated ? changed(c.t.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>
-              </Button>
+              <li key={c.id}>
+                <Plate className={cx("plate-opens ticket-plate", `from-${c.source}`)} title={<LinkButton icon={false} inherit className="opens-title" data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>{c.title}</LinkButton>}
+                  no={c.key}
+                  stamp={<Stamp tone={stampTone(c.group)}>{c.t.status ?? STATUS_NAMES[c.group]}</Stamp>}
+                  foot={<span className="pc-meta">{[both ? TRACKERS[c.source].name : "", c.t.type, c.t.priority, c.t.assignee ?? "Unassigned", c.t.updated ? changed(c.t.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>}>
+                  {c.t.epic && !sec.titled && <div className="pc-plate__body"><span className="jira-epic" title={`In ${c.t.epic.type ?? "its parent"} ${c.t.epic.key}`}><Icon name="bookmark" />{c.t.epic.key}{c.t.epic.summary ? ` · ${c.t.epic.summary}` : ""}</span></div>}
+                  <Labels list={c.labels} />
+                </Plate>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       ))}
       <div className="sr-only" role="status" aria-live="polite">{moved}</div>
@@ -373,6 +377,7 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
 // it's been quiet in plain words ("quiet for 5 months") instead of a date that looks like this week's.
 const changed = (updated: string, done: boolean, now?: Date) => quietFor(updated, done, now) ?? `changed ${when(updated)}`;
 
+// A card's labels, as a TagList in the plate's body: the first four, and how many more.
 const Labels = ({ list }: { list: string[] }) => (list.length > 0
-  ? <span className="ticket-labels-row">{list.slice(0, 4).map((l) => <Tag key={l}>{l}</Tag>)}{list.length > 4 && <span className="meta">+{list.length - 4}</span>}</span>
+  ? <div className="pc-plate__body ticket-labels"><TagList label="Labels">{list.slice(0, 4).map((l) => <Tag key={l}>{l}</Tag>)}{list.length > 4 && <span className="pc-meta">+{list.length - 4}</span>}</TagList></div>
   : null);

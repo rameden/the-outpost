@@ -15,7 +15,7 @@ import { TicketDebrief } from "./TicketDebrief.tsx";
 import { Layer } from "./Dialog.tsx";
 import { STATUS_NAMES } from "../stores/tickets.store.ts";
 import { Banner, Bone, Button, Dialog, Facts, Icon, KeptNote, Lines, LinkButton, Pill, Skeleton, Tag, TagList } from "../parts/parts.tsx";
-// The class a ticket's state pill wears on the Tickets page's cards (TicketsPage.tsx); here it's drawn with the catalog's Pill.
+// The tone of a ticket's state Pill, on a ticket's list of the tickets under it.
 export const pillTone = (g: TicketCard["group"]) => (g === "done" ? "done" : g === "doing" ? "live" : "plain");
 
 // A ticket's text with its images where they sit: a line that's only [image: name] is that image.

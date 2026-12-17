@@ -22,7 +22,7 @@ afterEach(() => { cleanup(); resetNotes(); vi.unstubAllGlobals(); localStorage.c
 test("your notes are listed, newest change first, by title or first line; words narrow them", async () => {
   render(<NotesPanel onHide={() => {}} />);
   expect(await screen.findByRole("button", { name: /Release steps/ })).toBeTruthy();
-  expect(screen.getAllByRole("listitem").map((li) => li.querySelector("b")!.textContent)).toEqual(["Release steps", "Ask about the flaky test"]);
+  expect(screen.getAllByRole("listitem").map((li) => li.querySelector(".opens-title")!.textContent)).toEqual(["Release steps", "Ask about the flaky test"]);
   expect(screen.getByText(/from CI trouble/)).toBeTruthy();
   expect(screen.getByText("It fails on Windows only.")).toBeTruthy(); // the first line is its name, so the excerpt starts after it
   fireEvent.change(screen.getByLabelText("Narrow your notes"), { target: { value: "windows flaky" } });
@@ -55,7 +55,7 @@ test("a new note opens ready to write, and what you type is saved by itself", as
   expect(sent).toEqual([{ action: "save", id: notesNow().open, title: "Standup", text: "- shipped the parser" }]);
   expect(screen.getByRole("status").textContent).toBe("Saved");
   fireEvent.click(screen.getByRole("button", { name: "All notes" }));
-  expect(screen.getAllByRole("listitem")[0].querySelector("b")!.textContent).toBe("Standup");
+  expect(screen.getAllByRole("listitem")[0].querySelector(".opens-title")!.textContent).toBe("Standup");
 });
 
 test("a blank note that only came back open with the page doesn't take the keyboard before you've done anything", async () => {
@@ -176,7 +176,7 @@ test("ideas are suggested for the project you're in; one is kept, or the unkept 
   fireEvent.click(await screen.findByRole("button", { name: "Suggest ideas" }));
   expect(await screen.findByText("1 idea added.")).toBeTruthy();
   expect(posts[0]).toEqual({ url: "/api/ideas", body: { project: "p1" } });
-  expect(screen.getByRole("button", { name: /Retry the export on timeout/ }).textContent).toMatch(/Suggested/);
+  expect(screen.getByRole("button", { name: /Retry the export on timeout/ }).closest(".pc-plate")!.textContent).toMatch(/Suggested/);
   expect(screen.getByRole("button", { name: "Replace the 1 you haven't kept" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: /Retry the export on timeout/ }));

@@ -8,7 +8,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { plural } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Button, Input, Plate, PlateBody, Stamp, Toggle } from "../parts/parts.tsx";
+import { Button, Input, Plate, PlateBody, SettingsNote, SettingsSub, Stamp, Toggle } from "../parts/parts.tsx";
 import { complain } from "./StatusLine.tsx";
 
 type Skill = CampState["installedSkills"][number];
@@ -55,9 +55,9 @@ export function ArchivedSkills({ S, refresh }: { S: CampState; refresh: () => vo
   const list = S.archivedSkills ?? [];
   if (!list.length) return null;
   return (
-    <div className="wiki-group" style={{ marginTop: 22 }}>
-      <h4>Archived</h4>
-      <p>Skills the {w("crew")} wrote that nobody used for a long while. They're kept whole in skills/_archive/, out of every prompt, until you restore them.</p>
+    <div className="wiki-group">
+      <SettingsSub>Archived</SettingsSub>
+      <SettingsNote>Skills the {w("crew")} wrote that nobody used for a long while. They're kept whole in skills/_archive/, out of every prompt, until you restore them.</SettingsNote>
       <ul className="list">
         {list.map((s, i) => (
           <li key={s.path}>
@@ -107,9 +107,9 @@ export function LearningSettings({ S, refresh }: { S: CampState; refresh: () => 
   };
   const last = S.curator;
   return (
-    <div className="wiki-group" style={{ marginTop: 22 }}>
-      <h4>Learning</h4>
-      <p>How the {w("crew")} gets better at your work between runs. Nothing here changes a memory or a skill by itself: it proposes, and you approve.</p>
+    <div className="wiki-group">
+      <SettingsSub>Learning</SettingsSub>
+      <SettingsNote>How the {w("crew")} gets better at your work between runs. Nothing here changes a memory or a skill by itself: it proposes, and you approve.</SettingsNote>
       <div className="mem-care learn-care">
         <Toggle kind="switch" label="Review long runs for what's worth keeping" checked={l.review} onChange={(ev) => set({ review: ev.target.checked })} />
         <span className="field-hint">

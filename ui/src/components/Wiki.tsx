@@ -13,7 +13,7 @@ import type { CampState } from "../types/camp.ts";
 import { Confirm } from "./Confirm.tsx";
 
 import { w } from "../utils/words.ts";
-import { Banner, Breadcrumb, Button, Choices, Field, Input, LinkButton, TextArea } from "../parts/parts.tsx";
+import { Banner, Breadcrumb, Button, Choices, EmptyState, Field, Input, LinkButton, Plate, PlateBody, TextArea } from "../parts/parts.tsx";
 const sections = () => [
   ["facts", "Facts", `What you told the ${w("crew")} or decided. Treated as true.`],
   ["notes", "Notes", `What the ${w("crew")} found, with sources. Treated as claims.`],
@@ -52,8 +52,8 @@ export function WikiHome({ S, open, onOpen: setOpen, refresh, embedded }: { S: C
         <div className="proj-actions"><Button small variant="primary" icon="plus" title={`Write a page yourself: something the ${w("crew")} should know from now on`} onClick={() => setWriting("new")}>New page</Button></div>
       </header>
       {pages.length > 0 && <Input aria-label="Narrow the wiki" className="wiki-search" placeholder="Narrow by name or words…" value={words} onChange={(ev) => setWords(ev.target.value)} />}
-      {!pages.length && <div className="hist-empty">The wiki is empty. Facts you share and findings the {w("crew")} brings back are saved here, as Markdown files in camp/wiki/. <LinkButton icon={false} inherit onClick={() => setWriting("new")}>Write the first page</LinkButton></div>}
-      {pages.length > 0 && !shown.length && <div className="hist-empty">Nothing matches. <LinkButton icon={false} inherit onClick={() => setWords("")}>Show them all</LinkButton></div>}
+      {!pages.length && <EmptyState no="WIKI 00" title="The wiki is empty" action={<Button icon="plus" onClick={() => setWriting("new")}>Write the first page</Button>}>Facts you share and findings the {w("crew")} brings back are saved here, as Markdown files in camp/wiki/.</EmptyState>}
+      {pages.length > 0 && !shown.length && <EmptyState quiet title="Nothing matches."><LinkButton icon={false} inherit onClick={() => setWords("")}>Show them all</LinkButton></EmptyState>}
       {pages.length > 0 && sections().map(([section, title, blurb]) => {
         const list = shown.filter((p) => p.section === section);
         if (words.trim() && !list.length) return null;
@@ -62,15 +62,17 @@ export function WikiHome({ S, open, onOpen: setOpen, refresh, embedded }: { S: C
             <div className="section-label">{title} · {list.length}</div>
             <div className="meta wiki-blurb">{blurb}</div>
             {!list.length ? <div className="meta">Nothing yet.</div> : (
-              <div className="proj-grid">
+              <ul className="plate-grid">
                 {list.map((p) => (
-                  <Button key={p.path} className="proj-card" aria-label={`${nameOf(p.path)}: ${p.summary}`} onClick={() => setOpen(p.path)}>
-                    <b>{nameOf(p.path)}</b>
-                    <span className="proj-card-desc">{p.summary || "No summary."}</span>
-                    <span className="pc-meta">{p.updated ? `updated ${dayOrText(p.updated)}` : section}</span>
-                  </Button>
+                  <li key={p.path}>
+                    <Plate className="plate-opens proj-plate"
+                      title={<LinkButton icon={false} inherit className="opens-title" aria-label={`${nameOf(p.path)}: ${p.summary}`} onClick={() => setOpen(p.path)}>{nameOf(p.path)}</LinkButton>}
+                      foot={<span className="pc-meta">{p.updated ? `updated ${dayOrText(p.updated)}` : section}</span>}>
+                      <PlateBody><span className="proj-card-desc">{p.summary || "No summary."}</span></PlateBody>
+                    </Plate>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </section>
         );

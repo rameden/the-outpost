@@ -5,6 +5,18 @@
 .rec-add { margin: var(--space-3) 0 var(--space-6); }
 .rec-form { margin-top: var(--space-3); }
 .rec-form .pc-field { min-width: 0; }
+/* A record's Plate that opens from anywhere on it (a ticket, a project, a wiki page, Today's cards): its title is a
+   button that reaches over the plate; its head's end, its body's own links and its foot sit above that. Hover takes
+   the edge to border-strong; keyboard focus is a solid 2px accent edge all round. */
+.plate-opens { position: relative; }
+.plate-opens .opens-title { color: inherit; font: inherit; text-align: left; }
+.plate-opens .opens-title::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-md); }
+.plate-opens .opens-title:focus-visible { outline: none; }
+.plate-opens:hover { border-color: var(--border-strong); }
+.plate-opens:has(.opens-title:focus-visible) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.plate-opens :is(.pc-plate__end, .pc-plate__foot, .pc-plate__body :is(a, button)) { position: relative; z-index: 1; }
+.plate-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.plate-grid > li { display: grid; min-width: 0; }
 .slack-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 
 /* A job's editor, and its script */

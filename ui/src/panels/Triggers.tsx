@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { Banner, Button, Field, Input, Plate, PlateBody, Select, Stamp, Tag, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, Plate, PlateBody, Select, SettingsSub, Stamp, Tag, TextArea, Toggle } from "../parts/parts.tsx";
 import { plateNo } from "./plateNo.ts";
 import { nameNow, when } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
@@ -24,7 +24,7 @@ export function Triggers({ S, refresh }: Panel) {
   const list = S.triggers ?? [];
   return (
     <div className="wiki-group">
-      <h4>Triggers</h4>
+      <SettingsSub>Triggers</SettingsSub>
       <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket or a Linear issue matches a filter, or one of your own pull requests gets new feedback. Nobody is at the page when one fires, so it runs as a scheduled job does: its plan goes ahead, and anything that would need your yes (a command outside the sandbox, a post on GitHub, a connector write) isn't done but said in its report, in the conversation. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
       {list.length > 0 && (
         <ul className="list">

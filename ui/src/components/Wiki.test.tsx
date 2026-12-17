@@ -17,8 +17,8 @@ test("every page is a card under Facts or Notes; narrowing finds one by name or 
   render(<WikiHome S={S} onOpen={onOpen} />);
   expect(screen.getByRole("heading", { name: "Wiki" })).toBeTruthy();
   const facts = within(screen.getByRole("region", { name: "Facts" })), notes = within(screen.getByRole("region", { name: "Notes" }));
-  expect(facts.getAllByRole("button").map((b) => b.textContent)).toEqual(["release-processHow releases go out, and who signs off.updated 11/02/2026"]);
-  expect(notes.getAllByRole("button").map((b) => b.querySelector("b")!.textContent)).toEqual(["agent-memory-2026", "vite-upgrade"]);
+  expect(facts.getAllByRole("button").map((b) => b.closest(".pc-plate")!.textContent)).toEqual(["release-processHow releases go out, and who signs off.updated 11/02/2026"]);
+  expect(notes.getAllByRole("button").map((b) => b.textContent)).toEqual(["agent-memory-2026", "vite-upgrade"]);
   expect(notes.getByText("No summary.")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Narrow the wiki"), { target: { value: "memory harness" } });
   expect(screen.queryByRole("region", { name: "Facts" })).toBeNull(); // a section with nothing left steps aside

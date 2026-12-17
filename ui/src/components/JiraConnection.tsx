@@ -4,7 +4,7 @@
 import { useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, JiraStatus } from "../types/camp.ts";
-import { Banner, Button, Field, Input, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, Plate, PlateBody, SettingsNote, SettingsSub, Stamp } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import { say } from "../services/bus.service.ts";
 import { JiraStandupBoard } from "./JiraStandupBoard.tsx";
@@ -42,8 +42,8 @@ export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => vo
 
   return (
     <div className="wiki-group">
-      <h4>Jira</h4>
-      <p>Link your Jira Cloud account to attach tickets to a message, and to let the {word("crew")} read a ticket or search. The {word("crew")} can only read, and only what your account can see. Nothing is written to Jira unless you turn on writing back below.</p>
+      <SettingsSub>Jira</SettingsSub>
+      <SettingsNote>Link your Jira Cloud account to attach tickets to a message, and to let the {word("crew")} read a ticket or search. The {word("crew")} can only read, and only what your account can see. Nothing is written to Jira unless you turn on writing back below.</SettingsNote>
       {j?.connected ? (
         <Plate className="rec" no="JIRA" title={site} stamp={<Stamp tone="done">Linked</Stamp>}
           foot={j.source === "environment"

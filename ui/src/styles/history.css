@@ -83,27 +83,18 @@
 .jira-narrow .tickets-search { flex: 1 1 220px; width: auto; }
 .ticket-sources { display: inline-flex; gap: 6px; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--border); }
 .jira-selects .pc-input { max-width: 190px; text-overflow: ellipsis; }
-.ticket-labels-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .jira-selects { display: inline-flex; gap: 6px; flex: none; min-width: 0; }
 .jira-count { margin-left: auto; }
-.jira-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-.jira-card { gap: 7px; }
-/* An Outpost card's bin: beside the card's button (a button can't hold another), over its bottom-right
-   corner, shown while the card is hovered or has focus (always, where nothing hovers). The card lifts
-   as one with it, so moving onto the bin doesn't drop the card back. */
-.ticket-card-wrap { position: relative; display: grid; }
-.ticket-card-wrap > .ticket-card .meta:last-child { padding-right: 24px; }
-.ticket-card-wrap:hover > .ticket-card { border-color: var(--border-strong); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
-.ticket-card-del { position: absolute; right: 8px; bottom: 8px; visibility: hidden; transition: transform .12s; }
+/* A ticket's Plate (TicketsPage.tsx): an Outpost ticket's mark and priority beside its key; its bin at the end of the
+   foot, shown while the plate is hovered or has focus (always, where nothing hovers). */
+.ticket-card-del { margin-left: auto; visibility: hidden; }
 .ticket-card-del:hover { color: var(--bad); }
+.ticket-plate:hover .ticket-card-del, .ticket-plate:focus-within .ticket-card-del { visibility: visible; }
+.ticket-plate .pc-plate__foot .pc-meta { flex: 1; min-width: 0; }
+.ticket-plate .pc-plate__head > .pc-no { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ticket-labels { padding-bottom: var(--space-2); }
 .tickets-more { justify-self: start; margin-top: 4px; }
-.ticket-card-wrap:hover > .ticket-card-del { transform: translateY(-1px); }
-.ticket-card-wrap:hover > .ticket-card-del, .ticket-card-wrap:focus-within > .ticket-card-del { visibility: visible; }
 @media (hover: none) { .ticket-card-del { visibility: visible; } }
-@media (prefers-reduced-motion: reduce) { .ticket-card-wrap:hover > .ticket-card, .ticket-card-wrap:hover > .ticket-card-del { transform: none; } }
-.jira-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; justify-self: stretch; } /* (the card is a Button, whose lines start at the left: this one runs the whole width, so the state sits at its end) */
-.jira-card-top .pc-pill { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
-.jira-card b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 /* A Jira or Linear ticket over the page (JiraPage.tsx, TrackerTicket): the key in mono accent before the summary,
    the facts in two columns, the tickets under it a ruled list. */
 .tracker-ticket .pc-dialog__head .pc-no { font: 600 13px/1.5 var(--font-mono); color: var(--accent-deep); }
@@ -158,12 +149,9 @@
 .jira-images .jira-image img { max-height: 180px; max-width: 280px; }
 /* The Outpost's own tickets (TicketsPage.tsx), on the same cards and dialogs as Jira's. The Outpost's mark says whose a card is. */
 .outpost-mark { width: 14px; height: 14px; flex: none; color: var(--wordmark); }
-.jira-card-top .outpost-mark { margin-right: -2px; }
 .ticket-priority { font: 600 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
 .ticket-priority.medium { color: var(--muted); }
 .ticket-priority.high { color: var(--bad); }
-.tickets-empty { display: grid; gap: 4px; padding: 18px 2px; font-size: 14px; }
-.tickets-empty b { color: var(--text); font-weight: 600; }
 /* Where a note or a plan offers to become tickets, and says it already has. */
 .note-filed { display: inline-flex; gap: 4px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
 .note-filed .jira-key { font-size: 11px; }
