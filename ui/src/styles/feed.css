@@ -6,6 +6,11 @@
    be scrolled clear of the box; .feed is the app's own name for the same element. */
 /* A piece of the dock that broke (ErrorBoundary.tsx) still takes its Try again. */
 .pc-dock .zone-broken { pointer-events: auto; }
+/* On a wide pane the thread, the message box and the findings keep to one 1100px column. The rows that
+   wait and the goal bar keep to it too, so every piece of the dock lines up with the box's edges, as
+   the catalog's Dock draws them. */
+.pc-dock > .pc-waiting-list { box-sizing: border-box; width: 100%; max-width: calc(1100px + 2 * clamp(16px, 3vw, 32px)); margin-inline: auto; }
+.pc-dock > .pc-goal { box-sizing: border-box; width: min(1100px, 100% - 2 * clamp(16px, 3vw, 32px)); margin-inline: auto; }
 /* A card that's scrolled out of view isn't laid out until it comes near: a long conversation
    costs what's on screen, not everything in it, when the page changes width. (The browser keeps
    each card's last real height, so the scrollbar holds its place.) */

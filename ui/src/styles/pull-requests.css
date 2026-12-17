@@ -16,10 +16,10 @@
 .finding.fixed .finding-top b { text-decoration: line-through; }
 .findings-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--border); background: var(--surface-2); }
 
-/* Start after… by the message box (Composer.tsx): which run a message waits for. */
-.composer-after { width: min(320px, calc(100vw - 32px)); max-height: 300px; overflow-y: auto; }
-.composer-after > .pc-menu__item > span:not(.pc-meta) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-after > .pc-menu__item > .pc-meta { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Start after… by the message box (Composer.tsx): which run a message waits for. A row names a run or a
+   request that's waiting: a long one is cut short, so the menu keeps to a menu's width and the word after
+   it (what kind of work it is) stays whole. */
+.composer-after { min-width: 0; max-width: min(320px, calc(100vw - 160px)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 
 /* Queue | Steer: what Enter does while a run works. */
