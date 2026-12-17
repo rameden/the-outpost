@@ -87,7 +87,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
                     meta={busyNow || opened ? <span className="member-status">{statusText}</span> : undefined}
                     title={slim ? `${c.name}: ${statusText}${outLines}\n${shortModel(c.model)} · ${c.effort} · Lv ${Math.floor(xp / 50) + 1}\n${c.role}\nClick to open ${c.name}'s page.`
                       : `${several ? `${statusText}${outLines}\n\n` : ""}${c.role}\n${c.personality ?? ""}\nClick to open ${c.name}'s page.`} aria-label={`Open ${c.name}'s page`}
-                    mark={<span className="avatar">{pictureOf(c.id, c.emoji)}<AvatarCostume name={c.name} /></span>}
+                    picture={<span className="avatar">{pictureOf(c.id, c.emoji)}<AvatarCostume name={c.name} /></span>}
                     onClick={() => onOpenAgent(c.id)}>
                     {/* One piece, so the tag keeps its three columns: the picture, who, and what they're doing. */}
                     <span className="member-who">
