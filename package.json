@@ -28,7 +28,7 @@
     "headless:build": "tsx scripts/headless-build.ts",
     "prod:start": "tsx scripts/launch.ts --prod",
     "test": "npm run test:node && npm run test:ui",
-    "test:node": "tsx --test ${TEST_SHARD:+--test-shard=$TEST_SHARD} --test-reporter=spec --test-timeout=120000 --test-force-exit \"src/**/*.test.ts\" \"tests/**/*.test.ts\" \"desktop/**/*.test.ts\"",
+    "test:node": "tsx --test ${TEST_SHARD:+--test-shard=$TEST_SHARD} --test-reporter=spec --test-timeout=120000 --import ./tests/helpers/exit-watch.ts \"src/**/*.test.ts\" \"tests/**/*.test.ts\" \"desktop/**/*.test.ts\"",
     "test:ui": "vitest run --config ui/vite.config.ts ${TEST_SHARD:+--shard=$TEST_SHARD}",
     "smoke": "tsx tests/smoke/smoke.ts",
     "smoke:grid": "tsx tests/smoke/grid.ts",
