@@ -56,6 +56,9 @@ function quartermaster(turns: ((res: string) => Reply)[]) {
 }
 
 const PLAN = "1. Scout looks it up\n2. (after 1) Scribe writes it up";
+// Stop, as the queue presses it (queue.service.ts, stopWork): said to be yours, then the run's signal aborted.
+const { youStopped } = await import("./kept.service.ts");
+const stopNow = (c: AbortController) => { youStopped(c.signal); c.abort(); };
 
 test("a step kept by the revision: what it comes back with is on the plan that stands, so a step after it goes", async () => {
   const revised = planOf(3);
@@ -326,7 +329,7 @@ async function stoppedAfterStep1(id: string) {
   const qm = quartermaster([
     () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
     () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up", step: 1 } }] }),
-    () => { c.abort(); return { delayMs: 40, text: "never heard" }; },
+    () => { stopNow(c); return { delayMs: 40, text: "never heard" }; },
   ]);
   script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it." } : qm.reply(b));
   assert.equal((await runExpedition("Look it up and write it up", { id, signal: c.signal })).status, "stopped");
@@ -386,7 +389,7 @@ test("Stop landing on a plan card isn't the plan turned down: the plan the run w
   // no, as it does every waiting card.
   const c = new AbortController();
   const CHANGED = `${PLAN}\n3. (after 2) Warden reads it`;
-  setAsker(async (q) => { asked.push(q); if (q.body === CHANGED) { c.abort(); return "n"; } return ""; });
+  setAsker(async (q) => { asked.push(q); if (q.body === CHANGED) { stopNow(c); return "n"; } return ""; });
   try {
     const qm = quartermaster([
       () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
@@ -429,7 +432,6 @@ test("a new message after a run you stopped starts clean: nothing of the stopped
 });
 
 test("Stop, and the outpost closes while the run winds down: it is still the run you stopped, so a new message starts clean and Resume alone would carry it on", async () => {
-  const { youStopped } = await import("./kept.service.ts");
   const { markCampClosing, OPS_DIR } = await import("./oplog.service.ts");
   const { stoppedByYou } = await import("../../stores/runchain.store.ts");
   const c = new AbortController();
@@ -468,7 +470,7 @@ test("a run you stopped that had itself picked up a run that broke off: a new me
   // late-a breaks off after step 1; late-b picks it up and is stopped before it sends anyone.
   await brokeOffAfterStep1("late-a");
   const c = new AbortController();
-  script = (b) => { if (whoAsks(b) === "Quartermaster") { c.abort(); return { delayMs: 40, text: "never heard" }; } return { text: "ok" }; };
+  script = (b) => { if (whoAsks(b) === "Quartermaster") { stopNow(c); return { delayMs: 40, text: "never heard" }; } return { text: "ok" }; };
   assert.equal((await runExpedition("Carry on", { id: "late-b", replyTo: "late-a", signal: c.signal })).status, "stopped");
   await runsSettled();
   assert.equal(boardOn("late-a")?.run, "late-b", "the board is the stopped run's now");
@@ -483,7 +485,7 @@ test("a run you stopped that had itself picked up a run that broke off: a new me
 test("a plain chat you stopped: Resume gets its transcript back, a new message doesn't", async () => {
   const stopped = async (id: string) => {
     const c = new AbortController();
-    script = () => { c.abort(); return { delayMs: 40, text: "never heard" }; };
+    script = () => { stopNow(c); return { delayMs: 40, text: "never heard" }; };
     assert.equal((await runChat("What's the tallest mountain?", { id, signal: c.signal })).status, "stopped");
     await runsSettled();
     api.seen.length = 0;
@@ -530,9 +532,40 @@ test("a job that fires in the conversation after a run you stopped works beside 
   assert.deepEqual(keptFor("beside-a"), [], "over now: nothing is kept");
 });
 
+test("you stop a run, a job's turn lands in the conversation, then you send a message: the message starts clean and lets the stopped run go, and Resume on the older turn starts over", async () => {
+  await stoppedAfterStep1("then-a");
+  script = () => ({ text: "Nightly check: nothing to do." });
+  assert.equal((await runExpedition("The nightly check", { id: "then-job", replyTo: "then-a", by: "job:nightly", unattended: true })).status, "done");
+  await runsSettled();
+  assert.ok(keptFor("then-a").includes("then-a_quartermaster.json"), "kept through the job's turn");
+  events.length = 0; api.seen.length = 0; asked.length = 0;
+
+  // Your message goes to the latest turn, which is the job's.
+  let keptAtStart: string[] = ["?"];
+  const next = quartermaster([
+    () => { keptAtStart = keptFor("then-a"); return { tools: [{ name: "submit_plan", input: { plan: PLAN } }] }; },
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up", step: 1 } }] }),
+  ]);
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it afresh." } : next.reply(b));
+  assert.equal((await runExpedition("Never mind that. Look it up from scratch.", { id: "then-b", replyTo: "then-job" })).status, "done");
+  assert.doesNotMatch(firstSent("Quartermaster"), RESTORED, "no transcript is restored to it");
+  assert.deepEqual(keptAtStart.filter((n) => !/^then-a_(quartermaster|carried-on)\.json$/.test(n)), [], "what the stopped run kept is gone before it does anything");
+  assert.equal(asked.filter((q) => q.kind === "plan").length, 1, "its own plan is asked about");
+  assert.equal(went("Scout"), 1, "and step 1 is sent: it isn't taken as done");
+  await runsSettled();
+  assert.deepEqual(keptFor("then-a"), [], "nothing of the stopped run is left");
+
+  // Resume is still on the older turn in the page. Pressed now, it has nothing to carry on.
+  events.length = 0; api.seen.length = 0; asked.length = 0;
+  script = () => ({ text: "Nothing to pick up." });
+  await runExpedition("Pick up where this left off and finish the job.", { id: "then-c", replyTo: "then-a", resume: true });
+  assert.doesNotMatch(firstSent("Quartermaster"), RESTORED);
+  assert.equal(api.seen.find((s) => s.who === "Quartermaster")!.body.messages.length, 1, "it starts from the message alone");
+});
+
 test("a goal's round in a plain chat after a run you stopped lets nothing go: Resume still gets the chat's transcript back", async () => {
   const c = new AbortController();
-  script = () => { c.abort(); return { delayMs: 40, text: "never heard" }; };
+  script = () => { stopNow(c); return { delayMs: 40, text: "never heard" }; };
   assert.equal((await runChat("What's the tallest mountain?", { id: "goal-a", signal: c.signal })).status, "stopped");
   await runsSettled();
   const before = keptFor("goal-a");
@@ -571,6 +604,8 @@ test("someone stepping in after a run that broke off takes nothing up: the same 
   const said = await runDirect("scout", "A second opinion on this?", "direct", undefined, undefined, "step-in", "step-a", { aside: true });
   assert.equal(said?.status, "done");
   assert.doesNotMatch(firstSent("Scout"), RESTORED, "the quest's transcript isn't handed to it");
+  assert.match(systemText(api.seen.find((s) => s.who === "Scout")!.body), /The conversation you're stepping into[\s\S]*Have the scout look it up[\s\S]*dispatch \{"adventurer":"scout","brief":"look it up"\}/,
+    "it still answers with the run that broke off in view: the conversation, with what that run had done");
   await runsSettled();
   assert.ok(keptFor("step-a").includes("step-a_scout.json"), "and is still there when it has finished");
   events.length = 0; api.seen.length = 0;

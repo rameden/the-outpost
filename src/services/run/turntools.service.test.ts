@@ -1,7 +1,7 @@
 // One turn's tool calls on the API loop (turntools.service.ts), with plain handlers and an
 // AbortController in place of a model and a run: where Stop falls in the turn, what each call is
 // answered with, and which calls run side by side.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -11,6 +11,8 @@ enterSandbox("turntools");
 const { runTurnTools } = await import("./turntools.service.ts");
 const { NOT_RUN_STOPPED, SIDE_BY_SIDE } = await import("../../providers/camptools.provider.ts");
 const { OpJournal, journaled, OPS_DIR } = await import("./oplog.service.ts");
+const { rl } = await import("./terminal.service.ts");
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 type Handler = (input: any, ctx?: { opId?: string; refused?: () => void }) => Promise<any>;
 const use = (name: string, n: number, input: object = {}): Anthropic.ToolUseBlock => ({ type: "tool_use", id: `t${n}`, name, input } as Anthropic.ToolUseBlock);

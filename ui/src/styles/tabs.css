@@ -197,10 +197,11 @@
 .inbox-read:hover, .inbox-read:focus-within { opacity: 1; }
 .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: auto; }
 /* On or off: a switch, not a tick box (a tick box is for picking among things). The knob is painted
-   on the track, so there's nothing for a browser to leave out. */
+   on the track, so there's nothing for a browser to leave out. Its edge fades over a pixel: a gradient's
+   colour stops aren't anti-aliased, so a hard stop draws the circle in stair steps. */
 .switch input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: var(--radius-pill); cursor: pointer;
-  background: radial-gradient(circle 7px at 9px 50%, var(--surface) 98%, transparent) var(--field); transition: background-color .12s; }
-.switch input[type="checkbox"]:checked { background: radial-gradient(circle 7px at calc(100% - 9px) 50%, var(--accent-ink) 98%, transparent) var(--accent); }
+  background: radial-gradient(circle 8px at 9px 50%, var(--surface) 6.5px, transparent 7.5px) var(--field); transition: background-color .12s; }
+.switch input[type="checkbox"]:checked { background: radial-gradient(circle 8px at calc(100% - 9px) 50%, var(--accent-ink) 6.5px, transparent 7.5px) var(--accent); }
 .switch input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .switch input[type="checkbox"]:focus-visible { border-radius: var(--radius-pill); }
 pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; margin: 8px 0 0; font-size: 13px; max-height: 320px; overflow: auto; }

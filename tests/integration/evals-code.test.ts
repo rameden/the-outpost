@@ -2,7 +2,7 @@
 // folder is laid out as the case starts, where its required work checks must fail, then a right
 // answer is written in, where they must all pass. Also: the Warden's diff is a real diff of the
 // change, the line citations are read right, and the measures count what they say.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -16,6 +16,8 @@ import { REPO } from "../helpers/sandbox.ts";
 import { sandboxAvailable } from "../../src/services/run/sandbox.service.ts";
 import { extractTags } from "../../src/services/code/tags.service.ts";
 import { lastToolResults, startFakeApi, type Reply } from "../helpers/fake-api.ts";
+import { rl } from "../../src/services/run/terminal.service.ts";
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 const put = (root: string, files: Record<string, string>) => {
   for (const [path, text] of Object.entries(files)) {

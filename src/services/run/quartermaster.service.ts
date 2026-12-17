@@ -55,7 +55,7 @@ import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER,
 import { boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn } from "./planboard.service.js";
 import { boardLeftBy } from "../../stores/planboard.store.js";
 import { backWith, boardsFor, keepBoard, pickUp, planEvent, standPlan, type Expedition, type QuestHome } from "./expedition.service.js";
-import { carryOn } from "../../stores/runchain.store.js";
+import { carryOn, followed } from "../../stores/runchain.store.js";
 import { LEFT_BY_FAILURE, closeRun, leftBy, replyingTo } from "./kept.service.js";
 import { sha256 } from "../../utils/hash.js";
 import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping } from "./questslots.service.js";
@@ -1264,6 +1264,7 @@ export async function runDirect(
   // that broke off there is still the reply's to carry on, with its transcript and journal as they
   // were. Nor is it written into the chain, so it carries nothing on for the run after it.)
   const follows = thread && replyTo ? replyingTo(turn.thread, replyTo, { resume: more.resume, aside: more.aside, by: more.by }) : null;
+  if (follows && more.aside) followed(turn.thread, id, replyTo!);
   const carries = !follows ? undefined : more.aside ? [] : carryOn(turn.thread, id, replyTo!, !follows.picksUp);
   try {
     const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {

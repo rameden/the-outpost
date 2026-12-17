@@ -563,8 +563,8 @@ test("the sandbox profile: nothing is mounted, and the working folder and the re
   const has = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
   assert.ok(has("--ro-bind", join(deep, ".git", "config"), join(deep, ".git", "config")), "bwrap pins depth-6 .git/config");
   assert.ok(has("--bind", deep, deep), "bwrap pins depth-6 repo folder");
-  // Nothing writable: no rule at all (one with no paths would refuse every removal, temp folders included).
-  assert.doesNotMatch(sandboxProfile({ writable: [] }), /file-write-unlink/);
+  // Nothing writable: no rule for it at all (one with no paths would refuse every removal, temp folders included).
+  assert.doesNotMatch(sandboxProfile({ writable: [] }), /file-write-unlink[^\n]*literal|file-write-unlink\s*\)/);
 });
 
 // SB12. Not tried live: sending an AppleEvent to an app would raise macOS's Automation prompt

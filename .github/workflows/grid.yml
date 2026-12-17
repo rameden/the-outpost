@@ -1,4 +1,4 @@
-# The stop / resume / restart grid for the run loop (npm run smoke:grid, tests/smoke/grid.ts): 72 runs
+# The stop / resume / restart grid for the run loop (npm run smoke:grid, tests/smoke/grid.ts): 74 runs
 # through throwaway outposts, on the API loop, Claude Code and an ACP runner, each stopped, restarted,
 # killed or cut off at one of six points, against a stand-in model. About 3.5 minutes on a Mac, so it
 # isn't in ci.yml's jobs and isn't a required check. It runs:

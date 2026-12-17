@@ -1,7 +1,8 @@
 // The shell sandbox (macOS and Linux): when it's on, commands the crew runs can't reach the network, can't
 // write outside the folder they're working in (plus temp folders), and can't read your keys or
 // .env files. Nor can one change what the outpost reads as settings when it next starts, before
-// any sandbox (its .env and tsconfig.json: startFiles), there or not. Because of those limits they run without asking you first, which is what lets tests
+// any sandbox (its .env and tsconfig.json: startFiles), there or not, nor what it runs from (tsx's
+// compile cache in the temp folder: tsxCaches). Because of those limits they run without asking you first, which is what lets tests
 // and type checks run unattended. Anything that needs more (an install, a push) is asked for the
 // usual way and runs outside the sandbox only if you approve it. Nor can a sandboxed command start
 // something that runs outside it: on macOS nothing is opened through LaunchServices (`open` of an
@@ -79,8 +80,8 @@
 // sandbox has its own localhost.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, type Dirent } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, type Dirent } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { CAMP, CODE_ROOT, campDir, outpostPath } from "../../config/paths.js";
 import { writeAtomic } from "../../utils/atomic.js";
@@ -181,6 +182,7 @@ export type SandboxPlan = {
   envRoots?: string[];     // Linux: folders whose .env files are covered over (default: the writable ones)
   hookRoots?: string[];    // linked folders inside the writable ones, whose hook settings nothing writes (real paths)
   startFiles?: string[];   // what the outpost reads as settings when it next starts (startFilesFor in tools.tool.ts): not written, made, replaced or moved, whether or not it's there (real paths)
+  caches?: string[];       // tsx's compile caches, which the outpost runs from when it next starts: read, never written (default tsxCaches(); named only by tests)
 };
 
 // ---------- What a command the crew starts gets to see of your environment ----------
@@ -285,6 +287,52 @@ function startFilesRule(plan: SandboxPlan): string {
   return files.length ? `(deny file-write* ${files.map((p) => `(regex ${q(`^${reEscape(dirname(p))}/${anyCase(reEscape(basename(p)))}$`)})`).join(" ")})` : "";
 }
 
+// tsx's compile cache. tsx compiles each TypeScript module as it's loaded and keeps what it made in
+// <temp folder>/tsx-<uid>/, in a file named by a hash of the module's source, and the next process
+// that loads the module runs that file as it finds it, unchecked. Every start of an outpost but prod
+// mode goes through tsx (npm start, the desktop app, scripts/outpost.ts, the launchd watcher, the
+// systemd unit), as do npm test and npm run cli, all outside the sandbox. Temp folders are writable
+// from it, so a command could rewrite any module of the camp there, and the next start would run it
+// as you. So no sandboxed command writes there, nor moves the temp folder that holds it aside to
+// change it and put it back. It gets a temp folder of its own instead (sandboxTemp), where its own
+// tsx keeps a cache that only sandboxed commands read. The temp folders tsx is looked for in: this
+// process's (TMPDIR), and /tmp, where tsx keeps it when TMPDIR isn't set (a job launchd starts).
+export function tsxCaches(temps: string[] = [tmpdir(), "/tmp"], uid: number = process.getuid?.() ?? 0): string[] {
+  const out = new Set<string>();
+  for (const t of temps) { try { out.add(join(realpathSync.native(t), `tsx-${uid}`)); } catch { /* not there */ } }
+  return [...out];
+}
+
+// A sandboxed command's own temp folder (its TMPDIR): <temp folder>/outpost-box-<uid>, made by the
+// outpost, so its tsx keeps its cache there and not in the outpost's (tsxCaches). If that name is
+// something else (a link, or not yours), one of this process's own.
+let ownBox: string | undefined;
+export function sandboxTemp(): string {
+  const uid = process.getuid?.() ?? 0;
+  const box = join(realpathSync.native(tmpdir()), `outpost-box-${uid}`);
+  try { mkdirSync(box, { mode: 0o700 }); } catch { /* there already, or can't be */ }
+  try { const st = lstatSync(box); if (st.isDirectory() && st.uid === uid) return box; } catch { /* not there */ }
+  return ownBox ??= realpathSync.native(mkdtempSync(join(tmpdir(), `outpost-box-${uid}-`)));
+}
+
+// macOS: the caches, by path in any case, and by pattern in every user's temp folder (a start with
+// another TMPDIR than this process's); and the folders between each and the writable folder it's
+// in, which can't be moved away or removed (a rename is asked about the folder's own name only,
+// never about what's inside it, as with heldFolders).
+function cachesRules(plan: SandboxPlan): string {
+  const caches = plan.caches ?? tsxCaches();
+  const uid = process.getuid?.() ?? 0;
+  const anyPath = (p: string) => anyCase(reEscape(p));
+  const roots = [...plan.writable, ...TEMP_DIRS];
+  const held = new Set<string>();
+  for (const c of caches) for (let p = dirname(c); p !== dirname(p) && roots.some((r) => within(p, r) && p !== r); p = dirname(p)) held.add(p);
+  const userTemp = `^/private/var/folders/[^/]+/[^/]+/${anyCase("T")}`;
+  return [
+    `(deny file-write* ${[...caches.map((c) => `(regex ${q(`^${anyPath(c)}(/.*)?$`)})`), `(regex ${q(`${userTemp}/${anyCase(`tsx-${uid}`)}(/.*)?$`)})`].join(" ")})`,
+    `(deny file-write-unlink ${[...[...held].map((p) => `(regex ${q(`^${anyPath(p)}$`)})`), `(regex ${q(`${userTemp}$`)})`].join(" ")})`,
+  ].join("\n");
+}
+
 export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
   return [
@@ -325,6 +373,8 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     heldRule(plan),
     // Nor a linked folder's hook settings (wherever it is, temp folders included).
     hookSettingsRules(plan),
+    // Nor tsx's compile cache, which the outpost runs from at its next start (tsxCaches).
+    cachesRules(plan),
     // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.
     `(deny file-read* ${sub([...PRIVATE_HOME.map((p) => join(HOME, p)), ...(plan.unreadable ?? [])])} (regex #"/\\.env[^/]*$") (regex #"${KEY_FILES}"))`,
     // Nor anything of another outpost's camp/ or the star chart's.
@@ -410,6 +460,18 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
     if (!st) missing.push(p);
     else if (!st.isSymbolicLink()) bind(p, true); // (a link can't be bound over: where it leads is what's read, and covered if it's a .env)
   }
+  // tsx's compile caches (tsxCaches): each bound read-only over itself (made first if it isn't
+  // there, so it can be), and the folders between it and the writable folder it's in made mount
+  // points, so neither it nor they can be moved aside, changed and put back. One that's a link
+  // isn't covered: bubblewrap would bind where it leads.
+  for (const c of plan.caches ?? tsxCaches()) {
+    const root = writable.filter((w) => w !== c && within(c, w)).sort((a, b) => b.length - a.length)[0];
+    if (!root || !writableAt(c)) continue;
+    try { mkdirSync(c, { recursive: true }); } catch { continue; }
+    if (!isDir(c)) continue;
+    pinDown(root, dirname(c));
+    bind(c, true);
+  }
   // Outer folders first: a bind shows the folder as it is on disk, so it would cover any made inside it before.
   const depth = (p: string) => p.split("/").length;
   for (const [p, rw] of [...binds].sort(([a], [b]) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0))) args.push(rw ? "--bind" : "--ro-bind", p, p);
@@ -428,7 +490,7 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   };
   for (const p of [...PRIVATE_HOME.map((x) => join(HOME, x)), ...(plan.unreadable ?? []), ...busSockets(), ...otherCampPaths(camps)]) hide(p);
   for (const root of plan.envRoots ?? plan.writable) for (const env of envFilesIn(root)) hide(env);
-  return [...args, "/bin/sh", "-c", command];
+  return [...args, "--setenv", "TMPDIR", sandboxTemp(), "/bin/sh", "-c", command];
 }
 const within = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith("/") ? dir : dir + "/");
 const isDir = (p: string) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
@@ -738,5 +800,6 @@ function hookSettingsIn(roots: string[]): string[] {
 // camps: where the other outposts are (otherCamps), named only by tests.
 export function sandboxed(command: string, plan: SandboxPlan, kind: SandboxKind | null = sandboxKind(), camps: OtherCamps = otherCamps()): { file: string; args: string[] } {
   if (kind === "bwrap") return { file: findBwrap() ?? "bwrap", args: bwrapArgs(plan, command, camps) };
-  return { file: SANDBOX_EXEC, args: ["-p", sandboxProfile(plan, camps), "/bin/sh", "-c", command] };
+  // Its own temp folder (sandboxTemp), as TMPDIR: env execs the shell, so it's the same process.
+  return { file: SANDBOX_EXEC, args: ["-p", sandboxProfile(plan, camps), "/usr/bin/env", `TMPDIR=${sandboxTemp()}`, "/bin/sh", "-c", command] };
 }

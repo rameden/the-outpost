@@ -91,7 +91,8 @@ export function readJsonl<T>(path: string): T[] {
 
 // Append one line to a log (feed, threads, quest log). If the camp died mid-append, the file ends
 // without a newline and the next line would run into the torn one, losing both: so the first
-// append to each file in this process checks the last byte and closes the line off first.
+// append to each file in this process checks the last byte and closes the line off first. An append
+// that fails (a full disk) may have written part of its line: the next one checks again.
 const checked = new Set<string>();
 export function appendLine(path: string, line: string) {
   const at = `${process.cwd()}|${path}`;
@@ -111,7 +112,12 @@ export function appendLine(path: string, line: string) {
     } catch { /* no file yet */ }
   }
   makeStateDir(dirname(path));
-  appendFileSync(path, lead + line + "\n", { mode: PRIVATE_FILE }); // the mode is used only when the file is new
+  try {
+    appendFileSync(path, lead + line + "\n", { mode: PRIVATE_FILE }); // the mode is used only when the file is new
+  } catch (err) {
+    checked.delete(at);
+    throw err;
+  }
 }
 
 // An outpost made before state was private has a 0755 camp/ full of 0644 files. Taking group and

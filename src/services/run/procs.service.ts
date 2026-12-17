@@ -346,6 +346,10 @@ export async function startProc(o: StartOpts): Promise<Started> {
   // The first moments of what it prints: whether it came up, or failed straight away.
   // (which whoever started it has now seen: process_output carries on from there)
   await Promise.race([p.closed, new Promise((ok) => setTimeout(ok, FIRST_LOOK_MS))]);
+  // Stopped meanwhile (a Stop, the memory limit): its pipes can close while what it forked is
+  // still in its group, so the stop is waited for, and whoever started it isn't told of a
+  // process that's still going.
+  await p.stopping;
   p.cursors.set(o.owner.agent, written(p));
   return { proc: view(p), first: textFrom(p, 0).text };
 }

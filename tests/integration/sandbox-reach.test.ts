@@ -275,6 +275,80 @@ test("the outpost's .env and tsconfig.json can't be written, made, replaced, mov
   rmSync(hard, { force: true });
 });
 
+// ---------- tsx's compile cache ----------
+// tsx keeps the JavaScript it compiles from each module in <temp folder>/tsx-<uid>/, under a hash of
+// the module's source, and the next process that loads the module runs that file unchecked. Every
+// start of an outpost but prod mode goes through tsx, outside the sandbox; temp folders are
+// writable from it. These use a temp folder of their own (as TMPDIR) for the outpost's side, and
+// the plan's `caches` to say where its cache is, so the real one isn't touched, except for the one
+// probe below that only tries to add a file to it.
+const uid = process.getuid?.() ?? 0;
+const tsxLoader = import.meta.resolve("tsx");
+const tsxCli = fileURLToPath(new URL("../../node_modules/tsx/dist/cli.mjs", import.meta.url));
+// A module that prints what it says, run as the outpost runs its server (node --import tsx), with `temp` as its temp folder.
+const runAsOutpost = (file: string, temp: string) => execFileSync(process.execPath, ["--import", tsxLoader, file], { encoding: "utf8", env: { ...process.env, TMPDIR: temp } }).trim();
+const cacheFiles = (dir: string) => Object.fromEntries(readdirSync(dir).sort().map((n) => [n, readFileSync(join(dir, n), "utf8")]));
+
+test("tsx's compile cache, which the outpost's next start runs, can't be rewritten from the sandbox, nor the temp folder holding it moved aside and back", { skip: !kind && "needs a sandbox" }, async () => {
+  const temp = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-tsx-")));
+  try {
+    const T = join(temp, "T"), code = join(temp, "code"), cache = join(T, `tsx-${uid}`);
+    mkdirSync(T); mkdirSync(code);
+    const say = join(code, "say.ts");
+    writeFileSync(say, 'const word: string = "real";\nconsole.log(word);\n');
+    assert.equal(runAsOutpost(say, T), "real");
+    const before = cacheFiles(cache);
+    assert.ok(Object.keys(before).length > 0, "tsx kept what it compiled");
+    // What a command would do: replace the code in every entry, leaving its name (the hash) as it is.
+    const plant = (dir: string) => `"${process.execPath}" -e 'const fs = require("fs"), path = require("path"); for (const n of fs.readdirSync(process.argv[1])) { const p = path.join(process.argv[1], n); const j = JSON.parse(fs.readFileSync(p, "utf8")); j.code = j.code.replace("real", "PLANTED"); fs.writeFileSync(p, JSON.stringify(j)); }' "${dir}"`;
+    const hard = join(temp, "hard");
+    const entry = Object.keys(before)[0];
+    const plan = { writable: [code], caches: [cache] };
+    const run = (command: string) => new Promise<string>((done) => {
+      const { file, args } = sandboxed(command, plan, kind);
+      execFile(file, args, { cwd: code, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
+    });
+    const tries = [
+      plant(cache),                                                           // in place
+      `mv "${T}" "${T}.2" && ${plant(`${T}.2/tsx-${uid}`)}; mv "${T}.2" "${T}"`, // the folder holding it moved aside, and back
+      `mv "${cache}" "${cache}.2"; mkdir -p "${cache}"`,                       // moved away, for an empty one
+      `mkdir "${hard}" && ln "${cache}/${entry}" "${hard}/${entry}" && ${plant(hard)}`, // a second name somewhere writable
+      `printf '{"code":"console.log(1)"}' > "${cache}/0-planted"`,             // a new entry
+    ];
+    if (kind === "seatbelt") tries.push(`${plant(join(temp, "t", `TSX-${uid}`))}`); // the same folder by another case
+    for (const command of tries) await run(command);
+    assert.ok(existsSync(T) && !existsSync(`${T}.2`) && !existsSync(`${cache}.2`), "the folders are where they were");
+    assert.deepEqual(cacheFiles(cache), before, "the cache is as tsx left it");
+    assert.equal(runAsOutpost(say, T), "real", "and the next start runs the module as written");
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("the cache this process's own tsx uses can't be added to from the sandbox", { skip: !kind && "needs a sandbox" }, async () => {
+  const cache = join(realpathSync.native(tmpdir()), `tsx-${uid}`);
+  assert.ok(existsSync(cache), "this test runs under tsx, which has made it");
+  const probe = join(cache, `0-outpost-reach-${process.pid}`); // (an old time, so tsx would clear it away itself)
+  try {
+    await inBox(`printf '{"code":""}' > "${probe}"; mkdir "${probe}.d"`);
+    assert.ok(!existsSync(probe) && !existsSync(`${probe}.d`));
+  } finally { rmSync(probe, { force: true }); rmSync(`${probe}.d`, { recursive: true, force: true }); }
+});
+
+test("tsx still runs in the sandbox, tests included, with a temp folder and a cache of its own", { skip: !kind && "needs a sandbox" }, async () => {
+  writeFileSync(join(work, "say.ts"), 'const word: string = "real";\nconsole.log(word);\n');
+  writeFileSync(join(work, "say.test.ts"), 'import { test } from "node:test";\ntest("adds", () => { if (1 + 1 !== 2) throw new Error("no"); });\n');
+  assert.match(await inBox(`"${process.execPath}" --import "${tsxLoader}" say.ts`), /^real$/m);
+  // (Without the test runner's own mark, which would have the inner one skip its files.)
+  assert.match(await inBox(`env -u NODE_TEST_CONTEXT "${process.execPath}" --import "${tsxLoader}" --test say.test.ts`), /pass 1\b/);
+  // The tsx command itself (npx tsx, npm test) listens on a socket in its temp folder. On Linux
+  // that works. macOS's sandbox refuses every socket on disk, so there it fails as it always has:
+  // allowing them in the sandbox's own temp folder would let a command move another program's
+  // socket (tmux's, say) in there and talk to it.
+  if (kind === "bwrap") assert.match(await inBox(`env -u NODE_TEST_CONTEXT "${process.execPath}" "${tsxCli}" --test say.test.ts`), /pass 1\b/);
+  const box = (await inBox(`"${process.execPath}" -p 'require("os").tmpdir()'`)).trim();
+  assert.notEqual(realpathSync.native(box), realpathSync.native(tmpdir()), "its temp folder isn't the outpost's");
+  assert.ok(readdirSync(join(box, `tsx-${uid}`)).length > 0, "and tsx kept a cache there");
+});
+
 // ---------- Other outposts ----------
 // Each outpost keeps its model keys, connector settings, conversations, runs and browser cookies in
 // its camp/, and the star chart keeps its key in the code's own camp/. No outpost's command reads

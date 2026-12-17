@@ -22,6 +22,7 @@ import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import type { Tool } from "../../tools/tools.tool.js";
+import { notDone } from "../../tools/outcome.js";
 import { flatTrim as flat, jsonIn } from "../../utils/helpers.js";
 import { say } from "../crew/words.service.js";
 import { fixable } from "../../utils/errors.js";
@@ -230,7 +231,7 @@ export function ticketsTool(o: { project?: () => string | undefined; conversatio
         required: ["action"],
       },
     },
-    run: async (input) => {
+    run: async (input, ctx) => {
       try {
         const { action } = input;
         if (action === "list") {
@@ -244,7 +245,7 @@ export function ticketsTool(o: { project?: () => string | undefined; conversatio
         }
         if (action === "create") {
           const list = Array.isArray(input.tickets) ? input.tickets.slice(0, 20) : [];
-          if (!list.length) return "Give tickets: a list of {title, criteria, description}.";
+          if (!list.length) return notDone(ctx, "Give tickets: a list of {title, criteria, description}.");
           const from = o.conversation?.();
           const made = createTickets(list.map((t: any) => ({ ...t, status: "todo", project: o.project?.(), ...(from ? { from: { kind: "conversation", ...from } } : {}) })));
           emit({ type: "changed", what: "tickets" });
@@ -255,10 +256,10 @@ export function ticketsTool(o: { project?: () => string | undefined; conversatio
           const { action: _a, key: _k, tickets: _t, ...change } = input;
           const t = updateTicket(key, change);
           if (t) emit({ type: "changed", what: "tickets" });
-          return t ? `Updated:\n${line(t)}` : `There's no ticket ${key}.`;
+          return t ? `Updated:\n${line(t)}` : notDone(ctx, `There's no ticket ${key}.`);
         }
         return 'action is "list", "get", "create" or "update".';
-      } catch (e: any) { return e.message; }
+      } catch (e: any) { return notDone(ctx, e.message); } // (a ticket that can't be read or kept changes nothing: the file is written whole or not at all)
     },
   };
 }
