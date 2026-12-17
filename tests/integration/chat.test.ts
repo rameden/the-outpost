@@ -2,7 +2,7 @@
 // Quartermaster, no plan, no quests, no crew persona or memory; it can read, and it can't change anything.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, type Reply } from "../helpers/fake-api.ts";
 
@@ -19,6 +19,7 @@ const c = await import("../../src/services/projects/conversations.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
+const { pendingSkills } = await import("../../src/services/skills/forge.service.ts");
 after(async () => { rl.close(); await api.close(); });
 let asked = 0;
 setAsker(async () => { asked++; return "y"; });
@@ -46,8 +47,9 @@ test("it's the model and you: no crew, no plan, no memory of theirs; it can read
   assert.match(system(), /start their message with @ to bring in the crew/);
   assert.match(system(), /## About the user[^\n]*\n- Keep answers short\./);
   for (const not of ["Quartermaster-only lesson", "## Your memory", "## Using what you remember", "## Camp wiki", "## Your skills", "You are the Quartermaster", "## Your recent sessions"]) assert.ok(!system().includes(not), `not in the prompt: ${not}`);
-  // What it can do: read, search, and look things up. Nothing that writes, runs, dispatches or remembers.
-  assert.deepEqual(toolNames(), ["glob", "grep", "list_dir", "read_file", "view_file", "web_fetch", "web_search"]);
+  // What it can do: read, search, look things up, and propose a skill for you to approve. Nothing that
+  // writes, runs, dispatches or remembers.
+  assert.deepEqual(toolNames(), ["glob", "grep", "list_dir", "propose_skill", "read_file", "view_file", "web_fetch", "web_search"]);
 
   // On the page: a run with nobody from the crew in it, whose words come from "Chat".
   const start = events.find((e) => e.type === "expedition_start");
@@ -60,6 +62,19 @@ test("it's the model and you: no crew, no plan, no memory of theirs; it can read
   const listed = c.history().conversations.find((x) => x.id === "c1")!;
   assert.deepEqual([listed.agent, listed.direct, listed.project], ["chat", false, "general"]);
   assert.ok(!existsSync("camp/agents/chat"));
+});
+
+test("asked to add a skill, it proposes it: the skill waits for your approval, marked as the chat's", async () => {
+  script = (b) => (isFirstTurn(b)
+    ? { tools: [{ name: "propose_skill", input: { owner: "shared", name: "code-tldr", description: "Use for a plain-words TLDR of code.", triggers: ["tldr", "explain this diff"], instructions: "# TLDR\n\nFour parts, in order.", reason: "You asked for it." } }] }
+    : { text: "Proposed shared/code-tldr: approve it in Skills." });
+  const r = await runChat("Can you add this as a skill: # TLDR ...", { id: "c-skill" });
+  assert.equal(r.status, "done");
+  assert.match(system(), /propose it with propose_skill rather than writing it out/);
+  assert.deepEqual(pendingSkills().map((p: any) => `${p.owner}/${p.name}`), ["shared/code-tldr"]);
+  assert.ok(!existsSync("skills/shared/code-tldr/SKILL.md"), "nothing live until you approve it");
+  assert.match(readFileSync(pendingSkills()[0].path, "utf8"), /^created_by: chat$/m);
+  assert.equal(asked, 0);
 });
 
 test("a reply carries the conversation on, on the model you picked; and the Quartermaster is still there when you ask for it", async () => {

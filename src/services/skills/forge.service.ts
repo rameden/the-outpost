@@ -55,7 +55,8 @@ export function skillCatalog(): string {
   return text;
 }
 
-export const proposeSkill: Tool = {
+// by: who's proposing it, kept as `created_by` (the Quartermaster when it's left out).
+export const proposeSkillFor = (by?: string): Tool => ({
   // Built each time it's asked for, so the list of owners includes crew members added since start.
   get def(): Tool["def"] { return {
     name: "propose_skill",
@@ -88,12 +89,13 @@ export const proposeSkill: Tool = {
     },
   }; },
   run: async ({ owner, name, description, triggers, instructions, reason }) => {
-    const done = draftSkill({ owner, name, description, triggers, instructions, reason });
+    const done = draftSkill({ owner, name, description, triggers, instructions, reason, ...(by ? { by } : {}) });
     if (!done.ok) return done.error;
     const replaces = done.replaces ? " It would replace the current version." : "";
     return `Proposed ${owner}/${name}.${replaces} It is NOT active until the user approves it with /review.`;
   },
-};
+});
+export const proposeSkill = proposeSkillFor();
 
 // by: who wrote it. It's kept as `created_by` in the skill's front matter once approved, which is
 // how the curator (curator.service.ts) knows a skill is the crew's own and not one you wrote or installed.

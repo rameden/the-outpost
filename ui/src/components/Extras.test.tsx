@@ -149,13 +149,43 @@ test("a file that isn't a skill is turned away with the reason", async () => {
   expect(screen.queryByRole("form")).toBeNull();
 });
 
-test("a file that's neither a .skill nor a zip is left out before anything is sent", () => {
+test("a file that's not a .skill, a zip or a .md is left out before anything is sent", () => {
   let asked = 0;
   answer = () => { asked++; return { json: {} }; };
   render(<SkillImport S={S} refresh={() => {}} />);
   fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["hello"], "notes.txt")] } });
-  expect(screen.getByRole("alert").textContent).toMatch(/Left out notes\.txt: only \.skill, \.zip can go in/);
+  expect(screen.getByRole("alert").textContent).toMatch(/Left out notes\.txt: only \.skill, \.zip, \.md can go in/);
   expect(asked).toBe(0);
+});
+
+test("a SKILL.md can be pasted, or chosen as a .md file: it's sent as text and opens in the same install step", async () => {
+  answer = () => ({ json: { ...PACK, name: "code-tldr", installed: [], files: [{ path: "SKILL.md", size: 60 }], scripts: [], skipped: [] } });
+  render(<SkillImport S={S} refresh={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Paste a SKILL.md…" }));
+  const box = screen.getByRole("form", { name: "Paste a SKILL.md" });
+  expect((within(box).getByRole("button", { name: "Look at it" }) as HTMLButtonElement).disabled).toBe(true);
+  const md = "---\nname: code-tldr\ndescription: A TLDR of code.\n---\n# TLDR";
+  fireEvent.change(within(box).getByLabelText("SKILL.md"), { target: { value: md } });
+  fireEvent.click(within(box).getByRole("button", { name: "Look at it" }));
+  await screen.findByRole("form", { name: "Install code-tldr" });
+  expect(calls[0]).toEqual({ url: "/api/skills/inspect", body: { name: "", markdown: md } });
+  expect(screen.queryByRole("form", { name: "Paste a SKILL.md" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File([md], "code-tldr.md")] } });
+  await screen.findByRole("form", { name: "Install code-tldr" });
+  expect(calls[1]).toEqual({ url: "/api/skills/inspect", body: { name: "code-tldr.md", markdown: md } });
+});
+
+test("a pasted SKILL.md the camp can't take keeps the box open, with the reason", async () => {
+  answer = () => ({ status: 400, json: { error: "SKILL.md needs a `name:` in its front matter." } });
+  render(<SkillImport S={S} refresh={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Paste a SKILL.md…" }));
+  const box = screen.getByRole("form", { name: "Paste a SKILL.md" });
+  fireEvent.change(within(box).getByLabelText("SKILL.md"), { target: { value: "# No front matter" } });
+  fireEvent.click(within(box).getByRole("button", { name: "Look at it" }));
+  expect((await within(box).findByRole("alert")).textContent).toMatch(/needs a `name:`/);
+  expect((within(box).getByLabelText("SKILL.md") as HTMLTextAreaElement).value).toBe("# No front matter");
 });
 
 // ---------- Writing back to Jira ----------
