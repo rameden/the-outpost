@@ -5,7 +5,7 @@
 // baseline and rounded at the end that says how much, and every week is also there as a table.
 
 import { useState } from "react";
-import { Banner, BarList, Field, Select, SpecTable, Stat, StatRow } from "../parts/parts.tsx";
+import { Banner, BarList, Bone, EmptyState, Field, Select, Skeleton, SpecTable, Stat, StatRow } from "../parts/parts.tsx";
 import { money, plural, weekRange } from "../utils/format.ts";
 import type { CampState, Kind, WeekScore } from "../types/camp.ts";
 
@@ -46,7 +46,7 @@ export function StatsPage({ S }: { S: CampState }) {
         </Field>
       )}
       {note && <Banner tone="bad" title={note} />}
-      {!home ? <div className="meta">Counting…</div> : !shown ? <div className="meta">Nothing has been asked of the {w("crew")} in the last five weeks, so there's nothing to count yet.</div> : (
+      {!home ? <Skeleton label="Counting…"><Bone w="22%" /><Bone h={72} /><Bone h={120} /></Skeleton> : !shown ? <EmptyState no="STATS 00" title="Nothing to count yet">Nothing has been asked of the {w("crew")} in the last five weeks, so there's nothing to count yet.</EmptyState> : (
         <>
           <div className="section-label">The week of {shown.week.label}</div>
           <StatRow label="The week in numbers">
@@ -59,13 +59,13 @@ export function StatsPage({ S }: { S: CampState }) {
             <Stat label={`${w("Crew")} time`} value={hours(shown.week.seconds)} foot={`${money(shown.week.cost)} at API prices`} />
           </StatRow>
           <p className="pc-hint">Spent operating is the share of what you typed that was running the pipeline (bringing in review feedback, asking for a write-up, saying go ahead) rather than deciding something. Lower is better.</p>
-          <div className="home-breakdown">
+          <div className="stats-bars">
             <div>
-              <div className="home-sub">What you asked for</div>
+              <span className="pc-label">What you asked for</span>
               <Bars label="What you asked for" rows={(Object.entries(shown.week.kinds) as [Kind, number][]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ name: KIND[k], n }))} />
             </div>
             <div>
-              <div className="home-sub">Who did the work</div>
+              <span className="pc-label">Who did the work</span>
               <Bars label="Who did the work" rows={shown.week.crew.map((c) => ({ name: c.who, n: c.runs }))} />
             </div>
           </div>

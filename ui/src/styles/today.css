@@ -43,11 +43,11 @@
 .unasked-more p { margin: var(--space-1) 0 0; max-width: 68ch; }
 .unasked-more .pc-disc__body p { margin: 0; }
 .unasked-page .offer-card { margin-top: 10px; }
-.home-lines { gap: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.home-lines { gap: 0; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .home-line { display: flex; align-items: center; gap: 12px; padding: 11px 16px; min-width: 0; transition: background .12s; }
 .home-line:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 .home-line:first-child { border-radius: var(--radius-md) var(--radius-md) 0 0; } .home-line:last-child { border-radius: 0 0 var(--radius-md) var(--radius-md); } .home-line:only-child { border-radius: var(--radius-md); }
-.home-line + .home-line { border-top: 1px solid var(--border); }
+.home-line + .home-line { border-top: var(--stroke-hair) solid var(--border); }
 .home-line-text { display: grid; gap: 1px; flex: 1; min-width: 0; }
 .home-line-text .meta { margin: 0; }
 /* Your week (WeekCalendar.tsx): seven glass days in a row; today has a solid accent border. On a phone, one day under another. */
@@ -58,11 +58,11 @@
 .home-week-cal { padding: 6px 8px; border-radius: var(--radius-sm); font-size: 13px; color: var(--text); }
 .home-week-cal:hover { background: var(--surface-2); }
 .home-week-cal > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-week-cals-foot { padding: 6px 8px 2px; border-top: 1px solid var(--border); margin-top: 4px; font-size: 12px; }
+.home-week-cals-foot { padding: 6px 8px 2px; border-top: var(--stroke-hair) solid var(--border); margin-top: 4px; font-size: 12px; }
 .home-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 6px 0 0; padding: 0; list-style: none; }
-.home-week-day { display: grid; align-content: start; gap: 6px; min-width: 0; min-height: 96px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg);
+.home-week-day { display: grid; align-content: start; gap: 6px; min-width: 0; min-height: 96px; padding: 10px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--surface) 84%, transparent); -webkit-backdrop-filter: blur(10px) saturate(1.15); backdrop-filter: blur(10px) saturate(1.15); }
-.home-week-day.today { border: 2px solid var(--accent); padding: 9px; background: var(--surface); }
+.home-week-day.today { border: var(--stroke-mark) solid var(--accent); padding: 9px; background: var(--surface); }
 .home-week-day.today:hover { border-color: var(--accent); }
 /* Days gone by sit back: no card edge, a thinner wash, and their words in the faint colour. */
 .home-week-day.past { border-color: transparent; background: color-mix(in srgb, var(--surface) 45%, transparent); }
@@ -74,7 +74,7 @@
 /* The date's button covers the whole card, so a click anywhere on the day opens it; event links sit above it. */
 .home-week-date::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .home-week-date:focus-visible { outline: none; }
-.home-week-day:has(.home-week-date:focus-visible) { border: 2px solid var(--accent); padding: 9px; }
+.home-week-day:has(.home-week-date:focus-visible) { border: var(--stroke-mark) solid var(--accent); padding: 9px; }
 .home-week-events, .home-week-free { position: relative; pointer-events: none; }
 .home-week-event > a { pointer-events: auto; }
 .home-week-date b { font: 600 18px/1 var(--display); color: var(--text); letter-spacing: 0; }
@@ -93,7 +93,7 @@
 .home-day-today { color: var(--accent); }
 .home-day-free { margin: 8px 0 4px; font-size: 14px; }
 .home-day-events { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.home-day-event { display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.home-day-event { display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 10px 0; border-top: var(--stroke-hair) solid var(--border); }
 .home-day-event:first-child { border-top: 0; }
 .home-day-time { font-size: 13px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
 .home-day-event.all-day .home-day-time { justify-self: start; padding: 1px 8px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--text); }
@@ -126,7 +126,8 @@ button.home-line-title:hover { text-decoration: underline; text-underline-offset
 .home-since-item { display: inline-flex; max-width: 100%; text-decoration: none; cursor: pointer; }
 .home-since-item .pc-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .home-since-item:hover .pc-pill { color: var(--text); }
-.home-breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px 28px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
-.home-sub { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+/* Stats (settings/StatsPage.tsx): two BarLists side by side, each under its label, as the Charts card lays them out. */
+.stats-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px 40px; }
+.stats-bars > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .home .meta.bad, .stats-page .meta.bad { color: var(--bad); }
 
