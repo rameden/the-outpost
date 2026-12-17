@@ -9,6 +9,7 @@
 // laid over the seed is worlds.ts (Custom), and Orbit keeps it.
 
 import type { ReactNode } from "react";
+import { Button, Disclosure, Segmented, Slider, Toggle } from "../../parts/parts.tsx";
 import { LIMITS, MINE, RING_USUAL, SORT_NAMES, STATION, WORLD, anotherMoon, middle, type Custom, type World } from "./worlds.ts";
 
 // What it can be, as you'd say it.
@@ -21,12 +22,11 @@ const clamp = (x: number, [lo, hi]: Limit) => Math.min(hi, Math.max(lo, x));
 export function Slide({ label, value, limit, onChange, flip, says }: { label: string; value: number; limit: Limit; onChange: (v: number) => void; flip?: boolean; says?: string }) {
   const [lo, hi] = limit, shown = flip ? lo + hi - value : value;
   return (
-    <label className="orb-set">
+    <div className="orb-set">
       <span>{label}</span>
-      <input type="range" min={lo} max={hi} step={(hi - lo) / 100} value={shown} aria-label={label}
-        onChange={(ev) => { const v = Number(ev.target.value); onChange(clamp(flip ? lo + hi - v : v, limit)); }} />
-      {says && <small>{says}</small>}
-    </label>
+      <Slider min={lo} max={hi} step={(hi - lo) / 100} value={shown} label={label} format={() => says ?? null}
+        onChange={(v) => onChange(clamp(flip ? lo + hi - v : v, limit))} />
+    </div>
   );
 }
 // A setting you count: fewer, how many, more.
@@ -35,9 +35,9 @@ function Count({ label, value, limit, onChange }: { label: string; value: number
     <div className="orb-set" role="group" aria-label={label}>
       <span>{label}</span>
       <span className="orb-count">
-        <button type="button" className="orb-step-btn" aria-label={`One fewer: ${label.toLowerCase()}`} disabled={value <= limit[0]} onClick={() => onChange(value - 1)}>−</button>
+        <Button small aria-label={`One fewer: ${label.toLowerCase()}`} disabled={value <= limit[0]} onClick={() => onChange(value - 1)}>−</Button>
         <b aria-live="polite">{value}</b>
-        <button type="button" className="orb-step-btn" aria-label={`One more: ${label.toLowerCase()}`} disabled={value >= limit[1]} onClick={() => onChange(value + 1)}>+</button>
+        <Button small aria-label={`One more: ${label.toLowerCase()}`} disabled={value >= limit[1]} onClick={() => onChange(value + 1)}>+</Button>
       </span>
     </div>
   );
@@ -45,8 +45,7 @@ function Count({ label, value, limit, onChange }: { label: string; value: number
 function Switch({ label, on, onChange, children }: { label: string; on: boolean; onChange: (on: boolean) => void; children?: ReactNode }) {
   return (
     <div className="orb-set">
-      <span>{label}</span>
-      <button type="button" className="orb-step-btn worded" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}>{on ? "On" : "Off"}</button>
+      <Toggle kind="switch" role="switch" aria-checked={on} label={label} checked={on} onChange={(ev) => onChange(ev.target.checked)} />
       {children}
     </div>
   );
@@ -61,18 +60,16 @@ export function WorldMaker({ name, world, changed, kit, onChange, onRoll, onRese
   const station = world.kind === STATION, mine = world.kind === MINE, [a, b, c, d] = world.p;
   const p = (n: number, v: number) => onChange({ p: world.p.map((x, i) => (i === n ? v : x)) as World["p"] });
   return (
-    <details className="orb-make">
-      <summary>{station ? `Build ${name}'s station` : mine ? `Set up ${name}'s mining cluster` : `Make ${name}'s world`}<small>{station ? "a station" : mine ? "asteroids" : `${world.sort}${changed ? ", made your own" : ""}`}</small></summary>
+    <div className="orb-make">
+    <Disclosure summary={station ? `Build ${name}'s station` : mine ? `Set up ${name}'s mining cluster` : `Make ${name}'s world`} meta={station ? "a station" : mine ? "asteroids" : `${world.sort}${changed ? ", made your own" : ""}`}>
       <div className="orb-make-acts">
-        <button type="button" className="orb-btn" title="Make up another, for this one only. What you've set here is replaced." onClick={onRoll}>Roll this one again</button>
-        {changed && <button type="button" className="orb-btn" title="Put it back to what the whole system's roll makes of it" onClick={onReset}>Put it back</button>}
+        <Button small title="Make up another, for this one only. What you've set here is replaced." onClick={onRoll}>Roll this one again</Button>
+        {changed && <Button small title="Put it back to what the whole system's roll makes of it" onClick={onReset}>Put it back</Button>}
       </div>
       {/* What it is at all. Changing that starts its settings afresh for the new kind (what was set for the old one wouldn't mean anything to it). */}
-      <div className="orb-set orb-sorts" role="group" aria-label="What it is">
-        {KIND_NAMES.map(([kind, label, says]) => (
-          <button key={kind} type="button" className="orb-step-btn worded" aria-pressed={world.kind === kind} title={`Make it ${says}`}
-            onClick={() => { if (kind !== world.kind) onChange({ kind, sort: undefined, p: undefined, ring: undefined, moons: undefined }); }}>{label}</button>
-        ))}
+      <div className="orb-sorts">
+        <Segmented label="What it is" value={String(world.kind)} options={KIND_NAMES.map(([kind, label, says]) => ({ value: String(kind), label: <span title={`Make it ${says}`}>{label}</span> }))}
+          onChange={(v) => { const kind = Number(v); if (kind !== world.kind) onChange({ kind, sort: undefined, p: undefined, ring: undefined, moons: undefined }); }} />
       </div>
       {mine ? (
         <>
@@ -90,11 +87,9 @@ export function WorldMaker({ name, world, changed, kit, onChange, onRoll, onRese
         </>
       ) : (
         <>
-          <div className="orb-set orb-sorts" role="group" aria-label="Which sort of world">
-            {SORT_NAMES.map((sort) => (
-              <button key={sort} type="button" className="orb-step-btn worded" aria-pressed={world.sort === sort} title={`Make it a ${sort} world (its sea, cloud, ice and dryness go to that sort's)`}
-                onClick={() => onChange({ sort, p: middle(sort) })}>{sort}</button>
-            ))}
+          <div className="orb-sorts">
+            <Segmented label="Which sort of world" value={world.sort} options={SORT_NAMES.map((sort) => ({ value: sort, label: <span title={`Make it a ${sort} world (its sea, cloud, ice and dryness go to that sort's)`}>{sort}</span> }))}
+              onChange={(sort) => onChange({ sort, p: middle(sort) })} />
           </div>
           <Slide label="Sea" value={a} limit={LIMITS.sea} onChange={(v) => p(0, v)} />
           <Slide label="Cloud" value={b} limit={LIMITS.cloud} flip onChange={(v) => p(1, v)} />
@@ -116,6 +111,7 @@ export function WorldMaker({ name, world, changed, kit, onChange, onRoll, onRese
         : <p className="orb-make-told">Satellites: {kit}, one for each skill and connector it has.</p>}
       <Slide label="Tilt" value={world.tilt} limit={LIMITS.tilt} onChange={(tilt) => onChange({ tilt })} />
       <Slide label="Spin" value={world.spin} limit={LIMITS.spin} onChange={(spin) => onChange({ spin })} says={world.spin < 0 ? "backwards" : undefined} />
-    </details>
+    </Disclosure>
+    </div>
   );
 }
