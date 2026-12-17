@@ -36,7 +36,16 @@ export async function startFromTrigger(t: Trigger, item: TriggerItem) {
     if (Object.keys(chosen).length) workspaces = await prepareWorkspaces(chosen, item.title, randomUUID());
   }
   const w = enqueue(itemWork({ trigger: kept(t), item, ...(workspaces ? { workspaces } : {}), by: `trigger:${t.name}` }));
-  fileConversation(w.id, projectOf(undefined, t.project).id);
+  fileUnder(t, w.id, () => projectOf(undefined, t.project).id);
+}
+
+// Once the run is on the queue the hand-off is made: nothing after it may throw out of the hand-off,
+// or the trigger would count the item as not started and start it again on its next look. Filing
+// the conversation under the project needs the run's id, so it comes after, and a failure there
+// (its file can't be written) is logged; the run goes ahead, filed under General.
+function fileUnder(t: Trigger, id: string, project: () => string) {
+  try { fileConversation(id, project()); }
+  catch (e) { failed(`trigger ${t.name}`, e); }
 }
 
 // What a trigger's run keeps of its trigger: what starts the work, not what it has seen.
@@ -70,7 +79,7 @@ function itemWork(s: SavedTrigger): Omit<Work, "id" | "steering"> {
 export function startFromPull(t: Trigger, item: TriggerItem, brief: string, by = `trigger:${t.name}`) {
   const p = pullWork({ trigger: kept(t), item, by }, brief);
   const w = enqueue(p.work);
-  if (!p.replyTo) fileConversation(w.id, p.project);
+  if (!p.replyTo) fileUnder(t, w.id, () => p.project);
   return { id: w.id, thread: p.thread ?? w.id };
 }
 // brief: as it was made when the work was asked for; made again when it starts, after a restart.

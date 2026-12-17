@@ -4,7 +4,7 @@ import { emit } from "../services/run/events.service.js";
 import { changingJobs, loadJobs, saveJobs, approveScript, saveJobByHand, scriptApproved } from "../services/jobs/jobs.service.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { isPaused } from "../stores/pause.store.js";
-import { cleanTrigger, loadTriggers, saveTriggers, setTriggerEnabled } from "../services/jobs/triggers.service.js";
+import { cleanTrigger, clearGaveUp, loadTriggers, saveTriggers, setTriggerEnabled } from "../services/jobs/triggers.service.js";
 import { runJob, inboxUnread, markInboxSeen } from "../services/jobs/scheduler.service.js";
 import { OUTPOST } from "../config/outpost.js";
 import { watcherStatus } from "../services/jobs/watcher.service.js";
@@ -25,7 +25,7 @@ export const jobsRoutes: Route[] = [
     return send(res, 200, { ok, unread: inboxUnread() });
   }),
 
-  // Triggers ({ action: "add", trigger } | { action: "enable" | "disable" | "delete" | "check", name }).
+  // Triggers ({ action: "add", trigger } | { action: "enable" | "disable" | "delete" | "check" | "clear", name }). clear: what it gave up on, seen.
   post("/api/triggers", { action: text, trigger: sent, name: text }, async ({ res, body }) => {
     const action = body.action;
     if (action === "add") {
@@ -42,6 +42,7 @@ export const jobsRoutes: Route[] = [
     if (action === "enable" || action === "disable") setTriggerEnabled(name, action === "enable");
     else if (action === "delete") saveTriggers(loadTriggers().filter((t) => t.name !== name));
     else if (action === "check") await pollTriggers();
+    else if (action === "clear") clearGaveUp(name);
     else throw refuse(400, "Unknown action.");
     return send(res, 200, { ok: true });
   }),

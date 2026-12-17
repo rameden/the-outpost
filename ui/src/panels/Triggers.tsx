@@ -36,6 +36,12 @@ export function Triggers({ S, refresh }: Panel) {
                 ? `An issue starts work once, when it comes to match. It keeps track of the latest few thousand, so one made before ${when(t.floor)} no longer starts work if it comes to match later.`
                 : "An issue starts work once, when it comes to match: a new one, or an older one that gets the label, state or assignee later. What matched when the trigger was added isn't started."}</div>}
               {t.lastError && <div className="meta bad">Last check failed: {t.lastError}</div>}
+              {t.startError && <div className="meta bad">{t.startError}</div>}
+              {t.gaveUp?.length ? <div className="meta bad">
+                <div>Couldn't be started, and no longer tried:</div>
+                <ul>{t.gaveUp.map((g) => <li key={g.id}>{g.url ? <a href={g.url} target="_blank" rel="noreferrer">{g.id}</a> : g.id}{g.title && g.title !== g.id ? ` (${g.title})` : ""}, {when(g.at)}: {g.why}</li>)}</ul>
+                <button className="btn small" type="button" onClick={() => act(t.name, "clear")}>Clear</button>
+              </div> : null}
               <div className="clamp open">{t.task}</div>
               <div className="card-actions">
                 <label className="switch"><input type="checkbox" checked={t.enabled} onChange={(ev) => act(t.name, ev.target.checked ? "enable" : "disable")} /> {t.enabled ? "On" : "Off"}</label>

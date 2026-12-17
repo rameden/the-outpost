@@ -48,6 +48,7 @@ const EARLY_MS = 15_000;                   // a look that comes round this much 
 const MAX_SEEN = 500;   // the items one trigger remembers past the ones still there (those are always kept)
 const MAX_HAD = 2000;   // linear: the issues one trigger remembers having started or passed over
 export const MAX_TRIES = 3; // how often an item that can't be started is tried (once a look) before it's given up on
+const MAX_GAVE_UP = 5;      // the items given up on that a trigger's card keeps until you clear them
 const READ_MARGIN_MS = 2 * 60_000; // github-pr: how far before a look its read of your pull requests may be (freshPulls's age, and then some)
 const MAX_STARTS_PER_POLL = 3; // a burst of new items starts a few, and the rest wait for the next poll
 
@@ -75,9 +76,13 @@ export type Trigger = {
   had?: Record<string, string>;   // linear: the issues it has started or passed over, by Linear's own id, each with when it was made
   floor?: string;        // linear: an issue made at or before this never starts work (it can no longer say whether it had it)
   tries?: Record<string, number>; // the items waiting that couldn't be started, and how often that was tried (linear: by Linear's id)
+  startError?: string;   // while an item that couldn't be started is still to be tried again: "Couldn't start APP-1 (try 1 of 3): …"
+  gaveUp?: GaveUp[];     // the latest few items it gave up on, newest first: kept on its card until you clear them or turn it back on
   lastPoll?: string;
-  lastError?: string;
+  lastError?: string;    // its source couldn't be read on the last look (cleared by the next good one)
 };
+// An item a trigger tried MAX_TRIES times to start, and then stopped trying: when, and why.
+export type GaveUp = { id: string; title: string; url: string; at: string; why: string };
 // pr: the pull request an item is about (github-pr). continues: the run to reply to, when a
 // conversation already worked on it. describe: it's new commits, for the Scribe to describe.
 // uid: the source's own id for it, which stays when what it's called changes (linear: an issue
@@ -247,6 +252,19 @@ export type Hand = (item: TriggerItem) => Promise<unknown>;
 // Source reads that failed in a row, per trigger, since this process started. A restart starts
 // afresh, which is what you'd want after fixing what was wrong.
 const failures = new Map<string, number>();
+
+// An item that couldn't be started is given up on: one line in errors.jsonl, a notice in the feed,
+// and kept on the trigger's card (gaveUp) until you've seen it. Returns the card's list with it on top.
+function giveUp(t: Trigger, item: TriggerItem, why: string): GaveUp[] {
+  failed(`trigger ${t.name}`, new Error(`gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`));
+  try { emit({ type: "notice", who: "Triggers", emoji: "⚑", depth: 0, text: `The trigger ${t.name} couldn't start ${item.id} (${item.title.slice(0, 80)}) after ${MAX_TRIES} tries, and has stopped trying: ${why}` }); }
+  catch (e) { failed(`trigger ${t.name} notice`, e); }
+  const was = loadTriggers().find((x) => x.name === t.name)?.gaveUp ?? []; // as it is now: you may have cleared it during this look
+  return [{ id: item.id, title: item.title.slice(0, 120), url: item.url, at: new Date().toISOString(), why }, ...was.filter((g) => g.id !== item.id)].slice(0, MAX_GAVE_UP);
+}
+// What the card says of items still being tried: this look's latest failure, or, when this look
+// didn't try them again (no room), the line it had.
+const stillStarting = (t: Trigger, line: string | undefined, tries: Record<string, number>) => line ?? (Object.keys(tries).length ? t.startError : undefined);
 const pollFailed = (t: Trigger, e: any) => {
   failures.set(t.name, (failures.get(t.name) ?? 0) + 1);
   const msg = String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ");
@@ -280,7 +298,7 @@ const pollFailed = (t: Trigger, e: any) => {
 // that instant, not after it: two issues changed in the same instant are never split.
 //
 // An issue that can't be started is tried again on later looks, MAX_TRIES times in all; then it's
-// logged once and put in had, so it stops being tried. Ones that failed before are tried after the
+// given up on (giveUp: logged, said, kept on its card) and put in had, so it stops being tried. Ones that failed before are tried after the
 // ones that haven't been tried, so they never take a place from those.
 const when = (iso: string | undefined) => { const n = Date.parse(iso ?? ""); return Number.isFinite(n) ? n : 0; };
 const later = (a: string | undefined, b: string | undefined) => (when(a) >= when(b) ? a : b) || undefined;
@@ -322,7 +340,7 @@ async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<Tr
       if (cut) floor = later(later(now, cursor), floor);
       // What the last version kept (identifiers) is kept only for issues that aren't there now.
       const here = new Set(read.items.map((i) => i.id)), before = (t.seen ?? []).filter((id) => !here.has(id));
-      update(t.name, { ...record, ...kept(had, floor), cursor, tries: undefined, seen: before.length ? before : undefined });
+      update(t.name, { ...record, ...kept(had, floor), cursor, tries: undefined, startError: undefined, seen: before.length ? before : undefined });
       return [];
     }
   } catch (e) { pollFailed(t, e); return []; }
@@ -332,7 +350,7 @@ async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<Tr
   const startable = items.filter((i) => !(uidOf(i) in had) && !before.has(i.id) && !(t.floor && when(i.created) <= when(t.floor)));
   const tried = (i: TriggerItem) => t.tries?.[uidOf(i)] ?? 0;
   const started: TriggerItem[] = [], tries: Record<string, number> = {};
-  let waiting = startable, lastError: string | undefined, attempts = 0;
+  let waiting = startable, startError: string | undefined, attempts = 0;
   for (const item of [...startable.filter((i) => !tried(i)), ...startable.filter(tried)]) {
     if (started.length >= MAX_STARTS_PER_POLL || attempts >= 2 * MAX_STARTS_PER_POLL) { if (tried(item)) tries[uidOf(item)] = tried(item); continue; }
     attempts++;
@@ -341,9 +359,8 @@ async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<Tr
       try { await hand(item); }
       catch (e: any) {
         const n = tried(item) + 1, why = String(e?.message ?? e).slice(0, 200);
-        if (n < MAX_TRIES) { tries[uidOf(item)] = n; lastError = `Couldn't start ${item.id} (try ${n} of ${MAX_TRIES}): ${why}`; continue; }
-        failed(`trigger ${t.name}`, new Error(`gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`));
-        lastError = `Gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`;
+        if (n < MAX_TRIES) { tries[uidOf(item)] = n; startError = `Couldn't start ${item.id} (try ${n} of ${MAX_TRIES}): ${why}`; continue; }
+        update(t.name, { gaveUp: giveUp(t, item, why) });
         gaveUp = true;
       }
     }
@@ -354,7 +371,7 @@ async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<Tr
     if (hand) update(t.name, { had });
   }
   const cursor = (waiting.length ? waiting.reduce((a, b) => (when(a.updated) <= when(b.updated) ? a : b)).updated : newestOf(items)) ?? t.cursor;
-  update(t.name, { ...record, lastError, ...(waiting.length ? { had, floor: t.floor } : kept(had, t.floor)), cursor, tries: Object.keys(tries).length ? tries : undefined });
+  update(t.name, { ...record, startError: stillStarting(t, startError, tries), ...(waiting.length ? { had, floor: t.floor } : kept(had, t.floor)), cursor, tries: Object.keys(tries).length ? tries : undefined });
   return started;
 }
 
@@ -363,8 +380,8 @@ async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<Tr
 // it began watching (since: made, or turned back on), so turning one on doesn't start a flood of
 // work and what came while its source couldn't be read isn't lost. With `hand`, each new item is
 // handed to it here, and counts as seen only once it has been: one that can't be started is said
-// on the trigger's card (lastError) and tried again on later looks, MAX_TRIES times in all, then
-// logged once and given up on (seen), so one bad item doesn't start every minute for ever. Ones
+// on the trigger's card (startError) and tried again on later looks, MAX_TRIES times in all, then
+// given up on (seen; giveUp says so and keeps it on the card), so one bad item doesn't start every minute for ever. Ones
 // tried before go after the ones that haven't been, so they never take a place from those.
 //
 // seen keeps every item still there, however many newer ones have come and gone, and past those
@@ -409,7 +426,7 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
   update(t.name, { seen: keptSeen(nowSeen, present), primed: true, lastPoll: now });
   const tried = (i: TriggerItem) => t.tries?.[i.id] ?? 0;
   const started: TriggerItem[] = [], tries: Record<string, number> = {}, waiting = new Set<TriggerItem>(startable);
-  let lastError: string | undefined, attempts = 0;
+  let startError: string | undefined, attempts = 0;
   for (const item of [...startable.filter((i) => !tried(i)), ...startable.filter(tried)]) {
     if (started.length >= MAX_STARTS_PER_POLL || attempts >= 2 * MAX_STARTS_PER_POLL) { if (tried(item)) tries[item.id] = tried(item); continue; }
     attempts++;
@@ -417,12 +434,10 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
       try { await hand(item); }
       catch (e: any) {
         const n = tried(item) + 1, why = String(e?.message ?? e).slice(0, 200);
-        if (n < MAX_TRIES) { tries[item.id] = n; lastError = `Couldn't start ${item.id} (try ${n} of ${MAX_TRIES}): ${why}`; continue; }
-        failed(`trigger ${t.name}`, new Error(`gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`));
-        lastError = `Gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`;
+        if (n < MAX_TRIES) { tries[item.id] = n; startError = `Couldn't start ${item.id} (try ${n} of ${MAX_TRIES}): ${why}`; continue; }
         nowSeen = [...nowSeen, item.id];
         waiting.delete(item); dealt(item);
-        update(t.name, { seen: keptSeen(nowSeen, present) });
+        update(t.name, { seen: keptSeen(nowSeen, present), gaveUp: giveUp(t, item, why) });
         continue;
       }
     }
@@ -440,7 +455,7 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
     for (const n of Object.keys(heard)) if (!held.has(n) && when(heard[n]) < floor) delete heard[n];
     return { heard, heardAt: now };
   })() : {};
-  update(t.name, { lastError, tries: Object.keys(tries).length ? tries : undefined, ...pr });
+  update(t.name, { lastError: undefined, startError: stillStarting(t, startError, tries), tries: Object.keys(tries).length ? tries : undefined, ...pr });
   return started;
 }
 // seen, kept to its size: everything still there stays, and past that the latest MAX_SEEN.
@@ -455,13 +470,16 @@ function keptSeen(seen: string[], present: Set<string>): string[] {
 // Jira's and Linear's every five. One whose source couldn't be read waits twice as long after each
 // failure in a row (2, 4, 8, 16, then 30 minutes for a GitHub one), so a GitHub or Jira that's down
 // or refusing isn't asked again every minute; the first good read puts it back. Check now
-// (pollTriggers forced) looks whatever this says.
+// (pollTriggers forced) looks whatever this says. A last look later than now (the clock was set
+// back since) or one that can't be read is due: otherwise it'd be silent until the clock caught up.
 export function pollDue(t: Trigger, now = Date.now()): boolean {
   if (!t.lastPoll) return true;
+  const last = Date.parse(t.lastPoll);
+  if (!Number.isFinite(last) || last > now) return true;
   const every = t.kind === "github-issue" || t.kind === "github-pr" ? POLL_MS : SLOW_POLL_MS;
   const fails = failures.get(t.name) ?? 0;
   const wait = fails ? Math.min(every * 2 ** fails, MAX_BACKOFF_MS) : every;
-  return now - Date.parse(t.lastPoll) >= wait - EARLY_MS;
+  return now - last >= wait - EARLY_MS;
 }
 
 export function setTriggerEnabled(name: string, enabled: boolean): boolean {
@@ -469,6 +487,15 @@ export function setTriggerEnabled(name: string, enabled: boolean): boolean {
   if (!list.some((t) => t.name === name)) return false;
   // Turned back on: what arrived while it was off is noted, not started.
   // Turned back on, it watches from now: what changes after this starts work on its first good look.
-  saveTriggers(list.map((t) => (t.name === name ? { ...t, enabled, ...(enabled ? { primed: false, since: new Date().toISOString() } : {}) } : t)));
+  // And what it gave up on before is cleared: you've seen it, and it starts afresh.
+  saveTriggers(list.map((t) => (t.name === name ? { ...t, enabled, ...(enabled ? { primed: false, since: new Date().toISOString(), gaveUp: undefined } : {}) } : t)));
+  return true;
+}
+
+// You've seen what it gave up on (Clear, on its card).
+export function clearGaveUp(name: string): boolean {
+  const list = loadTriggers();
+  if (!list.some((t) => t.name === name)) return false;
+  saveTriggers(list.map((t) => (t.name === name ? { ...t, gaveUp: undefined } : t)));
   return true;
 }
