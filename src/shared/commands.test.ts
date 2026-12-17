@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  COMMAND_REGISTRY, CATEGORIES, busyProblem, commandsOn, dispatch, findCommand, helpText, joinCommands, parseSlash, promptCommand, promptValues, usageProblem,
-  type CommandName, type Handlers, type JoinedCommand,
+  COMMAND_REGISTRY, CATEGORIES, busyProblem, commandsOn, dispatch, findCommand, helpText, joinCommands, parseSlash, promptCommand, promptValues, skillCommands, skillRequest, usageProblem,
+  type CommandName, type Handlers, type JoinedCommand, type SkillCommand,
 } from "./commands.ts";
 
 test("every command is well formed, and no name or alias is taken twice", () => {
@@ -142,6 +142,37 @@ test("a connector's prompts join the list as /server:prompt, on the terminal and
     joinCommands("connectors", []);
     assert.equal(findCommand("things:summarize", "ui"), undefined);
   } finally { joinCommands("connectors", []); }
+});
+
+test("the skills join the list as /name, or /owner:name when the name is taken, and send a request that names their SKILL.md", async () => {
+  const list = skillCommands([
+    { owner: "warden", name: "pr-review", description: "Review a pull request.", path: "skills/warden/pr-review/SKILL.md" },
+    { owner: "shared", name: "commit-message", description: "", path: "skills/shared/commit-message/SKILL.md" },
+    { owner: "scout", name: "review", path: "skills/scout/review/SKILL.md" }, // /review is the terminal's
+    { owner: "scout", name: "notes", path: "skills/scout/notes/SKILL.md" },   // and two owners'
+    { owner: "scribe", name: "notes", path: "skills/scribe/notes/SKILL.md" },
+  ]);
+  assert.deepEqual(list.map((c) => [c.name, c.aliases]), [["pr-review", ["warden:pr-review"]], ["commit-message", ["shared:commit-message"]],
+    ["scout:review", []], ["scout:notes", []], ["scribe:notes", []]]);
+  assert.equal(list[1].brief, "Use the commit-message skill");
+  joinCommands("skills", list);
+  try {
+    assert.ok(commandsOn("ui").some((c) => c.name === "pr-review" && c.category === "Skills"));
+    assert.ok(!commandsOn("gateway").some((c) => c.name === "pr-review"));
+    assert.equal(findCommand("warden:pr-review", "cli")?.name, "pr-review");
+    assert.equal(findCommand("review", "cli")?.category, "Requests", "the registry's own comes first");
+    assert.match(helpText("cli"), /Skills:\n {2}\/pr-review \[what to do\] \(also \/warden:pr-review\)/);
+    // The request goes to the skill's owner; a shared one to whoever you're talking to, or the one you named.
+    const review = list[0] as SkillCommand;
+    assert.equal(skillRequest(review, "  #812 "), "@warden Use the pr-review skill: open skills/warden/pr-review/SKILL.md and follow it.\n\n#812");
+    assert.equal(skillRequest(list[1], ""), "Use the commit-message skill: open skills/shared/commit-message/SKILL.md and follow it.");
+    assert.equal(skillRequest(review, "x", "@scout "), "@scout Use the pr-review skill: open skills/warden/pr-review/SKILL.md and follow it.\n\nx");
+    const sent: string[] = [];
+    const handlers = {} as Handlers<"cli">;
+    assert.deepEqual(await dispatch("/pr-review #812", "cli", handlers, { skill: (_c, request) => sent.push(request) }), { ran: "command", name: "pr-review", result: 1 });
+    assert.match(sent[0], /^@warden Use the pr-review skill: .*\n\n#812$/);
+    assert.equal((await dispatch("/pr-review", "cli", handlers)).ran, "refused", "a surface that can't send one says so");
+  } finally { joinCommands("skills", []); }
 });
 
 test("a prompt's arguments: the required ones in order, the last taking the rest, optional ones by name", () => {

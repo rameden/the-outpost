@@ -61,6 +61,18 @@ test("the fits block: strong matches in full, the rest named, always-on ones lef
   assert.equal(si.fitsBlock(ART, "Swap the icon.").text, "");
 });
 
+test("a skill the task names by its SKILL.md goes first and in full, whoever owns it, and is marked asked", () => {
+  const task = "Use the flaky-test-hunt skill: open skills/artificer/flaky-test-hunt/SKILL.md and follow it.\n\nThe login test.";
+  const f = si.fitsBlock(["skills/shared"], task); // not the Artificer: you asked for it anyway
+  assert.deepEqual(f.asked, ["artificer/flaky-test-hunt"]);
+  assert.deepEqual(f.inlined, ["artificer/flaky-test-hunt"], "no triggers, but named: in whole");
+  assert.match(f.text, /### flaky-test-hunt[\s\S]*asked to use this skill by name[\s\S]*1\. Do the thing\./);
+  const lead = si.fitsBlock(si.allSkillDirs(), task, [], true);
+  assert.deepEqual(lead.asked, ["artificer/flaky-test-hunt"]);
+  assert.match(lead.text, /flaky-test-hunt: [^\n]*asked for by name/);
+  assert.deepEqual(si.fitsBlock(ART, "Swap the icon.").asked, []);
+});
+
 test("a run's suggestions are counted, and the ones it opened as followed", () => {
   cu.noteSkillRun({ suggested: ["artificer/flaky-test-hunt"], read: [] });
   cu.noteSkillRun({ suggested: ["artificer/flaky-test-hunt"], read: ["artificer/flaky-test-hunt"] });
