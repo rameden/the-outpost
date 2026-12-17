@@ -131,6 +131,9 @@ test("a call that gets no answer is given up on and says so; the key rides along
     // A call known to be slow is given far longer.
     expect(api.timeoutFor("/api/retro")).toBeGreaterThan(api.API_TIMEOUT_MS);
     expect(api.timeoutFor("/api/state")).toBe(api.API_TIMEOUT_MS);
+    // Auto-rate reviews every unrated run with the model before it answers; the list itself is quick.
+    expect(api.timeoutFor("/api/unrated/auto")).toBe(api.SLOW_API_TIMEOUT_MS);
+    expect(api.timeoutFor("/api/unrated")).toBe(api.API_TIMEOUT_MS);
   } finally { vi.useRealTimers(); }
 });
 
