@@ -231,14 +231,16 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   type Card = { id: string; tag?: string; meta?: string; stamp?: ReactNode; mark?: Mark; title: string; name?: string; open?: () => void; foot?: string; url?: string; urlTitle?: string; line?: BriefLine };
   const card = (c: Card) => {
     const words = [c.meta, c.foot].filter(Boolean).join(" · ");
+    // Its one next step (Start…) sits at the foot's right, after the link, so the head keeps to the title, key and status.
+    const action = c.line?.act && !day && <Button small disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</Button>;
     return (
       <li key={c.id}>
         <Plate className={cx(c.open && "plate-opens")} no={c.tag || undefined} status={c.mark?.status} statusLabel={c.mark?.statusLabel} stamp={c.stamp}
           title={c.open ? <LinkButton icon={false} inherit className="opens-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</LinkButton> : c.title}
-          action={c.line?.act && !day && <Button small disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</Button>}
-          foot={(words || c.url) && <>
+          foot={(words || c.url || action) && <>
             <span className="pc-meta">{words}</span>
             {c.url && <a className="home-line-out" href={c.url} target="_blank" rel="noopener noreferrer" title={c.urlTitle} aria-label={`Open ${c.name ?? c.title} in a new tab`}><Icon name="link" /></a>}
+            {action}
           </>} />
       </li>
     );

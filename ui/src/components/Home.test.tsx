@@ -184,7 +184,7 @@ test("your tickets, what's upcoming and your notes are part of it; the numbers a
 
   const upcoming = screen.getByText("Upcoming · 2").closest("section")!;
   // Cards too: a ticket nothing has picked up, with Jira's status on top, and a scheduled job with when it runs.
-  expect(within(upcoming).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["Next upMP-1To DoStart…High", "wiki-digestScheduledRuns by itself, weekdays 08:00"]);
+  expect(within(upcoming).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["Next upMP-1To DoHighStart…", "wiki-digestScheduledRuns by itself, weekdays 08:00"]);
   expect(within(upcoming).getByText("MP-1").className).toBe("pc-no");
   expect(within(upcoming).getByText("To Do").className).toContain("pc-stamp");
   fireEvent.click(within(upcoming).getByRole("button", { name: /^Start: / }));
