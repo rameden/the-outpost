@@ -6,7 +6,7 @@ import { leadName, plural } from "../utils/format.ts";
 import { w, a as an } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { Icon } from "../components/bits.tsx";
-import { Button, Plate, PlateBody, SettingsSub } from "../parts/parts.tsx";
+import { Button, EmptyState, Plate, PlateBody, SettingsNote, SettingsSub } from "../parts/parts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { SkillEditor } from "./SkillEditor.tsx";
@@ -39,10 +39,10 @@ export function InstalledSkills({ S, refresh }: { S: CampState; refresh: () => v
   const owners = [...new Set(S.installedSkills.map((s) => s.owner))];
   const label = (o: string) => { const c = S.characters.find((x) => x.id === o); return c ? `${c.emoji} ${c.name}` : o === "shared" ? "Shared by everyone" : o; };
   return (
-    <div className="wiki-group" style={{ marginTop: 22 }}>
-      <h4>Installed</h4>
-      <p>Approved skills in skills/&lt;owner&gt;/. Each {w("crew")} member uses its own plus the shared ones, opening one when a task seems to match. Tick {an("crew")} member under a skill to have them follow it always.</p>
-      {!owners.length && <div className="meta">None yet.</div>}
+    <div className="skills-installed">
+      <SettingsSub>Installed</SettingsSub>
+      <SettingsNote>Approved skills in skills/&lt;owner&gt;/. Each {w("crew")} member uses its own plus the shared ones, opening one when a task seems to match. Tick {an("crew")} member under a skill to have them follow it always.</SettingsNote>
+      {!owners.length && <EmptyState quiet title="None yet." />}
       <Presence>{editing && <SkillEditor key={`${editing.owner}/${editing.name}`} owner={editing.owner} name={editing.name} onClose={closeEditor} onSaved={refresh} />}</Presence>
       <Presence>{asking && (
         <Confirm title={`Remove ${asking.owner}/${asking.name}?`} action="Remove the skill" danger onConfirm={remove} onCancel={() => setAsking(null)}>

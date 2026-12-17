@@ -203,7 +203,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
           <ChangedFiles files={page.changed.map((f) => ({
             path: f.path, state: f.change === "created" ? "added" : f.change === "deleted" ? "removed" : "changed",
             label: `${f.path}, ${f.change === "modified" ? "changed" : f.change}: open ${f.title || "the conversation"}`, title: f.title,
-            after: f.title ? <span className="pc-meta proj-file-from">{f.title}</span> : undefined,
+            after: f.title ? <span className="pc-meta proj-file-from">{f.title}</span> : null, // (null still lines the row up with the others)
           }))} onOpen={(path) => { const f = page.changed.find((x) => x.path === path); if (f) setView({ kind: "conversation", id: f.conversation }); }} />
         </section>
       )}
