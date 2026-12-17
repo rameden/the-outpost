@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BrowserStage, clampStage, parseStageWidth, STAGE_WIDTH_KEY } from "./BrowserStage.tsx";
+import { usePopover } from "../hooks/usePopover.ts";
 
 beforeEach(() => { localStorage.clear(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -35,6 +36,24 @@ test("Escape closes the browser, from the page at large or from inside the stage
   expect(onClose).toHaveBeenCalledTimes(3);
   fireEvent.keyDown(window, { key: "Enter" });
   expect(onClose).toHaveBeenCalledTimes(3);
+});
+
+// A panel of the toolbar's (hooks/usePopover.ts): open, it answers Escape itself.
+function Panel() {
+  const { open, setOpen, box } = usePopover();
+  return <span ref={box}><button type="button" onClick={() => setOpen(true)}>Size</button>{open && <div data-testid="panel">Sizes</div>}</span>;
+}
+
+test("Escape with one of the toolbar's panels open shuts the panel and leaves the browser open", () => {
+  const onClose = vi.fn();
+  render(<BrowserStage onClose={onClose} least={310}><section aria-label="Browser"><Panel /></section></BrowserStage>);
+  fireEvent.click(screen.getByRole("button", { name: "Size" }));
+  expect(screen.getByTestId("panel")).toBeTruthy();
+  esc(document.body); // (wherever the keyboard is: the panel listens on the page)
+  expect(screen.queryByTestId("panel")).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  esc(document.body); // nothing of the toolbar's is open now: this one is the browser's
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 test("Escape that belongs to something else doesn't close it", () => {

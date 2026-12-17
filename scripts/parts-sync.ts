@@ -591,13 +591,14 @@ tsx = swap(tsx, "          {it.caption && <span className=\"pc-imagegrid__cap\">
   "          {it.caption && <span className=\"pc-imagegrid__cap\">{it.caption}</span>}\n        </li>\n      ))}\n      {more && <li>{more}</li>}\n    </ul>", "ImageGrid's last cell");
 // -- the dialogs, the branch strip and the standalone cards --
 // Dialog: a pull request's description needs more than 520px to be read over, and less than the wide kind's
-// fixed 680px height (feed/PrDialog.tsx). The catalog's own onSubmit makes a dialog a form.
+// fixed 680px height (feed/PrDialog.tsx). The catalog's own onSubmit makes a dialog a form. And a dialog that
+// stands where something broke is an alert dialog (components/ErrorBoundary.tsx): the part's role was always dialog.
 tsx = swap(tsx, "  /** Makes the dialog a form: Enter in a field, or a submit button in the foot, calls this. */\n  onSubmit?: () => void;\n}",
-  "  /** Makes the dialog a form: Enter in a field, or a submit button in the foot, calls this. */\n  onSubmit?: () => void;\n  /** App patch (parts-sync.ts). Its width in px where 520 is too narrow: a long text to read over. Never wider than the window. */\n  width?: number;\n}", "Dialog's props");
+  "  /** Makes the dialog a form: Enter in a field, or a submit button in the foot, calls this. */\n  onSubmit?: () => void;\n  /** App patch (parts-sync.ts). Its width in px where 520 is too narrow: a long text to read over. Never wider than the window. */\n  width?: number;\n  /** App patch (parts-sync.ts). It says something went wrong and waits for an answer: an alert dialog, to a screen reader. */\n  alert?: boolean;\n}", "Dialog's props");
 tsx = swap(tsx, "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, sub, wide, top, onSubmit }: DialogProps) {",
-  "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, sub, wide, top, onSubmit, width }: DialogProps) {", "Dialog's signature");
-tsx = swap(tsx, '<Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }}',
-  '<Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined /* App patch (parts-sync.ts) */ }}', "Dialog's box");
+  "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, sub, wide, top, onSubmit, width, alert }: DialogProps) {", "Dialog's signature");
+tsx = swap(tsx, '<Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }} role="dialog"',
+  '<Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined /* App patch (parts-sync.ts) */ }} role={alert ? "alertdialog" : "dialog"}', "Dialog's box");
 // NextStep: with work in several repositories the strip is named for the one it's about; a conversation
 // with no branch of its own (a failed run in your checkout) has no stages to show; and the branch says
 // which folder it's checked out in, on hover.
