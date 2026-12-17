@@ -123,10 +123,12 @@ test("Stop ends it with the run", async () => {
 test("Stop while it's being started: it's stopped at once, not left running after the run was stopped", async () => {
   const { localSpawner } = P;
   // Stop lands while the spawner is still at work (a sandboxed one waits for its proxy first).
+  // (The shell forks the sleep rather than becoming it: its pipes close as soon as both are
+  // killed, while the sleep can still be in the group until it's reaped. startProc waits for that.)
   const before = new AbortController();
   let spawned = false;
-  const r1 = await P.startProc({ command: "sleep 30", cwd: process.cwd(), owner: owner("e-stop-start"), signal: before.signal,
-    spawn: async (port, id) => { before.abort(); await new Promise((ok) => setTimeout(ok, 20)); spawned = true; return localSpawner("sleep 30", process.cwd())(port, id); } });
+  const r1 = await P.startProc({ command: "sleep 30; :", cwd: process.cwd(), owner: owner("e-stop-start"), signal: before.signal,
+    spawn: async (port, id) => { before.abort(); await new Promise((ok) => setTimeout(ok, 20)); spawned = true; return localSpawner("sleep 30; :", process.cwd())(port, id); } });
   if ("refused" in r1) assert.equal(spawned, false);
   else {
     assert.notEqual(r1.proc.state, "running", "stopped with the run, not left running after Stop");
