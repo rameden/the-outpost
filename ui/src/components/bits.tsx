@@ -1,7 +1,7 @@
 // Small pieces used across the panels.
 
-import { useState, type ReactNode } from "react";
-import { EmptyState, Icon as PartIcon, Rail, type ICONS } from "../parts/parts.tsx";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { EmptyState, Icon as PartIcon, LinkButton, Rail, type ICONS } from "../parts/parts.tsx";
 
 // One set of line icons, so the chrome doesn't mix emoji and odd glyphs: the Parts Catalog's Icon.
 // It keeps the .icon class too, which the places that size an icon (a smaller one in a chip, say)
@@ -16,10 +16,35 @@ export function Empty({ title, children }: { title: string; children: ReactNode 
   return <EmptyState title={title}>{children}</EmptyState>;
 }
 
-// Two lines of text that open up when clicked.
+// Two lines of text that open up. A click on the words does it, as it always did; the button under
+// them is the way there from the keyboard and for a screen reader, and is only drawn while there is
+// more than the two lines (or once it's open, to fold it again). The button is the catalog's Show
+// more, which is a list's: its look is borrowed here for words (LinkButton with the same chevron).
 export function Clamp({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  return <div className={open ? "clamp open" : "clamp"} onClick={() => setOpen((v) => !v)}>{children}</div>;
+  const [more, setMore] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || open) return;
+    const measure = () => setMore(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [open, children]);
+  return (
+    <div className="clamp-box">
+      <div ref={box} id={id} className={open ? "clamp open" : "clamp"} onClick={() => setOpen((v) => !v)}>{children}</div>
+      {(more || open) && (
+        <LinkButton icon={false} className="clamp-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+          {open ? "Show less" : "Show more"}<PartIcon name={open ? "chevronUp" : "chevron"} />
+        </LinkButton>
+      )}
+    </div>
+  );
 }
 
 // The top of a drawer (History, Files, the terminal): the same icon and name as the rail that

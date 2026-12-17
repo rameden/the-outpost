@@ -14,7 +14,7 @@ import { Markdown } from "../components/Markdown.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { w, wordsNow } from "../utils/words.ts";
-import { Bubble, Button, IconButton, LinkButton, Notice, Pill, QuestTag, SendButton, ToolLine } from "../parts/parts.tsx";
+import { Bubble, Button, IconButton, LinkButton, Notice, Pill, QuestTag, SendButton, Tag, ToolLine } from "../parts/parts.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { FileCard } from "./FileCard.tsx";
 import { Changes } from "./Changes.tsx";
@@ -85,13 +85,15 @@ const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onR
 
 // Where a quest works when others change the same repository at once, and what became of it.
 const TREE_SAYS = { working: "own worktree", merged: "merged back", kept: "kept on branch", unchanged: "no changes" } as const;
+// The Tag's dot: how it stands, beside the words that say so. One that changed nothing has none.
+const TREE_DOT = { working: "var(--accent)", merged: "var(--good)", kept: "var(--bad)", unchanged: undefined } as const;
 // With one repository the chip names the branch; with several they all share it, so each names its repository.
 function TreeChip({ tree, several }: { tree: QuestTree; several: boolean }) {
   const title = tree.state === "working" ? `Working in its own worktree of links/${tree.link}, on the branch ${tree.branch}`
     : tree.state === "merged" ? `Its changes to links/${tree.link} are merged back into the folder${tree.files ? ` (${tree.files} file${tree.files === 1 ? "" : "s"})` : ""}. The worktree and branch are gone.`
     : tree.state === "kept" ? `Not merged into links/${tree.link}: ${tree.reason ?? "see the note below"}. Its changes are on the branch ${tree.branch}.`
     : `It changed nothing in links/${tree.link}. The worktree and branch are gone.`;
-  return <span className={cx("quest-tree", tree.state)} title={title}><code>{several || tree.state === "merged" || tree.state === "unchanged" ? `links/${tree.link}` : tree.branch}</code> {TREE_SAYS[tree.state]}</span>;
+  return <Tag color={TREE_DOT[tree.state]} title={title}><code>{several || tree.state === "merged" || tree.state === "unchanged" ? `links/${tree.link}` : tree.branch}</code> {TREE_SAYS[tree.state]}</Tag>;
 }
 
 // Its background processes are part of what it did, shown with their Output and Stop when the row

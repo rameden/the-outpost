@@ -478,7 +478,7 @@ test("a quest's worktree chip names the branch, or the repository when it works 
     { type: "dispatch", ...smith, questId: "q1", expeditionId: "exp-w", brief: "One repo" },
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-w", brief: "Three repos" },
     tree("q1", "web"), tree("q2", "web"), tree("q2", "api"), tree("q2", "docs"));
-  const chips = [...document.querySelectorAll(".pc-qrow")].map((q) => [...q.querySelectorAll(".quest-tree code")].map((c) => c.textContent));
+  const chips = [...document.querySelectorAll(".pc-qrow")].map((q) => [...q.querySelectorAll(".pc-qrow__what .pc-tag code")].map((c) => c.textContent));
   expect(chips).toEqual([["outpost/quest-q1"], ["links/web", "links/api", "links/docs"]]);
 });
 

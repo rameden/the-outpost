@@ -2792,8 +2792,8 @@ export interface SheetProps {
   onClose: () => void;
   /** right (default) or left. */
   side?: "right" | "left";
-  /** Width in px. Default 480. */
-  width?: number;
+  /** Width in px. Default 480. App patch (parts-sync.ts): or a CSS width. */
+  width?: number | string;
   /** Buttons in the head, before Close. */
   actions?: React.ReactNode;
   tabs?: React.ReactNode;

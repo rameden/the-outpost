@@ -10,7 +10,7 @@ import { say } from "../../services/bus.service.ts";
 import { Confirm } from "../../components/Confirm.tsx";
 import { plural } from "../../utils/format.ts";
 import { w } from "../../utils/words.ts";
-import { Button, LinkButton, TextArea, Toggle } from "../../parts/parts.tsx";
+import { Banner, Button, LinkButton, TextArea, Toggle } from "../../parts/parts.tsx";
 import type { Attached, SendResult } from "../../types/camp.ts";
 import type { ExpNode } from "../reducer.ts";
 
@@ -86,7 +86,7 @@ export function useEditAsk(exp: ExpNode) {
             label={`Put back what ${runs === 1 ? "this run" : `this run and the ${later} after it`} changed`} />
         </fieldset>
       )}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
       <div className="ask-editor-actions">
         <Button small disabled={busy} onClick={() => { setText(null); setError(""); }} title="Leave it as it was (Esc)">Cancel</Button>
         <Button small variant="primary" disabled={busy || !text.trim()} title="Send it (⌘Enter)" onClick={() => (rewind ? setAsking(true) : void resend())}>{busy ? "Sending…" : "Send"}</Button>

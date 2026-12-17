@@ -16,7 +16,7 @@ import { FindingsNow } from "./context/FindingsNow.tsx";
 import { say, type Sent } from "../services/bus.service.ts";
 import { cx, plural } from "../utils/format.ts";
 import { findingKey, markFindings } from "../stores/findings.store.ts";
-import { Button, Pill, Toggle } from "../parts/parts.tsx";
+import { Button, LinkButton, Pill, Toggle } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 export type Finding = { severity: "blocker" | "should" | "nit"; file: string; line?: number; title: string; detail: string };
@@ -98,8 +98,7 @@ export function Findings({ list }: { list: Finding[] }) {
                 {at[i]?.busy && <Pill tone={at[i]?.fixed ? "done" : "plain"}>{at[i]?.label}</Pill>}
               </div>
               {f.file && (
-                <code className="path-link" role="link" tabIndex={0} title="Open this file" onClick={() => say({ do: "open-file", path: f.file, line: f.line })}
-                  onKeyDown={(ev) => { if (ev.key === "Enter") say({ do: "open-file", path: f.file, line: f.line }); }}>{f.file}{f.line ? `:${f.line}` : ""}</code>
+                <LinkButton className="finding-file" title="Open this file" onClick={() => say({ do: "open-file", path: f.file, line: f.line })}>{f.file}{f.line ? `:${f.line}` : ""}</LinkButton>
               )}
               {f.detail && <p>{f.detail}</p>}
             </div>

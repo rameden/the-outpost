@@ -10,7 +10,8 @@
 .finding > .pc-toggle { align-self: start; margin-top: 3px; }
 .finding-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .finding-top b { font-size: 14px; }
-.finding code { font-size: 12px; }
+/* A finding's file: a link that reads as the path it is, and wraps like one. */
+.finding-file { font-family: var(--mono); text-align: left; overflow-wrap: anywhere; }
 .finding p { margin: 4px 0 0; font-size: 13px; color: var(--muted); white-space: pre-wrap; }
 .finding.taken .finding-top b { color: var(--muted); }
 .finding.fixed .finding-top b { text-decoration: line-through; }

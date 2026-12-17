@@ -8,7 +8,7 @@ import type { SideTurn } from "../../../src/stores/threads.store.ts";
 import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Markdown } from "../components/Markdown.tsx";
-import { Bubble, Button, IconButton, LinkButton, TextArea } from "../parts/parts.tsx";
+import { Bubble, Button, LinkButton, Sheet, TextArea } from "../parts/parts.tsx";
 import { w } from "../utils/words.ts";
 import { closeSide, loadSide, openSide, setSide, useSideThread, type SideOpen } from "./side.ts";
 
@@ -84,12 +84,17 @@ export function SidePanel({ open, live }: { open: SideOpen; live?: string }) {
   const waiting = busy || !!turns?.some((s) => s.status === "running");
 
   return (
-    <aside className="side-panel" aria-label="Side questions">
-      <header className="side-head">
-        <h3>Side</h3>
-        <small>Asked here, it doesn't interrupt the work.</small>
-        <IconButton icon="x" label="Close the Side panel" title="Close" onClick={closeSide} />
-      </header>
+    <Sheet title="Side" meta={["Asked here, it doesn't interrupt the work."]} width="min(380px, 42%)" onClose={closeSide}
+      closeLabel="Close the Side panel" closeTitle="Close"
+      foot={(
+        <form className="side-form" onSubmit={submit}>
+          {error && <div className="side-error" role="alert">{error}</div>}
+          <TextArea ref={input} rows={2} value={text} placeholder={turns?.length ? "Ask a follow-up on the side…" : "Ask on the side…"} aria-label="Ask on the side"
+            onChange={(ev) => setText(ev.target.value)}
+            onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); void ask(text); } }} />
+          <Button type="submit" small variant="primary" disabled={!text.trim() || waiting}>Ask</Button>
+        </form>
+      )}>
       <div className="side-turns">
         {turns?.length === 0 && <p className="side-empty">Ask about this conversation, or about what the {w("crew")} is doing right now. A small model reads both and answers here. It can read files and the web, and can't change anything.</p>}
         {turns?.map((s) => (
@@ -113,13 +118,6 @@ export function SidePanel({ open, live }: { open: SideOpen; live?: string }) {
         ))}
         <div ref={end} />
       </div>
-      {error && <div className="side-error" role="alert">{error}</div>}
-      <form className="side-form" onSubmit={submit}>
-        <TextArea ref={input} rows={2} value={text} placeholder={turns?.length ? "Ask a follow-up on the side…" : "Ask on the side…"} aria-label="Ask on the side"
-          onChange={(ev) => setText(ev.target.value)}
-          onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); void ask(text); } }} />
-        <Button type="submit" small variant="primary" disabled={!text.trim() || waiting}>Ask</Button>
-      </form>
-    </aside>
+    </Sheet>
   );
 }
