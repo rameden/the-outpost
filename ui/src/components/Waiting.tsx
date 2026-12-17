@@ -10,7 +10,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { plural } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
-import { Button, WaitingList, WaitingRow } from "../parts/parts.tsx";
+import { Banner, Button, WaitingList, WaitingRow } from "../parts/parts.tsx";
 import { heldNote, RESTARTED } from "../utils/held.ts";
 import { w } from "../utils/words.ts";
 import { queueBehind } from "./StatusStack.tsx";
@@ -41,7 +41,7 @@ export function Chained({ S, onOpen, refresh }: { S: CampState; onOpen: (id: str
             </>} />
         );
       })}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </WaitingList>
   );
 }

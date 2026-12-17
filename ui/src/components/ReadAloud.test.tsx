@@ -1,7 +1,7 @@
 // Reading aloud: text split at sentences, fetched a part at a time and played in order; the one
 // player with pause, back, on, speed and stop; Markdown said without its marks; and what's said
 // when the voice can't be fetched.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { chunkText, player, spoken, spokenLines } from "../services/readaloud.service.ts";
 import type { Debrief } from "../stores/tickets.store.ts";
@@ -129,7 +129,7 @@ test("when the voice can't be fetched, the player says why until it's dismissed"
   answer = () => new Response(JSON.stringify({ error: "ElevenLabs has no characters left on your plan." }), { status: 400 });
   render(<><ReadAloud text="Hello." what="Debrief" /><ReadingPlayer /></>);
   fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("ElevenLabs has no characters left on your plan.");
+  expect(within(await screen.findByRole("alert")).getByText("ElevenLabs has no characters left on your plan.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Read aloud" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(screen.queryByRole("region", { name: "Reading aloud" })).toBeNull();

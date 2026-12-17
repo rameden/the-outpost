@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { errorText } from "../services/api.service.ts";
 import type { RepoInfo } from "../types/camp.ts";
-import { Input, Menu, MenuItem } from "../parts/parts.tsx";
+import { Banner, Input, Menu, MenuItem } from "../parts/parts.tsx";
 
 // Your checkout's branch, opened from the branch name beside "Branch": one box to find a
 // branch or name a new one. Typing narrows the branches there are; pick one to switch to it, or
@@ -57,7 +57,7 @@ export function BranchPicker({ r, onBranch, onClose }: { r: RepoInfo; onBranch: 
       </Menu>
       <div className="work-branch-foot">Switches your own checkout now, like <span className="mono">git switch</span>.</div>
       {done && <div className="menu-tip work-done" role="status">{done}</div>}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </div>
   );
 }

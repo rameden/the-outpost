@@ -100,8 +100,8 @@ test("the branch row shows where the next request works, and its panel changes i
   const row = screen.getByRole("menuitem", { name: /Branch/ });
   expect(row.textContent).toContain("main");
   fireEvent.click(row);
-  expect(screen.getAllByRole("radio").map((o) => o.closest("label")?.textContent?.trim())).toEqual(["Branch", "Worktree"]);
-  expect((screen.getByRole("radio", { name: "Branch" }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getAllByRole("radio").map((o) => o.textContent?.trim())).toEqual(["Branch", "Worktree"]);
+  expect(screen.getByRole("radio", { name: "Branch" }).getAttribute("aria-checked")).toBe("true");
   expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Branch" })); // the panel opens on the choice that's made
   fireEvent.click(screen.getByRole("button", { name: /^Pick or make a worktree of web/ }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: "fix-nav" }));

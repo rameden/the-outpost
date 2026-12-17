@@ -12,17 +12,16 @@
 .attach-main .pc-menu__item[aria-expanded="true"] { background: var(--surface-2); font-weight: 600; }
 .attach-now { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-label { padding: 8px 10px 4px; }
-/* The panel beside the menu: a search box, a list, key hints. */
-.fly { position: absolute; left: calc(100% + 6px); top: -1px; z-index: 21; width: 310px; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-menu); }
-.fly-search { display: flex; align-items: center; gap: 10px; padding: 10px 12px 9px; border-bottom: 2px solid var(--border); color: var(--muted); }
-.fly-search:focus-within { border-bottom-color: var(--accent); }
-.fly-search input { flex: 1; min-width: 0; border: 0; background: none; font-size: 14px; }
+/* The panel beside the menu: a search box, a list, key hints. It's the catalog's Popover with its plate
+   (surface, edge, corners, shadow), placed at the menu's right from its top; this is its width and how
+   what's in it is laid out, edge to edge. */
+.fly.pc-pop--plate { width: 310px; display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .pc-picklist__search input:not([type="checkbox"]):not([type="radio"]):focus-visible { outline: none; } /* its box draws the ring; outranks the general input rule */
-.fly-search input:not([type="checkbox"]):not([type="radio"]):focus-visible { outline: none; box-shadow: none; } /* the amber line under the search row is its focus mark; outranks the general input rule */
 .fly > .menu-label { padding: 10px 12px 4px; }
 .fly-list { max-height: 264px; overflow: auto; display: grid; padding: 0 6px 6px 0; }
 /* The crew panel: the catalog's Combobox, its list always open under the search. */
-.fly-pad { padding: 10px 12px 6px; }
+.fly-pad { display: grid; padding: 10px 12px 6px; }
+.fly > .pc-banner { margin: 4px 12px 8px; }
 .fly-pad .pc-combo__list { position: static; max-height: 264px; margin-top: 6px; border: 0; box-shadow: none; padding: 0; }
 .fly-pad .pc-combo__icon { top: 16px; } /* the search box's middle: the list under it is in the panel's flow */
 /* A panel's rows (notes, a connector's resources, tickets, branches): a menu's rows, flat in the panel. */
@@ -30,14 +29,15 @@
 .fly-row { display: grid; gap: 1px; min-width: 0; }
 .fly-row > b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fly-row > small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fly-note { padding: 0 12px; }
 .fly-form { display: flex; gap: 6px; padding: 0 12px 12px; }
 .fly-form > .pc-input { flex: 1; min-width: 0; }
 .fly-foot { display: flex; gap: 14px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--surface-2); font-size: 12px; color: var(--muted); }
-.fly.fly-wide { width: 360px; }
+.fly.fly-wide.pc-pop--plate { width: 360px; }
 .fly-head { display: flex; align-items: baseline; gap: 8px; padding: 11px 12px 8px; font-size: 14px; font-weight: 600; }
 .fly-head small { font-size: 12px; font-weight: 400; color: var(--faint); }
-@media (max-width: 760px) { .fly { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: var(--room, none); overflow-y: auto; } }
+/* A narrow window has no room beside the menu: the panel lies over it, from its foot up. The Popover
+   writes its place on the element, which is what these outrank. */
+@media (max-width: 760px) { .attach-menu > .fly.pc-pop--plate { position: absolute; left: 0 !important; top: auto !important; right: 0; bottom: 0; width: auto; max-height: var(--room, none); overflow-y: auto; } }
 .menu-tip { font-size: 13px; color: var(--faint); padding: 6px 10px 6px; }
 kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); padding: 0 5px; background: var(--surface-2); color: var(--muted); }
 .exp-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border); }

@@ -22,7 +22,6 @@
 .fv-meta { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; color: var(--muted); }
 .fv-meta .ft-branch { max-width: 320px; }
 .fv-bar { display: flex; justify-content: flex-end; padding: 4px 12px; border-bottom: var(--stroke-hair) solid var(--border); }
-.fv-pager { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .fv-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
 .fv-empty { flex: 1; display: grid; place-content: center; padding: 24px; }
@@ -41,7 +40,6 @@
 .fv-dir .fv-name { font-weight: 600; }
 .fv-gone { text-decoration: line-through; }
 .fv-open .pc-diffcounts { margin-left: auto; }
-.fv-badge { flex: none; padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); font: 600 11px/18px var(--sans); }
 .fv-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 13px; border-top: 1px solid var(--border); }
 .fv-picked { margin-right: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -55,5 +53,5 @@
   .fv-layer .pc-dialog--wide { height: 100%; }
   .fv-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 38%) minmax(0, 1fr); }
   .fv-list-pane { border-right: 0; border-bottom: 1px solid var(--border); }
-  .fv-meta .ft-branch, .fv-pager > span { display: none; }
+  .fv-meta .ft-branch, .fv-bar .pc-pager__at { display: none; }
 }

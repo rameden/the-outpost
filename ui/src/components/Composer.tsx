@@ -19,7 +19,7 @@ import { WorkIn } from "./WorkIn.tsx";
 import { LEFT_OUT, USED, chosenWorkspaces, leftOut, outsideChoice, outsidePick, replyPick, usedIn, type WorkChoice } from "../utils/workIn.ts";
 import { useRepos } from "../hooks/useRepos.ts";
 import { Icon } from "./bits.tsx";
-import { Button, Composer as ComposerBox, Input, LinkButton, Menu, MenuItem, MenuLabel, Popover, SuggestList, type Crew } from "../parts/parts.tsx";
+import { Banner, Button, Composer as ComposerBox, Input, LinkButton, Menu, MenuItem, MenuLabel, Popover, SuggestList, type Crew } from "../parts/parts.tsx";
 import { cx, handleOf, leadName } from "../utils/format.ts";
 import { w, cap, a as an } from "../utils/words.ts";
 import { ChatModel } from "./ChatModel.tsx";
@@ -815,7 +815,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           <LinkButton inherit icon={false} onClick={() => keepPasteInline(pastedNow)}>Undo</LinkButton>
         </div>
       )}
-      {error && <div className="form-error">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
       <Input type="file" multiple hidden ref={pickFiles} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
       <Input type="file" multiple hidden ref={pickFolder} {...{ webkitdirectory: "" }} onChange={(ev) => { if (ev.target.files) void addFolder(ev.target.files); ev.target.value = ""; }} />
       <Input type="file" accept=".zip,application/zip" multiple hidden ref={pickZip} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />

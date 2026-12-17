@@ -14,7 +14,7 @@ import { useHighlighter } from "../utils/code.ts";
 import { diffCounts, sideBySide } from "../utils/diff.ts";
 import { changeKey, changeTree, kindOf, matches, rootKeyOf, splitPath, treeOrder, type Kind } from "../utils/changetree.ts";
 import { CommitDialog } from "../feed/CommitDialog.tsx";
-import { Button, ChangedFiles, Dialog, DiffCounts, EmptyState, IconButton, Input, Segmented, Toggle, type ChangedFile } from "../parts/parts.tsx";
+import { Banner, Button, ChangedFiles, Count, Dialog, DiffCounts, EmptyState, IconButton, Input, Pager, Segmented, Toggle, type ChangedFile } from "../parts/parts.tsx";
 import { Icon } from "./bits.tsx";
 import { Layer } from "./Dialog.tsx";
 import { DiffLayoutTabs, DiffTable } from "./DiffTable.tsx";
@@ -160,11 +160,8 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
         </span>}
         top={order.length > 0 ? (
           <div className="fv-bar">
-            <span className="fv-pager">
-              <IconButton icon="chevronLeft" label="Previous file" title="Previous file (k)" disabled={at <= 0} onClick={() => step(-1)} />
-              <span aria-live="polite">File {at + 1} of {order.length}</span>
-              <IconButton icon="chevronRight" label="Next file" title="Next file (j)" disabled={at >= order.length - 1} onClick={() => step(1)} />
-            </span>
+            <Pager label="Changed files" page={at + 1} pages={order.length} onPage={(p) => step(p - at - 1)} of={`File ${at + 1} of ${order.length}`}
+              prevLabel="Previous file" prevTitle="Previous file (k)" nextLabel="Next file" nextTitle="Next file (j)" />
           </div>
         ) : undefined}>
       {!changes.length ? (
@@ -198,7 +195,7 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
                               <Icon name={folded ? "chevronRight" : "chevron"} />
                               <Icon name="folder" />
                               <span className="fv-name">{g.dir}</span>
-                              <span className="fv-badge">{g.files.length}</span>
+                              <Count>{g.files.length}</Count>
                               {folded && <Counts {...sum(g.files)} />}
                             </Button>
                           </div>
@@ -263,7 +260,7 @@ function DiffPane({ change: c, diff, layout, onMention }: { change: Change; diff
           <DiffLayoutTabs layout={layout} />
           {c.mark !== "D" && <IconButton icon="at" label={`Mention ${c.path} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)} />}
         </>}>
-        {note === null && diff && "error" in diff ? <span className="form-error" role="alert">{diff.error}</span> : note}
+        {note === null && diff && "error" in diff ? <Banner tone="bad" title={diff.error} /> : note}
       </DiffTable>
     </section>
   );

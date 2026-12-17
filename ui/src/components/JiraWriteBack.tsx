@@ -4,7 +4,7 @@ import type { CampState } from "../types/camp.ts";
 
 import { w as word } from "../utils/words.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
-import { Button, Field, Input, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, Toggle } from "../parts/parts.tsx";
 
 // What the camp may write to Jira (or Linear, the same way, by `tracker`): nothing, unless you turn this on. With it on, a ticket gets a
 // short comment at four moments (work starts from it, a run finishes with changes to look over,
@@ -62,7 +62,7 @@ export function JiraWriteBack({ S, refresh, tracker = "jira" }: { S: CampState; 
           <div className="card-actions"><Button type="submit" small disabled={!changed}>Keep these</Button>{kept && !changed && <span className="meta" role="status">Kept.</span>}</div>
         </>
       )}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </form>
   );
 }

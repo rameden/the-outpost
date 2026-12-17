@@ -16,26 +16,12 @@
 .wiki-edit { display: grid; gap: 14px; align-content: start; }
 .wiki-edit .wiki-text.pc-input { min-height: 320px; resize: vertical; }
 
-/* Where to work (the + menu's panel, WorkOptions.tsx): a card for each folder. Its head says whether the
-   folder is used (a switch); under it, where in it the crew works, as radio rows. A choice made is
-   a filled radio, never a coloured strip; focus is a solid 2px outline. A folder that's off is a
-   dashed outline with one line saying so. */
-.fly.work-fly { width: 340px; }
+/* Where to work (the + menu's panel, WorkOptions.tsx): the catalog's WorkCard for each folder, with
+   WorkPick rows under it. What's here is the panel around them and what sits beside a row: the
+   branch's name, which opens the box that switches it, and the worktree's. */
+.fly.work-fly.pc-pop--plate { width: 340px; }
 .work-bar { display: flex; justify-content: flex-end; padding: 0 10px 10px; }
 .fly-list.work-list { max-height: min(460px, 60dvh); display: flex; flex-direction: column; gap: 8px; padding: 10px; }
-.work-card { flex: none; padding: 4px 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.work-card.off { border-style: dashed; }
-.work-card-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 6px 4px 8px; }
-.work-card-head > :is(.icon, .pc-icon) { flex: none; width: 15px; height: 15px; color: var(--muted); }
-.work-card-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.work-card.off .work-card-name, .work-card.off .work-card-head > :is(.icon, .pc-icon) { color: var(--faint); }
-.work-tag { padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; font-size: 11px; color: var(--faint); }
-.work-card-note { padding: 0 8px 2px 31px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
-.work-choices { display: grid; }
-.work-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 32px; }
-.work-row > .pc-toggle { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 8px; border-radius: var(--radius-xs); color: var(--text); font-size: 13.5px; cursor: pointer; }
-.work-row > .pc-toggle:hover { background: var(--surface-2); }
-.work-row > .pc-toggle:has(> input:checked) { font-weight: 600; }
 .work-branch-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .work-val { justify-self: end; max-width: 150px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
 .work-val.mono, .work-branch-btn { font: 500 12px var(--mono); }
@@ -44,7 +30,7 @@
 .work-branch-btn > :is(.icon, .pc-icon) { flex: none; width: 13px; height: 13px; color: var(--muted); }
 .work-branch-btn:hover:not(:disabled), .work-branch-btn[aria-expanded="true"] { border-color: var(--border-strong); background: var(--surface-2); }
 /* "Existing worktree": a row that unfolds the list, the chosen one's name under it while it's folded. */
-.work-branch { margin: 2px 4px 6px 30px; }
+.work-branch { margin: 2px 4px 6px 8px; }
 .work-branch-form { display: flex; padding: 0 0 4px; }
 .work-branch-form > .pc-input { flex: 1; min-width: 0; padding: 6px 8px; font: 12.5px var(--mono); }
 .fly-rows.work-branch-list { max-height: 180px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
@@ -60,10 +46,9 @@
 .work-branch-list .menu-tip { padding: 5px 8px; font-size: 12px; }
 .work-branch-foot { padding: 4px 2px 0; font-size: 11.5px; color: var(--faint); }
 .work-done { padding: 4px 2px 0; font-size: 12.5px; color: var(--good); }
-.work-branch .form-error { margin: 4px 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.work-branch > .pc-banner { margin: 4px 0 0; overflow-wrap: anywhere; }
 /* A follow-up: where it works, said once, not a list of choices it can't make. */
-.work-fixed { padding-left: 31px; font-size: 13px; color: var(--muted); }
-.work-fixed { grid-template-columns: auto minmax(0, 1fr); }
+.work-fixed { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; min-height: 32px; padding-left: 31px; font-size: 13px; color: var(--muted); }
 .work-fixed-name { white-space: nowrap; }
 .work-fixed > .work-val.mono { max-width: none; white-space: normal; overflow-wrap: anywhere; text-align: right; }
 
@@ -72,14 +57,4 @@
 
 
 /* Three folders or more: the bar holds one count, and each card in the box is folded to its name and
-   what it's on. The count opens the panel by itself, over the count, without the + menu. */
-.attach-menu.alone { width: auto; }
-.attach-menu.alone > .attach-main { display: none; }
-.attach-menu.alone > .fly { position: static; }
-.work-card-fold { flex: 1; min-width: 0; display: grid; grid-template-columns: 15px minmax(0, 1fr) 14px; gap: 0 8px; align-items: center; padding: 2px 0; border: 0; background: none; color: inherit; font-weight: 400; text-align: left; }
-.work-card-fold:hover:not(:disabled) { border-color: transparent; background: none; }
-.work-card-fold > :is(.icon, .pc-icon) { width: 15px; height: 15px; color: var(--muted); }
-.work-card-fold > :is(.icon, .pc-icon):last-child { grid-column: 3; grid-row: 1 / span 2; width: 14px; height: 14px; }
-.work-card-fold > .work-card-name { grid-column: 2; }
-.work-card-now { grid-column: 2; font: 12px/1.4 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.work-card-now.changed { text-decoration: underline solid var(--accent) 2px; text-underline-offset: 4px; }
+   what it's on (the catalog's WorkCard). The count opens the panel by itself, over the count, without the + menu. */

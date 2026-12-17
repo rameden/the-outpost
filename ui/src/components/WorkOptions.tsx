@@ -1,25 +1,12 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import type { RepoInfo } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
 import { LEFT_OUT, USED, branchOf, isNewWork, workingOn, type WorkChoice } from "../utils/workIn.ts";
-import { Button, Icon, LinkButton, Toggle } from "../parts/parts.tsx";
+import { Button, Icon, LinkButton, WorkCard, WorkChoices, WorkPick } from "../parts/parts.tsx";
 import { BranchPicker } from "./BranchPicker.tsx";
 import { WorktreePicker } from "./WorktreePicker.tsx";
 
 import { w } from "../utils/words.ts";
-// One choice of where to work: a radio and its name, and (beside it, outside the row) what it's on.
-export function Pick({ on, name, title, onClick }: { on: boolean; name: string; title: string; onClick: () => void }) {
-  return <Toggle kind="radio" label={name} checked={on} title={title} onChange={onClick} />;
-}
-
-// Whether a folder is used at all: on or off, so a switch (a tick box is for picking among things).
-export function UseSwitch({ link, on, onChange }: { link: string; on: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <Toggle kind="switch" label={null} role="switch" aria-label={`Use ${link}`} checked={on} onChange={(ev) => onChange(ev.target.checked)}
-      title={on ? `In use. Turn off to give the ${w("crew")} nothing from links/${link}.` : `Not used. Turn on to use links/${link}.`} />
-  );
-}
-
 // The + menu's "Where to work" panel: a card for each folder. Each card answers two questions, in
 // order: is the folder used at all (the switch), and if it's a git repository, where in it the crew
 // works (your checkout, or a worktree: a new one or one that exists). Switching your checkout's branch is an
@@ -62,19 +49,14 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
   const bulk = !!(canLeaveOut && onPickAll && (optIn ? inUse > 1 : every.length > 1));
   const showPlain = canLeaveOut || locked || plain.some((l) => valueOf(l) === LEFT_OUT);
   const [opened, setOpened] = useState<string | null>(null);
-  // A card's head: when folded, the name and what it's on are the button that opens it.
-  const head = (link: string, icon: "branch" | "folder", now: string, marked: boolean, rest: ReactNode) => (
-    <div className="work-card-head">
-      {fold ? (
-        <Button variant="quiet" className="work-card-fold" aria-expanded={opened === link} onClick={() => setOpened((o) => (o === link ? null : link))}>
-          <Icon name={icon} /><span className="work-card-name">{link}</span>
-          {now && <span className={cx("work-card-now", marked && "changed")}>{now}</span>}
-          <Icon name={opened === link ? "chevronUp" : "chevron"} />
-        </Button>
-      ) : <><Icon name={icon} /><span className="work-card-name">{link}</span></>}
-      {rest}
-    </div>
-  );
+  // The switch's tip: what it's doing now, and what pressing it does.
+  const useTip = (link: string, on: boolean) => (on ? `In use. Turn off to give the ${w("crew")} nothing from links/${link}.` : `Not used. Turn on to use links/${link}.`);
+  // What every card shares: folded, its name and what it's on are the button that opens it (one at a time); the switch, where the folder can be left out.
+  const card = (link: string, off: boolean, now: string, marked: boolean) => ({
+    name: link, on: !off, now: fold && now ? now : undefined, changed: marked,
+    ...(fold ? { open: opened === link, onFold: () => setOpened((o) => (o === link ? null : link)) } : {}),
+    ...(switchable(link) ? { onUse: (on: boolean) => use(link, on), useTitle: useTip(link, !off) } : {}),
+  });
   return (
     <>
       <div className="fly-list work-list">
@@ -96,54 +78,47 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
           ) : <span className="work-val mono">{r.branch}</span>;
           const picker = open === "branch" && onBranch && <BranchPicker r={r} onBranch={onBranch} onClose={() => unfold(r.link, "branch")} />;
           return (
-            <section key={r.link} className={cx("work-card", off && "off")} role="group" aria-label={r.link}>
-              {head(r.link, "branch", off ? "not used" : (locked && there && working?.[r.link]) || workingOn(r, value), !off && (locked ? !!there : !!value), <>
-                {r.access !== "write" && <small className="work-tag">read-only</small>}
-                {switchable(r.link) && <UseSwitch link={r.link} on={!off} onChange={(on) => use(r.link, on)} />}
-              </>)}
-              {fold && opened !== r.link ? null : off ? !optIn && <div className="work-card-note">{offNote(r.link)}</div>
+            <WorkCard key={r.link} icon="branch" tag={r.access !== "write" ? "read-only" : undefined}
+              {...card(r.link, off, off ? "not used" : (locked && there && working?.[r.link]) || workingOn(r, value), !off && (locked ? !!there : !!value))}
+              note={off && !optIn && !(fold && opened !== r.link) ? offNote(r.link) : undefined}>
+              {(fold && opened !== r.link) || off ? null
                 : locked ? (
                   <>
-                    <div className="work-row work-fixed">
+                    <div className="work-fixed">
                       <span className="work-fixed-name">{there ? "Its own worktree" : "Branch"}</span>
                       {there ? <span className="work-val mono" title={there}>{working?.[r.link]}</span> : branch}
                     </div>
                     {!there && picker}
                   </>
                 ) : (
-                  <div className="work-choices" role="radiogroup" aria-label={`Where to work in ${r.link}`}>
-                    <div className="work-row">
-                      <Pick on={value === ""} name="Branch" title={`Your own checkout of ${r.link}, on the branch beside it: the ${w("crew")}'s changes land where you work`} onClick={() => onPick(r.link, "")} />
-                      {branch}
-                    </div>
+                  <WorkChoices label={`Where to work in ${r.link}`}>
+                    <WorkPick on={value === ""} name="Branch" title={`Your own checkout of ${r.link}, on the branch beside it: the ${w("crew")}'s changes land where you work`} onPick={() => onPick(r.link, "")} after={branch} />
                     {picker}
                     {(r.access === "write" || r.worktrees.length > 0) && (
-                      <div className="work-row">
-                        <Pick on={inWorktree || isNewWork(value)} name="Worktree" title={`A folder of its own: a new branch made from ${r.branch}, or a worktree that's there already. Your checkout isn't touched.`}
-                          onClick={() => (inWorktree || isNewWork(value) ? undefined : r.access === "write" ? onPick(r.link, "new") : unfold(r.link, "worktrees"))} />
-                        <Button small className="work-val work-branch-btn" aria-expanded={open === "worktrees"}
-                          aria-label={`Pick or make a worktree of ${r.link}${wtName ? ` (now ${wtName})` : ""}`}
-                          title={r.worktrees.length ? `Pick one of the ${r.worktrees.length} worktrees, or make a new one` : "Make a new worktree, on a branch named for the request or one you name"}
-                          onClick={() => unfold(r.link, "worktrees")}>
-                          <span className={cx(!wtName && "work-hint")}>{wtName || (r.worktrees.length ? `${r.worktrees.length} existing` : "new")}</span>
-                          <Icon name={open === "worktrees" ? "chevronUp" : "chevron"} />
-                        </Button>
-                      </div>
+                      <WorkPick on={inWorktree || isNewWork(value)} name="Worktree" title={`A folder of its own: a new branch made from ${r.branch}, or a worktree that's there already. Your checkout isn't touched.`}
+                        onPick={() => (inWorktree || isNewWork(value) ? undefined : r.access === "write" ? onPick(r.link, "new") : unfold(r.link, "worktrees"))}
+                        after={
+                          <Button small className="work-val work-branch-btn" aria-expanded={open === "worktrees"}
+                            aria-label={`Pick or make a worktree of ${r.link}${wtName ? ` (now ${wtName})` : ""}`}
+                            title={r.worktrees.length ? `Pick one of the ${r.worktrees.length} worktrees, or make a new one` : "Make a new worktree, on a branch named for the request or one you name"}
+                            onClick={() => unfold(r.link, "worktrees")}>
+                            <span className={cx(!wtName && "work-hint")}>{wtName || (r.worktrees.length ? `${r.worktrees.length} existing` : "new")}</span>
+                            <Icon name={open === "worktrees" ? "chevronUp" : "chevron"} />
+                          </Button>
+                        } />
                     )}
                     {open === "worktrees" && <WorktreePicker r={r} value={value} onPick={(v) => onPick(r.link, v)} onClose={() => unfold(r.link, "worktrees")} />}
-                  </div>
+                  </WorkChoices>
                 )}
-            </section>
+            </WorkCard>
           );
         })}
         {/* The project's folders that aren't repositories: nothing to branch, but each can still be left out. */}
         {showPlain && plain.map((l) => {
           const off = valueOf(l) === LEFT_OUT;
           return (
-            <section key={l} className={cx("work-card", off && "off")} role="group" aria-label={l}>
-              {head(l, "folder", off ? "not used" : "", false, switchable(l) && <UseSwitch link={l} on={!off} onChange={(on) => use(l, on)} />)}
-              {!(fold && opened !== l) && !(off && optIn) && <div className="work-card-note">{off ? offNote(l) : "Used as it is (not a git repository, so no branch to pick)."}</div>}
-            </section>
+            <WorkCard key={l} icon="folder" {...card(l, off, off ? "not used" : "", false)}
+              note={!(fold && opened !== l) && !(off && optIn) ? (off ? offNote(l) : "Used as it is (not a git repository, so no branch to pick).") : undefined} />
           );
         })}
       </div>

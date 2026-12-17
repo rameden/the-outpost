@@ -17,7 +17,7 @@ import { languageOf, useHighlighter } from "../utils/code.ts";
 import { sideBySide } from "../utils/diff.ts";
 import { DiffTable } from "./DiffTable.tsx";
 import type { FilePreview } from "../types/camp.ts";
-import { Banner, Button, ImageViewer, Sheet, Tabs } from "../parts/parts.tsx";
+import { Banner, Button, Dot, Facts, ImageViewer, Sheet, Tabs } from "../parts/parts.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { CAMP_FILES, refOf, sizeText, type FileRoot } from "./Files.tsx";
 import { Layer } from "./Dialog.tsx";
@@ -165,7 +165,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
       <Sheet modal width={1120} no="File" onClose={close} closeLabel="Close the file" closeTitle="Close (Esc)"
         title={<span title={file?.abs}>{ref}</span>}
         meta={file ? [language && highlighter ? language.name : null, sizeText(file.size), lines ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}` : null].filter((m): m is string => !!m) : undefined}
-        actions={dirty ? <span className="file-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes" /> : undefined}
+        actions={dirty ? <span className="file-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes"><Dot color="var(--accent)" /></span> : undefined}
         tabs={tabs ? <Tabs label="What to show" tabs={tabs} value={shownAs} onChange={(id) => show(id as Mode)} /> : undefined}
         foot={held ? (
           <>
@@ -194,7 +194,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
             )} />
         )}
         <div className="file-shown" ref={body}>
-          {error ? <div className="form-error" role="alert">{error}</div>
+          {error ? <Banner tone="bad" title={error} />
             : !file ? <p className="ft-note">Loading…</p>
             : changes ? (
               <DiffTable path={ref} rows={rows} layout="split" label={diff?.untracked ? "A new file: every line is added" : "Changes since the last commit, old beside new"}>
@@ -205,7 +205,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
             )
             : mode === "read" && page ? (
               <article className="file-page">
-                {page.meta.length > 0 && <dl className="file-meta">{page.meta.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
+                {page.meta.length > 0 && <Facts items={page.meta} />}
                 {page.body.trim() ? <Markdown text={page.body} /> : <p className="ft-note">This page is empty.</p>}
               </article>
             )

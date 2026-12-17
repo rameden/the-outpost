@@ -3449,15 +3449,18 @@ export interface PagerProps {
   /** Names for the two buttons. Default Previous and Next. */
   prevLabel?: string;
   nextLabel?: string;
+  /** App patch (parts-sync.ts). A tooltip on each button, when it says more than the name: the key that does the same. */
+  prevTitle?: string;
+  nextTitle?: string;
 }
 
 /** Previous, where you are, next. The middle reads "3 of 12" in sans with even figures, or the words you give it. */
-export function Pager({ page, pages, onPage, of, label = "Pages", prevLabel = "Previous", nextLabel = "Next" }: PagerProps) {
+export function Pager({ page, pages, onPage, of, label = "Pages", prevLabel = "Previous", nextLabel = "Next", prevTitle, nextTitle }: PagerProps) {
   return (
     <nav className="pc-pager" aria-label={label}>
-      <Button variant="quiet" small icon="chevronLeft" aria-label={prevLabel} disabled={page <= 1} onClick={() => onPage(page - 1)} />
+      <Button variant="quiet" small icon="chevronLeft" aria-label={prevLabel} title={prevTitle} disabled={page <= 1} onClick={() => onPage(page - 1)} />
       <span className="pc-pager__at" aria-live="polite">{of ?? <><b>{page}</b> of {pages}</>}</span>
-      <Button variant="quiet" small icon="chevronRight" aria-label={nextLabel} disabled={page >= pages} onClick={() => onPage(page + 1)} />
+      <Button variant="quiet" small icon="chevronRight" aria-label={nextLabel} title={nextTitle} disabled={page >= pages} onClick={() => onPage(page + 1)} />
     </nav>
   );
 }

@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import type { History as HistoryData } from "../types/camp.ts";
 import { Confirm } from "./Confirm.tsx";
-import { Toggle } from "../parts/parts.tsx";
+import { Choices } from "../parts/parts.tsx";
 
 type Choice = { id: string; name: string; running: boolean };
 type Choices = { outposts: Choice[]; refusal?: string };
@@ -51,13 +51,10 @@ export function MoveOutpost({ id, title, onMoved, onClose }: {
         {why && <p role="alert">{why}</p>}
         {choices && !why && (
           <>
-            <fieldset className="move-outposts">
-              <legend>Move it to</legend>
-              {choices.outposts.map((o) => (
-                <Toggle key={o.id} kind="radio" name="move-outpost" checked={to === o.id} onChange={() => setTo(o.id)}
-                  label={<>{o.name} <span className="pc-meta">{o.running ? "running" : "not running"}</span></>} />
-              ))}
-            </fieldset>
+            <div className="move-outposts">
+              <Choices name="Move it to" value={to ?? ""} onChange={setTo}
+                options={choices.outposts.map((o) => ({ id: o.id, label: o.name, help: o.running ? "running" : "not running" }))} />
+            </div>
             {picked && (
               <>
                 <p>The whole conversation, with its attachments, goes to {picked.name}, into its General project, and leaves this outpost.</p>
