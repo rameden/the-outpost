@@ -621,7 +621,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       const what = oneLine(params?.toolCall?.title ?? params?.toolCall?.kind ?? "something");
       const id = params?.toolCall?.toolCallId;
       if (typeof id === "string" && id) pairs.refused(id, typeof params?.toolCall?.title === "string" ? params.toolCall.title : undefined);
-      r.onNotice?.(`🚫 ${cfg.name} asked to use a tool of its own (${what}). ${w("Camp")} switched those off, so it was refused.`);
+      r.onNotice?.(`${cfg.name} asked to use a tool of its own (${what}). ${w("Camp")} switched those off, so it was refused.`);
       r.onStray?.(what, "asked");
       const options: any[] = Array.isArray(params?.options) ? params.options : [];
       const no = options.find((x) => x?.kind === "reject_once") ?? options.find((x) => x?.kind === "reject_always");

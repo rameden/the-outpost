@@ -143,7 +143,7 @@ export function draftSkill(draft: SkillDraft): { ok: true; replaces: boolean } |
   mkdirSync(join(PENDING_DIR, owner, name), { recursive: true });
   writeFileSync(pendingPath(owner, name), skillText(draft, true));
   const replaces = existsSync(livePath(owner, name));
-  emit({ type: "notice", who: "Forge", emoji: "📥", depth: 0, text: `📥 Skill proposed: ${owner}/${name}.${replaces ? " It would replace the current version." : ""} Review it to approve.` });
+  emit({ type: "notice", who: "Forge", emoji: "📥", depth: 0, text: `Skill proposed: ${owner}/${name}.${replaces ? " It would replace the current version." : ""} Review it to approve.` });
   emit({ type: "changed", what: "skills" });
   return { ok: true, replaces };
 }
@@ -192,7 +192,7 @@ export function installSkill(draft: SkillDraft): Installed | { ok: false; error:
     return { ok: false, error: `The skill ${owner}/${name} couldn't be written: ${String(e?.message ?? e)}` };
   }
   emit({ type: "changed", what: "skills" });
-  if (fresh) emit({ type: "notice", who: "Forge", emoji: "🛠️", depth: 0, text: `🛠️ Skill added with its rule: ${owner}/${name}.` });
+  if (fresh) emit({ type: "notice", who: "Forge", emoji: "🛠️", depth: 0, text: `Skill added with its rule: ${owner}/${name}.` });
   return { ok: true, hash, undo: () => { if (fresh) withdrawSkill(owner, name, hash); } };
 }
 

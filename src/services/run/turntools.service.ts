@@ -51,7 +51,7 @@ export async function runTurnTools(uses: Anthropic.ToolUseBlock[], { handlers, s
       results[i] = { type: "tool_result", tool_use_id: block.id, content: NOT_RUN_STOPPED, is_error: true };
     } else results[i] = await (together[i] ?? runOne(block));
   }
-  if (notRun.size) notice(`⏹ Stopped: ${notRun.size} more tool call${notRun.size === 1 ? "" : "s"} in this turn ${notRun.size === 1 ? "wasn't" : "weren't"} run (${[...notRun].map((i) => uses[i]!.name).join(", ")}).`);
+  if (notRun.size) notice(`Stopped: ${notRun.size} more tool call${notRun.size === 1 ? "" : "s"} in this turn ${notRun.size === 1 ? "wasn't" : "weren't"} run (${[...notRun].map((i) => uses[i]!.name).join(", ")}).`);
   // What the tools turned up, for Auto's router or the pinned model's checks: the calls that ran.
   const calls: TurnCall[] = uses.flatMap((b, i) => (notRun.has(i) ? [] : [{ name: b.name, input: b.input, output: resultText(results[i]?.content), failed: !!results[i]?.is_error }]));
   return { results, notRun, calls };

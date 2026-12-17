@@ -131,10 +131,10 @@ function makeSubmitPlan(exp: Expedition): Tool {
         exp.planApproved = true;
         exp.parked = undefined;
         stands();
-        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `🗺️ One step, so started without asking: ${(steps[0]?.text ?? String(plan).trim()).slice(0, 300)}` });
+        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `One step, so started without asking: ${(steps[0]?.text ?? String(plan).trim()).slice(0, 300)}` });
         return "The user approved the plan ahead of time, as they have every plan of one step: nobody was asked. Go ahead and dispatch now.";
       }
-      if (skipsNamed) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🗺️ You asked for ${exp.named!.name}, and this plan doesn't have them in it, so it waits for your yes.` });
+      if (skipsNamed) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `You asked for ${exp.named!.name}, and this plan doesn't have them in it, so it waits for your yes.` });
       const reply = await ask({ kind: "plan", title: say("🗺️  The Quartermaster's plan:"), body: String(plan), ...(waiting.length ? { waiting } : {}) }, (id) => { askId = id; });
       const replacing = reply.toLowerCase() === REPLACE_START || reply.toLowerCase() === REPLACE_LATER;
       if (replacing) for (const w of waiting) if (setPlanAside(w.ask)) emit({ type: "plan_aside", ask: w.ask, by: askId });
@@ -288,7 +288,7 @@ function makeDispatch(exp: Expedition): Tool {
         (size === "small" ? "" : ' Only a small change (size "small"), the one piece of work, goes out without a plan.');
       if (direct === "stand") {
         standPlan(exp, [{ n: 1, text: `${spec.name}: ${briefLine(brief)}` }]);
-        if (!exp.carrying) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `🗺️ A small change, so no plan: sent straight to ${spec.name}.` });
+        if (!exp.carrying) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `A small change, so no plan: sent straight to ${spec.name}.` });
       }
       // Someone whose only way to a pull request is pull_request can't read one in a repository that
       // isn't linked. Said here, once for each repository, instead of sending them out to find that out.
@@ -322,7 +322,7 @@ function makeDispatch(exp: Expedition): Tool {
       // A step that finished before the run was picked up isn't sent again unasked: its record is the answer.
       const record = board && onPlan !== undefined ? finishedBefore(board, onPlan, follows !== undefined) : null;
       if (record) {
-        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `↩️ Step ${onPlan} finished before this was picked up again: it isn't sent a second time.` });
+        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `Step ${onPlan} finished before this was picked up again: it isn't sent a second time.` });
         return record;
       }
       if (board && onPlan !== undefined && !goesNow(board, onPlan)) {
@@ -336,7 +336,7 @@ function makeDispatch(exp: Expedition): Tool {
       // A fix to a step's work goes back to whoever did it, with their own transcript of it.
       const earlier = exp.sessions?.get(Number(follows));
       const carried: Carried = earlier && earlier.who === spec.id ? backWith(earlier) : {};
-      if (carried.messages?.length) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `↩ ${spec.name} picks step ${Number(follows)}'s work back up, with what they did then still in front of them.` });
+      if (carried.messages?.length) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `${spec.name} picks step ${Number(follows)}'s work back up, with what they did then still in front of them.` });
       // As it went, so the user can send it again from the page if it comes back unfinished (retryStep).
       if (onPlan !== undefined) exp.reentry?.sent.set(onPlan, { who: spec.id, task, ...(size ? { size: String(size) } : {}) });
       exp.out = (exp.out ?? 0) + 1;
@@ -431,7 +431,7 @@ function makeStartProject(exp: Expedition): Tool {
       emit({ type: "changed", what: "links" });
       const what = state === "adopted" ? `moved ${movedFrom} to ${path} and made it a project` : state === "existing" ? `is using the project at ${path}` : `started a new project at ${path}`;
       emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0,
-        text: `📁 ${CREW.quartermaster.name} ${what}: a git repository, linked with edit access as links/${started.link.name}/ in this conversation.` });
+        text: `${CREW.quartermaster.name} ${what}: a git repository, linked with edit access as links/${started.link.name}/ in this conversation.` });
       // Checks and setup are commands the camp runs by itself from now on: the user says yes to them first.
       const agreed = await agreeCommands(started.link, { checks: list(checks), setup: list(setup) });
       const link = findLink(started.link.name) ?? started.link;
@@ -504,10 +504,10 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     const here = [...inPlace];                 // the folders it works in directly
     const before = new Map<string, string>();  // those of them that are the outpost's own, as they were when it started
     free = await lockFolders(inPlace.map((f) => f.key), spec.name, signal, (holder, key) =>
-      emit({ type: "notice", ...lead, text: `⏳ ${spec.name}'s {quest} is waiting for ${holder}'s to finish in links/${folders.find((f) => f.key === key)?.name}: one {quest} at a time changes files in a folder.` }));
+      emit({ type: "notice", ...lead, text: `${spec.name}'s {quest} is waiting for ${holder}'s to finish in links/${folders.find((f) => f.key === key)?.name}: one {quest} at a time changes files in a folder.` }));
     if (!free) return null;
     if (questsRunning >= questLimit()) {
-      emit({ type: "notice", ...lead, text: `⏳ ${spec.name}'s {quest} is waiting for a free slot (${questLimit()} {quests} run at once).` });
+      emit({ type: "notice", ...lead, text: `${spec.name}'s {quest} is waiting for a free slot (${questLimit()} {quests} run at once).` });
     }
     if (!(await questSlot(signal))) return null;
     // Each quest gets its own id, so parallel quests keep their events and approvals apart.
@@ -553,7 +553,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (!end.left) forgetFolder(currentExpeditionId(), tree.path); // its files are in the folder now, or on the branch
         if (end.state === "merged") noteLanded(end.files, sender?.questId ?? questId);
         emit({ type: "quest_tree", ...me, link: tree.link, branch: tree.branch, state: end.state, ...(end.reason ? { reason: end.reason } : {}), ...(end.state === "merged" ? { files: end.files.length } : {}) });
-        if (end.state === "kept") emit({ type: "notice", ...me, depth, text: `🌿 ${spec.name}'s changes to links/${tree.link} weren't merged back: ${end.reason}. They're on the branch ${tree.branch}${end.left ? `, and its worktree is left at ${end.left}` : ""}.` });
+        if (end.state === "kept") emit({ type: "notice", ...me, depth, text: `${spec.name}'s changes to links/${tree.link} weren't merged back: ${end.reason}. They're on the branch ${tree.branch}${end.left ? `, and its worktree is left at ${end.left}` : ""}.` });
         notes.push(treeReport(spec.name, end));
       }
       return notes.join("\n");
@@ -583,10 +583,10 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
           tree = await cutQuestTree({ id: questId, link: f.name, root: f.root, lockKey: f.key, who: spec.name, ...(again ? { from: again.from } : {}) }, signal);
         } catch (e: any) {
           // No worktree could be made (git said no): it works in the folder after all, in its turn.
-          emit({ type: "notice", ...me, depth, text: `⏳ ${spec.name} couldn't get a worktree of links/${f.name} (${e.message}), so it waits its turn in the folder.` });
+          emit({ type: "notice", ...me, depth, text: `${spec.name} couldn't get a worktree of links/${f.name} (${e.message}), so it waits its turn in the folder.` });
           // What it did before stays on its branch, and it is told the folder doesn't have it.
           if (again) {
-            emit({ type: "notice", ...me, depth, text: `🌿 What ${spec.name} changed in links/${f.name} before this work broke off isn't in the folder: it's still on the branch ${again.from.branch}.` });
+            emit({ type: "notice", ...me, depth, text: `What ${spec.name} changed in links/${f.name} before this work broke off isn't in the folder: it's still on the branch ${again.from.branch}.` });
             notBack.push(leftBehindBrief(f.name, again.from));
           }
           const held = await lockFolders([f.key], spec.name, signal);
@@ -607,7 +607,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (thread) { if (again) dropTree(thread, again.left); noteTree(thread, onRecord(tree)); }
         if (again) {
           backIn.push(f.name);
-          emit({ type: "notice", ...me, depth, text: `⏪ ${spec.name} is back in a worktree of links/${f.name} as this work left it (from the branch ${again.from.branch}), so what was changed before it broke off is there.` });
+          emit({ type: "notice", ...me, depth, text: `${spec.name} is back in a worktree of links/${f.name} as this work left it (from the branch ${again.from.branch}), so what was changed before it broke off is there.` });
         }
         emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
       }
@@ -633,7 +633,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (!review.standIn || signal?.aborted) throw err;
         logFailure("quest", spec.name, brief, started, err, exp.job);
         coolReviewer(review.standIn.provider);
-        emit({ type: "notice", ...me, depth, text: `🔎 ${review.standIn.model} couldn't finish the review (${String(err?.message ?? err).slice(0, 160)}), so ${spec.name} reviews on its own model instead.` });
+        emit({ type: "notice", ...me, depth, text: `${review.standIn.model} couldn't finish the review (${String(err?.message ?? err).slice(0, 160)}), so ${spec.name} reviews on its own model instead.` });
         runSpec = spec;
         carried.messages = undefined;
         back = await go(brief);
@@ -651,7 +651,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         const undo = async (why: string) => { await leaveMeeting(tree, end.final!); return { keep: `${end.reason}; ${why}` }; };
         if (signal?.aborted) return undo("the run was stopped before that was sorted out");
         recordSignal("sent_back", { why: "conflict", link: tree.link }, { agent: spec.id }); // on record (signals.store.ts)
-        emit({ type: "notice", ...me, depth, text: `🔀 ${spec.name}'s changes to links/${tree.link} meet other work in the same lines (${met.conflicts.slice(0, 5).join(", ")}): sending ${spec.name} back to make them fit.` });
+        emit({ type: "notice", ...me, depth, text: `${spec.name}'s changes to links/${tree.link} meet other work in the same lines (${met.conflicts.slice(0, 5).join(", ")}): sending ${spec.name} back to make them fit.` });
         own[tree.link] = { ...own[tree.link], base: met.tree.base };
         const again = await go(mergeBrief(tree.link, met.conflicts));
         back.text += `\n\n(When ${spec.name}'s changes were merged back they met other work in the same lines, so ${spec.name} was sent back to make the two fit, and reported:)\n${again.text}`;
@@ -747,10 +747,10 @@ export async function reviewerSpec(exp: Pick<QuestHome, "authors" | "earlier">, 
       snapshot: withReviewCooling(snapshot(authors.length ? (await listModels()).models : [], { confidential, budgetLeftUsd })) });
     logReviewer(choice, { task: `${currentThread() ?? currentExpeditionId() ?? "solo"}:${spec.id}`, run: me.questId, agent: spec.id, authors, own: own.model });
     if (choice.kind === "kept") {
-      if (choice.exclusions.some((x) => x.reason !== "not connected")) emit({ type: "notice", ...me, text: `🔎 ${spec.name} reviews on its own model: ${choice.reason}.` });
+      if (choice.exclusions.some((x) => x.reason !== "not connected")) emit({ type: "notice", ...me, text: `${spec.name} reviews on its own model: ${choice.reason}.` });
       return { spec };
     }
-    emit({ type: "notice", ...me, text: `🔎 ${spec.name} reviews on ${choice.model}${choice.effort ? ` (${choice.effort} effort)` : ""}: ${choice.reason}.` });
+    emit({ type: "notice", ...me, text: `${spec.name} reviews on ${choice.model}${choice.effort ? ` (${choice.effort} effort)` : ""}: ${choice.reason}.` });
     return { spec: { ...spec, forRun: { ...spec.forRun, model: choice.model, effort: choice.effort } }, standIn: { route: choice.route, model: choice.model, provider: choice.provider } };
   } catch {
     return { spec }; // the choice is a nicety: a review on the Warden's own model is still a review
@@ -766,11 +766,11 @@ async function reviewBeforeReport(exp: Expedition, result: AgentResult, asked: s
     const { files: all, diff } = workChanged(exp.earlier);
     const { small, lines } = smallChange(all, diff);
     if (small) {
-      emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🔎 A small change (${all} file${all === 1 ? "" : "s"}, ${lines} line${lines === 1 ? "" : "s"}): not sent for review.` });
+      emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `A small change (${all} file${all === 1 ? "" : "s"}, ${lines} line${lines === 1 ? "" : "s"}): not sent for review.` });
       return "";
     }
   }
-  emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🔎 Review is on and this change hasn't been reviewed: sending ${warden.name} before the summary goes out.` });
+  emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `Review is on and this change hasn't been reviewed: sending ${warden.name} before the summary goes out.` });
   let how = "stopped", report = "";
   try {
     const back = await sendQuest(exp, warden, campReviewBrief(asked, changed));
@@ -955,7 +955,7 @@ export async function runExpedition(
   exp.shown = shown;
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
     ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}) });
-  for (const text of restored) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🌿 ${text}` });
+  for (const text of restored) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `${text}` });
   if (kept) recordTurn({ ...turn, reply: "", status: "running" });
   // What it may pick up from: the run it replies to, and what that one carried if it broke off (runchain.store.ts).
   const carries = follows ? carryOn(turn.thread, id, opts.replyTo!, !follows.picksUp) : undefined;
@@ -1046,7 +1046,7 @@ export function retryStep(run: string, n: number): { ok: true; who: string } | {
   const steering = re.steering;
   re.again.add(n);
   if (steering) hold(steering, "quartermaster", 1);
-  emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: run, text: `🔁 Step ${n} sent again, as you asked: ${spec.name} goes back out with the same brief.` });
+  emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: run, text: `Step ${n} sent again, as you asked: ${spec.name} goes back out with the same brief.` });
   const tell = (text: string) => { if (steering) steer(steering, text, "quartermaster"); };
   void re.enter(async () => {
     try {
@@ -1072,7 +1072,7 @@ export function retryStep(run: string, n: number): { ok: true; who: string } | {
 async function carryOut(exp: Expedition, step: NextStep): Promise<AgentResult | { notSent: string }> {
   const spec = ROSTER[step.who];
   if (!spec) return { notSent: `nobody named ${step.who} is on the roster now.` };
-  emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `▶️ Sent straight to ${spec.name}, as offered.` });
+  emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, opens: true, text: `Sent straight to ${spec.name}, as offered.` });
   const approved = exp.planApproved;
   exp.planApproved = true;
   exp.carrying = true;
@@ -1252,7 +1252,7 @@ export async function runDirect(
   const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(more.workspaces ?? thread?.workspaces, where.scope));
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread });
-  for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, text: `🌿 ${text}` });
+  for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, text: `${text}` });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();
   emit({ type: "dispatch", who: spec.name, emoji: spec.emoji, questId, expeditionId: id });
@@ -1271,7 +1271,7 @@ export async function runDirect(
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
       const folders = foldersToLock(spec);
       const free = await lockFolders(folders.map((f) => f.root), spec.name, currentSignal(), (holder, root) =>
-        emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 1, questId, text: `⏳ Waiting for ${holder}'s {quest} to finish in links/${folders.find((f) => f.root === root)?.name}: one {quest} at a time changes files in a folder.` }));
+        emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 1, questId, text: `Waiting for ${holder}'s {quest} to finish in links/${folders.find((f) => f.root === root)?.name}: one {quest} at a time changes files in a folder.` }));
       try {
         const setup = await setUpWorkspaces(workspaces, { who: spec.name, emoji: spec.emoji });
         const opening = await sessionStart(!thread, spec);

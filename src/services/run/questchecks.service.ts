@@ -28,7 +28,7 @@ export async function questWithChecks(
   let { text: checks, unchecked } = await check(result);
   let text = result.text;
   for (let n = 1; n <= fixAttempts() && checksFailed(checks) && result.status === "done" && !currentSignal()?.aborted; n++) {
-    emit({ type: "notice", ...who, depth: 1, text: `🔁 A check failed: sending ${spec.name} back to fix it (${n} of ${fixAttempts()}).` });
+    emit({ type: "notice", ...who, depth: 1, text: `A check failed: sending ${spec.name} back to fix it (${n} of ${fixAttempts()}).` });
     recordSignal("sent_back", { why: "checks", attempt: n }, { agent: spec.id }); // on record (signals.store.ts)
     const fixTask = fixBrief(checks);
     started = new Date();

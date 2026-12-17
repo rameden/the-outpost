@@ -27,7 +27,10 @@ export type FileNode = { kind: "file"; id: string; who: string; path: string; ch
 export type NoticeNode = { kind: "notice"; id: string; text: string; kept?: string; opens?: true };
 // Auto chose a model for a crew member, or switched part-way: which, under what preference, and why.
 export type RouteNode = { kind: "route"; id: string; who: string; model: string; effort?: string; choice: string; reason: string; switched: boolean; time?: string };
-const notice = (id: string, kept: string): NoticeNode => ({ kind: "notice", id, text: shown(kept), kept });
+// The camp once began a notice with an emoji ("🗺️ One step…"); conversations kept from then still have them,
+// so one at the front is dropped here and every notice reads the same, old or new.
+const LEAD_MARK = /^\p{Extended_Pictographic}\uFE0F?\s+/u;
+const notice = (id: string, said: string): NoticeNode => { const kept = said.replace(LEAD_MARK, ""); return { kind: "notice", id, text: shown(kept), kept }; };
 export type SysNode = { kind: "sys"; id: string; text: string };
 export type SteerNode = { kind: "steer"; id: string; text: string }; // what you said to it while it worked
 // listed: an approved plan whose steps are shown as the live list under it (so the card itself folds its text away).
@@ -143,7 +146,7 @@ function place(s: FeedState, node: FeedNode, questId?: string, expeditionId?: st
 // (reading up, handing in the plan), so the run reads from what it set out to do. Only a run's
 // first: a later one (a new plan after you steered it) stays where it was said, like any notice.
 // Runs kept before the camp marked that line are known by how it reads.
-const OPENED = /^🗺️ One step, so started without asking: /;
+const OPENED = /^(?:🗺️ )?One step, so started without asking: /; // with the mark, as kept conversations have it, or without
 const opens = (e: EventOf<"notice">) => !e.questId && (!!e.opens || OPENED.test(e.text));
 function placeOpening(s: FeedState, node: NoticeNode, expeditionId?: string) {
   const exp = expeditionId ? s.open[expeditionId] : undefined;

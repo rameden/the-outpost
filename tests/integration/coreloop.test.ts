@@ -181,7 +181,7 @@ test("a fix to a step's work goes back to whoever did it, with their own transcr
   assert.equal(firstAsk({ messages: scribe[1] }), firstAsk({ messages: scribe[0] }), "starting from the brief it was first given");
   assert.match(JSON.stringify(scribe[1][1].content), /Wrote the page\./, "its own report is still there");
   assert.match(JSON.stringify(scribe[1][2].content), /you finished this work[\s\S]*the heading is wrong: fix it/);
-  assert.ok(noticed(/↩ Scribe picks step 1's work back up/));
+  assert.ok(noticed(/^Scribe picks step 1's work back up/));
   const scout = api.seen.filter((s) => s.who === "Scout").map((s) => s.body.messages.length);
   assert.deepEqual(scout, [1, 1], "someone else sent after that step starts fresh");
   const reports = api.seen.filter((s) => s.who === "Quartermaster").map((s) => lastToolResults(s.body)).join("\n");

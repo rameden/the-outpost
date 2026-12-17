@@ -313,7 +313,7 @@ export function curatorTick(now: number, o: { busy: boolean; asked: number; idle
   const pass = curate(now, cfg);
   if (pass.archived.length) {
     emit({ type: "notice", who: "Curator", emoji: "🗄️", depth: 0,
-      text: `🗄️ ${pass.archived.length === 1 ? "A skill nobody has used" : `${pass.archived.length} skills nobody has used`} in ${cfg.archiveDays} days moved to the archive: ${pass.archived.join(", ")}. Restore from Settings → Skills.` });
+      text: `${pass.archived.length === 1 ? "A skill nobody has used" : `${pass.archived.length} skills nobody has used`} in ${cfg.archiveDays} days moved to the archive: ${pass.archived.join(", ")}. Restore from Settings → Skills.` });
   }
   return pass;
 }
