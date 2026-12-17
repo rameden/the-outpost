@@ -16,6 +16,19 @@
 //                            the system's) says, or switched off. Your own settings are yours and
 //                            stay: git-lfs, your credential helper, your signing key.
 //
+// The second layer has to read the config to know the names in it (a filter's, a diff driver's, a
+// remote's: git has no setting that switches them all off). When it can't be read (git config
+// fails, takes too long, or lists more than is taken), there is no answer, and no answer isn't "it
+// names nothing": the lookup says so (gitUnread), and gitSafe makes no environment from that. It
+// throws GitRefused, so the git command isn't started at all. That is the one place every caller
+// goes through, so one that swallows a failed lookup still can't run git there.
+//
+// What is left open: the lookup and the command are two processes. Something still running that
+// can write the repository's config (or a file it includes, or can put another folder in its
+// place) may add a filter between them, and git then runs it. Settings in the environment can
+// only undo names that are known, so this can't be closed from here; it would take running that
+// git in the sandbox as well, or not at all while a sandboxed process is alive.
+//
 // Aliases need nothing: git never lets one stand in for a command of its own, and those are all
 // the camp runs.
 //
@@ -35,13 +48,27 @@ export type GitSafe = {
 };
 export type GitSetting = [key: string, value: string];
 
+// What a lookup answers when the repository's config couldn't be read: one entry that is no
+// setting (git has no key without a section, so a config can't hold it), with why as its value.
+const UNREAD = "!unread";
+const unread = (dir: string, why: string): GitSetting[] => [[UNREAD, `git wasn't run in ${dir}: the repository's git settings couldn't be read (${why}), so nothing could keep the programs they name from running.`]];
+// Why git can't be run with these settings (they are no settings: the lookup failed), or null.
+export const gitUnread = (more: GitSetting[]): string | null => more.find(([key]) => key === UNREAD)?.[1] ?? null;
+// Thrown in place of an environment for a repository whose settings couldn't be read.
+export class GitRefused extends Error {
+  constructor(why: string) { super(why); this.name = "GitRefused"; }
+}
+
 // These would name a program to run, or point git at another repository or config.
 const UNSET = ["GIT_EXTERNAL_DIFF", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND"];
 const UNSET_OFFLINE = ["GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS"];
 
 // `env` with git made safe to run in a folder whose git config it can't trust. `more` adds
-// settings for one call (gitRepoOverrides). A new object: `env` is left as it was.
+// settings for one call (gitRepoOverrides); when that lookup had no answer this throws GitRefused,
+// and there is nothing to run git under. A new object: `env` is left as it was.
 export function gitSafe(env: NodeJS.ProcessEnv, more: GitSetting[] = [], o: GitSafe = {}): NodeJS.ProcessEnv {
+  const why = gitUnread(more);
+  if (why !== null) throw new GitRefused(why);
   const out: NodeJS.ProcessEnv = { ...env, GIT_PAGER: "cat", PAGER: "cat", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_EDITOR: ":", GIT_SEQUENCE_EDITOR: ":" };
   for (const name of [...UNSET, ...(o.network ? [] : UNSET_OFFLINE)]) delete out[name];
   const pairs: GitSetting[] = [
@@ -150,36 +177,55 @@ function overridesFrom(entries: { yours: boolean; key: string; value: string }[]
 // The environment for one git command in `dir`: gitSafe(env), with the repository's settings
 // undone when the command is one that could run them. The lookup reads under the same
 // environment, so settings you gave in it (a credential helper for one push) count as yours.
+// Rejects with GitRefused when those settings couldn't be read: the command isn't to be run.
 export async function gitSafeFor(dir: string, args: string[], env: NodeJS.ProcessEnv, o: GitSafe = {}): Promise<NodeJS.ProcessEnv> {
   const base = gitSafe(env, [], o);
   if (!gitNeedsOverrides(args, o)) return base;
-  const more = await gitRepoOverrides(dir, base).catch(() => [] as GitSetting[]);
+  const more = await gitRepoOverrides(dir, base);
   return more.length ? gitSafe(env, more, o) : base;
 }
 
 const LIST = (scoped: boolean) => ["config", ...(scoped ? ["--show-scope"] : []), "-z", "--list"];
 const READING = { timeout: 8000, maxBuffer: 16_000_000, encoding: "utf8" as const };
 
+// How one `git config --list` went. `none`: git never started (the folder isn't there, or git
+// isn't on this machine), so there's nothing to read and the command itself can't start either.
+// `why`: it started and gave no whole answer. `again`: it ended by itself with an error, which a
+// git too old for --show-scope does, so the list is asked for once more without scopes.
+type Listed = { out: string } | { none: true } | { why: string; again: boolean };
+type Failed = Error & { code?: unknown; status?: unknown; killed?: boolean; signal?: unknown };
+const NOT_STARTED = new Set(["ENOENT", "ENOTDIR", "EACCES"]);
+function listed(err: Failed | null, stdout: unknown, stderr: unknown): Listed {
+  if (!err) return { out: String(stdout ?? "") };
+  const code = err.code;
+  if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" || code === "ENOBUFS") return { why: `the list is over ${READING.maxBuffer / 1_000_000} MB`, again: false };
+  if (code === "ETIMEDOUT" || err.killed) return { why: `listing them took over ${READING.timeout / 1000} seconds`, again: false };
+  if (typeof code === "string" && NOT_STARTED.has(code)) return { none: true };
+  if (err.signal) return { why: `git config was stopped (${String(err.signal)})`, again: false };
+  if (typeof code === "number" || typeof err.status === "number") return { why: String(stderr ?? "").trim().split("\n")[0].slice(0, 200) || "git config failed", again: true };
+  return { why: err.message.split("\n")[0], again: false };
+}
+const again = (l: Listed) => "why" in l && l.again;
+const settings = (dir: string, l: Listed, scoped: boolean): GitSetting[] =>
+  ("out" in l ? overridesFrom(parse(l.out, scoped)) : "none" in l ? [] : unread(dir, l.why));
+
 // The settings to add for a git command in `dir`, read under `env` (itself from gitSafe, so the
 // lookup runs nothing; it carries GIT_DIR when the repository isn't the folder's own). A folder
-// that isn't a repository has none.
-export function gitRepoOverrides(dir: string, env: NodeJS.ProcessEnv): Promise<GitSetting[]> {
-  const list = (scoped: boolean) => new Promise<{ out: string; failed: boolean }>((done) => {
-    execFile("git", LIST(scoped), { cwd: dir, env, ...READING }, (err, stdout) => done({ out: String(stdout ?? ""), failed: !!err }));
+// that isn't a repository has none. A repository whose config couldn't be read has no answer:
+// what comes back then is no list of settings (gitUnread says why), and gitSafe throws on it.
+// Neither of these throws or rejects.
+export async function gitRepoOverrides(dir: string, env: NodeJS.ProcessEnv): Promise<GitSetting[]> {
+  const list = (scoped: boolean) => new Promise<Listed>((done) => {
+    execFile("git", LIST(scoped), { cwd: dir, env, ...READING }, (err, stdout, stderr) => done(listed(err, stdout, stderr)));
   });
-  return (async () => {
-    const scoped = await list(true);
-    if (!scoped.failed) return overridesFrom(parse(scoped.out, true));
-    const plain = await list(false);
-    return plain.failed ? [] : overridesFrom(parse(plain.out, false));
-  })();
+  const first = await list(true);
+  return again(first) ? settings(dir, await list(false), false) : settings(dir, first, true);
 }
 export function gitRepoOverridesSync(dir: string, env: NodeJS.ProcessEnv): GitSetting[] {
-  const list = (scoped: boolean) => {
-    try { return execFileSync("git", LIST(scoped), { cwd: dir, env, stdio: ["ignore", "pipe", "ignore"], ...READING }); } catch { return null; }
+  const list = (scoped: boolean): Listed => {
+    try { return { out: execFileSync("git", LIST(scoped), { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], ...READING }) }; }
+    catch (e) { return listed(e as Failed, "", (e as { stderr?: unknown }).stderr); }
   };
-  const scoped = list(true);
-  if (scoped !== null) return overridesFrom(parse(scoped, true));
-  const plain = list(false);
-  return plain === null ? [] : overridesFrom(parse(plain, false));
+  const first = list(true);
+  return again(first) ? settings(dir, list(false), false) : settings(dir, first, true);
 }

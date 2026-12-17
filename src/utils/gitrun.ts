@@ -2,6 +2,7 @@
 // for themselves. Each says how much output it takes and which environment git runs in (the camp's
 // own, from checkpoints.service.ts), so this file needs nothing of the camp's.
 import { execFile } from "node:child_process";
+import { GitRefused } from "./gitsafe.js";
 
 // What a git command did: whether it worked, its exit code (1 when it failed with no code, as when
 // git couldn't be started), and what it printed to each stream, trimmed. err falls back to the
@@ -17,7 +18,11 @@ export type GitRunner = {
 // env is called for each run, so a change to it shows at once. It's told the folder and the
 // command, and may take a moment to answer (looking at the repository's config, utils/gitsafe.ts).
 export function gitRunner(opts: { maxBuffer: number; env: (cwd: string, args: string[]) => NodeJS.ProcessEnv | Promise<NodeJS.ProcessEnv> }): GitRunner {
-  const git = async (cwd: string, args: string[]) => { const env = await opts.env(cwd, args); return new Promise<GitRan>((done) => {
+  const git = async (cwd: string, args: string[]) => {
+    // (No environment to run it under, when the repository's settings couldn't be read: it failed, saying why.)
+    let env: NodeJS.ProcessEnv;
+    try { env = await opts.env(cwd, args); } catch (e) { if (e instanceof GitRefused) return { ok: false, code: 1, out: "", err: e.message }; throw e; }
+    return new Promise<GitRan>((done) => {
     execFile("git", args, { cwd, encoding: "utf8", maxBuffer: opts.maxBuffer, env }, (error, stdout, stderr) => {
       const code = error ? (typeof (error as { code?: unknown }).code === "number" ? (error as { code: number }).code : 1) : 0;
       done({ ok: !error, code, out: String(stdout ?? "").trim(), err: String(stderr ?? "").trim() || (error?.message ?? "") });

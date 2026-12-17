@@ -626,7 +626,8 @@ export function forkPoint(dir: string, base: string): string | null {
 // or not, and new ones git doesn't ignore. A diff against the working tree runs the repository's clean
 // filters, so those are switched off (gitFilterOverrides), as for the Warden's changed files in repomap.
 export async function changedUnder(dir: string, since = "HEAD"): Promise<string[]> {
-  const env = gitSafeEnv(await gitFilterOverrides(dir).catch(() => [] as [string, string][]));
+  let env: NodeJS.ProcessEnv;
+  try { env = gitSafeEnv(await gitFilterOverrides(dir)); } catch { return []; } // (settings that couldn't be read: git isn't run, as when it fails)
   const git = (args: string[]) => { try { return gitIn(dir, args, env).split("\0").filter(Boolean); } catch { return []; } };
   const diff = since === "HEAD" ? ["diff", "--name-only", "-z", "--relative", "HEAD"] : ["diff", "--name-only", "-z", "--relative", "--diff-filter=ACMR", since];
   const files = [...git([...diff, "--", "."]), ...git(["ls-files", "-z", "--others", "--exclude-standard", "--", "."])];

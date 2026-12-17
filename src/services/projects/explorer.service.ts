@@ -199,7 +199,7 @@ const run = (cwd: string, args: string[], filters = false) => new Promise<string
   void (filters ? gitFilterOverrides(cwd) : Promise.resolve([])).then((more) => {
     execFile("git", args, { cwd, timeout: 8000, maxBuffer: 8 * 1024 * 1024, env: gitSafeEnv(more) },
       (err, stdout) => done(err ? "" : String(stdout)));
-  });
+  }).catch(() => done("")); // (settings that couldn't be read: no environment, so git isn't run, utils/gitsafe.ts)
 });
 
 // Files under the folder whose path matches what was typed, best first. Git's own list is used

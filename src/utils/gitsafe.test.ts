@@ -4,10 +4,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitNeedsOverrides, gitRepoOverrides, gitRepoOverridesSync, gitSafe, gitSafeFor } from "./gitsafe.ts";
+import { GitRefused, gitNeedsOverrides, gitRepoOverrides, gitRepoOverridesSync, gitSafe, gitSafeFor, gitUnread } from "./gitsafe.ts";
 
 const top = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-gitsafe-")));
 after(() => rmSync(top, { recursive: true, force: true }));
@@ -242,4 +242,116 @@ test("gitSafeFor with signing: true applies repo overrides to commit-tree even w
   assert.equal(raw(dir, ["config", "--get", "gpg.ssh.program"], env).out.trim(), "ssh-keygen");
   assert.equal(raw(dir, ["config", "--get", "gpg.ssh.defaultKeyCommand"], env).out.trim(), "");
   assert.deepEqual(ran(), [], "nothing hostile ran");
+});
+
+// A repository whose own config names a clean filter for its one changed file, with whatever
+// `more` adds to that config: what a sandboxed command could make in a temp folder and move in.
+function filtered(name: string, more: string): string {
+  const dir = join(top, name);
+  mkdirSync(dir);
+  plain(dir, "init", "-q");
+  writeFileSync(join(dir, "a.txt"), "one\n");
+  plain(dir, "add", "-A"); plain(dir, "commit", "-qm", "first");
+  plain(dir, "config", "filter.trip.clean", trip("filter-clean"));
+  writeFileSync(join(dir, ".gitattributes"), "*.txt filter=trip\n");
+  writeFileSync(join(dir, "a.txt"), "two\n");
+  // Plain git, first, so the checks below mean something: the filter does run.
+  forget();
+  raw(dir, ["diff"], yours);
+  assert.deepEqual(ran(), ["filter-clean"], "plain git runs the filter");
+  forget();
+  appendFileSync(join(dir, ".git/config"), more);
+  return dir;
+}
+// One git command the way every caller runs it: the environment from gitSafeFor, then git under
+// it. `refused` when there was no environment to run it under.
+async function guarded(dir: string, args: string[], env = yours): Promise<{ refused?: Error; ok?: boolean; out?: string }> {
+  let safe: NodeJS.ProcessEnv;
+  try { safe = await gitSafeFor(dir, args, env); } catch (e) { return { refused: e as Error }; }
+  return raw(dir, args, safe);
+}
+
+test("a repository whose config is too large to list: its filter doesn't run", async () => {
+  const dir = filtered("huge", `[pad]\n\tv = ${"a".repeat(17_000_000)}\n`);
+  for (const args of [["status"], ["diff"], ["add", "-A"]]) {
+    const r = await guarded(dir, args);
+    assert.deepEqual(ran(), [], `git ${args.join(" ")} ran nothing of the repository's`);
+    assert.ok(r.refused instanceof GitRefused, `git ${args.join(" ")} wasn't run`);
+    assert.match(r.refused.message, /settings couldn't be read \(the list is over 16 MB\)/);
+    assert.ok(r.refused.message.includes(dir), "it names the folder");
+  }
+  // The lookup itself answers (it doesn't throw), and the answer is no list of settings.
+  const env = gitSafe(yours);
+  const got = await gitRepoOverrides(dir, env);
+  assert.match(gitUnread(got) ?? "", /over 16 MB/);
+  assert.deepEqual(gitRepoOverridesSync(dir, env), got);
+  // So a caller that takes a failed lookup for "nothing to switch off" still can't run git there.
+  const swallowed = await gitRepoOverrides(dir, env).catch(() => []);
+  assert.throws(() => gitSafe(yours, swallowed), GitRefused);
+  assert.throws(() => gitSafe(yours, [["core.quotePath", "false"], ...swallowed]), GitRefused, "nor one that adds settings of its own");
+  // The plumbing that reads no working file needs no lookup, and still runs.
+  assert.match((await guarded(dir, ["rev-parse", "HEAD"])).out ?? "", /^[0-9a-f]{40}\n$/);
+  assert.equal(gitUnread([["core.pager", "cat"]]), null);
+});
+
+test("a repository whose config git can't parse: refused with what git said", async () => {
+  const dir = filtered("broken", "[filter \"trip\n");
+  const r = await guarded(dir, ["status"]);
+  assert.ok(r.refused instanceof GitRefused);
+  assert.match(r.refused.message, /settings couldn't be read \(fatal: bad config line \d+ in file/);
+  assert.match(gitUnread(gitRepoOverridesSync(dir, gitSafe(yours))) ?? "", /bad config line/);
+  assert.deepEqual(ran(), []);
+});
+
+test("a config that takes too long to list: refused, without asking a second time", async () => {
+  const dir = filtered("slow", "");
+  // A git that never answers `config` (a config that takes git that long to read can't be made
+  // quickly; the lookup can't tell the difference). It notes each time it was asked.
+  const bin = join(top, "slow-bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\necho asked >> "${join(top, "slow-asked")}"\nexec sleep 30\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  const env = { ...gitSafe(yours), PATH: `${bin}:${process.env.PATH}` };
+  const started = Date.now();
+  const pending = gitRepoOverrides(dir, env);          // (both at once: the two wait the same 8 seconds)
+  const sync = gitRepoOverridesSync(dir, env);
+  const got = await pending;
+  assert.match(gitUnread(got) ?? "", /listing them took over 8 seconds/);
+  assert.deepEqual(sync, got);
+  assert.ok(Date.now() - started < 14_000, "one wait each, not two");
+  assert.equal(readFileSync(join(top, "slow-asked"), "utf8").trim().split("\n").length, 2, "asked once each");
+  assert.throws(() => gitSafe(yours, got), GitRefused);
+});
+
+test("ordinary repositories, and folders that aren't one, still work", async () => {
+  // A repository that names nothing, with your own filter in use: git runs, and so does yours.
+  const dir = join(top, "ordinary");
+  mkdirSync(dir);
+  plain(dir, "init", "-q");
+  writeFileSync(join(dir, ".gitattributes"), "*.mine filter=mine\n");
+  writeFileSync(join(dir, "b.mine"), "one\n");
+  plain(dir, "add", "-A"); plain(dir, "commit", "-qm", "first");
+  writeFileSync(join(dir, "b.mine"), "two\n");
+  forget();
+  assert.deepEqual(await gitRepoOverrides(dir, gitSafe(yours)), []);
+  const status = await guarded(dir, ["status", "--porcelain"]);
+  assert.equal(status.refused, undefined);
+  assert.match(status.out ?? "", /^ M b\.mine$/m);
+  assert.deepEqual(ran(), ["your-filter"]);
+  // A repository that names a filter of its own: that one is off, and git still runs.
+  const named = filtered("named-filter", "");
+  const diff = await guarded(named, ["diff"]);
+  assert.equal(diff.refused, undefined);
+  assert.match(diff.out ?? "", /^\+two$/m);
+  assert.deepEqual(ran(), []);
+  // A folder with no repository: nothing to switch off, and git says what it always says.
+  const bare = join(top, "no-repository");
+  mkdirSync(bare);
+  const none = await guarded(bare, ["status"]);
+  assert.equal(none.refused, undefined);
+  assert.match(none.out ?? "", /not a git repository/);
+  // A folder that isn't there: git can't start in it, so there is nothing to refuse.
+  assert.deepEqual(await gitRepoOverrides(join(top, "nowhere"), gitSafe(yours)), []);
+  assert.deepEqual(gitRepoOverridesSync(join(top, "nowhere"), gitSafe(yours)), []);
+  assert.equal((await guarded(join(top, "nowhere"), ["status"])).refused, undefined);
 });
