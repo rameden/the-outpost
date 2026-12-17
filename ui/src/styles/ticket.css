@@ -1,22 +1,9 @@
-/* ---------- Starting a ticket, step by step ---------- */
-/* The part's Dialog, made wide and tall enough for the steps: the form inside it scrolls. */
-.pc-dialog:has(> .pc-dialog__body > .wizard) { width: min(760px, calc(100vw - 32px)); }
-.pc-dialog__foot:has(.wizard-back) .wizard-back { margin-right: auto; }
-.wizard { display: grid; gap: 14px; align-content: start; height: min(520px, calc(100dvh - 200px)); overflow-y: auto; padding: 2px; }
-.wizard.dragging { outline: 2px dashed var(--accent); outline-offset: -2px; }
-.wizard-summary-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wizard-body section { display: grid; gap: 12px; align-content: start; }
-.wizard-body h3 { margin: 4px 0 -6px; font: 600 14px var(--sans); }
-.wizard-extras { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-.wizard-link { flex: 1 1 260px; display: flex; gap: 6px; min-width: 0; }
-.wizard-link .pc-input { flex: 1; min-width: 0; }
-.wizard-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 4px 0 8px; }
-.wizard-list { display: grid; gap: 2px; }
-.wizard-list .jira-item { border: 2px solid transparent; border-radius: var(--radius-sm); }
-.wizard-list .jira-item.on { border-color: var(--accent); }
-.wizard-criteria { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.wizard-criteria li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; align-items: center; }
-.wizard-brief { font: 13px/1.55 var(--sans); resize: vertical; }
+/* ---------- Starting a ticket, step by step (TicketWizard.tsx, on the part's Wizard) ---------- */
+/* Each step fills the wizard's body, so a file dropped anywhere on the details step is taken. */
+.ticket-step { flex: 1 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.ticket-step .pc-setnote { margin: 0; }
+.ticket-step--where { gap: 8px; }
+.ticket-step--drop { outline: 2px dashed var(--accent); outline-offset: 4px; }
 
 .wiki-page .wiki-blurb { margin: -4px 0 8px; }
 .wiki-page .wiki-search { max-width: 420px; margin-left: max(0px, calc((100% - 860px) / 2)); margin-right: auto; } /* at the column's own left edge, like everything under it */
@@ -98,12 +85,3 @@
 .work-card-fold > .work-card-name { grid-column: 2; }
 .work-card-now { grid-column: 2; font: 12px/1.4 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-card-now.changed { text-decoration: underline solid var(--accent) 2px; text-underline-offset: 4px; }
-/* The ticket wizard's Where step: the project as a card, then a card for each of its folders. */
-.wizard-where { display: grid; gap: 8px; }
-.wizard-project { border-color: var(--border-strong); }
-.wizard-project .work-choices { padding: 0 4px 2px 20px; }
-.wizard-wt { grid-template-columns: auto minmax(0, 1fr); }
-.work-branch-input { min-width: 0; margin-right: 8px; padding: 3px 2px; border: 0; border-bottom: 2px solid var(--accent); border-radius: 0; background: none; color: var(--text); font: 500 12px var(--mono); }
-.work-branch-input:focus-visible { outline: none; background: var(--surface-2); }
-.work-branch-input::placeholder { color: var(--text); } /* the name it will have, unless you type another */
-.work-branch-input:disabled, .work-branch-input:disabled::placeholder { border-bottom-color: var(--border); color: var(--muted); }

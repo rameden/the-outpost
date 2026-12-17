@@ -14,9 +14,6 @@
  "components/Markdown.tsx": {
   "table": 1
  },
- "components/TicketWizard.tsx": {
-  "button": 4
- },
  "egg/Sortie.tsx": {
   "button": 1
  },

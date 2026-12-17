@@ -1,11 +1,9 @@
 /* Where each skeleton (components/Skeleton.tsx, the catalog's) sits. A place sets --bone-h for the
-   height of its bones, and gives the bones a shape of their own with a class (bone-card, bone-facts). */
+   height of its bones, and gives the bones a shape of their own with a class (bone-card). */
 .home-week-day .pc-skeleton { gap: 6px; margin-top: 4px; --bone-h: 18px; }
 .home-week-cals-menu .pc-skeleton { min-width: 160px; padding: 4px 0; }
 .jira-grid .skeleton-card { pointer-events: none; gap: 10px; }
-.jira-body .pc-skeleton { gap: 10px; }
-.bone-card, .bone-facts { display: block; }
-.bone-facts { --bone-h: 54px; }
+.bone-card { display: block; }
 .home-skeleton { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .bone-card { --bone-h: 64px; }
 .menu-skeleton { padding: 6px 10px; }

@@ -635,17 +635,16 @@ tsx = swap(tsx, "  /** idle (faint, the default), live (green) or warn (red). */
   "  /** idle (faint, the default), live (green) or warn (red). */\n  tone?: \"idle\" | \"live\" | \"warn\";\n  /** App patch (parts-sync.ts). Any CSS colour or token, for a state the tones don't cover. */\n  color?: string;\n}\n\n/** A 7px round mark", "Dot's props");
 tsx = swap(tsx, "export function Dot({ tone = \"idle\" }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} aria-hidden=\"true\" />;",
   "export function Dot({ tone = \"idle\", color }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} style={color ? { background: color } : undefined} aria-hidden=\"true\" />;", "Dot");
-// Stepper: the ticket wizard (components/TicketWizard.tsx) draws every step as a button, the current one too, with
-// those past the furthest reached disabled, and holds every step still while the work starts. The catalog's
-// Stepper takes reached itself now, but makes only the steps behind you buttons, and leaves busy to its caller
-// (Wizard drops onStep). With disabled given, the app's way; without it, the catalog's. Drop this once the
-// ticket wizard is on the catalog's Wizard.
-tsx = swap(tsx, "  /** The furthest step they've been to, from 0. With onStep, any step up to it can be gone back to, even one after the current. */\n  reached?: number;\n}",
-  "  /** The furthest step they've been to, from 0. With onStep, any step up to it can be gone back to, even one after the current. */\n  reached?: number;\n  /** App patch (parts-sync.ts): no step can be pressed just now. Given at all, every step is a button, and those past reached are disabled. */\n  disabled?: boolean;\n}", "Stepper's props");
-tsx = swap(tsx, 'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached }: StepperProps) {',
-  'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached, disabled }: StepperProps) {', "Stepper's signature");
-tsx = swap(tsx, '{onStep && i !== current && (state === "done" || (reached !== undefined && i <= reached))\n              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>',
-  '{onStep && (disabled !== undefined || (i !== current && (state === "done" || (reached !== undefined && i <= reached))))\n              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (disabled !== undefined && reached !== undefined && i > reached)} onClick={() => onStep(i)}>', "Stepper's buttons");
+// WorkCard (PC-105): the ticket wizard's Where step says on hover what the project card is and what pressing it
+// does, and what each folder's switch leaves out, as the app's own cards did.
+tsx = swap(tsx, "  /** Usually WorkPick rows in a radiogroup. */\n  children?: React.ReactNode;\n}",
+  "  /** Usually WorkPick rows in a radiogroup. */\n  children?: React.ReactNode;\n  /** App patch (parts-sync.ts). A tooltip on the head: what the card is, and what pressing it does. */\n  title?: string;\n  /** App patch (parts-sync.ts). A tooltip on the switch: what turning it off leaves out. */\n  useTitle?: string;\n}", "WorkCard's props");
+tsx = swap(tsx, "export function WorkCard({ icon, name, now, changed, tag, on = true, onUse, open, onFold, note, lead, children }: WorkCardProps) {",
+  "export function WorkCard({ icon, name, now, changed, tag, on = true, onUse, open, onFold, note, lead, children, title, useTitle }: WorkCardProps) {", "WorkCard's signature");
+tsx = swap(tsx, '<button type="button" className="pc-workcard__fold" aria-expanded={!!open} onClick={onFold}>{inner}',
+  '<button type="button" className="pc-workcard__fold" aria-expanded={!!open} title={title} onClick={onFold}>{inner}', "WorkCard's fold");
+tsx = swap(tsx, ': <div className="pc-workcard__fold">{inner}</div>}', ': <div className="pc-workcard__fold" title={title}>{inner}</div>}', "WorkCard's head");
+tsx = swap(tsx, 'checked={on} role="switch" onChange={e => onUse(e.target.checked)}', 'checked={on} role="switch" title={useTitle} onChange={e => onUse(e.target.checked)}', "WorkCard's switch");
 // FolderAdd (PC-106, for the project dialog): the pack's word in "What the crew can do in it".
 tsx = swap(tsx, "  choosing?: boolean;\n  onCancel?: () => void;\n}",
   "  choosing?: boolean;\n  onCancel?: () => void;\n  /** App patch (parts-sync.ts). The pack's words: { crew: \"staff\" }. */\n  words?: PackWords;\n}", "FolderAdd's props");
@@ -803,8 +802,6 @@ if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask-
 .pc-ask--folded .pc-disc[data-open] .pc-disc__sum > code { visibility: hidden; }
 .pc-ask--folded .pc-disc__body:not([hidden]) { display: flex; flex-direction: column; gap: 10px; padding-bottom: 3px; }
 .pc-ask--resolved.pc-ask--held {`, "AskCard's resolved rule");
-// Stepper: a step past the one reached can't be pressed (see the Stepper patch above).
-if (!css.includes(".pc-stepper__btn:disabled")) css = swap(css, ".pc-stepper__btn:hover .pc-stepper__label {", ".pc-stepper__btn:disabled { cursor: default; }\n.pc-stepper__btn:disabled:hover .pc-stepper__label { text-decoration: none; }\n.pc-stepper__btn:hover .pc-stepper__label {", "Stepper's disabled step");
 if (/^(body|html|:root|\*)\b/m.test(css)) throw new Error("The catalog's stylesheet styles the page itself now: take that rule out by hand.");
 // The log's rows in the app (QuestRow, QuestTag, PlanList and Message above): a row with a control beside it,
 // the run's total, a count in red, the rows under a plan drawn as a trail, and the colour of someone added
