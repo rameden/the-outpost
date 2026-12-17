@@ -5,7 +5,7 @@ import { costWords } from "../../../src/shared/runners.ts";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { say } from "../services/bus.service.ts";
 import { api, errorText, outputUrl } from "../services/api.service.ts";
-import { liveKey, type CrewStatus } from "../feed/reducer.ts";
+import { liveEnd, liveKey, type CrewStatus } from "../feed/reducer.ts";
 import { useFeed, type FeedStore, type RunEvent } from "../feed/store.ts";
 import { cClass, clock, cx, dayLabel, isImagePath, kTok, leadEmoji, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -100,11 +100,14 @@ function liveReducer(s: Live, a: LiveAction): Live {
     const { [key]: _done, ...rest } = open;
     open = rest;
   }
-  if (e.type === "tool") {
-    const { [liveKey(e)]: _done, ...rest } = open;
+  // A tool call, a retry after a cut-off reply, Auto switching model: the feed's rule (liveEnd).
+  const end = liveEnd(e);
+  if (end && "who" in e && typeof e.who === "string" && open[liveKey(e)]) {
+    const { [liveKey(e)]: id, ...rest } = open;
     open = rest;
-    items = [...items, { kind: "tool", id: next++, tool: e.tool, input: e.input }];
+    items = end === "drop" ? items.filter((it) => it.id !== id) : items.map((it) => (it.id === id && it.kind === "agent" ? { ...it, streaming: false } : it));
   }
+  if (e.type === "tool") items = [...items, { kind: "tool", id: next++, tool: e.tool, input: e.input }];
   return { items, open, next };
 }
 

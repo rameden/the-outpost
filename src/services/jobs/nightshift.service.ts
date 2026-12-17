@@ -36,6 +36,11 @@
 // "Idle" is: nothing running or queued, and you haven't asked for anything in the last half hour.
 // When you last asked is kept in camp/night/asked.json, so a restart doesn't forget it.
 //
+// The record is written as the shift starts and again after each chore, so a shift cut off part-way
+// (a restart, the outpost going down) carries on from the next chore when it's started again that
+// night: what's done isn't done twice. A night is started at most NIGHT_TRIES times: one whose record
+// can't be written fails before its first chore, and after its last try it waits for the next night.
+//
 // Next morning Today shows a "While you were away" card built from the nights you haven't seen
 // yet (nightPage). A night that found nothing new shows no card.
 
@@ -67,6 +72,7 @@ const TIDY_CALLS = MAX_CALLS - ENGINE_CALLS; // of those, the tidies' (the rest 
 const MAX_TIDIES = 3;                  // memories a night drafts a tidy for
 const TIDY_AT = 0.6;                   // of what a prompt loads: past this, a memory is worth a draft overnight
 const LOOK_BACK = 30;                  // nights read back for what's already been listed or tried
+export const NIGHT_TRIES = 3;          // times one night is started, cut off or failed, before it waits for the next
 
 // A note the night moved to the archive (reason "unused", or "missing-path" when it also names a path
 // that's gone). Records from before the archive listed old lines without moving them ("old").
@@ -77,12 +83,16 @@ export type HouseLine = { step: Step; title: string; count: number; bytes: numbe
 // notes: what couldn't be done, in plain words. calls: model calls made. tried: each memory a tidy
 // was attempted for and its size then, so the same text isn't sent again night after night.
 // seen: when you dismissed the morning card. unchecked: the notes whose checklists were reset (their ids).
+// steps: the chores done so far and tries: how often this night was started (finished is "" until it's done).
 // rules: what the rule engine put to you (proposal ids, how many of each outcome, and how many at each
 // automation level: 1 made on its own, 2 held for your veto, 3 asking), when it put anything; shaped:
 // of those, changes to rules in force (optimize and retire); expired: retired rules cleared from the archive.
 export type NightRecord = { day: string; started: string; finished: string; tidied: string[]; stale: StaleLine[]; housekeeping: HouseLine[] | null; notes: string[];
-  calls: number; tried?: Record<string, number>; seen?: string; unchecked?: string[];
+  calls: number; tried?: Record<string, number>; seen?: string; unchecked?: string[]; steps?: NightStep[]; tries?: number;
   rules?: { ids: string[]; rule: number; merge: number; drop: number; levels?: Record<1 | 2 | 3, number>; shaped?: number; expired?: number } };
+
+export type NightStep = "tidies" | "rules" | "archive" | "housekeeping" | "checklists";
+const STEPS: NightStep[] = ["tidies", "rules", "archive", "housekeeping", "checklists"];
 
 const fileOf = (day: string) => posix.join(NIGHT_DIR, `${day}.json`);
 
@@ -106,9 +116,15 @@ export function noteAsked(now = Date.now()) {
 const minutes = (clock: string) => { const [h, m] = clock.split(":").map(Number); return h * 60 + m; };
 const hours = (d: Drive) => ({ on: d.night === true, from: d.nightFrom ?? "01:00", to: d.nightTo ?? "05:00" });
 // Inside the night's hours? They may cross midnight (23:00 to 05:00). The same time twice is no hours at all.
+// On the day the clocks go forward, hours that begin in the skipped hour (02:00 to 03:00, say) never
+// come round by the clock: they begin when the clock jumps instead and last as long as they would have.
 export function inWindow(now: Date, from: string, to: string): boolean {
   const at = now.getHours() * 60 + now.getMinutes(), f = minutes(from), t = minutes(to);
-  return f < t ? at >= f && at < t : f > t ? at >= f || at < t : false;
+  if (f < t ? at >= f && at < t : f > t ? at >= f || at < t : false) return true;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(f / 60), f % 60);
+  if (f === t || start.getHours() * 60 + start.getMinutes() === f) return false; // the hours began as they should
+  const length = ((t - f + 1440) % 1440) * 60_000;
+  return now >= start && now.getTime() < start.getTime() + length;
 }
 // The day a night is filed under: the day its hours began. So 02:00 on the 14th, in hours that
 // run 23:00 to 05:00, is still the night of the 13th. Outside the hours it's simply today.
@@ -125,22 +141,65 @@ export function nightDue(now = new Date(), o: { drive?: Drive; busy?: boolean; a
   if (!h.on || !inWindow(now, h.from, h.to)) return false;
   if (o.busy || now.getTime() - (o.asked ?? lastAsked()) < IDLE_FOR) return false;
   if (o.paused === undefined ? pausedUntil(now.getTime()) : o.paused) return false;
-  return !(o.ran ?? ((day: string) => !!readNight(day)))(nightOf(now, h.from, h.to));
+  return !(o.ran ?? nightDone)(nightOf(now, h.from, h.to));
+}
+
+// Done for the night: finished, or started NIGHT_TRIES times. A try whose record couldn't be written
+// is counted here in memory (failedTries), since nothing on disk can say so.
+const failedTries = new Map<string, number>();
+export function nightDone(day: string): boolean {
+  const r = readRecord(day);
+  return !!r?.finished || Math.max(r?.tries ?? 0, failedTries.get(day) ?? 0) >= NIGHT_TRIES;
+}
+// What a failed shift says, for the page: whether it tries again, and how often it has.
+export function nightFailure(e: unknown, now = new Date()): { text: string; last: boolean } {
+  const h = hours(drive()), day = nightOf(now, h.from, h.to);
+  const tries = Math.max(readRecord(day)?.tries ?? 0, failedTries.get(day) ?? 0);
+  const last = nightDone(day);
+  return { last, text: `The night shift couldn't finish: ${errorLine(e)}. ${last
+    ? `That was ${tries === 1 ? "its one try" : `try ${tries} of ${NIGHT_TRIES}`}, so it waits for the next night.`
+    : `It tries again when the camp is next idle (${tries} of ${NIGHT_TRIES} tries so far).`}` };
 }
 
 // ---------- The record ----------
-export function readNight(day: string): NightRecord | null {
+// As it is on disk, a night still under way included.
+function readRecord(day: string): NightRecord | null {
   if (!DAY.test(day) || !existsSync(fileOf(day))) return null;
   try {
     const r = JSON.parse(readFileSync(fileOf(day), "utf8")) as NightRecord;
     return { ...r, tidied: Array.isArray(r.tidied) ? r.tidied : [], stale: Array.isArray(r.stale) ? r.stale : [], housekeeping: Array.isArray(r.housekeeping) ? r.housekeeping : null, notes: Array.isArray(r.notes) ? r.notes : [] };
   } catch { return null; }
 }
+// A night that's over: finished, or stopped part-way and never to be carried on, because it used its
+// last try or because its hours are past (cut off by a restart or the outpost going down, and not
+// started again before morning). Either says so in its notes, naming the chores that weren't done.
+// One still under way (inside its hours with tries left, or running in this process now) isn't a
+// night to report yet. Once you've seen it, markNightSeen writes it back finished, note and all,
+// so the note is on file once and isn't added again.
+export function readNight(day: string, now = new Date()): NightRecord | null {
+  const r = readRecord(day);
+  if (!r || r.finished) return r;
+  const outOfTries = (r.tries ?? 0) >= NIGHT_TRIES;
+  if (!outOfTries && !hoursPast(day, now)) return null;
+  const left = STEPS.filter((s) => !r.steps?.includes(s));
+  const why = outOfTries ? `was started ${NIGHT_TRIES} times and didn't finish` : "was cut off and its hours ended before it was started again";
+  return { ...r, finished: r.started, notes: [...r.notes, `The night shift ${why}: ${left.join(", ")} ${left.length === 1 ? "wasn't" : "weren't"} done.`] };
+}
+// Are a night's hours over, so nothing will carry it on? Not while its shift runs here, nor while
+// its hours last (the spring-forward rule in inWindow included); after that, once the clock is past
+// where they end: the next day if they cross midnight. Read with the hours as they're set now.
+function hoursPast(day: string, now: Date): boolean {
+  if (working && workingDay === day) return false;
+  const { from, to } = hours(drive());
+  if (inWindow(now, from, to) && nightOf(now, from, to) === day) return false;
+  const [y, m, d] = day.split("-").map(Number), f = minutes(from), t = minutes(to);
+  return now.getTime() >= new Date(y, m - 1, d + (f > t ? 1 : 0), Math.floor(t / 60), t % 60).getTime();
+}
 // The latest nights on record, newest first.
-export function nights(limit = LOOK_BACK): NightRecord[] {
+export function nights(limit = LOOK_BACK, now = new Date()): NightRecord[] {
   let days: string[] = [];
   try { days = readdirSync(NIGHT_DIR).filter((f) => f.endsWith(".json") && DAY.test(f.slice(0, -5))).map((f) => f.slice(0, -5)).sort().reverse().slice(0, limit); } catch { /* no night yet */ }
-  return days.flatMap((d) => readNight(d) ?? []);
+  return days.flatMap((d) => readNight(d, now) ?? []);
 }
 
 const lineKey = (s: { where: string; text: string }) => `${s.where}|${norm(s.text)}`;
@@ -158,85 +217,111 @@ export type NightOptions = {
 
 // Do the night's chores and write its record. Only one runs at a time: a second ask while one is
 // under way gets the same night back.
-let working: Promise<NightRecord> | null = null;
+let working: Promise<NightRecord> | null = null, workingDay = "";
 export function runNight(o: NightOptions = {}): Promise<NightRecord> {
-  return (working ??= shift(o).finally(() => { working = null; }));
+  return (working ??= shift(o).finally(() => { working = null; workingDay = ""; }));
 }
 
 async function shift(o: NightOptions): Promise<NightRecord> {
   const now = o.now ?? new Date();
-  const started = new Date().toISOString();
   const h = hours(drive());
   const day = nightOf(now, h.from, h.to);
-  const earlier = readNight(day);                       // run again for the same night: it's done afresh
-  const before = nights().filter((r) => r.day !== day);
-  const notes: string[] = [];
+  workingDay = day;
+  try { return await chores(o, now, day); } catch (e) { failedTries.set(day, (failedTries.get(day) ?? 0) + 1); throw e; }
+}
+
+async function chores(o: NightOptions, now: Date, day: string): Promise<NightRecord> {
+  // Cut off part-way earlier tonight: it carries on from the chore after the last one recorded. Run
+  // again for a night that finished (by hand): it's done afresh.
+  const earlier = readRecord(day);
+  const going = earlier && !earlier.finished ? earlier : null;
+  const done = new Set(going?.steps ?? []);
+  const before = nights(LOOK_BACK, now).filter((r) => r.day !== day);
+  let record: NightRecord = going ? { ...going, tries: (going.tries ?? 0) + 1 }
+    : { day, started: new Date().toISOString(), finished: "", tidied: earlier?.tidied ?? [], stale: [], housekeeping: null, notes: [], calls: 0, steps: [], tries: 1 };
+  const notes = [...record.notes];
+  // Written before the first chore (so a record that can't be written costs nothing) and after each.
+  const save = (step?: NightStep, part: Partial<NightRecord> = {}) => {
+    record = { ...record, ...part, notes: [...notes], ...(step ? { steps: [...(record.steps ?? []), step] } : {}) };
+    mkdirSync(NIGHT_DIR, { recursive: true });
+    writeJsonAtomic(fileOf(day), record);
+  };
+  save();
 
   // a. Drafts of memory tidies, the fullest memory first. Every model call goes through `counted`,
   // which hands back nothing once the night's calls are spent: the draft so far is what's proposed.
-  let calls = 0;
+  let calls = record.calls;
   const counted = (ask: Ask, most = MAX_CALLS): Ask => async (system, prompt, max) => { if (calls >= most) return ""; calls++; return ask(system, prompt, max); };
   const paused = o.paused === undefined ? pausedUntil() : o.paused;
   const tidied: string[] = [], tried: Record<string, number> = {};
-  try {
-    const waiting = new Set(proposals().flatMap((p) => (p.kind === "tidy" ? [p.where] : [])));
-    const lastTried = (where: string) => before.find((r) => r.tried?.[where] !== undefined)?.tried?.[where];
-    const full = memoryOverview()
-      .filter((p) => p.size > p.limit * TIDY_AT && p.lines.length >= 4 && !waiting.has(p.where) && lastTried(p.where) !== p.size)
-      .sort((a, b) => b.size / b.limit - a.size / a.limit).slice(0, MAX_TIDIES);
-    if (full.length && paused) notes.push(`Your usage limit was used up, so no shorter version was drafted for ${full.map((p) => p.name).join(", ")}.`);
-    else for (const p of full) {
-      if (calls >= TIDY_CALLS) { notes.push(`${p.name} wasn't looked at: the night's ${TIDY_CALLS} model calls for tidying were used up. It comes up again another night.`); continue; }
-      tried[p.where] = p.size;
-      const project = p.kind === "project" ? p.where.slice("project:".length) : undefined;
-      try {
-        await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project })), TIDY_CALLS));
-        tidied.push(p.where);
-      } catch (e) { notes.push(`No shorter version was drafted for ${p.name}: ${errorLine(e)}`); }
-    }
-  } catch (e) { notes.push(`The memories couldn't be read for tidying: ${errorLine(e)}`); }
+  if (!done.has("tidies")) {
+    try {
+      const waiting = new Set(proposals().flatMap((p) => (p.kind === "tidy" ? [p.where] : [])));
+      const lastTried = (where: string) => before.find((r) => r.tried?.[where] !== undefined)?.tried?.[where];
+      const full = memoryOverview()
+        .filter((p) => p.size > p.limit * TIDY_AT && p.lines.length >= 4 && !waiting.has(p.where) && lastTried(p.where) !== p.size)
+        .sort((a, b) => b.size / b.limit - a.size / a.limit).slice(0, MAX_TIDIES);
+      if (full.length && paused) notes.push(`Your usage limit was used up, so no shorter version was drafted for ${full.map((p) => p.name).join(", ")}.`);
+      else for (const p of full) {
+        if (calls >= TIDY_CALLS) { notes.push(`${p.name} wasn't looked at: the night's ${TIDY_CALLS} model calls for tidying were used up. It comes up again another night.`); continue; }
+        tried[p.where] = p.size;
+        const project = p.kind === "project" ? p.where.slice("project:".length) : undefined;
+        try {
+          await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project })), TIDY_CALLS));
+          tidied.push(p.where);
+        } catch (e) { notes.push(`No shorter version was drafted for ${p.name}: ${errorLine(e)}`); }
+      }
+    } catch (e) { notes.push(`The memories couldn't be read for tidying: ${errorLine(e)}`); }
+    save("tidies", { tidied: [...new Set([...record.tidied, ...tidied])], calls, ...(Object.keys(tried).length ? { tried } : {}) });
+  }
 
   // a2. The rule engine, after the tidies (so it sees what they left waiting): its own share of the
   // night's calls, none while your usage limit is used up (drops need no model, so those still come).
-  let rules: NightRecord["rules"];
-  if (o.engine !== false) {
-    try {
-      const r = await runRuleEngine({ ...(o.engine || {}), ...(o.ask ? { ask: o.ask } : {}), calls: paused ? 0 : ENGINE_CALLS, most: NIGHT_MOST });
-      calls += r.calls;
-      if (r.ids.length || r.expiry.expired) rules = { ids: r.ids, ...r.find.proposed, levels: r.levels, shaped: r.shape.ids.length, expired: r.expiry.expired };
-    } catch (e) { notes.push(`The rule engine couldn't look for rules: ${errorLine(e)}`); }
+  if (!done.has("rules")) {
+    let rules: NightRecord["rules"];
+    if (o.engine !== false) {
+      try {
+        const r = await runRuleEngine({ ...(o.engine || {}), ...(o.ask ? { ask: o.ask } : {}), calls: paused ? 0 : ENGINE_CALLS, most: NIGHT_MOST });
+        calls += r.calls;
+        if (r.ids.length || r.expiry.expired) rules = { ids: r.ids, ...r.find.proposed, levels: r.levels, shaped: r.shape.ids.length, expired: r.expiry.expired };
+      } catch (e) { notes.push(`The rule engine couldn't look for rules: ${errorLine(e)}`); }
+  }
+  save("rules", { calls, ...(rules ? { rules } : {}) });
   }
 
   // b. The note archive, after the rule engine (so a note it just made evidence of stays): what nobody
   // used in its age limit moves to the archive, one level-1 change each, until the levels say to wait;
   // when they won't archive on their own at all, it's put to you, one proposal a place.
-  let stale: StaleLine[] = [];
-  try {
-    const r = archiveDue(now.getTime());
-    stale = r.archived.map((n) => ({ where: n.where, text: n.text, date: n.date ?? "", reason: n.gone.length ? "missing-path" : "unused" }));
-    if (r.waiting) notes.push(`${plural(r.waiting, "unused note")} ${r.waiting === 1 ? "waits" : "wait"} for the archive another night: ${r.why}.`);
-    // The levels wouldn't archive on their own (the setting, the breaker): put to you, one proposal a place.
-    const asked = r.proposed.reduce((n, p) => n + p.notes, 0);
-    if (asked) notes.push(`${plural(asked, "unused note")} ${r.proposed.length === 1 ? `in ${nameOf(r.proposed[0].where)}` : `in ${r.proposed.length} places`} put to you for the archive${r.proposed.every((p) => p.level === 2) ? ", archived in 24 hours unless you say no" : ""}.`);
-  } catch (e) { notes.push(`The unused notes couldn't be archived: ${errorLine(e)}`); }
+  if (!done.has("archive")) {
+    let stale: StaleLine[] = [];
+    try {
+      const r = archiveDue(now.getTime());
+      stale = r.archived.map((n) => ({ where: n.where, text: n.text, date: n.date ?? "", reason: n.gone.length ? "missing-path" : "unused" }));
+      if (r.waiting) notes.push(`${plural(r.waiting, "unused note")} ${r.waiting === 1 ? "waits" : "wait"} for the archive another night: ${r.why}.`);
+      // The levels wouldn't archive on their own (the setting, the breaker): put to you, one proposal a place.
+      const asked = r.proposed.reduce((n, p) => n + p.notes, 0);
+      if (asked) notes.push(`${plural(asked, "unused note")} ${r.proposed.length === 1 ? `in ${nameOf(r.proposed[0].where)}` : `in ${r.proposed.length} places`} put to you for the archive${r.proposed.every((p) => p.level === 2) ? ", archived in 24 hours unless you say no" : ""}.`);
+    } catch (e) { notes.push(`The unused notes couldn't be archived: ${errorLine(e)}`); }
+    save("archive", { stale });
+  }
 
   // c. Housekeeping: what could be cleared. The report only; cleaning is yours to ask for.
-  let housekeeping: HouseLine[] | null = null;
-  try {
-    housekeeping = (await (o.report ?? (() => findings(undefined, now.getTime())))()).map((f) => ({ step: f.step, title: f.title, count: f.count, bytes: f.bytes }));
-  } catch (e) { notes.push(`The housekeeping report couldn't be made: ${errorLine(e)}`); }
+  if (!done.has("housekeeping")) {
+    let housekeeping: HouseLine[] | null = null;
+    try {
+      housekeeping = (await (o.report ?? (() => findings(undefined, now.getTime())))()).map((f) => ({ step: f.step, title: f.title, count: f.count, bytes: f.bytes }));
+    } catch (e) { notes.push(`The housekeeping report couldn't be made: ${errorLine(e)}`); }
+    save("housekeeping", { housekeeping });
+  }
 
   // d. Checklists you've set to start each day unchecked. No model, and only the boxes change.
+  // The last chore: the night is finished with it, in the same write.
   let unchecked: string[] = [];
   try {
     unchecked = uncheckNightly().map((n) => n.id);
     if (unchecked.length) emit({ type: "changed", what: "notes" });
   } catch (e) { notes.push(`The checklists couldn't be unchecked: ${errorLine(e)}`); }
-
-  const record: NightRecord = { day, started, finished: new Date().toISOString(), tidied: [...new Set([...(earlier?.tidied ?? []), ...tidied])], stale, housekeeping, notes, calls,
-    ...(Object.keys(tried).length ? { tried } : {}), ...(unchecked.length ? { unchecked } : {}), ...(rules ? { rules } : {}) };
-  mkdirSync(NIGHT_DIR, { recursive: true });
-  writeJsonAtomic(fileOf(day), record);
+  save("checklists", { finished: new Date().toISOString(), ...(unchecked.length ? { unchecked } : {}) });
   emit({ type: "changed", what: "memory" });
   return record;
 }

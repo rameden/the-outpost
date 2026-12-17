@@ -13,7 +13,9 @@
 //     own config can't switch those back on. That config may have been written by a
 //     sandboxed command, and this git runs outside the sandbox, so everything in it that names a
 //     program is overridden: external diff, textconv, fsmonitor, hooks, clean/smudge filters
-//     (see gitSafeEnv in sandbox.service.ts). A submodule's working tree isn't examined, because git
+//     (see gitSafeEnv in sandbox.service.ts). A config that can't be read to find the filters it
+//     names (too large to list, say) gets no status, diff or blame at all, with a line saying why.
+//     A submodule's working tree isn't examined, because git
 //     would do that by running itself inside the submodule, under the submodule's config.
 //   - secret files (.env, keys, credentials…) are left out of every result, by the same names
 //     the file tools refuse, and can't be named as a path or rev:path
@@ -26,6 +28,7 @@ import { clipOutput } from "../utils/tool-output.js";
 import { currentSignal } from "../services/run/context.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
 import { refusedGitArgs } from "../services/run/gitflags.service.js";
+import { gitUnread } from "../utils/gitsafe.js";
 import { w } from "../services/crew/words.service.js";
 import { CAMP } from "../config/paths.js";
 
@@ -121,6 +124,9 @@ export function gitFor(self: string): Tool {
       if (!statSync(dir).isDirectory()) return `${where} is a file. Put the repository folder in "in" and the file in args.`;
       // status, diff and blame read working files through the repository's clean filters: switch those off.
       const filters = subcommand === "log" || subcommand === "show" ? [] : await gitFilterOverrides(dir);
+      // No answer (a config git couldn't list): the filters in it can't be switched off, so git isn't run.
+      const unread = gitUnread(filters);
+      if (unread !== null) return `Not run: ${unread} log and show read no working files and still work here.`;
       return clipOutput(await runGit(gitArgs(dir, subcommand as Sub, args), currentSignal(), gitSafeEnv(filters)));
     },
   };

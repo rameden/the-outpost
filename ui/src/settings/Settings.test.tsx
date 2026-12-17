@@ -21,7 +21,7 @@ test("the section names the page knows without loading Settings are the ones its
 
 test("the nav moves between sections and Escape closes", () => {
   const { setSection, onClose } = show("general");
-  expect(screen.getByText("What runs the crew")).toBeTruthy();
+  expect(screen.getByText("Outpost name")).toBeTruthy();
   // Only the group holding the open section starts open: Approvals is under Safety, which opens first.
   expect(screen.queryByRole("button", { name: /Approvals/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Safety" }));
@@ -42,6 +42,9 @@ test("it's a modal, the catalog's SettingsFrame, that says where you are in it",
   // A press on the dimmed page behind it goes back; one inside the panel doesn't.
   const backdrop = dialog.parentElement!;
   fireEvent.mouseDown(dialog); fireEvent.click(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+  // A text selection that starts in the panel and ends outside isn't a click outside.
+  fireEvent.mouseDown(dialog.querySelector(".pc-settings__crumbs")!); fireEvent.click(backdrop);
   expect(onClose).not.toHaveBeenCalled();
   fireEvent.mouseDown(backdrop); fireEvent.click(backdrop);
   expect(onClose).toHaveBeenCalledTimes(1);

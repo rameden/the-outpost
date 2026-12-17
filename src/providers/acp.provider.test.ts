@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getEventListeners } from "node:events";
+import { spawn } from "node:child_process";
 import { runAcp, probeRunner, preflight, runnerModel, selfTest, lastSelfTest, heldBackFor, reportsInFull, useRunnerForTests, setRunnerTimingForTests, RUNNERS, CAMP_SERVER, CANARY, setCampProgressForTests, setRunnerSettings, dir, LOG, FAKE, fake, sleep, gone, logged, ran, tool, TOOLS, start, tracking } from "../../tests/helpers/acp-runner.ts";
 
 test("a runner's model is told from a provider's by its prefix", () => {
@@ -476,4 +477,37 @@ test("the check says when the camp's tool was never reached, and fails safe when
   useRunnerForTests(() => ({ file: process.execPath, args: [FAKE] }));
   fake({ auth: true });
   assert.match((await selfTest("copilot", "signin")).text, /^Not tried: GitHub Copilot isn't signed in/);
+});
+
+test("an outpost killed outright takes its runner with it, and what the runner started, though the runner doesn't end on its stdin closing", async () => {
+  // The outpost: a node process that starts a run on a stand-in that keeps going when its stdin
+  // ends (a CLI busy on a reply), says when the run is under way, and waits.
+  const url = (p: string) => new URL(p, import.meta.url).href;
+  const log = join(dir, "leash.log");
+  const outpost = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    const { enterSandbox } = await import(${JSON.stringify(url("../../tests/helpers/sandbox.ts"))});
+    enterSandbox("acp-leash");
+    const { runAcp, useRunnerForTests, forgetSelfTestsForTests } = await import(${JSON.stringify(url("./acp.provider.ts"))});
+    const { setRunnerSettings } = await import(${JSON.stringify(url("../services/outposts/settings.service.ts"))});
+    useRunnerForTests(() => ({ file: process.execPath, args: [${JSON.stringify(FAKE)}] }));
+    forgetSelfTestsForTests();
+    setRunnerSettings("copilot", { inFull: { signin: false, openai: false, anthropic: false } });
+    let said = false;
+    runAcp({ runner: "copilot", connect: "signin", model: "default", system: "s", task: "t", tools: [], maxTurns: 5, messages: [],
+      onDelta: () => { if (!said) { said = true; console.log("going"); } }, onText() {}, onTool() {}, onNotice() {}, onSpend() {} });
+    setInterval(() => {}, 1000);`],
+  { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, FAKE_ACP_LOG: log, FAKE_ACP: JSON.stringify({ steps: [{ say: "Thinking" }, { hang: true }], keepOnEnd: true, helper: true }) } });
+  await new Promise<void>((ok, no) => {
+    outpost.stdout!.on("data", (d) => { if (String(d).includes("going")) ok(); });
+    outpost.once("exit", () => no(new Error("the outpost ended first")));
+  });
+  const lines = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const pids = lines.flatMap((l) => (l.start?.includes("--acp") ? [l.pid] : l.helper ? [l.helper] : [])).filter((pid) => !gone(pid));
+  assert.equal(pids.length, 2, "the runner and the process it started are running");
+  outpost.kill("SIGKILL");
+  const end = Date.now() + 5000;
+  while (pids.some((pid) => !gone(pid)) && Date.now() < end) await sleep(50);
+  const left = pids.filter((pid) => !gone(pid));
+  for (const pid of left) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+  assert.deepEqual(left, [], "nothing of the run is left once the outpost is gone");
 });

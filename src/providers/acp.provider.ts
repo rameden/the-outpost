@@ -26,6 +26,7 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // and metered at the key's API prices.
 
 import { spawn, execFile, type ChildProcess } from "node:child_process";
+import { leash } from "../utils/leash.js";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -38,6 +39,7 @@ import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
 import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { w } from "../services/crew/words.service.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
+import { holding, steerChanges, steersSince } from "../services/run/context.service.js";
 import { zeroUsage as zero } from "../utils/usage.js";
 import { RUNNER_NAMES, type RunnerId } from "../shared/runners.js";
 import { serveCampMcp, STDIO_BRIDGE, type CampCall, type CampMcpHttp } from "./camptools.provider.js";
@@ -282,6 +284,9 @@ async function open(cfg: RunnerConfig, connect: RunnerConnect, flags: string[], 
   if (signal?.aborted) throw new AcpError(`The ${cfg.name} CLI wasn't started: the run was stopped.`);
   const s = startOf(cfg, "acp", flags);
   const child = spawn(s.file, s.args, { env: runnerEnv(cfg, connect, addEnv), cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"], detached: true });
+  // Its group goes with the outpost however the outpost ends (utils/leash.ts): a runner busy on a
+  // reply doesn't end when its stdin closes, and would go on working for nobody.
+  leash(child, "SIGTERM", { group: true });
   const conn = new AcpConnection(child, `The ${cfg.name} CLI`);
   const onAbort = () => conn.close();
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -588,7 +593,9 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       note: () => {
         const notes: string[] = [];
         const s = r.steering;
-        if (s && s.messages.length > seenSteer) { notes.push(steerNote(s.messages.slice(seenSteer).map((m) => m.text))); seenSteer = s.messages.length; }
+        const fresh = steersSince(s, seenSteer, r.who);
+        seenSteer = fresh.seen;
+        if (fresh.texts.length) notes.push(steerNote(fresh.texts));
         const left = r.maxTurns - served;
         if (r.maxTurns >= 6 && left !== noted) { const n = wrapUpNote(left); if (n) { noted = left; notes.push(n); } }
         return notes.join("\n\n") || null;
@@ -670,9 +677,12 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       if (r.overBudget?.()) { ended = "budget"; break; }
       // Something you said while it worked that no tool result carried: it gets a turn of its own.
       const s = r.steering;
-      if (!s || s.messages.length <= seenSteer) break;
-      prompt = [{ type: "text", text: steerNote(s.messages.slice(seenSteer).map((m) => m.text)) }];
-      seenSteer = s.messages.length;
+      let fresh = steersSince(s, seenSteer, r.who);
+      // Something is out that will answer this run when it's back (a plan step sent again from the page): it waits for that.
+      while (!fresh.texts.length && holding(s, r.who) && !r.signal?.aborted) { await steerChanges(s!, r.signal); fresh = steersSince(s, seenSteer, r.who); }
+      seenSteer = fresh.seen;
+      if (!fresh.texts.length) break;
+      prompt = [{ type: "text", text: steerNote(fresh.texts) }];
     }
     const last = judge(status === "done" && !ended && !r.signal?.aborted);
     for (const what of last.strays) r.onStray?.(what, "failed");

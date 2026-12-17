@@ -130,3 +130,58 @@ test("a forced call (Check now) during an ordinary pass makes the rerun forced",
   await Promise.all([first, a, b]);
   assert.deepEqual(seen, [false, true]);
 });
+
+// ---------- U6: a trigger set to work in a new worktree never works in your checkout ----------
+test("U6: when the worktree can't be made, the item fails (to be tried again) and nothing runs in the linked folder", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { addLink } = await import("../projects/links.service.ts");
+  const { pause, resume } = await import("../../stores/pause.store.ts");
+  const { queuedWork } = await import("../run/queue.service.ts");
+  const { startFromTrigger } = await import("./trigger-work.service.ts");
+  const notGit = mkdtempSync(join(tmpdir(), "outpost-u6-"));
+  const link = addLink(notGit, "write");
+  pause("test: nothing starts");
+  try {
+    const t = { name: "issues", kind: "github-issue" as const, task: "Fix it.", enabled: true, created: new Date().toISOString(), link: link.name, label: "crew", worktree: true };
+    await assert.rejects(() => startFromTrigger(t, { id: "#1", title: "Broken", url: "u", body: "" }), /no worktree could be made/, "not a repository it can make one of");
+    // A repository where making the worktree itself fails (nothing committed: there's no HEAD to start it from).
+    const { execFileSync } = await import("node:child_process");
+    const empty = mkdtempSync(join(tmpdir(), "outpost-u6-git-"));
+    execFileSync("git", ["init", "-q"], { cwd: empty });
+    const repo = addLink(empty, "write");
+    await assert.rejects(() => startFromTrigger({ ...t, link: repo.name }, { id: "#2", title: "Broken", url: "u", body: "" }));
+    assert.equal(queuedWork().length, 0, "nothing was put on the queue to run in the linked folder");
+  } finally { resume(); }
+});
+
+// ---------- Once the run is on the queue, the hand-off is made ----------
+// Filing its conversation under the project comes after (it needs the run's id) and can fail (the
+// file can't be written). That mustn't throw out of the hand-off: the trigger would count the item
+// as not started and start it again on its next look, up to three runs for one item.
+test("a run on the queue counts as started, even when filing its conversation under the project fails", async () => {
+  const { chmodSync } = await import("node:fs");
+  const { pause, resume } = await import("../../stores/pause.store.ts");
+  const { queuedWork, stopWork } = await import("../run/queue.service.ts");
+  const { addProject, projectOf } = await import("../projects/conversations.service.ts");
+  const { startFromTrigger, startFromPull } = await import("./trigger-work.service.ts");
+  const project = addProject("Fixes").id;
+  assert.equal(projectOf(undefined, project).id, project);
+  pause("test: nothing starts");
+  const before = queuedWork().length;
+  chmodSync("camp", 0o500); // nothing new can be written there: filing the conversation throws
+  try {
+    const t = { name: "tickets", kind: "jira" as const, task: "Fix it.", enabled: true, created: new Date().toISOString(), project };
+    await startFromTrigger(t, { id: "APP-9", title: "Broken", url: "u", body: "", jira: "APP-9" });
+    assert.equal(queuedWork().length, before + 1, "on the queue: the item has started");
+    const pr = { name: "prs", kind: "github-pr" as const, task: "Address it.", enabled: true, created: new Date().toISOString(), project };
+    const r = startFromPull(pr, { id: "#7", title: "Open button", url: "u", body: "", pr: { number: 7, branch: "mp-7" } }, "the brief");
+    assert.ok(r.id);
+    assert.equal(queuedWork().length, before + 2);
+  } finally {
+    chmodSync("camp", 0o700);
+    for (const w of queuedWork().slice(before)) stopWork(w.id);
+    resume();
+  }
+});

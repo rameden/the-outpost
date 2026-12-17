@@ -1,4 +1,6 @@
-.prov.plan-card { display: grid; gap: 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; padding: 16px; grid-template-columns: minmax(0, 1fr); }
+.plan-card { display: grid; gap: 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.prov.plan-card { padding: 16px; }
+.plan-card > .plan-link { justify-self: start; }
 .plan-card .prov-head { flex-wrap: wrap; margin: 0; }
 .plan-link { color: var(--accent); display: inline-flex; align-items: center; min-height: 28px; text-decoration: underline; text-underline-offset: 3px; }
 .plan-card .set-note, .plan-card p { margin: 0; }

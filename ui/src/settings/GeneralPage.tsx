@@ -5,10 +5,8 @@ import { outpostName } from "../config/outpost.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { tryIt } from "../components/StatusLine.tsx";
-import { switchRuntime } from "../services/runtime.service.ts";
 import { Button, Input, TextArea, Toggle } from "../parts/parts.tsx";
 import { Row } from "./Row.tsx";
-import { Choices } from "./Choices.tsx";
 
 // This outpost's name: "Outpost <name>" in the header, the tab's title and notifications. Kept in
 // camp/outpost.json; the folder it lives in stays where it is.
@@ -73,26 +71,14 @@ function OutpostDescription({ S, refresh }: { S: CampState; refresh: () => void 
   );
 }
 
-// General: the outpost's name, what runs the crew, and a couple of small switches. How the page
-// looks, notifications, and other devices and uploads each have a page of their own.
+// General: the outpost's name and what it's for, and a couple of small switches. What runs the crew
+// is on Models; how the page looks, notifications, and other devices and uploads each have a page of their own.
 export function General({ S, refresh }: { S: CampState; refresh: () => void }) {
   const costShown = showCost.use();
-  const locked = S.settings.runtimeLocked;
-  const plan = S.login?.plan ? S.login.plan[0].toUpperCase() + S.login.plan.slice(1) : "";
-  async function setRuntime(next: string) {
-    if (next === S.runtime) return;
-    await switchRuntime(next, refresh);
-  }
   return (
     <>
       <OutpostName S={S} refresh={refresh} />
       <OutpostDescription S={S} refresh={refresh} />
-      <Row label={`What runs the ${w("crew")}`} help={locked ? `CAMP_RUNTIME=${locked} is set for this server, so it can't be changed here.` : "Applies from the next run. Nothing running is interrupted."} wide>
-        <Choices name="Runtime" value={S.runtime} onChange={setRuntime} options={[
-          { id: "claude-code", label: `Claude subscription${plan ? ` (${plan})` : ""}`, help: S.login && !S.login.ok ? S.login.problem ?? "Not signed in" : "Through Claude Code. Counts against your plan's usage limits.", disabled: locked ? "Set by CAMP_RUNTIME" : undefined },
-          { id: "api", label: "API key", help: "Billed per token to your Anthropic API account.", disabled: locked ? "Set by CAMP_RUNTIME" : undefined },
-        ]} />
-      </Row>
       <Row label="Name conversations automatically" help="After a new conversation's first answer, the smallest model writes it a short title. Each one uses a little of your plan (or a fraction of a cent on the API). Off, a conversation is named after its first request.">
         <Toggle kind="switch" label={S.settings.autoTitles ? "On" : "Off"} checked={S.settings.autoTitles}
           onChange={(ev) => tryIt(() => api("/api/auto-titles", { on: ev.target.checked }), refresh)} />

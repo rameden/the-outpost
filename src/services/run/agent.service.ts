@@ -30,7 +30,7 @@ import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../pr
 import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
-import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, isUnattended, type Work } from "./context.service.js";
+import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, holding, isUnattended, steerChanges, steersSince, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
@@ -519,14 +519,14 @@ export async function runAgent(
     return result;
   };
 
-  // Messages the user sends while this expedition runs reach every agent working in it.
+  // Messages the user sends while this expedition runs reach every agent working in it (and one
+  // said to this agent alone reaches only them).
   const steering = currentSteering();
   let steerSeen = steering?.messages.length ?? 0;
   const takeSteer = (): string | null => {
-    if (!steering || steering.messages.length <= steerSeen) return null;
-    const fresh = steering.messages.slice(steerSeen).map((m) => m.text);
-    steerSeen = steering.messages.length;
-    return steerNote(fresh);
+    const { texts, seen } = steersSince(steering, steerSeen, spec.id);
+    steerSeen = seen;
+    return texts.length ? steerNote(texts) : null;
   };
 
   // When a run uses every turn or is stopped, the report says what it got done, so the next run
@@ -633,7 +633,9 @@ export async function runAgent(
       ?? (otherModel(m) ? PROVIDER_CAPS[otherModel(m)!.provider]?.maxOutput ?? 8_192 : MAX_TOKENS);
     return maxOut <= Math.floor(ctx * 0.3) ? maxOut : Math.floor(ctx * 0.25);
   };
-  const keepInContext = async () => {
+  // true: Stop was pressed while it waited (on a PreCompact hook, or on the summary), and the
+  // transcript is as it was before it began.
+  const keepInContext = async (): Promise<boolean> => {
     const share = compactAt();
     const ctx = contextOf(model);
     const reserve = reserveOf(model, ctx);
@@ -644,7 +646,7 @@ export async function runAgent(
     // Optional compaction is off (compactAt: 0): skip pruning/summarisation, but still spill
     // oversized tool results when the request exceeds context minus response reserve.
     if (!share) {
-      if (!overHard) return;
+      if (!overHard) return false;
       const fixedPart = size - tokensOf(messages);
       const step = spillToolResults(messages, Math.max(0, hardLimit - fixedPart), { spillAs: spec.id });
       if (step.spilled) {
@@ -656,21 +658,24 @@ export async function runAgent(
         saveRun();
         notice(`📦 Saved ${step.spilled} large tool result${step.spilled === 1 ? "" : "s"} to file to stay within ${spec.name}'s context window.`);
       }
-      return;
+      return false;
     }
 
     const limit = Math.min(Math.floor(ctx * share), hardLimit);
     // Bypass the 15% hysteresis whenever the request is at or over the hard ceiling.
-    if (size < limit || (compactedAt && size < compactedAt * 1.15 && !overHard)) return;
+    if (size < limit || (compactedAt && size < compactedAt * 1.15 && !overHard)) return false;
     const fixedPart = size - tokensOf(messages); // the system prompt and the tools: not for compacting
     const msgLimit = overHard ? Math.max(0, hardLimit - fixedPart) : Math.max(1_000, limit - fixedPart);
     const project = currentProjectId();
     // The PreCompact hooks of the folders this run has worked in: what they say is for the summary to keep.
+    // (A hook is ended by Stop itself, hooks.service.ts; the summary's request by the signal it's asked with.)
     const keep = await preCompactHooks(currentRunKey(), { who: me, depth: me.depth + 1, crew: spec.id }).catch(() => null);
+    if (signal?.aborted) return true;
     const done = await compact(messages, {
-      limit: msgLimit, keep, spillAs: spec.id,
-      summarise: async (system, prompt) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project }),
+      limit: msgLimit, keep, spillAs: spec.id, signal,
+      summarise: async (system, prompt, asking) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project, signal: asking }),
     }).catch(() => null);
+    if (signal?.aborted) return true;
     if (done) {
       messages.splice(0, messages.length, ...done.messages);
       sizer.setMessages(messages);
@@ -685,10 +690,11 @@ export async function runAgent(
         ].filter(Boolean).join(", ") + ".");
     }
     compactedAt = reqTokens();
+    return false;
   };
   const ensureFits = async (): Promise<AgentResult | null> => {
     for (let switches = 0; switches < 3; switches++) {
-      await keepInContext();
+      if (await keepInContext()) return finish("stopped", stoppedWithHandoff());
       const ctx = contextOf(model);
       const reserve = reserveOf(model, ctx);
       const hardLimit = ctx - reserve;
@@ -770,8 +776,11 @@ export async function runAgent(
     ...(repeatsHere().length ? { repeats: repeatsHere() } : {}), ...(rulesGiven.length ? { rules: rulesGiven } : {}),
     ...(inProject && project ? { project: project.id } : {}), ...(currentExpeditionId() ? { run: currentExpeditionId()!, id: runId } : {}) });
   const spend = (usd: number) => { if (ledger) ledger.spent += usd; };
+  let apiCalls = 0;      // tool calls made on the API loop, for the review of a run a CLI then takes over
+  let apiTurns = 0;      // the turns the API loop had of such a run
+  let tookOver = false;  // a CLI took the run over part-way: its review is that CLI's, never a request of ours
   const reviewer = !every ? null : new Reviewer(every, async (snapshot, already) => {
-    if (signal?.aborted || overBudget()) return null;
+    if (signal?.aborted || overBudget() || tookOver) return null;
     return runReview({
       ...scope(), model, signal, overBudget, spend,
       ask: async (msgs) => {
@@ -845,7 +854,8 @@ export async function runAgent(
           ...run, effort,
           onReply: (reply) => ccReplies.set(reply.id, reply),
           // Out of turns, it carries on in the same session, so what it has read is still in context.
-          ...(extensions ? { carryOn: { times: extensions, next: carryOn } } : {}),
+          // (What's left of them: a run taken over part-way may have used some on the API loop.)
+          ...(extensions > carried ? { carryOn: { times: extensions - carried, next: carryOn } } : {}),
           budgetLeftUsd: ledger?.budget != null ? ledger.budget - ledger.spent : undefined,
         }),
         onTool: () => codeReviewer?.note(1),
@@ -875,55 +885,85 @@ export async function runAgent(
     // (the only ones a runner has). A task picked up again is told its transcript in words, ahead
     // of the message that picked it up; nothing of the CLI's own session is resumed, so what
     // decides whether a step is done again is the journal, as on every other path.
-    for (let cli = cliFor(model); cli; cli = cliFor(model)) {
-      const barred = cli.barred?.();
-      if (barred) throw new Error(barred);
-      if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
-      if (overBudget()) return finish("over_budget", budgetNote());
-      // (Only a runner is noted as what took the run. A failure on Claude Code is put down to it
-      // by the outpost's runtime as it stands when the run fails: see the end of runAgent.)
-      onRunner = cli.runtime === "claude-code" ? null : cli.runtime;
-      let spentLive = 0;
-      const before = restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n`
-        : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
-      const cliTask: RequestContent = !before ? task : typeof task === "string" ? before + task : [{ type: "text", text: before }, ...task];
-      saveRun();
-      try {
-        const r = await cli.run({
-          model, system: systemFor(model), task: cliTask, tools, signal, messages, steering, spillAs: spec.id, onMessage: saveRun,
-          // Each tool round trip counts as a turn, like the API loop's.
-          maxTurns,
-          // The shared tally moves with every reply, so parallel quests and the Quartermaster see
-          // each other's spending while they run, and the run ends itself once the budget is gone.
-          onSpend: (usd) => { spentLive += usd; if (ledger) ledger.spent += usd; },
-          overBudget,
-          onDelta: (delta) => emit({ type: "text_delta", ...me, delta }),
-          onText: (text) => emit({ type: "text", ...me, text }),
-          onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool), ...onTab(tool) }); cliSteps.push(`${tool} ${preview(input, tool)}`); cli.onTool?.(); },
-          onNotice: (text) => emit({ type: "notice", ...me, text }),
-        });
-        if (ledger) ledger.spent += r.costUsd - spentLive; // settle up with the CLI's own total (a runner's: what its token counts come to)
-        Object.assign(usage, r.usage);
-        turn = r.turns;
-        lastText = r.text;
-        // (carried: the allowances a Claude Code session carried on through. A runner is never given one.)
-        const result = finish(r.status, r.status === "out_of_turns" ? turnsNote(spec.name, maxTurns, 1 + carried) + handoff() : r.status === "stopped" ? (/\[Stopped/.test(r.text) ? "" : stoppedNote) + handoff() : "");
-        return { ...result, runtime: cli.runtime, costUsd: r.costUsd };
-      } catch (err: any) {
-        const partial = (err as CliFailure).partial;
-        // Auto picked a runner and it couldn't even be given the task (its CLI went missing or
-        // signed out since it was last checked): that isn't the task's failure. It's set aside, and
-        // Auto chooses again, which may be the other CLI, another runner, or the API below.
-        if (cli.setAside && router && !partial?.turns && !signal?.aborted) {
-          const stopped = await cli.setAside(err);
-          if (stopped) return stopped;
-          onRunner = null;
-          continue;
+    //
+    // from: the API loop below was part-way through this run when Auto's choice became a model a
+    // CLI runs (on a Claude subscription, a Claude model: a request of ours for it would go to the
+    // API, on a key you may not have and didn't choose). The CLI has the rest of the run, the same
+    // way: told in words what was done so far, with the turns that are left. done: the turns that
+    // got a reply. Null: no CLI runs the model of the moment, and the API loop asks it.
+    const throughCli = async (from?: { done: number; left: number }): Promise<AgentResult | null> => {
+      const done = from?.done ?? 0;
+      // (A CLI's token counts are the run's, unless the API loop had turns of it first: then they're added.)
+      const tally = (u: CliResult["usage"]) => {
+        if (!done) { Object.assign(usage, u); return; }
+        usage.input += u.input; usage.output += u.output; usage.cacheRead += u.cacheRead; usage.cacheWrite += u.cacheWrite;
+      };
+      for (let cli = cliFor(model); cli; cli = cliFor(model)) {
+        const barred = cli.barred?.();
+        if (barred) throw new Error(barred);
+        if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
+        if (overBudget()) return finish("over_budget", budgetNote());
+        // (Only a runner is noted as what took the run. A failure on Claude Code is put down to it
+        // by the outpost's runtime as it stands when the run fails: see the end of runAgent.)
+        onRunner = cli.runtime === "claude-code" ? null : cli.runtime;
+        let spentLive = 0;
+        const before = done ? `[Outpost note: this task was under way on another model, which couldn't carry on, so you're taking it over from here. What was done so far is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(messages)}\n\n[End of what was done so far. The task as it was given follows.]\n\n`
+          : restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n`
+          : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
+        // (What you said since the API loop last looked: the CLI only hears what's said from its start on.)
+        const said = from ? takeSteer() : null;
+        const given: RequestContent = !said ? task : typeof task === "string" ? `${task}\n\n${said}` : [...task, { type: "text", text: said }];
+        const cliTask: RequestContent = !before ? given : typeof given === "string" ? before + given : [{ type: "text", text: before }, ...given];
+        if (from) {
+          notice(`↪️ ${model} runs through ${cli.runtime === "claude-code" ? "Claude Code, on your subscription" : "a CLI of its own"}, so it has the task from here${done ? ", told what was done so far" : ""}.`);
+          tookOver = true;
+          apiTurns = done;
+          if (cli.runtime === "claude-code") codeReviewer?.note(apiCalls);
+          apiCalls = 0;
         }
-        if (partial) { Object.assign(usage, partial.usage); turn = partial.turns; lastText = partial.text; failedCost = partial.costUsd; }
-        throw err;
+        saveRun();
+        try {
+          const r = await cli.run({
+            model, system: systemFor(model), task: cliTask, tools, signal, messages, steering, who: spec.id, spillAs: spec.id, onMessage: saveRun,
+            // Each tool round trip counts as a turn, like the API loop's.
+            maxTurns: from?.left ?? maxTurns,
+            // The shared tally moves with every reply, so parallel quests and the Quartermaster see
+            // each other's spending while they run, and the run ends itself once the budget is gone.
+            onSpend: (usd) => { spentLive += usd; if (ledger) ledger.spent += usd; },
+            overBudget,
+            onDelta: (delta) => emit({ type: "text_delta", ...me, delta }),
+            onText: (text) => emit({ type: "text", ...me, text }),
+            onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool), ...onTab(tool) }); cliSteps.push(`${tool} ${preview(input, tool)}`); cli.onTool?.(); },
+            onNotice: (text) => emit({ type: "notice", ...me, text }),
+          });
+          if (ledger) ledger.spent += r.costUsd - spentLive; // settle up with the CLI's own total (a runner's: what its token counts come to)
+          // (Taken over part-way, the run's turns, tokens and cost are both parts'.)
+          tally(r.usage);
+          turn = done + r.turns;
+          asking = false;
+          lastText = r.text;
+          // (carried: the allowances a Claude Code session carried on through. A runner is never given one.)
+          const result = finish(r.status, r.status === "out_of_turns" ? turnsNote(spec.name, maxTurns, 1 + carried) + handoff() : r.status === "stopped" ? (/\[Stopped/.test(r.text) ? "" : stoppedNote) + handoff() : "");
+          return { ...result, runtime: cli.runtime, costUsd: spentHere + r.costUsd };
+        } catch (err: any) {
+          const partial = (err as CliFailure).partial;
+          // Auto picked a runner and it couldn't even be given the task (its CLI went missing or
+          // signed out since it was last checked): that isn't the task's failure. It's set aside, and
+          // Auto chooses again, which may be the other CLI, another runner, or the API below.
+          if (cli.setAside && router && !partial?.turns && !signal?.aborted) {
+            const stopped = await cli.setAside(err);
+            if (stopped) return stopped;
+            onRunner = null;
+            continue;
+          }
+          if (partial) { tally(partial.usage); turn = done + partial.turns; asking = false; lastText = partial.text || lastText; failedCost = spentHere + partial.costUsd; }
+          throw err;
+        }
       }
-    }
+      return null;
+    };
+    const viaCli = await throughCli();
+    if (viaCli) return viaCli;
 
     // ---------- On the API, with an API key ----------
     // allowed grows by maxTurns each time the run carries on past its limit: the messages stay as
@@ -966,6 +1006,14 @@ export async function runAgent(
         if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
         const fitBeforeSend = await ensureFits();
         if (fitBeforeSend) return fitBeforeSend;
+        // Auto's choice is now a model a CLI runs (throughCli says when): the rest of the run is
+        // that CLI's. Back with nothing, it was set aside and Auto chose again: this loop asks.
+        if (router && cliFor(model)) {
+          const taken = await throughCli({ done: turn - 1, left: Math.max(1, allowed - (turn - 1)) });
+          if (taken) return taken;
+          tookOver = false;
+          continue;
+        }
         route = servedBy();
         const outgoing = router || restored || prior ? transcript.forRoute(messages, model) : messages;
         try {
@@ -1001,7 +1049,10 @@ export async function runAgent(
           if (!(await pause(wait, signal))) return finish("stopped", stoppedWithHandoff());
         }
       }
-      if (router) resp.content = transcript.fixIds(resp.content, turn);
+      // Whatever wrote the reply, its tool-call ids are kept in the form every provider takes, each
+      // its own (transcript.service.ts): the transcript may go to another model later, on a switch
+      // under Auto, a pinned model changed before a pick-up, or the work sent back.
+      resp.content = transcript.fixIds(resp.content, turn);
       // Another model carried on after this one declined: say so, and keep only what carries over.
       const { content: kept, live } = afterFallback(resp.content);
       for (const b of resp.content) {
@@ -1091,7 +1142,10 @@ export async function runAgent(
       cutoffs = 0; // a reply that finished: a later cut-off starts the count again
       // No tool requested: this character is done, unless the user said something in the meantime.
       if (resp.stop_reason !== "tool_use") {
-        const said = takeSteer();
+        let said = takeSteer();
+        // Something is out that will answer this agent when it's back (a plan step the user sent
+        // again from the page, for the Quartermaster): it waits for that rather than finish.
+        while (!said && holding(steering, spec.id) && !signal?.aborted) { await steerChanges(steering!, signal); said = takeSteer(); }
         // A linked folder's Stop hooks, here as well as with the quest's checks: a ✗ goes back to the
         // model before it reports. Twice at most, so a hook that never passes can't keep it here.
         if (!said && stopChecks < MAX_STOP_CHECKS && (opts.depth ?? 0) < 2 && !signal?.aborted) {
@@ -1129,6 +1183,7 @@ export async function runAgent(
       const toolMsg: Anthropic.MessageParam = { role: "user", content: [...results, ...notes.map((text) => ({ type: "text" as const, text }))] };
       add(toolMsg);
       reviewer?.note(uses.length);
+      apiCalls += uses.length;
       // What the tools turned up: a failure reproduced after distinct fixes, or a bigger task than it looked.
       if (router) router.observe(calls, reqTokens());
       else pinnedChecks.note(calls);
@@ -1142,7 +1197,7 @@ export async function runAgent(
     const total = r.costUsd ?? spentHere;
     // The trace is closed with how it ended (on the subscription, each reply's tokens first: Claude Code ran the turns itself).
     trace.sync(messages);
-    let n = 0;
+    let n = apiTurns; // (after the turns the API loop had of it, if a CLI took the run over part-way)
     for (const reply of ccReplies.values()) trace.turn({ turn: ++n, model: reply.model ?? r.model, stop: reply.stop ?? null, usage: reply.usage, costUsd: costOf(reply.model ?? r.model, reply.usage) });
     trace.end({ status: r.status, turns: r.turns, usage: r.usage, costUsd: total, seconds: Math.round((Date.now() - startedAt) / 1000), model: r.model,
       ...(r.session ? { session: r.session } : {}), ...(r.status === "error" ? { error: r.text.slice(-600) } : {}) });
@@ -1206,7 +1261,7 @@ export async function runAgent(
     // Claude Code counts as the subscription's, and one on Claude Code doesn't if the runtime was
     // switched to the API while it ran.
     const cli = onRunner ?? (campRuntime() === "claude-code" && !other ? "claude-code" as const : null);
-    e.partial = cli ? { ...partial, runtime: cli, costUsd: failedCost ?? 0 } : partial;
+    e.partial = cli ? { ...partial, runtime: cli, costUsd: failedCost ?? spentHere } : partial; // (spentHere: what the API loop's turns cost before a CLI took the run over, and else nothing)
     settle(e.partial);
     throw e;
   }

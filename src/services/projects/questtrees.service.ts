@@ -23,6 +23,17 @@
 // now is merged into the quest's own worktree, and whoever did the work is sent back there to make
 // the two fit, with what they did still in mind. Nobody is briefed cold to redo it.
 //
+// Sent again: a quest that broke off (you stopped it, it failed, the outpost closed under it) is
+// kept on its branch like any other that didn't land, and it is also on record
+// (stores/questtrees.store.ts) as left by that work. The quest sent for the same work again (Resume, a
+// reply that picks the run up, the step sent a second time) gets a worktree cut from that commit,
+// standing on the base the first was cut from, whether or not anyone else wants the folder now:
+// so the edits its transcript and its journal say it made are in the folder it works in, and when
+// it finishes they land once, with the rest. The branch that kept the work is removed as the new
+// worktree is cut (the work goes on on the new quest's branch, and the first quest's private ref
+// still names its commit), so one piece of work has one branch at a time, and none once it lands.
+// A branch nobody came back for stays for you, as before.
+//
 // A project the outpost started itself (links.service.ts: campMade) keeps its history: what lands there is
 // committed as the outpost, and a branch kept for a quest's unmerged work goes once that work is
 // in. Anyone else's repository is never committed to.
@@ -37,6 +48,9 @@ import { replyIn } from "../run/replyin.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { canon as real } from "../../utils/platform.js";
 import { gitRunner } from "../../utils/gitrun.js";
+import { savedFor } from "../run/oplog.service.js";
+import type { Work } from "../run/context.service.js";
+import { noteTree, treesLeft, type LeftTree } from "../../stores/questtrees.store.js";
 
 export const TREES_SUFFIX = "-outpost-quests";
 export const questBranch = (id: string) => `outpost/quest-${id.slice(0, 8)}`;
@@ -59,20 +73,24 @@ export async function isGitTop(root: string): Promise<boolean> {
 // quests sent in one turn all say so before any of them decides (see settle()). A folder wanted by
 // more than one is worked in from worktrees; a quest alone in a folder, or one that arrives while
 // another is working in the folder itself, works in the folder under its lock.
+// takesUp: the folders it has a worktree to take up in (see "Sent again"): there it works in a
+// worktree whoever else is about, since that is where its work so far is. (Nothing of the folder is
+// read to cut it, and its changes wait for the folder to land, so one working in the folder itself
+// is not in its way.)
 type Mode = "undecided" | "tree" | "place";
 const wanting = new Map<string, Map<symbol, Mode>>();
-export type Want = { decide: (canTree: (key: string) => boolean) => Map<string, "tree" | "place">; leave: () => void };
+export type Want = { decide: (canTree: (key: string) => boolean, takesUp?: (key: string) => boolean) => Map<string, "tree" | "place">; leave: () => void };
 export function wantFolders(keys: string[]): Want {
   const me = Symbol("quest");
   const mine = [...new Set(keys)];
   for (const k of mine) (wanting.get(k) ?? wanting.set(k, new Map()).get(k)!).set(me, "undecided");
   return {
     // One step, nothing awaited: two quests deciding one after the other see each other's choice.
-    decide: (canTree) => {
+    decide: (canTree, takesUp) => {
       const out = new Map<string, "tree" | "place">();
       for (const k of mine) {
         const others = [...(wanting.get(k) ?? [])].filter(([who]) => who !== me).map(([, mode]) => mode);
-        const mode = canTree(k) && others.length > 0 && !others.includes("place") ? "tree" : "place";
+        const mode = canTree(k) && (takesUp?.(k) || (others.length > 0 && !others.includes("place"))) ? "tree" : "place";
         wanting.get(k)?.set(me, mode);
         out.set(k, mode);
       }
@@ -96,7 +114,10 @@ export async function settle(): Promise<void> {
   await replyIn();
   await new Promise<void>((ok) => setTimeout(ok, Number(process.env.OUTPOST_QUEST_SETTLE_MS ?? 120)));
 }
-export const questTreesForTests = { wanting: () => [...wanting].map(([key, at]) => ({ key, modes: [...at.values()] })) };
+export const questTreesForTests = {
+  wanting: () => [...wanting].map(([key, at]) => ({ key, modes: [...at.values()] })),
+  killed: (path: string) => open.delete(real(path)), // the process that cut this worktree is gone, and never closed it
+};
 
 // ---------- Cut ----------
 // link: the linked folder's name. root: the folder the quest would have worked in (the top of a
@@ -129,7 +150,21 @@ export const questTreeOpen = (path: string) => open.has(real(path));
 
 // A worktree of `root` for one quest, cut from the folder as it is now. The folder is held while
 // it's cut, so what it starts from is never half of someone's change. null: stopped while waiting.
-export async function cutQuestTree(want: { id: string; link: string; root: string; lockKey: string; who: string }, signal?: AbortSignal): Promise<QuestTree | null> {
+// from: what a quest sent for this work before left (takeUpTree). The worktree is cut from that
+// commit instead, on the base that one was cut from, so it is as that quest left it and what lands
+// is measured from where the work began. The folder isn't read, so it isn't waited for.
+export async function cutQuestTree(want: { id: string; link: string; root: string; lockKey: string; who: string; from?: TakenUp }, signal?: AbortSignal): Promise<QuestTree | null> {
+  if (want.from) {
+    const { from } = want;
+    const path = await treePath(want.root, want.id), branch = questBranch(want.id);
+    await must(want.root, ["worktree", "add", "-q", "-b", branch, path, from.final]);
+    open.add(real(path));
+    // The branch that kept the work has done its job: it goes on on this one. (Only while it still
+    // names that work: one you've moved since is yours. One checked out in a worktree that was left
+    // where it is can't be removed, and stays with it.)
+    if (from.branch !== branch && (await git(want.root, ["rev-parse", "-q", "--verify", `refs/heads/${from.branch}`])).out === from.final) await git(want.root, ["branch", "-D", from.branch]);
+    return { id: want.id, link: want.link, root: want.root, lockKey: want.lockKey, path: real(path), branch, base: from.base };
+  }
   const free = await lockFolders([want.lockKey], want.who, signal);
   if (!free) return null;
   try {
@@ -142,6 +177,48 @@ export async function cutQuestTree(want: { id: string; link: string; root: strin
   } finally {
     free();
   }
+}
+
+// ---------- Sent again ----------
+// Which worktrees on record a quest takes up, by linked folder: its crew member's, in this
+// conversation, left for the same work
+// - by a run this one carries on (the one it replies to, and the ones that one carried), under the
+//   rule its saved transcript and its journal go by (savedFor): the same work, and of those the
+//   ones with its brief word for word when there are any;
+// - or by this run itself, an earlier try at it: the same work and the same brief, word for word
+//   (a failed step sent again from its row, or by the Quartermaster as it was).
+// The latest one for each folder. A run that carries nothing on (a new message after one you
+// stopped) takes nothing up, as it takes no transcript.
+export function treesLeftFor(at: { thread?: string; agent: string; work: Work; run?: string; carries: string[] }): Map<string, LeftTree> {
+  const out = new Map<string, LeftTree>();
+  if (!at.thread) return out;
+  const theirs = treesLeft(at.thread).filter((t) => t.agent === at.agent);
+  const carried = savedFor(theirs.filter((t) => at.carries.includes(t.exp)), at.work).filter((t) => t.work === at.work.key);
+  const mine = theirs.filter((t) => t.exp === at.run && t.work === at.work.key && t.brief === at.work.brief);
+  for (const t of [...carried, ...mine].sort((a, b) => a.at - b.at)) out.set(t.link, t);
+  return out;
+}
+
+// What the quest sent again starts from: the commit the work was kept as, the base it was cut from
+// and the branch that kept it. null: there is nothing to start from (the work isn't in this
+// repository any more, or a quest is in that worktree right now), and it's given a worktree, or
+// the folder, the usual way.
+// A worktree with no commit on record was left by an outpost that was killed while a quest worked
+// in it: what it holds is committed and kept now, as it would have been had the quest come back
+// (and the record says so from here on, if `thread` is given), and the worktree is removed.
+export type TakenUp = { base: string; final: string; branch: string };
+export async function takeUpTree(left: Pick<LeftTree, "id" | "link" | "branch" | "base" | "final" | "path">, root: string, who: string, thread?: string): Promise<TakenUp | null> {
+  let final = left.final;
+  if (!final) {
+    if (!existsSync(left.path) || questTreeOpen(left.path)) return null;
+    const end = await closeQuestTree({ id: left.id, link: left.link, root, lockKey: root, path: real(left.path), branch: left.branch, base: left.base }, who, { keep: "the outpost closed before it finished" })
+      .catch((): TreeEnd | null => null);
+    if (!end?.final || end.state !== "kept") return null;
+    final = end.final;
+    if (thread) { const rec = treesLeft(thread).find((t) => t.id === left.id && t.link === left.link); if (rec) noteTree(thread, { ...rec, final }); }
+  }
+  for (const commit of [final, left.base]) if (!(await git(root, ["cat-file", "-e", `${commit}^{commit}`])).ok) return null;
+  return { base: left.base, final, branch: left.branch };
 }
 
 // ---------- Back ----------

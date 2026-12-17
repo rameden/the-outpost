@@ -6,7 +6,7 @@ import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("oplog");
-const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, endRunsOf, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
+const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, endRunsOf, OPS_DIR, JOURNAL_KEEP_DAYS, upTime } = await import("./oplog.service.ts");
 const { runShell, rl } = await import("../../tools/tools.tool.ts");
 after(() => { markCampClosing(false); rl.close(); });
 // The outpost-closing flag is put back after every test: left set by one that failed part-way, every
@@ -107,7 +107,7 @@ test("two quests that both broke off are both picked up, and both are closed whe
   assert.equal(existsSync(journalOf("t2:scribe")), false);
 });
 
-test("a run you stopped stays open for its Resume, but its journal isn't kept for ever: it goes once it has sat untouched for the keeping time", () => {
+test("a run you stopped stays open for its Resume, but its journal isn't kept for ever: it goes once it has sat untouched for the keeping time, on the outpost's clock", () => {
   const old = new Date(Date.now() - (JOURNAL_KEEP_DAYS + 1) * 86_400_000);
   // One that broke off part-way through its changes is what a reply picks up from, however long after.
   ran("t-brk:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon();
@@ -118,7 +118,8 @@ test("a run you stopped stays open for its Resume, but its journal isn't kept fo
   assert.equal(pruneJournals().files, 0);
   utimesSync(journalOf("t-brk:scribe"), old, old);
   utimesSync(journalOf("t-stp:scribe"), old, old);
-  assert.equal(pruneJournals().files, 1);
+  assert.equal(pruneJournals().files, 0, "a file's date alone doesn't say the keeping time has passed");
+  assert.equal(pruneJournals(Date.now(), upTime() + (JOURNAL_KEEP_DAYS + 1) * 86_400_000).files, 1);
   assert.equal(existsSync(journalOf("t-brk:scribe")), true, "the one that broke off is never removed");
   assert.equal(existsSync(journalOf("t-stp:scribe")), false, "the one you stopped and never resumed is");
   // A journal holding both keeps both: the run that broke off still has something to hand on.
@@ -996,3 +997,36 @@ test("O5: a connector change refused before it acted (declined, or its card answ
   }
 });
 
+
+// ---------- Beside a kept run, not after it (the gap review of 12/16/2026) ----------
+
+test("a run that wasn't a message of yours (a job, a trigger, a goal's round, someone stepping in) runs beside what was left to carry on: it overtakes nothing", () => {
+  // It broke off, then someone stepped in for a turn with the same crew member, then you replied.
+  ran("t-beside:artificer", "e1:q1:artificer:1", "e1", push, "pushed").abandon();
+  const stepIn = new OpJournal("t-beside:artificer", "e2:q2:artificer:2", [], "e2", { key: "quest" }, true);
+  stepIn.begin(); stepIn.end();
+  assert.equal(reused(new OpJournal("t-beside:artificer", "e3:q3:artificer:3", "e1", "e3"), push), "pushed", "the reply still has what the run that broke off did");
+  // Still going beside it, or broken off itself: the same.
+  ran("t-beside2:artificer", "e1:q1:artificer:1", "e1", push, "pushed").abandon();
+  const job = new OpJournal("t-beside2:artificer", "e2:q2:artificer:2", [], "e2", undefined, true);
+  job.begin();
+  assert.equal(reused(new OpJournal("t-beside2:artificer", "e3:q3:artificer:3", "e1", "e3"), push), "pushed");
+  job.abandon();
+  assert.equal(reused(new OpJournal("t-beside2:artificer", "e4:q4:artificer:4", "e1", "e4"), push), "pushed");
+  // A message of yours that replies to something else still moves the task on.
+  ran("t-beside3:artificer", "e1:q1:artificer:1", "e1", push, "pushed").abandon();
+  ran("t-beside3:artificer", "e5:q1:artificer:2", "e5", tag, "tagged").end();
+  assert.equal(reused(new OpJournal("t-beside3:artificer", "e6:q1:artificer:3", "e1", "e6"), push), undefined);
+});
+
+test("a run you stopped is overtaken by nothing: it stays for Resume until it is let go of or carried on", () => {
+  ran("t-kept:artificer", "e1:q1:artificer:1", "e1", push, "pushed").abandon(true);
+  // A job fires in the conversation and sends the Artificer; then you reply to the job's run.
+  const job = new OpJournal("t-kept:artificer", "e2:q1:artificer:2", [], "e2", undefined, true);
+  job.begin(); job.end();
+  ran("t-kept:artificer", "e3:q1:artificer:3", "e3", tag, "tagged").end();
+  assert.equal(reused(new OpJournal("t-kept:artificer", "e4:q1:artificer:4", "e1", "e4"), push), "pushed", "Resume doesn't push again");
+  // Let go of (a message of yours replied to it: kept.service.ts), it is over.
+  endRunsOf("t-kept", ["e1"]);
+  assert.equal(reused(new OpJournal("t-kept:artificer", "e5:q1:artificer:5", "e1", "e5"), push), undefined);
+});

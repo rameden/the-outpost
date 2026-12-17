@@ -50,12 +50,16 @@ const pr = { number: 7, title: "Speed up the feed", url: "https://github.com/acm
 const answer = () => ({ data: { viewer: { login: "ryley" }, search: { nodes: [pr] } } });
 const MIN = 60_000;
 
+// The wait is measured on a clock that doesn't jump (Backoff); here it's moved by hand, beside the wall clock each read is given.
+let mono = 0;
+P.pullsBackoff.clock = () => mono;
+
 test("while GitHub fails, it's asked again after a wait that doubles to a ceiling, by one caller, and at once once it answers", async () => {
   P.pullsBackoff.succeeded();
   let asked = 0;
   const down: Fetcher = async () => { asked++; throw new Error("gh: connection refused"); };
   const t0 = Date.parse("2026-12-16T10:00:00Z");
-  const at = (ms: number) => new Date(t0 + ms);
+  const at = (ms: number) => { mono = ms; return new Date(t0 + ms); };
   // Several callers at once: one question.
   const [a, b] = await Promise.all([P.checkPulls(down, at(0)), P.checkPulls(down, at(0))]);
   assert.equal(asked, 1);
@@ -71,27 +75,55 @@ test("while GitHub fails, it's asked again after a wait that doubles to a ceilin
   await P.checkPulls(down, at(6 * MIN));
   assert.equal(asked, 3);
   // However long it goes on, the wait stops growing at fifteen minutes.
-  for (let i = 0; i < 10; i++) P.pullsBackoff.failed(t0);
-  assert.equal(P.pullsBackoff.waiting(t0), 15 * MIN);
+  for (let i = 0; i < 10; i++) P.pullsBackoff.failed(undefined, t0);
+  assert.equal(P.pullsBackoff.waiting(), 15 * MIN);
   // It answers: kept, the error is gone, and the next failure starts from the first wait again.
   const later = P.pullsBackoff.until + 1;
-  const up = await P.checkPulls(async () => answer(), new Date(later));
+  const up = await P.checkPulls(async () => answer(), at(later));
   assert.equal(up.error, undefined);
   assert.equal(up.pulls.length, 1);
-  await P.checkPulls(down, new Date(later + 1));
-  assert.equal(P.pullsBackoff.waiting(later + 1), 2 * MIN);
+  await P.checkPulls(down, at(later + 1));
+  assert.equal(P.pullsBackoff.waiting(), 2 * MIN);
 });
 
 test("a rate limit is waited out until GitHub says it resets", async () => {
   P.pullsBackoff.succeeded();
   const t0 = Date.parse("2026-12-16T12:00:00Z");
+  const at = (ms: number) => { mono = ms; return new Date(t0 + ms); };
   let asked = 0;
   const limited: Fetcher = async () => { asked++; throw Object.assign(new Error("API rate limit exceeded"), { retryAt: t0 + 40 * MIN }); };
-  await P.checkPulls(limited, new Date(t0));
-  await P.checkPulls(limited, new Date(t0 + 39 * MIN));
+  await P.checkPulls(limited, at(0));
+  await P.checkPulls(limited, at(39 * MIN));
   assert.equal(asked, 1, "not before the reset");
-  await P.checkPulls(async () => answer(), new Date(t0 + 40 * MIN));
+  await P.checkPulls(async () => answer(), at(40 * MIN));
   assert.equal(P.pulls().error, undefined, "asked at the reset");
+});
+
+test("a clock set back doesn't hold GitHub's wait for the size of the jump, and one set forward doesn't end it", async () => {
+  P.pullsBackoff.succeeded();
+  const t0 = Date.parse("2026-12-16T08:00:00Z");
+  let asked = 0;
+  const down: Fetcher = async () => { asked++; throw new Error("gh: connection refused"); };
+  mono = 1000 * MIN;
+  await P.checkPulls(down, new Date(t0));
+  assert.equal(asked, 1);
+  mono += MIN;
+  await P.checkPulls(down, new Date(t0 + 3 * 60 * MIN));
+  assert.equal(asked, 1, "the wall clock three hours on: still a minute into a two-minute wait");
+  mono += MIN;
+  await P.checkPulls(down, new Date(t0 - 60 * MIN));
+  assert.equal(asked, 2, "the wall clock an hour back: two minutes have passed all the same");
+  // A rate limit's reset is a time by the wall clock as it was when GitHub said it: thirty minutes, however the clock moves after.
+  P.pullsBackoff.succeeded();
+  const limited: Fetcher = async () => { asked++; throw Object.assign(new Error("API rate limit exceeded"), { retryAt: t0 + 30 * MIN }); };
+  await P.checkPulls(limited, new Date(t0));
+  assert.equal(asked, 3);
+  mono += 29 * MIN;
+  await P.checkPulls(down, new Date(t0 - 31 * MIN));
+  assert.equal(asked, 3, "not before the thirty minutes");
+  mono += MIN;
+  await P.checkPulls(async () => { asked++; return answer(); }, new Date(t0 - 30 * MIN));
+  assert.equal(asked, 4, "asked once they have passed, though the wall clock is behind GitHub's reset");
 });
 
 test("GitHub's rate-limit reset is read from the answer's headers", () => {
@@ -118,6 +150,7 @@ test("a read that changes nothing writes nothing, but the time it was read moves
   // The same failure twice is written once.
   await P.checkPulls(async () => { throw new Error("gh: connection refused"); }, new Date("2026-12-16T13:02:00Z"));
   const failed = readFileSync(P.PULLS_PATH, "utf8");
-  await P.checkPulls(async () => { throw new Error("gh: connection refused"); }, new Date(P.pullsBackoff.until));
+  mono = P.pullsBackoff.until;
+  await P.checkPulls(async () => { throw new Error("gh: connection refused"); }, new Date("2026-12-16T13:03:00Z"));
   assert.equal(readFileSync(P.PULLS_PATH, "utf8"), failed);
 });

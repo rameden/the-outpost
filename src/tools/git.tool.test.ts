@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
@@ -178,4 +178,39 @@ test("no allowed flag is the start of one that's refused", () => {
       assert.ok(!refused.some((r) => r.startsWith(flag) && flag.startsWith("--")), `${sub} ${flag} abbreviates a refused flag`);
     }
   }
+});
+
+test("a repository whose config can't be listed gets no status, diff or blame, and its filter never runs", async () => {
+  // What a sandboxed command can make in a temp folder and move into the project: a repository
+  // whose own config names a clean filter, padded past what the lookup of its settings takes.
+  const planted = join(repo, "..", "planted");
+  const mark = join(repo, "..", "filter-ran");
+  mkdirSync(planted);
+  const g = (...args: string[]) => execFileSync("git", ["-C", planted, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  writeFileSync(join(planted, "a.txt"), "one\n");
+  g("add", "-A"); g("commit", "-qm", "first");
+  writeFileSync(join(planted, ".gitattributes"), "*.txt filter=trip\n");
+  writeFileSync(join(planted, "a.txt"), "two\n");
+  g("config", "filter.trip.clean", `touch '${mark}'; cat`);
+  g("diff");
+  assert.ok(existsSync(mark), "plain git runs the filter");
+  rmSync(mark);
+  addLink(planted, "write");
+
+  // While its settings can be read, the filter is switched off and git runs.
+  assert.match(await run({ subcommand: "diff", in: "links/planted" }), /^\+two$/m);
+  assert.ok(!existsSync(mark));
+
+  appendFileSync(join(planted, ".git/config"), `[pad]\n\tv = ${"a".repeat(17_000_000)}\n`);
+  for (const subcommand of ["status", "diff"]) {
+    const out = await run({ subcommand, in: "links/planted" });
+    assert.match(out, /^Not run: .*git settings couldn't be read \(the list is over 16 MB\)/, subcommand);
+    assert.ok(!existsSync(mark), `${subcommand} didn't run the filter`);
+  }
+  assert.match(await run({ subcommand: "blame", args: ["a.txt"], in: "links/planted" }), /^Not run: /);
+  assert.ok(!existsSync(mark));
+  // History reads no working file, so it needs no lookup and still shows.
+  assert.match(await run({ subcommand: "log", args: ["--oneline"], in: "links/planted" }), /first/);
+  assert.ok(!existsSync(mark));
 });

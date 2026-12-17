@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import type { PlanConnection, PlanModel, PlanResult, PlanSignOut, PlanStatus } from "../../../src/shared/chatgpt-plan.ts";
 import { astra, messages, planQuery, type PlanClient } from "../services/chatgpt-plan.service.ts";
-import { Banner, Button, Field, Select } from "../parts/parts.tsx";
+import { Banner, Button, Field, ProviderCard, Select } from "../parts/parts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { ChatGPTPlanLabel, ManageUsage } from "./ChatGPTPlanRun.tsx";
 import "../styles/chatgpt-plan.css";
@@ -103,8 +103,7 @@ function SignOutOnly({ panel, signOut }: { panel: Panel; signOut: PlanSignOut })
     if (!last.ok || last.value.enabled || !last.value.signOut) return last;
     return { ok: true, value: { enabled: false, signOut: { ...last.value.signOut, revocationUnconfirmed: unconfirmed || last.value.signOut.revocationUnconfirmed } } };
   };
-  return <section className="prov plan-card" aria-label="ChatGPT plan">
-    <div className="prov-head"><h4>ChatGPT plan</h4></div>
+  return <ProviderCard name="ChatGPT plan"><div className="plan-card">
     <p className="set-note">The ChatGPT plan is turned off or not allowed on this setup, so nothing can use it. You can still sign out.</p>
     {refs.length ? <p>{refs.length === 1 ? "An account is" : `${refs.length} accounts are`} still signed in on this outpost. Sign out to delete {refs.length === 1 ? "its" : "their"} tokens from this machine and revoke Outpost’s access.</p>
       : <p role="status">Signed out. No ChatGPT plan account is signed in on this outpost.</p>}
@@ -114,7 +113,7 @@ function SignOutOnly({ panel, signOut }: { panel: Panel; signOut: PlanSignOut })
     {refs.length ? <div className="set-actions">
       <Button small disabled={!!busy} onClick={() => void query.load("Signing out…", signOutAll)}>Sign out</Button>
     </div> : null}
-  </section>;
+  </div></ProviderCard>;
 }
 
 export function ChatGPTPlan({ panel }: { panel: Panel }) {
@@ -130,8 +129,8 @@ export function ChatGPTPlan({ panel }: { panel: Panel }) {
   const change = (action: () => Promise<PlanResult<PlanStatus>>) => void query.load("Updating account…", action);
   const ref = c.signedIn ? c.profile.registrationRef : undefined;
   const problem = error ?? (attempt.state === "failed" ? attempt.issue : undefined);
-  return <section className="prov plan-card" aria-label="ChatGPT plan">
-    <div className="prov-head"><h4>ChatGPT plan</h4><ManageUsage /></div>
+  return <ProviderCard name="ChatGPT plan"><div className="plan-card">
+    <ManageUsage />
     {c.signedIn ? <strong>{c.profile.label}</strong> : null}
     <dl className="plan-states">
       <State name="Signed in" value={c.signedIn ? "Yes" : "No"} done={c.signedIn} />
@@ -161,5 +160,5 @@ export function ChatGPTPlan({ panel }: { panel: Panel }) {
     </>}
     <p className="set-note">Tests and runs share your ChatGPT allowance. To avoid unexpected charges, turn off app credit use and automatic credit purchases in ChatGPT. Outpost can’t control those settings.</p>
     <PlanLog panel={panel} />
-  </section>;
+  </div></ProviderCard>;
 }

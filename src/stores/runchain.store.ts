@@ -97,7 +97,11 @@ export function closeCarried(thread: string, run: string, left: false | "broke-o
 // (kept.service.ts, youStopped), while the run is still winding down, and again when it closes: so
 // the mark is on disk whatever becomes of the outpost in between, and a message that arrives
 // meanwhile finds it. Never a reason for anything to fail.
-export function markStopped(thread: string, run: string) {
+// going: Stop was pressed on it just now, so it is still going here. A run that replied to nothing
+// was never written in as going (carryOn), and is from here: letting go of what it left
+// (forgetCarried) leaves it out until it has closed, mark and all, as it does a run that replied.
+export function markStopped(thread: string, run: string, going = false) {
+  if (going) live.add(run);
   try {
     const runs = read(thread);
     write(thread, { ...runs, [run]: { carries: runs[run]?.carries ?? [], at: Date.now(), stopped: true } });

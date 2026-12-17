@@ -52,7 +52,9 @@ export type Run = (cmd: string, args: string[], timeoutMs?: number) => Promise<R
 // A command in the checkout, never waiting on a password (a remote that needs one fails instead).
 export const runIn = (root: string): Run => async (cmd, args, timeoutMs = 60_000) => {
   const mine: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" };
-  const env = cmd === "git" ? await gitSafeFor(root, args, mine, { network: true }) : mine;
+  // (A checkout whose git settings couldn't be read: git isn't run, and the step failed saying so.)
+  const env = cmd === "git" ? await gitSafeFor(root, args, mine, { network: true }).catch((e: Error) => e) : mine;
+  if (env instanceof Error) return { ok: false, out: env.message };
   return new Promise<Ran>((done) => {
     execFile(cmd, args, { cwd: root, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env },
       (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${stderr}`.trim() || (err ? err.message : "") }));

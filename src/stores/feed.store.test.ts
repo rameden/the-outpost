@@ -480,3 +480,72 @@ test("loadFeed tells the record which runs it closed as interrupted, and only th
   loadFeed(800, (ids) => told.push(ids));
   assert.equal(told.length, 1, "nothing is left open the second time");
 });
+
+// A run the outpost went down under is closed however far back it started: past the events kept
+// for the page (800), whether or not anything of it is among them.
+{
+  const t = (i: number) => new Date(Date.UTC(2026, 0, 3) + i * 1000).toISOString();
+  const long = (opts: { filler: number; others?: boolean }) => {
+    let seq = 0;
+    const lines: object[] = [];
+    const add = (e: object) => lines.push({ ...e, time: t(++seq), seq });
+    add({ type: "expedition_start", id: "done-before", task: "a", source: "user" });
+    add({ type: "expedition_end", id: "done-before", status: "done", text: "", expeditionId: "done-before" });
+    add({ type: "expedition_start", id: "long", task: "x", source: "user" });
+    add({ type: "dispatch", who: "Artificer", emoji: "🔧", task: "build", questId: "q-long", expeditionId: "long" });
+    add({ type: "ask", id: "ask-long", who: "Artificer", text: "may I?", expeditionId: "long" });
+    for (let i = 0; i < opts.filler; i++) {
+      // Others' runs, start to end, when `others`: nothing of "long" among the newest events.
+      if (opts.others) {
+        const id = `o${i}`;
+        if (i % 2 === 0) add({ type: "expedition_start", id, task: "o", source: "user" });
+        else add({ type: "expedition_end", id: `o${i - 1}`, status: "done", text: "", expeditionId: `o${i - 1}` });
+      } else add({ type: "tool", who: "Artificer", name: "bash", expeditionId: "long" });
+    }
+    writeFileSync(FEED_PATH, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    return t(3);
+  };
+  const closings = (events: CampEvent[]) => events.filter((e) => (e.type === "expedition_end" || e.type === "answered" || e.type === "return") && e.time > t(10_000));
+
+  for (const filler of [700, 900, 5000]) test(`a run started ${filler} kept events back is closed, its quest and its ask with it`, () => {
+    long({ filler });
+    const told: string[][] = [];
+    const events = loadFeed(800, (ids) => told.push(ids));
+    assert.deepEqual(told, [["long"]]);
+    const closed = closings(events);
+    assert.ok(closed.some((e) => e.type === "expedition_end" && e.id === "long" && e.status === "interrupted"), "the run");
+    assert.ok(closed.some((e) => e.type === "return" && e.questId === "q-long" && e.status === "interrupted"), "its quest");
+    assert.ok(closed.some((e) => e.type === "answered" && e.id === "ask-long" && e.why === "closed"), "its ask");
+    assert.equal(closed.length, 3, "nothing else");
+    assert.ok(events.length <= 800 + 3, "the page is still sent the newest events only");
+    loadFeed(800, (ids) => told.push(ids));
+    assert.equal(told.length, 1, "closed for good: the next start finds nothing open");
+  });
+
+  test("a run on record as running is closed though nothing of it is among the newest events", () => {
+    const since = long({ filler: 3000, others: true });
+    const told: string[][] = [];
+    loadFeed(800, (ids) => told.push(ids), [{ expedition: "long", time: since }]);
+    assert.deepEqual(told, [["long"]]);
+  });
+
+  test("at start the record is closed too, from what it says is running (startLiveFeed's call)", async () => {
+    const { recordTurn, closeCutOff, runningOnRecord, turnOf } = await import("./threads.store.ts");
+    recordTurn({ thread: "long", expedition: "long", agent: "quartermaster", direct: false, task: "x", reply: "", status: "running" });
+    const at = turnOf("long")!.time;
+    long({ filler: 3000, others: true });
+    // The feed's times are made up; the record's start is what bounds the read, so line it up.
+    writeFileSync(FEED_PATH, readJsonl<CampEvent>(FEED_PATH).map((e) => JSON.stringify({ ...e, time: new Date(Date.parse(at) + e.seq * 1000).toISOString() })).join("\n") + "\n");
+    loadFeed(800, closeCutOff, runningOnRecord());
+    assert.equal(turnOf("long")!.status, "interrupted");
+    assert.deepEqual(runningOnRecord(), []);
+  });
+
+  test("a run on record as running that the feed never had is left as it is (another process's)", () => {
+    long({ filler: 3000, others: true });
+    writeFileSync(FEED_PATH, readJsonl<CampEvent>(FEED_PATH).filter((e) => (e as any).id !== "long" && e.expeditionId !== "long").map((e) => JSON.stringify(e)).join("\n") + "\n");
+    const told: string[][] = [];
+    loadFeed(800, (ids) => told.push(ids), [{ expedition: "elsewhere", time: t(1) }]);
+    assert.deepEqual(told, []);
+  });
+}

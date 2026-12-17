@@ -4,7 +4,8 @@
 // changed; this keeps what the model knew.
 //
 // One file per task: camp/runs/<thread>_<agent>.json, added to (in the background) after every turn and
-// removed when the run ends on its own terms (done, out of turns…). A run that failed part-way
+// removed when the run ends on its own terms (done, out of turns…). (A run that starts while another
+// run's file there can still be carried on keeps its own beside it, <thread>_<agent>.<n>.json.) A run that failed part-way
 // leaves its file, exactly as the journal leaves that run open, and so does one the outpost closed
 // under or you stopped (kept.service.ts has the rule, and says who may take it up). It's restored
 // under the journal's own rule: only by a run that replies to the one that left it (or to a run
@@ -36,15 +37,15 @@ import { open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { PRIVATE_FILE, makeStateDir, readJsonFile, writeAtomic } from "../utils/atomic.js";
-import { isLiveRun, savedFor } from "../services/run/oplog.service.js";
-import type { Work } from "../services/run/context.service.js";
+import { isLiveRun, openInJournal, openInJournals, savedFor } from "../services/run/oplog.service.js";
+import { runsBeside, type Work } from "../services/run/context.service.js";
 import { DAY_MS as DAY } from "../utils/time.js";
 import { textOf } from "../utils/messages.js";
 import { oncePerCamp } from "../utils/throttle.js";
 import { campDir } from "../config/paths.js";
 
 export const RUNS_DIR = campDir("runs");
-export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week is removed; the journal still covers its side effects
+export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week is removed, unless its run can still be picked up (pruneRuns)
 const SWEEP_EVERY = 6 * 3_600_000;
 
 type Msg = Anthropic.MessageParam;
@@ -84,16 +85,21 @@ export class RunStore {
   // (runchain.store.ts), nearest first (as for the journal).
   // work: what this run is for. Of the files those runs left it takes one saved for the same work,
   // the nearest run's first.
-  constructor(thread: string, readonly agent: string, readonly run: string, continues?: string | string[], private readonly work?: Work) {
+  // beside: it wasn't a message of yours that started this run (as for the journal: left out, the
+  // run's own context says).
+  constructor(thread: string, readonly agent: string, readonly run: string, continues?: string | string[], private readonly work?: Work, beside = runsBeside()) {
     const base = baseOf(thread, agent);
     const from = [continues ?? []].flat();
     const nearness = (run: string) => from.findIndex((r) => run.startsWith(`${r}:`));
-    // What those runs left, and nobody has picked up yet.
-    const left = candidates(base).flatMap((path) => {
+    // The task's files that no run here is writing to.
+    const there = candidates(base).flatMap((path) => {
       if (held.has(path)) return [];
       const saved = readRun(path);
-      return valid(saved) && nearness(saved.run) >= 0 && !isLiveRun(saved.run) ? [{ path, saved, work: saved.work, brief: saved.brief, near: nearness(saved.run) }] : [];
-    }).sort((a, b) => a.near - b.near);
+      return valid(saved) ? [{ path, saved }] : [];
+    });
+    // What those runs left, and nobody has picked up yet.
+    const left = there.flatMap(({ path, saved }) =>
+      (nearness(saved.run) >= 0 && !isLiveRun(saved.run) ? [{ path, saved, work: saved.work, brief: saved.brief, near: nearness(saved.run) }] : [])).sort((a, b) => a.near - b.near);
     const mine = savedFor(left, work)[0];
     if (mine) {
       this.restored = mine.saved;
@@ -101,9 +107,20 @@ export class RunStore {
       held.add(mine.path);
       return;
     }
-    // A fresh file. One left by a run nobody is continuing is written over, unless a run here holds
-    // it. One the run this replies to left for other work is still that work's to pick up: it stays.
+    // A fresh file. One left by a run nobody can carry on any more is written over, unless a run
+    // here holds it. One the run this replies to left for other work is still that work's to pick
+    // up: it stays. So does one another expedition left that its journal will still hold open once
+    // this run has begun (the journal has the transcript's name, and says what a later run
+    // overtakes: oplog.service.ts, openRuns): a run you stopped, whatever this run is, or one that
+    // broke off when this run works beside it (a job, a trigger or a goal's round in the
+    // conversation, someone stepping in). This run isn't carrying that one on, and the run that
+    // does still needs its transcript. This run's file is then one beside it, removed alone when
+    // this run ends.
     const theirs = new Set(left.map((l) => l.path));
+    const exp = run.split(":")[0];
+    const others = there.filter((t) => t.saved.run.split(":")[0] !== exp);
+    const open = others.length ? openInJournal(base, { run, exp, beside, carried: from }) : new Set<string>();
+    for (const t of others) if (open.has(t.saved.run)) theirs.add(t.path);
     let path = `${RUNS_DIR}/${base}.json`;
     for (let n = 2; held.has(path) || theirs.has(path); n++) path = `${RUNS_DIR}/${base}.${n}.json`;
     this.path = path;
@@ -280,22 +297,44 @@ export function transcriptText(messages: Msg[], max = 60_000): string {
   return text;
 }
 
-// Remove transcripts nobody came back for. Never one a run here is writing to.
+// Remove transcripts nobody came back for. Never one a run here is writing to, and never what a run
+// that can still be picked up left (kept.service.ts), whatever the clock says: a transcript whose run
+// its journal still holds open, nor a conversation's board or chain while any of its journals holds
+// a run open. Those go once the journal has (pruneJournals, oplog.service.ts, which waits on a clock
+// that doesn't jump), so a run is never picked up without the journal that says what it already did.
 export function pruneRuns(now = Date.now()): { files: number; bytes: number } {
   const gone = { files: 0, bytes: 0 };
   let names: string[];
   try { names = readdirSync(RUNS_DIR); } catch { return gone; }
+  let open: Map<string, Set<string>> | undefined; // read once, and only when an old file is found
   for (const name of names) {
     const path = `${RUNS_DIR}/${name}`;
     try {
       const st = statSync(path);
       if (!st.isFile() || held.has(path) || now - st.mtimeMs < RUN_KEEP_DAYS * DAY) continue;
+      if (waitedFor(name, path, (open ??= openInJournals()))) continue;
       rmSync(path);
       gone.files++;
       gone.bytes += st.size;
     } catch { /* gone meanwhile */ }
   }
   return gone;
+}
+// Whether a file in the runs folder is part of what a run that can still be picked up left. A board
+// (<thread>_plan-board[_<run>].json) or chain (<thread>_carried-on.json) is its conversation's: kept
+// while a journal of that conversation (<thread>_<agent>.jsonl) holds a run open. A transcript
+// (<thread>_<agent>[.n].json) is its run's: kept while its own journal holds that run open.
+function waitedFor(name: string, path: string, open: Map<string, Set<string>>): boolean {
+  const side = /^(.*)_(?:plan-board(?:_.*)?|carried-on)\.json$/.exec(name);
+  if (side) {
+    const thread = `${side[1]}_`.slice(0, 120); // a journal's name is cut there
+    return [...open.keys()].some((j) => j.startsWith(thread));
+  }
+  const base = /^(.*?)(?:\.\d+)?\.json$/.exec(name)?.[1];
+  const runs = base === undefined ? undefined : open.get(base);
+  if (!runs) return false;
+  const saved = readRun(path);
+  return !!saved && runs.has(saved.run);
 }
 const sweepDue = oncePerCamp(SWEEP_EVERY); // kept for each camp folder
 function sweep(now = Date.now()) {

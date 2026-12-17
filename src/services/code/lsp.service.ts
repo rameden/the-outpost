@@ -50,6 +50,7 @@ const IDLE_MS = 10 * 60_000;  // a server unused this long is stopped
 const MAX_SERVERS = 4;
 const MAX_OPEN = 50;          // files one server keeps open (each is checked again after every change)
 const MAX_IMPORTERS = 8;
+const MIN_READ = 24;          // the nearest files read for importers whatever the clock says
 const RETRY_MS = 60_000;      // after a server failed to start, or wasn't found, it's tried again after this
 const SHOW_MAX = 30;          // errors in one report
 const SHOW_CHARS = 4_000;
@@ -874,10 +875,12 @@ function rustImporter(target: string, root: string): ((from: string, text: strin
 }
 
 // The files in the folder that import `abs` (at most MAX_IMPORTERS: the nearest first).
+// `budgetMs` is for reading the files, counted once they're listed and the resolving is set up:
+// the listing (git, under its own timeout) and the configs are paid for either way, and a slow
+// one mustn't leave no time to read anything. The nearest MIN_READ are read whatever the clock.
 export function importersOf(abs: string, root: string, budgetMs = 300): string[] {
   const lang = langOf(abs);
   if (!lang) return [];
-  const until = Date.now() + budgetMs;
   const files = filesIn(root);
   const out: string[] = [];
   let test: ((from: string, text: string) => boolean) | null;
@@ -889,8 +892,11 @@ export function importersOf(abs: string, root: string, budgetMs = 300): string[]
   const near = (f: string) => relative(dirname(abs), f).split(sep).length;
   // (A Go package's own files take at most half the places, so the packages that import it get some.)
   let sameLeft = MAX_IMPORTERS / 2;
-  for (const f of files.filter((f) => f !== abs && langOf(f) === lang).sort((a, b) => near(a) - near(b))) {
-    if (Date.now() > until || out.length >= MAX_IMPORTERS) break;
+  const candidates = files.filter((f) => f !== abs && langOf(f) === lang).sort((a, b) => near(a) - near(b));
+  const until = Date.now() + budgetMs;
+  let looked = 0;
+  for (const f of candidates) {
+    if (out.length >= MAX_IMPORTERS || (looked++ >= MIN_READ && Date.now() > until)) break;
     if (same(f)) { if (sameLeft-- > 0) out.push(f); continue; }
     if (!test) continue;
     let text: string;

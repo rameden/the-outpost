@@ -216,6 +216,7 @@
   {"method":"POST","path":"/api/report-inbox","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false,"byLink":true},
   {"method":"GET","path":"/api/repos","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/retro","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/retry-step","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/routing","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/rules","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/rules-report","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

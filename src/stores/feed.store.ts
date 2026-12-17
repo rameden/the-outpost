@@ -111,17 +111,71 @@ export function readLinesBackwards(
 }
 
 // closeRuns: told the runs it closed as interrupted, so the conversation's record closes them too
-// (threads.store.ts, closeCutOff).
-export function loadFeed(limit: number, closeRuns?: (expeditions: string[]) => void): CampEvent[] {
+// (threads.store.ts, closeCutOff). onRecord: the runs the record still says are running, with when
+// each was written down; the file is read back far enough to find where each began.
+//
+// What was left open is worked out walking back from the newest line: a line that closes something
+// (an end, an answer, a return) is met before what it closes. The newest `limit` events are kept
+// for the page; past them only the lines that open or close something are read, and only while a
+// run may still have begun further back: one on record as running (until the feed is older than
+// its record, when its start isn't in this file: another process's run, or trimmed away), or one
+// with something among the newest events and neither its start nor its end met yet. So a start
+// after a short history reads what it always did, and a long run is closed however far back it began.
+const OPENS_OR_CLOSES = /"type":"(?:expedition_start|expedition_end|ask|answered|dispatch|return)"/;
+const LINE_TIME = /"time":"([^"]+)","seq":\d+\}$/;
+// A run's start goes into the feed just before its record: a little room for clocks and order.
+const RECORD_SLACK_MS = 10 * 60_000;
+
+export function loadFeed(limit: number, closeRuns?: (expeditions: string[]) => void, onRecord: Iterable<{ expedition: string; time: string }> = []): CampEvent[] {
   if (!existsSync(FEED_PATH)) return [];
   const rev: CampEvent[] = [];
-  if (limit > 0) {
-    readLinesBackwards(FEED_PATH, FEED_LOAD_CHUNK, (line) => {
-      try { rev.push(JSON.parse(line) as CampEvent); } catch { /* a torn line */ }
-      return rev.length < limit;
-    });
-    rev.reverse();
-  }
+  // Met so far (newer than the line being read), and what's open: the event, and where the forward
+  // reading would have it first (so the closing lines come out in the order they always did).
+  const ended = new Set<string>(), answered = new Set<string>(), returned = new Set<string>();
+  const openExps = new Map<string, number>();
+  const openAsks = new Map<string, { e: CampEvent; at: number }>();
+  const openQuests = new Map<string, { e: Extract<CampEvent, { type: "dispatch" }>; at: number }>();
+  const met = new Set<string>(); // runs whose start or end has been read
+  const unplaced = new Set<string>(); // runs with something among the newest events, not yet met
+  const onRecordSince = new Map<string, number>();
+  for (const t of onRecord) onRecordSince.set(t.expedition, (Date.parse(t.time) || 0) - RECORD_SLACK_MS);
+  const lookingFor = () => unplaced.size > 0 || onRecordSince.size > 0;
+  let oldestLine = "";
+
+  const take = (e: CampEvent, at: number, newest: boolean) => {
+    if (e.type === "expedition_start" || e.type === "expedition_end") { met.add(e.id); unplaced.delete(e.id); onRecordSince.delete(e.id); }
+    else if (newest && e.expeditionId && !met.has(e.expeditionId)) unplaced.add(e.expeditionId);
+    // Past the newest events, an ask or a quest counts only in a run nothing has ended since.
+    const inOpenRun = newest || (!!e.expeditionId && !ended.has(e.expeditionId));
+    if (e.type === "expedition_end") ended.add(e.id);
+    else if (e.type === "answered") answered.add(e.id);
+    else if (e.type === "return" && e.questId) returned.add(e.questId);
+    else if (e.type === "expedition_start" && !ended.has(e.id)) openExps.set(e.id, at);
+    else if (e.type === "ask" && !answered.has(e.id) && inOpenRun) {
+      const was = openAsks.get(e.id);
+      openAsks.set(e.id, { e: was?.e ?? e, at });
+    } else if (e.type === "dispatch" && e.questId && !returned.has(e.questId) && inOpenRun) {
+      const was = openQuests.get(e.questId);
+      openQuests.set(e.questId, { e: was?.e ?? e, at });
+    }
+  };
+  readLinesBackwards(FEED_PATH, FEED_LOAD_CHUNK, (line, at) => {
+    oldestLine = line;
+    const newest = rev.length < limit;
+    if (!newest && !OPENS_OR_CLOSES.test(line)) return lookingFor();
+    let e: CampEvent;
+    try { e = JSON.parse(line) as CampEvent; } catch { return newest || lookingFor(); } // a torn line
+    if (!e || typeof e !== "object") return newest || lookingFor();
+    if (newest) rev.push(e);
+    take(e, at, newest);
+    return rev.length < limit || lookingFor();
+  }, () => {
+    // Whole chunks only: a record's run whose start would be newer than what's been read is not in this file.
+    const t = Date.parse(LINE_TIME.exec(oldestLine)?.[1] ?? "");
+    if (!Number.isNaN(t)) for (const [id, since] of onRecordSince) if (t < since) onRecordSince.delete(id);
+    return rev.length < limit || lookingFor();
+  });
+  rev.reverse();
   // Don't start the reloaded feed in the middle of an expedition.
   let recent = rev;
   const firstStart = recent.findIndex((e) => e.type === "expedition_start");
@@ -129,23 +183,14 @@ export function loadFeed(limit: number, closeRuns?: (expeditions: string[]) => v
 
   let seq = recent.reduce((m, e) => Math.max(m, e.seq ?? 0), 0);
   const time = new Date().toISOString();
-  const openAsks = new Map<string, CampEvent>();
-  const openExps = new Set<string>();
-  const openQuests = new Map<string, Extract<CampEvent, { type: "dispatch" }>>();
-  for (const e of recent) {
-    if (e.type === "ask") openAsks.set(e.id, e);
-    else if (e.type === "answered") openAsks.delete(e.id);
-    else if (e.type === "expedition_start") openExps.add(e.id);
-    else if (e.type === "expedition_end") openExps.delete(e.id);
-    else if (e.type === "dispatch" && e.questId) openQuests.set(e.questId, e);
-    else if (e.type === "return" && e.questId) openQuests.delete(e.questId);
-  }
+  const inOrder = <T>(m: Map<string, T>, at: (v: T) => number) => [...m].sort((x, y) => at(x[1]) - at(y[1]));
   const closing: CampEvent[] = [];
-  for (const a of openAsks.values()) closing.push({ type: "answered", id: (a as any).id, answer: "n", why: "closed", expeditionId: a.expeditionId, time, seq: ++seq } as CampEvent);
-  for (const q of openQuests.values()) closing.push({ type: "return", who: q.who, emoji: q.emoji, status: "interrupted", questId: q.questId, expeditionId: q.expeditionId, time, seq: ++seq } as CampEvent);
-  for (const id of openExps) closing.push({ type: "expedition_end", id, status: "interrupted", text: "The {camp} was restarted while this was running.", expeditionId: id, time, seq: ++seq } as CampEvent);
+  for (const [, { e: a }] of inOrder(openAsks, (v) => v.at)) closing.push({ type: "answered", id: (a as any).id, answer: "n", why: "closed", expeditionId: a.expeditionId, time, seq: ++seq } as CampEvent);
+  for (const [, { e: q }] of inOrder(openQuests, (v) => v.at)) closing.push({ type: "return", who: q.who, emoji: q.emoji, status: "interrupted", questId: q.questId, expeditionId: q.expeditionId, time, seq: ++seq } as CampEvent);
+  const cut = inOrder(openExps, (at) => at).map(([id]) => id);
+  for (const id of cut) closing.push({ type: "expedition_end", id, status: "interrupted", text: "The {camp} was restarted while this was running.", expeditionId: id, time, seq: ++seq } as CampEvent);
   const all = [...recent, ...closing];
-  if (openExps.size && closeRuns) { try { closeRuns([...openExps]); } catch (e: any) { console.error(`💥 closing the cut-off runs on record: ${e?.message ?? e}`); } }
+  if (cut.length && closeRuns) { try { closeRuns(cut); } catch (e: any) { console.error(`💥 closing the cut-off runs on record: ${e?.message ?? e}`); } }
 
   // Keep the file from growing forever: once it's large, drop the older half. Conversations
   // whose events are dropped still show in History, from what was asked and the final answer.

@@ -16,6 +16,7 @@ import type { FeedNode, QuestNode } from "../reducer.ts";
 import { Fold } from "./Fold.tsx";
 import { InStep } from "./InStep.tsx";
 import { NowLines } from "./NowLines.tsx";
+import { RetryStep } from "./RetryStep.tsx";
 import { Row } from "./Row.tsx";
 import { questState, secondsBetween, type RowState } from "./derive.ts";
 import { useNow } from "./useNow.ts";
@@ -53,6 +54,7 @@ export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNo
         open={open}
         onToggle={() => setMine({ under: detail, open: !open })}
         title={open ? "Hide what this step did" : "Show what this step did"}
+        aside={(state === "failed" || state === "stopped") && quest.step ? <RetryStep quest={quest} /> : undefined}
       />
       {!open && (
         <Fold shown={state === "working"}>

@@ -19,9 +19,10 @@ export type RowProps = {
   onToggle?: () => void;
   title?: string;
   className?: string;
+  aside?: ReactNode;    // a control of the row's own beside it, outside the button (a failed step's retry)
 };
 
-export function Row({ state, time, who, what, says, seconds, open, onToggle, title, className }: RowProps) {
+export function Row({ state, time, who, what, says, seconds, open, onToggle, title, className, aside }: RowProps) {
   const cells = (
     <>
       <span className="lg-time">{time}</span>
@@ -33,7 +34,8 @@ export function Row({ state, time, who, what, says, seconds, open, onToggle, tit
     </>
   );
   const cls = cx("lg-row", state, className);
-  return onToggle
+  const row = onToggle
     ? <button type="button" className={cls} aria-expanded={!!open} title={title} onClick={onToggle}>{cells}</button>
     : <div className={cls} title={title}>{cells}</div>;
+  return aside ? <div className="lg-line">{row}{aside}</div> : row;
 }

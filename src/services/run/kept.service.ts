@@ -16,13 +16,18 @@
 //     never picks a stopped run up by itself (queuefile.store.ts, planRestore), and a new message
 //     of yours in its conversation starts clean and lets them go, so Stop still means "leave this".
 //     Nothing else lets them go: a trigger, a job's next run in the conversation or a goal's round
-//     starts clean and leaves them for Resume, as an aside does. That it was you is said when Stop
-//     is pressed (youStopped), not worked out when the run closes; a run that ends stopped with
-//     nobody having stopped it (an ACP runner that cancelled by itself) is a break.
+//     (in a plain chat too) starts clean and leaves them for Resume, as an aside does. Leaving them
+//     means working beside them: such a run's crew overtakes nothing in the journal (oplog.service.ts,
+//     openRuns) and keeps a transcript of its own (runstore.store.ts), so Resume after it still has
+//     what the stopped run did. The same holds for what a run that broke off left.
+//     That it was you is said when Stop is pressed (youStopped), not worked out when the run
+//     closes; a run that ends stopped with nobody having stopped it (an ACP runner that cancelled
+//     by itself, a quest whose CLI crashed) is a break.
 // Left alone, what a stopped run kept goes after a week: its transcripts, board and chain with the
 // runs folder's own sweep (pruneRuns), its journal with pruneJournals.
 
 import { campClosing, endRunsOf, stopRunsOf, stoppedInJournal } from "./oplog.service.js";
+import { runSignal } from "./context.service.js";
 import { closeBoard, forgetBoard } from "../../stores/planboard.store.js";
 import { closeCarried, forgetCarried, markStopped, onRecord, stoppedByYou } from "../../stores/runchain.store.js";
 import { forgetRuns } from "../../stores/runstore.store.js";
@@ -36,18 +41,22 @@ export type Left = false | "broke-off" | "stopped";
 //   - The run's signal is remembered as stopped by you, so a closing that follows doesn't make it a break.
 //   - Its conversation's chain is marked there and then (runchain.store.ts), so the mark is on disk
 //     if the outpost is killed before the run closes, and a message that arrives while it winds
-//     down starts clean instead of picking up what has already closed.
+//     down starts clean instead of picking up what has already closed. The run is still going, and
+//     is marked as that: what it leaves is let go of once it has closed (letGoOf), whether or not
+//     it had replied to anything.
+// A quest a CLI's run sent has a signal of its own, made of the run's and its call's
+// (context.service.ts, stopsWithCall): it is read here as the run's, on which all of this is said.
 const yours = new WeakSet<AbortSignal>();
 export function youStopped(signal: AbortSignal, thread?: string, run?: string) {
-  yours.add(signal);
-  if (thread && run) markStopped(thread, run);
+  yours.add(runSignal(signal));
+  if (thread && run) markStopped(thread, run, true);
 }
 // A card of the run lapsed, and the queue is ending the run for it (queue.service.ts): said on the
 // run's signal before it's aborted, so the run's other cards come down as lapsed too and what it
 // leaves is a break's, whoever closes it.
 const lapsed = new WeakSet<AbortSignal>();
-export const cardLapsed = (signal: AbortSignal) => { lapsed.add(signal); };
-export const lapsedRun = (signal?: AbortSignal) => !!signal && lapsed.has(signal);
+export const cardLapsed = (signal: AbortSignal) => { lapsed.add(runSignal(signal)); };
+export const lapsedRun = (signal?: AbortSignal) => !!signal && lapsed.has(runSignal(signal));
 
 // The outpost went down before a run you had stopped got to close (the queue's file says which:
 // queuefile.store.ts, `stopped`). At the next start what it left is marked as a stopped run's is
@@ -61,10 +70,16 @@ export function stoppedBeforeItClosed(thread: string, run: string) {
 // was aborted: by you, by a card of it lapsing, or by the outpost closing under it; the last two
 // are a break and not your doing. A run that ends stopped with its signal never aborted wasn't
 // stopped by anyone here (an ACP runner answered "cancelled" by itself): a break too.
-// signal: the run's own, which says it was you if Stop was pressed on it (youStopped), or a lapse (cardLapsed).
-export const leftBy = (status: string, signal?: AbortSignal): Left =>
-  status !== "stopped" ? false : signal && yours.has(signal) ? "stopped"
-    : lapsedRun(signal) || campClosing() || (signal && !signal.aborted) ? "broke-off" : "stopped";
+// signal: the run's own, which says it was you if Stop was pressed on it (youStopped), or a lapse
+// (cardLapsed); or a quest's that a CLI's run sent, which is read as that run's. Such a quest also
+// ends stopped when its call went away with the run not stopped at all (the CLI crashed, or
+// finished without it): the run's signal was never aborted, so that is a break.
+export function leftBy(status: string, signal?: AbortSignal): Left {
+  if (status !== "stopped") return false;
+  const run = signal && runSignal(signal);
+  if (run && yours.has(run)) return "stopped";
+  return lapsedRun(run) || campClosing() || (run && !run.aborted) ? "broke-off" : "stopped";
+}
 // And one that never came back (it threw part-way).
 export const LEFT_BY_FAILURE: Left = "broke-off";
 
