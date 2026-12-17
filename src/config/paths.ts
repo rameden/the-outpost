@@ -70,7 +70,7 @@ export const CAMP_FILES = [
   // the crew, skills and models
   "crew.json", "packs.json", "providers.json", "skill-usage.json", "skills-passed.json", "routing.jsonl", "routing-evidence.json",
   // jobs and triggers
-  "jobs.json", "job-scripts.json", "triggers.json", "scheduler.lock", "inbox.md", "inbox-seen.json", "watch.log",
+  "jobs.json", "jobs.lock", "job-scripts.json", "triggers.json", "scheduler.lock", "inbox.md", "inbox-seen.json", "watch.log",
   // projects and pull requests
   "links.json", "pulls.json", "prwatch.json", "team-pulls.json", "pr-study.json",
   // connectors
