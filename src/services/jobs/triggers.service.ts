@@ -31,7 +31,7 @@ import { trackerNamed } from "../integrations/trackers.service.js";
 import { linearFilter, type LinearFilter } from "../outposts/settings.service.js";
 import { overFilter } from "../../shared/linearfilter.js";
 import { findLink } from "../projects/links.service.js";
-import { conversationOf, feedbackText, freshPulls, type Pull } from "../projects/pulls.service.js";
+import { conversationOf, feedbackText, freshPulls, type Pull, type Said } from "../projects/pulls.service.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { gh } from "../integrations/github.service.js";
 import { w } from "../crew/words.service.js";
@@ -45,9 +45,10 @@ export const POLL_MS = 60_000;             // how often the poll comes round, an
 export const SLOW_POLL_MS = 5 * 60_000;    // a Jira or Linear trigger: as often as before decision 42
 export const MAX_BACKOFF_MS = 30 * 60_000; // the longest a trigger whose source keeps failing waits between looks
 const EARLY_MS = 15_000;                   // a look that comes round this much early still counts as due
-const MAX_SEEN = 500;
+const MAX_SEEN = 500;   // the items one trigger remembers past the ones still there (those are always kept)
 const MAX_HAD = 2000;   // linear: the issues one trigger remembers having started or passed over
-const MAX_TRIES = 3;    // linear: how often an issue that can't be started is tried before it's given up on
+export const MAX_TRIES = 3; // how often an item that can't be started is tried (once a look) before it's given up on
+const READ_MARGIN_MS = 2 * 60_000; // github-pr: how far before a look its read of your pull requests may be (freshPulls's age, and then some)
 const MAX_STARTS_PER_POLL = 3; // a burst of new items starts a few, and the rest wait for the next poll
 
 export type TriggerKind = "github-issue" | "jira" | "github-pr" | "linear";
@@ -66,11 +67,14 @@ export type Trigger = {
   worktree?: boolean;    // start each in a new worktree of `link` (or the project's repositories)
   seen?: string[];       // items already handled (or there when the trigger was made)
   primed?: boolean;      // the first poll has noted what was already there
+  since?: string;        // when it began watching (made, or turned back on): what changed after this starts work on the first good look
+  heard?: Record<string, string>; // github-pr: per pull request, the latest feedback it has dealt with (see pullItems)
+  heardAt?: string;      // github-pr: when it last read your pull requests
   watching?: string;     // linear: a fingerprint of the filter it ran with when it was primed (see watching below)
   cursor?: string;       // linear: the newest change (Linear's updatedAt) it has dealt with; the next look asks from there
   had?: Record<string, string>;   // linear: the issues it has started or passed over, by Linear's own id, each with when it was made
   floor?: string;        // linear: an issue made at or before this never starts work (it can no longer say whether it had it)
-  tries?: Record<string, number>; // linear: the issues waiting that couldn't be started, and how often that was tried
+  tries?: Record<string, number>; // the items waiting that couldn't be started, and how often that was tried (linear: by Linear's id)
   lastPoll?: string;
   lastError?: string;
 };
@@ -103,7 +107,8 @@ export function cleanTrigger(raw: any): Trigger | { error: string } {
   if (!kind) return { error: "A trigger watches GitHub issues (github-issue), your pull requests (github-pr), Jira tickets (jira) or Linear issues (linear)." };
   const task = String(raw?.task ?? "").trim().slice(0, 4000) || (kind === "github-pr" ? PR_TASK : "");
   if (!task) return { error: `Say what the ${w("crew")} should do with each new item.` };
-  const base: Trigger = { name, kind, task, enabled: raw?.enabled !== false, created: new Date().toISOString(),
+  const made = new Date().toISOString();
+  const base: Trigger = { name, kind, task, enabled: raw?.enabled !== false, created: made, since: made,
     ...(typeof raw?.project === "string" && raw.project ? { project: raw.project } : {}), ...(raw?.worktree ? { worktree: true } : {}) };
   if (kind === "github-issue") {
     const link = findLink(String(raw?.link ?? ""));
@@ -137,7 +142,8 @@ export function cleanTrigger(raw: any): Trigger | { error: string } {
 // ---------- Reading the sources ----------
 export type Sources = {
   githubIssues: (repoDir: string, label: string) => Promise<TriggerItem[]>;
-  githubPulls: (link: string, describe: boolean) => Promise<TriggerItem[]>;
+  // since: per pull request, from when feedback it hasn't had counts (pullItems).
+  githubPulls: (link: string, describe: boolean, since?: (pr: number) => string | undefined) => Promise<TriggerItem[]>;
   jiraTickets: (jql?: string) => Promise<TriggerItem[]>;
   jiraText: (key: string) => Promise<string>;
   // since: only what changed from that moment on (a time Linear gave). more: there was more than could be read.
@@ -146,22 +152,22 @@ export type Sources = {
 };
 export const defaultSources: Sources = {
   async githubIssues(repoDir, label) {
-    const stdout = await gh(["issue", "list", "--state", "open", "--label", label, "--limit", "30", "--json", "number,title,body,url"], { cwd: repoDir, maxBuffer: 10_000_000 });
-    return (JSON.parse(stdout || "[]") as { number: number; title: string; body?: string; url: string }[])
-      .map((i) => ({ id: `#${i.number}`, title: i.title, url: i.url, body: (i.body ?? "").slice(0, 20_000) }));
+    const stdout = await gh(["issue", "list", "--state", "open", "--label", label, "--limit", "30", "--json", "number,title,body,url,updatedAt"], { cwd: repoDir, maxBuffer: 10_000_000 });
+    return (JSON.parse(stdout || "[]") as { number: number; title: string; body?: string; url: string; updatedAt?: string }[])
+      .map((i) => ({ id: `#${i.number}`, title: i.title, url: i.url, body: (i.body ?? "").slice(0, 20_000), ...(i.updatedAt ? { updated: i.updatedAt } : {}) }));
   },
   // Your open pull requests in that repository with something waiting: one item per pull request
   // per batch of feedback (its mark), so the same comments never start work twice. With describe,
   // also one per pull request per pushed head.
-  async githubPulls(link, describe) {
+  async githubPulls(link, describe, since) {
     // The PR watch reads them every minute too, with the same age (ticks.service.ts), so the
     // triggers' look and the watch's share one read a minute: three triggers cost no more.
     const read = await freshPulls(50_000);
     if (read.error) throw new Error(read.error);
-    return pullItems(read.pulls.filter((p) => p.link === link), describe);
+    return pullItems(read.pulls.filter((p) => p.link === link), describe, since);
   },
   async jiraTickets(jql) {
-    return (await pulledTickets(jql)).tickets.map((t) => ({ id: t.key, title: t.summary, url: t.url, body: "", jira: t.key }));
+    return (await pulledTickets(jql)).tickets.map((t) => ({ id: t.key, title: t.summary, url: t.url, body: "", jira: t.key, ...(t.updated ? { updated: t.updated } : {}) }));
   },
   async jiraText(key) { return (await trackerNamed("jira").read(key)).text; },
   // A filter that names only some of its parts leaves the rest as the camp's own filter has them.
@@ -176,13 +182,26 @@ export const defaultSources: Sources = {
 export const PR_TASK = "Address this feedback on my pull request. Plan first: say what you'd change for each comment, and which comments you'd answer without changing anything. Run the project's checks after the changes. Don't commit, push, or reply on GitHub: say in your report what you would.";
 export const DESCRIBE_TASK = "New commits were pushed to this pull request. Read what it changes now and update its description to match, keeping what's still true of the old one.";
 
-// The items a repository's pull requests come to (see githubPulls above).
-export function pullItems(list: Pull[], describe: boolean): TriggerItem[] {
+// The items a repository's pull requests come to (see githubPulls above). A feedback item's
+// updated is the latest thing said in it. since: per pull request, the feedback the trigger has
+// dealt with up to. A pull request's mark counts only what was said after its last push, so a
+// comment followed by a push before the trigger read it would never be brought: what others said
+// after `since` that isn't waiting (a review or comment made before the push; not a line comment,
+// whose thread was resolved) is brought too, in the mark's item or, with no mark, an item of its own.
+export function pullItems(list: Pull[], describe: boolean, since?: (pr: number) => string | undefined): TriggerItem[] {
   const out: TriggerItem[] = [];
+  const key = (s: Said) => `${s.who}|${s.when}|${s.kind}`;
   for (const p of list) {
     if (p.state !== "OPEN") continue;
     const pr = { number: p.number, branch: p.branch, ...(conversationOf(p) ? { continues: conversationOf(p)!.expedition } : {}) };
-    if (p.mark) out.push({ id: `#${p.number}@${p.mark}`, title: p.title, url: p.url, body: feedbackText(p), pr });
+    const from = since?.(p.number), waiting = new Set(p.said.map(key));
+    const missed = from ? (p.heard ?? []).filter((s) => s.kind !== "line" && s.when > from && !waiting.has(key(s))) : [];
+    const latest = [...p.said, ...missed].reduce<string | undefined>((top, s) => (!top || s.when > top ? s.when : top), undefined);
+    const before = missed.length ? `Said before your last push, which came before the outpost read it (the push may already answer it):\n` +
+      missed.map((s) => `- ${s.who}${s.kind === "review" ? " (review)" : ""}: ${s.text}`).join("\n") : "";
+    const updated = latest ? { updated: latest } : {};
+    if (p.mark) out.push({ id: `#${p.number}@${p.mark}`, title: p.title, url: p.url, body: [feedbackText(p), before].filter(Boolean).join("\n\n"), pr, ...updated });
+    else if (missed.length) out.push({ id: `#${p.number}@${sha256(`before-push|${latest}`, 10)}`, title: p.title, url: p.url, body: [before, feedbackText(p)].filter(Boolean).join("\n\n"), pr, ...updated });
     if (describe && p.head && !p.draft) out.push({ id: `#${p.number}^${p.head.slice(0, 12)}`, title: p.title, url: p.url, body: "", pr: { ...pr, describe: true } });
   }
   return out;
@@ -340,14 +359,27 @@ async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<Tr
 }
 
 // One poll: the items that are new since last time (at most a few), with the trigger's record
-// updated. The first poll of a trigger only notes what's there. With `hand`, each new item is
-// handed to it here (one that can't be started is logged; a Linear issue is tried again on later
-// looks, a few times, the others are not).
+// updated. The first good look of a trigger notes what's there, and starts only what changed after
+// it began watching (since: made, or turned back on), so turning one on doesn't start a flood of
+// work and what came while its source couldn't be read isn't lost. With `hand`, each new item is
+// handed to it here, and counts as seen only once it has been: one that can't be started is said
+// on the trigger's card (lastError) and tried again on later looks, MAX_TRIES times in all, then
+// logged once and given up on (seen), so one bad item doesn't start every minute for ever. Ones
+// tried before go after the ones that haven't been, so they never take a place from those.
+//
+// seen keeps every item still there, however many newer ones have come and gone, and past those
+// the latest MAX_SEEN: an item dropped from it is one the source no longer shows.
 export async function pollTrigger(t: Trigger, sources: Sources = defaultSources, hand?: Hand): Promise<TriggerItem[]> {
   // Everything is paused (pause.store.ts): nothing is looked for, so nothing is marked as seen, and
   // whatever arrives meanwhile starts its conversation on the first poll after you resume.
   if (isPaused()) return [];
   if (t.kind === "linear") return pollLinear(t, sources, hand);
+  const primed = !!t.primed, now = new Date().toISOString();
+  // github-pr: from when each pull request's feedback counts (pullItems). Not on the first look of a
+  // trigger made before this was kept (no since, no heard): that look only notes where it is.
+  const heardFrom = t.kind !== "github-pr" ? undefined
+    : !primed ? (t.since ? () => t.since : undefined)
+    : t.heard ? (n: number) => t.heard![String(n)] ?? (t.heardAt ? new Date(Date.parse(t.heardAt) - READ_MARGIN_MS).toISOString() : t.since) : undefined;
   let items: TriggerItem[];
   try {
     if (t.kind === "github-issue") {
@@ -356,22 +388,67 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
       items = await sources.githubIssues(link.path, t.label ?? "");
     } else if (t.kind === "github-pr") {
       if (!findLink(t.link ?? "")) throw new Error(`links/${t.link} isn't linked any more.`);
-      items = await sources.githubPulls(t.link ?? "", t.describe === true);
+      items = await sources.githubPulls(t.link ?? "", t.describe === true, heardFrom);
     } else items = await sources.jiraTickets(t.jql);
   } catch (e) { pollFailed(t, e); return []; }
   failures.delete(t.name);
-  const primed = !!t.primed;
-  const seen = new Set(t.seen ?? []);
-  const unseen = primed ? items.filter((i) => !seen.has(i.id)) : [];
+  const before = t.seen ?? [], seen = new Set(before);
+  const present = new Set(items.map((i) => i.id));
+  // Not yet primed: only what changed after the trigger began watching is new (an item that doesn't say when it changed isn't).
+  const isNew = (i: TriggerItem) => !seen.has(i.id) && (primed || (!!t.since && !!i.updated && when(i.updated) > when(t.since)));
   // A pull request's description is redrafted when its head moves, not when the pull request is
   // first seen: one opened since the last look is noted, and its next push is what starts the Scribe.
-  const known = (i: TriggerItem) => !i.pr?.describe || (t.seen ?? []).some((s) => s.startsWith(`#${i.pr!.number}^`));
-  const fresh = unseen.filter(known).slice(0, MAX_STARTS_PER_POLL);
-  const nowSeen = primed ? [...(t.seen ?? []), ...unseen.filter((i) => !known(i)).map((i) => i.id), ...fresh.map((i) => i.id)]
-    : [...new Set([...(t.seen ?? []), ...items.map((i) => i.id)])];
-  update(t.name, { seen: nowSeen.slice(-MAX_SEEN), primed: true, lastPoll: new Date().toISOString(), lastError: undefined });
-  if (hand) for (const item of fresh) await hand(item).catch((e) => failed(`trigger ${t.name}`, e));
-  return fresh;
+  const known = (i: TriggerItem) => !i.pr?.describe || before.some((s) => s.startsWith(`#${i.pr!.number}^`));
+  const startable = items.filter((i) => isNew(i) && known(i));
+  const noted = items.filter((i) => !seen.has(i.id) && !startable.includes(i)).map((i) => i.id);
+  let nowSeen = [...before, ...noted];
+  const heard = { ...(t.heard ?? {}) };
+  const dealt = (i: TriggerItem) => { if (i.pr && !i.pr.describe && i.updated) heard[String(i.pr.number)] = later(heard[String(i.pr.number)], i.updated)!; };
+  items.filter((i) => noted.includes(i.id)).forEach(dealt);
+  // Noted (and primed) before anything is handed on, so a stop part-way doesn't start what was already there.
+  update(t.name, { seen: keptSeen(nowSeen, present), primed: true, lastPoll: now });
+  const tried = (i: TriggerItem) => t.tries?.[i.id] ?? 0;
+  const started: TriggerItem[] = [], tries: Record<string, number> = {}, waiting = new Set<TriggerItem>(startable);
+  let lastError: string | undefined, attempts = 0;
+  for (const item of [...startable.filter((i) => !tried(i)), ...startable.filter(tried)]) {
+    if (started.length >= MAX_STARTS_PER_POLL || attempts >= 2 * MAX_STARTS_PER_POLL) { if (tried(item)) tries[item.id] = tried(item); continue; }
+    attempts++;
+    if (hand) {
+      try { await hand(item); }
+      catch (e: any) {
+        const n = tried(item) + 1, why = String(e?.message ?? e).slice(0, 200);
+        if (n < MAX_TRIES) { tries[item.id] = n; lastError = `Couldn't start ${item.id} (try ${n} of ${MAX_TRIES}): ${why}`; continue; }
+        failed(`trigger ${t.name}`, new Error(`gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`));
+        lastError = `Gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`;
+        nowSeen = [...nowSeen, item.id];
+        waiting.delete(item); dealt(item);
+        update(t.name, { seen: keptSeen(nowSeen, present) });
+        continue;
+      }
+    }
+    started.push(item);
+    nowSeen = [...nowSeen, item.id];
+    waiting.delete(item); dealt(item);
+    // Kept as each is handed on, so a stop between two of them doesn't start the first again.
+    update(t.name, { seen: keptSeen(nowSeen, present) });
+  }
+  const pr = t.kind === "github-pr" ? (() => {
+    // What it has dealt with is kept only as long as it's needed: for a pull request with an item
+    // still waiting, or feedback more recent than a read could have missed.
+    const held = new Set([...waiting].map((i) => String(i.pr?.number)));
+    const floor = Date.parse(now) - READ_MARGIN_MS;
+    for (const n of Object.keys(heard)) if (!held.has(n) && when(heard[n]) < floor) delete heard[n];
+    return { heard, heardAt: now };
+  })() : {};
+  update(t.name, { lastError, tries: Object.keys(tries).length ? tries : undefined, ...pr });
+  return started;
+}
+// seen, kept to its size: everything still there stays, and past that the latest MAX_SEEN.
+function keptSeen(seen: string[], present: Set<string>): string[] {
+  const list = [...new Set(seen)];
+  if (list.length <= MAX_SEEN) return list;
+  let over = list.length - MAX_SEEN;
+  return list.filter((id) => present.has(id) || over-- <= 0);
 }
 
 // Whether the poll that's come round should look at this trigger. GitHub's look every minute,
@@ -391,6 +468,7 @@ export function setTriggerEnabled(name: string, enabled: boolean): boolean {
   const list = loadTriggers();
   if (!list.some((t) => t.name === name)) return false;
   // Turned back on: what arrived while it was off is noted, not started.
-  saveTriggers(list.map((t) => (t.name === name ? { ...t, enabled, ...(enabled ? { primed: false } : {}) } : t)));
+  // Turned back on, it watches from now: what changes after this starts work on its first good look.
+  saveTriggers(list.map((t) => (t.name === name ? { ...t, enabled, ...(enabled ? { primed: false, since: new Date().toISOString() } : {}) } : t)));
   return true;
 }

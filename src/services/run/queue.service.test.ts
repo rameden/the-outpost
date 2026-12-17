@@ -209,6 +209,33 @@ test("F4: that you stopped a run is said and written down when Stop is pressed, 
   next.finish(); closeCarried("t-wind", "n1", false);
 });
 
+test("U7: a trigger's run waiting in the queue is kept with what it was for, and comes back after a restart rebuilt by the trigger's side", async () => {
+  const { onTriggerWork } = await import("./queue.service.ts");
+  const trigger = { trigger: { name: "issues", kind: "github-issue" as const, task: "Fix it.", link: "web" }, item: { id: "#5", title: "Broken", url: "u", body: "" }, by: "trigger:issues" };
+  mkdirSync("camp", { recursive: true });
+  writeFileSync("camp/queue.json", JSON.stringify({ queued: [], running: [] }));
+  restoreQueue(); // (the queue is kept from here on, as after a start)
+  setParallelLimit(1);
+  const started: string[] = [];
+  const a = piece("a", started);
+  piece("trigger:issues", started, { trigger, task: "Issue #5: Broken" });
+  const kept = JSON.parse(readFileSync("camp/queue.json", "utf8"));
+  assert.deepEqual(kept.queued.map((w: any) => w.trigger?.item.id), ["#5"]);
+  // As a new start finds it.
+  const waiting = kept.queued[0];
+  stopWork(); for (const w of [...queuedWork()]) stopWork(w.id); await soon();
+  writeFileSync("camp/queue.json", JSON.stringify({ queued: [waiting], running: [] }));
+  const rebuilt: string[] = [];
+  onTriggerWork((s) => { rebuilt.push(s.item.id); return { label: s.by, run: async () => { started.push("rebuilt"); } }; });
+  restoreQueue();
+  onTriggerWork(null);
+  await soon(); await soon();
+  assert.deepEqual(rebuilt, ["#5"]);
+  assert.ok(started.includes("rebuilt"), "it ran, under the id it had");
+  void a;
+});
+
+
 test("closing stops what's running, empties the queue and says how many of each", async () => {
   setParallelLimit(1);
   const started: string[] = [];

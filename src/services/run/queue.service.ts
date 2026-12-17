@@ -26,7 +26,7 @@ import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { allQuests } from "../../stores/questlog.store.js";
 import { allTurns, threadFor, turnOf, turnsOf } from "../../stores/threads.store.js";
-import { followResume, loadQueue, planRestore, saveQueue, type PickUp, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
+import { followResume, loadQueue, planRestore, saveQueue, type PickUp, type SavedTrigger, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
 import { failed } from "../../stores/errlog.store.js";
 import type { JobSlot } from "../jobs/jobs.service.js";
 
@@ -49,6 +49,7 @@ export type Work = { id: string; label: string; run: (signal: AbortSignal, id: s
   task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
   thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.service.ts)
   request?: SentRequest; // a message sent from the page, as asked: what's kept on disk to start it after a restart
+  trigger?: SavedTrigger; // a trigger's run, as asked for: the same, for work a trigger started (trigger-work.service.ts)
   job?: JobSlot; // a scheduled job's run: the slot it was handed, given back if the outpost closes or goes down under it
   // A run the outpost picked up by itself after a restart cut one off (queuefile.store.ts says what each is).
   resumedFrom?: number; resumedAt?: number; restored?: number };
@@ -63,7 +64,7 @@ export const runningWork = (): ReadonlyMap<string, Work> => running;
 // back (restoreQueue), and not once the camp is closing, when what's left is what the next start picks up.
 let queueKept = false;
 const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ? { task: w.task } : {}), ...(w.after ? { after: w.after } : {}),
-  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}), ...(w.job ? { job: w.job } : {}),
+  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}), ...(w.trigger ? { trigger: w.trigger } : {}), ...(w.job ? { job: w.job } : {}),
   ...(w.controller?.signal.aborted ? { stopped: true } : {}), // (the outpost's own closing stops them after this is written)
   ...(w.resumedFrom ? { resumedFrom: w.resumedFrom, resumedAt: w.resumedAt, ...(w.restored ? { restored: w.restored } : {}) } : {}) });
 export function keepQueue() {
@@ -251,15 +252,22 @@ export function restoreQueue() {
   const began = (id: string) => turns.has(id) || recentEvents().some((e) => e.type === "expedition_start" && e.id === id);
   const plan = planRestore(saved, { began, endedAs: (id) => turns.get(id) });
   const mode = pickUpMode();
+  let back = 0;
   for (const s of plan.queue) {
-    const w: Work = { ...sentWork(s.request!), id: s.id, label: s.label, steering: newSteering(), after: s.after, held: s.held, thread: s.thread };
+    // A trigger's run is made again by the trigger's side (trigger-work.service.ts), which this file can't import.
+    let built: Omit<Work, "id" | "steering"> | null | undefined;
+    try { built = s.request ? sentWork(s.request) : triggerWork?.(s.trigger!); }
+    catch (e: any) { failed(s.label, e); }
+    if (!built) { console.log(`   Not brought back after the restart: ${s.task || s.label} (it couldn't be made again; ask for it again).`); continue; }
+    const w: Work = { ...built, id: s.id, label: s.label, steering: newSteering(), after: s.after, held: s.held, thread: s.thread };
     if (s.task) w.task = s.task;
     if (s.resumedFrom) Object.assign(w, { resumedFrom: s.resumedFrom, resumedAt: s.resumedAt, restored: s.restored });
-    if (s.request!.plan) startedPlans.add(s.request!.plan.ask); // a plan already on its way isn't started a second time
+    if (s.request?.plan) startedPlans.add(s.request.plan.ask); // a plan already on its way isn't started a second time
     queue.push(w);
+    back++;
   }
-  if (plan.queue.length) console.log(`   ${plan.queue.length} waiting request${plan.queue.length === 1 ? " is" : "s are"} back in the queue from before the restart.`);
-  for (const d of plan.dropped) if (!d.request && !d.job) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
+  if (back) console.log(`   ${back} waiting request${back === 1 ? " is" : "s are"} back in the queue from before the restart.`);
+  for (const d of plan.dropped) if (!d.request && !d.job && !d.trigger) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
   // A scheduled job the camp closed (or went down) under, waiting or part-way: its slot was
   // stamped as run when it was handed out, so without this it would be skipped until the next one.
   // The scheduler hands the slot back and the next tick runs the job, once. A job you stopped
@@ -295,6 +303,10 @@ export function restoreQueue() {
   if (auto) console.log(`   ${auto} run${auto === 1 ? "" : "s"} the restart cut off ${auto === 1 ? "is" : "are"} being picked up.`);
   drain();
 }
+// Set by the triggers' side (trigger-work.service.ts): a trigger's run kept on disk, made into work again.
+// null: it can't be (the queue says so and drops it).
+let triggerWork: ((saved: SavedTrigger) => Omit<Work, "id" | "steering"> | null) | null = null;
+export const onTriggerWork = (fn: typeof triggerWork) => { triggerWork = fn; };
 // Set by what sends a resume (send.service.ts), which this file can't import: resolves to what went wrong, if anything did.
 let pickUp: ((id: string, times: number) => Promise<string | undefined>) | null = null;
 export const onPickUp = (fn: typeof pickUp) => { pickUp = fn; };

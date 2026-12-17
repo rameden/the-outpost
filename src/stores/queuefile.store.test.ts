@@ -54,3 +54,11 @@ test("a run picked up that was still waiting its turn goes back on the queue as 
   assert.deepEqual(p.queue.map((w) => [w.id, w.resumedFrom, w.restored]), [["r2", 1, 42]]);
   assert.deepEqual(p.pickUp, []);
 });
+
+test("U7: a trigger's run still waiting its turn goes back on the queue, with what it was for", () => {
+  const trigger = { trigger: { name: "issues", kind: "github-issue" as const, task: "Fix it.", link: "web" }, item: { id: "#5", title: "Broken", url: "https://github.com/o/r/issues/5", body: "" }, by: "trigger:issues" };
+  const p = planRestore({ queued: [work("waiting", { label: "trigger:issues", trigger })], running: [work("taken", { label: "trigger:issues", trigger })] }, record({}), NOW);
+  assert.deepEqual(p.queue.map((w) => w.id), ["taken", "waiting"]);
+  assert.deepEqual(p.dropped, []);
+  assert.equal(p.queue[1].trigger?.item.id, "#5");
+});
