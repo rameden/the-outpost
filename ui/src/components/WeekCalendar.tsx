@@ -12,6 +12,7 @@ import { invalidate, setCached, useCached } from "../services/cache.service.ts";
 import { cx, date, shortDate, timeOfDay, weekday } from "../utils/format.ts";
 import type { CalendarWeek, WeekCalendars, WeekEvent } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
+import { Button, IconButton, LinkButton, Toggle } from "../parts/parts.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
 import { Bone, Skeleton } from "./Skeleton.tsx";
@@ -54,21 +55,19 @@ function CalendarPicker() {
   const shown = list?.calendars.filter((c) => c.shown).map((c) => c.id) ?? [];
   return (
     <span className="home-week-cals" ref={box}>
-      <button type="button" className="btn small" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>Calendars</button>
+      <Button small aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>Calendars</Button>
       {open && (
         <div className="popover home-week-cals-menu" role="group" aria-label="Calendars the week shows">
           {error && <div className="meta bad" role="alert">{error}</div>}
           {!list ? !error && <Skeleton label="Reading your calendars"><Bone w="80%" /><Bone w="65%" /><Bone w="72%" /></Skeleton> : <>
             {list.calendars.map((c) => (
-              <label key={c.id} className="home-week-cal">
-                <input type="checkbox" checked={c.shown}
-                  onChange={(ev) => void save(ev.target.checked ? [...shown, c.id] : shown.filter((id) => id !== c.id))} />
-                <span>{c.name}</span>{c.primary && <span className="meta">yours</span>}
-              </label>
+              <Toggle key={c.id} className="home-week-cal" checked={c.shown}
+                onChange={(ev) => void save(ev.target.checked ? [...shown, c.id] : shown.filter((id) => id !== c.id))}
+                label={<><span>{c.name}</span>{c.primary && <span className="meta">yours</span>}</>} />
             ))}
             <div className="meta home-week-cals-foot">
               {list.picked
-                ? <button type="button" className="linkish" onClick={() => void save(null)}>Show what Google Calendar shows</button>
+                ? <LinkButton icon={false} inherit onClick={() => void save(null)}>Show what Google Calendar shows</LinkButton>
                 : "Showing the calendars ticked in Google Calendar."}
             </div>
           </>}
@@ -105,9 +104,9 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
         <div className="section-label">{offset === 0 ? "This week" : offset === 1 ? "Next week" : offset === -1 ? "Last week" : "Week"} · {span}</div>
         <div className="home-week-nav">
           <CalendarPicker />
-          <button type="button" className="btn small" aria-label="The week before" onClick={() => setOffset((o) => o - 1)}>‹</button>
-          {offset !== 0 && <button type="button" className="btn small" onClick={() => setOffset(0)}>This week</button>}
-          <button type="button" className="btn small" aria-label="The week after" onClick={() => setOffset((o) => o + 1)}>›</button>
+          <IconButton icon="chevronLeft" label="The week before" onClick={() => setOffset((o) => o - 1)} />
+          {offset !== 0 && <Button small onClick={() => setOffset(0)}>This week</Button>}
+          <IconButton icon="chevronRight" label="The week after" onClick={() => setOffset((o) => o + 1)} />
         </div>
       </div>
       {error && !week ? <div className="meta bad" role="alert">{error}</div> : (
@@ -119,10 +118,10 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
             return (
               <li key={k} className={cx("home-week-day", k === today && "today", k < today && "past")} aria-current={k === today ? "date" : undefined}>
                 {/* The date is the button; it stretches over the whole card, under the event links. */}
-                <button type="button" className="home-week-date" aria-label={`Open ${weekday(d)} ${date(d)}`}
+                <LinkButton icon={false} inherit className="home-week-date" aria-label={`Open ${weekday(d)} ${date(d)}`}
                   aria-haspopup="dialog" onClick={() => setOpened(k)}>
                   <span>{weekday(d, true)}</span><b>{d.getDate()}</b>
-                </button>
+                </LinkButton>
                 {!week ? <Skeleton label={`Reading ${weekday(d)}`}><Bone w="90%" /><Bone w="70%" /></Skeleton> : list.length === 0 ? <span className="meta home-week-free">Free</span> : (
                   <ul className="home-week-events">
                     {list.map((e) => {
@@ -160,14 +159,7 @@ function DayDialog({ day, today, events, onClose }: { day: Date; today: string; 
     return `${from} – ${to}`;
   };
   return (
-    <Dialog className="dialog home-day" labelledBy="home-day-title" onClose={onClose}>
-      <div className="home-day-head">
-        <h2 id="home-day-title" className={cx(k === today && "today")}>
-          <span>{weekday(day)}</span>
-          <b>{date(day)}</b>
-        </h2>
-        <button type="button" className="btn small" data-autofocus onClick={onClose} aria-label="Close">✕</button>
-      </div>
+    <Dialog title={<span className={k === today ? "home-day-today" : undefined}>{weekday(day)} {date(day)}</span>} onClose={onClose}>
       {!events ? <Skeleton label="Reading the day"><Bone w="85%" h="40px" /><Bone w="70%" h="40px" /></Skeleton> : events.length === 0 ? <p className="meta home-day-free">Nothing on. A free day.</p> : (
         <ul className="home-day-events">
           {events.map((e) => {

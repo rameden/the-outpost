@@ -490,6 +490,14 @@ tsx = swap(tsx, "  /** idle (faint, the default), live (green) or warn (red). */
   "  /** idle (faint, the default), live (green) or warn (red). */\n  tone?: \"idle\" | \"live\" | \"warn\";\n  /** App patch (parts-sync.ts). Any CSS colour or token, for a state the tones don't cover. */\n  color?: string;\n}\n\n/** A 7px round mark", "Dot's props");
 tsx = swap(tsx, "export function Dot({ tone = \"idle\" }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} aria-hidden=\"true\" />;",
   "export function Dot({ tone = \"idle\", color }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} style={color ? { background: color } : undefined} aria-hidden=\"true\" />;", "Dot");
+// Stepper: the ticket wizard (components/TicketWizard.tsx) lets you go to any step you've reached, forward as well
+// as back, and holds every step still while the work starts. The part makes only a done step a button.
+tsx = swap(tsx, "  /** Lets people go back to a done step. */\n  onStep?: (index: number) => void;\n}",
+  "  /** Lets people go back to a done step. */\n  onStep?: (index: number) => void;\n  /** App patch (parts-sync.ts): the furthest step reached. Every step is a button, and those past it are disabled. */\n  reached?: number;\n  /** App patch (parts-sync.ts): no step can be pressed just now. */\n  disabled?: boolean;\n}", "Stepper's props");
+tsx = swap(tsx, 'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep }: StepperProps) {',
+  'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached, disabled }: StepperProps) {', "Stepper's signature");
+tsx = swap(tsx, '{onStep && state === "done"\n              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>',
+  '{onStep && (reached !== undefined || state === "done")\n              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (reached !== undefined && i > reached)} onClick={() => onStep(i)}>', "Stepper's buttons");
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.
@@ -520,6 +528,8 @@ if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask-
 .pc-ask--folded .pc-disc[data-open] .pc-disc__sum > code { visibility: hidden; }
 .pc-ask--folded .pc-disc__body:not([hidden]) { display: flex; flex-direction: column; gap: 10px; padding-bottom: 3px; }
 .pc-ask--resolved.pc-ask--held {`, "AskCard's resolved rule");
+// Stepper: a step past the one reached can't be pressed (see the Stepper patch above).
+if (!css.includes(".pc-stepper__btn:disabled")) css = swap(css, ".pc-stepper__btn:hover .pc-stepper__label {", ".pc-stepper__btn:disabled { cursor: default; }\n.pc-stepper__btn:disabled:hover .pc-stepper__label { text-decoration: none; }\n.pc-stepper__btn:hover .pc-stepper__label {", "Stepper's disabled step");
 if (/^(body|html|:root|\*)\b/m.test(css)) throw new Error("The catalog's stylesheet styles the page itself now: take that rule out by hand.");
 // The log's rows in the app (QuestRow, QuestTag, PlanList and Message above): a row with a control beside it,
 // the run's total, a count in red, the rows under a plan drawn as a trail, and the colour of someone added

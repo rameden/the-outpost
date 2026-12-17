@@ -4,6 +4,7 @@ import type { CampState } from "../types/camp.ts";
 
 import { w as word } from "../utils/words.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
+import { Button, Field, Input, Toggle } from "../parts/parts.tsx";
 
 // What the camp may write to Jira (or Linear, the same way, by `tracker`): nothing, unless you turn this on. With it on, a ticket gets a
 // short comment at four moments (work starts from it, a run finishes with changes to look over,
@@ -38,8 +39,8 @@ export function JiraWriteBack({ S, refresh, tracker = "jira" }: { S: CampState; 
   const count = MOMENTS.filter((m) => moments[m.moment]).length;
   return (
     <form className="jira-write" aria-label={`Writing back to ${T.name}`} onSubmit={(ev) => { ev.preventDefault(); void save(w.on); }}>
-      <label className="switch"><input type="checkbox" checked={w.on} aria-label={`Let the ${word("camp")} write to ${T.name}`}
-        onChange={(ev) => save(ev.target.checked)} /> Write back to {T.noun}s: {w.on ? (count === MOMENTS.length ? "On" : `On, at ${count} of ${MOMENTS.length} moments`) : "Off"}</label>
+      <Toggle kind="switch" checked={w.on} aria-label={`Let the ${word("camp")} write to ${T.name}`} onChange={(ev) => save(ev.target.checked)}
+        label={<>Write back to {T.noun}s: {w.on ? (count === MOMENTS.length ? "On" : `On, at ${count} of ${MOMENTS.length} moments`) : "Off"}</>} />
       <div className="field-hint">Off, nothing is ever written to {T.name}. On, {tracker === "linear" ? "an issue" : "a ticket"} you start work from gets a comment at four moments: when work starts (and on which branch), when a run finishes with changes for you to look over,
         when you open its pull request (with the link), and when that pull request is merged. Turn any of them off below. The comments are posted as you, in the {word("camp")}'s own words. The {word("crew")} still can't write to {T.name}: this is the {word("camp")}, at those moments only.</div>
       {w.on && (
@@ -47,16 +48,18 @@ export function JiraWriteBack({ S, refresh, tracker = "jira" }: { S: CampState; 
           <div className="jira-write-row">
             {MOMENTS.map((m) => (
               <div key={m.key} className="jira-moment">
-                <label className="switch"><input type="checkbox" checked={moments[m.moment]} aria-label={`Comment ${m.label.toLowerCase()}`}
-                  onChange={(ev) => save(true, { ...moments, [m.moment]: ev.target.checked })} /> {m.label}</label>
+                <Toggle kind="switch" checked={moments[m.moment]} aria-label={`Comment ${m.label.toLowerCase()}`}
+                  onChange={(ev) => save(true, { ...moments, [m.moment]: ev.target.checked })} label={m.label} />
                 <span className="meta">{moments[m.moment] ? `A comment, ${m.says}.` : "Nothing is written."}</span>
-                <label className="field">Then move it to<input aria-label={m.aria} placeholder="Leave it where it is" value={names[m.key]} disabled={!moments[m.moment]}
-                  onChange={(ev) => { setNames((n) => ({ ...n, [m.key]: ev.target.value })); setKept(false); }} /></label>
+                <Field label="Then move it to">
+                  <Input aria-label={m.aria} placeholder="Leave it where it is" value={names[m.key]} disabled={!moments[m.moment]}
+                    onChange={(ev) => { setNames((n) => ({ ...n, [m.key]: ev.target.value })); setKept(false); }} />
+                </Field>
               </div>
             ))}
           </div>
           <div className="field-hint">The name of a status in your workflow, such as In Progress, In Review or Done. If the {T.noun} can't go there from where it is, it's left alone and you're told. A moment that's off moves nothing either.</div>
-          <div className="card-actions"><button type="submit" className="btn small" disabled={!changed}>Keep these</button>{kept && !changed && <span className="meta" role="status">Kept.</span>}</div>
+          <div className="card-actions"><Button type="submit" small disabled={!changed}>Keep these</Button>{kept && !changed && <span className="meta" role="status">Kept.</span>}</div>
         </>
       )}
       {error && <div className="form-error" role="alert">{error}</div>}

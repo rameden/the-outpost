@@ -4,6 +4,7 @@
 // One click assigns a ticket to whoever is on screen via Jira.
 
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
+import { Button, Field, Select, Tag } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import { openWorkEpics, openWorkRows, openWorkTickets, shortName, ticketMark } from "./standup.ts";
 
@@ -44,24 +45,22 @@ export function OpenWork({
           <p>{allOpen.length} unassigned in this sprint</p>
         </div>
         {onDock ? (
-          <button type="button" className="su-btn su-btn-sm" title="Put Open work back in the standup's window" onClick={onDock}>
+          <Button small title="Put Open work back in the standup's window" onClick={onDock}>
             Put back
-          </button>
+          </Button>
         ) : onPopOut ? (
-          <button
-            type="button"
-            className="su-btn su-btn-sm"
+          <Button
+            small
             title="Move Open work to a window of its own, out of a shared standup"
             onClick={onPopOut}
           >
             Pop out ↗
-          </button>
+          </Button>
         ) : null}
       </header>
       {onPickPerson && people.length > 0 && (
-        <label className="su-open-target">
-          <span>Assign to</span>
-          <select
+        <Field label="Assign to" className="su-open-target">
+          <Select
             aria-label="Assign open work to"
             value={currentPerson?.id ?? ""}
             onChange={(ev) => onPickPerson(ev.target.value)}
@@ -69,21 +68,15 @@ export function OpenWork({
             {people.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
       )}
       {epics.length > 1 && (
         <div className="su-epics" role="group" aria-label="Filter open work by epic">
           {epics.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className="su-ep-b"
-              aria-pressed={activeEpic === name}
-              onClick={() => onEpicChange(name)}
-            >
+            <Tag key={name} selected={activeEpic === name} onClick={() => onEpicChange(name)}>
               {name}
-            </button>
+            </Tag>
           ))}
         </div>
       )}

@@ -37,6 +37,7 @@ import type { View } from "../feed/conversation.ts";
 import { OfferCard } from "../settings/OfferCard.tsx";
 import type { Brief, BriefLine, CampState, HomePage } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
+import { Button, Disclosure, LinkButton, Pill, Select } from "../parts/parts.tsx";
 import type { TicketStart } from "./JiraPage.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
@@ -113,12 +114,12 @@ export function RunsOn({ S, refresh, onOpenSettings }: { S: CampState; refresh?:
       <div className="home-setup-actions">
         {signIn
           ? <>
-            <button type="button" className="btn small primary" disabled={busy} onClick={() => void again()}>{busy ? "Checking…" : "Check again"}</button>
-            <button type="button" className="btn small" onClick={() => onOpenSettings?.("models")}>Use an API key instead</button>
+            <Button small variant="primary" disabled={busy} onClick={() => void again()}>{busy ? "Checking…" : "Check again"}</Button>
+            <Button small onClick={() => onOpenSettings?.("models")}>Use an API key instead</Button>
           </>
           : <>
-            <button type="button" className="btn small primary" onClick={() => onOpenSettings?.("models")}>Add an API key</button>
-            <button type="button" className="btn small" onClick={() => void switchRuntime("claude-code", refresh ?? (() => {}))}>Use my Claude subscription</button>
+            <Button small variant="primary" onClick={() => onOpenSettings?.("models")}>Add an API key</Button>
+            <Button small onClick={() => void switchRuntime("claude-code", refresh ?? (() => {}))}>Use my Claude subscription</Button>
           </>}
       </div>
       {note && <div className="form-error" role="alert">{note}</div>}
@@ -199,7 +200,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   // A newcomer's page, so it offers something to try: nothing is waiting, and there's no brief yet
   // or nothing has ever been asked (the morning brief writes itself, so a brief alone isn't a sign of use).
   const blank = !!home && !day && !held.length && !inbox.waiting && !found.length && (!home.brief || !S.history.conversations.length);
-  const status = (c: { status: string }) => <span className={cx("pill", c.status === "done" ? "done" : c.status === "running" ? "live" : "bad")}>{c.status === "done" ? "Finished" : c.status === "running" ? "Running" : said(c.status)}</span>;
+  const status = (c: { status: string }) => <Pill tone={c.status === "done" ? "done" : c.status === "running" ? "live" : "bad"}>{c.status === "done" ? "Finished" : c.status === "running" ? "Running" : said(c.status)}</Pill>;
 
   const section = (title: string, lines: BriefLine[], hint?: string) => !!lines.length && (
     <section>
@@ -209,12 +210,12 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
           <li className="home-line" key={`${l.kind}:${l.title}`}>
             <span className="home-line-text">
               {l.conversation
-                ? <button type="button" className="home-line-title" title="Open its conversation" onClick={() => setView({ kind: "conversation", id: l.conversation! })}>{l.title}</button>
+                ? <LinkButton icon={false} inherit className="home-line-title" title="Open its conversation" onClick={() => setView({ kind: "conversation", id: l.conversation! })}>{l.title}</LinkButton>
                 : <span className="home-line-title">{l.title}</span>}
               <span className="meta">{l.says}</span>
             </span>
             {l.url && <a className="home-line-out" href={l.url} target="_blank" rel="noopener noreferrer" title={l.kind === "ticket" ? "Open the ticket" : "Open the pull request"} aria-label={`Open ${l.title} in a new tab`}><Icon name="link" /></a>}
-            {l.act && !day && <button type="button" className="btn small" disabled={busy === l.title} aria-label={busy === l.title ? undefined : `${ACT[l.act.do].replace("…", "")}: ${l.title}`} onClick={() => act(l)}>{busy === l.title ? "Starting…" : ACT[l.act.do]}</button>}
+            {l.act && !day && <Button small disabled={busy === l.title} aria-label={busy === l.title ? undefined : `${ACT[l.act.do].replace("…", "")}: ${l.title}`} onClick={() => act(l)}>{busy === l.title ? "Starting…" : ACT[l.act.do]}</Button>}
           </li>
         ))}
       </ul>
@@ -234,12 +235,12 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
         {c.pill}
       </span>
       {c.open
-        ? <button type="button" className="home-card-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</button>
+        ? <LinkButton icon={false} inherit className="home-card-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</LinkButton>
         : <b className="home-card-title">{c.title}</b>}
       <span className="home-card-foot">
         <span className="meta">{c.foot}</span>
         {c.url && <a className="home-line-out" href={c.url} target="_blank" rel="noopener noreferrer" title={c.urlTitle} aria-label={`Open ${c.name ?? c.title} in a new tab`}><Icon name="link" /></a>}
-        {c.line?.act && !day && <button type="button" className="btn small" disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</button>}
+        {c.line?.act && !day && <Button small disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</Button>}
       </span>
     </li>
   );
@@ -254,10 +255,10 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     const [, key = "", summary = l.title] = /^([A-Z][A-Z0-9]+-\d+)\s+(.*)$/.exec(l.title) ?? [];
     const parts = l.says.split(" · "), here = underWay ? parts.pop() : undefined, [status, ...rest] = parts;
     const quiet = quietFor(l.changed, false);
-    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), pill: status && <span className="pill">{status}</span>, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
+    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), pill: status && <Pill>{status}</Pill>, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
   };
   // A scheduled job: what it is, and when it runs.
-  const jobCard = (l: BriefLine): Card => ({ id: `job:${l.title}`, pill: <span className="pill">Scheduled</span>, title: l.title, foot: l.says, line: l });
+  const jobCard = (l: BriefLine): Card => ({ id: `job:${l.title}`, pill: <Pill>Scheduled</Pill>, title: l.title, foot: l.says, line: l });
 
   return (<>
     <HomeSky ref={sky} />
@@ -271,12 +272,12 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
         <div className="home-hero-foot">
           <span className="meta">{brief ? (day ? `The brief for ${date(day)}.` : fresh ? `Written ${when(brief.written)}.` : `This is ${briefFrom(brief.day, home?.today ?? brief.day)}.`) : ""}</span>
           {!!home?.days.length && (
-            <select aria-label="Which day's brief" value={day ?? ""} onChange={(ev) => setDay(ev.target.value || null)}>
+            <Select aria-label="Which day's brief" value={day ?? ""} onChange={(ev) => setDay(ev.target.value || null)}>
               <option value="">Latest brief</option>
               {home.days.filter((d) => d !== home.brief?.day).map((d) => <option key={d} value={d}>{date(d)}</option>)}
-            </select>
+            </Select>
           )}
-          <button type="button" className="btn small" disabled={busy === "brief"} title="Look at GitHub, Jira and Linear again and write today's brief now" onClick={rewrite}>{busy === "brief" ? "Writing…" : fresh ? "Write it again" : "Write today's brief"}</button>
+          <Button small disabled={busy === "brief"} title="Look at GitHub, Jira and Linear again and write today's brief now" onClick={rewrite}>{busy === "brief" ? "Writing…" : fresh ? "Write it again" : "Write today's brief"}</Button>
         </div>
       </header>
       {note && <div className="meta bad" role="alert">{note}</div>}
@@ -296,7 +297,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
         <section aria-label="Requests to try">
           <div className="section-label">New here? Try one of these</div>
           <div className="examples home-examples">
-            {examples().map((text) => <button key={text} type="button" className="example" title="Put this in the message box" onClick={() => onExample(text)}>{text}</button>)}
+            {examples().map((text) => <Button key={text} title="Put this in the message box" onClick={() => onExample(text)}>{text}</Button>)}
           </div>
           <div className="meta">Pressing one puts it in the message box below: change it as you like, then send.</div>
         </section>
@@ -311,7 +312,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
               <span className="meta">{[nameOf(last.project), last.jira ?? last.linear, when(last.updated)].filter(Boolean).join(" · ")}</span>
             </span>
             {status(last)}
-            <button type="button" className="btn small primary" onClick={() => setView({ kind: "conversation", id: last.id })}>Pick it back up</button>
+            <Button small variant="primary" onClick={() => setView({ kind: "conversation", id: last.id })}>Pick it back up</Button>
           </div>
         </section>
       )}
@@ -323,13 +324,13 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
             {held.map((h) => (
               <div className="home-last home-held" key={h.ask}>
                 <span className="home-line-text">
-                  <button type="button" className="home-last-title" title="Open its conversation" onClick={() => setView({ kind: "conversation", id: h.conversation })}>{h.title}</button>
+                  <LinkButton icon={false} inherit className="home-last-title" title="Open its conversation" onClick={() => setView({ kind: "conversation", id: h.conversation })}>{h.title}</LinkButton>
                   <span className="meta">{[h.steps ? `${h.steps} ${plural(h.steps, "step")}` : "", nameOf(h.project), `approved ${when(h.held)}`].filter(Boolean).join(" · ")}</span>
-                  <details className="home-held-plan"><summary>The plan</summary><div className="ask-body">{h.plan}</div></details>
+                  <Disclosure summary="The plan"><div className="ask-body">{h.plan}</div></Disclosure>
                 </span>
                 <span className="home-held-actions">
-                  <button type="button" className="btn small" disabled={busy === `aside:${h.ask}`} aria-label={`Remove ${h.title}`} onClick={() => setRemoving(h)}>Remove</button>
-                  <button type="button" className="btn small primary" disabled={busy === h.ask} aria-label={busy === h.ask ? undefined : `Start the plan for ${h.title}`} onClick={() => void startPlan(h)}>{busy === h.ask ? "Starting…" : "Start plan"}</button>
+                  <Button small disabled={busy === `aside:${h.ask}`} aria-label={`Remove ${h.title}`} onClick={() => setRemoving(h)}>Remove</Button>
+                  <Button small variant="primary" disabled={busy === h.ask} aria-label={busy === h.ask ? undefined : `Start the plan for ${h.title}`} onClick={() => void startPlan(h)}>{busy === h.ask ? "Starting…" : "Start plan"}</Button>
                 </span>
               </div>
             ))}
@@ -354,7 +355,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
               {preview.map((l) => (
                 <li className="home-line" key={l.key}>
                   <span className="home-line-text">
-                    <button type="button" className="home-line-title" title="Open the Inbox, where this is answered" onClick={onOpenInbox}>{l.title}</button>
+                    <LinkButton icon={false} inherit className="home-line-title" title="Open the Inbox, where this is answered" onClick={onOpenInbox}>{l.title}</LinkButton>
                     <span className="meta">{l.says}</span>
                   </span>
                 </li>
@@ -362,7 +363,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
               {found.slice(0, Math.max(0, 4 - preview.length)).map((l) => (
                 <li className="home-line" key={`${l.kind}:${l.title}`}>
                   <span className="home-line-text">
-                    <button type="button" className="home-line-title" title="Open the Inbox, where its next step is" onClick={onOpenInbox}>{l.title}</button>
+                    <LinkButton icon={false} inherit className="home-line-title" title="Open the Inbox, where its next step is" onClick={onOpenInbox}>{l.title}</LinkButton>
                     <span className="meta">{l.says} · from the brief</span>
                   </span>
                 </li>
@@ -370,7 +371,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
             </ul>
           )}
           <div className="home-inbox-foot">
-            <button type="button" className="btn small primary" onClick={onOpenInbox}>Open the inbox</button>
+            <Button small variant="primary" onClick={onOpenInbox}>Open the inbox</Button>
             <span className="meta">{[inboxLabel(inbox), more > 0 ? `${more} more in the Inbox` : ""].filter(Boolean).join(" · ") || "Each has its next step in the Inbox."}</span>
           </div>
         </section>
@@ -407,11 +408,11 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
               <div className="section-label">Your notes · {brief.yourNotes.length}</div>
               <div className="home-notes">
                 {brief.yourNotes.map((n) => (
-                  <button type="button" key={n.id} className="home-note" title="Open this note" onClick={() => onOpenNote(n.id)}>
+                  <Button key={n.id} className="home-note" title="Open this note" onClick={() => onOpenNote(n.id)}>
                     <b>{n.title}</b>
                     {n.text && n.text !== n.title && <span>{n.text}</span>}
                     <span className="meta">{when(n.updated)}</span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </section>
@@ -420,8 +421,8 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
             <section>
               <div className="section-label">Since last time</div>
               <div className="home-since">
-                {brief.done.finished.map((f) => <button type="button" key={f.conversation} className="pill pill-link" onClick={() => setView({ kind: "conversation", id: f.conversation })}>{f.title} · {f.runs} {plural(f.runs, "run")} finished</button>)}
-                {brief.done.merged.map((m) => <a key={m.url} className="pill pill-link" href={m.url} target="_blank" rel="noopener noreferrer">{m.title} · merged</a>)}
+                {brief.done.finished.map((f) => <LinkButton icon={false} inherit key={f.conversation} className="home-since-item" onClick={() => setView({ kind: "conversation", id: f.conversation })}><Pill>{f.title} · {f.runs} {plural(f.runs, "run")} finished</Pill></LinkButton>)}
+                {brief.done.merged.map((m) => <a key={m.url} className="home-since-item" href={m.url} target="_blank" rel="noopener noreferrer"><Pill>{m.title} · merged</Pill></a>)}
               </div>
               <div className="meta">{brief.done.requests} {plural(brief.done.requests, "request")}{brief.done.byMae ? `, ${brief.done.byMae} of them started by ${outpostName()}` : ""}{brief.done.cost ? ` · ${money(brief.done.cost)} at API prices` : ""}</div>
             </section>
