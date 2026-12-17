@@ -362,3 +362,22 @@ test("O7: the browser's click, type and key say which tab they act in; the other
   const named = browserFor("scribe").filter((t: any) => typeof t.journalIn === "function").map((t: any) => t.def.name);
   assert.deepEqual(named.sort(), ["browser_click", "browser_key", "browser_type"]);
 });
+
+// A journal that can't be written as a run begins (a full disk, here a file that can't be written to)
+// fails that run like any other failure: nothing holds its transcript or the run itself, so the
+// reply after it carries on from it rather than starting again from nothing.
+test("a run whose journal can't be written as it begins fails, and leaves its transcript for the reply that carries it on", async () => {
+  const { chmodSync, mkdirSync } = await import("node:fs");
+  const { OPS_DIR } = await import("../../src/services/run/oplog.service.ts");
+  const { state, shell } = remote();
+  const { brokeOff, finished } = runsIn("t-full-begin", shell);
+  const path = `${OPS_DIR}/t-full-begin_scribe.jsonl`;
+  mkdirSync(OPS_DIR, { recursive: true });
+  writeFileSync(path, "");
+  chmodSync(path, 0o400);
+  try { await brokeOff([{ text: "never asked" }]); } finally { chmodSync(path, 0o600); }
+  assert.equal(api.seen.length, 0, "the run failed before it asked the model anything");
+  await finished([{ text: "done" }]);
+  assert.match(sent(0), /Open the pull request/, "the reply carried on from the run that failed");
+  assert.deepEqual(state.opened, []);
+});

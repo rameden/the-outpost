@@ -21,7 +21,8 @@
 //  - What a design says (its text, its comments) was written by whoever could edit it. It reaches
 //    the crew marked as the design's content, to be read, not obeyed.
 
-import { campMode, refuse, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
+import { campMode, notDone, outcomeUnknown, refuse, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
+import { mayHaveActed } from "../run/oplog.service.js";
 import { ask } from "../run/ask.service.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
 import { uploadSaver } from "./tracker.service.js";
@@ -112,7 +113,8 @@ export function figmaClient(token: string) {
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
       } catch (e: any) {
-        throw new FigmaError(`Couldn't reach Figma (${e?.cause?.code ?? e?.name ?? "network error"}).`, 0);
+        // (What went wrong goes with it: a timeout or a dropped connection may have reached Figma, a refused one didn't.)
+        throw Object.assign(new FigmaError(`Couldn't reach Figma (${e?.cause?.code ?? e?.name ?? "network error"}).`, 0), { cause: e });
       }
       // Figma asks callers to slow down now and then: a short wait (a minute at most) is waited
       // out, twice at most. A longer one (a plan's monthly allowance can mean hours or days) is
@@ -479,19 +481,25 @@ export function figmaCommentTool(o: Approver = ON_THE_PAGE): Tool {
       },
     },
     run: async (input, ctx) => {
+      let sending = false; // the comment has gone out to Figma
       try {
         const t = target(input ?? {});
         const message = String(input?.message ?? "").trim();
-        if (!message) return "Give the comment's text (message).";
-        if (message.length > 5000) return "That comment is too long for Figma (5,000 characters at most).";
+        if (!message) return notDone(ctx, "Give the comment's text (message).");
+        if (message.length > 5000) return notDone(ctx, "That comment is too long for Figma (5,000 characters at most).");
         const node = t.nodes[0];
         if (o.unattended()) return refuse(ctx, "Not posted: a Figma comment is posted as the user, and nobody is here to approve it.");
         const said = await o.ask(`💬 Post a comment on Figma as you?`, `File ${t.fileKey}${node ? `, node ${node}` : ""}\n\n${message}`);
         if (!/^y(es)?$/i.test(said.trim())) return refuse(ctx, "The user declined: nothing was posted.");
-        const c = await client().postComment(t.fileKey, message, node);
+        const c = await (sending = true, client().postComment(t.fileKey, message, node));
         return `Posted as comment ${c.id}${node ? ` on node ${node}` : ""}.`;
       } catch (e: any) {
-        return e instanceof FigmaError ? e.message : `Figma couldn't take the comment: ${e?.message ?? e}`;
+        const said = e instanceof FigmaError ? e.message : `Figma couldn't take the comment: ${e?.message ?? e}`;
+        // Figma answered with an error, or it never got the request: nothing was posted. No answer, or
+        // one that couldn't be read after it was taken: it may be up, so it's looked for before it's posted again.
+        if (sending && (!(e instanceof FigmaError) || (e.status === 0 && mayHaveActed(e))))
+          return outcomeUnknown(ctx, `${said} Whether the comment was posted isn't known: look at the file's comments ({action: "comments"} with the figma tool) before posting it again.`);
+        return notDone(ctx, said);
       }
     },
   };

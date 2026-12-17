@@ -30,7 +30,8 @@ import { ask } from "../services/run/ask.service.js";
 import { currentSignal, inScope } from "../services/run/context.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { SECRET_NAME, linkRoot, loadLinks } from "../services/projects/links.service.js";
-import { campMode, campPath, refuse, type Tool } from "./tools.tool.js";
+import { campMode, campPath, notDone, outcomeUnknown, refuse, type Tool } from "./tools.tool.js";
+import { mayHaveActed } from "../services/run/oplog.service.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { gitSafeEnv } from "../services/run/sandbox.service.js";
 import { checkFailed, checkPending, gh } from "../services/integrations/github.service.js";
@@ -44,11 +45,13 @@ const TIMEOUT_MS = 60_000;
 const MAX_BYTES = 8_000_000;
 
 // gh, or git for a repository's remotes: what it printed, or why it couldn't be run, in words the crew can pass on.
-type Ran = { ok: boolean; out: string };
+// unsure: it was started, and failed in a way that says nothing of whether GitHub got the request
+// (it timed out, the connection dropped: oplog.service.ts, mayHaveActed).
+type Ran = { ok: boolean; out: string; unsure?: boolean };
 const whyNot = (err: any, program: string, signal?: AbortSignal): Ran => {
   if (err?.code === "ENOENT") return { ok: false, out: `${program} isn't installed, so pull requests can't be read from here.` };
   if (signal?.aborted) return { ok: false, out: `Not run: the ${w("expedition")} was stopped.` };
-  return { ok: false, out: `Couldn't read it: ${String(err?.stderr || err?.message).trim().slice(0, 600)}` };
+  return { ok: false, out: `Couldn't read it: ${String(err?.stderr || err?.message).trim().slice(0, 600)}`, ...(mayHaveActed(err) ? { unsure: true } : {}) };
 };
 const runGh = (args: string[], dir: string, signal?: AbortSignal, input?: string): Promise<Ran> =>
   gh(args, { cwd: dir, timeout: TIMEOUT_MS, maxBuffer: MAX_BYTES, signal, input }).then((out) => ({ ok: true, out }), (err) => whyNot(err, "The GitHub CLI (gh)", signal));
@@ -276,23 +279,23 @@ export function postReviewFor(self: string, name = "Warden"): Tool {
     run: async ({ pr, body, comments, in: where = "." }, ctx) => {
       if (campMode.unattended) return refuse(ctx, "Not posted: this run was started by a scheduled job or a trigger, with nobody here to read and approve it. Put the review in your report instead.");
       const ref = prRef(pr);
-      if ("error" in ref) return ref.error;
+      if ("error" in ref) return notDone(ctx, ref.error);
       let draft: Draft;
-      try { draft = draftFrom({ body, comments }); } catch (e: any) { return `Not posted: ${e.message}`; }
+      try { draft = draftFrom({ body, comments }); } catch (e: any) { return notDone(ctx, `Not posted: ${e.message}`); }
       const dir = campPath(String(where), "read", self);
-      if (!statSync(dir).isDirectory()) return `${where} is a file. Put the repository folder in "in".`;
+      if (!statSync(dir).isDirectory()) return notDone(ctx, `${where} is a file. Put the repository folder in "in".`);
       const signal = currentSignal();
       if (ref.repo) {
         const remotes = await gitRemotes(dir, signal);
-        if (!remotes.ok || !remoteMatches(remotes.out, ref.repo)) return `Not posted: that link is to ${ref.repo}, which isn't the repository in ${where}.`;
+        if (!remotes.ok || !remoteMatches(remotes.out, ref.repo)) return notDone(ctx, `Not posted: that link is to ${ref.repo}, which isn't the repository in ${where}.`);
       }
       const seen = await runGh(["pr", "view", ref.number, "--json", "number,title,url,state,headRefOid"], dir, signal);
-      if (!seen.ok) return seen.out;
+      if (!seen.ok) return notDone(ctx, seen.out);
       let found: any;
-      try { found = JSON.parse(seen.out); } catch { return "GitHub's answer couldn't be read."; }
-      if (found.state !== "OPEN") return `Not posted: pull request #${found.number} is ${String(found.state).toLowerCase()}, not open.`;
+      try { found = JSON.parse(seen.out); } catch { return notDone(ctx, "GitHub's answer couldn't be read."); }
+      if (found.state !== "OPEN") return notDone(ctx, `Not posted: pull request #${found.number} is ${String(found.state).toLowerCase()}, not open.`);
       const repo = String(found.url ?? "").match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\//i)?.[1];
-      if (!repo) return "Not posted: couldn't tell which repository that pull request is in.";
+      if (!repo) return notDone(ctx, "Not posted: couldn't tell which repository that pull request is in.");
       const who = await runGh(["api", "user", "--jq", ".login"], dir, signal);
       const login = who.ok && /^[\w-]{1,40}$/.test(who.out.trim()) ? who.out.trim() : "";
 
@@ -313,12 +316,15 @@ export function postReviewFor(self: string, name = "Warden"): Tool {
         ...(draft.comments.length ? { comments: draft.comments.map((c) => ({ path: c.path, line: c.line, side: "RIGHT", body: c.body })) } : {}),
       });
       let how = "";
+      // No answer: it may be up already. Not sent again, here or by a run that picks this up, before someone looks.
+      if (!sent.ok && sent.unsure) return outcomeUnknown(ctx, `Whether it was posted isn't known: GitHub didn't answer in time (${sent.out}). Look at pull request #${found.number} (${found.url}) for the review before posting it again.`);
       if (!sent.ok && draft.comments.length) {
         // A line that isn't part of the diff can't hold a comment: post the same words as one comment.
         sent = await send({ event: "COMMENT", body: asOneComment(draft) });
         how = " GitHub wouldn't place the comments on their lines (one isn't part of the diff), so the same text went up as a single comment.";
       }
-      if (!sent.ok) return `Not posted: GitHub refused it. ${sent.out}`;
+      if (!sent.ok && sent.unsure) return outcomeUnknown(ctx, `Whether it was posted as a single comment isn't known: GitHub didn't answer in time (${sent.out}). Look at pull request #${found.number} (${found.url}) before posting it again.`);
+      if (!sent.ok) return notDone(ctx, `Not posted: GitHub refused it. ${sent.out}`);
       return `Posted on pull request #${found.number}${login ? ` as ${login}` : ""}.${how} ${link(sent.out) || found.url}`.trim();
     },
   };
@@ -366,23 +372,23 @@ export function describePrFor(self: string, name = "Scribe"): Tool {
     run: async ({ pr, title, body, in: where = "." }, ctx) => {
       if (campMode.unattended) return refuse(ctx, "Not updated: this run was started by a scheduled job or a trigger, with nobody here to read and approve it. Put the description in your report instead.");
       const ref = prRef(pr);
-      if ("error" in ref) return ref.error;
+      if ("error" in ref) return notDone(ctx, ref.error);
       let next: { title?: string; body: string };
-      try { next = descriptionFrom({ title, body }); } catch (e: any) { return `Not updated: ${e.message}`; }
+      try { next = descriptionFrom({ title, body }); } catch (e: any) { return notDone(ctx, `Not updated: ${e.message}`); }
       const dir = campPath(String(where), "read", self);
-      if (!statSync(dir).isDirectory()) return `${where} is a file. Put the repository folder in "in".`;
+      if (!statSync(dir).isDirectory()) return notDone(ctx, `${where} is a file. Put the repository folder in "in".`);
       const signal = currentSignal();
       if (ref.repo) {
         const remotes = await gitRemotes(dir, signal);
-        if (!remotes.ok || !remoteMatches(remotes.out, ref.repo)) return `Not updated: that link is to ${ref.repo}, which isn't the repository in ${where}.`;
+        if (!remotes.ok || !remoteMatches(remotes.out, ref.repo)) return notDone(ctx, `Not updated: that link is to ${ref.repo}, which isn't the repository in ${where}.`);
       }
       const seen = await runGh(["pr", "view", ref.number, "--json", "number,title,url,state,body"], dir, signal);
-      if (!seen.ok) return seen.out;
+      if (!seen.ok) return notDone(ctx, seen.out);
       let found: any;
-      try { found = JSON.parse(seen.out); } catch { return "GitHub's answer couldn't be read."; }
-      if (found.state !== "OPEN") return `Not updated: pull request #${found.number} is ${String(found.state).toLowerCase()}, not open.`;
+      try { found = JSON.parse(seen.out); } catch { return notDone(ctx, "GitHub's answer couldn't be read."); }
+      if (found.state !== "OPEN") return notDone(ctx, `Not updated: pull request #${found.number} is ${String(found.state).toLowerCase()}, not open.`);
       const repo = String(found.url ?? "").match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\//i)?.[1];
-      if (!repo) return "Not updated: couldn't tell which repository that pull request is in.";
+      if (!repo) return notDone(ctx, "Not updated: couldn't tell which repository that pull request is in.");
       const current = { number: found.number as number, title: String(found.title ?? ""), url: String(found.url ?? "") };
       const retitled = !!next.title && next.title !== current.title;
       if (!retitled && String(found.body ?? "").replace(/\r\n/g, "\n").trim() === next.body) return `Nothing to update: pull request #${found.number} already says exactly that.`;
@@ -400,7 +406,8 @@ export function describePrFor(self: string, name = "Scribe"): Tool {
 
       const sent = await runGh(["api", "--method", "PATCH", `repos/${repo}/pulls/${found.number}`, "--input", "-"], dir, signal,
         JSON.stringify({ body: next.body, ...(retitled ? { title: next.title } : {}) }));
-      if (!sent.ok) return `Not updated: GitHub refused it. ${sent.out}`;
+      if (!sent.ok && sent.unsure) return outcomeUnknown(ctx, `Whether the description changed isn't known: GitHub didn't answer in time (${sent.out}). Look at pull request #${found.number} (${current.url}) before updating it again.`);
+      if (!sent.ok) return notDone(ctx, `Not updated: GitHub refused it. ${sent.out}`);
       return `Updated the description${retitled ? " and title" : ""} of pull request #${found.number}${login ? ` as ${login}` : ""}. ${current.url}`;
     },
   };
