@@ -144,3 +144,13 @@ test("trigger work kept in queue.json at the end is pending", () => {
   });
   assert.equal(rowsOf(dir, "triggers").find((x) => /queue\.json/.test(x.what))!.verdict, "pending");
 });
+
+test("an event written on the end of a torn line is still read, and the torn line is reported", () => {
+  const dir = outpost({ jobs: [tick], feed: [running("2026-12-15T15:00:05.000Z"), partWay("2026-12-15T15:00:30.000Z"), endAt("2026-12-15T15:03:00.000Z")] });
+  // A start cut part-way (out of disk), with the rerun's start written on the end of it.
+  const torn = `{"type":"expedition_start","id":"x","task":"Pick up wh${JSON.stringify(running("2026-12-15T15:00:31.000Z"))}\n`;
+  writeFileSync(join(dir, "camp", "feed.jsonl"), [running("2026-12-15T15:00:05.000Z"), partWay("2026-12-15T15:00:30.000Z")].map((x) => JSON.stringify(x)).join("\n") + "\n" + torn + JSON.stringify(endAt("2026-12-15T15:03:00.000Z")) + "\n");
+  const r = check(dir);
+  assert.equal(r.rows.find((x) => x.area === "twice")!.verdict, "explained");
+  assert.ok(r.missing.some((m) => /feed\.jsonl has 1 torn line/.test(m)));
+});

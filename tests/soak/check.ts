@@ -36,7 +36,17 @@ export type Report = { dir: string; outpost: string | null; pass: boolean; rows:
 // ---------- Reading ----------
 const readText = (p: string): string | null => { try { return readFileSync(p, "utf8"); } catch { return null; } };
 const readJson = <T>(p: string, none: T): T => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return none; } };
-const readLines = (p: string): any[] => (readText(p) ?? "").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+// A line cut part-way (a write that ran out of disk, or a kill mid-write) has the next line written
+// on the end of it: that one is whole, after the last `{"type":` (or `{"`) in the line, and is kept.
+const torn = new Map<string, number>(); // file → lines that didn't parse
+const readLines = (p: string): any[] => (readText(p) ?? "").split("\n").filter(Boolean).flatMap((l) => {
+  try { return [JSON.parse(l)]; } catch { /* torn: see below */ }
+  torn.set(p, (torn.get(p) ?? 0) + 1);
+  for (let i = l.lastIndexOf('{"type":'); i > 0; i = l.lastIndexOf('{"type":', i - 1)) {
+    try { return [JSON.parse(l.slice(i))]; } catch { /* not the start of the whole one */ }
+  }
+  return [];
+});
 const ms = (iso: unknown) => { const n = Date.parse(String(iso ?? "")); return Number.isFinite(n) ? n : NaN; };
 const iso = (n: number) => (Number.isFinite(n) ? new Date(n).toISOString().replace(".000Z", "Z") : "?");
 const MIN = 60_000;
@@ -461,7 +471,9 @@ export function check(dir: string): Report {
       if (ms(e.at) < made) { row("triggers", name, "ok", `comment ${e.token} on ${item} was there before the trigger: noted, not started`); continue; }
       const carried = feedbackRuns.filter((c) => c.about.item === item && c.about.tokens.includes(e.token));
       // Its own run: the first that carries it. One that carries it only because later feedback came along is worth noting.
-      if (ms(e.at) < primedAt) {
+      // Since #737 a trigger's first good look starts what changed after it began watching (since), so
+      // such a comment is swallowed only if no run carries it.
+      if (ms(e.at) < primedAt && !carried.length) {
         row("triggers", name, "fail", `${label}: after the trigger was made but before its first look at GitHub that worked (${iso(primedAt)}), which notes what's there and starts nothing: swallowed, with no line saying so${carried.some(finished) ? ` (its words reached a run later, ${when(ms(carried.find(finished).at))}, only because more feedback came)` : ""}`);
         continue;
       }
@@ -605,6 +617,8 @@ export function check(dir: string): Report {
     missing.push("A job's run in the feed (\"job\" events) doesn't say which slot it was for (the lastRun it was claimed at), so which scheduled time a run answered is worked out here from the schedule. A slot handed back and run again (returnSlot) can't be told from a slot run twice, except by the inbox's \"(cut off)\" line.");
   }
 
+  for (const [file, n] of torn) if (file.startsWith(camp)) missing.push(`${file.slice(outpost.length + 1)} has ${n} torn line${n === 1 ? "" : "s"}: a write cut part-way (out of disk, or killed mid-write), with the next one written on the end of it. The event cut short is lost to anything that reads the file (the page included); the one after it is read here from the end of the line.`);
+  torn.clear();
   const counts = { ok: 0, explained: 0, fail: 0, pending: 0, unknown: 0 } as Record<Verdict, number>;
   for (const r of rows) counts[r.verdict]++;
   return { dir, outpost, pass: counts.fail === 0, rows, missing, counts, notes };
