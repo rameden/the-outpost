@@ -88,6 +88,8 @@ export function kickoff(b: Brief, held = 0, live?: InboxCount): string {
 // "Three things are waiting on you in the Inbox."
 export const waitingLine = (c: InboxCount) => `${count(c.waiting, "thing")} ${c.waiting === 1 ? "is" : "are"} waiting on you in the Inbox.`;
 const NO_NEEDS: Need[] = [];
+// The dot before a ticket's state, from the tracker's own word for it: green for finished, amber for under way, grey for not started (or a word it doesn't know).
+export const stateTone = (status: string) => /done|closed|resolved|released/i.test(status) ? "done" : /progress|review|doing|testing|\bqa\b|blocked/i.test(status) ? "doing" : "todo";
 const heldLine = (n: number) => `${count(n, "plan")} you approved ${n === 1 ? "is" : "are"} ready to start when you are.`;
 
 // What the crew runs on is missing: said plainly, with the action that fixes it. The header's chip
@@ -224,24 +226,33 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   );
 
   // Cards for your tickets, what's upcoming and your recent work: each the catalog's Plate, as every record in the
-  // app is. The key is its number, where the tracker has it a Stamp (or, for a conversation, the mark before its
-  // title), its one next step the button in its head, and a line on it with its link in the foot. A card with
-  // somewhere to go opens it from anywhere on the card; the link and the step sit above that.
+  // app is. A ticket's reads top down: its key with the link to it, the title, a line on where the tracker has it
+  // (a dot for the state, then priority and how long it's been quiet), and a foot with where it stands here and its
+  // one next step. Any other card has its Stamp (or, for a conversation, the mark before its title) in its head and
+  // a line and its next step in the foot. A card with somewhere to go opens it from anywhere on the card; the link
+  // and the step sit above that.
   type Mark = { status: "done" | "run" | "fail"; statusLabel: string };
-  type Card = { id: string; tag?: string; meta?: string; stamp?: ReactNode; mark?: Mark; title: string; name?: string; open?: () => void; foot?: string; url?: string; urlTitle?: string; line?: BriefLine };
+  type Card = { id: string; tag?: string; meta?: string; stamp?: ReactNode; ticket?: { status?: string }; mark?: Mark; title: string; name?: string; open?: () => void; foot?: string; url?: string; urlTitle?: string; line?: BriefLine };
   const card = (c: Card) => {
-    const words = [c.meta, c.foot].filter(Boolean).join(" · ");
-    // Its one next step (Start…) sits at the foot's right, after the link, so the head keeps to the title, key and status.
     const action = c.line?.act && !day && <Button small disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</Button>;
+    const link = c.url && <a className="home-line-out" href={c.url} target="_blank" rel="noopener noreferrer" title={c.urlTitle} aria-label={`Open ${c.name ?? c.title} in a new tab`}><Icon name="link" /></a>;
+    const title = c.open ? <LinkButton icon={false} inherit className="opens-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</LinkButton> : c.title;
+    if (c.ticket) {
+      const state = [c.ticket.status, c.meta].filter(Boolean).join(" · ");
+      return (
+        <li key={c.id}>
+          <Plate className={cx("home-ticket", c.open && "plate-opens")} no={c.tag || undefined} title={title} action={link || undefined}
+            foot={(c.foot || action) && <><span className="pc-meta">{c.foot}</span>{action}</>}>
+            {state && <div className="pc-plate__body home-ticket-state">{c.ticket.status && <span className={cx("home-ticket-dot", stateTone(c.ticket.status))} aria-hidden="true" />}{state}</div>}
+          </Plate>
+        </li>
+      );
+    }
+    const words = [c.meta, c.foot].filter(Boolean).join(" · ");
     return (
       <li key={c.id}>
-        <Plate className={cx(c.open && "plate-opens")} no={c.tag || undefined} status={c.mark?.status} statusLabel={c.mark?.statusLabel} stamp={c.stamp}
-          title={c.open ? <LinkButton icon={false} inherit className="opens-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</LinkButton> : c.title}
-          foot={(words || c.url || action) && <>
-            <span className="pc-meta">{words}</span>
-            {c.url && <a className="home-line-out" href={c.url} target="_blank" rel="noopener noreferrer" title={c.urlTitle} aria-label={`Open ${c.name ?? c.title} in a new tab`}><Icon name="link" /></a>}
-            {action}
-          </>} />
+        <Plate className={cx(c.open && "plate-opens")} no={c.tag || undefined} status={c.mark?.status} statusLabel={c.mark?.statusLabel} stamp={c.stamp} title={title}
+          foot={(words || link || action) && <><span className="pc-meta">{words}</span>{link}{action}</>} />
       </li>
     );
   };
@@ -256,7 +267,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     const [, key = "", summary = l.title] = /^([A-Z][A-Z0-9]+-\d+)\s+(.*)$/.exec(l.title) ?? [];
     const parts = l.says.split(" · "), here = underWay ? parts.pop() : undefined, [status, ...rest] = parts;
     const quiet = quietFor(l.changed, false);
-    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), stamp: status && <Stamp>{status}</Stamp>, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
+    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), ticket: { status }, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
   };
   // A scheduled job: what it is, and when it runs.
   const jobCard = (l: BriefLine): Card => ({ id: `job:${l.title}`, stamp: <Stamp>Scheduled</Stamp>, title: l.title, foot: l.says, line: l });
