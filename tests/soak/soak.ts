@@ -27,7 +27,7 @@
 // It exits 0 when the checker passes and 1 when it doesn't.
 
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -49,10 +49,15 @@ const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 // ---------- The outpost's clock ----------
 let offsetMs = 0;
 let clockFile = "";
+// Every move, with the real time it was made at: clock.mjs reads them to give each file the time
+// the outpost's clock showed when it was written.
+const moves: { real: number; offsetMs: number }[] = [];
 const outpostNow = () => new Date(Date.now() + offsetMs);
 function setClock(to: Date | number) {
-  offsetMs = (typeof to === "number" ? to : to.getTime()) - Date.now();
-  writeFileSync(clockFile, JSON.stringify({ offsetMs }));
+  const real = Date.now();
+  offsetMs = (typeof to === "number" ? to : to.getTime()) - real;
+  moves.push({ real, offsetMs });
+  writeFileSync(clockFile, JSON.stringify({ offsetMs, moves }));
 }
 const local = (d: Date) => d.toLocaleString("en-US", { timeZone: ZONE, hour12: false });
 // The next local midnight in ZONE after `from` (no DST change falls in the hours before one here).
@@ -116,11 +121,9 @@ async function settle(w: World, ms: number) {
 
 function fault(w: World, f: Fault) { w.github.setFault(f); note(`GitHub: ${f === "none" ? "answering again" : f === "hang" ? "not answering at all" : f === "403" ? "refusing: rate limit (403)" : "failing (500)"}`); }
 function touchWatched(w: World, n: number) {
-  // A change to what the watch job watches, stamped with the outpost's time (the file system has the real clock's).
+  // A change to what the watch job watches. The outpost reads its mtime on its own clock (clock.mjs).
   const p = join(w.t.outpost.dir, "watched", "notes.txt");
   try { appendFileSync(p, `change ${n}\n`); } catch (e: any) { note("watch change couldn't be written", { error: String(e?.code ?? e) }); }
-  const at = outpostNow();
-  try { utimesSync(p, at, at); } catch { /* the disk is full: the mtime may not move either */ }
   note("watch change", { change: n });
 }
 function diskFull(w: World) {
