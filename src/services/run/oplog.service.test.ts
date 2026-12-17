@@ -1033,11 +1033,11 @@ test("a run you stopped is overtaken by nothing: it stays for Resume until it is
 
 // ---------- What a tool says of a failure, and a journal that can't be written ----------
 // A tool that answers a failure in words (a post GitHub refused, one that timed out) says what it did
-// through ctx.outcome (tools.tool.ts, notDone and outcomeUnknown): one that did nothing runs again
+// through ctx.outcome (tools/outcome.ts, notDone and outcomeUnknown): one that did nothing runs again
 // when picked up, one whose effect can't be told is held back by O2's rule. And a journal that
 // can't take a call's outcome (a full disk) never makes a call that took effect look like a failure.
-const { notDone, outcomeUnknown } = await import("../../tools/tools.tool.ts");
-const { mayHaveActed, isLiveRun, restartClockForTests } = await import("./oplog.service.ts");
+const { notDone, outcomeUnknown, mayHaveActed } = await import("../../tools/outcome.ts");
+const { isLiveRun, restartClockForTests } = await import("./oplog.service.ts");
 const { ERRORS_PATH } = await import("../../stores/errlog.store.ts");
 const { chmodSync, appendFileSync } = await import("node:fs");
 const review = { pr: "42", body: "Links need an expiry." };

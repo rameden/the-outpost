@@ -21,8 +21,8 @@
 //  - What a design says (its text, its comments) was written by whoever could edit it. It reaches
 //    the crew marked as the design's content, to be read, not obeyed.
 
-import { campMode, notDone, outcomeUnknown, refuse, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
-import { mayHaveActed } from "../run/oplog.service.js";
+import { campMode, refuse, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
+import { mayHaveActed, notDone, outcomeUnknown } from "../../tools/outcome.js";
 import { ask } from "../run/ask.service.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
 import { uploadSaver } from "./tracker.service.js";

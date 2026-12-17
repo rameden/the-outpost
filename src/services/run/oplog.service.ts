@@ -33,6 +33,7 @@ import { DAY_MS as DAY } from "../../utils/time.js";
 import { oncePerCamp } from "../../utils/throttle.js";
 import { campDir } from "../../config/paths.js";
 import { failed } from "../../stores/errlog.store.js";
+import { mayHaveActed } from "../../tools/outcome.js";
 import { currentSignal, runsBeside, type Work } from "./context.service.js";
 
 export const OPS_DIR = campDir("ops");
@@ -226,7 +227,7 @@ type Rec =
   | { kind: "run_stopped"; run: string; at: number }
   | { kind: "started"; run: string; op: string; tool: string; at: number }
   // failed: the tool threw, and nothing it did is known to have taken effect (failedCleanly), or it said
-  // in words that it took none (tools.tool.ts, notDone): a run that picks it up runs it again. in: where its result holds (Tool.journalIn: a browser action's tab).
+  // in words that it took none (tools/outcome.ts, notDone): a run that picks it up runs it again. in: where its result holds (Tool.journalIn: a browser action's tab).
   | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean; in?: string }
   // Started, then refused before it did anything (you said no, or nobody was there to ask): as if
   // it had never started. A run that asks for it again under this id is asked again.
@@ -313,23 +314,12 @@ type Outcome = { result: string; failed?: boolean; in?: string };
 // One that isn't is left as started with no outcome, as a crash leaves it: held back, and checked.
 // (bash doesn't throw for a command that fails: its exit code is its result, reused like any other,
 // since a command can do part of its work before it fails.)
-// A tool that answers a failure in words says the same in its own terms (tools.tool.ts, notDone and
+// A tool that answers a failure in words says the same in its own terms (tools/outcome.ts, notDone and
 // outcomeUnknown), using mayHaveActed for an error from the other end.
 const PARTIAL = new Set(["bug_report_replay", "generate_image"]);
-const UNSURE_CODES = new Set(["ETIMEDOUT", "ECONNRESET", "ECONNABORTED", "EPIPE", "ESOCKETTIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
-const UNSURE_WORDS = /\b(timed? ?out|timeout|ETIMEDOUT|ECONNRESET|ECONNABORTED|EPIPE|socket hang up|connection (was )?(reset|closed|lost))\b/i;
 export function failedCleanly(tool: string, err: any): boolean {
-  if (PARTIAL.has(tool)) return false;
-  for (let e = err, depth = 0; e && depth < 4; e = e.cause, depth++) {
-    if (UNSURE_CODES.has(e.code) || e.name === "AbortError" || e.name === "TimeoutError") return false;
-    if (e.killed === true) return false; // a program stopped when its time ran out (execFile's timeout): it may have sent it
-    if (UNSURE_WORDS.test(String(e.message ?? e.stderr ?? ""))) return false;
-  }
-  return !UNSURE_WORDS.test(String(err?.stderr ?? ""));
+  return !PARTIAL.has(tool) && !mayHaveActed(err);
 }
-// Whether a request that failed with this error may still have reached the other end and been acted
-// on (failedCleanly's rule, for any tool): a timeout, a dropped connection, a program killed on its timer.
-export const mayHaveActed = (err: unknown): boolean => !failedCleanly("", err);
 
 export class OpJournal {
   readonly path: string;
@@ -716,7 +706,7 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
       // was cut off. One that came back before that is on record as it finished.
       // One the tool says was refused before it acted did nothing, cut off or not (a card the closing
       // or Stop answered "no" included): it's on record as not run, so no run is told to look for its effect.
-      // A tool that answers in words can say what a failure did (tools.tool.ts, notDone and
+      // A tool that answers in words can say what a failure did (tools/outcome.ts, notDone and
       // outcomeUnknown): one that did nothing is on record as failed, and runs again when picked up;
       // one whose effect can't be told is left as started with no outcome, like a crash leaves it.
       const cutOff = () => closing || !!currentSignal()?.aborted;
