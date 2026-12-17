@@ -7,7 +7,7 @@
 // The smallest model and the housekeeping report are stood in for by functions: nothing is called.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("nightshift");
@@ -337,4 +337,87 @@ test("checklists you've set to start the day unchecked are unticked, and the rec
   assert.equal(N.nightCard([record]), null, "unticking boxes isn't news for the morning card");
   const next = await N.runNight({ now: at(15, 2), report: async () => [], paused: null, engine: false });
   assert.equal(next.unchecked, undefined, "nothing was ticked since");
+});
+
+test("a night whose record can't be written isn't run again and again: three tries, and no model call", async () => {
+  empty();
+  writeMemory("scout", notes("scout", 3500));
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  chmodSync(N.NIGHT_DIR, 0o555);                       // a full disk, or a folder it may not write to
+  try {
+    let asks = 0, runs = 0, failures = 0;
+    const ask = async (s: string, p: string) => { asks++; return tenthOff()(s, p); };
+    for (let minute = 0; minute < 10; minute++) {          // ten ticks, a minute apart, inside the hours
+      const now = at(20, 2, minute);
+      if (!N.nightDue(now, { ...quiet(now), drive: on, ran: undefined })) continue;
+      runs++;
+      await N.runNight({ now, ask, report: async () => [], paused: null, engine: false }).catch(() => { failures++; });
+    }
+    assert.equal(runs, N.NIGHT_TRIES, "it stops trying for the night");
+    assert.equal(failures, N.NIGHT_TRIES);
+    assert.equal(asks, 0, "nothing is paid for: the record is written before the first chore");
+    assert.equal(N.nightDue(at(21, 2), { ...quiet(at(21, 2)), drive: on, ran: undefined }), true, "the next night is a new one");
+  } finally { chmodSync(N.NIGHT_DIR, 0o755); }
+});
+
+test("a night cut off by a restart after its third chore carries on from the fourth, and nothing is done twice", async () => {
+  empty();
+  logBegun();
+  writeMemory("scout", notes("scout", 3500));
+  writeMemory("warden", "- 2026-01-09 Review checklist lives in the wiki");
+  saveNote({ id: "cccccc333333", title: "Morning", text: "- [x] stretch", nightly: true });
+  let asks = 0;
+  const ask = async (s: string, p: string) => { asks++; return tenthOff()(s, p); };
+  const now = at(22, 2);
+  // The first shift gets as far as housekeeping, the fourth chore, and the outpost goes down there.
+  void N.runNight({ now, ask, report: () => new Promise<never>(() => {}), paused: null, engine: false });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(asks, 1, "the tidy was drafted");
+  assert.equal(fullMemory("warden"), "", "and the unused note archived");
+  assert.equal(loadNotes().find((n) => n.id === "cccccc333333")!.text, "- [x] stretch", "the checklists' turn hadn't come");
+  const draftsBefore = k.proposals().length;
+
+  // Started again: a fresh copy of the module, as after a restart.
+  const again = await import(`./nightshift.service.ts?restart=${Date.now()}`) as typeof N;
+  assert.equal(again.nightDue(at(22, 2, 5), { ...quiet(at(22, 2, 5)), drive: on, ran: undefined }), true, "the night isn't finished, so it's due");
+  const record = await again.runNight({ now: at(22, 2, 5), ask, report: async () => [], paused: null, engine: false });
+  assert.equal(asks, 1, "the tidy isn't drafted a second time");
+  assert.equal(k.proposals().length, draftsBefore);
+  assert.deepEqual(record.tidied, ["agent:scout"], "what the first shift did is in the record");
+  assert.deepEqual(record.stale.map((s) => s.where), ["agent:warden"]);
+  assert.equal(record.calls, 1);
+  assert.deepEqual(record.housekeeping, []);
+  assert.deepEqual(record.unchecked, ["cccccc333333"], "and it went on to the chores it hadn't done");
+  assert.ok(record.finished);
+  assert.equal(again.nightDue(at(22, 3), { ...quiet(at(22, 3)), drive: on, ran: undefined }), false, "done for the night");
+});
+
+test("a night started its last time and cut off again is over: it isn't due, and its record says what wasn't done", () => {
+  empty();
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  const started = at(23, 1, 40).toISOString();
+  writeFileSync(`${N.NIGHT_DIR}/2026-11-23.json`, JSON.stringify({ day: "2026-11-23", started, finished: "", tidied: [], stale: [], housekeeping: null, notes: [], calls: 2, steps: ["tidies", "rules"], tries: N.NIGHT_TRIES }));
+  assert.equal(N.nightDue(at(23, 2), { ...quiet(at(23, 2)), drive: on, ran: undefined }), false);
+  assert.equal(N.readNight("2026-11-23")!.finished, started);
+  assert.deepEqual(N.readNight("2026-11-23")!.notes, ["The night shift was started 3 times and didn't finish: archive, housekeeping, checklists weren't done."]);
+  assert.deepEqual(N.nightPage().night!.notes, N.readNight("2026-11-23")!.notes, "the morning card has it");
+  // One still under way isn't a night on record yet.
+  writeFileSync(`${N.NIGHT_DIR}/2026-11-23.json`, JSON.stringify({ day: "2026-11-23", started, finished: "", tidied: [], stale: [], housekeeping: null, notes: [], calls: 0, steps: [], tries: 1 }));
+  assert.equal(N.readNight("2026-11-23"), null);
+  assert.equal(N.nightDue(at(23, 2), { ...quiet(at(23, 2)), drive: on, ran: undefined }), true);
+  const failure = N.nightFailure(new Error("ENOSPC: no space left on device"), at(23, 2));
+  assert.deepEqual(failure, { last: false, text: "The night shift couldn't finish: ENOSPC: no space left on device. It tries again when the camp is next idle (1 of 3 tries so far)." });
+});
+
+test("hours inside the hour the clocks skip in spring still come round, starting when the clock jumps", () => {
+  const tz = process.env.TZ;
+  process.env.TZ = "America/New_York";                 // the clocks went forward at 02:00 on 03/14/2027
+  try {
+    const t = (day: number, h: number, m = 0) => new Date(2027, 2, day, h, m);
+    assert.equal(t(14, 2, 30).getHours(), 3, "02:30 doesn't happen that day");
+    assert.deepEqual([N.inWindow(t(14, 1, 59), "02:00", "03:00"), N.inWindow(t(14, 3, 0), "02:00", "03:00"), N.inWindow(t(14, 3, 59), "02:00", "03:00"), N.inWindow(t(14, 4, 0), "02:00", "03:00")],
+      [false, true, true, false], "the hour after the jump stands in for it");
+    assert.deepEqual([N.inWindow(t(13, 2, 30), "02:00", "03:00"), N.inWindow(t(13, 3, 30), "02:00", "03:00")], [true, false], "any other day is as it was");
+    assert.deepEqual([N.inWindow(t(14, 1, 30), "01:00", "05:00"), N.inWindow(t(14, 4, 30), "01:00", "05:00"), N.inWindow(t(14, 5, 0), "01:00", "05:00")], [true, true, false], "hours that begin before the jump are as they were");
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
 });
