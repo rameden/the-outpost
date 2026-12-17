@@ -48,6 +48,7 @@
     "recorder:build": "tsx scripts/recorder-build.ts",
     "recorder:pack": "tsx scripts/recorder-build.ts --zip",
     "tour:films": "tsx scripts/tour-films.ts",
+    "parts:site": "tsx scripts/parts-site.ts",
     "film:gif": "electron scripts/film-gif.cjs",
     "site": "bash scripts/site.sh"
   },

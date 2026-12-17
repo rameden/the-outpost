@@ -2,7 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { w as word, withPack } from "../services/crew/words.service.js";
-import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, APP_PATHS } from "../services/outposts/ui-files.service.js";
+import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, partsPage, PARTS_CSP, ASSET_CACHE, APP_PATHS } from "../services/outposts/ui-files.service.js";
 import { withOutpost } from "../config/outpost.js";
 import { newSignInCode, takeSignInCode } from "../services/outposts/signin.service.js";
 import { send, readJson } from "../utils/http.js";
@@ -52,6 +52,14 @@ export const pageRoutes: Route[] = [
     if (!page) return send(res, 404, "The tour page (docs/index.html) is missing.", "text/plain; charset=utf-8");
     res.setHeader("content-security-policy", SPLASH_CSP);
     return send(res, 200, withPack(withOutpost(page)), "text/html; charset=utf-8"); // and the pack on, its names and words
+  }, { public: true }),
+
+  // The Parts Catalog's site (docs/parts.html): the design system as a static page, as the tour is. No token.
+  get("/parts", ({ res }) => {
+    const page = partsPage();
+    if (!page) return send(res, 404, "The Parts Catalog's page (docs/parts.html) is missing.", "text/plain; charset=utf-8");
+    res.setHeader("content-security-policy", PARTS_CSP);
+    return send(res, 200, page, "text/html; charset=utf-8");
   }, { public: true }),
 
   // { } → { link, lasts }: a one-time sign-in link for another device, from a browser that's

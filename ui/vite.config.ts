@@ -77,6 +77,7 @@ export default defineConfig({
       "/api": { target: CAMP, changeOrigin: true },
       "/events": { target: CAMP, changeOrigin: true },
       "/splash": { target: CAMP, changeOrigin: true },
+      "/parts": { target: CAMP, changeOrigin: true },
     },
   },
   test: {

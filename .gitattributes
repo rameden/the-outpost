@@ -2,5 +2,9 @@
 # its tests compare the two byte for byte: keep them LF on every machine.
 docs/**/*.html text eol=lf
 
+# The Parts Catalog's site is written whole by scripts/parts-site.ts: a pull request shows that it
+# changed, not 1.6 MB of it.
+docs/parts.html linguist-generated
+
 # The route list is compared byte for byte with what scripts/route-inventory.ts writes: LF everywhere.
 tests/fixtures/routes.json text eol=lf

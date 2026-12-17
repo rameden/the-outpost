@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The public site at https://outpostmae.app, from your own AWS account: the landing page
-# (docs/landing.html) at /, and the Tour (docs/index.html) at /about.
+# (docs/landing.html) at /, the Tour (docs/index.html) at /about and the Parts Catalog
+# (docs/parts.html) at /parts.
 #
 #   visitor ──HTTPS──▶ CloudFront (ACM certificate) ──▶ private S3 bucket (index.html, about.html, …)
 #                ▲
@@ -76,13 +77,16 @@ cmd_setup() {
 
 cmd_deploy() {
   signed_in
-  local f; for f in landing.html index.html films/ground-to-sky.html; do [[ -f "$DOCS/$f" ]] || die "No page at $DOCS/$f"; done
+  local f; for f in landing.html index.html parts.html films/ground-to-sky.html; do [[ -f "$DOCS/$f" ]] || die "No page at $DOCS/$f"; done
   stack_exists || die "No stack $STACK yet. Run: scripts/site.sh setup"
   local bucket dist
   bucket="$(output BucketName)"; dist="$(output DistributionId)"
   out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT   # global: the trap runs after this function returns
-  # The landing page is the home page; its links to the Tour go to /about.
-  sed 's|href="index.html"|href="/about"|g' "$DOCS/landing.html" > "$out/index.html"
+  # The landing page is the home page; its links to the Tour go to /about and to the Parts Catalog to /parts.
+  sed -e 's|href="index.html"|href="/about"|g' -e 's|href="parts.html"|href="/parts"|g' "$DOCS/landing.html" > "$out/index.html"
+  # The Parts Catalog (scripts/parts-site.ts writes it): one file with everything in it. Its links
+  # to the Tour and the landing page go to /about and /.
+  sed -e 's|href="index.html"|href="/about"|g' -e 's|href="landing.html"|href="/"|g' "$DOCS/parts.html" > "$out/parts.html"
   # The Tour as it is: served by no camp, it wears the Guild pack (or the one a visitor picks) and
   # its logo goes to the top of the page, not to mission control. Its own address is /about.
   sed 's|"https://outpostmae.app/"|"https://outpostmae.app/about"|g' "$DOCS/index.html" > "$out/about.html"
@@ -99,6 +103,7 @@ cmd_deploy() {
   local html="text/html; charset=utf-8" short="public, max-age=300" long="public, max-age=86400"
   put index.html "$html" "$short"
   put about.html "$html" "$short"
+  put parts.html "$html" "$short"
   put films/ground-to-sky.html "$html" "$short"
   put brand/favicon.svg "image/svg+xml" "$long"
   for f in "$out"/shots/*.webp; do put "shots/${f##*/}" "image/webp" "$long"; done
@@ -123,6 +128,7 @@ cmd_status() {
   echo "DNS www.$DOMAIN: $(dig +short "www.$DOMAIN" A | head -3 | tr '\n' ' ')"
   echo "https://$DOMAIN/ → $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/" || echo 'no answer')"
   echo "https://$DOMAIN/about → $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/about" || echo 'no answer')"
+  echo "https://$DOMAIN/parts → $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/parts" || echo 'no answer')"
   echo "https://www.$DOMAIN/ → $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "https://www.$DOMAIN/" || echo 'no answer')"
 }
 
