@@ -7,6 +7,7 @@
 
 import { KeptNote } from "./KeptNote.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import { invalidate, setCached, useCached } from "../services/cache.service.ts";
 import { cx, date, shortDate, timeOfDay, weekday } from "../utils/format.ts";
@@ -57,9 +58,11 @@ function CalendarPicker() {
     <>
       {/* (the first time, the list is still being read as the panel opens, so the keyboard stays on the
           button: Escape there shuts the panel too, as it does from inside it) */}
-      <Button ref={button} small aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}
-        onKeyDown={(ev) => { if (open && ev.key === "Escape") { ev.stopPropagation(); setOpen(false); } }}>Calendars</Button>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={button} placement="bottom-end" plate role="group" label="Calendars the week shows" className="home-week-cals-menu">
+      <Button ref={button} small variant="quiet" icon="calendar" aria-label="Calendars" title="Calendars" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}
+        onKeyDown={(ev) => { if (open && ev.key === "Escape") { ev.stopPropagation(); setOpen(false); } }} />
+      {/* Out to the page's body: the week's frame blurs the sky behind it (backdrop-filter), which makes it the box a
+          fixed panel is placed in and clipped by, so inside it the panel opened out of sight. */}
+      {createPortal(<Popover open={open} onClose={() => setOpen(false)} anchor={button} placement="bottom-end" plate role="group" label="Calendars the week shows" className="home-week-cals-menu">
           {error && <Banner tone="bad" title={error} />}
           {!list ? !error && <Skeleton label="Reading your calendars"><Bone w="80%" /><Bone w="65%" /><Bone w="72%" /></Skeleton> : <>
             {list.calendars.map((c) => (
@@ -73,7 +76,7 @@ function CalendarPicker() {
                 : "Showing the calendars ticked in Google Calendar."}
             </div>
           </>}
-      </Popover>
+      </Popover>, document.body)}
     </>
   );
 }
@@ -103,10 +106,10 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
     <section aria-label="Your week" className="home-week-frame">
       <header className="home-week-top">
         <h3 className="home-week-name">{offset === 0 ? "This week" : offset === 1 ? "Next week" : offset === -1 ? "Last week" : "Week"}</h3>
-        <CalendarPicker />
         {offset !== 0 && <Button small variant="quiet" onClick={() => setOffset(0)}>This week</Button>}
         {/* (the weeks run on either way, so the pager is always between two: page 2 of 3) */}
         <Pager page={2} pages={3} of={span} label="Weeks" prevLabel="The week before" nextLabel="The week after" onPage={(p) => setOffset((o) => o + p - 2)} />
+        <CalendarPicker />
       </header>
       {error && !week ? <div className="home-week-error"><Banner tone="bad" title={error} /></div> : (
         <>

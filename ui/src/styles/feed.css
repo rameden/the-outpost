@@ -74,6 +74,7 @@
 
 /* An answer that's ADHD'ed (feed/AdhdVersion.tsx): a Pill beside who wrote it, set off from the name. */
 .pc-msg__who .pc-pill { margin-left: 8px; }
+.pc-msg__who .adhd-mark { margin-left: 2px; vertical-align: top; font: 700 9px/1 var(--font-sans); letter-spacing: .02em; color: var(--accent); } /* ADHD'ed, raised against the name like a trademark */
 /* What the Markdown renderer makes (components/Markdown.tsx) is framed by the catalog's Prose (pc-prose), which draws
    the spacing, lists, code, quotes and tables. Here, only what Prose leaves to the page: it reads at the size and in
    the colour of where it's put (a bubble's 14px, a side answer's 13px), not always at 15px. */

@@ -177,7 +177,7 @@ test("ADHD version, left of Note: written once, shown in the answer's place, and
   const adhd = await within(run()).findByRole("button", { name: "ADHD version" });
   expect(adhd.nextElementSibling?.getAttribute("aria-label")).toBe("Note"); // it sits just left of Note
   fireEvent.click(adhd);
-  expect(await within(run()).findByText("ADHD'ed", { selector: ".pc-pill" })).toBeTruthy();
+  expect(await within(run()).findByText("ADHD'ed", { selector: ".adhd-mark" })).toBeTruthy();
   expect(within(run()).getByText("Force-push.")).toBeTruthy();
   expect(within(run()).queryByText(/Sure! So you'll want/)).toBeNull();
   expect(posts).toEqual([{ path: "/api/adhd-version", body: { text: "Sure! So you'll want to run `git rebase main` and then force-push." } }]);

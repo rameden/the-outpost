@@ -7,13 +7,14 @@
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { complain } from "../components/StatusLine.tsx";
-import { IconButton, Pill } from "../parts/parts.tsx";
+import { IconButton } from "../parts/parts.tsx";
 
 type Reply = { id: string; text: string };
 
-// The badge beside who wrote an answer that's ADHD'ed: written that way, or shown in its ADHD version.
+// The mark beside who wrote an answer that's ADHD'ed (written that way, or shown in its ADHD version):
+// small, bold and raised against the name, like a trademark.
 export const AdhdBadge = ({ rewritten }: { rewritten: boolean }) => (
-  <Pill tone="live" title={rewritten ? "Shown in its ADHD version, rewritten from the answer as written" : "Written with ADHD-style replies on"}>ADHD'ed</Pill>
+  <span className="adhd-mark" title={rewritten ? "Shown in its ADHD version, rewritten from the answer as written" : "Written with ADHD-style replies on"}>ADHD'ed</span>
 );
 
 // `written`: the reply was written ADHD-style, so the other version is the regular one.

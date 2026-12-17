@@ -74,6 +74,11 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
         {conversation?.ticket && (
           <Tag title={`This conversation is working on ${conversation.ticket}. Open the ticket.`} onClick={() => showTicket(conversation.ticket!)}>{conversation.ticket}</Tag>
         )}
+        {conversation?.suggest && suggested && (
+          <span className="conv-suggest">It used {suggested.name}'s folder.
+            <Button small variant="quiet" onClick={() => moveTo(conversation.id, suggested.id)}>Move it to {suggested.name}</Button>
+          </span>
+        )}
         {conversation && (
           <Segmented links label="How much of the work to show" value={showStatus ? "status" : detail}
             onChange={(v: FeedDetail | "status") => { if (v === "status") onStatus(conversation.id); else setDetail(v); }}
@@ -82,11 +87,6 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
               { value: "detailed", label: <span title="Show every tool call, command and approval">Detailed</span> },
               { value: "status", label: <span title="This conversation's cost, time, tokens and what fills its context">Status</span> },
             ]} />
-        )}
-        {conversation?.suggest && suggested && (
-          <span className="conv-suggest">It used {suggested.name}'s folder.
-            <Button small variant="quiet" onClick={() => moveTo(conversation.id, suggested.id)}>Move it to {suggested.name}</Button>
-          </span>
         )}
       </div>
       {/* Where its branch stands and the next step: one strip, however many repositories it worked in

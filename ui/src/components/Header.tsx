@@ -12,7 +12,7 @@ import { runningCount } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cash, cx, money, resetIn } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
-import { Button, Chip, Icon as PartIcon, LinkButton, Menu, MenuItem, MenuSeparator, Popover, Stamp, Status, TopBar, type IconName } from "../parts/parts.tsx";
+import { Button, Chip, Icon as PartIcon, LinkButton, Menu, MenuItem, MenuSeparator, Popover, Status, TopBar, type IconName } from "../parts/parts.tsx";
 import { ReadingPlayer } from "./ReadAloud.tsx";
 import { GroundControls } from "../scenes/GroundControls.tsx";
 import { OutpostLogo } from "./OutpostLogo.tsx";
@@ -283,7 +283,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         <h1 className="brand">{onHome
           ? <Button variant="quiet" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} machine={machine} /></Button>
           : <OutpostLogo name={name} machine={machine} />}</h1>
-        {machine && <span title={`This outpost runs on ${machine}, not on the machine you're looking from`}><Stamp>{machine}</Stamp></span>}
+        {machine && <span className="brand-machine" title={`This outpost runs on ${machine}, not on the machine you're looking from`}>{machine}</span>}
       </>}
       status={<StatusMenu S={S} refresh={refresh} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} chart={chart} running={running} questsOut={questsOut} queued={queued} />}
       tools={<>
