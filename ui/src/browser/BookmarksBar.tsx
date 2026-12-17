@@ -8,7 +8,7 @@
 
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { BrowserBookmark } from "../../../src/shared/browser.ts";
-import { Icon } from "../components/bits.tsx";
+import { Button, IconButton, Input, Menu, MenuItem } from "../parts/parts.tsx";
 import { useDismiss } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
 
@@ -63,23 +63,25 @@ export function BookmarksBar({ bookmarks, onOpen, onRename, onRemove, onMove }: 
               <RenameField title={b.title} onDone={(title) => { setRenaming(null); if (title !== null && title !== b.title) onRename(b.id, title); }} />
             ) : (
               <>
-                <button type="button" className="browser-mark-open" title={`${b.title}\n${b.url}\n⌘-click for a new tab`}
+                <Button variant="quiet" small className="browser-mark-open" title={`${b.title}\n${b.url}\n⌘-click for a new tab`}
                   onClick={(e) => opened(e, b.url)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); opened(e, b.url); } }}
-                  onContextMenu={(e) => { e.preventDefault(); openMenu(b.id, e.currentTarget); }}>{b.title}</button>
-                <button type="button" className="browser-mark-more" aria-label={`More for ${b.title}`} aria-haspopup="menu" aria-expanded={menu?.id === b.id}
-                  onClick={(e) => openMenu(b.id, e.currentTarget)}><Icon name="chevron" /></button>
+                  onContextMenu={(e) => { e.preventDefault(); openMenu(b.id, e.currentTarget); }}>{b.title}</Button>
+                <IconButton icon="chevron" className="browser-mark-more" label={`More for ${b.title}`} title={`More for ${b.title}`} aria-haspopup="menu" aria-expanded={menu?.id === b.id}
+                  onClick={(e) => openMenu(b.id, e.currentTarget)} />
               </>
             )}
           </span>
         ))}
       </div>
       {shown && (
-        <div ref={menuBox} className="popover browser-mark-menu" role="menu" aria-label={shown.title} style={{ left: menu.left }}>
-          <button type="button" role="menuitem" className="mention-item" onClick={() => act(() => onOpen(shown.url, true))}><span>Open in a new tab</span></button>
-          <button type="button" role="menuitem" className="mention-item" onClick={() => act(() => setRenaming(shown.id))}><span>Rename…</span></button>
-          <button type="button" role="menuitem" className="mention-item" disabled={at(shown.id) === 0} onClick={() => act(() => onMove(shown.id, at(shown.id) - 1))}><span>Move left</span></button>
-          <button type="button" role="menuitem" className="mention-item" disabled={at(shown.id) === bookmarks.length - 1} onClick={() => act(() => onMove(shown.id, at(shown.id) + 1))}><span>Move right</span></button>
-          <button type="button" role="menuitem" className="mention-item" onClick={() => act(() => onRemove(shown.id))}><span>Remove</span></button>
+        <div ref={menuBox} className="browser-mark-menu" style={{ left: menu.left }}>
+          <Menu label={shown.title}>
+            <MenuItem onClick={() => act(() => onOpen(shown.url, true))}>Open in a new tab</MenuItem>
+            <MenuItem onClick={() => act(() => setRenaming(shown.id))}>Rename…</MenuItem>
+            <MenuItem disabled={at(shown.id) === 0} onClick={() => act(() => onMove(shown.id, at(shown.id) - 1))}>Move left</MenuItem>
+            <MenuItem disabled={at(shown.id) === bookmarks.length - 1} onClick={() => act(() => onMove(shown.id, at(shown.id) + 1))}>Move right</MenuItem>
+            <MenuItem danger onClick={() => act(() => onRemove(shown.id))}>Remove</MenuItem>
+          </Menu>
         </div>
       )}
     </div>
@@ -96,7 +98,7 @@ function RenameField({ title, onDone }: { title: string; onDone: (title: string 
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(null); }
   };
   return (
-    <input className="browser-mark-name" aria-label="Bookmark name" value={value} autoFocus maxLength={120} spellCheck={false}
+    <Input className="browser-mark-name" aria-label="Bookmark name" value={value} autoFocus maxLength={120} spellCheck={false}
       onChange={(e) => setValue(e.target.value)} onKeyDown={key} onBlur={() => finish(value)} onFocus={(e) => e.target.select()} />
   );
 }

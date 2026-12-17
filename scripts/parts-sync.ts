@@ -225,6 +225,12 @@ tsx = swap(tsx, "<Avatar crew={crew} size={56} mark={mark} picture={picture} emo
 tsx = swap(tsx, "  /** Shows an × to take the tag off. */\n  onRemove?: () => void;\n", "  /** Shows an × to take the tag off. */\n  onRemove?: () => void;\n  /** App patch (parts-sync.ts). The ×'s name, in place of \"Remove\" and the tag's words. */\n  removeLabel?: string;\n", "Tag's props");
 tsx = swap(tsx, "export function Tag({ children, color, crew, onRemove, onClick, selected, title }: TagProps) {", "export function Tag({ children, color, crew, onRemove, removeLabel, onClick, selected, title }: TagProps) {", "Tag's signature");
 tsx = swap(tsx, "aria-label={\"Remove \" + words} onClick={onRemove}>", "aria-label={removeLabel ?? \"Remove \" + words} onClick={onRemove}>", "Tag's remove button");
+// Tabs: the browser's developer tools name each tab and its panel by id (aria-controls, aria-labelledby).
+tsx = swap(tsx, "  onChange: (id: string) => void;\n  label?: string;\n}\n\n/** Words on the page's colour",
+  "  onChange: (id: string) => void;\n  label?: string;\n  /** App patch (parts-sync.ts). Gives each tab the id `${ids}-${tab}`, controlling the panel `${ids}-${tab}-pane`. */\n  ids?: string;\n}\n\n/** Words on the page's colour", "Tabs' props");
+tsx = swap(tsx, "export function Tabs({ tabs, value, onChange, label }: TabsProps) {", "export function Tabs({ tabs, value, onChange, label, ids }: TabsProps) {", "Tabs' signature");
+tsx = swap(tsx, "<button key={t.id} type=\"button\" className=\"pc-tab\" role=\"tab\" data-tab={t.id}\n",
+  "<button key={t.id} type=\"button\" className=\"pc-tab\" role=\"tab\" data-tab={t.id} id={ids && `${ids}-${t.id}`} aria-controls={ids && `${ids}-${t.id}-pane`}\n", "Tabs' tab");
 // ModelPicker: a crew member's picker (components/ModelPicker.tsx) says whose it is, and says under the rows
 // what the pick costs or why a save was refused. The part has neither a name of its own nor a line for that.
 tsx = swap(tsx, "  /** Closes without keeping the picks. */\n  onCancel?: () => void;\n}",

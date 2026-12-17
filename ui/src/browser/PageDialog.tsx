@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { originShown, type BrowserDialog } from "../../../src/shared/browser.ts";
 import { answerDialog } from "../services/browser.service.ts";
+import { Button, Input } from "../parts/parts.tsx";
 
 const SAYS: Record<BrowserDialog["type"], string> = { alert: "says", confirm: "asks", prompt: "asks", beforeunload: "asks" };
 
@@ -62,12 +63,12 @@ export function PageDialog({ tab, dialog, onError, say }: { tab: string; dialog:
       <span className="browser-dialog-kind"><span className="browser-dialog-from" title={shown === who ? undefined : who}>{shown}</span> {SAYS[dialog.type]}</span>
       <p className="browser-dialog-said">{dialog.message || "(nothing)"}</p>
       {dialog.type === "prompt" && (
-        <input className="browser-dialog-text" aria-label="Your answer" value={text} maxLength={100_000} ref={(el) => { first.current = el; }}
+        <Input className="browser-dialog-text" aria-label="Your answer" value={text} maxLength={100_000} ref={(el) => { first.current = el; }}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void answer(true); } }} />
       )}
       <span className="browser-dialog-buttons">
-        {!alert && <button type="button" className="btn small quiet" disabled={busy} onClick={() => void answer(false)}>Cancel</button>}
-        <button type="button" className="btn small primary" disabled={busy} ref={(el) => { if (dialog.type !== "prompt") first.current = el; }} onClick={() => void answer(true)}>OK</button>
+        {!alert && <Button variant="quiet" small disabled={busy} onClick={() => void answer(false)}>Cancel</Button>}
+        <Button variant="primary" small disabled={busy} ref={(el) => { if (dialog.type !== "prompt") first.current = el; }} onClick={() => void answer(true)}>OK</Button>
       </span>
     </div>
   );
