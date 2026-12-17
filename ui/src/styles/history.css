@@ -120,9 +120,7 @@
 .jira-epic-head b { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jira-epic-head .meta { margin-left: auto; flex: none; }
 .jira-epic-head.loose b { color: var(--muted); }
-.dialog.jira-ticket { width: min(820px, calc(100vw - 32px)); }
 .conv-head .jira-key { font-family: var(--mono); font-size: 12px; }
-.jira-ticket .file-head b { font: 600 15px var(--sans); }
 /* The player: what's being read aloud, in the top bar beside the status chip. */
 .player { display: inline-flex; align-items: center; gap: 1px; flex: none; min-width: 0; height: 30px; margin-right: 6px; padding: 0 2px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; }
 .player-what { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 300px; margin-right: 6px; white-space: nowrap; }
@@ -151,11 +149,6 @@
 .note-filed { display: inline-flex; gap: 4px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
 .note-filed .jira-key { font-size: 11px; }
 /* A question before something that costs something */
-.dialog.confirm { width: min(460px, calc(100vw - 32px)); } /* the terminal's and a broken panel's own questions (Terminal.tsx, ErrorBoundary.tsx) */
-.confirm-host { position: relative; z-index: 60; } /* a question drawn in place sits above whatever asked it */
-.confirm-body { font-size: 14px; color: var(--text); }
-.confirm-body p { margin: 0 0 10px; }
-.confirm-body p.meta { margin-top: 0; }
 .move-outposts { border: 0; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; } /* "Move to another outpost…" (MoveOutpost.tsx) */
 .move-outposts legend { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
 .conv-suggest { margin-left: auto; display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); white-space: nowrap; }
@@ -163,3 +156,4 @@
 .footprint ul { margin: 0 0 10px; padding-left: 18px; }
 .footprint li { margin: 2px 0; overflow-wrap: anywhere; }
 .footprint code { font-size: 12px; }
+.confirm-host { position: relative; z-index: 60; } /* a question drawn in place sits above whatever asked it (MoveOutpost.tsx) */

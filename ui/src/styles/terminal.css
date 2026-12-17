@@ -16,9 +16,6 @@
 :is(.term-lock, .term-x).pc-iconbtn { width: 22px; height: 22px; }
 .term-lock { opacity: 0; }
 :hover > .term-lock, .term-lock:focus-visible, .term-lock.on { opacity: 1; }
-.dialog.term-locked { width: min(500px, calc(100vw - 32px)); } /* three answers, each on one line */
-.term-locked .dialog-actions { flex-wrap: wrap; }
-.term-locked .dialog-actions .pc-btn { white-space: nowrap; }
 .term-would { margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Quick actions: your own commands as chips, after the tabs (Settings → Terminal). */
 .term-actions { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; max-width: 100%; overflow-x: auto; padding-left: 8px; }
@@ -55,3 +52,8 @@
 .proc-lost { color: var(--faint); }
 .term > .pc-term > .pc-term__head { cursor: pointer; }
 .term > .pc-term > .pc-term__head:hover:not(:has(button:hover, [role="tab"]:hover)) { background: var(--surface-2); }
+/* A quick action held back by a locked terminal (Terminal.tsx's LockedWarning, the catalog's Confirm): three
+   answers, each on one line, wrapping as whole buttons when the window is narrow. */
+.pc-confirm:has(.term-would) .pc-dialog__foot { flex-wrap: wrap; }
+.pc-confirm:has(.term-would) .pc-dialog__foot .pc-btn { white-space: nowrap; }
+.pc-confirm:has(.term-would) { width: min(560px, 100%); }

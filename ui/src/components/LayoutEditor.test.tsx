@@ -172,7 +172,7 @@ test("pick a zone and change what it shows; a part that's elsewhere trades place
   expect(show(now())).toContain("row(files:300 chat history:272 notes:320)"); // each takes its size with it
   fireEvent.change(showsSelect(), { target: { value: "" } });
   expect(show(now())).toContain("row(files:300 chat empty:272 notes:320)");
-  expect(screen.getByText("Workspace", { selector: ".map-chip" })).toBeTruthy(); // listed as not on the page
+  expect(screen.getByText("Workspace", { selector: ".map-chip .pc-topchip > span" })).toBeTruthy(); // listed as not on the page
 });
 
 test("drag a zone onto another and they trade places; onto its edge, and it moves in beside it", () => {
@@ -199,7 +199,7 @@ test("drag a zone onto another and they trade places; onto its edge, and it move
   // A part that isn't on the page is dragged on from the list under the map.
   fireEvent.click(mapZone("Files"));
   fireEvent.change(showsSelect(), { target: { value: "" } });
-  fireEvent.dragStart(screen.getByText("Files", { selector: ".map-chip" }));
+  fireEvent.dragStart(screen.getByText("Files", { selector: ".map-chip .pc-topchip > span" }));
   fireEvent.drop(mapZone("Empty"));
   expect(show(now())).toContain("row(history:272 files:300 chat)");
 });

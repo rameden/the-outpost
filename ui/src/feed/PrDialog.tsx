@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import type { PrDraft } from "../types/camp.ts";
 import { Layer } from "../components/Dialog.tsx";
-import { Banner, Button, Dialog, Field, Input, TextArea } from "../parts/parts.tsx";
+import { Banner, Button, Dialog, Field, Input, Spinner, TextArea } from "../parts/parts.tsx";
 import { sayRepoChanged } from "../services/bus.service.ts";
 import { ScribeNote, useScribeDraft } from "./hooks/useScribeDraft.tsx";
 import { scribeEntry } from "../stores/scribedrafts.store.ts";
@@ -62,30 +62,32 @@ export function PrDialog({ w, expId, onClose, onDone }: {
     try { const r = await api<PrDone>("/api/repo/pr", { link: w.link, path: w.path, title, body, expedition: expId, ...(existing ? { update: true } : {}) }); sayRepoChanged(w.path); onDone(r); }
     catch (e) { setError(errorText(e)); setBusy(false); }
   }
+  const send = () => { if (draft && !busy && title.trim() && !who?.problem) void go(); };
   return createPortal(
     <Layer>
-      <Dialog title={existing ? `Update pull request #${existing.number}` : "Open a pull request"} width={760} onClose={onClose} closeOnScrim={!edited}
-        onSubmit={() => void go()}
+      <Dialog wide title={existing ? `Update pull request #${existing.number}` : "Open a pull request"} sub={draft ? `From ${draft.branch}` : undefined}
+        onClose={onClose} closeOnScrim={!edited} onSubmit={send}
         foot={<>
+          {draft && error && <p className="pc-wizard__error" role="alert">{error}</p>}
           <Button variant="quiet" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={!draft || busy || !title.trim() || !!who?.problem}>{busy ? "Working…" : existing ? "Update the pull request" : "Push and open it"}</Button>
+          <Button type="submit" variant="primary" disabled={!draft || busy || !title.trim() || !!who?.problem} onClick={(ev) => { ev.preventDefault(); send(); }}>{busy ? "Working…" : existing ? "Update the pull request" : "Push and open it"}</Button>
         </>}>
-        {!draft && !error && <p>Reading what changed…</p>}
+        {!draft && !error && <Spinner label="Reading what changed…" />}
         {draft && (
           <>
-            <p>{existing
+            <p className="pc-ticket__from">{existing
               ? <>The branch <code>{draft.branch}</code> already has a pull request. This changes its title and description{as}; nothing is pushed.</>
-              : <>This pushes <code>{draft.branch}</code> to origin and opens a pull request with the GitHub CLI{as}.</>} The description was drafted from the record: change anything that's off.</p>
-            <ScribeNote state={scribe} used={used} onUse={() => scribe.stage === "ready" && take(scribe.draft)} />
-            {draft.handEdits && <p role="note">You changed {draft.handEdits.files} {draft.handEdits.files === 1 ? "file" : "files"} by hand after the run. {draft.handEdits.files === 1 ? "It's" : "They're"} listed in the description, and the run's notes {draft.handEdits.rewritten
+              : <>Pushes <code>{draft.branch}</code> to origin and opens a pull request with the GitHub CLI{as}.</>} The description was drafted from the record: change anything that's off.</p>
+            {draft.handEdits && <p className="pc-ticket__from" role="note">You changed {draft.handEdits.files} {draft.handEdits.files === 1 ? "file" : "files"} by hand after the run. {draft.handEdits.files === 1 ? "It's" : "They're"} listed in the description, and the run's notes {draft.handEdits.rewritten
               ? "were rewritten to match: read them over."
               : "couldn't be rewritten to match, so they're marked as older than your edits."}</p>}
-            <Field label="Title"><Input value={title} maxLength={200} autoFocus onChange={(ev) => setTitle(ev.target.value)} /></Field>
-            <Field label="Description"><TextArea value={body} rows={16} spellCheck={false} onChange={(ev) => setBody(ev.target.value)} /></Field>
+            {who?.problem && <Banner tone="bad" title={who.problem} />}
+            <Field label="Title"><Input data-autofocus value={title} maxLength={200} onChange={(ev) => setTitle(ev.target.value)} /></Field>
+            <Field label="Description" hint="Markdown."><TextArea className="pc-mono-area" value={body} rows={12} spellCheck={false} onChange={(ev) => setBody(ev.target.value)} /></Field>
+            <ScribeNote state={scribe} used={used} onUse={() => scribe.stage === "ready" && take(scribe.draft)} />
           </>
         )}
-        {who?.problem && <Banner tone="bad" title={who.problem} />}
-        {error && <Banner tone="bad" title={error} />}
+        {!draft && error && <Banner tone="bad" title={error} />}
       </Dialog>
     </Layer>, document.body);
 }

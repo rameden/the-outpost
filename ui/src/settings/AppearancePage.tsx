@@ -12,7 +12,7 @@ import type { CampState } from "../types/camp.ts";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Icon } from "../components/bits.tsx";
-import { Button, Segmented, Select, SwatchPicker, Slider, Toggle } from "../parts/parts.tsx";
+import { Button, Segmented, Select, Slider, Toggle } from "../parts/parts.tsx";
 import { CrewPicture } from "../components/CrewPicture.tsx";
 import { Row } from "./Row.tsx";
 import { LookCard, LookGroup, LookNow, LookSheet } from "./LookSheet.tsx";
@@ -21,7 +21,11 @@ const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "w
 
 // A pack's card shows its six by their pictures and names: the marks drawn for that pack, each in its
 // member's colour, or the pack's emoji when it's one of yours.
-const crewArt = (p: PackLine) => <span className="look-crew">{PACK_CREW.map((id) => <span key={id} className={`c-${id}`}><CrewPicture id={id} emoji={p.crew[id]?.emoji} pack={p.id} /></span>)}</span>;
+// They sit on the pack's own colours (the page's, for a pack that suggests none), on the side showing.
+const crewArt = (p: PackLine, side: Side) => {
+  const ink = p.palette && p.palette in PALETTE_INKS ? PALETTE_INKS[p.palette as PaletteId][side] : null;
+  return <span className="look-crew" style={ink ? { background: ink[0] } : undefined}>{PACK_CREW.map((id) => <span key={id} className={`c-${id}`}><CrewPicture id={id} emoji={p.crew[id]?.emoji} pack={p.id} /></span>)}</span>;
+};
 const crewNames = (p: PackLine) => PACK_CREW.map((id) => p.crew[id]?.name).filter(Boolean).join(", ");
 // The packs in three groups: the everyday ones, the ones that go with a decoration, and yours.
 const groupPacks = (packs: PackLine[]) => [
@@ -41,12 +45,17 @@ const decorChoices = (): { id: SeasonChoice; name: string; about: string; when: 
 ];
 // Which side wears a palette: a sun for light mode, a moon for dark.
 const SIDES: { side: Side; icon: "sun" | "moon"; name: string }[] = [{ side: "light", icon: "sun", name: "Light" }, { side: "dark", icon: "moon", name: "Dark" }];
-// Each palette's two inks, paper and accent, drawn as a swatch (the page's own are set by the palette on <html>, so these can't be read from it).
-const PALETTE_INKS: Record<PaletteId, [paper: string, accent: string]> = {
-  camp: ["#f5efe4", "#99590c"], harbor: ["#eef2f7", "#1d62ad"], moss: ["#f0f3ea", "#3b7528"], heather: ["#f4f0f5", "#8a3f96"],
-  ochre: ["#1c2541", "#e9b44c"], // its two namesakes: ochre on navy
+// Each palette's four chips on each side, page, panel, words and accent, drawn as a swatch (the page's own
+// are set by the palette on <html>, so these can't be read from it: they're tokens.css's and palettes.css's).
+type Inks = [page: string, panel: string, words: string, accent: string];
+const PALETTE_INKS: Record<PaletteId, Record<Side, Inks>> = {
+  camp: { light: ["#f5efe4", "#fffcf6", "#2a231c", "#99590c"], dark: ["#13110f", "#1b1815", "#efe7da", "#f0a640"] },
+  harbor: { light: ["#eef2f7", "#fbfcfe", "#1b2634", "#1d62ad"], dark: ["#0d131d", "#141c29", "#e4eaf3", "#63b0f4"] },
+  moss: { light: ["#f0f3ea", "#fbfcf7", "#20271b", "#3b7528"], dark: ["#0f140f", "#161d16", "#e6ecdf", "#a5cf5c"] },
+  heather: { light: ["#f4f0f5", "#fdfbfe", "#29212e", "#8a3f96"], dark: ["#15111a", "#1d1823", "#ece4f2", "#d79ae6"] },
+  ochre: { light: ["#f3efe6", "#fbf9f4", "#141a2b", "#27408a"], dark: ["#141a2b", "#1c2541", "#f3efe6", "#e9b44c"] },
 };
-const inkOf = (id: PaletteId) => { const [paper, accent] = PALETTE_INKS[id]; return `linear-gradient(90deg, ${paper} 0 60%, ${accent} 60% 100%)`; };
+const swatch = (id: PaletteId, side: Side) => <span className="look-swatch">{PALETTE_INKS[id][side].map((c, i) => <i key={i} style={{ background: c }} />)}</span>;
 const paletteName = (id: PaletteId) => PALETTES.find((p) => p.id === id)?.name ?? id;
 
 // What a decoration hangs under the top bar, chosen on its card in the sheet: one small picture per
@@ -141,7 +150,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
         </Select>
       </Row>
       <Row label="Theme pack" wide help={<>Renames the {w("camp")}'s own six, for you <b>and for the {w("crew")} too</b>: from the next run on they call themselves and each other by the pack's names in what they write. It also changes a few of the page's words and the orb's colours, and puts its colours on (choose others below whenever you like). Winter, Halloween and New Year put their decoration on as well. Old names still work after @, and history keeps the names it was written with. You can make a pack of your own: it's kept in <code>camp/packs.json</code>, and it leaves the orb's colours as they are.</>}>
-        <LookNow art={packNow && crewArt(packNow)} name={packNow?.name ?? "Guild"} about={packNow && crewNames(packNow)} change="Change theme pack" onChange={() => setSheet("pack")} />
+        <LookNow art={packNow && crewArt(packNow, look.side)} name={packNow?.name ?? "Guild"} about={packNow && crewNames(packNow)} change="Change theme pack" onChange={() => setSheet("pack")} />
         {(S.packsLeftOut ?? []).map((p) => (
           <p key={p.id} className="pc-hint pack-left-out" role="note">The pack "{p.id}" in <code>camp/packs.json</code> was left out. {p.why}</p>
         ))}
@@ -152,12 +161,12 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
             <LookGroup key={g.heading} label={g.heading} heading={g.heading}>
               {g.packs.map((p) => {
                 const card = (
-                  <LookCard key={p.id} className="pack" art={crewArt(p)} name={p.name} about={crewNames(p)} on={S.pack === p.id}
+                  <LookCard key={p.id} className="pack" art={crewArt(p, look.side)} name={p.name} about={crewNames(p)} on={S.pack === p.id}
                     title={p.about} onPick={() => { if (p.id !== S.pack) void setPack(p.id); }} />
                 );
                 return p.custom ? (
                   <span key={p.id} className="look-pair">{card}
-                    <Button variant="quiet" small className="look-edit" aria-label={`Edit the ${p.name} pack`} title={`Edit the ${p.name} pack`} onClick={() => { closeSheet(); setPackDialog({ pack: p }); }}>✎</Button>
+                    <Button variant="quiet" small className="look-edit" aria-label={`Edit the ${p.name} pack`} title={`Edit the ${p.name} pack`} onClick={() => { closeSheet(); setPackDialog({ pack: p }); }}>Edit</Button>
                   </span>
                 ) : card;
               })}
@@ -171,7 +180,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           onClose={closePack} onSaved={() => { closePack(); refresh(); }} />
       )}
       <Row label="Colours" help="Each has a light and a dark side. What you pick goes on the mode showing, so light and dark can each keep their own; the tour wears them too." wide>
-        <LookNow art={<i className="look-swatch" style={{ background: inkOf(palette) }} />} name={paletteLine?.name ?? ""} change="Change colours" onChange={() => setSheet("colours")}
+        <LookNow art={swatch(palette, look.side)} name={paletteLine?.name ?? ""} change="Change colours" onChange={() => setSheet("colours")}
           about={look.light === look.dark ? paletteLine?.about : (
             <span className="look-sides">{SIDES.map((s) => <span key={s.side} className={s.side === look.side ? "look-showing" : undefined}><span className="look-side" role="img" aria-label={`${s.name} mode:`}><Icon name={s.icon} /></span>{paletteName(look[s.side])}</span>)}</span>
           )} />
@@ -183,13 +192,13 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
             <Segmented label="Choosing colours for" value={look.side} onChange={(side) => { if (look.side !== side) { setTheme(side); setMode(side); } }}
               options={SIDES.map((x) => ({ value: x.side, label: <><Icon name={x.icon} /> {x.name}</> }))} />
           </div>
-          <SwatchPicker label="Colours" size={40} showName={false} value={palette} onChange={(id) => setPalette(id as PaletteId)}
-            options={PALETTES.map((p) => ({ value: p.id, label: p.name, color: inkOf(p.id) }))} />
-          <div className="look-picked" aria-live="polite">
-            <b>{paletteLine?.name}</b>
-            <small>{paletteLine?.about}</small>
-            <span className="look-sides">{SIDES.map((x) => <span key={x.side}><span className="look-side" role="img" aria-label={`${x.name} mode:`}><Icon name={x.icon} /></span>{paletteName(look[x.side])}</span>)}</span>
-          </div>
+          <LookGroup label="Colours">
+            {PALETTES.map((p) => (
+              <LookCard key={p.id} className="palette" art={swatch(p.id, look.side)} name={p.name} about={p.about} on={palette === p.id}
+                onPick={() => setPalette(p.id)}
+                marks={SIDES.filter((x) => look[x.side] === p.id).map((x) => <span key={x.side} role="img" aria-label={`${x.name} mode wears it`}><Icon name={x.icon} /></span>)} />
+            ))}
+          </LookGroup>
         </LookSheet>
       )}
       <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, something hung under the top bar (the little pictures down each card choose what), a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. How much of it shows, whether anything piles up along the bottom, and its visitors are under Change. If your system asks for less motion, nothing moves.</>}>

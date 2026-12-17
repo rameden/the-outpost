@@ -142,10 +142,18 @@
 
 /* A crew member's background processes under its quest (ProcChips.tsx): command, :port, Output, Stop. */
 /* The look before you accept an MCP server's changed tools (panels/ToolChanges.tsx). */
-.dialog.mcp-review { width: min(920px, calc(100vw - 32px)); }
-.mcp-review > .file-body { padding: 14px 18px; background: var(--surface); display: grid; gap: 14px; align-content: start; }
-.mcp-tool { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
-.mcp-tool-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.mcp-tool-head code { font-size: 13px; }
+/* What changed in an MCP server's tools (panels/ToolChanges.tsx, the catalog's ToolChanges card): a wide
+   Dialog at 920, a panel per tool, warnings in red with a straight red edge, and the parts as Diffs. */
+.mcp-layer .pc-dialog--wide { height: min(780px, calc(100dvh - 48px)); }
+.mcp-view { display: flex; align-items: center; gap: 10px; padding: 0 22px 10px; }
+p.mcp-intro { margin: 0; font: 14px/1.55 var(--font-sans); color: var(--muted); }
+.mcp-tool { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.mcp-tool.flagged { border-color: var(--bad); }
+.mcp-tool-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.mcp-tool-head .pc-toggle, .mcp-tool-head > code { font: 600 14px/1.4 var(--font-mono); }
+.mcp-asks { margin-left: auto; font: 13px/1.4 var(--font-sans); color: var(--muted); }
+p.mcp-warn { margin: 0; padding-left: 10px; border-left: 3px solid var(--bad); font: 14px/1.5 var(--font-sans); color: var(--bad); } /* a straight edge: no corner to bend round */
+p.mcp-same { margin: 0; font: 13px/1.5 var(--font-sans); color: var(--muted); }
+.mcp-same b { color: var(--text); font-weight: 600; }
+.mcp-part .pc-diff { font-size: 12.5px; }
 .mcp-part .pc-diff__scroll { max-height: 320px; overflow: auto; }
-.mcp-text { margin: 0; padding: 8px 12px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }

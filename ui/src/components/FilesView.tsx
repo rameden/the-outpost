@@ -14,9 +14,9 @@ import { useHighlighter } from "../utils/code.ts";
 import { diffCounts, sideBySide } from "../utils/diff.ts";
 import { changeKey, changeTree, kindOf, matches, rootKeyOf, splitPath, treeOrder, type Kind } from "../utils/changetree.ts";
 import { CommitDialog } from "../feed/CommitDialog.tsx";
-import { Button, ChangedFiles, DiffCounts, EmptyState, IconButton, Input, Segmented, Toggle, type ChangedFile } from "../parts/parts.tsx";
+import { Button, ChangedFiles, Dialog, DiffCounts, EmptyState, IconButton, Input, Segmented, Toggle, type ChangedFile } from "../parts/parts.tsx";
 import { Icon } from "./bits.tsx";
-import { Dialog } from "./Dialog.tsx";
+import { Layer } from "./Dialog.tsx";
 import { DiffLayoutTabs, DiffTable } from "./DiffTable.tsx";
 import { Letter, stateOf, type Change } from "./Changes.tsx";
 import { refOf } from "./Files.tsx";
@@ -149,26 +149,24 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
   };
 
   return (
-    <Dialog className="dialog fv" labelledBy="fv-title" onClose={onClose} onKeyDown={onKeyDown}>
-      <header className="fv-head">
-        <Icon name="diff" />
-        <h2 id="fv-title">Changes</h2>
-        <span className="fv-meta">
+    <Layer className="fv-layer">
+      {/* j, k and / work anywhere in it, so the keys are caught around the dialog. */}
+      <div className="fv-keys" onKeyDown={onKeyDown}>
+      <Dialog wide width={1320} title={<><Icon name="diff" />Changes</>} onClose={onClose}
+        sub={<span className="fv-meta">
           <span>{plural(changes.length, "file")}</span>
           <Counts {...total} />
           {branch && <span className="ft-branch"><Icon name="branch" />{branch}</span>}
-        </span>
-        <span className="fv-tools">
-          {order.length > 0 && (
+        </span>}
+        top={order.length > 0 ? (
+          <div className="fv-bar">
             <span className="fv-pager">
               <IconButton icon="chevronLeft" label="Previous file" title="Previous file (k)" disabled={at <= 0} onClick={() => step(-1)} />
               <span aria-live="polite">File {at + 1} of {order.length}</span>
               <IconButton icon="chevronRight" label="Next file" title="Next file (j)" disabled={at >= order.length - 1} onClick={() => step(1)} />
             </span>
-          )}
-          <IconButton icon="x" label="Close" title="Close (Esc)" onClick={onClose} />
-        </span>
-      </header>
+          </div>
+        ) : undefined}>
       {!changes.length ? (
         <div className="fv-empty"><EmptyState title="Nothing has changed">Every file matches its last commit.</EmptyState></div>
       ) : (
@@ -228,7 +226,9 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
           paths={everything ? undefined : ticked.map((c) => c.path)}
           onClose={() => setCommitting(false)} onDone={() => { setCommitting(false); setUnticked(new Set()); onCommitted?.(); }} />
       )}
-    </Dialog>
+      </Dialog>
+      </div>
+    </Layer>
   );
 }
 

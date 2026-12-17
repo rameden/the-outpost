@@ -124,6 +124,11 @@ tsx = swap(tsx, `<Button variant={danger ? "danger" : "primary"} className="pc-c
 tsx = swap(tsx, `{children && <div className="pc-dialog__body" id={bodyId}><p>{children}</p></div>}`,
   `{children && <div className="pc-dialog__body" id={bodyId}>{/* App patch (parts-sync.ts): paragraphs of its own aren't put in a <p> */}{React.Children.toArray(children).every(c => typeof c === "string" || typeof c === "number") ? <p>{children}</p> : children}</div>}`, "Confirm's body");
 
+// `also`: another way on, drawn between Cancel and the act (the locked terminal's "Unlock and run here").
+tsx = swap(tsx, "  cancelLabel?: string;\n  onConfirm: () => void;", "  cancelLabel?: string;\n  /** App patch (parts-sync.ts). Another way on, an outline Button between Cancel and the act. */\n  also?: React.ReactNode;\n  onConfirm: () => void;", "Confirm's also prop");
+tsx = swap(tsx, "busy, ready = true, cancelLabel = \"Cancel\", onConfirm, onCancel }: ConfirmProps", "busy, ready = true, cancelLabel = \"Cancel\", also, onConfirm, onCancel }: ConfirmProps", "Confirm's signature with also");
+tsx = swap(tsx, `onClick={onCancel} disabled={busy}>{cancelLabel}</Button>\n`, `onClick={onCancel} disabled={busy}>{cancelLabel}</Button>\n          {also /* App patch (parts-sync.ts) */}\n`, "Confirm's also button");
+
 // 3. Shortcut sheet: each group is a region named for where its keys work.
 tsx = swap(tsx, `{groups.map(g => (
           <section key={g.title}>`, `{groups.map(g => (
@@ -759,6 +764,25 @@ tsx = swap(tsx, `          {tabs.map((t, i) => (
       {children !== undefined ? <div className="pc-term__screen">{children}</div> : <pre className="pc-term__body" role="log">
         {lines.map((l, i) => <div key={i} className="pc-term__line" data-kind={l.kind ?? "out"}>{l.kind === "in" && <span className="pc-term__prompt">$ </span>}{l.text}</div>)}
       </pre>}`, "Terminal's head and body");
+// ScribeNote (PC-107, under the commit and pull request boxes): packs rename the Scribe, and draw them their own way.
+tsx = swap(tsx, "  /** For failed: why. */\n  why?: React.ReactNode;\n}",
+  "  /** For failed: why. */\n  why?: React.ReactNode;\n  /** App patch (parts-sync.ts). What the pack calls the Scribe: \"Comms Officer\". */\n  who?: string;\n  /** App patch (parts-sync.ts). The Scribe's drawing as the pack draws it, in place of the catalog's. */\n  mark?: React.ReactNode;\n}", "ScribeNote's props");
+tsx = swap(tsx, `export function ScribeNote({ state, onUse, why }: ScribeNoteProps) {
+  const words = state === "writing" ? "The Scribe is writing this from the diff and your skills. It changes when it's done, unless you've edited it."
+    : state === "waiting" ? "The Scribe is waiting its turn to write this. It changes when it's done, unless you've edited it."
+    : state === "used" ? "Written by the Scribe from the diff. Read it over."
+    : state === "ready" ? "The Scribe's draft is ready. You've edited this one, so it wasn't swapped in."
+    : <>{why ?? "The Scribe couldn't write this just now."} The first draft stands.</>;`,
+  `export function ScribeNote({ state, onUse, why, who = "Scribe", mark }: ScribeNoteProps) {
+  const words = state === "writing" ? \`The \${who} is writing this from the diff and your skills. It changes when it's done, unless you've edited it.\`
+    : state === "waiting" ? \`The \${who} is waiting its turn to write this. It changes when it's done, unless you've edited it.\`
+    : state === "used" ? \`Written by the \${who} from the diff. Read it over.\`
+    : state === "ready" ? \`The \${who}'s draft is ready. You've edited this one, so it wasn't swapped in.\`
+    : <>{why ?? \`The \${who} couldn't write this just now.\`} The first draft stands.</>;`, "ScribeNote's words");
+tsx = swap(tsx, `      <Avatar crew="scribe" size={22} />
+      <span>{words}{state === "ready" && onUse && <> <LinkButton inherit icon={false} onClick={onUse}>Use the Scribe's draft</LinkButton></>}</span>`,
+  `      <Avatar crew="scribe" size={22} mark={mark} />
+      <span>{words}{state === "ready" && onUse && <> <LinkButton inherit icon={false} onClick={onUse}>{\`Use the \${who}'s draft\`}</LinkButton></>}</span>`, "ScribeNote's mark and Use");
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.

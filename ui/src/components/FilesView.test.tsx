@@ -151,16 +151,16 @@ test("ticked files go to the Commit dialog: only those when some are left out, t
   expect(within(dialog).getByText("3 of 5 files")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Commit 3 files…" }));
   const box = await screen.findByRole("dialog", { name: "Commit to camp/fix" });
-  expect(box.textContent).toContain("the 3 files you picked");
+  expect(box.textContent).toContain("The 3 files you picked");
   await waitFor(() => expect((within(box).getByRole("textbox") as HTMLTextAreaElement).value).toBe("Fix the app"));
-  fireEvent.click(within(box).getByRole("button", { name: "Commit" }));
+  fireEvent.click(within(box).getByRole("button", { name: /^Commit\b/ }));
   await waitFor(() => expect(onCommitted).toHaveBeenCalled());
   expect(posts.find((p) => p.url === "/api/repo/commit")?.body).toEqual({ link: "demo", path: "/work/wt", message: "Fix the app", paths: ["src/deep/list.tsx", "README.md", "notes/"] });
   // Afterwards every box is ticked again; all of them commits the worktree as the run's Commit button does.
   expect(commit.textContent).toBe("Commit 5 files…");
   fireEvent.click(commit);
   const all = await screen.findByRole("dialog", { name: "Commit to camp/fix" });
-  expect(all.textContent).toContain("all 5 changed files");
+  expect(all.textContent).toContain("All 5 changed files");
 });
 
 test("your own checkout can't be committed from here, and the button says why", () => {

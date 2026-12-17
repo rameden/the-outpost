@@ -250,7 +250,7 @@ test("what you said to a run shows in it, and Resume and a worktree's Commit eac
   expect(posts[1]).toMatchObject({ path: "/api/send", body: { replyTo: "exp-a", aside: true } });
   posts.length = 0;
   fireEvent.change(dialog.getByLabelText("Message"), { target: { value: "Summarize memory papers" } });
-  await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Commit" })); });
+  await act(async () => { fireEvent.click(dialog.getByRole("button", { name: /^Commit\b/ })); });
   expect(a.queryByRole("button", { name: "PR feedback…" })).toBeNull(); // feedback is brought in from the strip at the top, in one place
   expect(posts[0]).toEqual({ path: "/api/repo/commit", body: { link: "site", path: "/repos/site-wt", message: "Summarize memory papers" } });
   expect(within(card("Write the changelog")).queryByRole("button", { name: "Resume" })).toBeNull(); // still running

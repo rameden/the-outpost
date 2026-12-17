@@ -4,8 +4,8 @@ import type { PlanRecord } from "../../../src/services/run/plan-agent.service.ts
 import type { PlanSelection } from "../../../src/shared/chatgpt-plan.ts";
 import { api, unlockPlan } from "../services/api.service.ts";
 import { chatgptPlan } from "../services/chatgpt-plan.service.ts";
-import { Dialog } from "../components/Dialog.tsx";
-import { Button, Field, Input, ProviderCard, Select, Stamp, TextArea } from "../parts/parts.tsx";
+import { Layer } from "../components/Dialog.tsx";
+import { Button, Dialog, Field, Input, ProviderCard, Select, Stamp, TextArea } from "../parts/parts.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { ChatGPTPlanLabel, ChatGPTPlanPaused } from "./ChatGPTPlanRun.tsx";
 
@@ -83,9 +83,8 @@ function PilotWindow({ close }: { close: () => void }) {
     void change({ action: "start", ...target, question, id, file: file || undefined, required: file ? ["text", "read_file"] : ["text"] })
       .then(() => { ask(""); approve(""); follow(undefined); }).catch(() => {});
   }
-  // The app's Dialog: it shares Settings' modal stack, so Escape here closes this and not Settings too.
-  return <Dialog onClose={close} labelledBy="plan-pilot-title" className="dialog">
-    <h2 id="plan-pilot-title">Navigator · plan pilot</h2>
+  // The catalog's Dialog: it shares Settings' modal stack, so Escape here closes this and not Settings too.
+  return <Layer><Dialog wide title="Navigator · plan pilot" onClose={close} foot={<Button variant="quiet" onClick={close}>Close</Button>}>
     <div className="plan-pilot">
       <p className="pc-hint">Text only. No hosted tools, images, audio or video. Runs share your ChatGPT allowance and may use credits.</p>
       {error && <p role="alert">{error}</p>}
@@ -110,5 +109,5 @@ function PilotWindow({ close }: { close: () => void }) {
         {(r.state === "queued" || r.state === "running") && <Button small onClick={() => void change({ action: "cancel", id: r.id }).catch(() => {})}>Stop</Button>}
       </article>)}
     </div>
-  </Dialog>;
+  </Dialog></Layer>;
 }
