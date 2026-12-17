@@ -1011,7 +1011,7 @@ export interface DrawerProps {
   emoji?: string;
   /** App patch (parts-sync.ts). The pack's words, for where an idle member is: { camp: "ship" }. */
   words?: PackWords;
-  /** App patch (parts-sync.ts). A class for the drawer and its ring: where the page puts it, and the colour of a member you added. */
+  /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */
   className?: string;
   children?: React.ReactNode;
 }

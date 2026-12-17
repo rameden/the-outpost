@@ -356,9 +356,9 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
   const mark = markFor(id, emoji);
 
   return (
-    <>
+    <div className="agent-drawer">
       <div className="drawer-backdrop" onClick={onClose} />
-      <Drawer className={["drawer", cClass(name)].filter(Boolean).join(" ")} crew={partCrew(id)} name={name} role={a?.role ?? character?.role} onClose={onClose}
+      <Drawer className={cClass(name) || undefined} crew={partCrew(id)} name={name} role={a?.role ?? character?.role} onClose={onClose}
         {...(mark ? { mark } : CREW.has(id ?? "") ? { picture: <span className="pc-avatar__emoji">{emoji}</span> } : { emoji })}
         {...(a ? {
           status: st.status, statusLine: status,
@@ -393,6 +393,6 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
             : <About a={a} />}
         </div>
       </Drawer>
-    </>
+    </div>
   );
 }

@@ -16,7 +16,7 @@
   .presence.leaving .drawer-backdrop { animation: fade-out var(--leave) ease-in forwards; }
   .presence.leaving .dialog { animation: dialog-out var(--leave) ease-in forwards; }
   .presence.leaving .modal-layer { animation: fade-out var(--leave) ease-in forwards; } /* a part's modal (its own way in is the catalog's) */
-  .presence.leaving .drawer { animation: drawer-out var(--leave) ease-in forwards; }
+  .presence.leaving :is(.drawer, .agent-drawer > .pc-drawer) { animation: drawer-out var(--leave) ease-in forwards; }
   .presence.leaving .pc-settings-backdrop { animation: fade-out var(--leave) ease-in forwards; }
 
   /* Menus open from where they're anchored. They close at once: a menu that lingers gets in the way. */

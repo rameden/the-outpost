@@ -41,8 +41,9 @@
 .conv-head h2 { margin: 0; font: 600 15px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 .drawer { --c: var(--c-other); position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 100vw); z-index: 46; background: var(--surface); border-left: 1px solid var(--border-strong); box-shadow: var(--shadow-side); display: flex; flex-direction: column; }
-/* A crew member's page (AgentDrawer.tsx): the catalog's Drawer, placed by .drawer above. What's here is
-   what goes inside it: the message box at its foot, the conversation, the runs and the memory box. */
+/* A crew member's page (AgentDrawer.tsx): the catalog's Drawer, down the right of the window over its
+   backdrop, and what goes inside it: the message box at its foot, the conversation, the runs and the memory box. */
+.agent-drawer > .pc-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 46; width: min(680px, 100vw); }
 .pc-drawer[class*="c-x-"] :is(.pc-bubble, .pc-toolline) { --c: inherit; } /* a member you added: their colour, not the part's "other" */
 .drawer-composer { display: flex; gap: 10px; align-items: flex-end; }
 .drawer-composer > .pc-input { flex: 1; min-width: 0; resize: none; min-height: 44px; max-height: 180px; }

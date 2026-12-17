@@ -208,12 +208,12 @@ if (!tsx.includes("over?: React.ReactNode;\n}\n\n/** A crew member's picture")) 
   tsx = swap(tsx, "· ${lv}\\nClick to open ${m.name}'s page.`}\n                    onClick={() => onOpen?.(m.id)} />", "· ${lv}\\nClick to open ${m.name}'s page.`)}\n                    onClick={() => onOpen?.(m.id)} />", "CrewBar's title's end");
 }
 // Drawer: a crew member's page (components/AgentDrawer.tsx). It takes the pack's words (an idle member is
-// "At the ship" under the Starship pack, never "At camp"), and a class of its own for the page to place it
-// and for the colour of a member you added, which the ring takes too. It is a modal on the page's one
+// "At the ship" under the Starship pack, never "At camp"), and a class of its own: the colour of a member
+// you added, which the ring takes too. It is a modal on the page's one
 // stack, as the app's drawer always was: Tab stays inside it, and Escape goes to a menu or a question
 // open over it before it closes the drawer (the part's own Escape closed the drawer under them).
 tsx = swap(tsx, "  emoji?: string;\n  children?: React.ReactNode;\n}\n\n/** A crew member's page, in from the right",
-  "  emoji?: string;\n  /** App patch (parts-sync.ts). The pack's words, for where an idle member is: { camp: \"ship\" }. */\n  words?: PackWords;\n  /** App patch (parts-sync.ts). A class for the drawer and its ring: where the page puts it, and the colour of a member you added. */\n  className?: string;\n  children?: React.ReactNode;\n}\n\n/** A crew member's page, in from the right", "Drawer's props");
+  "  emoji?: string;\n  /** App patch (parts-sync.ts). The pack's words, for where an idle member is: { camp: \"ship\" }. */\n  words?: PackWords;\n  /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */\n  className?: string;\n  children?: React.ReactNode;\n}\n\n/** A crew member's page, in from the right", "Drawer's props");
 tsx = swap(tsx, "onClose, tabs, foot, mark, picture, emoji, children }: DrawerProps) {\n  const said = statusLine ?? (status === \"active\" ? \"Working…\" : status === \"waiting\" ? \"Waiting for your OK\" : \"At camp\");",
   "onClose, tabs, foot, mark, picture, emoji, words, className, children }: DrawerProps) {\n  const pw = packWords(words);\n  const said = statusLine ?? (status === \"active\" ? \"Working…\" : status === \"waiting\" ? \"Waiting for your OK\" : pw.camp === \"camp\" ? `At ${pw.camp}` : `At the ${pw.camp}`);", "Drawer's status line");
 tsx = swap(tsx, "  useRestoreFocus();\n  return (\n    <aside className=\"pc-drawer\" data-crew={crew} onKeyDown={e => { if (e.key === \"Escape\" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>",

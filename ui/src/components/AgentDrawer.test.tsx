@@ -42,6 +42,24 @@ test("a second Enter while a message is still on its way doesn't send it twice",
   await waitFor(() => expect(sends.length).toBe(2));
 });
 
+test("the page is a dialog named after them, with their model as a button; Escape goes to their model picker before it closes the page", async () => {
+  const onClose = vi.fn(), onOpenPicker = vi.fn();
+  const S = { characters: [SCOUT] } as any;
+  render(<AgentDrawer agentId="scout" tab="chat" setTab={() => {}} S={S} store={createFeedStore()} pickerOpen={false} onOpenPicker={onOpenPicker} onClose={onClose} />);
+  const page = await screen.findByRole("dialog", { name: "Scout" });
+  const model = await screen.findByRole("button", { name: "sonnet-5 · medium" });
+  expect(model.className).toContain("pc-drawer__model"); // the class the picker leaves alone when it looks for a click outside itself (ModelPicker.tsx)
+  fireEvent.click(model);
+  expect(onOpenPicker).toHaveBeenCalledWith(SCOUT, model);
+  // The picker is drawn by the page, outside the drawer: while it's open, Escape is its to answer.
+  const picker = document.body.appendChild(Object.assign(document.createElement("div"), { className: "model-picker" }));
+  fireEvent.keyDown(page, { key: "Escape" });
+  expect(onClose).not.toHaveBeenCalled();
+  picker.remove();
+  fireEvent.keyDown(page, { key: "Escape" });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 test("the memory tab links to that member's memory on the Memory page, and closes the drawer", async () => {
   const asked: unknown[] = [];
   const hear = (ev: Event) => asked.push((ev as CustomEvent).detail);
