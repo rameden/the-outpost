@@ -21,9 +21,12 @@ export function Waypoints({ columns, rows, doneEarlier, summary, now, freshKey =
   const halfStep = 50 / colCount;
   const tableStyle = { "--su-cols": colCount } as CSSProperties;
 
+  // Nobody's tickets to draw and Open work to point to: the dashed box stands in the table's place.
+  const table = rows.length > 0 || hideSlot;
+
   return (
     <>
-      <div className="su-wtable" style={tableStyle}>
+      {table && <div className="su-wtable" style={tableStyle}>
         <div className="su-whead" role="row">
           <span>{rows.length} {rows.length === 1 ? "ticket" : "tickets"}</span>
           <div className="su-track-h">
@@ -64,7 +67,7 @@ export function Waypoints({ columns, rows, doneEarlier, summary, now, freshKey =
                       <b className="su-key">{t.key}</b>
                     )}
                     {t.epic && <span className="su-epc" title={t.epic.name}>{t.epic.name}</span>}
-                    {t.points !== null && <span className="su-pts">{t.points}</span>}
+                    {t.points !== null && <span className="su-pts">{t.points} pt</span>}
                   </span>
                 </div>
                 <div
@@ -94,14 +97,14 @@ export function Waypoints({ columns, rows, doneEarlier, summary, now, freshKey =
             );
           })
         )}
-      </div>
-      {doneEarlier > 0 && (
-        <p className="su-earlier">{doneEarlier} done earlier this sprint</p>
-      )}
+      </div>}
       {!hideSlot && (
-        <div className={cx("su-slot", summary.needsWork && "su-need")}>
+        <div className="su-slot">
           {summary.needsWork ? "Needs work. Pick from Open work →" : "More from Open work →"}
         </div>
+      )}
+      {doneEarlier > 0 && (
+        <p className="su-earlier">{doneEarlier} done earlier this sprint</p>
       )}
     </>
   );

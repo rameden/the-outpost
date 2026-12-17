@@ -6,7 +6,7 @@
 import { Icon } from "../components/bits.tsx";
 import type { StandupGroupsState } from "../stores/standup.store.ts";
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
-import { Button, IconButton } from "../parts/parts.tsx";
+import { Button } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import {
   colorSlot,
@@ -110,7 +110,9 @@ export function Route({
         <div className="su-route-tools">
           {onToggleAll && (
             <Button
-              variant={viewAll ? "primary" : "outline"}
+              small
+              variant="quiet"
+              icon="users"
               aria-label="All team"
               aria-pressed={viewAll}
               title={viewAll ? "Return to one person at a time" : "Show every visible team member's tickets together"}
@@ -120,22 +122,29 @@ export function Route({
             </Button>
           )}
           {onStartOver && (
-            <IconButton
+            <Button
+              small
+              variant="quiet"
               icon="back"
-              label="Start over"
               title="Start over: clear who has spoken"
               disabled={!canStartOver}
               onClick={onStartOver}
-            />
+            >
+              Start over
+            </Button>
           )}
           {onShuffle && (
-            <IconButton
+            <Button
+              small
+              variant="quiet"
               icon="shuffle"
-              label="Shuffle order"
+              aria-label="Shuffle order"
               title={showGroups ? "Shuffle unlocked groups and members within each group" : "Shuffle order"}
               disabled={shuffling || people.length < 2}
               onClick={onShuffle}
-            />
+            >
+              Shuffle
+            </Button>
           )}
         </div>
       )}

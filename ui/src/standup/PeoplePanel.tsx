@@ -14,7 +14,7 @@ import {
 } from "react";
 import { Icon } from "../components/bits.tsx";
 import { errorText } from "../services/api.service.ts";
-import { Banner, Button, Field, IconButton, Input, Menu, MenuItem, MenuSeparator, Popover, Select } from "../parts/parts.tsx";
+import { Banner, Button, Count, Field, IconButton, Input, Menu, MenuItem, MenuSeparator, Popover, Select } from "../parts/parts.tsx";
 import { searchStandupPeople } from "../services/standup.service.ts";
 import {
   SUGGESTED_STANDUP_GROUPS,
@@ -502,7 +502,7 @@ export function PeoplePanel({
                           <Icon name="lock" />
                         </span>
                       )}
-                      <span className="su-group-count" title={`${count} visible on route`}>{count}</span>
+                      <span title={`${count} visible on route`}><Count>{count}</Count></span>
                       <GroupMenu
                         group={group}
                         onToggleLock={() => onToggleGroupPinLast(group.id, !group.pinLast)}

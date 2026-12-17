@@ -5,7 +5,7 @@
 import { Icon } from "../components/bits.tsx";
 import type { StandupGroupsState } from "../stores/standup.store.ts";
 import type { Standup, StandupPerson } from "../types/camp.ts";
-import { Button } from "../parts/parts.tsx";
+import { Button, Pill } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import {
   colorSlot,
@@ -69,8 +69,8 @@ export function AllView({
             <p>{summaryLine(summary)}</p>
           </div>
           <div className="su-all-person-meta">
-            {summary.needsWork && <span className="su-all-pill su-all-pill-need">Needs work</span>}
-            {said && <span className="su-all-pill su-all-pill-said">Spoken</span>}
+            {summary.needsWork && <Pill tone="live">Needs work</Pill>}
+            {said && <Pill tone="done">Spoken</Pill>}
             <Button
               small
               aria-label={`Focus ${person.name}`}
