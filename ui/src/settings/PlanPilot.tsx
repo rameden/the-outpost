@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { CampState } from "../types/camp.ts";
 import type { PlanRecord } from "../../../src/services/run/plan-agent.service.ts";
 import type { PlanSelection } from "../../../src/shared/chatgpt-plan.ts";
-import { api, unlockPlan } from "../services/api.service.ts";
+import { api, onPlanUnlock, planUnlocked, unlockPlan } from "../services/api.service.ts";
 import { chatgptPlan } from "../services/chatgpt-plan.service.ts";
 import { Layer } from "../components/Dialog.tsx";
 import { Button, Dialog, Field, Input, ProviderCard, Select, SettingsActions, Stamp, TextArea } from "../parts/parts.tsx";
@@ -35,10 +36,34 @@ export function OwnerModels({ S, refresh }: { S: CampState; refresh: () => void 
   return <ModelsPage S={S} refresh={refresh} locked={locked} plan={(available || signOutOnly) && open ? chatgptPlan : undefined} />;
 }
 
+// The composer's button: only once this tab is unlocked and the plan is signed in, granted and has a tested model,
+// since until then the pilot can only say to go to Settings → Models. Checked again every half minute (the lease runs out).
 export function PlanPilot() {
   const [open, show] = useState(false);
+  const ready = usePlanReady();
+  if (!ready && !open) return null;
   return <><Button small onClick={() => show(true)}>Plan pilot</Button>
     {open && <PilotWindow close={() => show(false)} />}</>;
+}
+function usePlanReady() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    let timer: number | undefined;
+    const check = async () => {
+      clearTimeout(timer);
+      if (!planUnlocked()) { setReady(false); return; }
+      try {
+        const s = await chatgptPlan.status();
+        if (!gone) setReady(s.enabled && s.connection.planPermission === "granted" && s.connection.tested.length > 0);
+      } catch { if (!gone) setReady(false); }
+      if (!gone) timer = window.setTimeout(() => void check(), 30000);
+    };
+    void check();
+    const off = onPlanUnlock(() => void check());
+    return () => { gone = true; clearTimeout(timer); off(); };
+  }, []);
+  return ready;
 }
 const base = "/api/chatgpt-plan/";
 function PilotWindow({ close }: { close: () => void }) {
@@ -84,7 +109,8 @@ function PilotWindow({ close }: { close: () => void }) {
       .then(() => { ask(""); approve(""); follow(undefined); }).catch(() => {});
   }
   // The catalog's Dialog: it shares Settings' modal stack, so Escape here closes this and not Settings too.
-  return <Layer><Dialog wide title="Navigator · plan pilot" onClose={close} foot={<Button variant="quiet" onClick={close}>Close</Button>}>
+  // Put on the page itself: inside the composer it sat under the page's own bars, which drew across its header.
+  return createPortal(<Layer><Dialog wide title="Navigator · plan pilot" onClose={close} foot={<Button variant="quiet" onClick={close}>Close</Button>}>
     <div className="plan-pilot">
       <p className="pc-hint">Text only. No hosted tools, images, audio or video. Runs share your ChatGPT allowance and may use credits.</p>
       {error && <p role="alert">{error}</p>}
@@ -109,5 +135,5 @@ function PilotWindow({ close }: { close: () => void }) {
         {(r.state === "queued" || r.state === "running") && <Button small onClick={() => void change({ action: "cancel", id: r.id }).catch(() => {})}>Stop</Button>}
       </article>)}
     </div>
-  </Dialog></Layer>;
+  </Dialog></Layer>, document.body);
 }

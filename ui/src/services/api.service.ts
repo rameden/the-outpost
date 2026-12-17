@@ -65,9 +65,14 @@ export const statusOf = (e: unknown): number | undefined => (e instanceof ApiErr
 // key: one id for one attempt at a change (a message), sent along so the camp can tell a repeat of
 // it (sent again after the answer was lost) from a new one, and answers the repeat with the first answer.
 let planLease = "";
+const leaseWatchers = new Set<() => void>();
 export async function unlockPlan(code: string) {
   planLease = (await api<{ lease: string }>("/api/chatgpt-plan/unlock", { code }, { timeoutMs: 50000 })).lease;
+  for (const fn of leaseWatchers) fn();
 }
+// Whether this tab has been unlocked at the desktop (the lease may since have run out: the camp says so).
+export const planUnlocked = () => !!planLease;
+export function onPlanUnlock(fn: () => void) { leaseWatchers.add(fn); return () => { leaseWatchers.delete(fn); }; }
 export async function api<T = unknown>(path: string, body?: unknown, opts: { timeoutMs?: number; key?: string } = {}): Promise<T> {
   const ctl = new AbortController();
   const timeoutMs = opts.timeoutMs ?? timeoutFor(path);
