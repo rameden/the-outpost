@@ -23,7 +23,7 @@ export const SIGNALS_PATH = campFile("signals.jsonl");
 //   stopped        you stopped a run that was going
 //   steered        you sent it a message while it ran
 //   followup       your next message in the conversation after a run ended (its run is that one)
-//   retry          that message asked for the same thing again
+//   retry          that message asked for the same thing again, or you sent a step that came back unfinished again (detail.how: "step")
 //   undone         you undid a run's changes
 //   plan_edited    you answered its plan with changes
 //   plan_rejected  you turned its plan down

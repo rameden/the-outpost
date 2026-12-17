@@ -81,7 +81,7 @@ let reading: Promise<TeamPulls> | null = null;
 export function checkTeamPulls(fetcher: Fetcher = ghFetcher, now = new Date()): Promise<TeamPulls> {
   return (reading ??= (async () => {
     const before = teamPulls();
-    if (teamBackoff.waiting(now.getTime())) return before;
+    if (teamBackoff.waiting()) return before;
     try {
       const repos = await linkedRepositories();
       if (!repos.size) return save({ fetched: now.toISOString(), login: before.login, pulls: [] }, before);
@@ -95,7 +95,7 @@ export function checkTeamPulls(fetcher: Fetcher = ghFetcher, now = new Date()): 
       teamBackoff.succeeded();
       return save({ fetched: now.toISOString(), login: me, pulls: list }, before);
     } catch (e: any) {
-      teamBackoff.failed(now.getTime(), e?.retryAt);
+      teamBackoff.failed(e?.retryAt, now.getTime());
       return save({ ...before, error: String(e?.message ?? e).slice(0, 300) }, before);
     }
   })().finally(() => { reading = null; }));

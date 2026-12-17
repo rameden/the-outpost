@@ -31,7 +31,8 @@ function everyField(thread: string, id: string): Required<Expedition> {
       [2, { who: "artificer", name: ROSTER.artificer!.name, carried: {} }]]), // step 2's transcript was never kept (no file)
     widened: true, named: { id: "wizard", name: ROSTER.wizard!.name }, unlinkedTold: new Set(["owner/repo"]),
     carrying: false, next: { id: "next-1", who: "warden", brief: "Post the review.", label: "Post" },
-    sentBack: { who: "scout", name: ROSTER.scout!.name, emoji: "🔭", status: "done", text: "Read it" } };
+    sentBack: { who: "scout", name: ROSTER.scout!.name, emoji: "🔭", status: "done", text: "Read it" },
+    reentry: { enter: (fn) => fn(), sent: new Map([[1, { who: "scout", task: "Read the code" }]]), again: new Set([1]) } };
 }
 // The run that takes it up, as runExpedition builds it before the pick-up: plans need a yes, it has
 // its own id, it's in the same conversation, and the message that started it named nobody.
@@ -83,6 +84,7 @@ const NOT_CARRIED: Record<string, string> = {
   next: "a next step offered is kept on the run's turn when it ends, and sent from there (nextstep.service.ts); a run cut off before it ended offers none",
   sentBack: "what one dispatch brought back, for the run that sent it",
   carrying: "only while an offered step is being sent",
+  reentry: "the way back into a run while its Quartermaster is at work: a run that takes it up makes its own",
 };
 // Of the board, what isn't on disk: nothing was out, waiting or merged-back-pending when the run that picks it up began (boardFrom).
 const BOARD_NOT_CARRIED = ["out", "ended", "waiting", "unmerged", "turned"] as const;

@@ -42,6 +42,7 @@
 //   newWhen: path            session/new isn't answered until that file is there
 //   ignoreCancel: true       session/cancel changes nothing
 //   stubborn: true           it doesn't end when asked to (its stdin closing, SIGTERM)
+//   keepOnEnd: true          its stdin closing doesn't end it (SIGTERM still does): a CLI busy on a reply
 //   helper: true             it starts a process of its own that outlives it, and logs that one's pid
 //   progress: true           its tool calls ask to hear of progress, and what it hears is logged
 // FAKE_ACP_LOG: a file it appends what it was started with and sent (argument list, its pid, the
@@ -206,4 +207,4 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   if (m.method === "session/cancel") { cancelled = true; if (!cfg.ignoreCancel && promptId !== null && (cfg.steps ?? []).some((s) => s.hang)) { send({ id: promptId, result: { stopReason: "cancelled" } }); promptId = null; } return; }
   if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: "Method not found" } });
 });
-process.stdin.on("end", () => { if (cfg.stubborn) return void setInterval(() => {}, 1000); bridge?.kill(); process.exit(0); });
+process.stdin.on("end", () => { if (cfg.stubborn || cfg.keepOnEnd) return void setInterval(() => {}, 1000); bridge?.kill(); process.exit(0); });

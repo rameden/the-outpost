@@ -1,14 +1,16 @@
-// The model picker for one crew member: model, effort, and how many turns a run may take.
+// The model picker for one crew member: model, effort, and how many turns a run may take. It's the
+// Parts Catalog's ModelPicker, placed under the button that opened it (the crew bar's model line, or
+// the one on a member's page).
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { Character } from "../types/camp.ts";
 import { isAuto } from "../utils/format.ts";
 import { useDismiss } from "../hooks/usePopover.ts";
 import { useModelList } from "../hooks/useModelList.ts";
-import { AUTO_CHOICES, ModelSelect } from "./ModelSelect.tsx";
+import { AUTO_CHOICES, modelGroups, modelOptions } from "./ModelSelect.tsx";
+import { ModelPicker as PickerPart } from "../parts/parts.tsx";
 
-import { w } from "../utils/words.ts";
 // Auto's three choices, and the one model chooser, live in ModelSelect.tsx.
 export { AUTO_CHOICES } from "./ModelSelect.tsx";
 
@@ -18,12 +20,18 @@ export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
   const { list, error: loadError } = useModelList(runtime);
   const [model, setModel] = useState(c.model);
   const [effort, setEffort] = useState<string>(c.effort);
-  const [turns, setTurns] = useState(String(c.maxTurns));
+  const [turns, setTurns] = useState(c.maxTurns);
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (loadError) setError(loadError); }, [loadError]);
 
-  useDismiss(true, onClose, box, ".kit-btn");
+  useDismiss(true, onClose, box, ".kit-btn, .pc-crewbar__model");
+  // Opened, the keyboard is on what's chosen (the first line, until the list arrives), so the arrows start there.
+  const listed = !!list;
+  useEffect(() => { box.current?.querySelector<HTMLElement>('.pc-picker__list [tabindex="0"]')?.focus({ preventScroll: true }); }, [listed]);
+
+  // The same groups every model chooser lists (ModelSelect.tsx): Auto, Claude, then each connected provider.
+  const options = useMemo(() => modelOptions(modelGroups({ models: list?.models ?? [], auto: true, defaultModel: c.defaultModel, value: model })), [list, c.defaultModel, model]);
 
   const m = list?.models.find((x) => x.id === model);
   const efforts: string[] = m?.efforts ?? [];
@@ -44,9 +52,8 @@ export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
 
   async function save() {
     try {
-      const t = turns.trim();
-      // Same as the crew default (or empty) clears the override, so a later default change still applies.
-      const maxTurns = t === "" || Number(t) === c.defaultMaxTurns ? null : Number(t);
+      // Same as the crew default clears the override, so a later default change still applies.
+      const maxTurns = turns === c.defaultMaxTurns ? null : turns;
       await api("/api/agents", { id: c.id, model, effort: chosenEffort || null, maxTurns });
       onSaved();
     } catch (e) { setError(errorText(e)); }
@@ -55,30 +62,17 @@ export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
     try { await api("/api/agents", { id: c.id, reset: true }); onSaved(); } catch (e) { setError(errorText(e)); }
   }
 
+  // "default" is the model's own effort (Auto's, on Auto): nothing is saved for it.
+  const OWN = "default";
   return (
-    <div className="popover model-picker" role="dialog" aria-label="Choose model" ref={box} style={{ left: at.left, top: at.top }}>
-      <div className="menu-head">{c.emoji} {c.name}'s model</div>
-      <div className="field">Model
-        <ModelSelect label="Model" value={model} models={list?.models} auto defaultModel={c.defaultModel} autoFocus
-          onChange={(v) => { setModel(v); setError(""); }} />
-      </div>
-      <label className="field">Effort
-        <select value={chosenEffort} disabled={efforts.length === 0} onChange={(ev) => { setEffort(ev.target.value); setError(""); }}>
-          <option value="">{auto ? "Chosen by Auto" : "Model's own default"}</option>
-          {efforts.map((e) => <option key={e} value={e}>{e}{e === c.defaultEffort ? ` (${w("crew")} default)` : ""}</option>)}
-        </select>
-      </label>
-      <label className="field">Max turns per run
-        <input type="number" min={5} max={200} step={5} inputMode="numeric" value={turns} placeholder={String(c.defaultMaxTurns)}
-          title={`Each turn is one reply and the tool calls in it. ${w("Crew")} default: ${c.defaultMaxTurns}. Your budget and the Stop button still apply.`}
-          onChange={(ev) => { setTurns(ev.target.value); setError(""); }} />
-      </label>
-      <div className={error ? "pick-note warn" : "pick-note"}>{error || notes.join(" ")}</div>
-      <div className="card-actions">
-        <button type="button" className="btn small primary" disabled={!list} onClick={save}>Save</button>
-        <button type="button" className="btn small" onClick={reset}>Reset to default</button>
-        <button type="button" className="btn small" onClick={onClose}>Cancel</button>
-      </div>
+    <div className="model-picker" ref={box} style={{ left: at.left, top: at.top }}>
+      <PickerPart label={`${c.name}'s model`} models={options} model={model} loading={!list}
+        onModel={(v) => { setModel(v); setError(""); }}
+        efforts={efforts.length ? [OWN, ...efforts] : undefined} effort={chosenEffort || OWN}
+        onEffort={(e) => { setEffort(e === OWN ? "" : e); setError(""); }}
+        maxTurns={turns} onMaxTurns={(n) => { setTurns(n); setError(""); }}
+        note={<p className={error ? "pick-note warn" : "pick-note"} role={error ? "alert" : undefined}>{error || notes.join(" ")}</p>}
+        onSave={list ? save : undefined} onReset={reset} onCancel={onClose} />
     </div>
   );
 }

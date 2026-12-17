@@ -28,7 +28,7 @@
 //   reconnect  the page's event stream dropped, the run moving on meanwhile, and the stream brought back
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { job, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
 import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
@@ -234,11 +234,16 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
         // Killed outright: nothing of its own shut-down runs. What it had started is on its own
         // until the next start (which sweeps the background processes the last one left).
         check("the outpost's process is there to kill", pid !== null, pid);
+        // The stand-in runner plays a CLI busy on a reply: its stdin closing with the outpost doesn't
+        // end it (runner.mjs), so only the outpost's own leash can.
+        const keepOnEnd = path.env.GRID_RUNNER_PIDS ? `${path.env.GRID_RUNNER_PIDS}.keep-on-end` : null;
+        if (keepOnEnd) writeFileSync(keepOnEnd, "");
         t.outpost.drop();
         process.kill(pid!, "SIGKILL");
         await t.until("its port to close", async () => !(await listening(t.outpost.port)), 5_000);
-        // A CLI goes when its outpost does, waiting on the model or not (Claude Code's is on a leash: utils/leash.ts).
+        // A CLI goes when its outpost does, waiting on the model or not (each is on a leash: utils/leash.ts).
         const cliLeft = await t.until("the CLI to go", () => path.alive().length === 0, 4_000).then(() => false, () => true);
+        if (keepOnEnd) rmSync(keepOnEnd, { force: true });
         check("no CLI started for the run is left once the outpost is killed", !cliLeft, path.alive());
         const before = model.seen.length;
         hold?.release();

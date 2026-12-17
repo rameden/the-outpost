@@ -6,7 +6,7 @@ import { legacyOnly } from "../chatgpt/scope.service.js";
 import { randomUUID } from "node:crypto";
 import { emit, onEvent } from "./events.service.js";
 import { markCampClosing } from "./oplog.service.js";
-import { cardLapsed, stoppedBeforeItClosed, youStopped } from "./kept.service.js";
+import { cardLapsed, lapsedRun, leftBy, stoppedBeforeItClosed, youStopped } from "./kept.service.js";
 import { stopProcs } from "./procs.service.js";
 import { declineAsksOf, onCardLapsed } from "./ask.service.js";
 import { newSteering, type Steering } from "./context.service.js";
@@ -26,7 +26,7 @@ import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { allQuests } from "../../stores/questlog.store.js";
 import { allTurns, threadFor, turnOf, turnsOf } from "../../stores/threads.store.js";
-import { followResume, loadQueue, planRestore, saveQueue, type PickUp, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
+import { followResume, loadQueue, planRestore, saveQueue, type PickUp, type SavedTrigger, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
 import { failed } from "../../stores/errlog.store.js";
 import type { JobSlot } from "../jobs/jobs.service.js";
 
@@ -49,6 +49,7 @@ export type Work = { id: string; label: string; run: (signal: AbortSignal, id: s
   task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
   thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.service.ts)
   request?: SentRequest; // a message sent from the page, as asked: what's kept on disk to start it after a restart
+  trigger?: SavedTrigger; // a trigger's run, as asked for: the same, for work a trigger started (trigger-work.service.ts)
   job?: JobSlot; // a scheduled job's run: the slot it was handed, given back if the outpost closes or goes down under it
   // A run the outpost picked up by itself after a restart cut one off (queuefile.store.ts says what each is).
   resumedFrom?: number; resumedAt?: number; restored?: number };
@@ -63,8 +64,11 @@ export const runningWork = (): ReadonlyMap<string, Work> => running;
 // back (restoreQueue), and not once the camp is closing, when what's left is what the next start picks up.
 let queueKept = false;
 const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ? { task: w.task } : {}), ...(w.after ? { after: w.after } : {}),
-  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}), ...(w.job ? { job: w.job } : {}),
-  ...(w.controller?.signal.aborted ? { stopped: true } : {}), // (the outpost's own closing stops them after this is written)
+  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}), ...(w.trigger ? { trigger: w.trigger } : {}), ...(w.job ? { job: w.job } : {}),
+  // Winding down: from your Stop, or from a card of it that lapsed, which isn't you stopping it
+  // (kept.service.ts says who may carry each on). The outpost's own closing stops them after this is written.
+  ...(w.controller?.signal.aborted && leftBy("stopped", w.controller.signal) === "stopped" ? { stopped: true } : {}),
+  ...(w.controller && lapsedRun(w.controller.signal) ? { lapsed: true } : {}),
   ...(w.resumedFrom ? { resumedFrom: w.resumedFrom, resumedAt: w.resumedAt, ...(w.restored ? { restored: w.restored } : {}) } : {}) });
 export function keepQueue() {
   if (!queueKept) return;
@@ -212,6 +216,8 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   } : undefined;
   const task = (r.named ? r.text.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? r.text : r.text).replace(/\s+/g, " ").slice(0, 90);
   const base = { task, after: r.after, said: r.text, retext, request: r };
+  // A Resume of a run a trigger or a job started: on record as theirs, and unattended as it was (send.service.ts).
+  const startedBy = { ...(r.by ? { by: r.by } : {}), ...(r.unattended ? { unattended: true } : {}) };
   if (r.kind === "chat") return { ...base, label: "chat", run: async (signal, id, steering) => {
     const c = chained();
     const res = await runChat(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, steering, stillRunning: inFlight, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
@@ -220,7 +226,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   } };
   if (r.kind === "direct") return { ...base, label: `@${r.to}`, run: async (signal, id, steering) => {
     const c = chained();
-    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside, resume: r.resume });
+    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside, resume: r.resume, ...startedBy });
     if (r.isNew && res) void titleConversation(id, r.text, res.text);
     if (res && !r.aside) void afterRun({ run: id, who: r.to!, project: where.project, task: r.text, reply: res.text });
     if (res && !r.aside) void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
@@ -230,7 +236,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
     const c = chained();
     // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
     const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
-      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}), ...(r.step ? { nextStep: r.step } : {}) });
+      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}), ...(r.step ? { nextStep: r.step } : {}), ...startedBy });
     if (r.isNew) void titleConversation(id, r.text, res.text);
     void afterRun({ run: id, who: "quartermaster", project: where.project, task: r.text, reply: res.text });
     void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
@@ -251,15 +257,22 @@ export function restoreQueue() {
   const began = (id: string) => turns.has(id) || recentEvents().some((e) => e.type === "expedition_start" && e.id === id);
   const plan = planRestore(saved, { began, endedAs: (id) => turns.get(id) });
   const mode = pickUpMode();
+  let back = 0;
   for (const s of plan.queue) {
-    const w: Work = { ...sentWork(s.request!), id: s.id, label: s.label, steering: newSteering(), after: s.after, held: s.held, thread: s.thread };
+    // A trigger's run is made again by the trigger's side (trigger-work.service.ts), which this file can't import.
+    let built: Omit<Work, "id" | "steering"> | null | undefined;
+    try { built = s.request ? sentWork(s.request) : triggerWork?.(s.trigger!); }
+    catch (e: any) { failed(s.label, e); }
+    if (!built) { console.log(`   Not brought back after the restart: ${s.task || s.label} (it couldn't be made again; ask for it again).`); continue; }
+    const w: Work = { ...built, id: s.id, label: s.label, steering: newSteering(), after: s.after, held: s.held, thread: s.thread };
     if (s.task) w.task = s.task;
     if (s.resumedFrom) Object.assign(w, { resumedFrom: s.resumedFrom, resumedAt: s.resumedAt, restored: s.restored });
-    if (s.request!.plan) startedPlans.add(s.request!.plan.ask); // a plan already on its way isn't started a second time
+    if (s.request?.plan) startedPlans.add(s.request.plan.ask); // a plan already on its way isn't started a second time
     queue.push(w);
+    back++;
   }
-  if (plan.queue.length) console.log(`   ${plan.queue.length} waiting request${plan.queue.length === 1 ? " is" : "s are"} back in the queue from before the restart.`);
-  for (const d of plan.dropped) if (!d.request && !d.job) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
+  if (back) console.log(`   ${back} waiting request${back === 1 ? " is" : "s are"} back in the queue from before the restart.`);
+  for (const d of plan.dropped) if (!d.request && !d.job && !d.trigger) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
   // A scheduled job the camp closed (or went down) under, waiting or part-way: its slot was
   // stamped as run when it was handed out, so without this it would be skipped until the next one.
   // The scheduler hands the slot back and the next tick runs the job, once. A job you stopped
@@ -285,16 +298,20 @@ export function restoreQueue() {
       leave(c, true);
       console.log(`   Left for you: ${c.task || c.id} was cut off again soon after it was picked up.`);
       emit({ type: "notice", who: "Restart", emoji: "⏪", depth: 0, expeditionId: c.id, text: "Cut off again within minutes of being picked up, so it's left for you. Resume it when whatever keeps restarting the {camp} is sorted out." });
-    } else if (mode === "ask") leave(c);
+    } else if (c.lapsed || mode === "ask") leave(c); // (one whose card lapsed was waiting on you already)
     else if (mode === "on" && pickUp) {
       void pickUp(c.id, c.times).then((problem) => { if (problem) throw new Error(problem); })
         .catch((e: any) => { leave(c); console.error(`💥 picking up ${c.task || c.id}: ${e?.message ?? e}`); });
     }
   }
-  const auto = mode === "on" ? plan.pickUp.filter((c) => !c.again).length : 0;
+  const auto = mode === "on" ? plan.pickUp.filter((c) => !c.again && !c.lapsed).length : 0;
   if (auto) console.log(`   ${auto} run${auto === 1 ? "" : "s"} the restart cut off ${auto === 1 ? "is" : "are"} being picked up.`);
   drain();
 }
+// Set by the triggers' side (trigger-work.service.ts): a trigger's run kept on disk, made into work again.
+// null: it can't be (the queue says so and drops it).
+let triggerWork: ((saved: SavedTrigger) => Omit<Work, "id" | "steering"> | null) | null = null;
+export const onTriggerWork = (fn: typeof triggerWork) => { triggerWork = fn; };
 // Set by what sends a resume (send.service.ts), which this file can't import: resolves to what went wrong, if anything did.
 let pickUp: ((id: string, times: number) => Promise<string | undefined>) | null = null;
 export const onPickUp = (fn: typeof pickUp) => { pickUp = fn; };
@@ -409,7 +426,7 @@ function sendGoalRound(goal: Goal, lastRun: string): string | null {
   const label = "goal", task = shown.replace(/\s+/g, " ").slice(0, 90);
   const w = found.agent === CHAT
     ? enqueue({ label, task, thread: found.thread, run: (signal, id, steering) =>
-        runChat(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, links: where.links, without: where.without, model: where.model }) })
+        runChat(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, links: where.links, without: where.without, model: where.model, by: "goal" }) })
     : found.direct
     ? enqueue({ label, task, thread: found.thread, run: async (signal, id, steering) => {
         const r = await runDirect(found.agent, brief, "direct", undefined, signal, id, lastRun, { steering, stillRunning: isRunning, ...where, by: "goal" });

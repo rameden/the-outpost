@@ -209,6 +209,70 @@ test("F4: that you stopped a run is said and written down when Stop is pressed, 
   next.finish(); closeCarried("t-wind", "n1", false);
 });
 
+test("a run whose card lapsed, killed while it winds down, isn't saved as one you stopped: the next start leaves it for you as a break", async () => {
+  const { mock } = await import("node:test");
+  const { loadQueue, planRestore } = await import("../../stores/queuefile.store.ts");
+  const { ask, askOnThePage, openAsks, CARD_LIMIT_MS, setAsker } = await import("./ask.service.ts");
+  const { withExpedition } = await import("./context.service.ts");
+  const { cutOffWaiting, leaveCutOff } = await import("./queue.service.ts");
+  const { stoppedByYou } = await import("../../stores/runchain.store.ts");
+  const { recordTurn } = await import("../../stores/threads.store.ts");
+  setParallelLimit(1);
+  askOnThePage();
+  let ended!: () => void;
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() }); // (the card's minute look is on node's mock clock)
+  // A run that asks on a card, and takes a moment to wind down once the card has lapsed.
+  const w = enqueue({ label: "build", thread: "t-lapse", request: { text: "Build it", thread: "t-lapse" }, run: (signal: AbortSignal, id: string) =>
+    withExpedition({ id, signal }, async () => { await ask({ id: `q-${id}`, kind: "shell", title: "Run it?", body: "make" } as any); await new Promise<void>((r) => { ended = r; }); }) } as any);
+  recordTurn({ thread: "t-lapse", expedition: w.id, agent: "quartermaster", direct: false, task: "Build it", reply: "", status: "running" } as any);
+  try {
+    for (let i = 0; i < 20 && !openAsks().length; i++) await soon();
+    assert.equal(openAsks().length, 1, "its card is up");
+    mock.timers.setTime(Date.now() + CARD_LIMIT_MS);
+    mock.timers.tick(60_000);
+    for (let i = 0; i < 20 && !w.controller!.signal.aborted; i++) await soon();
+    const winding = loadQueue().running.find((r) => r.id === w.id);
+    assert.deepEqual([winding?.stopped, winding?.lapsed], [undefined, true], "a lapse isn't your Stop");
+    // The outpost is killed here. The next start doesn't pick it up by itself (it was waiting on you), and doesn't make it yours.
+    const plan = planRestore({ queued: [], running: [winding!] }, { began: () => true, endedAs: () => "running" });
+    assert.deepEqual(plan.pickUp.map((p) => [p.id, p.lapsed]), [[w.id, true]]);
+  } finally { mock.timers.reset(); ended?.(); await soon(); await soon(); setAsker(async () => "y"); }
+  writeFileSync("camp/queue.json", JSON.stringify({ queued: [], running: [{ id: w.id, label: "build", thread: "t-lapse", request: { text: "Build it", thread: "t-lapse" }, lapsed: true }] }));
+  restoreQueue();
+  await soon();
+  assert.deepEqual([queuedWork().length, runningWork().size], [0, 0], "it isn't picked up by itself");
+  assert.deepEqual(cutOffWaiting().map((c) => c.id), [w.id], "it's on the page as waiting on you");
+  assert.equal(stoppedByYou("t-lapse", w.id), false, "and what it left is a break's: Resume, or a reply, carries it on");
+  leaveCutOff(w.id);
+});
+
+test("U7: a trigger's run waiting in the queue is kept with what it was for, and comes back after a restart rebuilt by the trigger's side", async () => {
+  const { onTriggerWork } = await import("./queue.service.ts");
+  const trigger = { trigger: { name: "issues", kind: "github-issue" as const, task: "Fix it.", link: "web" }, item: { id: "#5", title: "Broken", url: "u", body: "" }, by: "trigger:issues" };
+  mkdirSync("camp", { recursive: true });
+  writeFileSync("camp/queue.json", JSON.stringify({ queued: [], running: [] }));
+  restoreQueue(); // (the queue is kept from here on, as after a start)
+  setParallelLimit(1);
+  const started: string[] = [];
+  const a = piece("a", started);
+  piece("trigger:issues", started, { trigger, task: "Issue #5: Broken" });
+  const kept = JSON.parse(readFileSync("camp/queue.json", "utf8"));
+  assert.deepEqual(kept.queued.map((w: any) => w.trigger?.item.id), ["#5"]);
+  // As a new start finds it.
+  const waiting = kept.queued[0];
+  stopWork(); for (const w of [...queuedWork()]) stopWork(w.id); await soon();
+  writeFileSync("camp/queue.json", JSON.stringify({ queued: [waiting], running: [] }));
+  const rebuilt: string[] = [];
+  onTriggerWork((s) => { rebuilt.push(s.item.id); return { label: s.by, run: async () => { started.push("rebuilt"); } }; });
+  restoreQueue();
+  onTriggerWork(null);
+  await soon(); await soon();
+  assert.deepEqual(rebuilt, ["#5"]);
+  assert.ok(started.includes("rebuilt"), "it ran, under the id it had");
+  void a;
+});
+
+
 test("closing stops what's running, empties the queue and says how many of each", async () => {
   setParallelLimit(1);
   const started: string[] = [];

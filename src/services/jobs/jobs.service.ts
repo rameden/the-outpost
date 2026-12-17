@@ -17,8 +17,15 @@ import { cronMinGap, cronNext, looksLikeCron, parseCron, validTimeZone, type Cro
 import { isPaused } from "../../stores/pause.store.js";
 import { dateTime } from "../../shared/dates.js";
 import { campFile } from "../../config/paths.js";
+import { withFileLock } from "../../utils/filelock.js";
 
 export const JOBS_PATH = campFile("jobs.json");
+// Mission control and the watcher are separate processes, and both change camp/jobs.json: a run's
+// stamp, its report, your edit. Every change reads the file, changes it and writes it back under
+// this lock (utils/filelock.ts), so neither puts back what the other just changed. Held for the
+// milliseconds a change takes, never across a run.
+export const JOBS_LOCK = campFile("jobs.lock");
+export const changingJobs = <T>(change: () => T): T => withFileLock(JOBS_LOCK, change);
 export const QUIET_TOKEN = "NOTHING_NEW";
 
 export type Job = {
@@ -159,26 +166,30 @@ export function claimJob(name: string, now = new Date()): Job | null {
 export type JobSlot = { name: string; stamp: string; before?: string };
 export function claimSlot(name: string, now = new Date()): { job: Job; slot: JobSlot } | null {
   if (isPaused()) return null;
-  const jobs = loadJobs();
-  const job = jobs.find((j) => j.name === name);
-  if (!job || !isDue(job, now)) return null;
-  const stamp = now.toISOString();
-  saveJobs(jobs.map((j) => (j.name === name ? { ...j, lastRun: stamp } : j)));
-  return { job, slot: { name, stamp, ...(job.lastRun ? { before: job.lastRun } : {}) } };
+  return changingJobs(() => {
+    const jobs = loadJobs();
+    const job = jobs.find((j) => j.name === name);
+    if (!job || !isDue(job, now)) return null;
+    const stamp = now.toISOString();
+    saveJobs(jobs.map((j) => (j.name === name ? { ...j, lastRun: stamp } : j)));
+    return { job, slot: { name, stamp, ...(job.lastRun ? { before: job.lastRun } : {}) } };
+  });
 }
 // Hand a slot back: the job's last run goes back to what it was before the claim, so it's due
 // again and runs once. Only while the job still carries this claim's own stamp: a slot handed back
 // already, or a job that has run (or been claimed) since, is left alone, so nothing runs twice.
 export function giveBackSlot(slot: JobSlot): boolean {
-  const jobs = loadJobs();
-  const job = jobs.find((j) => j.name === slot.name);
-  if (!job || job.lastRun !== slot.stamp) return false;
-  saveJobs(jobs.map((j) => {
-    if (j.name !== slot.name) return j;
-    const { lastRun: _stamp, ...rest } = j;
-    return slot.before ? { ...rest, lastRun: slot.before } : rest;
-  }));
-  return true;
+  return changingJobs(() => {
+    const jobs = loadJobs();
+    const job = jobs.find((j) => j.name === slot.name);
+    if (!job || job.lastRun !== slot.stamp) return false;
+    saveJobs(jobs.map((j) => {
+      if (j.name !== slot.name) return j;
+      const { lastRun: _stamp, ...rest } = j;
+      return slot.before ? { ...rest, lastRun: slot.before } : rest;
+    }));
+    return true;
+  });
 }
 
 // ---------- A job's script, and your say-so ----------
@@ -255,8 +266,10 @@ function byHand(job: Job): Job {
   };
 }
 
+// The whole list, written as given. A change to what's there goes inside changingJobs, with the
+// list read again inside it, or a change another process made meanwhile is put back.
 export function saveJobs(jobs: Job[]) {
-  writeJsonAtomic(JOBS_PATH, jobs);
+  changingJobs(() => writeJsonAtomic(JOBS_PATH, jobs));
   emit({ type: "changed", what: "jobs" });
 }
 
@@ -339,6 +352,9 @@ function jobCost(input: { model?: unknown; effort?: unknown; maxTurns?: unknown 
 // script. What isn't on the form (model, effort, turns) stays as the job had it, and so does the
 // conversation it continues, while it's still set to continue one.
 export function saveJobByHand(input: Record<string, unknown>): { job: Job } | { error: string } {
+  return changingJobs(() => savedByHand(input));
+}
+function savedByHand(input: Record<string, unknown>): { job: Job } | { error: string } {
   const name = String(input.name ?? "").trim();
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) return { error: `Job names are lower-case words joined by dashes, like "morning-digest" (got '${name}').` };
   const schedule = String(input.schedule ?? "").trim();
@@ -350,14 +366,18 @@ export function saveJobByHand(input: Record<string, unknown>): { job: Job } | { 
   if (!task && !extras.noAgent) return { error: "Say what the job should do." };
   const problem = scheduleProblem(schedule, extras.timezone);
   if (problem) return { error: problem };
-  const watch = typeof input.watch === "string" ? input.watch.split(",") : input.watch;
+  const watch = jobWatch(typeof input.watch === "string" ? input.watch.split(",") : input.watch);
+  // How far a watch job has looked stays, while it watches the same things: something new to
+  // watch is looked at from the start.
+  const sameWatch = !!watch.watch && JSON.stringify(watch.watch) === JSON.stringify(was?.watch);
   const job: Job = {
     name, schedule, task: task || `Run the script and report what it prints.`,
     created: was?.created ?? new Date().toISOString(), enabled: was?.enabled ?? true,
     ...(was?.lastRun ? { lastRun: was.lastRun } : {}), ...(was?.lastReport ? { lastReport: was.lastReport } : {}), ...(was?.lastReportAt ? { lastReportAt: was.lastReportAt } : {}),
+    ...(sameWatch && was?.seenUpTo ? { seenUpTo: was.seenUpTo } : {}),
     ...(was?.project ? { project: was.project } : typeof input.project === "string" && input.project && input.project !== "general" ? { project: input.project } : {}),
     ...jobCost({ model: input.model ?? was?.model, effort: input.effort ?? was?.effort, maxTurns: input.maxTurns ?? was?.maxTurns }),
-    ...jobWatch(watch), ...extras,
+    ...watch, ...extras,
     ...(extras.conversation === "same" && was?.thread ? { thread: was.thread } : {}),
   };
   approveScript(name, job.script);
@@ -428,12 +448,14 @@ export const scheduleJob: Tool = {
     if (ok.toLowerCase() !== "y") return "The user declined this job.";
     const project = currentProjectId();
     const job: Job = { name, schedule, task, created: new Date().toISOString(), enabled: true, ...cost, ...(project && project !== "general" ? { project } : {}) };
-    approveScript(name, job.script);
     // Read again: the answer can be minutes in coming, and meanwhile the watcher has marked runs
     // and other jobs may have been added or cancelled. What was approved is this job under this
     // name, so it takes that name's place if one is there now, and is added if not.
-    const jobs = loadJobs();
-    saveJobs(jobs.some((j) => j.name === name) ? jobs.map((j) => (j.name === name ? job : j)) : [...jobs, job]);
+    changingJobs(() => {
+      approveScript(name, job.script);
+      const jobs = loadJobs();
+      saveJobs(jobs.some((j) => j.name === name) ? jobs.map((j) => (j.name === name ? job : j)) : [...jobs, job]);
+    });
     return `Scheduled "${name}" (${schedule}). It runs on schedule while the outpost is running.`;
   },
 };
@@ -455,10 +477,12 @@ export const cancelJob: Tool = {
   },
   run: async ({ name }) => {
     if (campMode.unattended) return "A run started by a scheduled job or a trigger can't cancel jobs.";
-    const jobs = loadJobs();
-    if (!jobs.some((j) => j.name === name)) return `No job named "${name}".`;
-    saveJobs(jobs.filter((j) => j.name !== name));
-    approveScript(name); // a later job of the same name starts with nothing approved
-    return `Cancelled "${name}".`;
+    return changingJobs(() => {
+      const jobs = loadJobs();
+      if (!jobs.some((j) => j.name === name)) return `No job named "${name}".`;
+      saveJobs(jobs.filter((j) => j.name !== name));
+      approveScript(name); // a later job of the same name starts with nothing approved
+      return `Cancelled "${name}".`;
+    });
   },
 };

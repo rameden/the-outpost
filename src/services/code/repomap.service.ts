@@ -822,7 +822,8 @@ export type MapPlace = { name: string; root: string };
 /** Files changed on this branch (since it left the default one) and not yet committed: the Warden's starting points. */
 export async function changedFiles(root: string): Promise<string[]> {
   // diff against the working tree runs the repository's clean filters: those are switched off too.
-  const env = gitSafeEnv(await gitFilterOverrides(root).catch(() => [] as [string, string][]));
+  let env: NodeJS.ProcessEnv;
+  try { env = gitSafeEnv(await gitFilterOverrides(root)); } catch { return []; } // (settings that couldn't be read: git isn't run, as when it fails)
   const git = (...args: string[]) => run("git", args, { cwd: root, timeout: 3000, env }).then((r) => r.stdout.split("\n").filter(Boolean)).catch(() => [] as string[]);
   const [base] = await git("merge-base", "HEAD", "origin/HEAD");
   const [mine, branch] = await Promise.all([git("diff", "--name-only", "--relative", "HEAD"), base ? git("diff", "--name-only", "--relative", `${base}..HEAD`) : Promise.resolve([] as string[])]);

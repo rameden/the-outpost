@@ -39,7 +39,7 @@
 }
 :root[data-trick="flip-logo"] h1.brand { transform: rotate(180deg); }
 :root[data-trick="backwards-greeting"] .home-hero h2 { unicode-bidi: bidi-override; direction: rtl; text-align: left; }
-:root[data-trick="backwards-crew"] .member-name > span:first-child { unicode-bidi: bidi-override; direction: rtl; }
+:root[data-trick="backwards-crew"] .pc-crewbar__name > span:first-child { unicode-bidi: bidi-override; direction: rtl; }
 :root[data-trick="crooked"] .home-hero { transform: rotate(-2.5deg); }
 :root[data-trick="repaint"] header.pc-top { filter: hue-rotate(180deg); }
 :root[data-trick="lights-out"] .feed.home { filter: brightness(.5); }

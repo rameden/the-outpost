@@ -22,6 +22,7 @@ import type { Tool } from "../tools/tools.tool.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
 import { campMcp, NOT_RUN_STOPPED, SIDE_BY_SIDE } from "./camptools.provider.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
+import { holding, steersSince } from "../services/run/context.service.js";
 import { w } from "../services/crew/words.service.js";
 import { costOf } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, type UsageWindow } from "../stores/limits.store.js";
@@ -84,14 +85,16 @@ function cliEnv(): Record<string, string> {
 export type LoginStatus = { ok: boolean; problem?: string; plan?: string; version?: string };
 let loginCache: { at: number; status: LoginStatus } | null = null;
 
-export async function claudeLogin(force = false): Promise<LoginStatus> {
+// signal: the check gives up when it's aborted (a run's Stop), and throws; what it had isn't kept.
+export async function claudeLogin(force = false, signal?: AbortSignal): Promise<LoginStatus> {
   if (!force && loginCache && Date.now() - loginCache.at < 5 * 60_000) return loginCache.status;
+  signal?.throwIfAborted();
   const exe = claudeExecutable();
   let status: LoginStatus;
   try {
     const { file } = claudeStart().run;
-    const version = (await run(file, ["--version"], { env: cliEnv(), timeout: 30_000 })).stdout.trim().split("\n")[0];
-    const raw = (await run(file, ["auth", "status", "--json"], { env: cliEnv(), timeout: 30_000 })).stdout;
+    const version = (await run(file, ["--version"], { env: cliEnv(), timeout: 30_000, signal })).stdout.trim().split("\n")[0];
+    const raw = (await run(file, ["auth", "status", "--json"], { env: cliEnv(), timeout: 30_000, signal })).stdout;
     const s = JSON.parse(raw.trim() || "{}");
     const keyed = typeof s.apiKeySource === "string" && s.apiKeySource !== "none";
     const thirdParty = typeof s.apiProvider === "string" && s.apiProvider !== "firstParty";
@@ -103,6 +106,7 @@ export async function claudeLogin(force = false): Promise<LoginStatus> {
           ? { ok: false, problem: `Claude Code is set up for ${s.apiProvider}, not a Claude account. ${LOGIN_HELP}`, version }
           : { ok: true, plan: typeof s.subscriptionType === "string" ? s.subscriptionType : undefined, version };
   } catch (e: any) {
+    if (signal?.aborted) throw e;
     status = e?.code === "ENOENT"
       ? { ok: false, problem: `Claude Code isn't installed (looked for "${exe}"). Install it (npm install -g @anthropic-ai/claude-code), or set CLAUDE_CODE_EXECUTABLE.` }
       : { ok: false, problem: `Couldn't check Claude Code's sign-in: ${e?.message ?? e}` };
@@ -158,9 +162,22 @@ export function setQuietLimitForTests(ms: number | null, every = 10) {
 
 export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   legacyOnly();
-  const login = await claudeLogin();
+  // Stop before the session starts (while the sign-in is checked, or before the run was called):
+  // the run ends here. The abort listener below is added only once these awaits are over, and a
+  // listener added to a signal already aborted never fires, so each await is followed by a look.
+  const halted = (): CliResult => ({ text: "\n\n[Stopped by the user.]", turns: 0, usage: zero(), costUsd: 0, spentLive: 0, status: "stopped" });
+  if (r.signal?.aborted) return halted();
+  let login: LoginStatus;
+  try {
+    login = await claudeLogin(false, r.signal);
+  } catch (err) {
+    if (r.signal?.aborted) return halted();
+    throw err;
+  }
+  if (r.signal?.aborted) return halted();
   if (!login.ok) throw new Error(login.problem);
   const query: QueryFn = queryOverride ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as QueryFn);
+  if (r.signal?.aborted) return halted();
 
   const inContext = AsyncLocalStorage.snapshot(); // this run's budget, quest, and Stop signal
   const builtins = r.tools.flatMap((t) => (!t.run && "name" in t.def && BUILTIN_FOR[t.def.name] ? [BUILTIN_FOR[t.def.name]] : []));
@@ -191,6 +208,9 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   const queued: SDKUserMessage[] = [];
   let poke: (() => void) | undefined;
   const send = (m: SDKUserMessage) => { queued.push(m); poke?.(); };
+  // The model finished, but something is out that will answer this run when it's back (a plan step
+  // sent again from the page, for the Quartermaster): the session stays open until it has.
+  let onHold = false;
   async function* prompt() {
     yield first;
     const s = r.steering;
@@ -205,9 +225,10 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
       if (wake) s!.waiters.delete(wake);
       if (what === "more") continue;
       if (what === "done" || !s) return;
-      const fresh = s.messages.slice(seen).map((m) => m.text);
-      seen = s.messages.length;
-      if (fresh.length) yield asUser(steerNote(fresh));
+      const fresh = steersSince(s, seen, r.who);
+      seen = fresh.seen;
+      if (fresh.texts.length) { onHold = false; yield asUser(steerNote(fresh.texts)); }
+      else if (onHold && !holding(s, r.who)) { finished(); return; }
     }
   }
   const times = Math.max(0, r.carryOn?.times ?? 0);
@@ -258,6 +279,10 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   // allowance: the run ran out of turns. (One that broke off part-way through it is a failure.)
   const lastOutOfTurns = (): Result | null => (carried && results.at(-1)?.subtype === "error_max_turns" && replies.size === allowanceFrom ? results.at(-1)! : null);
   let budgetStop = false;
+  // What the turn under way said of its end before its result came: the made-up message Claude
+  // Code ends a turn with after an API error (its error, max_output_tokens for a reply it could
+  // no longer get past the output limit), and a refusal no other model took up.
+  let turnSaw: Seen = {}, endSaw: Seen = {};
   // Usage so far, by model reply (a reply can arrive in several pieces with the same id and usage).
   const replies = new Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>();
   let spentLive = 0;
@@ -308,6 +333,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
         // Claude Code's own handling of a model that declines: it may retry on another model, or not.
         // Either way the feed says what it reported. (Whether it retries is its decision, not the camp's.)
         const s = m as any;
+        if (s.subtype === "model_refusal_no_fallback") turnSaw.refused = true;
         const why = s.api_refusal_category ? ` (${String(s.api_refusal_category).replace(/_/g, " ")})` : "";
         r.onNotice?.(s.subtype === "model_refusal_fallback"
           ? `↪️ ${s.original_model ?? r.model} declined this request${why}; ${s.fallback_model ?? "another model"} carried on.`
@@ -317,6 +343,10 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
         if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") r.onDelta(ev.delta.text);
         else if (ev.type === "message_start") { endReply(); reply = new Promise<void>((ok) => (replyEnded = ok)); }
         else if (ev.type === "message_stop") endReply();
+      } else if (m.type === "assistant" && !m.parent_tool_use_id && (m as any).error) {
+        // Not the model's words: Claude Code's own message for an API error that ended the turn.
+        // The result after it says what happened, so it isn't the answer or a part of the transcript.
+        turnSaw.error = String((m as any).error);
       } else if (m.type === "assistant" && !m.parent_tool_use_id) {
         const blocks = (m.message.content ?? []) as any[];
         r.messages.push({ role: "assistant", content: blocks.filter((b) => b.type !== "thinking") });
@@ -332,6 +362,8 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
       } else if (m.type === "result") {
         endReply();
         results.push(m);
+        const saw = turnSaw;
+        turnSaw = {};
         // Out of turns with an allowance to spare: the session is still open (a streaming session
         // ends a turn with a result and waits for the next message), so the run is told to carry
         // on in it rather than ending and being briefed again from nothing.
@@ -343,6 +375,8 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
           continue;
         }
         resultMsg = m;
+        endSaw = saw;
+        if (holding(r.steering, r.who) && !abort.signal.aborted) { onHold = true; continue; }
         finished();
       }
     }
@@ -382,11 +416,42 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     turns += res.num_turns ?? 0;
   }
   const base = { turns, usage, costUsd: resultMsg.total_cost_usd ?? spentLive, spentLive };
-  if (resultMsg.subtype === "success" && !resultMsg.is_error) return { ...base, status: "done", text: (resultMsg.result || text).trim() };
-  if (resultMsg.subtype === "error_max_turns") return { ...base, status: "out_of_turns", text }; // agent.service.ts adds the note
-  if (resultMsg.subtype === "error_max_budget_usd") return { ...base, status: "over_budget", text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` };
+  const end = endOf(resultMsg, endSaw);
+  if (end === "done") return { ...base, status: "done", text: (("result" in resultMsg && resultMsg.result) || text).trim() };
+  if (end === "out_of_turns") return { ...base, status: "out_of_turns", text }; // agent.service.ts adds the note
+  if (end === "over_budget") return { ...base, status: "over_budget", text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` };
+  if (end === "refused") return { ...base, status: "refused", text: text + "\n\n[Stopped: the model declined this request.]" };
+  if (end === "cut_off") return { ...base, status: "cut_off", text: text + "\n\n[Stopped: the model reached its token limit before it finished. Reply to carry on from here.]" };
+  if (end === "full") return { ...base, status: "cut_off", text: text + "\n\n[Stopped: the conversation filled the model's context window. Reply to carry on from here.]" };
+  if (end !== "error") throw failure(new Error(`Claude Code stopped for a reason this run doesn't handle (${end.unknown}).`), { ...base, text });
   const why = ("errors" in resultMsg ? resultMsg.errors : []).join("; ") || ("result" in resultMsg && resultMsg.result) || resultMsg.subtype;
   throw failure(new Error(`Claude Code stopped with an error: ${why}`), { ...base, text });
+}
+
+// ---------- How a session ended ----------
+// The result's subtype, stop_reason (why the last reply ended) and terminal_reason (why Claude
+// Code's loop ended; the SDK's TerminalReason), with what the turn said before its result (Seen).
+// A run is done only for an end it knows to be finished: a reason it doesn't know fails it.
+// Claude Code sends a reply cut at the output limit back for more itself, three times in a row,
+// before it ends the turn; so a cut-off here ends the run at once (the API loop's own count of
+// cut-offs in a row is that loop's, and isn't used here).
+type Seen = { error?: string; refused?: boolean };
+type Ending = { subtype: string; is_error?: boolean; stop_reason?: string | null; terminal_reason?: string };
+export function endOf(res: Ending, saw: Seen = {}): "done" | "refused" | "cut_off" | "full" | "out_of_turns" | "over_budget" | "error" | { unknown: string } {
+  const stop = res.stop_reason ?? null, end = res.terminal_reason;
+  if (res.subtype === "error_max_turns" || end === "max_turns") return "out_of_turns";
+  if (res.subtype === "error_max_budget_usd" || end === "budget_exhausted") return "over_budget";
+  if (stop === "refusal" || saw.refused) return "refused";
+  if (stop === "max_tokens" || saw.error === "max_output_tokens") return "cut_off";
+  if (stop === "model_context_window_exceeded" || end === "prompt_too_long") return "full";
+  // Anything else said as an error (an API error, a rate limit, a sign-in gone) fails the run with what it said.
+  if (res.subtype !== "success" || res.is_error) return "error";
+  // A loop that ended other than by finishing: a hook, a deferred or backgrounded tool, an abort
+  // nobody here asked for, an API error that wasn't said as one, or a reason newer than this code.
+  if (end !== undefined && end !== "completed") return { unknown: end };
+  // No reason at all: a turn with no reply to give one (completed), or an older CLI that sends neither.
+  if (stop === null || stop === "end_turn" || stop === "stop_sequence") return "done";
+  return { unknown: stop }; // tool_use (a call left unanswered), pause_turn, compaction, or a new one
 }
 
 // If the plan's usage limit is why it failed, say that (and when it resets) instead of a raw error.

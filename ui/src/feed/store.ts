@@ -32,7 +32,8 @@ export function createFeedStore() {
     if (!("who" in e) || typeof e.who !== "string") return;
     const key = liveKey(e);
     if (e.type === "return") { running.delete(key); return; }
-    if (e.type !== "dispatch" && e.type !== "text_delta" && e.type !== "text" && e.type !== "tool") return;
+    // A retry notice and a route line are kept too: what streamed before them is taken away (liveEnd).
+    if (e.type !== "dispatch" && e.type !== "text_delta" && e.type !== "text" && e.type !== "tool" && !(e.type === "notice" && e.retry) && e.type !== "route") return;
     const start = e.expeditionId ? starts.get(e.expeditionId) : undefined;
     const direct = (start?.source ?? lastSource) === "direct";
     if (e.type === "dispatch") {

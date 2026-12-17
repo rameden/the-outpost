@@ -20,10 +20,11 @@
 // it up). A call under way when the run was cut off, by the closing or by Stop, is left as started
 // with no outcome, whatever it said as it came back.
 // The journal lives in camp/ops/<task>.jsonl. One that nothing can be picked up from any more is
-// removed once it has sat untouched for a week (pruneJournals, below).
+// removed once it has sat untouched for a week, and one that can be is kept by a clock that doesn't
+// jump (pruneJournals, below).
 
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
+import { appendLine, readJsonFile, readJsonl, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { sha256 } from "../../utils/hash.js";
 import { archiveFile } from "../../stores/archive.store.js";
 import { autoApproval } from "./shell.service.js";
@@ -31,7 +32,7 @@ import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { oncePerCamp } from "../../utils/throttle.js";
 import { campDir } from "../../config/paths.js";
-import { currentSignal, type Work } from "./context.service.js";
+import { currentSignal, runsBeside, type Work } from "./context.service.js";
 
 export const OPS_DIR = campDir("ops");
 // The tools whose calls change something outside the conversation. tickets, calendar and wiki_write
@@ -215,7 +216,9 @@ type Rec =
   // share this file) are known to be side by side, not one after the other.
   // work, brief: what the run is for (context.service.ts, Work), so the quest that carries the same
   // work on after a restart picks it up, and no other quest of that crew member does.
-  | { kind: "run_start"; run: string; at: number; exp?: string; work?: string; brief?: string }
+  // beside: it wasn't a message of yours that started the run (a job, a trigger, a goal's round,
+  // someone stepping in for a turn): it runs beside what earlier runs left open, and overtakes none.
+  | { kind: "run_start"; run: string; at: number; exp?: string; work?: string; brief?: string; beside?: true }
   | { kind: "run_end"; run: string; at: number }
   // You stopped the run. It stays open, for Resume to carry on; but a journal whose open runs were
   // all stopped by you is not kept for ever waiting for that (pruneJournals).
@@ -249,12 +252,21 @@ const readJournal = (path: string): Rec[] => readJsonl<Rec>(path).filter((r) => 
 // carried: the expeditions the reader carries on (the one it replies to, and the ones that one was
 // carrying: runchain.store.ts). Their runs are one line of work with the reader's, so none of them
 // overtakes another.
+// Two things are never a task moving on (kept.service.ts has the rule they keep):
+//   - A run that wasn't a message of yours (run_start's beside) overtakes nothing. A job, a trigger
+//     or a goal's round in the conversation, or someone stepping in for a turn, works beside what
+//     was left to be carried on: the reply, or Resume, that comes after still has it.
+//   - A run you stopped (run_stopped) is overtaken by nothing. It is Resume's to carry on for as
+//     long as its conversation says so, and is ended when it is let go of (endRunsOf) or when the
+//     run that carried it on ends.
 function openRuns(recs: Rec[], me?: { run: string; exp: string }, carried: string[] = []): string[] {
   const ended = new Set(recs.filter((r) => r.kind === "run_end").map((r) => r.run));
-  const starts = recs.flatMap((r, at) => (r.kind === "run_start" ? [{ run: r.run, exp: r.exp ?? r.run, at }] : []));
+  const stopped = new Set(recs.filter((r) => r.kind === "run_stopped").map((r) => r.run));
+  const starts = recs.flatMap((r, at) => (r.kind === "run_start" ? [{ run: r.run, exp: r.exp ?? r.run, at, beside: r.beside === true }] : []));
   const mine = (s: { run: string; exp: string }) => !!me && (s.run === me.run || s.exp === me.exp);
   const line = new Set(carried);
-  const overtakes = (later: { exp: string; at: number }, s: { exp: string; at: number }) => later.at > s.at && later.exp !== s.exp && !(line.has(later.exp) && line.has(s.exp));
+  const overtakes = (later: { exp: string; at: number; beside: boolean }, s: { run: string; exp: string; at: number }) =>
+    later.at > s.at && later.exp !== s.exp && !later.beside && !stopped.has(s.run) && !(line.has(later.exp) && line.has(s.exp));
   return starts.filter((s) => !ended.has(s.run) && !mine(s) && !starts.some((later) => overtakes(later, s) && !mine(later))).map((s) => s.run);
 }
 
@@ -323,7 +335,9 @@ export class OpJournal {
   // expedition: the one this run is part of (left out, it's taken to be on its own).
   // work: what this run is for. Of those runs it picks up the ones that were for the same work
   // (savedFor): a crew member's quests in one conversation share this file, and each gets its own back.
-  constructor(readonly task: string, readonly run: string, continues?: string | string[], private readonly expedition?: string, private readonly work?: Work) {
+  // beside: it wasn't a message of yours that started this run, so it overtakes nothing (openRuns).
+  // Left out, the run's own context says (context.service.ts, runsBeside).
+  constructor(readonly task: string, readonly run: string, continues?: string | string[], private readonly expedition?: string, private readonly work?: Work, private readonly beside = runsBeside()) {
     this.path = `${OPS_DIR}/${task.replace(/[^\w.-]+/g, "_").slice(0, 120)}.jsonl`;
     const carried = [continues ?? []].flat();
     if (!carried.length) return;
@@ -353,7 +367,7 @@ export class OpJournal {
   begin() {
     live.add(this.run);
     this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}),
-      ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}) });
+      ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}), ...(this.beside ? { beside: true } : {}) });
     for (const [op, p] of this.prior) {
       if (p.done) this.done(op, p.tool, p.done.result, p.done.failed, p.done.in);
       else if (p.started) this.started(op, p.tool);
@@ -478,43 +492,114 @@ export function stoppedInJournal(thread: string, expedition: string): boolean {
 
 // ---------- Old journals ----------
 // There's a journal for every task a crew member is given, and each is read for one thing only:
-// what its latest runs did, if they never ended. So a journal whose latest run ended, or broke
-// off before it had changed anything, holds nothing a later run can use, and it goes once it has
-// sat untouched for JOURNAL_KEEP_DAYS. One with a run that broke off part-way through its changes
-// (and nothing run since) is what a reply to that run picks up from, however long after: that one
-// is never removed here.
+// what its latest runs did, if they never ended. So a journal whose latest run ended holds nothing a
+// later run can use, and it goes once it has sat untouched for JOURNAL_KEEP_DAYS. One with a run that
+// broke off part-way through its changes (and nothing run since) is what a reply to that run picks
+// up from, however long after: that one is never removed here.
+// The rest are a run that can still be picked up but isn't waited for for ever: one you stopped
+// (Resume carries it on), and one that broke off before it had changed anything (its transcript is
+// what a reply picks up). Each goes after the keeping time too, but counted on the outpost's own
+// clock (upTime, below), not by the file's date alone: the wall clock can jump a week in a moment (a
+// wrong clock put right, a VM resumed), and a run cut off an hour before must not lose the journal
+// that says what it already did. While the journal stays, so do the run's transcripts, board and
+// chain (pruneRuns, runstore.store.ts, asks openInJournals).
 export const JOURNAL_KEEP_DAYS = 7;
 const SWEEP_EVERY = 6 * 3_600_000; // how often old journals are looked for (as a run begins)
 
 // Whether a later run could still pick something up from this journal, however long after. A run
 // you stopped isn't waited for like that: Resume carries it on while its journal is here, and once
-// the journal has sat untouched for the keeping time it goes, as that run's transcript does (pruneRuns).
+// the outpost has run for the keeping time with the journal untouched, it goes.
 function resumable(recs: Rec[]): boolean {
   const stopped = new Set(recs.filter((r) => r.kind === "run_stopped").map((r) => r.run));
   const open = new Set(openRuns(recs).filter((r) => !stopped.has(r)));
   return recs.some((r) => open.has(r.run) && "op" in r);
 }
+
+// The outpost's own clock: how long it has been up, summed over its starts, in camp/ops/.kept-clock.json.
+// Each sweep adds the time since this process's last one, as the monotonic clock measured it, and
+// never more than the wall clock moved since the file was last written (two camp processes don't
+// count the same hour twice). So a jump of the wall clock adds nothing, and nor does a machine that
+// was off or asleep: a week on this clock is a week the outpost was there to see. The file also
+// holds, for each journal, its date when first seen with that date and the clock then (seen): a
+// journal written to again starts over.
+const CLOCK = `${OPS_DIR}/.kept-clock.json`;
+type KeptClock = { up: number; at: number; seen: Record<string, { mtime: number; since: number }> };
+const marks = new Map<string, number>(); // camp folder → performance.now() at this process's last count there
+function tick(wall: number): KeptClock {
+  const c = readJsonFile<any>(CLOCK, null) as any;
+  const was: KeptClock = c && Number.isFinite(c.up) && Number.isFinite(c.at) ? { up: c.up, at: c.at, seen: c.seen && typeof c.seen === "object" ? c.seen : {} } : { up: 0, at: wall, seen: {} };
+  const camp = process.cwd(), mono = performance.now(), last = marks.get(camp);
+  marks.set(camp, mono);
+  const step = last === undefined ? 0 : Math.max(0, Math.min(mono - last, wall - was.at));
+  return { ...was, up: was.up + step, at: wall };
+}
+const keepClock = (c: KeptClock) => { try { writeJsonAtomic(CLOCK, c); } catch { /* counted again next time */ } };
+// How long the outpost has been up, by its own clock, counting up to now.
+export function upTime(wall = Date.now()): number {
+  const c = tick(wall);
+  keepClock(c);
+  return c.up;
+}
+
 // Remove the journals nothing can be picked up from. Never one that was written to within the
 // keeping time (a run may be going in it, here or in another camp process), nor one of a run going now.
-export function pruneJournals(now = Date.now()): { files: number; bytes: number } {
+// up: the outpost's clock now (upTime); tests pass a later one.
+export function pruneJournals(now = Date.now(), up?: number): { files: number; bytes: number } {
   const gone = { files: 0, bytes: 0 };
   let names: string[];
   try { names = readdirSync(OPS_DIR); } catch { return gone; } // none yet
+  const clock = tick(now);
+  const at = up ?? clock.up;
+  const seen: KeptClock["seen"] = {};
   for (const name of names) {
     if (!name.endsWith(".jsonl")) continue;
     const path = `${OPS_DIR}/${name}`;
     try {
       const st = statSync(path);
-      if (!st.isFile() || now - st.mtimeMs < JOURNAL_KEEP_DAYS * DAY) continue;
+      if (!st.isFile()) continue;
+      const was = clock.seen[name];
+      seen[name] = { mtime: st.mtimeMs, since: was && was.mtime === st.mtimeMs ? was.since : at };
+      if (now - st.mtimeMs < JOURNAL_KEEP_DAYS * DAY) continue;
       const recs = readJournal(path);
       if (resumable(recs) || recs.some((r) => live.has(r.run))) continue;
+      // A run that can still be picked up waits the keeping time on the outpost's clock as well.
+      if (openRuns(recs).length && at - seen[name].since < JOURNAL_KEEP_DAYS * DAY) continue;
       if (statSync(path).mtimeMs !== st.mtimeMs) continue; // written to while it was being read: in use after all
       archiveFile("ops", path) ?? rmSync(path); // out of the working folder, kept in camp/archive/ops/: what each run changed, and in what order
+      delete seen[name];
       gone.files++;
       gone.bytes += st.size;
     } catch { /* gone meanwhile, or not to be read: left as it is */ }
   }
+  keepClock({ up: clock.up, at: clock.at, seen });
   return gone;
+}
+
+// The runs each journal still holds open, that a run may pick up (one that broke off, or that you
+// stopped), by the journal's name without ".jsonl" (it is the transcript's, runstore.store.ts).
+// What pruneRuns keeps whatever its age: a transcript, board or chain goes only once its journal has.
+export function openInJournals(): Map<string, Set<string>> {
+  const open = new Map<string, Set<string>>();
+  let names: string[];
+  try { names = readdirSync(OPS_DIR); } catch { return open; } // none yet
+  for (const name of names) {
+    if (!name.endsWith(".jsonl")) continue;
+    const runs = openInJournal(name.slice(0, -".jsonl".length));
+    if (runs.size) open.set(name.slice(0, -".jsonl".length), runs);
+  }
+  return open;
+}
+// The same for one journal, by that name.
+// starting: a run about to begin in it (its expedition, whether it is beside, and what it carries).
+// The answer is then the runs that will still be open once it has: the ones it doesn't overtake,
+// whose transcripts it must not write over (runstore.store.ts).
+export function openInJournal(name: string, starting?: { run: string; exp: string; beside: boolean; carried: string[] }): Set<string> {
+  try {
+    const recs = readJournal(`${OPS_DIR}/${name}.jsonl`);
+    if (!starting) return new Set(openRuns(recs));
+    const begun: Rec = { kind: "run_start", run: starting.run, at: Date.now(), exp: starting.exp, ...(starting.beside ? { beside: true as const } : {}) };
+    return new Set(openRuns([...recs, begun], undefined, [starting.exp, ...starting.carried]).filter((r) => r !== starting.run));
+  } catch { return new Set(); /* not to be read: as if it weren't there */ }
 }
 // Looked for as a run begins, a few times a day at most. Never a reason for the run to fail.
 const sweepDue = oncePerCamp(SWEEP_EVERY); // kept for each camp folder

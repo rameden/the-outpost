@@ -1,6 +1,7 @@
 // The shell sandbox (macOS and Linux): when it's on, commands the crew runs can't reach the network, can't
 // write outside the folder they're working in (plus temp folders), and can't read your keys or
-// .env files. Because of those limits they run without asking you first, which is what lets tests
+// .env files. Nor can one change what the outpost reads as settings when it next starts, before
+// any sandbox (its .env and tsconfig.json: startFiles), there or not. Because of those limits they run without asking you first, which is what lets tests
 // and type checks run unattended. Anything that needs more (an install, a push) is asked for the
 // usual way and runs outside the sandbox only if you approve it. Nor can a sandboxed command start
 // something that runs outside it: on macOS nothing is opened through LaunchServices (`open` of an
@@ -40,7 +41,9 @@
 //    starts, with the folders above it. On Linux the rules cover the repositories
 //    there when the command starts; bubblewrap can only cover a name that exists, so a .git or a
 //    .git/commondir made where there was none isn't refused there. Instead it is moved aside when
-//    the command ends, with a line in the feed and in what the crew is told (gitLook below), so
+//    the command ends (a background process's, every half minute while it runs too; one an outpost
+//    killed mid-command left, at its next start), with a line in the feed and in what the crew is
+//    told (gitLook below), so
 //    "git init" and "git clone" in a project need the unsandboxed approval on Linux too.
 //  - Nor a linked folder's hook settings (.outpost/, .claude/settings.json and settings.local.json),
 //    whose hooks the camp runs once you trust them: a command could otherwise switch them off
@@ -76,10 +79,12 @@
 // sandbox has its own localhost.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, realpathSync, renameSync, statSync, type Dirent } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { CAMP, CODE_ROOT } from "../../config/paths.js";
+import { CAMP, CODE_ROOT, campDir, outpostPath } from "../../config/paths.js";
+import { writeAtomic } from "../../utils/atomic.js";
+import { processStart } from "../../utils/procstart.js";
 import { outpostsHome } from "../../config/outpost.js";
 import { gitRepoOverrides, gitRepoOverridesSync, gitSafe, gitSafeFor, type GitSafe, type GitSetting } from "../../utils/gitsafe.js";
 
@@ -175,6 +180,7 @@ export type SandboxPlan = {
   unreadable?: string[];   // extra paths the command can't read
   envRoots?: string[];     // Linux: folders whose .env files are covered over (default: the writable ones)
   hookRoots?: string[];    // linked folders inside the writable ones, whose hook settings nothing writes (real paths)
+  startFiles?: string[];   // what the outpost reads as settings when it next starts (startFilesFor in tools.tool.ts): not written, made, replaced or moved, whether or not it's there (real paths)
 };
 
 // ---------- What a command the crew starts gets to see of your environment ----------
@@ -271,6 +277,14 @@ function hookSettingsRules(plan: SandboxPlan): string {
   return rules.length ? `(deny file-write* ${rules.join(" ")})` : "";
 }
 
+// The outpost's start files: no write, no new file, link or folder by that name, nothing renamed onto
+// it or it away. By name in any case, since a disk that ignores case (macOS's, as a rule) opens
+// .ENV for .env. A hard link to it made somewhere writable is a write to it as well, and refused.
+function startFilesRule(plan: SandboxPlan): string {
+  const files = plan.startFiles ?? [];
+  return files.length ? `(deny file-write* ${files.map((p) => `(regex ${q(`^${reEscape(dirname(p))}/${anyCase(reEscape(basename(p)))}$`)})`).join(" ")})` : "";
+}
+
 export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
   return [
@@ -302,6 +316,8 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     `(allow file-write* ${sub([...plan.writable, ...TEMP_DIRS, "/dev"])})`,
     plan.readOnly?.length ? `(deny file-write* ${sub(plan.readOnly)})` : "",
     plan.writableAgain?.length ? `(allow file-write* ${sub(plan.writableAgain)})` : "",
+    // Nor what the outpost reads as settings when it starts (after the allows, so it wins).
+    startFilesRule(plan),
     // Not git's config or hooks, wherever a repository is (after the allow, so it wins). Temp
     // folders are left alone: test suites make repositories there, and the camp never runs git there.
     `(deny file-write* (require-all (regex #"${GIT_RUNS}") ${TEMP_DIRS.map((t) => `(require-not (subpath ${q(t)}))`).join(" ")}))`,
@@ -381,9 +397,23 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
     for (const f of files) { pinDown(root, dirname(f)); bind(f, true); }
   }
   for (const r of hookSettingsIn(plan.hookRoots ?? [])) bind(r, true);
+  // The outpost's start files: one that's there is bound read-only, so it can't be written, nor
+  // renamed or removed (a mount point: EBUSY). One that isn't is held by an empty file bound over
+  // with /dev/null: bubblewrap makes that file (it stays, empty, which the start reads as nothing)
+  // so no command can make one there. Only where the plan would have let it be written: in a
+  // read-only folder there's nothing to keep, and bubblewrap couldn't make the file there.
+  const missing: string[] = [];
+  for (const p of plan.startFiles ?? []) {
+    if (!writableAt(dirname(p)) || !isDir(dirname(p))) continue;
+    let st: ReturnType<typeof lstatSync> | null = null;
+    try { st = lstatSync(p); } catch { /* not there */ }
+    if (!st) missing.push(p);
+    else if (!st.isSymbolicLink()) bind(p, true); // (a link can't be bound over: where it leads is what's read, and covered if it's a .env)
+  }
   // Outer folders first: a bind shows the folder as it is on disk, so it would cover any made inside it before.
   const depth = (p: string) => p.split("/").length;
   for (const [p, rw] of [...binds].sort(([a], [b]) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0))) args.push(rw ? "--bind" : "--ro-bind", p, p);
+  for (const p of missing) args.push("--ro-bind", "/dev/null", p);
   // Each by its real path, once: bubblewrap can't mount over a path that goes through a link
   // (~/Outposts kept on another disk and linked from home) and won't start at all then. Covering
   // where the link leads hides it by either name.
@@ -453,6 +483,10 @@ function gitIn(root: string): { dirs: string[]; files: string[] } {
 // folder's config and hooks. Your next plain git run there would read what it wrote. So the camp
 // looks before and after each sandboxed command, in the folders it may write, and moves aside
 // (renames, never deletes) each that is new: gitLook below, called by runShell in tools.tool.ts.
+// A background process can run for hours, so its folders are looked at while it runs as well
+// (watchGitLook), not only when it ends. And an outpost killed mid-command never gets to look after
+// it: the look before is kept on disk while the command runs (camp/sandbox-looks/), and the next
+// start looks for what such a command left (sweepGitLooks, from server.ts).
 //
 // The look is bounded to keep it cheap: GIT_LOOK_DEPTH folders down, at most GIT_LOOK_DIRS folders
 // each time, skipping WALK_SKIP (node_modules, build output, caches) and the plan's read-only
@@ -532,19 +566,142 @@ export function asideName(p: string, now: Date = new Date(), taken: (p: string) 
 }
 
 export type MovedAside = { from: string; to: string | null }; // to: null when it couldn't be moved
-// Before a command runs in `plan`'s sandbox (Linux), a look at what is there; call what it returns
-// once the command has ended: it moves aside each .git and commondir the command made and says
-// which. Elsewhere (macOS refuses them outright) and for a plan with nothing writable, nothing.
-export function gitLook(plan: SandboxPlan, kind: SandboxKind | null = sandboxKind()): (() => MovedAside[]) | null {
+const moveAside = (planted: string[]): MovedAside[] => planted.map((from) => {
+  const to = asideName(from);
+  try { renameSync(from, to); return { from, to }; } catch { return { from, to: null }; }
+});
+
+// A look taken before a command: now() moves aside what it has made so far and keeps looking (a
+// background process, while it runs); end() does the same once more, when it has ended, and lets
+// go of the look. Each entry is said once: one that couldn't be moved isn't said again.
+export type GitLook = { now: () => MovedAside[]; end: () => MovedAside[] };
+
+// Before a command runs in `plan`'s sandbox (Linux), a look at what is there. Elsewhere (macOS
+// refuses them outright) and for a plan with nothing writable, nothing. keep: false for a look
+// that isn't kept on disk for the next start (tests that run outside a throwaway outpost).
+export function gitLook(plan: SandboxPlan, kind: SandboxKind | null = sandboxKind(), o: { keep?: boolean } = {}): GitLook | null {
   if (kind !== "bwrap") return null;
   const roots = [...plan.writable, ...(plan.writableAgain ?? [])].filter((p) => existsSync(p));
   if (!roots.length) return null;
   const skip = (plan.readOnly ?? []).filter((r) => !(plan.writableAgain ?? []).some((a) => within(a, r)));
   const before = gitMarks(roots, { skip });
-  return () => plantedGit(before, gitMarks(roots, { skip })).map((from) => {
-    const to = asideName(from);
-    try { renameSync(from, to); return { from, to }; } catch { return { from, to: null }; }
-  });
+  const kept = o.keep === false ? undefined : keepLook({ roots, skip, before });
+  const said = new Set<string>();
+  let ended = false;
+  const look = () => {
+    const moved = moveAside(plantedGit(before, gitMarks(roots, { skip })).filter((p) => !said.has(p)));
+    for (const m of moved) if (!m.to) said.add(m.from); // (one that was moved is gone; one that wasn't would be found again)
+    return moved;
+  };
+  return {
+    now: () => (ended ? [] : look()),
+    end: () => {
+      if (ended) return [];
+      ended = true;
+      try { return look(); } finally { if (kept) forgetLook(kept); }
+    },
+  };
+}
+
+// ---------- Linux: looking while a background process runs ----------
+// Every GIT_WATCH_MS, or a hundred times as long as the last look took if that's longer: the
+// look is bounded (GIT_LOOK_DIRS folders), and this keeps it under 1% of the camp's time for each
+// background process however big the folder is (a whole look of the code's own checkout, about
+// 5,000 folders, takes about 0.2 s: every 30 s then).
+export const GIT_WATCH_MS = 30_000;
+// onMoved: what was moved aside at each look that found something. Returns what stops it.
+export function watchGitLook(look: GitLook, onMoved: (moved: MovedAside[]) => void, every = GIT_WATCH_MS): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
+  const tick = () => {
+    if (stopped) return;
+    const t0 = performance.now();
+    let moved: MovedAside[] = [];
+    try { moved = look.now(); } catch { /* looked at again next time */ }
+    const took = performance.now() - t0;
+    if (moved.length) { try { onMoved(moved); } catch { /* said or not, it's moved */ } }
+    if (!stopped) { timer = setTimeout(tick, Math.max(every, took * 100)); timer.unref(); }
+  };
+  timer = setTimeout(tick, every);
+  timer.unref();
+  return () => { stopped = true; clearTimeout(timer); };
+}
+
+// ---------- Linux: what an outpost killed mid-command left ----------
+// Each look is kept in camp/sandbox-looks/<pid>-<time>-<n>.json while its command runs (who kept it,
+// its folders and the look before), and goes when it ends. While any is kept, this process touches
+// them every GIT_WATCH_MS, so a file's time says when the outpost was last up. camp/ is read-only to
+// every sandboxed command, so none can change what's kept.
+export const GIT_LOOKS_DIR = campDir("sandbox-looks");
+type KeptLook = { owner: { pid: number; start: string | null }; roots: string[]; skip: string[]; before: GitMarks };
+const keptLooks = new Set<string>();
+let ownStart: string | null | undefined;
+let keptSeq = 0;
+let heartbeat: NodeJS.Timeout | undefined;
+export function touchGitLooks(at: Date = new Date()): void {
+  for (const path of keptLooks) { try { utimesSync(path, at, at); } catch { /* gone: the next start finds nothing */ } }
+}
+function keepLook(look: Omit<KeptLook, "owner">): string | undefined {
+  ownStart ??= processStart(process.pid);
+  const path = outpostPath(GIT_LOOKS_DIR, `${process.pid}-${Date.now().toString(36)}-${keptSeq++}.json`);
+  try { writeAtomic(path, JSON.stringify({ owner: { pid: process.pid, start: ownStart }, ...look } satisfies KeptLook)); } catch { return undefined; } // (a read-only camp: no look at the next start, no worse)
+  keptLooks.add(path);
+  if (!heartbeat) { heartbeat = setInterval(() => touchGitLooks(), GIT_WATCH_MS); heartbeat.unref(); }
+  return path;
+}
+function forgetLook(path: string): void {
+  keptLooks.delete(path);
+  try { rmSync(path, { force: true }); } catch { /* the next start looks, and finds nothing new */ }
+  if (!keptLooks.size && heartbeat) { clearInterval(heartbeat); heartbeat = undefined; }
+}
+const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
+
+// At the start, the looks a process that's gone kept: what each command made since its look before
+// is moved aside, as it would have been when the command ended. Only what was made while that
+// outpost was up (by the file's time, give or take a beat): nothing of the camp's runs once it's
+// gone (bubblewrap's --die-with-parent), so a repository made since, by you or anything else, is
+// left alone. Run once the leftover commands are stopped (sweepOrphans, sweepForeground). A look
+// whose owner is still running (a terminal camp on the same folder) is that one's own.
+export function sweepGitLooks(): MovedAside[] {
+  const dir = outpostPath(GIT_LOOKS_DIR);
+  let names: string[];
+  try { names = readdirSync(dir); } catch { return []; }
+  const moved: MovedAside[] = [];
+  for (const name of names) {
+    const path = join(dir, name);
+    if (keptLooks.has(path)) continue;
+    if (!name.endsWith(".json")) {
+      // Half written by a process killed mid-write (atomic.ts's tmp names): gone once it's old.
+      try { if (Date.now() - statSync(path).mtimeMs > 60_000) rmSync(path, { force: true }); } catch { /* gone meanwhile */ }
+      continue;
+    }
+    let kept: Partial<KeptLook> | null = null, upTo = 0;
+    try { kept = JSON.parse(readFileSync(path, "utf8")); upTo = statSync(path).mtimeMs + 2 * GIT_WATCH_MS; } catch { /* torn: nothing to go on */ }
+    const owner = kept?.owner;
+    if (owner && typeof owner.pid === "number" && pidAlive(owner.pid) && (!owner.start || processStart(owner.pid) === owner.start)) continue;
+    const before = kept?.before;
+    if (kept && Array.isArray(kept.roots) && before && Array.isArray(before.marks) && Array.isArray(before.seen)) {
+      const roots = kept.roots.filter((r) => typeof r === "string" && existsSync(r));
+      const skip = Array.isArray(kept.skip) ? kept.skip.filter((r) => typeof r === "string") : [];
+      const made = (p: string) => { try { return lstatSync(p).ctimeMs <= upTo; } catch { return false; } };
+      if (roots.length) moved.push(...moveAside(plantedGit({ marks: before.marks, seen: before.seen, whole: !!before.whole }, gitMarks(roots, { skip })).filter(made)));
+    }
+    try { rmSync(path, { force: true }); } catch { /* read again next time, and found gone */ }
+  }
+  return moved;
+}
+
+// What the start says of them, on the terminal.
+export function movedAsideAtStart(moved: MovedAside[]): string {
+  const done = moved.filter((m) => m.to).map((m) => `${m.from} → ${basename(m.to!)}`);
+  const stuck = moved.filter((m) => !m.to).map((m) => m.from);
+  return `Moved aside what a sandboxed command made where git looks before the last run of this outpost went down, which a git run there would have read: ` +
+    [done.join(", "), stuck.length ? `couldn't move ${stuck.join(", ")}` : ""].filter(Boolean).join("; ") + ".";
+}
+
+// For tests: let go of the looks this process keeps, without looking.
+export function resetGitLooksForTests(): void {
+  for (const path of [...keptLooks]) forgetLook(path);
 }
 
 // What the feed and the crew are told, in one line. show: how a path is written (displayPath).

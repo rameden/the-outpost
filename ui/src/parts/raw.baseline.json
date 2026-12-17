@@ -189,11 +189,6 @@
  "components/MessageInput.tsx": {
   "textarea": 1
  },
- "components/ModelPicker.tsx": {
-  "button": 3,
-  "input": 1,
-  "select": 1
- },
  "components/ModelSelect.tsx": {
   "button": 3,
   "select": 1

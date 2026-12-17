@@ -1,5 +1,6 @@
-// Settings → Models: connecting a provider with a key, forgetting it, and choosing the small-jobs model.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+// Settings → Models: plans and keys as tiles that open a panel, connecting a provider with a key, forgetting
+// it, what runs the crew, which models Auto may use, and the small-jobs model.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState, ProviderState } from "../types/camp.ts";
 import { ConfirmHost } from "../components/Confirm.tsx";
@@ -28,6 +29,9 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const prov = (id: string, name: string, more: Partial<ProviderState> = {}): ProviderState => ({ id: id as ProviderState["id"], name, connected: false, keysAt: `https://example.com/${id}`, privacy: `${name}'s note on what it does with your data.`, models: 0, free: 0, approved: false, ...more });
+// Click a plan's or key's tile, which opens its panel (and shuts any other).
+const tile = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
+const openTile = (name: string) => fireEvent.click(tile(name));
 const state = (providers: ProviderState[], smallModel: string | null = null) => ({ runtime: "claude-code", providers, settings: { smallModel } }) as unknown as CampState;
 
 test("no plan by default, remotely or when disabled; separate metered label only when enabled", async () => {
@@ -38,15 +42,20 @@ test("no plan by default, remotely or when disabled; separate metered label only
   const plan = stubSettings({ status: read });
   const view = render(<ModelsPage S={S} refresh={refresh} />);
   expect(screen.queryByText("ChatGPT plan")).toBeNull();
+  openTile("OpenAI");
   expect(screen.getByRole("region", { name: "OpenAI" })).toBeTruthy();
   view.rerender(<ModelsPage S={{ ...S, here: false }} refresh={refresh} plan={plan} />);
   expect(read).not.toHaveBeenCalled();
   view.rerender(<ModelsPage S={S} refresh={refresh} plan={plan} />);
+  // The key's card says it's the metered one while the plan is on; its panel keeps the tile's name.
+  expect(await within(screen.getByRole("region", { name: "OpenAI" })).findByRole("heading", { name: "OpenAI API · metered" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /^ChatGPT plan/ }));
   await screen.findByText("Continue with ChatGPT");
-  expect(screen.getByRole("region", { name: "OpenAI API · metered" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "OpenAI" })).toBeNull(); // one panel at a time
   view.rerender(<ModelsPage S={S} refresh={refresh} plan={stubSettings({ status: async () => ({ enabled: false }) })} />);
-  await waitFor(() => expect(screen.getByRole("region", { name: "OpenAI" })).toBeTruthy());
-  expect(screen.queryByText("ChatGPT plan")).toBeNull();
+  await waitFor(() => expect(screen.queryByText("ChatGPT plan")).toBeNull());
+  openTile("OpenAI");
+  expect(screen.getByRole("region", { name: "OpenAI" })).toBeTruthy();
   expect(posts).toEqual([]);
 });
 
@@ -66,6 +75,7 @@ test("plan off with a kept sign-in: unlock, then Sign out through the owner leas
   const view = render(<OwnerModels S={S} refresh={vi.fn()} />);
   expect(screen.queryByRole("button", { name: /Unlock/ })).toBeNull(); // no kept sign-in: nothing to offer
   view.rerender(<OwnerModels S={{ ...S, planSignOut: true }} refresh={vi.fn()} />);
+  openTile("ChatGPT plan");
   expect(screen.getByText(/plan is off, but an account may still be signed in/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Unlock to sign out of ChatGPT plan" }));
   fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
@@ -75,9 +85,28 @@ test("plan off with a kept sign-in: unlock, then Sign out through the owner leas
     { path: "/api/chatgpt-plan/signout", lease: "a".repeat(64) }]);
 });
 
+test("the ChatGPT plan is a tile among the plans, and OpenAI's key one among the keys; each opens its own panel", () => {
+  const S = { ...state([prov("groq", "Groq"), prov("openai", "OpenAI")]), here: true, planAvailable: true } as CampState;
+  render(<OwnerModels S={S} refresh={vi.fn()} />);
+  const names = (group: string) => within(screen.getByRole("group", { name: group })).getAllByRole("button").map((b) => b.querySelector(".pc-provtile__name")?.textContent);
+  expect(names("Plans")).toEqual(["Claude subscription", "ChatGPT plan"]);
+  expect(names("API keys")).toEqual(["Anthropic", "Groq", "OpenAI"]);
+  expect(tile("ChatGPT plan").textContent).toContain("Locked");
+  expect(screen.queryByRole("button", { name: "Unlock ChatGPT plan" })).toBeNull(); // shut until its tile is clicked
+  openTile("ChatGPT plan");
+  expect(tile("ChatGPT plan").getAttribute("aria-expanded")).toBe("true");
+  expect(within(screen.getByRole("group", { name: "Plans" })).getByRole("button", { name: "Unlock ChatGPT plan" })).toBeTruthy();
+  openTile("OpenAI");
+  expect(screen.queryByRole("button", { name: "Unlock ChatGPT plan" })).toBeNull();
+  expect(within(screen.getByRole("group", { name: "API keys" })).getByRole("region", { name: "OpenAI" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close OpenAI" }));
+  expect(screen.queryByRole("region", { name: "OpenAI" })).toBeNull();
+});
+
 test("Anthropic uses the same masked connect flow as the other providers", async () => {
   const refresh = vi.fn();
   render(<ModelsPage S={state([prov("groq", "Groq")])} refresh={refresh} />);
+  openTile("Anthropic");
   const anthropic = within(screen.getByRole("region", { name: "Anthropic" }));
   expect(anthropic.getByText("Not connected")).toBeTruthy();
   const input = anthropic.getByLabelText("Anthropic API key") as HTMLInputElement;
@@ -95,6 +124,7 @@ test("Anthropic uses the same masked connect flow as the other providers", async
 test("a failed Anthropic connection preserves the input and shows the error", async () => {
   const refresh = vi.fn();
   render(<ModelsPage S={state([])} refresh={refresh} />);
+  openTile("Anthropic");
   const anthropic = within(screen.getByRole("region", { name: "Anthropic" }));
   const input = anthropic.getByLabelText("Anthropic API key") as HTMLInputElement;
   answer = () => new Response(JSON.stringify({ error: "Anthropic didn't accept that key." }), { status: 400 });
@@ -109,6 +139,7 @@ test("Anthropic's environment key can be imported without displaying or sending 
   const refresh = vi.fn();
   const S = { ...state([]), anthropic: { connected: true, saved: false, environment: true, from: "env" as const } };
   render(<><ModelsPage S={S} refresh={refresh} /><ConfirmHost /></>);
+  openTile("Anthropic");
   const anthropic = within(screen.getByRole("region", { name: "Anthropic" }));
   expect(anthropic.getByText("Connected")).toBeTruthy();
   expect(anthropic.queryByLabelText("Anthropic API key")).toBeNull();
@@ -120,12 +151,15 @@ test("Anthropic's environment key can be imported without displaying or sending 
 test("from another machine the Anthropic key isn't set or imported, and says where it is; other providers are as they were", () => {
   const away = { ...state([prov("groq", "Groq")]), here: false } as CampState;
   const { unmount } = render(<ModelsPage S={away} refresh={() => {}} />);
+  openTile("Anthropic");
   const anthropic = within(screen.getByRole("region", { name: "Anthropic" }));
   expect(anthropic.queryByLabelText("Anthropic API key")).toBeNull();
   expect(anthropic.getByText(/An Anthropic key is set only on the camp's own machine/)).toBeTruthy();
+  openTile("Groq");
   expect(within(screen.getByRole("region", { name: "Groq" })).getByLabelText("Groq API key")).toBeTruthy();
   unmount();
   render(<ModelsPage S={{ ...away, anthropic: { connected: true, saved: false, environment: true, from: "env" as const } }} refresh={() => {}} />);
+  openTile("Anthropic");
   expect(within(screen.getByRole("region", { name: "Anthropic" })).queryByRole("button", { name: "Import environment key" })).toBeNull();
 });
 
@@ -133,6 +167,7 @@ test("a saved Anthropic connection can be forgotten after confirmation, without 
   const refresh = vi.fn();
   const S = { ...state([]), anthropic: { connected: true, saved: true, environment: false, from: "camp" as const } };
   render(<><ModelsPage S={S} refresh={refresh} /><ConfirmHost /></>);
+  openTile("Anthropic");
   const anthropic = within(screen.getByRole("region", { name: "Anthropic" }));
   expect(anthropic.getByText("Connected")).toBeTruthy();
   expect(anthropic.queryByLabelText("Anthropic API key")).toBeNull();
@@ -150,6 +185,8 @@ test("a saved Anthropic connection can be forgotten after confirmation, without 
 test("paste a key to connect; what the provider says when it refuses is shown; the key is never shown back", async () => {
   const refresh = vi.fn();
   render(<ModelsPage S={state([prov("gemini", "Gemini"), prov("groq", "Groq"), prov("openrouter", "OpenRouter")])} refresh={refresh} />);
+  expect(tile("Groq").textContent).toContain("Add key");
+  openTile("Groq");
   const groq = within(screen.getByRole("region", { name: "Groq" }));
   expect(groq.getByText("Not connected")).toBeTruthy();
   expect(groq.getByText("Groq's note on what it does with your data.")).toBeTruthy();
@@ -173,6 +210,8 @@ test("paste a key to connect; what the provider says when it refuses is shown; t
 test("a connected provider says what it offers and can be forgotten; one set where the camp starts can't", async () => {
   const refresh = vi.fn();
   render(<ModelsPage S={state([prov("gemini", "Gemini", { connected: true, from: "env", models: 12 }), prov("groq", "Groq"), prov("openrouter", "OpenRouter", { connected: true, from: "camp", models: 300, free: 28 })])} refresh={refresh} />);
+  expect(tile("OpenRouter").textContent).toContain("300 models, 28 free");
+  openTile("OpenRouter");
   const router = within(screen.getByRole("region", { name: "OpenRouter" }));
   expect(router.getByText("Connected · 300 models, 28 free")).toBeTruthy();
   expect(router.queryByLabelText("OpenRouter API key")).toBeNull();
@@ -184,7 +223,9 @@ test("a connected provider says what it offers and can be forgotten; one set whe
   expect(router.getByText("Until you tick this, a project marked confidential is never sent to OpenRouter, and it never stands in as the reviewer of the crew's changes.")).toBeTruthy();
   fireEvent.click(approve);
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/approve", body: { id: "openrouter", on: true } }));
+  openTile("Groq");
   expect(within(screen.getByRole("region", { name: "Groq" })).queryByRole("checkbox")).toBeNull();
+  openTile("Gemini");
   const gemini = within(screen.getByRole("region", { name: "Gemini" }));
   expect(gemini.getByText(/Its key comes from where the camp was started/)).toBeTruthy();
   expect(gemini.queryByRole("button", { name: /Disconnect/ })).toBeNull();
@@ -264,23 +305,51 @@ test("Auto, before anything has run on it, says so", async () => {
 
 test("Claude models switch one by one; another provider switches as a whole or opens to choose its models", async () => {
   const refresh = vi.fn();
-  const S = { runtime: "claude-code", providers: [], settings: { smallModel: null, autoExclude: ["groq:llama-fast"] } } as unknown as CampState;
+  const S = { runtime: "claude-code", providers: [prov("groq", "Groq", { connected: true, models: 1 }), prov("openrouter", "OpenRouter", { connected: true, models: 1 })],
+    settings: { smallModel: null, autoExclude: ["groq:llama-fast", "deepseek:"] } } as unknown as CampState;
   render(<ModelsPage S={S} refresh={refresh} />);
+  // A provider that's kept out but lists nothing now is named under Auto, to let back in.
+  expect(await screen.findByText(/Also kept out of Auto/)).toBeTruthy();
+  openTile("Claude subscription");
   const haiku = await screen.findByLabelText("Auto may use Claude Haiku 5.5") as HTMLInputElement;
   expect(haiku.checked).toBe(true);
   fireEvent.click(haiku);
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/providers/auto-exclude", body: { model: "claude-haiku-5-5", on: false } }));
   // Groq is on, with one of its models kept out.
+  openTile("Groq");
+  expect(screen.queryByLabelText("Auto may use Claude Haiku 5.5")).toBeNull();
   expect((screen.getByLabelText("Auto may use Groq") as HTMLInputElement).checked).toBe(true);
   expect(screen.getByText("0 of 1 models")).toBeTruthy();
   expect(screen.queryByLabelText("Auto may use Llama Fast")).toBeNull(); // closed until you choose
-  fireEvent.click(screen.getAllByRole("button", { name: "Choose…" })[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Choose…" }));
   const llama = screen.getByLabelText("Auto may use Llama Fast") as HTMLInputElement;
   expect(llama.checked).toBe(false);
   fireEvent.click(llama);
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/providers/auto-exclude", body: { model: "groq:llama-fast", on: true } }));
   // The provider's own switch covers all its models.
+  openTile("OpenRouter");
   fireEvent.click(screen.getByLabelText("Auto may use OpenRouter"));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/providers/auto-exclude", body: { model: "openrouter:", on: false } }));
   expect(refresh).toHaveBeenCalled();
+});
+
+test("what runs the crew is marked on its tile, and is switched to the API from Anthropic's panel, after you confirm", async () => {
+  render(<><ModelsPage S={state([])} refresh={() => {}} /><ConfirmHost /></>);
+  expect(tile("Claude subscription").textContent).toContain("Runs the crew");
+  expect(tile("Claude subscription").className).toContain("crew");
+  openTile("Claude subscription");
+  expect(screen.getByText(/This runs the crew/)).toBeTruthy();
+  openTile("Anthropic");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run the crew on the API" })); });
+  expect(posts.some((p) => p.path === "/api/runtime")).toBe(false);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Switch to the API" })); });
+  expect(posts).toContainEqual({ path: "/api/runtime", body: { runtime: "api" } });
+});
+
+test("with CAMP_RUNTIME set for the server, the panel says why it can't be switched", () => {
+  render(<ModelsPage S={{ ...state([]), runtime: "api", settings: { smallModel: null, runtimeLocked: "api" } } as unknown as CampState} refresh={() => {}} />);
+  expect(tile("Anthropic").textContent).toContain("Runs the crew");
+  openTile("Claude subscription");
+  expect(screen.getByText(/CAMP_RUNTIME=api is set for this server/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Run the crew on/ })).toBeNull();
 });

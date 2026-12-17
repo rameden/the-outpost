@@ -12,7 +12,8 @@
 .model-pick > .work-btn:not(.changed) b { font: 400 13px/28px var(--sans); color: var(--muted); }
 .model-pick > .work-btn > .icon { color: var(--muted); }
 .popover.model-menu { position: absolute; bottom: calc(100% + 6px); left: 0; right: auto; width: min(340px, 86vw); padding: 12px; z-index: 30; }
-.popover.chat-model-menu { width: min(280px, 86vw); max-height: min(420px, 60vh); overflow-y: auto; padding: 6px; }
+/* The conversation's model, over its label by the message box: the box is the catalog's ModelPicker. */
+.chat-model-menu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 30; }
 .model-menu-item, .model-menu-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: none; font: 14px var(--sans); color: var(--text); text-align: left; cursor: pointer; }
 .model-menu-item > span, .model-menu-head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-menu-item:hover, .model-menu-head:hover { background: var(--surface-2); }
@@ -37,7 +38,10 @@
 .prov-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .prov-head h4 { margin: 0 auto 0 0; font: 600 15px var(--display); }
 .prov .set-note { margin-bottom: 8px; }
-.prov .set-actions { padding: 0; }
+.prov .set-actions, .pc-provcard .set-actions { padding: 0; }
+/* A plan's or key's panel is the catalog's ProviderTiles and ProviderCard (parts.css); what's inside a card keeps the page's rows. */
+.pc-setlist__row--fold[open] > summary { margin-bottom: 10px; }
+.pc-settings__body > .pc-setsub, .pc-provgroup > .pc-setsub { margin-bottom: 8px; }
 .prov-approve { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: baseline; margin: 0 0 10px; font-size: 13px; }
 .prov-approve .field-hint { grid-column: 2; }
 .prov-key { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -54,8 +58,6 @@
 .auto-pick-list { max-height: 260px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 16px; }
 .auto-pick-item { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; min-width: 0; }
 .auto-pick-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.prov-notes { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
-.prov-notes b { color: var(--text); font-weight: 600; }
 /* Settings → Memory */
 .mem-waiting { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 10px; }
 .mem-wait-note { color: var(--muted); font-size: 13px; margin: 0; }
@@ -342,3 +344,4 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
   .mem-rail { position: static; grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding-bottom: 4px; }
   .mem-rail-text small, .mem-rail-text .mem-meter, .mem-rail-head { display: none; }
 }
+

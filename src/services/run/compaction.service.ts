@@ -174,7 +174,9 @@ export function fallbackSummary(task: string, previous: string | null, middle: M
   ].join("\n\n");
 }
 
-export type Summariser = (system: string, prompt: string) => Promise<string>;
+// signal: fires when the summary is no longer waited for (it stalled, or Stop was pressed), so the
+// request for it can be ended.
+export type Summariser = (system: string, prompt: string, signal?: AbortSignal) => Promise<string>;
 export type SpillSaver = (text: string, info: { tool: string; toolUseId: string }) => string | null;
 export const SUMMARY_TIMEOUT_MS = 60_000;
 
@@ -371,13 +373,18 @@ export function spillToolResults(
   return { messages: spilled ? out : messages, spilled };
 }
 
+const stopped = () => Object.assign(new Error("Stopped while the conversation was being made smaller."), { name: "AbortError" });
+
 // The transcript, made to fit. `limit`: the size (in estimated tokens, messages only) to get under.
 // Returns null when nothing could be made smaller. keep: what the folders' PreCompact hooks
 // (hooks.service.ts) asked to be kept, given to the summariser with the transcript.
+// signal: the run's Stop. Once it fires nothing more is waited for and compact fails, whatever it
+// had made by then: a stopped run keeps its transcript as it was (the list given is never changed).
 export async function compact(
   messages: Msg[],
-  o: { limit: number; summarise: Summariser; timeoutMs?: number; keepResults?: number; keep?: string | null; spill?: SpillSaver; spillAs?: string },
+  o: { limit: number; summarise: Summariser; timeoutMs?: number; keepResults?: number; keep?: string | null; spill?: SpillSaver; spillAs?: string; signal?: AbortSignal },
 ): Promise<Compacted | null> {
+  if (o.signal?.aborted) throw stopped();
   const before = tokensOf(messages);
   const step1 = pruneToolResults(messages, { keep: o.keepResults });
   let next = step1.messages;
@@ -400,14 +407,23 @@ export async function compact(
 
     let summary = "", usedFallback = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // The request is ended as soon as its answer isn't waited for: it stalled, or Stop was pressed.
+    const asking = new AbortController();
+    const onStop = () => asking.abort();
     try {
       if (currentPlan()) throw new Error("Local compaction only");
+      o.signal?.addEventListener("abort", onStop, { once: true });
       summary = (await Promise.race([
-        o.summarise(SUMMARY_SYSTEM, prompt),
-        new Promise<string>((_, no) => { timer = setTimeout(() => no(new Error("the summariser stalled")), o.timeoutMs ?? SUMMARY_TIMEOUT_MS); }),
+        o.summarise(SUMMARY_SYSTEM, prompt, asking.signal),
+        new Promise<string>((_, no) => {
+          timer = setTimeout(() => no(new Error("the summariser stalled")), o.timeoutMs ?? SUMMARY_TIMEOUT_MS);
+          asking.signal.addEventListener("abort", () => no(stopped()), { once: true });
+        }),
       ])).trim();
     } catch { summary = ""; }
-    finally { clearTimeout(timer); }
+    finally { clearTimeout(timer); o.signal?.removeEventListener("abort", onStop); asking.abort(); }
+    // Stopped: not the notes put together without a model in the summary's place.
+    if (o.signal?.aborted) throw stopped();
     if (!validSummary(summary)) {
       summary = fallbackSummary(task, previous, middle) + (o.keep ? `\n\nFrom the project's PreCompact hooks:\n${clip(o.keep, 4_000)}` : "");
       usedFallback = true;

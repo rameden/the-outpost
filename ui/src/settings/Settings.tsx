@@ -1,9 +1,8 @@
-// Settings: one place for how the camp runs. A full-screen view over mission control (Close or
-// Escape goes back), with a section list on the left: the runtime and look, each crew member (who they are, their model),
+// Settings: one place for how the camp runs. A modal over mission control, the Parts Catalog's
+// SettingsFrame (the X, Escape or a press on the dimmed page goes back), with a section list on the left: the runtime and look, each crew member (who they are, their model),
 // how much the crew may do without asking, limits, phone approvals, the camp's activity (usage,
 // jobs, inbox), and its knowledge (memory, skills, connectors, folders). (The wiki has a page of its own: components/Wiki.tsx.)
 
-import { useRef } from "react";
 import { Connectors } from "../panels/Connectors.tsx";
 import { FoldersPage } from "./FoldersPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
@@ -12,8 +11,7 @@ import type { ActivityTab } from "../feed/conversation.ts";
 import { OwnerModels } from "./PlanPilot.tsx";
 import { VoicePage } from "./VoicePage.tsx";
 import type { CampState, Link } from "../types/camp.ts";
-import { Breadcrumb, Button, NavItem, NavList, NavSection, Select } from "../parts/parts.tsx";
-import { useModal } from "../hooks/useModal.ts";
+import { SettingsFrame } from "../parts/parts.tsx";
 import { SkillImport } from "./SkillImport.tsx";
 import { ArchivedSkills, LearningSettings } from "../components/SkillCare.tsx";
 import { TerminalActions } from "./TerminalActions.tsx";
@@ -38,44 +36,11 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
   // Ways out of Settings to the pages its lines point at: a tab of Activity (the inbox, scheduled jobs), and Memory.
   onOpenActivity?: (tab: ActivityTab) => void; // out of Settings to an Activity tab: the Inbox, Scheduled jobs
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  useModal(box, { onClose }); // Escape (a menu, a dialog or a question on top closes first), Tab kept inside, focus back on close
-  const GROUPS = groups();
-  const title = GROUPS.flatMap((g) => g.items).find(([id]) => id === section)?.[1] ?? "";
+  // The frame is on the page's one modal stack (parts.tsx's useModal hands off to hooks/useModal): Escape
+  // closes a menu, a dialog or a question on top first, Tab stays inside, and focus goes back on close.
+  const sections = groups().map((g) => ({ title: g.title, items: g.items.map(([id, label, icon]) => ({ id, label, icon })) }));
   return (
-    // The Parts Catalog's Overlay, drawn here rather than by the part: the part keeps its own modal
-    // stack, and Settings stays on the app's (hooks/useModal), which the dialogs opened over it share.
-    <div className="pc-overlay settings" ref={box} role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1}>
-      <header className="pc-overlay__head">
-        <h1 className="pc-overlay__title" id="settings-title">Settings</h1>
-        <div className="pc-overlay__actions">
-          <Button data-autofocus variant="quiet" small icon="x" kbd="Esc" aria-label="Close settings" onClick={onClose}>Close</Button>
-        </div>
-      </header>
-      <div className="pc-overlay__main">
-      <nav className="pc-overlay__nav set-nav" aria-label="Settings sections">
-        {/* On a narrow screen the list becomes one select: every section is one pick away, none scrolled out of sight. */}
-        <Select className="set-nav-select" aria-label="Settings section" value={section} onChange={(ev) => setSection(ev.target.value as SettingsSection)}>
-          {GROUPS.map((g) => (
-            <optgroup key={g.title} label={g.title}>
-              {g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </optgroup>
-          ))}
-        </Select>
-        {GROUPS.map((g) => (
-          <div key={g.title} className="set-group">
-            <NavSection label={g.title} />
-            <NavList label={g.title}>
-              {g.items.map(([id, label, icon]) => (
-                <NavItem key={id} icon={icon} current={section === id ? "page" : undefined} onClick={() => setSection(id)}>{label}</NavItem>
-              ))}
-            </NavList>
-          </div>
-        ))}
-      </nav>
-      <div className="set-main">
-        <div className="pc-overlay__body set-body">
-          <Breadcrumb label="Where you are in Settings" items={[{ label: "Settings", onClick: () => setSection("general") }, { label: title }]} />
+    <SettingsFrame groups={sections} section={section} onSection={(id) => setSection(id as SettingsSection)} onClose={onClose}>
           {!S ? <div className="meta">Loading…</div>
             : section === "general" ? <General S={S} refresh={refresh} />
             : section === "appearance" ? <Appearance S={S} refresh={refresh} />
@@ -93,11 +58,8 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "skills" ? <><SkillProposals S={S} onOpenInbox={onOpenActivity && (() => onOpenActivity("inbox"))} /><LearningSettings S={S} refresh={refresh} /><SkillImport S={S} refresh={refresh} /><InstalledSkills S={S} refresh={refresh} /><ArchivedSkills S={S} refresh={refresh} /></>
             : section === "folders" ? <FoldersPage S={S} refresh={refresh} onAttachLink={(l) => { onAttachLink(l); onClose(); }} />
             : <Connectors S={S} refresh={refresh} />}
-        </div>
-        {/* What a button here couldn't do: the page's own line by the message box is behind this. */}
-        <StatusLine />
-      </div>
-      </div>
-    </div>
+          {/* What a button here couldn't do: the page's own line by the message box is behind this. */}
+          <StatusLine />
+    </SettingsFrame>
   );
 }

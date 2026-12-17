@@ -5,8 +5,8 @@ import { emit } from "../run/events.service.js";
 import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
 import { campClosing } from "../run/oplog.service.js";
 import { claimSlot } from "./jobs.service.js";
-import { dueJobs, runJob, claimScheduler, holderText, returnSlot, schedulerOwner, toInbox } from "./scheduler.service.js";
-import { IDLE_FOR, lastAsked, nightDue, runNight } from "./nightshift.service.js";
+import { dueJobs, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, schedulerOwner, toInbox } from "./scheduler.service.js";
+import { IDLE_FOR, lastAsked, nightDue, nightFailure, runNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
 import { tidyReports } from "../browser/reportkeeping.service.js";
@@ -61,6 +61,7 @@ function jobTick() {
     if (campClosing()) return; // nothing is handed out to a queue that won't start it
     if (!claimScheduler("ui")) { standingBy(); return; } // `npm run watch` already has the jobs
     standingFor = null;
+    handBackLeftSlot(); // a background watcher died part-way through a job: it runs once more here
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) continue;
       const claim = claimSlot(due.name);
@@ -165,11 +166,22 @@ function unaskedTick() {
     // The night shift (nightshift.service.ts): off unless switched on, and only when nothing else is going on.
     if (!nighting && !isPaused() && nightDue(new Date(), { busy: runningWork().size > 0 || queuedWork().length > 0 || retroing || debriefing })) {
       nighting = true;
-      void runNight().catch((e) => failed("night shift", e)).finally(() => { nighting = false; });
+      void runNight().catch(nightFailed).finally(() => { nighting = false; });
     }
   } catch (e: any) {
     failed("brief and retro", e);
   }
+}
+// A night shift that couldn't finish (its record can't be written, most likely) says so on the page,
+// not only in errors.jsonl; it's tried again at most NIGHT_TRIES times a night (nightshift.service.ts).
+// After the last try the inbox has it too, if the inbox can be written.
+export function nightFailed(e: unknown) {
+  failed("night shift", e);
+  try {
+    const { text, last } = nightFailure(e);
+    emit({ type: "notice", who: "Night shift", emoji: "🌙", depth: 0, text });
+    if (last) try { toInbox(`Night shift didn't finish (${date(Date.now())})`, text); } catch { /* the page has it */ }
+  } catch (err) { failed("night shift notice", err); }
 }
 // Your pull requests, and your teammates' open ones, are read again every minute while the watch
 // is on (the same switch as prs.ts), so what's new on them reaches the Activity page soon after it

@@ -62,8 +62,9 @@ tsx = tsx.replace("const ICONS = {", "export const ICONS = {").replace("export e
 // React 19's typings.
 const timer = "React.useRef<ReturnType<typeof setTimeout>>()";
 if (tsx.includes(timer)) tsx = tsx.replaceAll(timer, "React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)");
-const clone = 'React.cloneElement(children, { "aria-describedby": id })';
-if (tsx.includes(clone)) tsx = tsx.replace(clone, 'React.cloneElement(children as React.ReactElement<{ "aria-describedby"?: string }>, { "aria-describedby": id })');
+const clone = 'React.cloneElement(children, { "aria-describedby": [children.props["aria-describedby"], id].filter(Boolean).join(" ") })';
+if (tsx.includes(clone)) tsx = tsx.replace(clone, '((el: React.ReactElement<{ "aria-describedby"?: string }>) => React.cloneElement(el, { "aria-describedby": [el.props["aria-describedby"], id].filter(Boolean).join(" ") }))(children as React.ReactElement<{ "aria-describedby"?: string }>)');
+else if (/cloneElement\(children, \{ "aria-describedby"/.test(tsx)) throw new Error("Tooltip's cloneElement has changed: check the React 19 typing for it.");
 // Pack words: a part never says "quest" outright (tests/integration/pack-words.test.ts). RunCard takes
 // the pack's word from its caller, w("quest") and w("quests"); the Guild's is the default. Drop this
 // once the catalog's RunCard takes the word itself.
@@ -86,7 +87,17 @@ if (tsx.includes(runCardHead)) {
 const stackStart = "const modalStack: number[] = [];", stackEnd = `${rule}// PC-52 Overlay`;
 const signature = "export function useModal(box: React.RefObject<HTMLElement | null>, onClose: () => void, active = true) {";
 if (!tsx.includes(signature)) throw new Error("The catalog's useModal takes something else now: check the app patch for the modal stack.");
-tsx = cut(tsx, stackStart, stackEnd, "the catalog's modal stack").replace(stackEnd, `// App patch (parts-sync.ts): the page has one stack, hooks/useModal.ts, which the app's own overlays
+// modalZ stays, since every modal part calls it, but places nothing: the page gives each modal a layer of its
+// own (styles/dialog.css: Settings 50, a part's modal 55, a question 60), so one opened from Settings draws
+// above it however deep the stack is.
+if (!/\nexport function modalZ\(depth: number, layer: 0 \| 1 = 1\): number \| undefined \{/.test(tsx)) throw new Error("Can't find the catalog's modalZ: check the app patch for the modal stack.");
+const modalZ = `/** App patch (parts-sync.ts): the page layers its modals itself (styles/dialog.css), so a part's modal isn't placed by its depth. */
+export function modalZ(_depth: number, _layer: 0 | 1 = 1): number | undefined {
+  return undefined;
+}
+`;
+tsx = cut(tsx, stackStart, stackEnd, "the catalog's modal stack").replace(stackEnd, `${modalZ}
+// App patch (parts-sync.ts): the page has one stack, hooks/useModal.ts, which the app's own overlays
 // (Settings, Orbit, Trail, Constellation, Standup) are on too, so only the top one takes Escape.
 /** Puts a modal on the page's one stack: only the top one takes Escape and keeps Tab inside itself. Focus goes back where it was when it closes. Returns its depth (0 for the first). */
 ${signature}
@@ -116,8 +127,7 @@ tsx = swap(tsx, `{groups.map(g => (
 
 // 4. Palette: the app's palette ranks what's typed itself, loosely, and adds files and tickets as they're
 // found, so it keeps the query (query, onQuery) and the items are shown as given. It's named (label),
-// says why nothing matches (empty), moves eight at a time on PageUp and PageDown, and keeps the
-// active row in view.
+// says why nothing matches (empty) and moves eight at a time on PageUp and PageDown.
 tsx = swap(tsx, `  onClose: () => void;
   placeholder?: string;
 }
@@ -137,20 +147,16 @@ tsx = swap(tsx, `  onClose: () => void;
 tsx = swap(tsx, `export function Palette({ items, onPick, onClose, placeholder = "Type a command or search" }: PaletteProps) {
   const [q, setQ] = React.useState("");`, `export function Palette({ items, onPick, onClose, placeholder = "Type a command or search", query, onQuery, label = "Command palette", empty = "Nothing matches." }: PaletteProps) {
   const [own, setOwn] = React.useState("");
-  const q = query ?? own, setQ = onQuery ?? setOwn;
-  const list = React.useRef<HTMLDivElement>(null);`, "the palette's signature");
+  const q = query ?? own, setQ = onQuery ?? setOwn;`, "the palette's signature");
 tsx = swap(tsx, "  const shown = items.filter(it => it.label.toLowerCase().includes(q.trim().toLowerCase()));",
   "  const shown = query !== undefined ? items : items.filter(it => it.label.toLowerCase().includes(q.trim().toLowerCase()));", "the palette's filter");
-tsx = swap(tsx, "    return () => before?.focus?.();\n  }, []);\n  const onKey = (ev: React.KeyboardEvent) => {\n    const n = ordered.length;",
-  "    return () => before?.focus?.();\n  }, []);\n  React.useEffect(() => { list.current?.querySelector('[aria-selected=\"true\"]')?.scrollIntoView?.({ block: \"nearest\" }); }, [at, q]);\n  const onKey = (ev: React.KeyboardEvent) => {\n    const n = ordered.length;", "the palette's keys");
 tsx = swap(tsx, "const go = { ArrowDown: (at + 1) % n, ArrowUp: (at - 1 + n) % n, Home: 0, End: n - 1 } as Record<string, number>;",
   "const go = { ArrowDown: (at + 1) % n, ArrowUp: (at - 1 + n) % n, Home: 0, End: n - 1, PageDown: Math.min(n - 1, at + 8), PageUp: Math.max(0, at - 8) } as Record<string, number>;", "the palette's moves");
-tsx = swap(tsx, `<section className="pc-dialog pc-palette" role="dialog" aria-modal="true" aria-label="Command palette">`,
-  `<section className="pc-dialog pc-palette" role="dialog" aria-modal="true" aria-label={label}>`, "the palette's name");
+tsx = swap(tsx, `role="dialog" aria-modal="true" aria-label="Command palette">`, `role="dialog" aria-modal="true" aria-label={label}>`, "the palette's name");
 tsx = swap(tsx, `aria-activedescendant={active ? optId(active) : undefined} placeholder={placeholder} value={q}`,
   `aria-activedescendant={active ? optId(active) : undefined} aria-label={label} placeholder={placeholder} value={q}`, "the palette's box");
 tsx = swap(tsx, `<div className="pc-palette__list" id={listId} role="listbox" aria-label="Results">
-          {ordered.length === 0 && <p className="pc-palette__none">Nothing matches.</p>}`, `<div className="pc-palette__list" id={listId} role="listbox" aria-label="Results" ref={list}>
+          {ordered.length === 0 && <p className="pc-palette__none">Nothing matches.</p>}`, `<div className="pc-palette__list" id={listId} role="listbox" aria-label="Results">
           {ordered.length === 0 && <p className="pc-palette__none">{empty}</p>}`, "the palette's list");
 
 // The frame (phase 2) needs three things the catalog's parts don't have yet. Drop each patch once the
@@ -160,8 +166,8 @@ tsx = swap(tsx, `<div className="pc-palette__list" id={listId} role="listbox" ar
 if (!tsx.includes("brand?: React.ReactNode")) {
   tsx = swap(tsx, "  /** Quiet icon buttons on the right. */\n  tools?: React.ReactNode;\n}",
     "  /** Quiet icon buttons on the right. */\n  tools?: React.ReactNode;\n  /** The app's own logo in place of the mark, \"Outpost\" and the place: a link home, a machine tag. */\n  brand?: React.ReactNode;\n  /** Chips after the decisions button: a pause, a lost connection, a new version. */\n  children?: React.ReactNode;\n}", "TopBar's props");
-  tsx = swap(tsx, "export function TopBar({ place, logoSrc, decisions, onDecisions, status, tools }: TopBarProps) {",
-    "export function TopBar({ place, logoSrc, decisions, onDecisions, status, tools, brand, children }: TopBarProps) {", "TopBar's signature");
+  tsx = swap(tsx, "export function TopBar({ place, logoSrc, decisions, onDecisions, decisionsInView, status, tools }: TopBarProps) {",
+    "export function TopBar({ place, logoSrc, decisions, onDecisions, decisionsInView, status, tools, brand, children }: TopBarProps) {", "TopBar's signature");
   tsx = swap(tsx, '<div className="pc-top__brand">{logoSrc && <img src={logoSrc} alt="" />}<b>Outpost</b><span className="pc-label">{place}</span></div>',
     '<div className="pc-top__brand">{brand ?? <>{logoSrc && <img src={logoSrc} alt="" />}<b>Outpost</b><span className="pc-label">{place}</span></>}</div>', "TopBar's brand");
   tsx = swap(tsx, "        </Button>\n      )}\n      {status}", "        </Button>\n      )}\n      {children}\n      {status}", "TopBar's chips");
@@ -183,11 +189,49 @@ if (!tsx.includes("after?: React.ReactNode;\n  /** Props for the li")) {
   tsx = swap(tsx, '{aside && <span className={cx("pc-nav__aside", running && "pc-nav__aside--run")}>{aside}</span>}\n      </button>\n    </li>',
     '{aside && <span className={cx("pc-nav__aside", running && "pc-nav__aside--run")}>{aside}</span>}\n      </button>\n      {after}\n    </li>', "NavItem's after");
 }
+// CrewBar: what the page's crew bar has and the part doesn't yet. A member's own class (the colour of one you
+// added, on the row and its ring), a count after the name (several quests out), the row's own title (their
+// role), something over the ring (a costume) and, on a card, a button after the level (Edit).
+if (!tsx.includes("over?: React.ReactNode;\n}\n\n/** A crew member's picture")) {
+  tsx = swap(tsx, "  /** Shown when there is no drawing and no emoji. Defaults to the label's first letter. */\n  initial?: string;\n}",
+    "  /** Shown when there is no drawing and no emoji. Defaults to the label's first letter. */\n  initial?: string;\n  /** App patch (parts-sync.ts). Drawn over the ring, inside it: a costume. */\n  over?: React.ReactNode;\n}", "Avatar's props");
+  tsx = swap(tsx, "export function Avatar({ crew, label, size = 44, mark, picture, emoji, initial, className, ...rest }: AvatarProps) {",
+    "export function Avatar({ crew, label, size = 44, mark, picture, emoji, initial, over, className, ...rest }: AvatarProps) {", "Avatar's signature");
+  tsx = swap(tsx, "        : <span className=\"pc-avatar__initial\">{letter}</span>}\n    </span>", "        : <span className=\"pc-avatar__initial\">{letter}</span>}\n      {over}\n    </span>", "Avatar's ring");
+  tsx = swap(tsx, "  /** Anything else for the ring, such as an img, as on Avatar. */\n  picture?: React.ReactNode;\n  emoji?: string;\n}\n\nexport interface CrewBarProps {",
+    "  /** Anything else for the ring, such as an img, as on Avatar. */\n  picture?: React.ReactNode;\n  emoji?: string;\n  /** App patch (parts-sync.ts). A class for the row and its ring: the colour of a member you added. */\n  className?: string;\n  /** App patch (parts-sync.ts). After the name: how many they have out, when it's more than one. */\n  count?: React.ReactNode;\n  /** App patch (parts-sync.ts). The title of the row's button, in place of the part's own. */\n  title?: string;\n  /** App patch (parts-sync.ts). Drawn over the ring: a costume. */\n  over?: React.ReactNode;\n  /** App patch (parts-sync.ts). After the level on a card: Edit, for a member you added. */\n  tools?: React.ReactNode;\n}\n\nexport interface CrewBarProps {", "CrewBarMember");
+  tsx = swap(tsx, "<div key={m.id} className=\"pc-crewbar__member\" data-crew={m.crew} data-status={m.status}>\n                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} />",
+    "<div key={m.id} className={cx(\"pc-crewbar__member\", m.className)} data-crew={m.crew} data-status={m.status}>\n                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} className={m.className} over={m.over} />", "CrewBar's member");
+  tsx = swap(tsx, "                      <span>{m.name}</span>\n                      <span className=\"pc-crewbar__level\">{lv}</span>",
+    "                      <span>{m.name}</span>{m.count}\n                      <span className=\"pc-crewbar__level\">{lv}</span>{opened && m.tools}", "CrewBar's name line");
+  tsx = swap(tsx, "title={opened ? `${m.name}: ${says}\\nClick to open ${m.name}'s page.`", "title={m.title ?? (opened ? `${m.name}: ${says}\\nClick to open ${m.name}'s page.`", "CrewBar's title");
+  tsx = swap(tsx, "· ${lv}\\nClick to open ${m.name}'s page.`}\n                    onClick={() => onOpen?.(m.id)} />", "· ${lv}\\nClick to open ${m.name}'s page.`)}\n                    onClick={() => onOpen?.(m.id)} />", "CrewBar's title's end");
+}
+// ModelPicker: a crew member's picker (components/ModelPicker.tsx) says whose it is, and says under the rows
+// what the pick costs or why a save was refused. The part has neither a name of its own nor a line for that.
+tsx = swap(tsx, "  /** Closes without keeping the picks. */\n  onCancel?: () => void;\n}",
+  "  /** Closes without keeping the picks. */\n  onCancel?: () => void;\n  /** App patch (parts-sync.ts): what it's called, over the list and to a screen reader: Scout's model. */\n  label?: string;\n  /** App patch (parts-sync.ts): a line over the buttons: what the pick costs, or why it wasn't saved. */\n  note?: React.ReactNode;\n}", "ModelPicker's props");
+tsx = swap(tsx, "onSave, onReset, onCancel }: ModelPickerProps) {", "onSave, onReset, onCancel, label, note }: ModelPickerProps) {", "ModelPicker's signature");
+tsx = swap(tsx, '<div className="pc-menu pc-picker" role="dialog" aria-label="Model and effort">\n      <MenuLabel>Model</MenuLabel>',
+  '<div className="pc-menu pc-picker" role="dialog" aria-label={label ?? "Model and effort"}>\n      <MenuLabel>{label ?? "Model"}</MenuLabel>', "ModelPicker's name");
+tsx = swap(tsx, "      {(onSave || onReset || onCancel) && (\n        <div className=\"pc-picker__actions\">", "      {note}\n      {(onSave || onReset || onCancel) && (\n        <div className=\"pc-picker__actions\">", "ModelPicker's note");
+// SettingsFrame: the page's modal hook puts the keyboard on the [data-autofocus] control when a modal opens
+// (else on its first field, which here would be a box on the open section): Close, as Settings always has.
+tsx = swap(tsx, '<button type="button" className="pc-settings__close" aria-label="Close settings" onClick={onClose}>',
+  '<button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}>', "SettingsFrame's close button");
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.
 let css = readFileSync(join(from, "components/bundle.css"), "utf8");
-css = css.replace(/^body \{[^\n]*\}\n/m, "");
+// The catalog's own page (its body rule) goes, and the two values it sets on :root are in tokens.css.
+css = swap(css, css.match(/^:root\[data-pc-catalog\] body \{[^\n]*\}\n/m)?.[0] ?? "the body rule", "", "the catalog's body rule");
+const onRoot = css.match(/^:root \{([^}\n]*)\}[^\n]*\n/m);
+if (onRoot) {
+  const tokens = readFileSync(join(root, "ui/src/styles/tokens.css"), "utf8");
+  for (const [, name, value] of onRoot[1].matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g))
+    if (!tokens.includes(`${name}: ${value.trim()};`)) throw new Error(`The catalog sets ${name}: ${value.trim()} on :root: put it in ui/src/styles/tokens.css.`);
+  css = css.replace(onRoot[0], "");
+}
 css = cut(css, "/* PC-49 Theme packs: palettes", "/* end PC-49 palettes */", "the palettes (PC-49)").replace("/* end PC-49 palettes */\n", "");
 css = swap(css, "/* The Parts Catalog parts. Every value comes from a token in tokens.css, so palettes and theme packs carry through. */",
   `/* The Parts Catalog's parts (parts/parts.tsx), written by scripts/parts-sync.ts from the catalog's

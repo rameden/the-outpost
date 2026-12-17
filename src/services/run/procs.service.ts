@@ -276,6 +276,7 @@ export async function startProc(o: StartOpts): Promise<Started> {
   const port = o.port === false ? undefined : await freePort();
   if (port !== undefined) handedOut.set(port, id);
   try {
+    if (o.signal?.aborted) throw new Error("the run was stopped"); // (while the port was picked)
     child = await (o.spawn ?? localSpawner(o.command, o.cwd))(port, id);
   } catch (e: any) {
     unstart(run);
@@ -338,7 +339,9 @@ export async function startProc(o: StartOpts): Promise<Started> {
     closedNow();
   });
   // Stop ends it with the run (and a run that ends any other way stops it too: stopProcs).
+  // (A Stop while it was being spawned came before there was a listener to hear it.)
   o.signal?.addEventListener("abort", () => { void stopProc(id, "stopped with the run"); }, { once: true });
+  if (o.signal?.aborted) void stopProc(id, "stopped with the run");
 
   // The first moments of what it prints: whether it came up, or failed straight away.
   // (which whoever started it has now seen: process_output carries on from there)

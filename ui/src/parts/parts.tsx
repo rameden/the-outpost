@@ -137,11 +137,11 @@ export const iconNames = Object.keys(ICONS) as IconName[];
 
 export interface CountProps {
   children: React.ReactNode;
-  /** It waits on the person: set in accent-deep, bold. */
+  /** It waits on the person: filled in accent with accent-ink figures. */
   needs?: boolean;
 }
 
-/** A small mono number after a name: tabs, nav rows, rails. */
+/** A small sans number in even figures after a name: tabs, nav rows, rails. */
 export function Count({ children, needs }: CountProps) {
   return <span className={cx("pc-count", needs && "pc-count--needs")}>{children}</span>;
 }
@@ -156,7 +156,7 @@ export function Kbd({ children }: { children: React.ReactNode }) {
 // ---------------------------------------------------------------------------
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  /** outline (default), primary (the one filled button per view), quiet, or danger (outlined red). */
+  /** outline (default), primary (the one filled button per view), quiet, or danger (red words on the ordinary outline). */
   variant?: "outline" | "primary" | "quiet" | "danger";
   small?: boolean;
   /** An icon before the words. With no children the button is square: give it an aria-label. */
@@ -165,7 +165,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   kbd?: string;
 }
 
-/** The one button: outlined by default, filled amber at most once per view, quiet for Cancel, red outline for Stop. */
+/** The one button: outlined by default, filled amber at most once per view, quiet for Cancel, red words for danger. */
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   { variant = "outline", small, icon, kbd, className, children, type = "button", ...rest }, ref) {
   const iconOnly = icon && (children === undefined || children === null);
@@ -203,27 +203,37 @@ export function SplitButton({ children, variant = "outline", onClick, onMore, mo
 // ---------------------------------------------------------------------------
 
 export interface FieldProps {
-  /** A mono capital label above the box. */
+  /** The label above the box, in 600 13px sans `muted`, sentence case. It names the box (a label tied to it by id). */
   label: React.ReactNode;
-  /** One line under the box; turns bad with `error`. */
+  /** One line under the box, read out with it; turns bad with `error`. */
   hint?: React.ReactNode;
+  /** The value is wrong: the box gets a bad edge and aria-invalid, and the hint says why. */
   error?: boolean;
   /** The value can be read and copied but not changed here: say why in `hint`. Give the Input `readOnly` too. */
   readOnly?: boolean;
   className?: string;
   style?: React.CSSProperties;
-  /** One Input, Select or TextArea. */
+  /** One Input, Select or TextArea. Its own id and aria-describedby are kept. */
   children: React.ReactNode;
 }
 
 /** A label, one box to type in or pick from, and a hint. The box always has a field-coloured edge, unless it is read-only. */
 export function Field({ label, hint, error, readOnly, className, style, children }: FieldProps) {
+  const auto = React.useId();
+  const hintId = auto + "-hint";
+  const only = React.Children.count(children) === 1 && React.isValidElement(children) ? children as React.ReactElement<any> : null;
+  const boxId: string = only?.props.id ?? auto + "-box";
+  const box = only ? React.cloneElement(only, {
+    id: boxId,
+    "aria-invalid": error || only.props["aria-invalid"] || undefined,
+    "aria-describedby": [only.props["aria-describedby"], hint ? hintId : null].filter(Boolean).join(" ") || undefined,
+  }) : children;
   return (
-    <label className={cx("pc-field", error && "pc-field--bad", readOnly && "pc-field--ro", className)} style={style}>
-      <span className="pc-field__top"><span className="pc-label">{label}</span>{readOnly && <span className="pc-ro"><Icon name="lock" />Read only</span>}</span>
-      {children}
-      {hint && <span className="pc-hint">{hint}</span>}
-    </label>
+    <div className={cx("pc-field", error && "pc-field--bad", readOnly && "pc-field--ro", className)} style={style}>
+      <span className="pc-field__top"><label className="pc-label" htmlFor={only ? boxId : undefined}>{label}</label>{readOnly && <span className="pc-ro"><Icon name="lock" />Read only</span>}</span>
+      {box}
+      {hint && <span className="pc-hint" id={hintId}>{hint}</span>}
+    </div>
   );
 }
 
@@ -246,7 +256,7 @@ export interface ToggleProps extends Omit<React.InputHTMLAttributes<HTMLInputEle
   label: React.ReactNode;
 }
 
-/** A square check, a radio or a switch, with its words beside it. The whole row is the target. */
+/** A check, a radio or a switch, with its words beside it. The whole row is the target. */
 export function Toggle({ kind = "check", label, className, ...rest }: ToggleProps) {
   const type = kind === "radio" ? "radio" : "checkbox";
   return (
@@ -262,12 +272,14 @@ export interface SegmentedProps<T extends string = string> {
   options: Array<{ value: T; label: React.ReactNode }>;
   value: T;
   onChange: (value: T) => void;
+  /** Draw the choices as quiet text links (no boxes), as in a Diff's head: the chosen one in accent-deep 600. */
+  links?: boolean;
 }
 
 /** Two to four buttons that pick one way to show something; the chosen one gets the 2px accent line. */
-export function Segmented<T extends string = string>({ label, options, value, onChange }: SegmentedProps<T>) {
+export function Segmented<T extends string = string>({ label, options, value, onChange, links }: SegmentedProps<T>) {
   return (
-    <span className="pc-seg" role="group" aria-label={label}>
+    <span className={cx("pc-seg", links && "pc-seg--links")} role="group" aria-label={label}>
       {options.map(o => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.label}</button>
       ))}
@@ -288,7 +300,7 @@ export interface StampProps {
   land?: boolean;
 }
 
-/** A word and a glyph in an outlined mono box that says where a piece of work stands. */
+/** A word and a glyph in a soft sans pill, tinted by tone, that says where a piece of work stands. */
 export function Stamp({ tone = "idle", children, land }: StampProps) {
   return <span className={cx("pc-stamp", tone !== "idle" && "pc-stamp--" + tone, land && "pc-stamp--land")}>{children}</span>;
 }
@@ -299,25 +311,34 @@ export function Stamp({ tone = "idle", children, land }: StampProps) {
 
 export interface CrewTagProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   crew: Crew;
-  /** What they're doing, in mono: idle, planning, step 02. */
+  /** What they're doing, after the name: give it only while they're out ("Reading the docs"). */
   meta?: React.ReactNode;
   /** The member whose page is open. */
   current?: boolean;
-  /** The member's own picture or icon, drawn in place of the colour swatch. */
+  /** Paths in a 24-unit box, drawn as a line mark in their colour like the crew's own (an added member's drawing). Same as Avatar's mark. */
   mark?: React.ReactNode;
+  /** Anything else to show in the ring instead of a drawing, such as an img. Same as Avatar's picture. */
+  picture?: React.ReactNode;
+  /** The older name for mark. */
+  drawing?: React.ReactNode;
+  /** active (a 2px border in their colour) or waiting (in the accent). The border is there, clear, the rest of the time. */
+  status?: "idle" | "active" | "waiting";
   children: React.ReactNode;
 }
 
-/** A crew member's swatch (or own mark), name and what they're doing, as a button that opens their page. */
-export function CrewTag({ crew, meta, current, mark, className, children, ...rest }: CrewTagProps) {
+/** A crew member as the slim crew bar draws them: their ring, their name and, while they're out, what they're doing. Opens their page. */
+export function CrewTag({ crew, meta, current, mark, picture, drawing, status, className, children, ...rest }: CrewTagProps) {
   return (
-    <button type="button" {...rest} className={cx("pc-crew", mark != null && "pc-crew--mark", className)} data-crew={crew} aria-current={current || undefined}>
-      {mark != null && <span className="pc-crew__mark" aria-hidden="true">{mark}</span>}{children}{meta !== undefined && <> <span className="pc-meta">{meta}</span></>}
+    <button type="button" {...rest} className={cx("pc-crew", className)} data-crew={crew} data-status={status && status !== "idle" ? status : undefined}
+      aria-current={current || undefined}>
+      <Avatar crew={crew} size={22} mark={mark ?? drawing} picture={picture} initial={typeof children === "string" ? children : undefined} />
+      <span className="pc-crew__name">{children}</span>
+      {meta !== undefined && meta !== null && <span className="pc-meta pc-crew__meta">{meta}</span>}
     </button>
   );
 }
 
-/** A crew member's 8px square and name in mono, for the right edge of a step. */
+/** A crew member's dot and name, for the right edge of a step. */
 export function Who({ crew, children }: { crew: Crew; children: React.ReactNode }) {
   return <span className="pc-who" data-crew={crew}>{children}</span>;
 }
@@ -327,11 +348,17 @@ export function Who({ crew, children }: { crew: Crew; children: React.ReactNode 
 // ---------------------------------------------------------------------------
 
 export interface PlateProps {
-  /** The plate's number in mono: EXP-014, PLAN 01. */
+  /** The plate's number in quiet sans with even figures: EXP-014, PLAN 01. */
   no?: React.ReactNode;
   title: React.ReactNode;
-  /** A Stamp at the right of the head. */
+  /** A Stamp at the right of the head. Leave it out when status already says where the work stands. */
   stamp?: React.ReactNode;
+  /** An icon before the title for where the work stands: done a green check, fail a red cross, wait the accent bell, run the accent arrows, idle a quiet clock. */
+  status?: "idle" | "run" | "wait" | "done" | "fail";
+  /** What the icon says to a screen reader. Defaults: Done, Failed, Needs you, Working, Not started. */
+  statusLabel?: string;
+  /** A small button at the right of the head, in the stamp's place: Open report. */
+  action?: React.ReactNode;
   /** wait draws the accent edge for work that needs the person; quiet drops the edge. */
   tone?: "wait" | "quiet";
   /** Actions and meta under a hairline. */
@@ -342,13 +369,21 @@ export interface PlateProps {
 }
 
 /** A numbered sheet for one finding, plan or report: head, body, foot. */
-export function Plate({ no, title, stamp, tone, foot, className, children }: PlateProps) {
+const PLATE_STATUS: Record<NonNullable<PlateProps["status"]>, [IconName, string]> = {
+  done: ["check", "Done"], fail: ["x", "Failed"], wait: ["bell", "Needs you"], run: ["refresh", "Working"], idle: ["clock", "Not started"],
+};
+
+export function Plate({ no, title, stamp, status, statusLabel, action, tone, foot, className, children }: PlateProps) {
+  const mark = status && PLATE_STATUS[status];
   return (
     <section className={cx("pc-plate", tone && "pc-plate--" + tone, className)}>
       <header className="pc-plate__head">
-        {no !== undefined && <span className="pc-no">{no}</span>}
-        <h3 className="pc-plate__title">{title}</h3>
-        {stamp}
+        <h3 className="pc-plate__title">
+          {mark && <span className={"pc-plate__mark pc-plate__mark--" + status}><Icon name={mark[0]} /><span className="pc-sr">{(statusLabel ?? mark[1]) + ": "}</span></span>}
+          <span>{title}</span>
+        </h3>
+        {no !== undefined ? <span className="pc-no">{no}</span> : <span />}
+        {(stamp || action) && <span className="pc-plate__end">{stamp}{action}</span>}
       </header>
       {children}
       {foot && <footer className="pc-plate__foot">{foot}</footer>}
@@ -430,7 +465,7 @@ export interface LogEntryProps {
   who: React.ReactNode;
   /** Colours the name with the member's ink colour. Leave out for the person. */
   crew?: Crew;
-  /** The person's own request: YOU in mono, the body at 500. */
+  /** The person's own request: You in bold sans, the body at 500. */
   you?: boolean;
   /** The time, and the step for crew work: step 01 · 9:58 PM. */
   when: React.ReactNode;
@@ -496,7 +531,7 @@ function plain(v: React.ReactNode, num?: boolean): string | number {
   return t.toLowerCase();
 }
 
-/** A ruled table with mono column labels and right-aligned numbers. A sortable column's head is a button: press it to sort, again to reverse. */
+/** A ruled table with bold sans column labels and right-aligned numbers. A sortable column's head is a button: press it to sort, again to reverse. */
 export function SpecTable<Row extends Record<string, React.ReactNode>>({ columns, rows, caption, defaultSort }: SpecTableProps<Row>) {
   const [sort, setSort] = React.useState(defaultSort);
   const sorted = React.useMemo(() => {
@@ -517,7 +552,10 @@ export function SpecTable<Row extends Record<string, React.ReactNode>>({ columns
           <th key={c.key} className={c.num ? "num" : undefined} aria-sort={c.sortable ? (on ? sort!.dir : "none") : undefined}>
             {c.sortable ? (
               <button type="button" className="pc-sort" data-on={on || undefined} onClick={() => press(c.key)}>
-                {c.label}<span className="pc-sort__mark" aria-hidden="true">{on ? (sort!.dir === "ascending" ? "\u25B2" : "\u25BC") : "\u25B4\u25BE"}</span>
+                {c.label}<svg className="pc-sort__mark" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+                  {!on ? <path d="M3 5 L6 2 L9 5 M3 7 L6 10 L9 7" />
+                    : sort!.dir === "ascending" ? <path d="M3 7.5 L6 4.5 L9 7.5" /> : <path d="M3 4.5 L6 7.5 L9 4.5" />}
+                </svg>
               </button>
             ) : c.label}
           </th>
@@ -584,18 +622,29 @@ export interface ComposerProps {
   /** Controlled text; leave out to let the composer keep its own. */
   value?: string;
   onChange?: (text: string) => void;
-  /** Called with the text on Send or ⌘↵ / Ctrl↵. Send waits until there is something to send. */
-  onSend?: (text: string) => void;
+  /** Called once with the text on Send, ⌘↵ or Ctrl↵. Send waits until there is something to send. While the crew is out, `how.steer` says whether to steer the run now or queue the message. With a RichInput, give onSendRich instead to get the tokens; when it is given, onSend is not called. */
+  onSend?: (text: string, how: SendHow) => void;
   /** Shows the + button. */
   onAttach?: () => void;
   /** AttachmentChips, shown in a row above the text. */
   attachments?: React.ReactNode;
-  /** Mono words between the buttons: model, when it starts, who reads it. */
+  /** Quiet sans words between the buttons: model, when it starts, who reads it. */
   meta?: React.ReactNode;
   sendLabel?: string;
-  /** The crew is out: Send gives way to an outlined red Stop. */
+  /** Kept for older code and ignored: Send never shows an icon or a key. ⌘↵ / Ctrl↵ still sends. */
+  sendKbd?: boolean;
+  /** The crew is out: Send gives way to the app's split action button, a red Stop with a chevron for Queue or Steer (a SendButton). */
   running?: boolean;
   onStop?: () => void;
+  /** While running: Stop shows Stopping… */
+  stopping?: boolean;
+  /** While running, what ⌘↵ / Ctrl↵ and the Queue or Steer button do with a new message: queue it (false) or steer the run now (true). */
+  steer?: boolean;
+  onSteer?: (steer: boolean) => void;
+  /** The pack's words, for the Queue, Steer and Stop titles: { crew: "staff", expedition: "assignment" }. */
+  words?: PackWords;
+  /** At the right end, just before Send: a ContextMeter, as the app sets its meter. */
+  meter?: React.ReactNode;
   /** The box's name for screen readers. Default "Message". */
   label?: string;
   /** Tallest the box grows before it scrolls, in px. Default 240. */
@@ -604,17 +653,25 @@ export interface ComposerProps {
   mentions?: Suggestion[];
   /** Commands to offer after / at the start of a line. */
   commands?: Suggestion[];
-  /** With a RichInput: called with the text and the tokens on Send. */
-  onSendRich?: (value: RichValue) => void;
+  /** With a RichInput: called once with the text and the tokens on Send, in place of onSend. */
+  onSendRich?: (value: RichValue, how: SendHow) => void;
   /** With a RichInput: words to start with. */
   defaultText?: string;
   /** With a RichInput: focus it at the end of its words on mount. */
   autoFocus?: boolean;
 }
 
-/** The message box: a ruled box that grows with the text, takes a 2px accent edge on focus, and has Send or Stop at its foot. Give it mentions or commands and it becomes the app's contentEditable box, with @ and / suggestions at the caret. */
+/** How a message was sent: while the crew is out, steer says whether it goes in now (true) or waits in the queue (false). */
+export interface SendHow { running: boolean; steer: boolean; }
+
+/** A theme pack's own words for the crew and a run (ThemePack's words). Any left out read as the Guild's: crew, expedition. */
+export interface PackWords { crew?: string; expedition?: string; quest?: string; camp?: string; }
+const packWords = (w?: PackWords) => ({ crew: "crew", expedition: "expedition", quest: "quest", camp: "camp", ...w });
+
+/** The message box: a ruled box that grows with the text, takes a 2px accent edge on focus, and has Send at its foot, or while the crew is out the split Stop with Queue or Steer. Give it mentions or commands and it becomes the app's contentEditable box, with @ and / suggestions at the caret. */
 export function Composer({ placeholder, value, onChange, onSend, onAttach, attachments, meta, sendLabel = "Send",
-  running, onStop, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus }: ComposerProps) {
+  running, onStop, stopping, steer, onSteer, words, meter, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus }: ComposerProps) {
+  const pw = packWords(words);
   const [own, setOwn] = React.useState(defaultText ?? "");
   const box = React.useRef<HTMLTextAreaElement>(null);
   const rich = React.useRef<RichInputHandle>(null);
@@ -622,10 +679,15 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
   const text = isRich ? own : value ?? own;
   const set = (t: string) => { if (value === undefined || isRich) setOwn(t); onChange?.(t); };
   const empty = !text.trim();
+  const how: SendHow = { running: !!running, steer: !!running && !!steer };
   const send = () => {
     if (empty) return;
-    if (isRich) { const v = rich.current?.value() ?? { text, tokens: [] }; onSend?.(v.text); onSendRich?.(v); rich.current?.clear(); return; }
-    onSend?.(text); if (value === undefined) setOwn("");
+    if (isRich) {
+      const v = rich.current?.value() ?? { text, tokens: [] };
+      if (onSendRich) onSendRich(v, how); else onSend?.(v.text, how);
+      rich.current?.clear(); setOwn(""); return;
+    }
+    onSend?.(text, how); if (value === undefined) setOwn("");
   };
   React.useLayoutEffect(() => {
     const el = box.current;
@@ -641,13 +703,15 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
         ? <RichInput ref={rich} mentions={mentions} commands={commands} placeholder={placeholder} label={label} maxHeight={maxHeight}
             defaultValue={defaultText} autoFocus={autoFocus} onChange={v => set(v.text)} onSubmit={send} />
         : <textarea ref={box} rows={1} aria-label={label} placeholder={placeholder} value={text} onChange={e => set(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} />}
+            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />}
       <div className="pc-composer__foot">
         {onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" onClick={onAttach} />}
         {meta && <span className="pc-meta">{meta}</span>}
+        {meter && <span className="pc-composer__meter">{meter}</span>}
+        {running && <Button small onClick={send} disabled={empty} title={(steer ? `Say it to the ${pw.crew} now` : `Send once the ${pw.expedition} has finished`) + " (⌘↵ / Ctrl↵)"}>{steer ? "Steer" : "Queue"}</Button>}
         {running
-          ? <Button variant="danger" small icon="stop" onClick={onStop}>Stop</Button>
-          : <Button variant="primary" small onClick={send} disabled={empty} kbd={"\u2318\u21B5"}>{sendLabel}</Button>}
+          ? <SendButton running onStop={onStop} stopping={stopping} steer={steer} onSteer={onSteer} words={words} />
+          : <Button variant="primary" small onClick={send} disabled={empty}>{sendLabel}</Button>}
       </div>
     </div>
   );
@@ -658,13 +722,13 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
 // ---------------------------------------------------------------------------
 
 export interface StatusProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  /** camp (default, faint), out (good), busy (accent) or fault (bad, word and edge too). */
+  /** camp (default, faint), out (good), busy (accent, on its tint) or fault (bad, word and tint too). */
   state?: "camp" | "out" | "busy" | "fault";
-  /** Always a word: the square alone says too little. */
+  /** Always a word: the dot alone says too little. */
   children: React.ReactNode;
 }
 
-/** The camp's state as a square and a mono word, opening a menu of what the crew is doing. */
+/** The camp's state as a round dot and a sans word, opening a menu of what the crew is doing. */
 export function Status({ state = "camp", className, children, ...rest }: StatusProps) {
   return (
     <button type="button" aria-haspopup="menu" {...rest} className={cx("pc-status", className)} data-state={state === "camp" ? undefined : state}>
@@ -678,13 +742,15 @@ export function Status({ state = "camp", className, children, ...rest }: StatusP
 // ---------------------------------------------------------------------------
 
 export interface TopBarProps {
-  /** The camp's name, as a mono label after Outpost. */
+  /** The camp's name, as a sans capitals label after Outpost. */
   place: React.ReactNode;
   /** The mark for the current theme (the on-light or on-dark file). */
   logoSrc?: string;
   /** How many decisions wait on the person. 0 or none hides the button. */
   decisions?: number;
   onDecisions?: () => void;
+  /** The ask is already on screen (an AskCard in view): the count turns outlined, so the card's own yes stays the one filled button. Leave it off when the ask is out of sight, and the count is filled again. */
+  decisionsInView?: boolean;
   /** A Status. */
   status?: React.ReactNode;
   /** Quiet icon buttons on the right. */
@@ -696,12 +762,12 @@ export interface TopBarProps {
 }
 
 /** The strip across the top: the mark and camp name, what needs the person, the status, then tools. */
-export function TopBar({ place, logoSrc, decisions, onDecisions, status, tools, brand, children }: TopBarProps) {
+export function TopBar({ place, logoSrc, decisions, onDecisions, decisionsInView, status, tools, brand, children }: TopBarProps) {
   return (
     <header className="pc-top">
       <div className="pc-top__brand">{brand ?? <>{logoSrc && <img src={logoSrc} alt="" />}<b>Outpost</b><span className="pc-label">{place}</span></>}</div>
       {!!decisions && (
-        <Button variant="primary" small onClick={onDecisions}>
+        <Button variant={decisionsInView ? "outline" : "primary"} small onClick={onDecisions}>
           {decisions === 1 ? "1 decision needs you" : `${decisions} decisions need you`}
         </Button>
       )}
@@ -728,11 +794,11 @@ export interface NavItemProps extends React.ButtonHTMLAttributes<HTMLButtonEleme
   count?: number;
   /** The count waits on the person. */
   needs?: boolean;
-  /** Mono words at the right: 2d, 1 running. */
+  /** Quiet sans words at the right: 2d, 1 running. */
   aside?: React.ReactNode;
   /** The aside is work under way, in good. */
   running?: boolean;
-  /** A conversation row: an 8px square in front, filled when live. */
+  /** A conversation row: a 7px round dot in front, green when live. */
   thread?: "live" | "idle";
   /** After the row's own button, inside its li: a quiet ⋯ or +, and a group's own NavList, which wraps under it. */
   after?: React.ReactNode;
@@ -741,7 +807,7 @@ export interface NavItemProps extends React.ButtonHTMLAttributes<HTMLButtonEleme
   children: React.ReactNode;
 }
 
-/** One row of the side list: icon and name, then a count or a mono aside. Long names cut with an ellipsis. */
+/** One row of the side list: icon and name, then a count or a quiet aside. Long names cut with an ellipsis. */
 export function NavItem({ icon, current, count, needs, aside, running, thread, after, row, className, children, ...rest }: NavItemProps) {
   return (
     <li {...row} className={cx(after !== undefined && "pc-nav__row", row?.className)}>
@@ -764,7 +830,7 @@ export interface NavSectionProps {
   addLabel?: string;
 }
 
-/** A section heading in the side list: a mono label and a quiet + over a hairline. */
+/** A section heading in the side list: a sans capitals label and a quiet + over a hairline. */
 export function NavSection({ label, onAdd, addLabel = "Add" }: NavSectionProps) {
   return (
     <div className="pc-nav__sec">
@@ -806,7 +872,7 @@ export interface MenuProps {
   style?: React.CSSProperties;
 }
 
-/** A short list that floats, with a 1px field line in place of a shadow. Arrow keys move between rows, Home and End go to the ends, and typing a letter jumps to the next row that starts with it. */
+/** A short list that floats on the menu shadow, with a hairline edge and large corners. Arrow keys move between rows, Home and End go to the ends, and typing a letter jumps to the next row that starts with it. */
 export function Menu({ children, label, className, style }: MenuProps) {
   const typed = React.useRef({ text: "", at: 0 });
   const onKey = (ev: React.KeyboardEvent<HTMLDivElement>) => {
@@ -831,7 +897,7 @@ export interface MenuItemProps extends React.ButtonHTMLAttributes<HTMLButtonElem
   icon?: IconName;
   /** A key at the right. */
   kbd?: string;
-  /** Mono words at the right: default. */
+  /** Sans words at the right: default. */
   meta?: React.ReactNode;
   /** Destructive: red, last, after a separator. */
   danger?: boolean;
@@ -856,7 +922,7 @@ export function MenuItem({ icon, kbd, meta, danger, checked, check, className, c
   );
 }
 
-/** A group's heading in mono capitals. */
+/** A group's heading in sans capitals. */
 export function MenuLabel({ children }: { children: React.ReactNode }) {
   return <div className="pc-menu__label">{children}</div>;
 }
@@ -871,7 +937,7 @@ export function MenuSeparator() {
 // ---------------------------------------------------------------------------
 
 export interface DialogProps {
-  /** A mono id before the title: TICKET. */
+  /** A quiet sans id before the title: TICKET. */
   no?: React.ReactNode;
   title: React.ReactNode;
   onClose: () => void;
@@ -893,11 +959,11 @@ export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true
   }, []);
   return (
     <>
-      <div className="pc-scrim" data-depth={depth || undefined} onClick={closeOnScrim ? onClose : undefined} />
-      <section ref={box} className="pc-dialog" data-depth={depth || undefined} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
+      <div className="pc-scrim" data-depth={depth || undefined} style={{ zIndex: modalZ(depth, 0) }} onClick={closeOnScrim ? onClose : undefined} />
+      <section ref={box} className="pc-dialog" data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
         <header className="pc-dialog__head">
-          {no !== undefined && <span className="pc-no">{no}</span>}
           <h2 className="pc-dialog__title" id={id}>{title}</h2>
+          {no !== undefined ? <span className="pc-no">{no}</span> : <span />}
           <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />
         </header>
         <div className="pc-dialog__body">{children}</div>
@@ -916,26 +982,59 @@ export interface DrawerProps {
   name: React.ReactNode;
   /** What they do, in one line. */
   role?: React.ReactNode;
-  /** Mono facts under the role: level, model, step. */
+  /** Where they are now, first in the meta line with its dot: idle (At camp), active (Working…) or waiting (Waiting for your OK). */
+  status?: "idle" | "active" | "waiting";
+  /** Words in place of the status's own, such as what they're doing right now. */
+  statusLine?: React.ReactNode;
+  /** The model and effort, as a button that opens the model picker: "Sonnet · medium". */
+  model?: React.ReactNode;
+  onModel?: (button: HTMLButtonElement) => void;
+  /** Marks a model that differs from the crew default with an accent dot. */
+  modelCustom?: boolean;
+  /** Level and XP: "Lv 3 · 120 XP". */
+  level?: React.ReactNode;
+  /** How many runs they've done; with done (% finished) and cost it reads "12 runs · 92% done · $1.84". */
+  runs?: number;
+  done?: number;
+  cost?: React.ReactNode;
+  /** More quiet facts after those, such as the step they're on. */
   meta?: React.ReactNode[];
   onClose: () => void;
   /** Usually Tabs. */
   tabs?: React.ReactNode;
   /** Usually a Composer to talk to them. */
   foot?: React.ReactNode;
+  /** Paths in a 24-unit box for the ring, as on Avatar. The six crew draw their own. */
+  mark?: React.ReactNode;
+  /** Anything else for the ring, such as an img, as on Avatar. */
+  picture?: React.ReactNode;
+  emoji?: string;
   children?: React.ReactNode;
 }
 
-/** A crew member's page, in from the right behind a 2px field line where a shadow would be. */
-export function Drawer({ crew, name, role, meta, onClose, tabs, foot, children }: DrawerProps) {
+/** A crew member's page, in from the right with a hairline edge and a soft side shadow. */
+export function Drawer({ crew, name, role, status, statusLine, model, onModel, modelCustom, level, runs, done, cost, meta, onClose, tabs, foot, mark, picture, emoji, children }: DrawerProps) {
+  const said = statusLine ?? (status === "active" ? "Working…" : status === "waiting" ? "Waiting for your OK" : "At camp");
+  const runWords = runs !== undefined
+    ? [`${runs} ${runs === 1 ? "run" : "runs"}`, done !== undefined ? `${done}% done` : null].filter(Boolean).join(" · ")
+    : null;
+  const parts: React.ReactNode[] = [];
+  if (status) parts.push(<span className="pc-drawer__status"><Dot tone={status === "active" ? "live" : "idle"} />{said}</span>);
+  if (model !== undefined) parts.push(
+    <button type="button" className={cx("pc-drawer__model", modelCustom && "pc-drawer__model--custom")} title="Change model" aria-haspopup="dialog"
+      onClick={e => onModel?.(e.currentTarget)}><span>{model}</span><Icon name="chevron" /></button>);
+  if (level !== undefined) parts.push(<span>{level}</span>);
+  if (runWords || cost !== undefined) parts.push(<span>{[runWords, cost].filter(x => x !== null && x !== undefined).map((x, i) => <React.Fragment key={i}>{i > 0 && " · "}{x}</React.Fragment>)}</span>);
+  if (meta) parts.push(...meta.map(m => <span>{m}</span>));
+  useRestoreFocus();
   return (
-    <aside className="pc-drawer" data-crew={crew} onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
+    <aside className="pc-drawer" data-crew={crew} onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
       <header className="pc-drawer__head">
-        <span className="pc-drawer__mark" aria-hidden="true" />
+        <Avatar crew={crew} size={56} mark={mark} picture={picture} emoji={emoji} initial={typeof name === "string" ? name : undefined} />
         <div>
           <h2 className="pc-drawer__name">{name}</h2>
           {role && <p className="pc-drawer__role">{role}</p>}
-          {meta && meta.length > 0 && <div className="pc-drawer__meta">{meta.map((m, i) => <span key={i}>{m}</span>)}</div>}
+          {parts.length > 0 && <div className="pc-drawer__meta">{parts.map((p, i) => <React.Fragment key={i}>{p}</React.Fragment>)}</div>}
         </div>
         <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />
       </header>
@@ -946,7 +1045,7 @@ export function Drawer({ crew, name, role, meta, onClose, tabs, foot, children }
   );
 }
 
-/** Label-and-value rows with the label in mono capitals. */
+/** Label-and-value rows with the label in quiet sans. */
 export function Facts({ items }: { items: Array<[React.ReactNode, React.ReactNode]> }) {
   return (
     <dl className="pc-facts">
@@ -960,7 +1059,7 @@ export function Facts({ items }: { items: Array<[React.ReactNode, React.ReactNod
 // ---------------------------------------------------------------------------
 
 export interface EmptyStateProps {
-  /** A mono id: TICKETS 00. Not shown when quiet. */
+  /** A quiet sans id: TICKETS 00. Not shown when quiet. */
   no?: React.ReactNode;
   title: React.ReactNode;
   /** One sentence: what will appear and how it gets there. */
@@ -1002,7 +1101,7 @@ export function Prose({ children, className }: ProseProps) {
 }
 
 export interface CodeBlockProps {
-  /** The language, in mono capitals at the left of the head. */
+  /** The language, in sans capitals at the left of the head. */
   lang?: string;
   /** The code as plain text, so Copy copies exactly what is shown. */
   children: string;
@@ -1052,19 +1151,18 @@ export function Confirm({ title, children, action, danger, busy, ready = true, c
   const box = React.useRef<HTMLElement>(null);
   const titleId = React.useId();
   const bodyId = React.useId();
+  // While busy the act can't be cancelled: the scrim, Cancel and Escape all wait for it to finish.
+  const depth = useModal(box, () => { if (!busy) onCancel(); });
   React.useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
     box.current?.querySelector<HTMLElement>(danger ? ".pc-confirm__cancel" : ".pc-confirm__go")?.focus();
-    return () => before?.focus?.();
   }, [danger]);
   const onKey = (ev: React.KeyboardEvent) => {
-    if (ev.key === "Escape") { ev.stopPropagation(); onCancel(); }
     if (ev.key === "Enter" && !(ev.target instanceof HTMLButtonElement) && !busy && ready) { ev.preventDefault(); onConfirm(); }
   };
   return (
     <>
-      <div className="pc-scrim" onClick={busy ? undefined : onCancel} />
-      <section ref={box} className="pc-dialog pc-confirm" role="alertdialog" aria-modal="true"
+      <div className="pc-scrim" data-depth={depth || undefined} style={{ zIndex: modalZ(depth, 0) }} onClick={busy ? undefined : onCancel} />
+      <section ref={box} className="pc-dialog pc-confirm" data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }} role="alertdialog" aria-modal="true"
         aria-labelledby={titleId} aria-describedby={children ? bodyId : undefined} tabIndex={-1} onKeyDown={onKey}>
         <header className="pc-dialog__head"><h2 className="pc-dialog__title" id={titleId}>{title}</h2></header>
         {children && <div className="pc-dialog__body" id={bodyId}>{/* App patch (parts-sync.ts): paragraphs of its own aren't put in a <p> */}{React.Children.toArray(children).every(c => typeof c === "string" || typeof c === "number") ? <p>{children}</p> : children}</div>}
@@ -1168,29 +1266,50 @@ export interface StatusLineProps {
   onDismiss: (id: StatusLineItem["id"]) => void;
 }
 
-/** The quiet line above the message box that says what just happened. Read out politely to screen readers. */
+/** The quiet line above the message box that says what just happened. Read out politely to screen readers. Three rows show at most: with more, the newest two show and a row under them says how many more there are and opens the rest. */
 export function StatusLine({ items, onDismiss }: StatusLineProps) {
+  const [all, setAll] = React.useState(false);
+  const extra = items.length > 3 ? items.length - 2 : 0;
+  React.useEffect(() => { if (!extra) setAll(false); }, [extra]);
+  const shown = extra && !all ? items.slice(-2) : items;
+  const faults = items.slice(0, items.length - shown.length).filter(x => x.tone === "bad").length;
   return (
     <div className="pc-statusline" role="status" aria-live="polite">
-      {items.map(it => (
+      {shown.map(it => (
         <div key={it.id} className="pc-statusline__item" data-tone={it.tone ?? "info"}>
           <span className="pc-statusline__glyph" aria-hidden="true">{it.tone === "bad" ? "✕" : it.tone === "good" ? "✓" : "·"}</span>
           <span className="pc-statusline__text">{it.text}</span>
           <Button variant="quiet" small icon="x" aria-label="Dismiss" onClick={() => onDismiss(it.id)} />
         </div>
       ))}
+      {extra > 0 && (
+        <div className="pc-statusline__item pc-statusline__more" data-tone={faults ? "bad" : "info"}>
+          <span className="pc-statusline__glyph" aria-hidden="true">{faults ? "✕" : "·"}</span>
+          <span className="pc-statusline__text">{all ? "Showing all " + items.length : extra + " more" + (faults ? ", " + faults + (faults === 1 ? " problem" : " problems") : "")}</span>
+          <Button variant="quiet" small aria-expanded={all} onClick={() => setAll(a => !a)}>{all ? "Show fewer" : "Show all"}</Button>
+        </div>
+      )}
     </div>
   );
 }
 
-/** Keeps a status line the app's way: three lines at most, each gone after 4 seconds unless it's bad. */
+/** Keeps a status line the app's way: each line goes after 4 seconds unless it's bad, and a bad line stays until it is dismissed. With more than three, the oldest passing lines go first; bad lines are never dropped. Call say() from an event handler or an effect, never while rendering. */
 export function useStatusLine(life = 4000) {
   const [items, setItems] = React.useState<StatusLineItem[]>([]);
   const next = React.useRef(0);
   const dismiss = React.useCallback((id: StatusLineItem["id"]) => setItems(xs => xs.filter(x => x.id !== id)), []);
   const say = React.useCallback((text: React.ReactNode, tone: StatusLineItem["tone"] = "info") => {
     const id = ++next.current;
-    setItems(xs => [...xs, { id, text, tone }].slice(-3));
+    setItems(xs => {
+      const out = [...xs, { id, text, tone }];
+      // Drop the oldest passing lines until three are left; a bad line is never dropped, and the newest line always stays.
+      while (out.length > 3) {
+        const i = out.findIndex((x, k) => x.tone !== "bad" && k < out.length - 1);
+        if (i < 0) break;
+        out.splice(i, 1);
+      }
+      return out;
+    });
     if (tone !== "bad") setTimeout(() => dismiss(id), life);
   }, [dismiss, life]);
   return { items, say, dismiss };
@@ -1207,9 +1326,9 @@ export interface HeldProps {
   note?: React.ReactNode;
   /** waiting: lined up for later. held: stopped until someone picks it up; drawn hatched. */
   kind?: "waiting" | "held";
-  /** Mono: when it starts or when it stopped. */
+  /** Quiet sans: when it starts or when it stopped. */
   when?: React.ReactNode;
-  /** Pick it up and Leave it, or Start now and Take it off. */
+  /** Pick it up and Leave it, or Start now (primary) and Take it off. */
   actions?: React.ReactNode;
 }
 
@@ -1322,7 +1441,7 @@ export function Diff({ path, lines, view = "unified", actions }: DiffProps) {
 
 export interface ChangedFile {
   path: string;
-  /** added, removed or changed: a mono A, D or M before the path. */
+  /** added, removed or changed: a bold sans A, D or M before the path. */
   state?: "added" | "removed" | "changed";
   add: number;
   del: number;
@@ -1360,7 +1479,7 @@ export function ChangedFiles({ files, current, onOpen }: ChangedFilesProps) {
 export interface AttachmentChipProps {
   name: string;
   kind?: "file" | "folder" | "url" | "image" | "resource";
-  /** uploading and error say so after the name. */
+  /** uploading says so after the name; error swaps the kind's icon for a red X and gives the chip a red edge. */
   status?: "uploading" | "ready" | "error";
   onRemove?: () => void;
 }
@@ -1371,10 +1490,11 @@ const CHIP_ICON: Record<NonNullable<AttachmentChipProps["kind"]>, IconName> = { 
 export function AttachmentChip({ name, kind = "file", status = "ready", onRemove }: AttachmentChipProps) {
   return (
     <span className={cx("pc-chip", status === "error" && "pc-chip--error")}>
-      <Icon name={CHIP_ICON[kind]} />
+      {status === "error"
+        ? <span className="pc-chip__fail" role="img" aria-label="Upload failed" title="Upload failed"><Icon name="x" /></span>
+        : <Icon name={CHIP_ICON[kind]} />}
       <span className="pc-chip__name" title={name}>{name}</span>
       {status === "uploading" && <span className="pc-meta">uploading{"…"}</span>}
-      {status === "error" && <span className="pc-chip__fail">failed</span>}
       {onRemove && <button type="button" className="pc-chip__x" aria-label={"Remove " + name} onClick={onRemove}><Icon name="x" /></button>}
     </span>
   );
@@ -1386,15 +1506,23 @@ export function AttachmentChip({ name, kind = "file", status = "ready", onRemove
 
 export interface ModelOption {
   id: string;
+  /** The model's own name, without its provider: GPT-5, not OpenAI · GPT-5. */
   name: string;
-  /** Mono note at the right: fast, default, 1M context. */
+  /** Sans note at the right: fast, default, 1M context. */
   note?: string;
+  /** The group it folds under: Auto, Claude, or a connected provider such as OpenAI. Left out, it's listed at the top, unfolded, like Default model. */
+  provider?: string;
+  /** The id, price and free, shown as the row's tip. */
+  hint?: string;
 }
 
 export interface ModelPickerProps {
+  /** Listed in order. Rows with a provider fold under one label per provider, in the order the providers first appear. */
   models: ModelOption[];
   model: string;
   onModel: (id: string) => void;
+  /** Shown in place of the list while it loads. */
+  loading?: boolean;
   /** How hard it thinks. Leave out to hide the row. */
   efforts?: string[];
   effort?: string;
@@ -1402,29 +1530,80 @@ export interface ModelPickerProps {
   /** Most turns before it stops to ask. Leave out to hide the row. */
   maxTurns?: number;
   onMaxTurns?: (n: number) => void;
+  /** Keeps the picks. With onReset and onCancel it adds the Save, Reset and Cancel row at the bottom. */
+  onSave?: () => void;
+  /** Goes back to the crew's default model, effort and turns. */
+  onReset?: () => void;
+  /** Closes without keeping the picks. */
+  onCancel?: () => void;
+  /** App patch (parts-sync.ts): what it's called, over the list and to a screen reader: Scout's model. */
+  label?: string;
+  /** App patch (parts-sync.ts): a line over the buttons: what the pick costs, or why it wasn't saved. */
+  note?: React.ReactNode;
 }
 
-/** The popover behind the model's name in the message box: pick one model, then effort and a turn limit. */
-export function ModelPicker({ models, model, onModel, efforts, effort, onEffort, maxTurns, onMaxTurns }: ModelPickerProps) {
+/** The name to show for a picked model outside the picker: Provider · Model, or the model alone when it has no provider or is one of Claude's. */
+export function modelLabel(m: ModelOption | undefined, fallback = "Default model"): string {
+  if (!m) return fallback;
+  return m.provider && m.provider !== "Claude" && m.provider !== "Auto" ? m.provider + " \u00B7 " + m.name : m.name;
+}
+
+/** The popover behind the model's name in the message box: pick one model, grouped by provider, then effort and a turn limit. */
+export function ModelPicker({ models, model, onModel, loading = false, efforts, effort, onEffort, maxTurns, onMaxTurns, onSave, onReset, onCancel, label, note }: ModelPickerProps) {
+  const top = models.filter(m => !m.provider);
+  const names: string[] = [];
+  models.forEach(m => { if (m.provider && !names.includes(m.provider)) names.push(m.provider); });
+  const holds = (g: string) => models.some(m => m.provider === g && m.id === model);
+  // A click flips a group; the one holding the pick starts open, even when the pick moves.
+  const [flipped, setFlipped] = React.useState<ReadonlySet<string>>(new Set());
+  const isOpen = (g: string) => flipped.has(g) !== holds(g);
+  const setGroup = (g: string, open?: boolean) => setFlipped(s => {
+    const n = new Set(s);
+    const want = open === undefined ? !(n.has(g) !== holds(g)) : open;
+    if (want !== holds(g)) n.add(g); else n.delete(g);
+    return n;
+  });
+  const list = React.useRef<HTMLDivElement>(null);
   const onKey = (ev: React.KeyboardEvent<HTMLDivElement>) => {
-    const step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
-    ev.preventDefault();
-    const i = models.findIndex(m => m.id === model);
-    const n = models[(i + step + models.length) % models.length];
-    onModel(n.id);
-    (ev.currentTarget.querySelector<HTMLElement>(`[data-id="${n.id}"]`))?.focus();
+    const lines = [...(list.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    const i = lines.indexOf(document.activeElement as HTMLButtonElement);
+    const to = (n: number) => { if (lines.length) lines[(n + lines.length) % lines.length].focus(); };
+    const group = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-group]")?.dataset.group;
+    if (ev.key === "ArrowDown") { ev.preventDefault(); to(i + 1); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); to(i < 0 ? -1 : i - 1); }
+    else if (ev.key === "Home") { ev.preventDefault(); to(0); }
+    else if (ev.key === "End") { ev.preventDefault(); to(-1); }
+    else if ((ev.key === "ArrowRight" || ev.key === "ArrowLeft") && group) {
+      ev.preventDefault();
+      setGroup(group, ev.key === "ArrowRight");
+      if (ev.key === "ArrowLeft") list.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(group)}"] > .pc-picker__head`)?.focus();
+    }
   };
+  // One stop in the tab order: the picked row, or the first line when the pick is folded away.
+  const pickedShown = top.some(m => m.id === model) || models.some(m => m.provider && m.id === model && isOpen(m.provider));
+  const row = (m: ModelOption, first: boolean) => (
+    <button key={m.id} type="button" role="radio" aria-checked={m.id === model} data-id={m.id} title={m.hint}
+      tabIndex={m.id === model || (!pickedShown && first) ? 0 : -1} className="pc-menu__item" onClick={() => onModel(m.id)}>
+      <Icon name="check" className="pc-tick" /><span className="pc-picker__name">{m.name}</span>{m.note && <span className="pc-meta">{m.note}</span>}
+    </button>
+  );
   return (
-    <div className="pc-menu pc-picker" role="dialog" aria-label="Model and effort">
-      <MenuLabel>Model</MenuLabel>
-      <div role="radiogroup" aria-label="Model" onKeyDown={onKey}>
-        {models.map(m => (
-          <button key={m.id} type="button" role="radio" aria-checked={m.id === model} data-id={m.id} tabIndex={m.id === model ? 0 : -1}
-            className="pc-menu__item" onClick={() => onModel(m.id)}>
-            <Icon name="check" className="pc-tick" />{m.name}{m.note && <span className="pc-meta">{m.note}</span>}
-          </button>
-        ))}
+    <div className="pc-menu pc-picker" role="dialog" aria-label={label ?? "Model and effort"}>
+      <MenuLabel>{label ?? "Model"}</MenuLabel>
+      <div className="pc-picker__list" ref={list} onKeyDown={onKey} aria-busy={loading || undefined}>
+        {top.length > 0 && <div role="radiogroup" aria-label="Model">{top.map((m, i) => row(m, i === 0))}</div>}
+        {loading && <div className="pc-picker__wait">Loading models\u2026</div>}
+        {names.map((g, gi) => {
+          const open = isOpen(g);
+          return (
+            <div key={g} className="pc-picker__group" data-group={g}>
+              <button type="button" className="pc-picker__head" aria-expanded={open} tabIndex={!pickedShown && !top.length && gi === 0 ? 0 : -1} onClick={() => setGroup(g)}>
+                <Icon name={open ? "chevron" : "chevronRight"} /><span>{g}</span>
+              </button>
+              {open && <div role="radiogroup" aria-label={g}>{models.filter(m => m.provider === g).map(m => row(m, false))}</div>}
+            </div>
+          );
+        })}
       </div>
       {efforts && effort !== undefined && onEffort && (
         <><MenuSeparator /><div className="pc-picker__row"><span className="pc-label">Effort</span><Segmented label="Effort" options={efforts.map(e => ({ value: e, label: e }))} value={effort} onChange={onEffort} /></div></>
@@ -1432,6 +1611,14 @@ export function ModelPicker({ models, model, onModel, efforts, effort, onEffort,
       {maxTurns !== undefined && onMaxTurns && (
         <div className="pc-picker__row"><span className="pc-label">Max turns</span>
           <input className="pc-input pc-picker__num" type="number" min={1} value={maxTurns} aria-label="Max turns" onChange={e => onMaxTurns(Number(e.target.value) || 1)} /></div>
+      )}
+      {note}
+      {(onSave || onReset || onCancel) && (
+        <div className="pc-picker__actions">
+          {onSave && <Button variant="primary" small onClick={onSave}>Save</Button>}
+          {onReset && <Button small onClick={onReset}>Reset</Button>}
+          {onCancel && <Button variant="quiet" small onClick={onCancel}>Cancel</Button>}
+        </div>
       )}
     </div>
   );
@@ -1447,7 +1634,7 @@ export interface PaletteItem {
   /** The heading it sits under: Do, Pages, Conversations, Crew. */
   group: string;
   icon?: IconName;
-  /** Mono words at the right, such as a path or a crew member. */
+  /** Quiet sans words at the right, such as a path or a crew member. */
   hint?: string;
   kbd?: string;
 }
@@ -1470,7 +1657,6 @@ export interface PaletteProps {
 export function Palette({ items, onPick, onClose, placeholder = "Type a command or search", query, onQuery, label = "Command palette", empty = "Nothing matches." }: PaletteProps) {
   const [own, setOwn] = React.useState("");
   const q = query ?? own, setQ = onQuery ?? setOwn;
-  const list = React.useRef<HTMLDivElement>(null);
   const [at, setAt] = React.useState(0);
   const input = React.useRef<HTMLInputElement>(null);
   const listId = React.useId();
@@ -1479,25 +1665,23 @@ export function Palette({ items, onPick, onClose, placeholder = "Type a command 
   shown.forEach(it => { if (!groups.includes(it.group)) groups.push(it.group); });
   const ordered = groups.flatMap(g => shown.filter(it => it.group === g));
   const active = ordered[Math.min(at, ordered.length - 1)];
-  React.useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    input.current?.focus();
-    return () => before?.focus?.();
-  }, []);
-  React.useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [at, q]);
+  const box = React.useRef<HTMLElement>(null);
+  const depth = useModal(box, onClose);
+  React.useEffect(() => { input.current?.focus(); }, []);
   const onKey = (ev: React.KeyboardEvent) => {
     const n = ordered.length;
-    if (ev.key === "Escape") { ev.stopPropagation(); onClose(); return; }
     if (!n) return;
     const go = { ArrowDown: (at + 1) % n, ArrowUp: (at - 1 + n) % n, Home: 0, End: n - 1, PageDown: Math.min(n - 1, at + 8), PageUp: Math.max(0, at - 8) } as Record<string, number>;
     if (ev.key in go) { ev.preventDefault(); setAt(go[ev.key]); }
     if (ev.key === "Enter" && active) { ev.preventDefault(); onPick(active); }
   };
   const optId = (it: PaletteItem) => listId + "-" + it.id;
+  // Keep the active row in view as the arrows move through a long list.
+  React.useEffect(() => { if (active) document.getElementById(optId(active))?.scrollIntoView?.({ block: "nearest" }); }, [active && active.id]);
   return (
     <>
-      <div className="pc-scrim" onClick={onClose} />
-      <section className="pc-dialog pc-palette" role="dialog" aria-modal="true" aria-label={label}>
+      <div className="pc-scrim" data-depth={depth || undefined} style={{ zIndex: modalZ(depth, 0) }} onClick={onClose} />
+      <section ref={box} className="pc-dialog pc-palette" data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }} role="dialog" aria-modal="true" aria-label={label}>
         <div className="pc-palette__search">
           <Icon name="search" />
           <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
@@ -1505,7 +1689,7 @@ export function Palette({ items, onPick, onClose, placeholder = "Type a command 
             onChange={e => { setQ(e.target.value); setAt(0); }} onKeyDown={onKey} />
           <Kbd>esc</Kbd>
         </div>
-        <div className="pc-palette__list" id={listId} role="listbox" aria-label="Results" ref={list}>
+        <div className="pc-palette__list" id={listId} role="listbox" aria-label="Results">
           {ordered.length === 0 && <p className="pc-palette__none">{empty}</p>}
           {groups.map(g => (
             <div key={g} role="group" aria-label={g}>
@@ -1586,7 +1770,7 @@ export interface TerminalProps {
   lines: TerminalLine[];
 }
 
-/** The terminal panel's frame: shell tabs in mono, then the lines on bg. The shell itself (xterm) goes in the body. */
+/** The terminal panel's frame: shell tabs in sans, then the lines on bg. The shell itself (xterm) goes in the body. */
 export function Terminal({ tabs = ["zsh"], tab = 0, onTab, onNew, onClose, cwd, lines }: TerminalProps) {
   return (
     <section className="pc-term" aria-label="Terminal">
@@ -1632,8 +1816,8 @@ export function Tooltip({ tip, children, side = "above" }: TooltipProps) {
   React.useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <span className="pc-tipwrap" onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
-      onKeyDown={e => { if (e.key === "Escape") hide(); }}>
-      {React.cloneElement(children as React.ReactElement<{ "aria-describedby"?: string }>, { "aria-describedby": id })}
+      onKeyDown={e => { if (e.key === "Escape") { if (shown && !e.defaultPrevented) e.preventDefault(); hide(); } }}>
+      {((el: React.ReactElement<{ "aria-describedby"?: string }>) => React.cloneElement(el, { "aria-describedby": [el.props["aria-describedby"], id].filter(Boolean).join(" ") }))(children as React.ReactElement<{ "aria-describedby"?: string }>)}
       <span role="tooltip" id={id} className={cx("pc-tip", side === "below" && "pc-tip--below")} hidden={!shown}>{tip}</span>
     </span>
   );
@@ -1665,7 +1849,7 @@ export function Toast({ tone = "info", title, children, action, onClose, life = 
   }, [tone, life, onClose]);
   return (
     <div className="pc-toast" data-tone={tone} role={tone === "bad" ? "alert" : "status"}>
-      <span className="pc-toast__glyph" aria-hidden="true">{tone === "bad" ? "✕" : tone === "good" ? "✓" : "○"}</span>
+      <span className="pc-toast__glyph" aria-hidden="true">{tone === "bad" ? "✕" : tone === "good" ? "✓" : null}</span>
       <div className="pc-toast__body"><b>{title}</b>{children && <p>{children}</p>}</div>
       {action}
       <Button variant="quiet" small icon="x" aria-label="Close" onClick={onClose} />
@@ -1716,13 +1900,13 @@ export interface ProgressProps {
   /** How far, out of max. */
   value: number;
   max?: number;
-  /** What is going on, in a mono label above the bar. */
+  /** What is going on, in a sans capitals label above the bar. */
   label?: React.ReactNode;
   /** The figure at the right: 62% by default, or your own words (14 of 22 files). */
   figure?: React.ReactNode;
 }
 
-/** A ruled bar for progress you can measure: an outlined track, a solid accent fill and the figure in mono. */
+/** A slim bar for progress you can measure: a soft rounded track, a solid accent fill and the figure in sans with even figures. */
 export function Progress({ value, max = 100, label, figure }: ProgressProps) {
   const pct = Math.max(0, Math.min(100, (value / max) * 100));
   return (
@@ -1732,7 +1916,7 @@ export function Progress({ value, max = 100, label, figure }: ProgressProps) {
       )}
       <div className="pc-progress__track" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}
         aria-label={typeof label === "string" ? label : undefined}>
-        <span className="pc-progress__fill" style={{ width: pct + "%" }} />
+        <span className="pc-progress__fill" style={{ transform: `scaleX(${pct / 100})` }} />
       </div>
     </div>
   );
@@ -1740,7 +1924,7 @@ export function Progress({ value, max = 100, label, figure }: ProgressProps) {
 
 const SPIN = ["◐", "◓", "◑", "◒"];
 
-/** A mono tick for work you can't measure: the run stamp's half circle, turning a quarter at a time. Still when motion is reduced. */
+/** A small ring for work you can't measure: an accent arc that turns round it. Still when motion is reduced. */
 export function Spinner({ label = "Working" }: { label?: string }) {
   const [i, setI] = React.useState(0);
   React.useEffect(() => {
@@ -1799,7 +1983,7 @@ export interface ProvenanceProps {
   facts?: Array<[React.ReactNode, React.ReactNode]>;
 }
 
-/** A mono stamp at the foot of crew work that says who wrote it: SCRIBE · SONNET · RUN 0142. Press it for the details. */
+/** A small sans stamp with the member's dot at the foot of crew work that says who wrote it: Scribe · Sonnet · Run 0142. Press it for the details. */
 export function Provenance({ crew, who, model, run, facts = [] }: ProvenanceProps) {
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
@@ -1836,7 +2020,7 @@ export interface EditedProps {
   onRevert?: () => void;
 }
 
-/** A small mono mark after crew work someone changed by hand, with a way back to what the crew wrote. */
+/** A small sans Edited tag after crew work someone changed by hand, with a way back to what the crew wrote. */
 export function Edited({ by = "you", when, original, onRevert }: EditedProps) {
   return (
     <span className="pc-edited">
@@ -1854,7 +2038,7 @@ export function Edited({ by = "you", when, original, onRevert }: EditedProps) {
 export interface BomRow {
   /** What was used: Files read, Tools, Tokens in. */
   item: React.ReactNode;
-  /** How much, right-aligned in mono. */
+  /** How much, right-aligned in sans with even figures. */
   qty: React.ReactNode;
   /** Which ones, in a few words. */
   note?: React.ReactNode;
@@ -1864,7 +2048,7 @@ export interface BillOfMaterialsProps {
   rows: BomRow[];
   /** The last row, under a field rule: what it cost. */
   total?: BomRow;
-  /** A mono id before BILL OF MATERIALS: RUN 0142. */
+  /** A quiet sans id after BILL OF MATERIALS: RUN 0142. */
   no?: React.ReactNode;
 }
 
@@ -1889,7 +2073,7 @@ export function BillOfMaterials({ rows, total, no }: BillOfMaterialsProps) {
 export interface GaugeProps {
   /** 0 to 1. */
   value: number;
-  /** A mono label: CONTEXT, WEEKLY. */
+  /** A sans capitals label: CONTEXT, WEEKLY. */
   label: React.ReactNode;
   /** The figure; 62% by default. */
   figure?: React.ReactNode;
@@ -1916,9 +2100,9 @@ export function Gauge({ value, label, figure, note, warn = 0.8, full = 0.95, sma
       </div>
       <div className="pc-gauge__scale" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)}
         aria-valuetext={`${fig}${state === "full" ? ", full" : state === "warn" ? ", filling" : ""}`} aria-label={typeof label === "string" ? label : undefined}>
-        <span className="pc-gauge__fill" style={{ width: v * 100 + "%" }} />
+        <span className="pc-gauge__clip"><span className="pc-gauge__fill" style={{ transform: `translateX(${(v - 1) * 100}%)` }} /></span>
         <span className="pc-gauge__warn" style={{ left: warn * 100 + "%" }} />
-        <span className="pc-gauge__needle" style={{ left: v * 100 + "%" }} />
+        <span className="pc-gauge__track"><span className="pc-gauge__needle" style={{ transform: `translateX(${v * 100}%)` }} /></span>
       </div>
       {!small && <div className="pc-gauge__nums" aria-hidden="true"><span>0</span><span>50</span><span>100</span></div>}
       {note && !small && <div className="pc-meta">{note}</div>}
@@ -2008,7 +2192,7 @@ export function Section({ n, title, children }: SectionProps) {
   );
 }
 
-/** A pointer to a section in running text: § 2, set in mono. */
+/** A pointer to a section in running text: § 2, set in accent sans. */
 export function SectionRef({ n }: { n: number | string }) {
   return <a className="pc-secref" href={"#sec-" + String(n).replace(/[^A-Za-z0-9_-]/g, "-")}>{"\u00A7"}{"\u00A0"}{n}</a>;
 }
@@ -2050,7 +2234,7 @@ export interface CiteProps {
   title: string;
 }
 
-/** A source marker in running text: its number in a small mono box, like a reference callout on a drawing. */
+/** A source marker in running text: its number in a small sans box on the accent tint, like a reference callout on a drawing. */
 export function Cite({ n, href, title }: CiteProps) {
   return <a className="pc-cite" href={href} title={title} aria-label={`Source ${n}: ${title}`}>{n}</a>;
 }
@@ -2062,7 +2246,7 @@ export function Cite({ n, href, title }: CiteProps) {
 export interface DisclosureProps {
   /** The line that opens it: Tool calls, Sources, Older steps. */
   summary: React.ReactNode;
-  /** Mono words at the right of the line: 6 calls. */
+  /** Quiet sans words at the right of the line: 6 calls. */
   meta?: React.ReactNode;
   defaultOpen?: boolean;
   /** Controlled: leave out to let it keep its own. */
@@ -2112,7 +2296,7 @@ export function ShowMore({ items, limit = 3, noun }: ShowMoreProps) {
       </ul>
       {rest > 0 && (
         <button type="button" className="pc-more__btn" aria-expanded={all} onClick={() => setAll(a => !a)}>
-          {all ? "Show fewer" : `Show ${rest} more${noun ? " " + noun : ""}`}
+          {all ? "Show less" : `Show ${rest} more${noun ? " " + noun : ""}`}<Icon name={all ? "chevronUp" : "chevron"} />
         </button>
       )}
     </div>
@@ -2126,7 +2310,7 @@ export function ShowMore({ items, limit = 3, noun }: ShowMoreProps) {
 export interface ComboOption {
   value: string;
   label: string;
-  /** Mono words at the right: a path, a count. */
+  /** Quiet sans words at the right: a path, a count. */
   meta?: React.ReactNode;
   /** A heading the option sits under. Options with the same group are drawn together, in the order the groups first appear. */
   group?: string;
@@ -2166,12 +2350,22 @@ export function Combobox({ label, options, value, onChange, placeholder, empty =
   hits.forEach(o => { const g = o.group ?? ""; if (!order.includes(g)) order.push(g); });
   const shown = order.flatMap(g => hits.filter(o => (o.group ?? "") === g));
   React.useEffect(() => { setText(shownValue); }, [shownValue]);
+  // The row to start on when the list opens: the saved choice, in the order the list draws it, so Enter alone keeps it.
+  // With freeText no row is active until the arrows pick one.
+  const startAt = () => { if (freeText) return -1; const i = shown.findIndex(o => o.value === value); return i < 0 ? 0 : i; };
+  const openList = () => { if (!open) { setOpen(true); setActive(startAt()); } };
+  // A filter or a new options list can leave the active row past the end.
+  React.useEffect(() => { if (active >= shown.length) setActive(freeText || !shown.length ? -1 : 0); }, [shown.length]);
+  // Keep the active row in view in a long list.
+  React.useEffect(() => {
+    if (open && active >= 0) document.getElementById(id + "-" + active)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, active, id]);
   const pick = (o: ComboOption) => { onChange(o.value); setText(o.label); setOpen(false); };
   const putBack = () => setText(shownValue);
   const onKey = (ev: React.KeyboardEvent<HTMLInputElement>) => {
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
-      if (!open) { setOpen(true); setActive(Math.max(freeText ? -1 : 0, shown.findIndex(o => o.value === value))); return; }
+      if (!open) { openList(); return; }
       const step = ev.key === "ArrowDown" ? 1 : -1, n = Math.max(1, shown.length);
       setActive(a => (a < 0 ? (step > 0 ? 0 : n - 1) : (a + step + n) % n));
     } else if (ev.key === "Enter") {
@@ -2191,7 +2385,7 @@ export function Combobox({ label, options, value, onChange, placeholder, empty =
       <input className="pc-input pc-combo__input" role="combobox" aria-label={label} aria-expanded={open} aria-controls={id} aria-autocomplete="list"
         aria-activedescendant={open && active >= 0 && shown[active] ? id + "-" + active : undefined} value={text} placeholder={placeholder}
         onChange={e => { setText(e.target.value); setOpen(true); setActive(freeText ? -1 : 0); }} onKeyDown={onKey}
-        onFocus={() => setOpen(true)} onBlur={() => { setOpen(false); if (!freeText) putBack(); }} />
+        onFocus={openList} onBlur={() => { setOpen(false); if (!freeText) putBack(); }} />
       {!freeText && <Icon name="chevron" className="pc-combo__chev" />}
       <ul className="pc-combo__list" id={id} role="listbox" hidden={!open || (freeText && !q && !shown.length)} aria-label={label}>
         {shown.length === 0 && !freeText && <li className="pc-combo__empty" role="presentation">{empty}</li>}
@@ -2199,7 +2393,7 @@ export function Combobox({ label, options, value, onChange, placeholder, empty =
           <React.Fragment key={o.value}>
             {o.group && (i === 0 || shown[i - 1].group !== o.group) && <li className="pc-combo__group" role="presentation">{o.group}</li>}
             <li id={id + "-" + i} role="option" aria-selected={o.value === value} data-active={i === active || undefined}
-              className="pc-combo__opt" onMouseDown={e => { e.preventDefault(); pick(o); }} onMouseEnter={() => setActive(i)}>
+              className="pc-combo__opt" onMouseDown={e => { e.preventDefault(); pick(o); }} onMouseMove={() => { if (active !== i) setActive(i); }}>
               <Icon name="check" className="pc-tick" />
               <span className="pc-combo__label">{mark(o.label)}</span>
               {o.meta && <span className="pc-meta">{o.meta}</span>}
@@ -2407,6 +2601,23 @@ export function ContextMenu({ children, menu, label, className }: ContextMenuPro
 // Modals: one stack for Dialog, Confirm, Palette, Overlay and a modal Sheet
 // ---------------------------------------------------------------------------
 
+/** For a panel that isn't modal (a Drawer, a side Sheet): when it closes, focus goes back to what opened it, if focus was inside the panel or nowhere. */
+export function useRestoreFocus(on = true) {
+  React.useEffect(() => {
+    if (!on) return;
+    const before = document.activeElement as HTMLElement | null;
+    return () => {
+      const now = document.activeElement;
+      if (before && document.contains(before) && (!now || now === document.body || !document.contains(now))) before.focus?.();
+    };
+  }, [on]);
+}
+
+/** App patch (parts-sync.ts): the page layers its modals itself (styles/dialog.css), so a part's modal isn't placed by its depth. */
+export function modalZ(_depth: number, _layer: 0 | 1 = 1): number | undefined {
+  return undefined;
+}
+
 // App patch (parts-sync.ts): the page has one stack, hooks/useModal.ts, which the app's own overlays
 // (Settings, Orbit, Trail, Constellation, Standup) are on too, so only the top one takes Escape.
 /** Puts a modal on the page's one stack: only the top one takes Escape and keeps Tab inside itself. Focus goes back where it was when it closes. Returns its depth (0 for the first). */
@@ -2420,7 +2631,7 @@ export function useModal(box: React.RefObject<HTMLElement | null>, onClose: () =
 
 export interface OverlayProps {
   title: React.ReactNode;
-  /** A mono id before the title. */
+  /** A quiet sans id before the title. */
   no?: React.ReactNode;
   onClose: () => void;
   /** Buttons in the head, before Close. */
@@ -2432,18 +2643,18 @@ export interface OverlayProps {
   contained?: boolean;
 }
 
-/** A whole screen over the app for a place you go and come back from: Settings, Orbit, Trail, Constellation, Standup. Page-coloured, a ruled head with Close and Esc, and an optional nav down the left. */
+/** A whole screen over the app for a place you go and come back from: Settings, Orbit, Trail, Constellation, Standup. Page-coloured, a ruled head with an X to close (Esc does too), and an optional nav down the left. */
 export function Overlay({ title, no, onClose, actions, nav, children, contained }: OverlayProps) {
   const box = React.useRef<HTMLDivElement>(null);
   const id = React.useId();
-  useModal(box, onClose);
+  const depth = useModal(box, onClose);
   React.useEffect(() => { (box.current?.querySelector(".pc-overlay__body")?.querySelector<HTMLElement>(FOCUSABLE) ?? box.current)?.focus(); }, []);
   return (
-    <div ref={box} className={cx("pc-overlay", contained && "pc-overlay--contained")} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
+    <div ref={box} className={cx("pc-overlay", contained && "pc-overlay--contained")} style={{ zIndex: modalZ(depth) }} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
       <header className="pc-overlay__head">
         {no !== undefined && <span className="pc-no">{no}</span>}
         <h1 className="pc-overlay__title" id={id}>{title}</h1>
-        <div className="pc-overlay__actions">{actions}<Button variant="quiet" small icon="x" onClick={onClose} kbd="Esc">Close</Button></div>
+        <div className="pc-overlay__actions">{actions}<Button variant="quiet" icon="x" aria-label="Close" title="Close (Esc)" onClick={onClose} /></div>
       </header>
       <div className="pc-overlay__main">
         {nav && <nav className="pc-overlay__nav">{nav}</nav>}
@@ -2460,7 +2671,7 @@ export function Overlay({ title, no, onClose, actions, nav, children, contained 
 export interface SheetProps {
   title: React.ReactNode;
   no?: React.ReactNode;
-  /** Mono facts under the title: size, kind, when. */
+  /** Sans facts under the title: size, kind, when. */
   meta?: React.ReactNode[];
   onClose: () => void;
   /** right (default) or left. */
@@ -2476,15 +2687,17 @@ export interface SheetProps {
   children?: React.ReactNode;
 }
 
-/** A panel in from the side for a file, a ticket or a feed item. The Drawer's frame without the crew member's square. */
+/** A panel in from the side for a file, a ticket or a feed item. The Drawer's frame without the crew member's ring. */
 export function Sheet({ title, no, meta, onClose, side = "right", width = 480, actions, tabs, foot, modal, children }: SheetProps) {
   const box = React.useRef<HTMLElement>(null);
   const id = React.useId();
-  useModal(box, onClose, !!modal);
+  const depth = useModal(box, onClose, !!modal);
+  // A side panel that isn't modal still hands focus back to what opened it when it closes.
+  useRestoreFocus(!modal);
   return (
     <>
-      {modal && <div className="pc-scrim" onClick={onClose} />}
-      <aside ref={box} className="pc-sheet" data-side={side} style={{ width }} role={modal ? "dialog" : "complementary"} aria-modal={modal || undefined}
+      {modal && <div className="pc-scrim" style={{ zIndex: modalZ(depth, 0) }} onClick={onClose} />}
+      <aside ref={box} className="pc-sheet" data-side={side} style={{ width, zIndex: modal ? modalZ(depth) : undefined }} role={modal ? "dialog" : "complementary"} aria-modal={modal || undefined}
         aria-labelledby={id} tabIndex={-1} onKeyDown={e => { if (!modal && e.key === "Escape") onClose(); }}>
         <header className="pc-sheet__head">
           <div className="pc-sheet__titles">
@@ -2555,16 +2768,18 @@ export interface SliderProps {
   step?: number;
   /** Its name for screen readers, when no Field label wraps it. */
   label?: string;
-  /** How the value reads at the right, in mono: 14 px, 0:42, 80%. Return null to hide it. */
+  /** How the value reads at the right, in sans with even figures: 14 px, 0:42, 80%. Return null to hide it. */
   format?: (value: number) => React.ReactNode;
-  /** Ticks under the track, with optional mono labels. */
+  /** Ticks under the track, with optional small sans labels. */
   marks?: Array<number | { value: number; label: React.ReactNode }>;
   disabled?: boolean;
   id?: string;
+  /** Keep the formatted value for screen readers but don't draw it, when the value is shown somewhere else. */
+  hideValue?: boolean;
 }
 
-/** A ruled track filled with the accent up to a square handle, its value in mono at the right. Arrow keys step, Page keys jump, Home and End go to the ends. */
-export function Slider({ value, onChange, min = 0, max = 100, step = 1, label, format, marks, disabled, id }: SliderProps) {
+/** A track filled with the accent up to its handle, its value in sans with even figures at the right. Arrow keys step, Page keys jump, Home and End go to the ends. */
+export function Slider({ value, onChange, min = 0, max = 100, step = 1, label, format, marks, disabled, id, hideValue }: SliderProps) {
   const span = max - min || 1;
   const at = (v: number) => Math.max(0, Math.min(100, ((v - min) / span) * 100));
   const shown = format ? format(value) : value;
@@ -2573,7 +2788,7 @@ export function Slider({ value, onChange, min = 0, max = 100, step = 1, label, f
     <span className={cx("pc-slider", marks && "pc-slider--marks")} style={{ "--pct": at(value) + "%" } as React.CSSProperties}>
       <input type="range" className="pc-slider__input" id={id} min={min} max={max} step={step} value={value} disabled={disabled}
         aria-label={label} aria-valuetext={typeof shown === "string" ? shown : undefined} onChange={e => onChange(Number(e.target.value))} />
-      {shown !== null && <output className="pc-slider__value">{shown}</output>}
+      {shown !== null && !hideValue && <output className="pc-slider__value">{shown}</output>}
       {marks && (
         <span className="pc-slider__marks" aria-hidden="true">
           {marks.map(m => { const v = typeof m === "number" ? m : m.value; const l = typeof m === "number" ? null : m.label;
@@ -2600,7 +2815,7 @@ export interface TimeInputProps {
   disabled?: boolean;
 }
 
-/** A time in one box, as hour, minute and AM/PM parts in mono. Arrows change the focused part, digits type it, A and P set the half of the day, left and right move between parts. */
+/** A time in one box, as hour, minute and AM/PM parts in sans with even figures. Arrows change the focused part, digits type it, A and P set the half of the day, left and right move between parts. */
 export function TimeInput({ value, onChange, label = "Time", hour12 = true, step = 5, disabled }: TimeInputProps) {
   const [h, m] = (/^\d{1,2}:\d{2}$/.test(value) ? value : "00:00").split(":").map(Number);
   const typed = React.useRef({ part: "", text: "", at: 0 });
@@ -2703,9 +2918,12 @@ export function SwatchPicker({ options = CREW_SWATCHES, value, onChange, label, 
 // ---------------------------------------------------------------------------
 
 export interface FileDropProps {
+  /** The files that fit `accept` (and `multiple`), from the picker or a drop. */
   onFiles: (files: File[]) => void;
-  /** As on an input: image/*, .zip. */
+  /** As on an input: image/*, .zip. A drop is checked against it the same way as a pick, since the picker can still be set to all files. */
   accept?: string;
+  /** The files left out because they didn't fit `accept`. The well also says which, and why, until the next pick or drop. */
+  onRejected?: (files: File[]) => void;
   multiple?: boolean;
   /** Big words in the well. */
   title?: React.ReactNode;
@@ -2717,10 +2935,27 @@ export interface FileDropProps {
   disabled?: boolean;
 }
 
-/** A well to drop files on, with a button that opens the picker. While files hang over it the dashed edge turns into a 2px accent line. */
-export function FileDrop({ onFiles, accept, multiple = true, title = "Drop files here", hint, buttonLabel = "Choose files", compact, disabled }: FileDropProps) {
+/** Whether a file fits an accept string as an input reads it: extensions (.md), exact types (text/plain) and families (image/*). An empty accept takes anything. */
+export function fileFits(file: File, accept?: string): boolean {
+  const rules = (accept ?? "").split(",").map(r => r.trim().toLowerCase()).filter(Boolean);
+  if (!rules.length) return true;
+  const name = file.name.toLowerCase(), type = (file.type || "").toLowerCase();
+  return rules.some(r => r.startsWith(".") ? name.endsWith(r) : r.endsWith("/*") ? type.startsWith(r.slice(0, -1)) : type === r);
+}
+
+/** A well to drop files on, with a button that opens the picker. While files hang over it the dashed edge turns into a 2px accent line. Picks and drops go through one check against `accept`. */
+export function FileDrop({ onFiles, onRejected, accept, multiple = true, title = "Drop files here", hint, buttonLabel = "Choose files", compact, disabled }: FileDropProps) {
   const input = React.useRef<HTMLInputElement>(null);
   const [over, setOver] = React.useState(false);
+  const [left, setLeft] = React.useState<File[]>([]);
+  const take = (all: File[]) => {
+    const fit = all.filter(f => fileFits(f, accept)), out = all.filter(f => !fileFits(f, accept));
+    setLeft(out);
+    if (out.length) onRejected?.(out);
+    const use = multiple ? fit : fit.slice(0, 1);
+    if (use.length) onFiles(use);
+  };
+  const leftWords = left.length > 0 && `Left out ${left.length === 1 ? left[0].name : `${left.length} files`}: only ${(accept ?? "").split(",").map(r => r.trim()).filter(Boolean).join(", ")} can go in. Choose another file.`;
   const depth = React.useRef(0);
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
   const drag = {
@@ -2729,11 +2964,11 @@ export function FileDrop({ onFiles, accept, multiple = true, title = "Drop files
     onDragLeave: () => { depth.current = Math.max(0, depth.current - 1); if (!depth.current) setOver(false); },
     onDrop: (e: React.DragEvent) => {
       if (disabled || !hasFiles(e)) return; e.preventDefault(); depth.current = 0; setOver(false);
-      const files = Array.from(e.dataTransfer.files); if (files.length) onFiles(multiple ? files : files.slice(0, 1));
+      const files = Array.from(e.dataTransfer.files); if (files.length) take(files);
     },
   };
   const picker = <input ref={input} type="file" hidden accept={accept} multiple={multiple} disabled={disabled}
-    onChange={e => { const f = Array.from(e.target.files ?? []); if (f.length) onFiles(f); e.target.value = ""; }} />;
+    onChange={e => { const f = Array.from(e.target.files ?? []); if (f.length) take(f); e.target.value = ""; }} />;
   if (compact) return (
     <span className={cx("pc-drop", "pc-drop--compact")} data-over={over || undefined} {...drag}>
       <Button variant="quiet" small icon="plus" disabled={disabled} onClick={() => input.current?.click()}>{buttonLabel}</Button>{picker}
@@ -2744,6 +2979,7 @@ export function FileDrop({ onFiles, accept, multiple = true, title = "Drop files
       <Icon name="file" className="pc-drop__icon" />
       <span className="pc-drop__title">{over ? "Let go to add them" : title}</span>
       {hint && <span className="pc-hint">{hint}</span>}
+      {leftWords && <span className="pc-drop__left" role="alert">{leftWords}</span>}
       <Button small disabled={disabled} onClick={() => input.current?.click()}>{buttonLabel}</Button>
       {picker}
     </div>
@@ -2795,10 +3031,10 @@ export function TagList({ children, label }: { children: React.ReactNode; label?
 export interface Suggestion {
   id: string;
   label: string;
-  /** Mono words at the right: a role, what the command does. */
+  /** Quiet sans words at the right: a role, what the command does. */
   meta?: React.ReactNode;
   icon?: IconName;
-  /** Shows the crew member's square. */
+  /** Shows the crew member's line mark, or their round dot. */
   crew?: Crew;
 }
 
@@ -2893,6 +3129,7 @@ export const RichInput = React.forwardRef<RichInputHandle, RichInputProps>(funct
     }
   }, []);
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (q && list.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive(a => (a + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(list[Math.min(active, list.length - 1)]); return; }
@@ -2914,7 +3151,9 @@ export const RichInput = React.forwardRef<RichInputHandle, RichInputProps>(funct
           {list.map((s, i) => (
             <li key={s.id} id={`${id}-${i}`} role="option" aria-selected={i === active} className="pc-suggest__opt"
               onMouseDown={e => { e.preventDefault(); pick(s); }} onMouseEnter={() => setActive(i)}>
-              {s.crew ? <span className="pc-suggest__mark" data-crew={s.crew} /> : s.icon ? <Icon name={s.icon} /> : <span className="pc-suggest__sigil">{q?.kind === "command" ? "/" : "@"}</span>}
+              {s.crew ? (CREW_MARKS[s.crew]
+                ? <svg className="pc-suggest__mark" data-crew={s.crew} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{CREW_MARKS[s.crew]}</svg>
+                : <span className="pc-suggest__mark pc-suggest__mark--dot" data-crew={s.crew} />) : s.icon ? <Icon name={s.icon} /> : <span className="pc-suggest__sigil">{q?.kind === "command" ? "/" : "@"}</span>}
               <span className="pc-suggest__label">{s.label}</span>
               {s.meta && <span className="pc-meta">{s.meta}</span>}
             </li>
@@ -2989,7 +3228,7 @@ export interface TreeNode {
   label: React.ReactNode;
   /** Default: folder for a node with children, file for one without. */
   icon?: IconName;
-  /** Mono words at the right: a count, a size, a status. */
+  /** Quiet sans words at the right: a count, a size, a status. */
   meta?: React.ReactNode;
   children?: TreeNode[];
 }
@@ -3067,7 +3306,7 @@ export interface PagerProps {
   nextLabel?: string;
 }
 
-/** Previous, where you are, next. The middle reads "3 of 12" in mono, or the words you give it. */
+/** Previous, where you are, next. The middle reads "3 of 12" in sans with even figures, or the words you give it. */
 export function Pager({ page, pages, onPage, of, label = "Pages", prevLabel = "Previous", nextLabel = "Next" }: PagerProps) {
   return (
     <nav className="pc-pager" aria-label={label}>
@@ -3107,7 +3346,7 @@ export function Breadcrumb({ items, label = "Breadcrumb" }: { items: Crumb[]; la
 
 export interface Step {
   label: React.ReactNode;
-  /** Mono words under the label: a time, a count. */
+  /** Quiet sans words under the label: a time, a count. */
   meta?: React.ReactNode;
   /** Overrides what current works out. */
   state?: "done" | "current" | "todo" | "blocked";
@@ -3253,7 +3492,7 @@ export interface CalEvent {
   end: string;
   title: React.ReactNode;
   crew?: Crew;
-  /** Mono words under the time. */
+  /** Quiet sans words after the time, on its line. */
   meta?: React.ReactNode;
 }
 
@@ -3344,7 +3583,7 @@ const partColour = (p: ChartPart, i: number) => p.color ?? (p.crew ? `var(--c-${
 export interface StackedBarProps {
   parts: ChartPart[];
   label: React.ReactNode;
-  /** How a value reads in mono. Default: the number. */
+  /** How a value reads in sans with even figures. Default: the number. */
   format?: (value: number) => string;
   /** Words after the total: runs, hours. */
   unit?: string;
@@ -3383,7 +3622,7 @@ export interface BarListProps {
   format?: (value: number) => string;
 }
 
-/** A ranked list: the name, a ruled track filled to its share, and the number in mono. Reads well at any length, unlike a pie. */
+/** A ranked list: the name, a bar filled to its share, and the number in sans with even figures. Reads well at any length, unlike a pie. */
 export function BarList({ items, label, max, format = v => String(v) }: BarListProps) {
   const top = max ?? Math.max(1, ...items.map(i => i.value));
   return (
@@ -3404,12 +3643,12 @@ export function BarList({ items, label, max, format = v => String(v) }: BarListP
 // ---------------------------------------------------------------------------
 
 export interface StatProps {
-  /** Mono capitals over the number. */
+  /** What the number counts, in a line under it: 63, then Runs. */
   label: React.ReactNode;
   value: React.ReactNode;
   /** Small words after the number: runs, h, %. */
   unit?: React.ReactNode;
-  /** A change, in mono under the number: +12 this week. */
+  /** A change, in small sans under the number: +12 this week. */
   delta?: React.ReactNode;
   /** good (green), bad (red) or plain (default). The words still say which way it went. */
   tone?: "good" | "bad" | "plain";
@@ -3417,12 +3656,12 @@ export interface StatProps {
   foot?: React.ReactNode;
 }
 
-/** One big number with a mono label over it, for a stats page or a thread's head. */
+/** One big number with what it counts under it, for a stats page or a thread's head. */
 export function Stat({ label, value, unit, delta, tone = "plain", foot }: StatProps) {
   return (
     <div className="pc-stat">
-      <span className="pc-stat__label">{label}</span>
       <span className="pc-stat__value">{value}{unit && <span className="pc-stat__unit">{unit}</span>}</span>
+      <span className="pc-stat__label">{label}</span>
       {delta && <span className="pc-stat__delta" data-tone={tone}>{delta}</span>}
       {foot && <span className="pc-stat__foot">{foot}</span>}
     </div>
@@ -3440,23 +3679,23 @@ export function StatRow({ children, label }: { children: React.ReactNode; label?
 
 export interface CrewMarkProps {
   crew: Crew;
-  /** Their name: said to screen readers and shown on hover, since the square alone says nothing. */
+  /** Their name: said to screen readers and shown on hover, since the ring alone says nothing. */
   label: string;
-  /** 12, 16 (default), 24, 32 or 40. */
+  /** 12, 16 (default), 24, 32 or 40: drawn as the nearest ring the app has (22, 22, 22, 30, 44). */
   size?: 12 | 16 | 24 | 32 | 40;
-  /** A letter in the square, from 24px up. */
+  /** A letter in the ring for a member with no drawing (anyone outside the six). */
   initial?: string;
-  /** working (a notch in the corner), held (hatched), off (outlined, no fill). */
+  /** working (a small green dot on the ring), held (the ring in accent), off (a plain border-strong ring). */
   state?: "working" | "held" | "off";
 }
 
-/** A crew member's square on its own, where there's no room for the name: the crew strip, a memory rail, a drawer's head. */
+const MARK_RING: Record<NonNullable<CrewMarkProps["size"]>, AvatarSize> = { 12: 22, 16: 22, 24: 22, 32: 30, 40: 44 };
+
+/** A crew member's ring on its own, where there's no room for the name: the crew strip, a memory rail, a drawer's head. */
 export function CrewMark({ crew, label, size = 16, initial, state }: CrewMarkProps) {
   return (
-    <span className="pc-mark" data-crew={crew} data-state={state} role="img" aria-label={state ? `${label}, ${state}` : label} title={label}
-      style={{ width: size, height: size }}>
-      {initial && size >= 24 && <span className="pc-mark__initial" style={{ fontSize: Math.round(size * 0.45) }}>{initial.slice(0, 1)}</span>}
-    </span>
+    <Avatar crew={crew} label={state ? `${label}, ${state}` : label} size={MARK_RING[size] ?? 22} initial={initial ?? label}
+      className="pc-mark" data-state={state} title={label} />
   );
 }
 
@@ -3475,7 +3714,7 @@ export interface MediaItem {
   kind?: "image" | "video";
   poster?: string;
   caption?: React.ReactNode;
-  /** Mono facts: size, when. */
+  /** Quiet sans facts: size, when. */
   meta?: React.ReactNode;
 }
 
@@ -3533,7 +3772,7 @@ export interface ImageGridProps {
   min?: number;
 }
 
-/** Thumbnails in a ruled grid, 4:3 and cropped to fill; a clip says VIDEO in mono. Press one to open it in the viewer. */
+/** Thumbnails in a ruled grid, 4:3 and cropped to fill; a clip says VIDEO in a small sans tag. Press one to open it in the viewer. */
 export function ImageGrid({ items, onOpen, label, min = 132 }: ImageGridProps) {
   return (
     <ul className="pc-imagegrid" aria-label={label} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))` }}>
@@ -3558,7 +3797,7 @@ export interface ConsoleLine {
   /** in (what was typed), out (its answer), log, info, warn or error. */
   kind: "in" | "out" | "log" | "info" | "warn" | "error";
   text: string;
-  /** Mono at the right: file and line. */
+  /** Small sans at the right: file and line. */
   source?: string;
 }
 
@@ -3646,7 +3885,7 @@ export function CodeEditor({ value, onChange, filename, language, dirty, readOnl
   const onKey = (ev: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const el = ev.currentTarget, s = el.selectionStart, e = el.selectionEnd, pad = " ".repeat(tabSize);
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); onSave?.(); return; }
-    if (ev.key === "Escape") { free.current = true; return; }
+    if (ev.key === "Escape") { if (!free.current && !ev.defaultPrevented) { free.current = true; ev.preventDefault(); } return; }
     if (readOnly) return;
     if (ev.key === "Tab" && !free.current) {
       ev.preventDefault();
@@ -3709,7 +3948,7 @@ export interface MediaControlsProps {
 
 const mmss = (s: number) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(r).padStart(2, "0"); };
 
-/** Play and pause in the one filled button, skip back and on either side, a Slider to scrub with the times in mono, and the speed. For Read aloud and clips. */
+/** Play and pause in the one filled button, skip back and on either side, a Slider to scrub with the times in sans with even figures, and the speed. For Read aloud and clips. */
 export function MediaControls({ playing, onPlay, onPause, position, duration, onSeek, rate = 1, onRate, rates = [0.75, 1, 1.25, 1.5, 2], skip = 10, title, label = "Player" }: MediaControlsProps) {
   return (
     <div className="pc-media" role="group" aria-label={label}>
@@ -3720,8 +3959,9 @@ export function MediaControls({ playing, onPlay, onPause, position, duration, on
       </span>
       <span className="pc-media__scrub">
         {title && <span className="pc-media__title">{title}</span>}
-        <Slider value={position} min={0} max={Math.max(1, duration)} step={1} label="Position" onChange={onSeek} format={v => `${mmss(v)} / ${mmss(duration)}`} />
+        <Slider value={position} min={0} max={Math.max(1, duration)} step={1} label="Position" onChange={onSeek} format={v => `${mmss(v)} / ${mmss(duration)}`} hideValue />
       </span>
+      <span className="pc-media__time" aria-hidden="true">{mmss(position)} / {mmss(duration)}</span>
       {onRate && <Button variant="outline" small aria-label={`Speed ${rate} times`} onClick={() => onRate(rates[(rates.indexOf(rate) + 1) % rates.length] ?? 1)}>{rate}×</Button>}
     </div>
   );
@@ -3744,11 +3984,11 @@ export function LoadingBar({ label = "Loading", active = true }: { label?: strin
 export interface Shot {
   id: string;
   src: string;
-  /** Mono time: 0:04. */
+  /** The time in sans with even figures: 0:04. */
   at: string;
   /** What happened then. */
   label?: string;
-  /** A mono flag on the frame. */
+  /** A small sans flag on the frame. */
   flag?: "click" | "nav" | "error";
 }
 
@@ -3782,6 +4022,22 @@ export interface RedactorProps {
   boxes: RedactBox[];
   onChange: (boxes: RedactBox[]) => void;
   label?: string;
+}
+
+/** Burns the boxes into a copy of the picture and returns that copy as a file, so what's hidden is gone from the pixels and not just covered on screen. Send this file, never the original. The picture must be from the same origin or allow CORS, or the canvas can't be read. */
+export async function flattenRedactions(src: string, boxes: RedactBox[], type = "image/png"): Promise<Blob> {
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.src = src;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+  const g = canvas.getContext("2d");
+  if (!g) throw new Error("No 2D canvas here");
+  g.drawImage(img, 0, 0);
+  g.fillStyle = "#000";
+  for (const b of boxes) g.fillRect(Math.floor(b.x * canvas.width), Math.floor(b.y * canvas.height), Math.ceil(b.w * canvas.width) + 1, Math.ceil(b.h * canvas.height) + 1);
+  return await new Promise<Blob>((ok, fail) => canvas.toBlob(b => b ? ok(b) : fail(new Error("Couldn't make the picture")), type));
 }
 
 /** A screenshot to hide things on before it's sent: drag over anything private and a solid block covers it. Each block has its own remove button; Undo and Clear sit in the head. */
@@ -3863,5 +4119,1829 @@ export function TipPoint({ tip, x, y, children, shown }: TipPointProps) {
       onMouseEnter={show} onMouseLeave={shown ? undefined : hide} onFocus={show} onBlur={shown ? undefined : hide} onKeyDown={e => { if (e.key === "Escape") hide(); }}>
       {children ?? <circle cx={x} cy={y} r={8} className="pc-tippoint__hit" />}
     </g>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-77 Avatar
+// ---------------------------------------------------------------------------
+
+/** The six crew members' line drawings under the default Guild pack (ui/src/config/marks.tsx): paths in a 24-unit box. */
+export const CREW_MARKS: Partial<Record<Crew, React.ReactNode>> = {
+  quartermaster: <><circle cx="12" cy="12" r="8.8" /><path d="M15.9 8.1 L13.6 13.6 L8.1 15.9 L10.4 10.4 Z" /></>,
+  scout: <g transform="translate(0.5 0)"><path d="M7 3.5 C16.5 6.5 16.5 17.5 7 20.5" /><path d="M7 3.5 V20.5" /><path d="M2.5 12 H20.5 M17.5 9 L20.5 12 L17.5 15" /></g>,
+  scribe: <><path d="M20 4 C12 4.5 7 9 6 17 C13.5 16.5 19 12 20 4 Z" /><path d="M3.8 20.2 L13 11" /></>,
+  artificer: <g transform="translate(-0.8 0.9) rotate(40 12 12)"><rect x="6" y="3.5" width="12" height="6" rx="1.5" /><path d="M12 9.5 V20.5" /></g>,
+  warden: <><path d="M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z" /><path d="M8.8 11.9 L11.2 14.3 L15.4 9.9" /></>,
+  wizard: <g transform="translate(-0.25 0.5)"><path d="M4 20 L14.5 9.5" /><path d="M17.5 3 V8 M15 5.5 H20" /><path d="M19.5 11.5 V13.5 M18.5 12.5 H20.5" /></g>,
+};
+
+/** The ring sizes the app draws: 22 in the crew bar, 30 beside a message, 34 in a Settings or Memory rail, 44 on its own, 56 in a drawer's head. */
+export type AvatarSize = 22 | 30 | 34 | 44 | 56;
+
+export interface AvatarProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, "children"> {
+  crew: Crew;
+  /** Their name, read out. Leave it out where the name is written beside the ring. */
+  label?: string;
+  /** 22, 30, 34, 44 (default) or 56. */
+  size?: AvatarSize;
+  /** Paths in a 24-unit box to draw in place of the default mark, as a theme pack draws them. */
+  mark?: React.ReactNode;
+  /** Anything else to show in the ring instead of a drawing, such as an img. */
+  picture?: React.ReactNode;
+  /** Shown when there is no drawing (a member you added). */
+  emoji?: string;
+  /** Shown when there is no drawing and no emoji. Defaults to the label's first letter. */
+  initial?: string;
+  /** App patch (parts-sync.ts). Drawn over the ring, inside it: a costume. */
+  over?: React.ReactNode;
+}
+
+/** A crew member's picture: their line-drawn mark in their colour, inside a ring of that colour. */
+export function Avatar({ crew, label, size = 44, mark, picture, emoji, initial, over, className, ...rest }: AvatarProps) {
+  const drawing = mark ?? CREW_MARKS[crew];
+  const letter = (initial ?? label ?? "").trim().slice(0, 1).toUpperCase();
+  return (
+    <span {...rest} className={cx("pc-avatar", size !== 44 && "pc-avatar--" + size, className)} data-crew={crew}
+      role={label ? "img" : undefined} aria-label={label || undefined} aria-hidden={label ? undefined : true}>
+      {picture != null ? <span className="pc-avatar__pic">{picture}</span>
+        : drawing ? <svg className="pc-avatar__mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{drawing}</svg>
+        : emoji ? <span className="pc-avatar__emoji">{emoji}</span>
+        : <span className="pc-avatar__initial">{letter}</span>}
+      {over}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-78 Crew bar
+// ---------------------------------------------------------------------------
+
+export type CrewBarStatus = "idle" | "active" | "waiting";
+
+export interface CrewBarMember {
+  id: string;
+  crew: Crew;
+  name: string;
+  status: CrewBarStatus;
+  /** What they're doing (or last did). Defaults: "Working…", "Waiting for your OK", "At camp". */
+  line?: string;
+  level: number;
+  /** Short model name, as the app prints it: "sonnet", "opus", "Auto". */
+  model: string;
+  effort: string;
+  /** The model was changed from the crew default: an accent dot before it. */
+  custom?: boolean;
+  /** Paths in a 24-unit box for the ring, as on Avatar. */
+  mark?: React.ReactNode;
+  /** Anything else for the ring, such as an img, as on Avatar. */
+  picture?: React.ReactNode;
+  emoji?: string;
+  /** App patch (parts-sync.ts). A class for the row and its ring: the colour of a member you added. */
+  className?: string;
+  /** App patch (parts-sync.ts). After the name: how many they have out, when it's more than one. */
+  count?: React.ReactNode;
+  /** App patch (parts-sync.ts). The title of the row's button, in place of the part's own. */
+  title?: string;
+  /** App patch (parts-sync.ts). Drawn over the ring: a costume. */
+  over?: React.ReactNode;
+  /** App patch (parts-sync.ts). After the level on a card: Edit, for a member you added. */
+  tools?: React.ReactNode;
+}
+
+export interface CrewBarProps {
+  members: CrewBarMember[];
+  /** Opened up into cards (level, model, status line), or the slim strip. */
+  opened?: boolean;
+  onToggle?: () => void;
+  /** Opens a member's page. */
+  onOpen?: (id: string) => void;
+  /** Opens the model picker under the card's model line. */
+  onPickModel?: (id: string, anchor: HTMLElement) => void;
+  /** The member whose model picker is open. */
+  pickerFor?: string | null;
+  onAdd?: () => void;
+  /** The pack's word for the crew. */
+  label?: string;
+}
+
+const CREW_SAYS = (m: CrewBarMember) => m.status === "active" ? (m.line || "Working…") : m.status === "waiting" ? (m.line || "Waiting for your OK") : (m.line || "At camp");
+
+/** The crew across the top: a slim strip of names, or cards with level, model and what each is doing, and the Crew rail that folds it. */
+export function CrewBar({ members, opened = false, onToggle, onOpen, onPickModel, pickerFor, onAdd, label = "Crew" }: CrewBarProps) {
+  const out = members.filter(m => m.status !== "idle").length;
+  const word = label.toLowerCase();
+  return (
+    <div className="pc-crewbar">
+      <div className="pc-crewbar__area">
+        <div className={cx("pc-crewbar__half", opened && "pc-crewbar__half--opened")}>
+          {opened && <div className="pc-crewbar__head"><span>{label}</span><span className="pc-crewbar__tally">{members.length}{out > 0 && ` · ${out} out`}</span></div>}
+          <section className={cx("pc-crewbar__list", !opened && "pc-crewbar__list--slim")} aria-label={`The ${word}`}>
+            {members.map(m => {
+              const says = CREW_SAYS(m);
+              const lv = `Lv ${m.level}`;
+              return (
+                <div key={m.id} className={cx("pc-crewbar__member", m.className)} data-crew={m.crew} data-status={m.status}>
+                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} className={m.className} over={m.over} />
+                  <div className="pc-crewbar__main">
+                    <div className="pc-crewbar__name">
+                      <span>{m.name}</span>{m.count}
+                      <span className="pc-crewbar__level">{lv}</span>{opened && m.tools}
+                    </div>
+                    <button type="button" className={cx("pc-crewbar__model", m.custom && "pc-crewbar__model--custom")}
+                      title={m.custom ? "Custom model (click to change)" : "Change model"} aria-label={`${m.name}'s model, ${m.model} · ${m.effort}: change it`}
+                      aria-haspopup="dialog" aria-expanded={pickerFor === m.id}
+                      onClick={e => onPickModel?.(m.id, e.currentTarget)}>
+                      <span>{m.model} · {m.effort}</span>▾
+                    </button>
+                    <div className="pc-crewbar__status"><span className="pc-crewbar__dot" /><span>{says}</span></div>
+                  </div>
+                  <button type="button" className="pc-crewbar__open" aria-label={`Open ${m.name}'s page`}
+                    title={m.title ?? (opened ? `${m.name}: ${says}\nClick to open ${m.name}'s page.` : `${m.name}: ${says}\n${m.model} · ${m.effort} · ${lv}\nClick to open ${m.name}'s page.`)}
+                    onClick={() => onOpen?.(m.id)} />
+                </div>
+              );
+            })}
+            {opened && onAdd && <button type="button" className="pc-crewbar__addcard" aria-label={`Add a ${word} member`} title={`Add a ${word} member`} onClick={onAdd}>+</button>}
+          </section>
+          {!opened && onAdd && <button type="button" className="pc-crewbar__add" aria-label={`Add a ${word} member`} title={`Add a ${word} member`} onClick={onAdd}>+</button>}
+        </div>
+      </div>
+      <button type="button" className="pc-crewbar__rail" aria-expanded={opened}
+        aria-label={opened ? `Show less about the ${word}` : `Show more about the ${word}`}
+        title={opened ? `Fold the ${word} down to a slim strip` : `Open the ${word} up into cards: level, model, and what each is doing`} onClick={onToggle}>
+        <span>{label}</span><Icon name="chevron" />
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-79 Settings frame
+// ---------------------------------------------------------------------------
+
+export interface SettingsNavItem {
+  id: string;
+  label: string;
+  icon: IconName;
+  /** A count at the right of the item. */
+  count?: React.ReactNode;
+}
+
+export interface SettingsGroup {
+  title: string;
+  items: SettingsNavItem[];
+}
+
+/** The app's Settings sections, in its groups and order (ui/src/settings/sections.ts). */
+export const SETTINGS_GROUPS: SettingsGroup[] = [
+  { title: "Camp", items: [{ id: "general", label: "General", icon: "gear" }, { id: "models", label: "Models", icon: "cpu" }, { id: "crew", label: "Crew", icon: "users" }, { id: "automatic", label: "Automatic work", icon: "spark" }, { id: "connectors", label: "Connectors", icon: "plug" }, { id: "folders", label: "Folders", icon: "folder" }] },
+  { title: "Look & sound", items: [{ id: "appearance", label: "Appearance", icon: "theme" }, { id: "notifications", label: "Notifications", icon: "bell" }, { id: "voice", label: "Voice", icon: "speaker" }] },
+  { title: "Safety", items: [{ id: "approvals", label: "Approvals", icon: "shield" }, { id: "limits", label: "Limits & budget", icon: "gauge" }] },
+  { title: "Access", items: [{ id: "devices", label: "Devices & uploads", icon: "link" }, { id: "phone", label: "Phone", icon: "phone" }, { id: "terminal", label: "Terminal", icon: "terminal" }] },
+  { title: "Knowledge", items: [{ id: "memory", label: "Memory", icon: "bookmark" }, { id: "skills", label: "Skills", icon: "bolt" }] },
+];
+
+export interface SettingsFrameProps {
+  /** The sections down the left. Defaults to the app's own. */
+  groups?: SettingsGroup[];
+  /** The id of the section that's open. */
+  section: string;
+  onSection?: (id: string) => void;
+  /** Escape, a press on the dimmed backdrop, or the close button. */
+  onClose?: () => void;
+  /** The crumb after "Settings ›". Defaults to the section's label. */
+  title?: React.ReactNode;
+  /** Draw it in place (filling its parent) instead of fixed over the page, for a card or a picture of a screen. */
+  inline?: boolean;
+  /** Which groups in the left menu start open: only the one holding the open section (default), or all of them. Each group's heading opens and closes it. */
+  defaultOpen?: "current" | "all";
+  /** The section's rows. */
+  children?: React.ReactNode;
+}
+
+/** The Settings modal: a dimmed backdrop, a 14px panel with the sections down the left, a crumb head and the open section's rows. */
+export function SettingsFrame({ groups = SETTINGS_GROUPS, section, onSection, onClose, title, inline, defaultOpen = "current", children }: SettingsFrameProps) {
+  const pressedOutside = React.useRef(false);
+  const groupOf = (id: string) => groups.find(g => g.items.some(i => i.id === id))?.title;
+  const [open, setOpen] = React.useState<Set<string>>(() => new Set(defaultOpen === "all" ? groups.map(g => g.title) : [groupOf(section) ?? ""]));
+  React.useEffect(() => { const g = groupOf(section); if (g) setOpen(o => o.has(g) ? o : new Set(o).add(g)); }, [section]);
+  const toggle = (t: string) => setOpen(o => { const n = new Set(o); n.has(t) ? n.delete(t) : n.add(t); return n; });
+  const uid = React.useId();
+  const crumb = title ?? groups.flatMap(g => g.items).find(i => i.id === section)?.label ?? "";
+  // As a modal, Settings joins the one modal stack: focus goes in, Tab stays in, Escape closes it (or the Confirm on top first) and focus goes back to what opened it. Inline, it is a plain part of the page.
+  const panel = React.useRef<HTMLDivElement>(null);
+  const depth = useModal(panel, () => onClose?.(), !inline);
+  return (
+    <div className={cx("pc-settings-backdrop", inline && "pc-settings-backdrop--inline")} style={{ zIndex: inline ? undefined : modalZ(depth) }}
+      onMouseDown={e => { pressedOutside.current = e.target === e.currentTarget; }}
+      onClick={e => { if (pressedOutside.current && e.target === e.currentTarget) onClose?.(); pressedOutside.current = false; }}>
+      <div ref={panel} className="pc-settings" role={inline ? "region" : "dialog"} aria-modal={inline ? undefined : true} aria-label="Settings" tabIndex={-1}>
+        <nav className="pc-settings__nav" aria-label="Settings sections">
+          <div className="pc-settings__nav-head">Settings</div>
+          <select className="pc-settings__select" aria-label="Settings section" value={section} onChange={e => onSection?.(e.target.value)}>
+            {groups.map(g => <optgroup key={g.title} label={g.title}>{g.items.map(i => <option key={i.id} value={i.id}>{i.label}</option>)}</optgroup>)}
+          </select>
+          {groups.map((g, gi) => {
+            const isOpen = open.has(g.title);
+            const here = g.items.some(i => i.id === section);
+            return (
+              <div key={g.title} className="pc-settings__group" data-open={isOpen || undefined}>
+                <button type="button" className="pc-settings__group-title" aria-expanded={isOpen} aria-controls={`${uid}-g${gi}`} onClick={() => toggle(g.title)}>
+                  <span>{g.title}</span>{!isOpen && here && <span className="pc-settings__here" aria-hidden="true" />}<Icon name="chevron" />
+                </button>
+                <div className="pc-settings__items" id={`${uid}-g${gi}`} hidden={!isOpen}>
+                  {g.items.map(i => (
+                    <button key={i.id} type="button" className="pc-settings__item" aria-current={section === i.id ? "page" : undefined} onClick={() => onSection?.(i.id)}>
+                      <Icon name={i.icon} />{i.label}{i.count != null && <span className="pc-settings__count">{i.count}</span>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </nav>
+        <div className="pc-settings__main">
+          <header className="pc-settings__head">
+            <div className="pc-settings__crumbs">Settings <span>›</span> <b>{crumb}</b></div>
+            <button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}><Icon name="x" /></button>
+          </header>
+          <div className="pc-settings__body">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A setting's explanation: two lines, and More for the rest when there is a rest (ui/src/settings/Row.tsx). */
+function SettingHelp({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false);
+  const [long, setLong] = React.useState(false);
+  const text = React.useRef<HTMLParagraphElement>(null);
+  React.useLayoutEffect(() => {
+    const el = text.current;
+    if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, [children, open]);
+  return (
+    <>
+      <p ref={text} className={open ? undefined : "pc-setrow__short"}>{children}</p>
+      {(long || open) && <button type="button" className="pc-setrow__more" aria-expanded={open} onClick={() => setOpen(v => !v)}>{open ? "Less" : "More"}<Icon name={open ? "chevronUp" : "chevron"} /></button>}
+    </>
+  );
+}
+
+export interface SettingRowProps {
+  /** The setting's name. */
+  label: React.ReactNode;
+  /** What it does: two lines show, More opens the rest. */
+  help?: React.ReactNode;
+  /** A box to write in, a list or a card: the control fills its side of the row. */
+  wide?: boolean;
+  className?: string;
+  /** The control: a select, an input, a switch, a small form. It sits in a group named by the setting, so a switch reads "Sounds, On" and not just "On". Still give a lone switch or select its own label where you can. */
+  children?: React.ReactNode;
+}
+
+/** A setting between hairlines: its name and what it does on the left, its control on the right, both from the top. */
+export function SettingRow({ label, help, wide, className, children }: SettingRowProps) {
+  const nameId = React.useId();
+  return (
+    <div className={cx("pc-setrow", wide && "pc-setrow--wide", className)}>
+      <div className="pc-setrow__label"><b id={nameId}>{label}</b>{help && <SettingHelp>{help}</SettingHelp>}</div>
+      {children && <div className="pc-setrow__control" role="group" aria-labelledby={nameId}>{children}</div>}
+    </div>
+  );
+}
+
+/** A subheading inside a Settings section, in display 700 15px (the app's .set-sub). */
+export function SettingsSub({ children }: { children: React.ReactNode }) {
+  return <h4 className="pc-setsub">{children}</h4>;
+}
+
+/** A quiet paragraph inside a Settings section (the app's .set-note). */
+export function SettingsNote({ children }: { children: React.ReactNode }) {
+  return <p className="pc-setnote">{children}</p>;
+}
+
+/** The buttons under a group of rows, with a status line after them (the app's .set-actions). */
+export function SettingsActions({ children }: { children: React.ReactNode }) {
+  return <div className="pc-setactions">{children}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-104 Provider tiles (Settings › Models)
+// ---------------------------------------------------------------------------
+
+export interface ProviderTileItem {
+  id: string;
+  /** The plan or key: Claude Max, ChatGPT plan, Anthropic, OpenAI. */
+  name: string;
+  /** A word or two in a Pill under the name: Runs the crew, Signed in, 12 models, Add key, Locked. */
+  status: string;
+  /** Connected or signed in: the pill turns good. */
+  ok?: boolean;
+  /** This one runs the crew: a 2px text-coloured edge. */
+  crew?: boolean;
+  /** What opens under the group when the tile is pressed. */
+  panel?: React.ReactNode;
+}
+
+export interface ProviderTilesProps {
+  /** The group's heading: Plans or API keys. */
+  label: string;
+  tiles: ProviderTileItem[];
+  /** The id of the tile whose panel is open, or "" for none. Share one value across the page's groups so only one panel is ever open. */
+  open: string;
+  onOpen: (id: string) => void;
+  /** A muted line under the group: how it's billed, where keys are kept. */
+  note?: React.ReactNode;
+}
+
+/** Settings › Models: plans or API keys as a grid of tiles; pressing one opens its panel under the group, one at a time. */
+export function ProviderTiles({ label, tiles, open, onOpen, note }: ProviderTilesProps) {
+  const uid = React.useId();
+  const shown = tiles.find(t => t.id === open);
+  const refs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+  const close = () => { const id = open; onOpen(""); refs.current[id]?.focus(); };
+  return (
+    <div className="pc-provgroup" role="group" aria-label={label}>
+      <h4 className="pc-setsub">{label}</h4>
+      <div className="pc-provtiles">
+        {tiles.map(t => (
+          <button key={t.id} ref={el => { refs.current[t.id] = el; }} type="button" className={cx("pc-provtile", t.crew && "pc-provtile--crew", t.id === open && "pc-provtile--open")}
+            aria-expanded={t.id === open} aria-controls={t.id === open ? uid + "-panel" : undefined} onClick={() => onOpen(t.id === open ? "" : t.id)}>
+            <span className="pc-provtile__name">{t.name}</span>
+            <Pill tone={t.ok ? "done" : "plain"}>{t.status}</Pill>
+          </button>
+        ))}
+      </div>
+      {shown && (
+        <div className="pc-provpanel" id={uid + "-panel"} role="region" aria-label={shown.name}>
+          <button type="button" className="pc-provpanel__close" aria-label={"Close " + shown.name} onClick={close}><Icon name="x" /></button>
+          {shown.panel}
+        </div>
+      )}
+      {note && <p className="pc-setnote pc-provgroup__note">{note}</p>}
+    </div>
+  );
+}
+
+export interface ProviderCardProps {
+  name: React.ReactNode;
+  /** The pill at the right of the name: Connected · 12 models, Not connected. */
+  status?: React.ReactNode;
+  ok?: boolean;
+  /** What happens to the work sent there, in one muted line. */
+  note?: React.ReactNode;
+  /** The approval box, the key form or the Disconnect button. */
+  children?: React.ReactNode;
+}
+
+/** One plan's or key's account inside a tile's panel: name, status pill, a muted note, then its controls. */
+export function ProviderCard({ name, status, ok, note, children }: ProviderCardProps) {
+  return (
+    <section className="pc-provcard">
+      <div className="pc-provcard__head"><h4>{name}</h4>{status && <Pill tone={ok ? "done" : "plain"}>{status}</Pill>}</div>
+      {note && <p className="pc-setnote">{note}</p>}
+      {children}
+    </section>
+  );
+}
+
+/** A small set of figures side by side: Tasks run, Finished, Cost each. */
+export function Figures({ items, label }: { items: { label: string; value: React.ReactNode }[]; label?: string }) {
+  return (
+    <dl className="pc-figures" aria-label={label}>
+      {items.map((f, i) => <div key={i}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+    </dl>
+  );
+}
+
+export interface SettingsListRowProps {
+  title: React.ReactNode;
+  note?: React.ReactNode;
+  /** The control at the right: a picker, buttons. */
+  control?: React.ReactNode;
+  /** Fold the row: the title and note make its summary and children open under it. */
+  fold?: boolean;
+  /** Under the row, full width: a note that shows for one choice, or what the fold holds. */
+  children?: React.ReactNode;
+}
+
+/** A bordered list of short rows, each a bold title and a muted note with its control at the right, as the Models page's camp rows. */
+export function SettingsList({ children }: { children: React.ReactNode }) {
+  return <div className="pc-setlist">{children}</div>;
+}
+
+export function SettingsListRow({ title, note, control, fold, children }: SettingsListRowProps) {
+  if (fold) return (
+    <details className="pc-setlist__row pc-setlist__row--fold">
+      <summary><b>{title}</b>{note && <span className="pc-setnote">{note}</span>}</summary>
+      {children}
+    </details>
+  );
+  return (
+    <div className="pc-setlist__row">
+      <div><b>{title}</b>{note && <p className="pc-setnote">{note}</p>}</div>
+      {control && <div className="pc-setlist__control">{control}</div>}
+      {children && <div className="pc-setlist__wide">{children}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-80 Dock: the foot of a conversation, floating over the thread
+// ---------------------------------------------------------------------------
+
+export interface DockProps {
+  /** What waits over the message box, top to bottom: CutOff, WaitingList, a StatusLine, a GoalBar, a FindingsDock. */
+  children?: React.ReactNode;
+  /** The message box (a Composer, with a StatusStack over it). Drawn with the page colour fading in behind its lower half. */
+  composer?: React.ReactNode;
+  className?: string;
+}
+
+/** The pieces at the foot of a conversation, floating over the thread so it scrolls on underneath. Put it last in a `pc-dock-pane` whose thread has `pc-dock-feed`: it keeps the pane's --dock-h at its own height, so the thread's last lines can be scrolled clear of it. */
+export function Dock({ children, composer, className }: DockProps) {
+  const box = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const el = box.current, pane = el?.parentElement;
+    if (!el || !pane) return;
+    const measure = () => {
+      const feed = pane.querySelector<HTMLElement>(".pc-dock-feed");
+      const atEnd = !!feed && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 160;
+      pane.style.setProperty("--dock-h", `${el.offsetHeight}px`);
+      if (feed && atEnd) feed.scrollTop = feed.scrollHeight;
+    };
+    measure();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    watch?.observe(el);
+    return () => { watch?.disconnect(); pane.style.removeProperty("--dock-h"); };
+  }, []);
+  return (
+    <div className={cx("pc-dock", className)} ref={box}>
+      {children}
+      {composer && <div className="pc-dock__box">{composer}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-81 Goal bar
+// ---------------------------------------------------------------------------
+
+/** How a conversation's goal stands. */
+export type GoalStatus = "active" | "done" | "blocked" | "stopped";
+
+export interface GoalBarProps {
+  /** The goal, as it was set with /goal. */
+  goal: React.ReactNode;
+  status?: GoalStatus;
+  /** The round the crew is on, and the most it may take. */
+  rounds?: number;
+  maxRounds?: number;
+  /** The camp is paused, so the next round is held. */
+  paused?: boolean;
+  /** What the judge last said, on a second line. */
+  reason?: React.ReactNode;
+  /** Words in place of the standing worked out from status and rounds. */
+  standing?: React.ReactNode;
+  /** Shown once the goal has ended: take it up again, rounds counted from the start. */
+  onResume?: () => void;
+  onClear?: () => void;
+  busy?: boolean;
+}
+
+function goalStanding(status: GoalStatus, rounds: number, maxRounds: number, paused?: boolean): string {
+  if (status === "done") return "Reached";
+  if (status === "blocked") return "Needs you";
+  if (status === "stopped") return "Stopped";
+  if (paused) return `Held while paused · round ${rounds} of ${maxRounds}`;
+  return rounds ? `Round ${rounds} of ${maxRounds}` : `Working · up to ${maxRounds} more ${maxRounds === 1 ? "round" : "rounds"}`;
+}
+
+/** The goal's own mark, two rings of a target with an arrow out of the centre, drawn like the app's icons (24 grid, 1.8 stroke) in place of the app's emoji. */
+function GoalMark() {
+  return (
+    <svg className="pc-icon pc-goal__mark" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M19.6 10.2A7.8 7.8 0 1 1 13.8 4.4M15.6 11.4A3.6 3.6 0 1 1 12.6 8.4M12 12l7-7M16 5h3v3" />
+    </svg>
+  );
+}
+
+/** The goal set on a conversation, over the message box: what it is, the round the crew is on, what the judge last said, and Resume or Clear. Green edge when reached, red when blocked or stopped. */
+export function GoalBar({ goal, status = "active", rounds = 0, maxRounds = 0, paused, reason, standing, onResume, onClear, busy }: GoalBarProps) {
+  const active = status === "active";
+  return (
+    <div className="pc-goal" data-status={status} role="status" aria-label="This conversation's goal">
+      <div className="pc-goal__line">
+        <span className="pc-goal__what"><b><GoalMark />Goal</b> {goal}</span>
+        <span className="pc-goal__standing">{standing ?? goalStanding(status, rounds, maxRounds, paused)}</span>
+        {active && maxRounds > 0 && <progress className="pc-goal__rounds" max={maxRounds} value={rounds} aria-label={`Round ${rounds} of ${maxRounds}`} />}
+        {!active && onResume && <Button small disabled={busy} title="Take it up again, with the rounds counted from the start" onClick={onResume}>Resume</Button>}
+        {onClear && <Button small disabled={busy} title={active ? "Stop working towards it: a run that's going finishes, and nothing follows" : "Take the goal off this conversation"} onClick={onClear}>Clear</Button>}
+      </div>
+      {reason && <div className="pc-goal__reason">{reason}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-82 Status stack
+// ---------------------------------------------------------------------------
+
+export interface StackQuest {
+  /** Draws the crew member's line mark in their colour. */
+  crew?: Crew;
+  /** An emoji or mark to show instead, for a member with no drawing. */
+  emoji?: React.ReactNode;
+  who: React.ReactNode;
+  /** What they last said, or what they were sent with. */
+  line: React.ReactNode;
+  /** The quest waits on the person. */
+  waiting?: boolean;
+}
+
+export interface StackQueued {
+  /** What the queued message says. */
+  text: string;
+  /** Why it's held instead of going: the work it waited on didn't finish cleanly. */
+  held?: React.ReactNode;
+  /** A queued request with no text of its own (a ticket, a job) can't be edited or steered. */
+  fixed?: boolean;
+}
+
+export interface StatusStackProps {
+  /** The working run's plan. */
+  steps?: Array<{ text: React.ReactNode; state: StepState }>;
+  /** Quests out on the run. */
+  quests?: StackQuest[];
+  /** Messages queued behind the run, in the order they go. */
+  queued?: StackQueued[];
+  /** A run is working, so a queued message can be steered in now. */
+  live?: boolean;
+  onEdit?: (index: number, text: string) => void;
+  onSteer?: (index: number) => void;
+  onRemove?: (index: number) => void;
+  /** Send a held message without waiting any longer. */
+  onRelease?: (index: number) => void;
+  /** Folded to its one header line at first. */
+  defaultFolded?: boolean;
+  onFold?: (folded: boolean) => void;
+}
+
+function StackQueuedRow({ q, n, live, onEdit, onSteer, onRemove, onRelease }: {
+  q: StackQueued; n: number; live?: boolean; onEdit?: (t: string) => void; onSteer?: () => void; onRemove?: () => void; onRelease?: () => void;
+}) {
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const save = () => { if (editing === null || !editing.trim()) return; onEdit?.(editing); setEditing(null); };
+  const onKey = (ev: React.KeyboardEvent) => {
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); setEditing(null); }
+    if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); save(); }
+  };
+  return (
+    <li className={cx("pc-status-stack__queued", q.held != null && "pc-status-stack__queued--held")}>
+      <span className="pc-status-stack__n" aria-hidden="true">{n}</span>
+      {editing !== null ? (
+        <span className="pc-status-stack__edit">
+          <textarea autoFocus aria-label="Change the queued message" value={editing} rows={Math.min(6, Math.max(2, editing.split("\n").length))}
+            onChange={ev => setEditing(ev.target.value)} onKeyDown={onKey} />
+          <span className="pc-status-stack__actions">
+            <Button small variant="primary" disabled={!editing.trim()} onClick={save} title="Keep the change (⌘Enter)">Save</Button>
+            <Button small onClick={() => setEditing(null)} title="Leave it as it was (Esc)">Cancel</Button>
+          </span>
+        </span>
+      ) : (
+        <>
+          <span className="pc-status-stack__said">
+            <span>{q.text}</span>
+            {q.held != null && <small>{q.held}</small>}
+          </span>
+          <span className="pc-status-stack__actions">
+            {q.held != null && onRelease && <Button small onClick={onRelease} title="Send it without waiting any longer">Send it anyway</Button>}
+            {!q.fixed && onEdit && <Button small onClick={() => setEditing(q.text)} title="Change what it says before it goes">Edit</Button>}
+            {live && !q.fixed && onSteer && <Button small onClick={onSteer} title="Say it to the crew now: they read it on their next step, without waiting for the expedition to finish">Steer now</Button>}
+            {onRemove && <Button small onClick={onRemove} title="Take it off the queue: it won't be sent" aria-label={`Take off queued message ${n}`}>Remove</Button>}
+          </span>
+        </>
+      )}
+    </li>
+  );
+}
+
+/** A plan step's state as a 14px line drawing, the same marks the log's rows use: an empty ring to do, a ring with a dot out, a tick done, a cross failed, a dash cut short. */
+function StepGlyph({ state }: { state: StepState }) {
+  const path = state === "done" ? ROW_PATH.done : state === "failed" ? ROW_PATH.failed : state === "stopped" ? ROW_PATH.stopped : undefined;
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {(state === "todo" || state === "out") && <circle cx="7" cy="7" r="4.5" />}
+      {state === "out" && <circle cx="7" cy="7" r="1.5" fill="currentColor" />}
+      {path && <path d={path} />}
+    </svg>
+  );
+}
+
+/** What's going on in a conversation, in one card over the message box: the working run's plan, the quests out on it and the messages queued behind it. Folds to its header line. Nothing when there's nothing to show. */
+export function StatusStack({ steps = [], quests = [], queued = [], live, onEdit, onSteer, onRemove, onRelease, defaultFolded = false, onFold }: StatusStackProps) {
+  const [folded, setFolded] = React.useState(defaultFolded);
+  const id = React.useId();
+  if (!steps.length && !quests.length && !queued.length) return null;
+  const done = steps.filter(s => s.state === "done").length;
+  const summary = [
+    steps.length ? `Plan: ${done} of ${steps.length} done` : "",
+    quests.length ? `${quests.length} ${quests.length === 1 ? "quest" : "quests"} out` : "",
+    queued.length ? `${queued.length} queued` : "",
+  ].filter(Boolean).join(" · ");
+  const fold = (f: boolean) => { setFolded(f); onFold?.(f); };
+  return (
+    <section className="pc-status-stack" aria-label="What's going on here">
+      <button type="button" className="pc-status-stack__head" aria-expanded={!folded} aria-controls={id} onClick={() => fold(!folded)}
+        title={folded ? "Show what's going on" : "Fold it to this line"}>
+        <Icon name="layers" /><span>{summary}</span><Icon name={folded ? "chevronUp" : "chevron"} />
+      </button>
+      {!folded && (
+        <div className="pc-status-stack__body" id={id}>
+          {steps.length > 0 && (
+            <ol className="pc-status-stack__plan" aria-label="Plan">
+              {steps.map((s, i) => (
+                <li key={i} className="pc-status-stack__step" data-state={s.state} title={STEP_SAYS[s.state]}>
+                  <span className="pc-status-stack__mark" role="img" aria-label={STEP_SAYS[s.state]}><StepGlyph state={s.state} /></span><span>{s.text}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {quests.length > 0 && (
+            <ul className="pc-status-stack__quests" aria-label="Quests out">
+              {quests.map((q, i) => (
+                <li key={i}>{q.crew && CREW_MARKS[q.crew]
+                  ? <svg className="pc-status-stack__crew" data-crew={q.crew} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{CREW_MARKS[q.crew]}</svg>
+                  : q.emoji != null && <span aria-hidden="true">{q.emoji}</span>}<b>{q.who}</b><span className="pc-status-stack__line">{q.line}</span>{q.waiting && <small>waiting on you</small>}</li>
+              ))}
+            </ul>
+          )}
+          {queued.length > 0 && (
+            <ul className="pc-status-stack__queue" aria-label="Queued">
+              {queued.map((q, i) => (
+                <StackQueuedRow key={i} q={q} n={i + 1} live={live}
+                  onEdit={onEdit && (t => onEdit(i, t))} onSteer={onSteer && (() => onSteer(i))}
+                  onRemove={onRemove && (() => onRemove(i))} onRelease={onRelease && (() => onRelease(i))} />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-83 Findings dock
+// ---------------------------------------------------------------------------
+
+/** How much a review finding matters. */
+export type FindingSeverity = "blocker" | "should" | "nit";
+
+export interface Finding {
+  id: string;
+  severity: FindingSeverity;
+  title: React.ReactNode;
+  /** The finding's detail, on hover. */
+  detail?: string;
+  /** What's become of it ("sent", "with Artificer", "fixed", "stopped"), or nothing while it waits on the person. */
+  taken?: React.ReactNode;
+  fixed?: boolean;
+}
+
+export interface FindingsGroup {
+  id: string;
+  /** Who reviewed. */
+  who: React.ReactNode;
+  emoji?: React.ReactNode;
+  findings: Finding[];
+}
+
+export interface FindingsDockProps {
+  /** One group per review, in the order the reviews came. */
+  groups: FindingsGroup[];
+  /** Who a fix request goes to. Default "the crew". */
+  to?: string;
+  onSend?: (ids: string[]) => void;
+  onDismiss?: (ids: string[]) => void;
+  /** Shows Post on PR: the work is in a repository. */
+  onPost?: (ids: string[]) => void;
+  onClear?: (ids: string[]) => void;
+  /** A line after the buttons, say what the last press came to. */
+  hint?: React.ReactNode;
+  defaultFolded?: boolean;
+}
+
+const FINDING_LABEL: Record<FindingSeverity, string> = { blocker: "Must fix", should: "Should fix", nit: "Small" };
+const FINDING_ORDER: Record<FindingSeverity, number> = { blocker: 0, should: 1, nit: 2 };
+
+/** Every review finding the person hasn't dealt with, kept over the message box: grouped by review, must fix first. Tick the ones to fix and send them, untick the ones to drop and dismiss them. Folds to its header line. */
+export function FindingsDock({ groups, to = "the crew", onSend, onDismiss, onPost, onClear, hint, defaultFolded = false }: FindingsDockProps) {
+  const [folded, setFolded] = React.useState(defaultFolded);
+  const [ticks, setTicks] = React.useState<Record<string, boolean>>({});
+  const [said, setSaid] = React.useState<React.ReactNode>(null);
+  const id = React.useId();
+  const sorted = groups.map(g => ({ ...g, findings: [...g.findings].sort((a, b) => FINDING_ORDER[a.severity] - FINDING_ORDER[b.severity]) })).filter(g => g.findings.length);
+  if (!sorted.length) return null;
+  const rows = sorted.flatMap(g => g.findings);
+  const ticked = (f: Finding) => ticks[f.id] ?? f.severity !== "nit";
+  const open = rows.filter(f => f.taken == null);
+  const chosen = open.filter(ticked);
+  const unticked = open.filter(f => !ticked(f));
+  const blockers = open.filter(f => f.severity === "blocker").length;
+  const shoulds = open.filter(f => f.severity === "should").length;
+  const fixed = rows.filter(f => f.fixed);
+  const going = rows.filter(f => f.taken != null && !f.fixed && f.taken !== "stopped").length;
+  const title = open.length ? `${open.length} open ${open.length === 1 ? "finding" : "findings"}`
+    : going ? `${going} being fixed` : fixed.length ? `${fixed.length} fixed` : `${rows.length} stopped`;
+  const send = () => { if (!chosen.length) return setSaid("Tick the findings you want fixed first."); onSend?.(chosen.map(f => f.id)); setSaid(null); };
+  const dismiss = () => { if (!unticked.length) return setSaid("Untick the findings you disagree with, then dismiss them."); onDismiss?.(unticked.map(f => f.id)); setSaid(null); };
+  const post = () => { if (!chosen.length) return setSaid("Tick the findings to post first."); onPost?.(chosen.map(f => f.id)); setSaid(null); };
+  const line = said ?? hint;
+  return (
+    <section className="pc-findings" aria-label="Open review findings">
+      <button type="button" className="pc-findings__head" aria-expanded={!folded} aria-controls={id} onClick={() => setFolded(!folded)} title={folded ? "Show the findings" : "Fold them to this line"}>
+        <Icon name="checklist" />
+        <b>{title}</b>
+        {blockers > 0 && <Pill tone="bad">{blockers} must fix</Pill>}
+        {shoulds > 0 && <Pill tone="live">{shoulds} should fix</Pill>}
+        {going > 0 && open.length > 0 && <Pill>{going} being fixed</Pill>}
+        {fixed.length > 0 && (open.length > 0 || going > 0) && <Pill tone="done">{fixed.length} fixed</Pill>}
+        <span className="pc-findings__from">{sorted.length === 1 ? sorted[0].who : `${sorted.length} reviews`}</span>
+        <Icon name={folded ? "chevronUp" : "chevron"} />
+      </button>
+      {!folded && (
+        <div className="pc-findings__body" id={id}>
+          {sorted.map(g => (
+            <div key={g.id} className="pc-findings__group" role="group" aria-label="A review's findings">
+              {sorted.length > 1 && <div className="pc-findings__who">{g.emoji != null && <span aria-hidden="true">{g.emoji}</span>} {g.who}</div>}
+              <ul>
+                {g.findings.map(f => (
+                  <li key={f.id}>
+                    <label className={cx("pc-findings__row", f.taken != null && "pc-findings__row--sent", f.fixed && "pc-findings__row--fixed")} title={f.detail}>
+                      <input type="checkbox" className="pc-check" checked={!!f.fixed || (f.taken == null && ticked(f))} disabled={f.taken != null}
+                        onChange={ev => { setSaid(null); setTicks(t => ({ ...t, [f.id]: ev.target.checked })); }} />
+                      <Pill tone={f.severity === "blocker" ? "bad" : f.severity === "should" ? "live" : "plain"}>{FINDING_LABEL[f.severity]}</Pill>
+                      <span className="pc-findings__title">{f.title}</span>
+                      {f.taken != null && <Pill tone={f.fixed ? "done" : "plain"}>{f.taken}</Pill>}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {(open.length > 0 || fixed.length > 0) && (
+            <div className="pc-findings__foot">
+              {open.length > 0 && <>
+                <Button small variant="primary" onClick={send} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">
+                  {chosen.length ? `Send ${chosen.length} to ${to}` : `Send to ${to}`}
+                </Button>
+                <Button small onClick={dismiss} title="Take the unticked findings off this list. They stay in the review in the conversation.">
+                  {unticked.length ? `Dismiss ${unticked.length} unticked` : "Dismiss"}
+                </Button>
+                {onPost && <Button small onClick={post} title="Put a request in the message box to post the ticked findings on the pull request as you">Post on PR</Button>}
+              </>}
+              {fixed.length > 0 && onClear && <Button small onClick={() => onClear(fixed.map(f => f.id))} title="Take the fixed findings off this list. They stay in the review in the conversation.">Clear {fixed.length} fixed</Button>}
+              {line != null && <span className="pc-findings__hint" role="status">{line}</span>}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-84 Waiting row
+// ---------------------------------------------------------------------------
+
+export interface WaitingRowProps {
+  /** The request, in a few words. With onOpen it's a link to it. */
+  title: React.ReactNode;
+  /** What it waits on, or why it's held. */
+  note: React.ReactNode;
+  /** It was held: the work it waited on didn't finish cleanly. A 2px red edge. */
+  held?: boolean;
+  onOpen?: () => void;
+  /** Small Buttons: Start now (primary) and Take it off, or Open the inbox. */
+  actions?: React.ReactNode;
+}
+
+/** A request that hasn't started, waiting for other work to finish: a clock, the request, what it waits on, and what to do about it. */
+export function WaitingRow({ title, note, held, onOpen, actions }: WaitingRowProps) {
+  return (
+    <div className={cx("pc-waiting", held && "pc-waiting--held")}>
+      <Icon name="clock" />
+      <span className="pc-waiting__what">
+        {onOpen ? <LinkButton inherit title="Open it" onClick={onOpen}>{title}</LinkButton> : <span>{title}</span>}
+        <small>{note}</small>
+      </span>
+      {actions}
+    </div>
+  );
+}
+
+/** The column of WaitingRows over the message box, set in from the pane's edges. */
+export function WaitingList({ children, label = "Waiting to start" }: { children: React.ReactNode; label?: string }) {
+  return <div className="pc-waiting-list" role="group" aria-label={label}>{children}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-85 Cut off
+// ---------------------------------------------------------------------------
+
+export interface CutOffItem {
+  id: string;
+  /** The run's task; "Expedition cut off" when it has none. */
+  task?: React.ReactNode;
+  /** Cut off again within minutes of being picked up, so it's left for the person: drawn held. */
+  again?: boolean;
+}
+
+export interface CutOffProps {
+  items: CutOffItem[];
+  /** Carry on from what it had done. */
+  onPickUp: (id: string) => void;
+  /** Leave it as it is: Resume stays in its conversation. */
+  onLeave: (id: string) => void;
+  /** The id of the run whose buttons are busy. */
+  busy?: string;
+  /** A line under the rows when the last press failed. */
+  error?: React.ReactNode;
+}
+
+/** Runs a restart cut off that wait on the person, one row each over the message box: pick it up from what it had done, or leave it. */
+export function CutOff({ items, onPickUp, onLeave, busy, error }: CutOffProps) {
+  if (!items.length) return null;
+  return (
+    <WaitingList label="Cut off by a restart">
+      {items.map(c => (
+        <WaitingRow key={c.id} held={c.again} title={c.task ?? "Expedition cut off"}
+          note={c.again
+            ? "Cut off again within minutes of being picked up, so it's left for you. Pick it up when whatever keeps restarting the camp is sorted out."
+            : "The camp was restarted while this was running. It can carry on from what it had done."}
+          actions={<>
+            <Button small variant="primary" disabled={busy === c.id} title="Carry on from what it had done, without redoing finished work" onClick={() => onPickUp(c.id)}>Pick it up</Button>
+            <Button small disabled={busy === c.id} title="Leave it as it is: Resume stays in its conversation" onClick={() => onLeave(c.id)}>Leave it</Button>
+          </>} />
+      ))}
+      {error && <div className="pc-form-error" role="alert">{error}</div>}
+    </WaitingList>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-86 Next step
+// ---------------------------------------------------------------------------
+
+/** Where a conversation's branch stands. */
+export type WorkStage = "working" | "failed" | "changes" | "committed" | "unpushed" | "feedback" | "open" | "merged" | "closed" | "clean";
+
+const WORK_STEPS = ["Work", "Commit", "Pull request", "Review", "Merged"] as const;
+const WORK_AT: Record<WorkStage, number> = { working: 0, failed: 0, clean: 0, changes: 1, committed: 2, unpushed: 3, open: 3, feedback: 3, closed: 3, merged: 4 };
+
+export interface NextStepAction {
+  label: React.ReactNode;
+  onClick: () => void;
+  /** What it does, on hover. */
+  hint?: string;
+}
+
+export interface NextStepProps {
+  stage: WorkStage;
+  /** Where it stands, in one sentence: "3 uncommitted files." */
+  says: React.ReactNode;
+  /** The repository, named when the work spans several. */
+  repo?: React.ReactNode;
+  branch?: string;
+  /** The pull request's address: an Open it link. */
+  prUrl?: string;
+  /** The one main button: Commit…, Pull request…, Push, Bring in feedback, Resume or Remove the worktree. */
+  next?: NextStepAction;
+  /** The other steps, behind More. */
+  more?: NextStepAction[];
+  /** How many more repositories have their own stage, and the way to them. */
+  others?: { count: number; onShow: () => void };
+  /** One repository's row in Files: no stages and no branch. */
+  compact?: boolean;
+  busy?: boolean;
+}
+
+/** The strip under a conversation's title: the stages its branch goes through, where it is now, and the one thing to do next, with the rest behind More. */
+export function NextStep({ stage, says, repo, branch, prUrl, next, more = [], others, compact, busy }: NextStepProps) {
+  const [open, setOpen] = React.useState(false);
+  const wrap = React.useRef<HTMLSpanElement>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    const away = (ev: MouseEvent) => { if (!wrap.current?.contains(ev.target as Node)) setOpen(false); };
+    const esc = (ev: KeyboardEvent) => { if (ev.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const at = WORK_AT[stage];
+  return (
+    <div className={cx("pc-next", compact && "pc-next--compact")} data-stage={stage} role="group" aria-label="Where this work stands">
+      {!compact && (
+        <ol className="pc-next__steps" aria-label="Stages">
+          {WORK_STEPS.map((s, i) => <li key={s} className={cx(i < at && "pc-next__done", i === at && "pc-next__now")} aria-current={i === at ? "step" : undefined}>{s}</li>)}
+        </ol>
+      )}
+      <span className="pc-next__says">
+        {repo && !compact && <strong className="pc-next__repo">{repo}</strong>}
+        <span role="status">{says}</span>
+        {branch && !compact && <code><Icon name="branch" /> {branch}</code>}
+        {prUrl && <a href={prUrl} target="_blank" rel="noopener noreferrer" title="Open the pull request"><Icon name="link" />{compact ? "" : "Open it"}</a>}
+        {others && others.count > 0 && (
+          <LinkButton inherit title="Each repository's own stage and next step are on its row in Files" onClick={others.onShow}>
+            +{others.count} more {others.count === 1 ? "repo" : "repos"}
+          </LinkButton>
+        )}
+      </span>
+      <span className="pc-next__actions">
+        {next && <Button small variant="primary" disabled={busy} title={next.hint} onClick={next.onClick}>{busy ? "Working…" : next.label}</Button>}
+        {more.length > 0 && (
+          <span className="pc-next__more" ref={wrap}>
+            <Button small aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>More</Button>
+            {open && (
+              <span className="pc-next__menu" role="menu" aria-label="Other steps">
+                {more.map((a, i) => (
+                  <button key={i} type="button" role="menuitem" className="pc-next__item" title={a.hint} onClick={() => { setOpen(false); a.onClick(); }}><span>{a.label}</span></button>
+                ))}
+              </span>
+            )}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-87 Ask card: an approval
+// ---------------------------------------------------------------------------
+
+/** What an approval is for. */
+export type AskKind = "plan" | "shell" | "tool" | "browser" | "job" | "question" | "post" | "describe";
+
+const ASK_NOTE: Record<AskKind, string> = {
+  plan: "Nothing starts until you approve.",
+  shell: "This runs on your machine.",
+  job: "It runs on schedule while HQ is open.",
+  tool: "This connector tool makes changes outside the camp.",
+  browser: "This is a site on the web, not one on your machine. You can watch it in the browser, and take over there.",
+  question: "The Quartermaster is waiting for your answer before planning.",
+  describe: "This replaces the pull request's description on GitHub, under your name, with exactly what's written here. Nothing else about the pull request changes.",
+  post: "This goes on GitHub under your name, exactly as written here, where everyone on the pull request can read it. It is a comment only: it doesn't approve or block.",
+};
+const ASK_YES: Partial<Record<AskKind, string>> = { plan: "Approve and start", shell: "Run command", job: "Schedule it", tool: "Allow", browser: "Allow on this site", describe: "Update as me", post: "Post as me" };
+
+/** The answers an AskCard sends through onAnswer, the app's string protocol: "" approve and start (or, on a question, skip), "later" approve and start later, "y" allow, "n" decline, "always" allow this exact command, "like:<pattern>" allow commands like it, or the person's own words. */
+export type AskAnswer = string;
+
+/** The same answers as onAnswer, with the action kept apart from the words. Prefer onDecide in new code; use askAnswerOf at the boundary to the app's string protocol. */
+export type AskDecision =
+  | { action: "approve" }
+  | { action: "approveLater" }
+  | { action: "decline" }
+  | { action: "alwaysThis" }
+  | { action: "alwaysLike"; pattern: string }
+  | { action: "requestChanges"; text: string }
+  | { action: "answer"; text: string }
+  | { action: "skip" };
+
+/** Turns a decision into the app's string protocol for onAnswer. Approve is "" on a plan and "y" on everything else. */
+export function askAnswerOf(d: AskDecision, kind: AskKind = "plan"): AskAnswer {
+  switch (d.action) {
+    case "approve": return kind === "plan" ? "" : "y";
+    case "skip": return "";
+    case "approveLater": return "later";
+    case "decline": return "n";
+    case "alwaysThis": return "always";
+    case "alwaysLike": return "like:" + d.pattern;
+    case "requestChanges": case "answer": return d.text;
+  }
+}
+
+/** Words that the string protocol reads as an answer of their own, so they can't be sent as a request for changes. */
+const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*)$/i;
+
+export interface AskCardProps {
+  kind: AskKind;
+  /** What is asked, in one line: "Run a command in links/the-outpost". */
+  title: React.ReactNode;
+  /** The plan, command, call or text exactly as it would run or post. A plan's numbered lines are drawn as rows. */
+  body: string;
+  /** "In plain words": label and value pairs a small model wrote about a command or call. */
+  plain?: Array<[string, React.ReactNode]>;
+  /** The line under the body. Default: the kind's own note. */
+  note?: React.ReactNode;
+  /** A pattern for "Always allow commands like this", where one fits. */
+  like?: string;
+  /** Answered: the card goes quiet and says how it ended. */
+  outcome?: React.ReactNode;
+  /** A plan approved to start later: it still waits on the person, with Start plan. */
+  held?: boolean;
+  /** The answer in the app's string protocol. Called with onDecide when both are given. */
+  onAnswer?: (answer: AskAnswer) => void;
+  /** The answer as an action and its words. */
+  onDecide?: (decision: AskDecision) => void;
+  onStart?: () => void;
+  /** Shows Turn into tickets under a plan. */
+  onTickets?: () => void;
+  sending?: boolean;
+}
+
+function planRowsOf(body: string): { before: string; rows: Array<{ n: string; text: string; more: string[] }>; after: string } | null {
+  const before: string[] = [], after: string[] = [], rows: Array<{ n: string; text: string; more: string[] }> = [];
+  let gap = false;
+  for (const line of body.split("\n")) {
+    const numbered = line.match(/^\s*(\d+)[.)]\s+(.*\S)\s*$/);
+    if (numbered) { rows.push({ n: numbered[1], text: numbered[2], more: [] }); gap = false; after.length = 0; continue; }
+    if (!line.trim()) { gap = true; continue; }
+    if (!rows.length) before.push(line.trim());
+    else if (after.length || (gap && !/^\s/.test(line))) after.push(line.trim());
+    else rows[rows.length - 1].more.push(line.trim());
+  }
+  return rows.length ? { before: before.join("\n"), rows, after: after.join("\n") } : null;
+}
+
+function AskPlanRows({ body }: { body: string }) {
+  const plan = planRowsOf(body);
+  if (!plan) return <div className="pc-ask__body">{body}</div>;
+  return (
+    <div className="pc-ask__plan">
+      {plan.before && <p className="pc-ask__plan-note">{plan.before}</p>}
+      <ol>
+        {plan.rows.map((r, i) => (
+          <li key={i} className="pc-ask__plan-row">
+            <span className="pc-ask__plan-n" aria-hidden="true">{r.n}</span>
+            <span className="pc-ask__plan-text">{r.text}{r.more.length > 0 && <span className="pc-ask__plan-more">{r.more.join("\n")}</span>}</span>
+          </li>
+        ))}
+      </ol>
+      {plan.after && <p className="pc-ask__plan-note">{plan.after}</p>}
+    </div>
+  );
+}
+
+/** An approval card: a plan, a shell command, a connector call, a question, or a review or pull request description to put on GitHub as the person. A 2px accent edge on the accent tint, lifted, until it's answered; then a quiet record. */
+export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending }: AskCardProps) {
+  const [draft, setDraft] = React.useState("");
+  const [pattern, setPattern] = React.useState<string | null>(null);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const resolved = outcome != null;
+  const typed = draft.trim();
+  const hintId = React.useId();
+  const decide = (d: AskDecision) => { onDecide?.(d); onAnswer?.(askAnswerOf(d, kind)); };
+  // One check for Enter and the button: blank words send nothing, and a word the app reads as an answer of its own gets a correction instead of vanishing.
+  const sendChanges = () => {
+    if (!typed) { setProblem("Say what to change first."); return; }
+    if (ASK_RESERVED.test(typed)) { setProblem("“" + typed + "” reads as an answer of its own. Use the buttons to approve or decline, or say what to change in a few words."); return; }
+    setProblem(null); decide({ action: "requestChanges", text: typed });
+  };
+  const sendAnswer = () => { if (!typed) { setProblem("Type an answer, or skip to let them decide."); return; } setProblem(null); decide({ action: "answer", text: typed }); };
+  const savePattern = () => { const p = (pattern ?? "").trim().replace(/\s+/g, " "); if (p) decide({ action: "alwaysLike", pattern: p }); };
+  const cmd = kind === "shell" || kind === "tool";
+  const input = (placeholder: string, label: string, onEnter: () => void) => (
+    <input className="pc-ask__input" placeholder={placeholder} aria-label={label} value={draft} disabled={sending}
+      aria-invalid={problem ? true : undefined} aria-describedby={problem ? hintId : undefined}
+      onChange={ev => { setDraft(ev.target.value); setProblem(null); }} onKeyDown={ev => { if (ev.key === "Enter") { ev.preventDefault(); onEnter(); } }} />
+  );
+  const problemLine = problem && <span className="pc-ask__problem" id={hintId} role="alert">{problem}</span>;
+  return (
+    <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} data-kind={kind}>
+      {kind === "plan" && onTickets && body.trim() ? (
+        <div className="pc-ask__head">
+          <div className="pc-ask__title">{title}</div>
+          <LinkButton className="pc-ask__tickets" title="Split this plan into tickets, one per piece of work: you choose which to file" onClick={onTickets}>Turn into tickets</LinkButton>
+        </div>
+      ) : <div className="pc-ask__title">{title}</div>}
+      {plain && (
+        <div className="pc-ask__plain" role="note" aria-label="In plain words">
+          <div className="pc-ask__plain-head">In plain words</div>
+          <dl>{plain.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          <div className="pc-ask__plain-foot">A summary by the small model, and it can be wrong. What runs is exactly the {kind === "tool" ? "call" : "command"} below.</div>
+        </div>
+      )}
+      {kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}
+      {resolved ? (
+        <>
+          <div className="pc-ask__outcome">{outcome}</div>
+          {held && onStart && (
+            <div className="pc-ask__start">
+              <Button variant="primary" disabled={sending} onClick={onStart}>{sending ? "Starting…" : "Start plan"}</Button>
+              <span className="pc-ask__note">It carries on this conversation. Nobody has left camp yet.</span>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="pc-ask__note">{note ?? ASK_NOTE[kind]}</div>
+          <div className="pc-ask__row">
+            {kind === "plan" ? (
+              <>
+                <Button variant="primary" disabled={sending} onClick={() => decide({ action: "approve" })}>Approve and start</Button>
+                <Button disabled={sending} onClick={() => decide({ action: "approveLater" })} title="Approve it now, and start it yourself from this card whenever you're ready">Approve, start later</Button>
+                <span className="pc-ask__change">
+                  {input("Or describe changes…", "Changes to the plan", sendChanges)}
+                  <Button disabled={sending || !typed} onClick={sendChanges}>Request changes</Button>
+                </span>
+                {problemLine}
+              </>
+            ) : kind === "question" ? (
+              <>
+                {input("Type your answer…", "Your answer", sendAnswer)}
+                <Button variant="primary" disabled={sending || !typed} onClick={sendAnswer}>Answer</Button>
+                <Button disabled={sending} onClick={() => decide({ action: "skip" })}>Skip (let them decide)</Button>
+                {problemLine}
+              </>
+            ) : kind === "post" || kind === "describe" ? (
+              <>
+                <Button variant="primary" disabled={sending} onClick={() => decide({ action: "approve" })}>{ASK_YES[kind]}</Button>
+                <Button variant="danger" disabled={sending} onClick={() => decide({ action: "decline" })}>{kind === "post" ? "Don't post" : "Don't update"}</Button>
+                <span className="pc-ask__change">
+                  {input("Or say what to change…", kind === "post" ? "Changes to the review" : "Changes to the description", sendChanges)}
+                  <Button disabled={sending || !typed} onClick={sendChanges}>Request changes</Button>
+                </span>
+                {problemLine}
+              </>
+            ) : kind === "shell" && pattern !== null ? (
+              <>
+                <span className="pc-ask__question">
+                  Commands that match this run without asking from now on. <code>*</code> stands for anything. Change it if it allows more than you mean; nothing is saved until you press the button.
+                </span>
+                <input className="pc-ask__input pc-ask__input--pattern" aria-label="Pattern to always allow" value={pattern} disabled={sending} spellCheck={false} autoFocus
+                  onChange={ev => setPattern(ev.target.value)} onKeyDown={ev => { if (ev.key === "Enter") savePattern(); }} />
+                <Button variant="primary" disabled={sending || !pattern.trim()} onClick={savePattern}>Run, and always allow these</Button>
+                <Button disabled={sending} onClick={() => setPattern(null)}>Back</Button>
+              </>
+            ) : (
+              <>
+                <Button variant="primary" disabled={sending} onClick={() => decide({ action: "approve" })}>{ASK_YES[kind] ?? "Allow"}</Button>
+                {kind === "shell" && like && (
+                  <Button disabled={sending} onClick={() => setPattern(like)} title="Shows a pattern for commands like this one, which you can change before it's saved">Always allow commands like this</Button>
+                )}
+                {kind === "shell" && (
+                  <Button disabled={sending} onClick={() => decide({ action: "alwaysThis" })} title="Run it, and stop asking about this exact command (saved in camp/settings.json)">Always allow this exact command</Button>
+                )}
+                <Button variant="danger" disabled={sending} onClick={() => decide({ action: "decline" })}>Decline</Button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-88 Process chips
+// ---------------------------------------------------------------------------
+
+export interface Proc {
+  id: string;
+  command: string;
+  port?: number;
+  /** running: starting; ready: serving; exited: ended. */
+  state: "running" | "ready" | "exited";
+  /** How it ended, once it has: "exit 0", "stopped". */
+  end?: string;
+}
+
+export interface ProcChipsProps {
+  procs: Proc[];
+  onOutput?: (id: string) => void;
+  onStop?: (id: string) => void;
+  /** Ids being stopped now. */
+  stopping?: string[];
+}
+
+const PROC_SAYS = { running: "starting", ready: "serving", exited: "ended" } as const;
+
+/** A crew member's background processes, as chips under the quest that started them: the command, the port it serves on, Output and Stop. A 2px edge underneath says how it stands. */
+export function ProcChips({ procs, onOutput, onStop, stopping = [] }: ProcChipsProps) {
+  if (!procs.length) return null;
+  return (
+    <div className="pc-procs" role="group" aria-label="Background processes">
+      {procs.map(p => {
+        const on = p.state !== "exited";
+        const busy = stopping.includes(p.id);
+        return (
+          <span key={p.id} className="pc-proc" data-state={p.state} title={`${p.id}: ${p.command}\n\n${on ? `In the background, ${PROC_SAYS[p.state]}` : p.end ?? "Ended"}`}>
+            <code>{p.command}</code>
+            {p.port !== undefined && <span className="pc-proc__port">:{p.port}</span>}
+            {!on && <span className="pc-proc__ended">{p.end ?? "ended"}</span>}
+            {onOutput && <LinkButton inherit onClick={() => onOutput(p.id)} aria-label={`Output of ${p.id}`}>Output</LinkButton>}
+            {on && onStop && <LinkButton inherit disabled={busy} onClick={() => onStop(p.id)} aria-label={`Stop ${p.id}`}>{busy ? "Stopping…" : "Stop"}</LinkButton>}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-89 Plan list and quest rows
+// ---------------------------------------------------------------------------
+
+/** How a row of the log stands. */
+export type QuestRowState = "queued" | "working" | "waiting" | "done" | "failed" | "stopped" | "past";
+
+const ROW_PATH: Partial<Record<QuestRowState, string>> = {
+  done: "M2.5 7.5 5.5 10.5 11.5 3.5",
+  waiting: "M7 4.5V7l1.6 1.2",
+  failed: "M3.5 3.5l7 7M10.5 3.5l-7 7",
+  stopped: "M3.5 7h7",
+};
+
+function RowMark({ state }: { state: QuestRowState }) {
+  const ring = state === "working" || state === "waiting";
+  const path = ROW_PATH[state];
+  return (
+    <span className="pc-qrow__mark" aria-hidden="true">
+      {(ring || path) && (
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+          {ring && <circle cx="7" cy="7" r="4.5" />}
+          {state === "working" && <circle cx="7" cy="7" r="1.5" fill="currentColor" />}
+          {path && <path d={path} />}
+        </svg>
+      )}
+    </span>
+  );
+}
+
+/** Seconds as the log writes them: 42s, 3m 07s, 1h 05m. */
+function took(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
+}
+
+export interface QuestRowProps {
+  state: QuestRowState;
+  /** The step's number under a plan, or the time the quest set out ("9:54 PM"). */
+  time?: React.ReactNode;
+  /** Who went, in their crew colour. */
+  who?: React.ReactNode;
+  crew?: Crew;
+  /** The step in the plan's words, or what the quest was sent for. */
+  what: React.ReactNode;
+  /** Small chips after the words: Step 3, Helper, 1 process running. */
+  tags?: React.ReactNode;
+  /** How it stands in words. Done is said for screen readers only: the tick shows it. */
+  says?: React.ReactNode;
+  /** How long it took, in seconds. */
+  seconds?: number;
+  /** One line under the closed row while it works: what it last said and the call it's on. */
+  doing?: React.ReactNode;
+  /** What the quest was sent with, at the top of the open row. */
+  brief?: React.ReactNode;
+  /** ProcChips, shown when the row is open. */
+  procs?: React.ReactNode;
+  /** Everything the quest did: Messages, ToolLines, Notices and its own QuestRows. With none, the row doesn't open. */
+  children?: React.ReactNode;
+  defaultOpen?: boolean;
+}
+
+/** One quest as a row of the log: number or time, who, what, how it stands, how long, and a mark. It opens to everything the quest did, so quests nest inside quests. A quest waiting on the person is always open. */
+export function QuestRow({ state, time, who, crew, what, tags, says, seconds, doing, brief, procs, children, defaultOpen = false }: QuestRowProps) {
+  const [mine, setMine] = React.useState(defaultOpen);
+  const opens = children != null;
+  const open = opens && (state === "waiting" || mine);
+  const cells = (
+    <>
+      <span className="pc-qrow__time">{time}</span>
+      <span className="pc-qrow__who" data-crew={crew}>{who}</span>
+      <span className="pc-qrow__what">{what}{tags}</span>
+      <span className="pc-qrow__status">{state === "done" && says == null ? <span className="pc-sr">done</span> : says}</span>
+      <span className="pc-qrow__took">{seconds === undefined ? "" : took(seconds)}</span>
+      <RowMark state={state} />
+    </>
+  );
+  return (
+    <div className={cx("pc-qrow", open && "pc-qrow--open")}>
+      {opens
+        ? <button type="button" className="pc-qrow__row" data-state={state} aria-expanded={open} title={open ? "Hide what this step did" : "Show what this step did"} onClick={() => setMine(!open)}>{cells}</button>
+        : <div className="pc-qrow__row" data-state={state}>{cells}</div>}
+      {!open && doing != null && state === "working" && (
+        <div className="pc-qrow__doing"><span className="pc-qrow__time" aria-hidden="true" /><span className="pc-qrow__who" aria-hidden="true" /><span className="pc-qrow__said">{doing}</span></div>
+      )}
+      {open && (() => {
+        const kids: React.ReactNode[] = [];
+        if (procs != null) kids.push(procs);
+        if (brief != null) kids.push(<p className="pc-qrow__brief">{brief}</p>);
+        React.Children.forEach(children, c => { if (c != null && c !== false) kids.push(c); });
+        const said = (k: React.ReactNode) => React.isValidElement(k) && k.type === Message;
+        let last = -1; kids.forEach((k, i) => { if (said(k)) last = i; });
+        return (
+          <div className="pc-qrow__body" data-rail={last >= 0 || undefined}>
+            {kids.map((k, i) => (
+              <div key={i} className={cx("pc-qrow__item", i <= last && "pc-qrow__item--rail", i === last && "pc-qrow__item--end", said(k) && "pc-qrow__item--said")}>{k}</div>
+            ))}
+          </div>
+        );
+      })()}
+    </div>
+  );
+}
+
+/** A small chip on a quest's row: the plan step it's on, Helper, or its processes. */
+export function QuestTag({ children, going, title }: { children: React.ReactNode; going?: boolean; title?: string }) {
+  return <span className={cx("pc-qrow__tag", going && "pc-qrow__tag--going")} title={title}>{children}</span>;
+}
+
+export interface PlanListProps {
+  /** Where each step stands, in the plan's order: counted in the head and drawn as its bar. */
+  states: StepState[];
+  /** list: the head over the QuestRows (children). trail: a card holding `trail`. */
+  view?: "list" | "trail";
+  onView?: (view: "list" | "trail") => void;
+  /** Open the trail map over the whole page. */
+  onFull?: () => void;
+  /** The trail drawing, for the trail view. */
+  trail?: React.ReactNode;
+  /** The head's capital label. Default "Log". */
+  cap?: React.ReactNode;
+  /** The plan's rows: QuestRows for the quests sent, plain QuestRows for the steps nobody is on yet. */
+  children?: React.ReactNode;
+}
+
+/** The plan approved, while the run goes: a head that counts the steps and draws them as a bar, List or Trail and Full screen, then a row per step. As a trail it's a card. */
+export function PlanList({ states, view = "list", onView, onFull, trail, cap = "Log", children }: PlanListProps) {
+  const count = (st: StepState) => states.filter(x => x === st).length;
+  const stands = [`${count("done")} of ${states.length} done`, count("out") && `${count("out")} working`, count("todo") && `${count("todo")} queued`,
+    count("failed") && `${count("failed")} didn't finish`, count("stopped") && `${count("stopped")} cut short`].filter(Boolean).join(" · ");
+  const views = (
+    <>
+      {onView && (
+        <span className="pc-plan-views" role="group" aria-label="How the plan is shown">
+          <button type="button" className="pc-plan-view" aria-pressed={view === "list"} title="The steps as a list" onClick={() => onView("list")}>List</button>
+          <button type="button" className="pc-plan-view" aria-pressed={view === "trail"} title="The steps as a trail: what waits for what" onClick={() => onView("trail")}>Trail</button>
+        </span>
+      )}
+      {onFull && <button type="button" className="pc-plan-view pc-plan-full" aria-label="Open the trail map, full screen" title="The trail map, over the whole page" onClick={onFull}><Icon name="focus" /><span>Full screen</span></button>}
+    </>
+  );
+  if (view === "trail") {
+    return (
+      <div className="pc-plan-card" role="group" aria-label="The plan, step by step">
+        <div className="pc-plan-card__head"><b>Plan</b><span>{stands}</span>{views}</div>
+        <div className="pc-plan-card__trail" role="group" aria-label="The plan as a trail" tabIndex={0}>{trail}</div>
+      </div>
+    );
+  }
+  const n = states.length;
+  return (
+    <div className="pc-plan">
+      <div className="pc-plan__head" role="group" aria-label="The plan, step by step">
+        <span className="pc-plan__cap">{cap}</span>
+        <span className="pc-plan__meta">{stands}</span>
+        {n > 0 && <span className="pc-plan__bar" aria-hidden="true"><i className="pc-plan__bar-done" style={{ width: `${(count("done") / n) * 100}%` }} /><i className="pc-plan__bar-out" style={{ width: `${(count("out") / n) * 100}%` }} /></span>}
+        {views}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-90 Send button
+// ---------------------------------------------------------------------------
+
+export interface SendButtonProps {
+  /** A run is working: the button is a red filled Stop, with Queue or Steer beside it. */
+  running?: boolean;
+  onSend?: () => void;
+  onStop?: () => void;
+  /** Sending now: Send shows busy. */
+  sending?: boolean;
+  stopping?: boolean;
+  /** While a run works, what ⌘↵ / Ctrl↵ does with a new message: queue it, or steer the run now. */
+  steer?: boolean;
+  onSteer?: (steer: boolean) => void;
+  /** The round Stop under a run's corner, for a run whose Stop isn't in the message box. */
+  round?: boolean;
+  disabled?: boolean;
+  /** The pack's words for the titles and the menu: { crew: "staff", expedition: "assignment", quest: "story" }. */
+  words?: PackWords;
+}
+
+/** Send at the right end of the message box. While a run works the same button is a red filled Stop, and its chevron opens Queue or Steer. With `round`, the small outlined round Stop that sits under a run's corner instead. */
+export function SendButton({ running, onSend, onStop, sending, stopping, steer = false, onSteer, round, disabled, words }: SendButtonProps) {
+  const pw = packWords(words);
+  const stopTitle = `Stop this ${pw.expedition} and every ${pw.quest} in it`;
+  const [open, setOpen] = React.useState(false);
+  const wrap = React.useRef<HTMLSpanElement>(null);
+  const id = React.useId();
+  if (round) {
+    return (
+      <button type="button" className="pc-stop-round" aria-label={stopping ? "Stopping…" : "Stop"} title={stopping ? "Stopping…" : stopTitle}
+        disabled={stopping || disabled} onClick={onStop}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 7.500h9v9h-9z" /></svg>
+      </button>
+    );
+  }
+  if (!running) {
+    return <button type="submit" className="pc-btn pc-btn--primary pc-send__solo" disabled={sending || disabled} aria-busy={sending || undefined} onClick={onSend}>Send</button>;
+  }
+  const options = [
+    { label: "Queue", now: false, hint: `Sends once the ${pw.expedition} has finished` },
+    { label: "Steer", now: true, hint: `The ${pw.crew} reads it on their next step` },
+  ];
+  return (
+    <span className="pc-send pc-send--stop" ref={wrap}>
+      <button type="button" className="pc-btn pc-btn--primary pc-send__main" disabled={stopping || disabled} onClick={onStop} title={stopTitle}>{stopping ? "Stopping…" : "Stop"}</button>
+      <button type="button" className="pc-btn pc-btn--primary pc-send__more" aria-label="Queue or steer" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
+        title={steer ? `⌘↵ / Ctrl↵ steers: say it to the ${pw.crew} now` : "⌘↵ / Ctrl↵ queues: it sends once they are done"} onClick={() => setOpen(o => !o)}><Icon name="chevron" /></button>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={wrap} placement="top-end" id={id}>
+        <Menu label={`What ⌘↵ / Ctrl↵ does while the ${pw.crew} works`} className="pc-send__menu">
+          {options.map(o => (
+            <button key={o.label} type="button" role="menuitemradio" aria-checked={steer === o.now} className="pc-menu__item pc-send__item" onClick={() => onSteer?.(o.now)}>
+              <span className="pc-send__pick"><b>{o.label}</b><small>{o.hint}</small></span>
+              <Icon name="check" className="pc-send__tick" />
+            </button>
+          ))}
+        </Menu>
+      </Popover>
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-91 Message
+// ---------------------------------------------------------------------------
+
+export interface MessageProps {
+  crew?: Crew;
+  /** The crew member's name, in their colour. */
+  who: React.ReactNode;
+  /** What sits in the 30px ring: an emoji or the member's mark. Leave out for the first letter of `who` when it's a string. */
+  mark?: React.ReactNode;
+  /** A picture to draw in place of the ring (an Avatar at size 30). */
+  avatar?: React.ReactNode;
+  /** Beside the name: a small badge. */
+  aside?: React.ReactNode;
+  /** The text is still arriving: a caret after it. */
+  streaming?: boolean;
+  /** What they said: Prose, or plain text. */
+  children: React.ReactNode;
+}
+
+/** What a crew member said in a run: a 30px ringed avatar, the name in their colour, then the words. */
+export function Message({ crew = "other", who, mark, avatar, aside, streaming, children }: MessageProps) {
+  const drawing = mark == null ? CREW_MARKS[crew] : undefined;
+  const initial = mark ?? (typeof who === "string" ? who.replace(/^the\s+/i, "").charAt(0) : null);
+  return (
+    <div className="pc-msg" data-crew={crew}>
+      {avatar ?? <div className="pc-msg__avatar" aria-hidden="true">{drawing ? <svg className="pc-msg__mark" viewBox="0 0 24 24" focusable="false">{drawing}</svg> : initial}</div>}
+      <div className="pc-msg__main">
+        <div className="pc-msg__who">{who}{aside}</div>
+        <div className={cx("pc-msg__body", streaming && "pc-msg__body--streaming")}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-92 Bubble
+// ---------------------------------------------------------------------------
+
+export interface BubbleProps {
+  /** you: the person, on the right in the accent tint. agent: a crew member, on the left, edged in their colour. brief: what the member was sent with, quieter. */
+  from: "you" | "agent" | "brief";
+  crew?: Crew;
+  /** A line under the bubble: when, the model. */
+  meta?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+/** A chat bubble, as in a crew member's drawer: 4px corners (radius-xs), with the corner nearest the speaker square. */
+export function Bubble({ from, crew = "other", meta, children }: BubbleProps) {
+  return (
+    <div className={cx("pc-bubble", "pc-bubble--" + from)} data-crew={from === "agent" ? crew : undefined}>
+      {children}
+      {meta && <div className="pc-bubble__meta">{meta}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-93 Tool line
+// ---------------------------------------------------------------------------
+
+export interface ToolLineProps {
+  /** The tool's name: Read, Bash, Edit. */
+  tool: string;
+  /** What it was called with, cut to one line. The whole of it on hover. */
+  input?: string;
+  crew?: Crew;
+}
+
+/** One tool call in a run: the tool's name in mono and what it was called with, set in from the avatars. */
+export function ToolLine({ tool, input, crew }: ToolLineProps) {
+  return <div className="pc-toolline" data-crew={crew}><b>{tool}</b>{input && <code title={input}>{input}</code>}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-94 Notice
+// ---------------------------------------------------------------------------
+
+export interface NoticeProps {
+  /** notice: an italic aside in the run. route: which model Auto picked, plain, with the model bold. sys: the camp's own word, plain. */
+  kind?: "notice" | "route" | "sys";
+  /** The line icon before the words. route defaults to cpu (the app's model icon), sys to server; a plain notice has none. "none" leaves it out. */
+  icon?: IconName | "none";
+  children: React.ReactNode;
+}
+
+/** A quiet line in a run, set in from the avatars and left aligned: an italic note, the model Auto picked with the model icon, or the camp's own word with the camp icon. */
+export function Notice({ kind = "notice", icon, children }: NoticeProps) {
+  const mark = icon === "none" ? undefined : icon ?? (kind === "route" ? "cpu" : kind === "sys" ? "server" : undefined);
+  return (
+    <div className={cx("pc-notice", kind === "route" && "pc-notice--route", kind === "sys" && "pc-notice--sys")}>
+      {mark && <Icon name={mark} className="pc-notice__icon" />}<span>{children}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-95 Icon button
+// ---------------------------------------------------------------------------
+
+export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+  icon: IconName;
+  /** Its name, for screen readers and on hover. */
+  label: string;
+  /** Pressed or open: the icon in accent, with no ground behind it. */
+  on?: boolean;
+  /** A count in a round accent badge on its corner. 0 or none hides it. */
+  badge?: number | string;
+  /** A short figure after the icon, as on a run's changed-files button. */
+  children?: React.ReactNode;
+}
+
+/** A 30px button that is only an icon: muted, no edge, the surface-2 well on hover, an accent icon when on, and an optional count badge. */
+export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { icon, label, on, badge, className, children, type = "button", title, ...rest }, ref) {
+  return (
+    <button {...rest} ref={ref} type={type} aria-label={label} title={title ?? label}
+      className={cx("pc-iconbtn", on && "pc-iconbtn--on", children != null && "pc-iconbtn--wide", className)}>
+      <Icon name={icon} />{children != null && <span>{children}</span>}
+      {badge !== undefined && badge !== 0 && badge !== "" && <span className="pc-iconbtn__badge" aria-hidden="true">{badge}</span>}
+    </button>
+  );
+});
+
+// ---------------------------------------------------------------------------
+// PC-96 Chip: the top bar's
+// ---------------------------------------------------------------------------
+
+export interface ChipProps {
+  /** plain (muted), busy (the crew is out, tinted), needs (filled accent, lifted), news (edged), credit (accent edge), paused or offline (red on its tint). */
+  tone?: "plain" | "busy" | "needs" | "news" | "credit" | "paused" | "offline";
+  icon?: IconName;
+  /** A dot before the words: idle, live or warn. */
+  dot?: "idle" | "live" | "warn";
+  /** Opens a menu: a chevron after the words. */
+  menu?: boolean;
+  onClick?: () => void;
+  title?: string;
+  children: React.ReactNode;
+}
+
+/** A short state in the top bar: what's running, what needs the person, paused, on credit, offline. A button when it does something, a status otherwise. */
+export function Chip({ tone = "plain", icon, dot, menu, onClick, title, children }: ChipProps) {
+  const inner = <>{dot && <Dot tone={dot} />}{icon && <Icon name={icon} />}<span>{children}</span>{menu && <Icon name="chevron" />}</>;
+  const cls = cx("pc-topchip", tone !== "plain" && "pc-topchip--" + tone, menu && "pc-topchip--menu");
+  return onClick
+    ? <button type="button" className={cls} title={title} aria-haspopup={menu ? "menu" : undefined} onClick={onClick}>{inner}</button>
+    : <span className={cls} title={title} role="status">{inner}</span>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-97 Pill
+// ---------------------------------------------------------------------------
+
+export interface PillProps {
+  /** plain (surface-2, muted), live (accent tint), done (green tint) or bad (red tint). */
+  tone?: "plain" | "live" | "done" | "bad";
+  children: React.ReactNode;
+}
+
+/** A round tinted word that says how something stands: must fix, serving, done, failed. */
+export function Pill({ tone = "plain", children }: PillProps) {
+  return <span className={cx("pc-pill", tone !== "plain" && "pc-pill--" + tone)}>{children}</span>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-98 Dot
+// ---------------------------------------------------------------------------
+
+export interface DotProps {
+  /** idle (faint, the default), live (green) or warn (red). */
+  tone?: "idle" | "live" | "warn";
+}
+
+/** A 7px round mark before a state's words: faint when idle, green when live, red on a warning. Decorative: the words say it. */
+export function Dot({ tone = "idle" }: DotProps) {
+  return <span className={cx("pc-dot", tone !== "idle" && "pc-dot--" + tone)} aria-hidden="true" />;
+}
+
+// ---------------------------------------------------------------------------
+// PC-99 Choices
+// ---------------------------------------------------------------------------
+
+export interface ChoiceOption<T extends string> {
+  id: T;
+  label: React.ReactNode;
+  /** One line on what it means. */
+  help: React.ReactNode;
+  /** Why it can't be picked: shown in place of the help, and the card greys. */
+  disabled?: string;
+}
+
+export interface ChoicesProps<T extends string> {
+  /** What the group sets, for screen readers; also the radios' name. */
+  name: string;
+  value: T;
+  options: ChoiceOption<T>[];
+  onChange: (value: T) => void;
+}
+
+/** Radio cards for a setting: each a 10px card with its name and a line of help. The picked one takes the accent edge and tint. */
+export function Choices<T extends string>({ name, value, options, onChange }: ChoicesProps<T>) {
+  return (
+    <div className="pc-choices" role="radiogroup" aria-label={name}>
+      {options.map(o => (
+        <label key={o.id} className={cx("pc-choice", value === o.id && "pc-choice--on", o.disabled && "pc-choice--off")} title={o.disabled}>
+          <input type="radio" name={name} checked={value === o.id} disabled={!!o.disabled} onChange={() => onChange(o.id)} />
+          <span><b>{o.label}</b><span>{o.disabled ?? o.help}</span></span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-100 Link button
+// ---------------------------------------------------------------------------
+
+export interface LinkButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Take the size of the words around it instead of 12px. */
+  inherit?: boolean;
+  /** Kept for older code. Links are no longer underlined: the link icon marks them. */
+  underline?: boolean;
+  /** The link icon before the words, in the link's colour. On unless set to false. */
+  icon?: boolean;
+}
+
+/** A button that reads as a link: no box and no underline, a link icon and accent words, 12px. For a small step inside a line of text. */
+export const LinkButton = React.forwardRef<HTMLButtonElement, LinkButtonProps>(function LinkButton(
+  { inherit, underline, icon = true, className, type = "button", children, ...rest }, ref) {
+  return <button {...rest} ref={ref} type={type} className={cx("pc-link", inherit && "pc-link--inherit", underline && "pc-link--underline", className)}>{icon && <Icon name="link" className="pc-link__icon" />}{children}</button>;
+});
+
+// ---------------------------------------------------------------------------
+// PC-101 Kept note
+// ---------------------------------------------------------------------------
+
+export interface KeptNoteProps {
+  /** When it was last read: a date, a time in ms, or words. */
+  at: Date | number | string;
+  /** Why it couldn't be read again: on hover and in the line. */
+  error: string;
+}
+
+/** A quiet line under something shown from an earlier read because the camp couldn't read it again just now. Nothing when there's no error. */
+export function KeptNote({ at, error }: KeptNoteProps) {
+  if (!error || !at) return null;
+  const when = typeof at === "string" ? at
+    : new Date(at).toLocaleString([], { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return <div className="pc-kept" role="status" title={error}>As of {when}, couldn't refresh. {error}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-102 Night card
+// ---------------------------------------------------------------------------
+
+export interface NightLine {
+  /** The line's words. Leave out when the line is a fold. */
+  text?: React.ReactNode;
+  /** Quiet words after it, as names in brackets. */
+  meta?: React.ReactNode;
+  /** A link-styled step after the line: Look them over. */
+  action?: { label: React.ReactNode; onClick: () => void };
+  /** A fold in place of the plain line: its summary, its quiet list and a closing line. */
+  fold?: { summary: React.ReactNode; items: Array<{ text: React.ReactNode; meta?: React.ReactNode }>; foot?: React.ReactNode };
+}
+
+export interface NightCardProps {
+  /** Default "While you were away". */
+  title?: React.ReactNode;
+  /** Quiet words at the right: "Night shift, 6:12 AM". */
+  meta?: React.ReactNode;
+  lines: NightLine[];
+  /** The quiet line beside Dismiss: what the shift did and didn't do. */
+  foot?: React.ReactNode;
+  onDismiss?: () => void;
+  busy?: boolean;
+}
+
+/** What the night shift left for the morning, on Today: a card of lines, folds for what it archived or found old, and Dismiss. */
+export function NightCard({ title = "While you were away", meta, lines, foot, onDismiss, busy }: NightCardProps) {
+  return (
+    <section className="pc-night" aria-label="While you were away">
+      <div className="pc-night__top"><span className="pc-night__who"><Icon name="clock" /> {title}</span>{meta && <span className="pc-night__meta">{meta}</span>}</div>
+      <ul className="pc-night__lines">
+        {lines.map((l, i) => (
+          <li key={i}>
+            {l.fold ? (
+              <details className="pc-night__old">
+                <summary>{l.fold.summary}</summary>
+                <ul>{l.fold.items.map((it, j) => <li key={j}><span>{it.text}</span>{it.meta && <span className="pc-night__meta">{it.meta}</span>}</li>)}</ul>
+                {l.fold.foot && <p className="pc-night__meta">{l.fold.foot}</p>}
+              </details>
+            ) : (
+              <span>{l.text}{l.meta && <> <span className="pc-night__meta">{l.meta}</span></>}</span>
+            )}
+            {l.action && <LinkButton onClick={l.action.onClick}>{l.action.label}</LinkButton>}
+          </li>
+        ))}
+      </ul>
+      {(onDismiss || foot) && (
+        <div className="pc-night__actions">
+          {onDismiss && <Button small disabled={busy} onClick={onDismiss}>{busy ? "Dismissing…" : "Dismiss"}</Button>}
+          {foot && <span className="pc-night__meta">{foot}</span>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-103 Context meter
+// ---------------------------------------------------------------------------
+
+export interface ContextMeterProps {
+  /** How full this conversation's next turn will be, 0 to 1: the inner ring. Leave out or null when the window isn't known. */
+  context?: number | null;
+  /** The plan's tightest limit used, or the latest run's spend against its budget, 0 to 1: the outer ring. */
+  limit?: number | null;
+  /** Words beside the rings for a figure with no fraction: Context 48K. */
+  figure?: React.ReactNode;
+  /** What the button says to a screen reader: Context 62%; Weekly 41%, resets 3:40 PM. */
+  label?: string;
+  /** The popover's lines, one per figure, shown on hover or press. */
+  lines?: Array<{ text: React.ReactNode; level?: "warn" | "full" }>;
+  /** Shows Open Usage at the popover's foot. */
+  onOpenUsage?: () => void;
+  /** Where a ring turns amber. Default 0.8. */
+  warn?: number;
+  /** Where a ring turns red. Default 0.95. */
+  full?: number;
+}
+
+/** The app's meter at the message box's edge, a ring in a ring: the plan limit (or the budget) outside, the context inside, each in its level's colour, and the fuller one's percent in the middle. Hover or press it for a line per figure. */
+export function ContextMeter({ context, limit, figure, label, lines, onOpenUsage, warn = 0.8, full = 0.95 }: ContextMeterProps) {
+  const [hover, setHover] = React.useState(false);
+  const [pinned, setPinned] = React.useState(false);
+  const level = (f: number) => (f >= full ? "full" : f >= warn ? "warn" : "");
+  const whole = (f: number) => Math.min(100, Math.round(Math.max(0, f) * 100));
+  const rings = [
+    limit != null ? { key: "limit", r: 12.5, f: limit } : null,
+    context != null ? { key: "context", r: 9, f: context } : null,
+  ].filter(Boolean) as Array<{ key: string; r: number; f: number }>;
+  const lead = rings.length ? rings.reduce((a, b) => (b.f > a.f ? b : a)) : null;
+  const n = lead ? whole(lead.f) : 0;
+  const open = (hover || pinned) && !!(lines?.length || onOpenUsage);
+  const said = label ?? [context != null && `Context ${whole(context)}%`, limit != null && `Limit ${whole(limit)}%`].filter(Boolean).join("; ");
+  return (
+    <span className="pc-meter" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onBlur={ev => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setPinned(false); }}
+      onKeyDown={ev => { if (ev.key === "Escape" && open) { ev.stopPropagation(); setPinned(false); setHover(false); } }}>
+      <button type="button" className="pc-meter__btn" aria-label={`Context and limits: ${said}`} aria-expanded={open} onClick={() => setPinned(p => !p)}>
+        {lead && (
+          <svg className="pc-meter__ring" viewBox="0 0 28 28" aria-hidden="true">
+            {rings.map(g => (
+              <g key={g.key} className={cx("pc-meter__arc", g.key === "context" && "pc-meter__arc--inner")} data-level={level(g.f) || "ok"}>
+                <circle className="pc-meter__track" cx="14" cy="14" r={g.r} />
+                {whole(g.f) > 0 && <circle className="pc-meter__used" cx="14" cy="14" r={g.r} pathLength={100} strokeDasharray={`${whole(g.f)} 100`} transform="rotate(-90 14 14)" />}
+              </g>
+            ))}
+            <text className="pc-meter__num" data-level={level(lead.f) || "ok"} x="14" y="14" dy="0.36em" textAnchor="middle" fontSize={n >= 100 ? 7 : 9.5}>{n}</text>
+          </svg>
+        )}
+        {figure && <span className="pc-meter__fig">{figure}</span>}
+      </button>
+      {open && (
+        <div className="pc-meter__tip" role="group" aria-label="Context and limits">
+          {lines?.map((l, i) => <p key={i} className="pc-meter__line" data-level={l.level}>{l.text}</p>)}
+          {onOpenUsage && <LinkButton onClick={() => { setPinned(false); setHover(false); onOpenUsage(); }}>Open Usage</LinkButton>}
+        </div>
+      )}
+    </span>
   );
 }

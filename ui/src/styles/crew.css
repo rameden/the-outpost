@@ -1,52 +1,14 @@
 /* ---------- Crew (a bar across the top) ----------
-   Each crew member is the catalog's CrewTag (Crew.tsx), with their picture under the theme pack that's on. */
-.crew { display: flex; gap: 8px; padding: 10px 20px; background: var(--bg); overflow-x: auto; overflow-y: hidden; }
+   The bar is the catalog's CrewBar (Crew.tsx, parts.css). What's here is the page's own: the pencil on a card
+   of a member you added, which sits over the card's own button as the model line does. */
+.pc-crewbar__name > .pc-btn { position: relative; z-index: 1; margin: -4px -6px -4px 0; }
 /* The small uppercase label, one style wherever it's used: page sections, menus, Settings groups, question cards, the home date */
 .section-label, .menu-label, .set-group-title, .ask-plain-head, .home-date, .jira-body h3 { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 .section-label { margin: 4px 4px 2px; }
-/* The roster area: the crew bar, slim or opened up into cards. The crew, then the + in the corner.
-   Crew members are always centered (slim or opened), and wrap onto another line rather than
-   squeezing names or scrolling out of sight. */
-.crew-area { background: var(--bg); }
-.crew-half { display: flex; align-items: flex-start; min-width: 0; padding: 0 10px 0 0; }
-.crew-half > .crew { position: relative; flex: 1; min-width: 0; padding-right: 6px; display: flex; flex-wrap: wrap; justify-content: safe center; overflow: visible; align-items: flex-start; align-content: flex-start; }
-/* A crew member: their tag, and opened up, their model and level under it. Whoever is out has a
-   solid 2px edge in their colour all the way round; whoever is waiting on you, in the accent. */
-.member { --c: var(--c-other); min-width: 0; display: grid; gap: 4px; }
-.member > .pc-crew { width: 100%; box-sizing: border-box; grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr); }
-.member.active > .pc-crew { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
-.member.waiting > .pc-crew { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.member-who { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member .pc-crew > .pc-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member:not(.active, .waiting) .member-name { font-weight: 400; color: var(--muted); }
-.member:not(.active, .waiting) > .pc-crew:hover .member-name { color: var(--text); }
 /* The picture is the member's mark under the theme pack that's on (CrewPicture.tsx): a line drawing
    in their colour. Anyone with no drawing has their emoji there. */
 .avatar { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--c); position: relative; }
 .avatar-mark { flex: none; width: 58%; height: 58%; overflow: visible; }
 .avatar-mark * { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.member .avatar { width: 18px; height: 18px; font-size: 12px; background: none; box-shadow: none; }
-/* Slim, every tag is one width, set by the room there is and not by what it says, so a status
-   coming or going never pushes the others along or onto another line: 200px where three or more
-   fit, a third of the width down to 156px, then two to a line, then one. */
-.crew-half > .crew.slim { overflow-x: clip; overflow-y: visible; }
-.crew-half > .crew.slim > .member { flex: 0 0 auto; width: clamp(156px, (100% - 14px) / 3, 200px); max-width: 100%; }
-/* At the end of the slim row, level with its first line of names: + adds a crew member. */
-.crew-add { margin-top: 10px; }
-/* Opened up: a line over the cards with the label and the tally, then the centered cards, all the
-   same width, and the + as a card after the last one. */
-.crew-half.opened { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; padding: 12px 20px; gap: 8px; overflow-x: clip; }
-.crew-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
-.crew-half.opened > .crew { align-items: stretch; gap: 8px; padding: 0; }
-.crew-half.opened > .crew > .member { flex: 0 0 auto; width: clamp(150px, (100% - 16px) / 3, 184px); max-width: 100%; }
-.member-kit { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.member-kit > .pc-meta { margin-left: auto; white-space: nowrap; }
-.kit-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kit-btn.custom::before { content: ""; width: 6px; height: 6px; background: var(--accent); flex: none; } /* a model you chose, not the default */
-.crew-add-card { flex: 0 0 auto; align-self: stretch; }
-/* The Crew rail, lying flat under the whole roster area, its label in the middle. Click it to open the crew's cards, or fold them. */
-.crew-rail { width: 100%; justify-content: center; }
-.crew-rail[aria-expanded="true"] > .pc-icon { transform: rotate(180deg); }
 /* ---------- Agent drawer ---------- */
 .drawer-backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: 45; }

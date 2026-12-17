@@ -1,23 +1,27 @@
-// Settings → Models: other companies' models beside Claude (DeepSeek, Gemini, Groq, OpenAI, OpenRouter).
+// Settings → Models: the accounts the crew's models come through, as two groups of tiles. Plans are
+// signed in with your own account (the Claude subscription, the ChatGPT plan, a runner's CLI); API
+// keys are billed per token (Anthropic, DeepSeek, Gemini, Groq, OpenAI, OpenRouter). Clicking a tile
+// opens its panel under its group, one at a time: connecting or forgetting a key, signing in, whether
+// it runs the crew (Claude's two), which of its models Auto may pick, and whether a confidential
+// project may go to it. A key is checked with the provider, kept on this machine (camp/providers.json,
+// readable only by you, off limits to the crew), and never shown again.
 //
-// Connect one by pasting its API key: the camp checks it with the provider, keeps it on your
-// machine (camp/providers.json, readable only by you, off limits to the crew), and never shows it
-// again. Its models then appear in every model picker, under the provider's name. Below that:
-// what Auto is (the camp choosing a model for each task) and how it has done so far, and which
-// model does the camp's own small jobs.
+// Below the tiles: how Auto has done so far, with what it is folded away, then the camp's own rows
+// (the small-jobs model, the wiki's models guide, and what to know about other providers).
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AUTO_CHOICES } from "../components/ModelPicker.tsx";
 import { forgetModelLists, useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
-import { Runners } from "./Runners.tsx";
+import { Runner, runnerStatus, useRunners } from "./Runners.tsx";
 import { ChatGPTPlan, usePlanSettings } from "./ChatGPTPlan.tsx";
 import type { PlanClient } from "../services/chatgpt-plan.service.ts";
 import { ask } from "../components/Confirm.tsx";
+import { switchRuntime } from "../services/runtime.service.ts";
 import { autoName, money } from "../utils/format.ts";
-import { Banner, Button, Input, Stamp, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Figures, Input, ProviderCard, ProviderTiles, type ProviderTileItem, SettingsList, SettingsListRow, SettingsSub, Toggle } from "../parts/parts.tsx";
 import type { CampState, ModelList, ProviderState } from "../types/camp.ts";
 
 import { w, a as an, cap } from "../utils/words.ts";
@@ -49,14 +53,8 @@ function Provider({ p, refresh, away, label = p.name }: { p: ModelProvider; refr
     setBusy(false);
   };
   return (
-    <section className="prov" aria-label={label}>
-      <div className="prov-head">
-        <h4>{label}</h4>
-        {p.connected
-          ? <Stamp tone="done">Connected{p.models ? ` · ${p.models} ${p.models === 1 ? "model" : "models"}${p.free ? `, ${p.free} free` : ""}` : ""}</Stamp>
-          : <Stamp>Not connected</Stamp>}
-      </div>
-      <p className="set-note">{p.privacy}</p>
+    <ProviderCard name={label} ok={p.connected} note={p.privacy}
+      status={p.connected ? `Connected${p.models ? ` · ${p.models} ${p.models === 1 ? "model" : "models"}${p.free ? `, ${p.free} free` : ""}` : ""}` : "Not connected"}>
       {p.connected && !anthropic && (
         <Toggle className="prov-approve" checked={p.approved} disabled={busy}
           onChange={(ev) => { setError(""); api("/api/providers/approve", { id: p.id, on: ev.target.checked }).then(refresh, (e) => setError(errorText(e))); }}
@@ -84,26 +82,28 @@ function Provider({ p, refresh, away, label = p.name }: { p: ModelProvider; refr
         </form>
       )}
       {error && <Banner tone="bad" title={error} />}
-    </section>
+    </ProviderCard>
   );
 }
 
-// Auto: what it is, where it's turned on, and how the tasks it has run so far came out (/api/routing).
+// Auto: how the tasks it has run so far came out (/api/routing), as three figures, with what it is
+// and where it's turned on folded under "How Auto chooses".
 type Routing = { policy: string; arms: { arm: string; source: string; tasks: number; completed: number; usdPerSuccess: number | null }[] };
-function AutoInfo({ models, subscription }: { models?: number; subscription: boolean }) {
+function AutoInfo({ models, subscription, kept }: { models?: number; subscription: boolean; kept: ReactNode }) {
   const [routing, setRouting] = useState<Routing | null>(null);
   useEffect(() => { let on = true; api<Routing>("/api/routing").then((r) => { if (on && Array.isArray(r?.arms)) setRouting(r); }, () => {}); return () => { on = false; }; }, []);
   const ran = (routing?.arms ?? []).filter((a) => a.source === "observed" && a.arm.startsWith("auto") && a.tasks > 0);
+  const tasks = ran.reduce((n, a) => n + a.tasks, 0);
+  const finished = ran.reduce((n, a) => n + a.completed, 0);
+  const priced = ran.filter((a) => a.usdPerSuccess != null && a.completed > 0);
+  const priceOf = priced.reduce((n, a) => n + a.completed, 0);
+  const each = priceOf ? priced.reduce((n, a) => n + a.usdPerSuccess! * a.completed, 0) / priceOf : null;
   return (
     <>
-      <h4 className="set-sub">Auto</h4>
-      <p className="set-note">Instead of one fixed model, {an("crew")} member or a conversation can run on Auto. For each task it looks at how hard the work is, how much rides on it and how big the request is, then picks a model and an effort from the ones you can use{models ? ` (${models} right now)` : ""}. It moves to another when the one it chose keeps failing, is rate limited, or is too small for the conversation, waits out an outage rather than giving up, and says in the feed which model it used and why. On a close call it leans to Claude: another provider's model has to be clearly cheaper, or clearly likelier to finish, to be chosen over it.{subscription ? " On your Claude subscription it chooses at the start of a run; moving to another model part-way needs the API." : ""}</p>
-      <ul className="prov-notes">
-        {AUTO_CHOICES.map((a) => <li key={a.id}><b>{autoName(a.id)}{a.id === "auto:balanced" ? " (recommended)" : ""}.</b> {a.tip[0].toUpperCase()}{a.tip.slice(1)}.</li>)}
-        <li><b>Where it's turned on.</b> Per {w("crew")} member under Settings → {w("Crew")} (Model), or for one conversation in the model picker beside the message box. Small jobs can use it too, below.</li>
-        <li><b>It keeps to your rules.</b> A confidential project only goes to providers you've approved, and a run's budget is a hard limit on what it picks.</li>
-        <li><b>It learns from how runs end.</b> A run whose last check passed counts for the model that did it, and one that failed counts against it, in <code>camp/routing-evidence.json</code>. Every choice, with its reason, is written to <code>camp/routing.jsonl</code>.</li>
-      </ul>
+      <SettingsSub>Auto</SettingsSub>
+      {ran.length > 0 && (
+        <div aria-hidden="true"><Figures items={[{ label: "Tasks run", value: tasks }, { label: "Finished", value: finished }, { label: "Cost each", value: each == null ? "–" : money(each) }]} /></div>
+      )}
       {routing && (
         <p className="set-note" role="status" aria-label="How Auto has done">
           {ran.length
@@ -112,14 +112,25 @@ function AutoInfo({ models, subscription }: { models?: number; subscription: boo
           {" "}<span className="meta">Policy {routing.policy}.</span>
         </p>
       )}
+      {kept}
+      <Disclosure summary="How Auto chooses">
+        <p className="set-note">Instead of one fixed model, {an("crew")} member or a conversation can run on Auto. For each task it looks at how hard the work is, how much rides on it and how big the request is, then picks a model and an effort from the ones you can use{models ? ` (${models} right now)` : ""}. It moves to another when the one it chose keeps failing, is rate limited, or is too small for the conversation, waits out an outage rather than giving up, and says in the feed which model it used and why. On a close call it leans to Claude: another provider's model has to be clearly cheaper, or clearly likelier to finish, to be chosen over it.{subscription ? " On your Claude subscription it chooses at the start of a run; moving to another model part-way needs the API." : ""}</p>
+        <ul className="pc-provnotes">
+          {AUTO_CHOICES.map((a) => <li key={a.id}><b>{autoName(a.id)}{a.id === "auto:balanced" ? " (recommended)" : ""}.</b> {a.tip[0].toUpperCase()}{a.tip.slice(1)}.</li>)}
+          <li><b>Where it's turned on.</b> Per {w("crew")} member under Settings → {w("Crew")} (Model), or for one conversation in the model picker beside the message box. Small jobs can use it too, below.</li>
+          <li><b>Which models it may use.</b> Each plan's and key's panel above has a switch for it. A model switched off there is never chosen by Auto; you can still pick it yourself.</li>
+          <li><b>It keeps to your rules.</b> A confidential project only goes to providers you've approved, and a run's budget is a hard limit on what it picks.</li>
+          <li><b>It learns from how runs end.</b> A run whose last check passed counts for the model that did it, and one that failed counts against it, in <code>camp/routing-evidence.json</code>. Every choice, with its reason, is written to <code>camp/routing.jsonl</code>.</li>
+        </ul>
+      </Disclosure>
     </>
   );
 }
 
-// Which models Auto may pick. A model switched off here is never chosen by Auto, for crew, conversations
-// or small jobs (settings autoExclude); you can still pick it yourself. Claude's few models are a row
-// each; another provider is one row (its switch covers all its models, as the prefix "<provider>:"),
-// with "Choose…" opening a searchable list of its models.
+// Which models Auto may pick, in the panel of the plan or key they come through. A model switched off
+// here is never chosen by Auto, for crew, conversations or small jobs (settings autoExclude); you can
+// still pick it yourself. Claude's few models are a row each; another provider is one row (its switch
+// covers all its models, as the prefix "<provider>:"), with "Choose…" opening a searchable list of its models.
 type Models = ModelList["models"];
 const providerOf = (m: Models[number]) => m.id.slice(0, m.id.indexOf(":"));
 function AutoModels({ models, excluded, refresh, onError }: { models: Models; excluded: string[]; refresh: () => void; onError: (e: string) => void }) {
@@ -131,12 +142,10 @@ function AutoModels({ models, excluded, refresh, onError }: { models: Models; ex
     const list = models.filter((m) => m.provider === name);
     return { name, id: providerOf(list[0]), list };
   });
-  const known = (x: string) => models.some((m) => m.id === x || m.id.startsWith(x));
-  const gone = excluded.filter((x) => !known(x));
+  if (!models.length) return null;
   return (
     <>
-      <h4 className="set-sub">Models Auto may use</h4>
-      <p className="set-note">Switch a model off to keep Auto from ever choosing it. You can still pick it yourself for {an("crew")} member or a conversation.</p>
+      <p className="pc-fieldlabel">Auto may use</p>
       <div className="auto-models" role="list">
         {claude.map((m) => (
           <div key={m.id} className="auto-row" role="listitem">
@@ -156,7 +165,6 @@ function AutoModels({ models, excluded, refresh, onError }: { models: Models; ex
           );
         })}
       </div>
-      {gone.length > 0 && <p className="set-note">Also kept out: {gone.map((x, i) => <span key={x}>{i ? ", " : ""}<code>{x}</code> <Button small onClick={() => set(x, true)}>Allow</Button></span>)}</p>}
     </>
   );
 }
@@ -178,12 +186,35 @@ function ProviderModels({ name, list, off, set }: { name: string; list: Models; 
   );
 }
 
-export function ModelsPage({ S, refresh, plan }: { S: CampState; refresh: () => void; plan?: PlanClient }) {
+// What runs the crew, from the panel of the plan or key that would run it: the Claude subscription
+// (through Claude Code) or the Anthropic API. CAMP_RUNTIME set for the server keeps it where it is.
+function RunsTheCrew({ S, refresh, runtime }: { S: CampState; refresh: () => void; runtime: "claude-code" | "api" }) {
+  const locked = S.settings.runtimeLocked;
+  if (S.runtime === runtime) return <p className="set-note" role="status">This runs the {w("crew")}. Applies from the next run; nothing running is interrupted.</p>;
+  if (locked) return <p className="set-note">CAMP_RUNTIME={locked} is set for this server, so what runs the {w("crew")} can't be changed here.</p>;
+  return (
+    <div className="set-actions">
+      <Button small onClick={() => void switchRuntime(runtime, refresh)}>{runtime === "api" ? `Run the ${w("crew")} on the API` : `Run the ${w("crew")} on your subscription`}</Button>
+      <span className="pc-hint">From the next run. Nothing running is interrupted.</span>
+    </div>
+  );
+}
+
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+// locked: the ChatGPT plan's card while it waits to be unlocked on this machine (PlanPilot's OwnerModels).
+export function ModelsPage({ S, refresh, plan, locked }: { S: CampState; refresh: () => void; plan?: PlanClient; locked?: ReactNode }) {
   const panel = usePlanSettings(S.here === false ? undefined : plan);
+  // The panel draws nothing while it loads or when the plan is off with no sign-in kept.
+  const status = panel?.data.status;
+  const planShown = !!panel && (status ? status.enabled || !!status.signOut : !!panel.data.error);
+  const planCard = planShown ? <ChatGPTPlan panel={panel!} /> : locked;
   const providers = S.providers ?? [];
   const connected = [S.anthropic?.connected ? `anthropic:${S.anthropic.from}` : "", ...providers.filter((p) => p.connected).map((p) => p.id)].join(",");
   // The list changes with what's connected.
   const { list, error: listError } = useModelList(`${S.runtime}|${connected}`);
+  const runners = useRunners(connected, refresh);
+  const [open, setOpen] = useState("");
   const [error, setError] = useState("");
   const [guide, setGuide] = useState<"" | "writing" | "done">("");
   useEffect(() => { setError(""); }, [connected]);
@@ -194,46 +225,95 @@ export function ModelsPage({ S, refresh, plan }: { S: CampState; refresh: () => 
   const small = S.settings.smallModel ?? "";
   const setSmall = (model: string) => api("/api/providers/small", { model: model || null }).then(refresh, (e) => setError(errorText(e)));
   const other = small === "auto" || /^(deepseek|gemini|groq|openai|openrouter):/.test(small);
+  const away = S.here === false;
+  const excluded = S.settings.autoExclude ?? [];
+  const models = (list?.models ?? []).filter((m) => !m.runner);
+  const autoFor = (pick: (m: Models[number]) => boolean) => <AutoModels models={models.filter(pick)} excluded={excluded} refresh={refresh} onError={setError} />;
+  const claudeAuto = autoFor((m) => !m.provider);
+  const known = (x: string) => models.some((m) => m.id === x || m.id.startsWith(x));
+  const gone = list ? excluded.filter((x) => !known(x)) : [];
+  const set = (model: string) => api("/api/providers/auto-exclude", { model, on: true }).then(refresh, (e) => setError(errorText(e)));
+
+  const subscription = S.login?.plan ? `Claude ${S.login.plan[0].toUpperCase()}${S.login.plan.slice(1)}` : "Claude subscription";
+  const signedIn = !S.login || S.login.ok;
+  const plans: ProviderTileItem[] = [{
+    id: "claude", name: subscription, crew: S.runtime === "claude-code", ok: signedIn,
+    status: S.runtime === "claude-code" ? `Runs the ${w("crew")}` : signedIn ? "Signed in" : "Not signed in",
+    panel: (
+      <ProviderCard name={subscription} status={signedIn ? undefined : "Not signed in"}
+        note={signedIn ? "Through Claude Code. Counts against your plan's usage limits, with no per-token cost here." : S.login?.problem ?? "Not signed in"}>
+        <RunsTheCrew S={S} refresh={refresh} runtime="claude-code" />
+        {claudeAuto}
+      </ProviderCard>
+    ),
+  }];
+  if (planCard) {
+    const c = status?.enabled ? status.connection : undefined;
+    plans.push({ id: "chatgpt", name: "ChatGPT plan", ok: !!c?.signedIn, panel: planCard,
+      status: !planShown ? "Locked" : c ? (c.signedIn ? "Signed in" : "Not signed in") : status?.enabled === false ? "Off" : "…" });
+  }
+  for (const r of runners.list ?? []) {
+    const st = runnerStatus(r);
+    plans.push({ id: `runner:${r.id}`, name: r.name, status: st.text.replace(/ · .*/, ""), ok: st.ok, panel: <Runner r={r} away={away} changed={runners.changed} /> });
+  }
+
+  const anthropic = S.anthropic?.connected ?? false;
+  const keys: ProviderTileItem[] = [{
+    id: "anthropic", name: "Anthropic", crew: S.runtime === "api", ok: anthropic,
+    status: S.runtime === "api" ? `Runs the ${w("crew")}` : anthropic ? "Connected" : "Add key",
+    panel: <>
+      <Provider p={{ id: "anthropic", name: "Anthropic", connected: anthropic, from: S.anthropic?.from ?? undefined, environment: S.anthropic?.environment, keysAt: "https://console.anthropic.com/settings/keys", privacy: "Claude API usage is billed separately from your Claude subscription and has its own limits.", models: 0, free: 0, approved: true }} refresh={refresh} away={away} />
+      <RunsTheCrew S={S} refresh={refresh} runtime="api" />
+      {claudeAuto}
+    </>,
+  }, ...providers.map((p): ProviderTileItem => ({
+    id: p.id, name: p.name, ok: p.connected,
+    status: !p.connected ? "Add key" : p.models ? `${count(p.models, "model")}${p.free ? `, ${p.free} free` : ""}` : "Connected",
+    panel: <>
+      <Provider p={p} refresh={refresh} label={p.id === "openai" && status?.enabled ? "OpenAI API · metered" : p.name} />
+      {p.connected && autoFor((m) => m.id.startsWith(`${p.id}:`))}
+    </>,
+  }))];
+
   return (
     <>
-      {panel ? <ChatGPTPlan panel={panel} /> : null}
-      <p className="set-note">Keys are kept on this machine in <code>camp/providers.json</code>, which only you can read and no {w("crew")} member can open, and are never shown again.</p>
-      <Provider p={{ id: "anthropic", name: "Anthropic", connected: S.anthropic?.connected ?? false, from: S.anthropic?.from ?? undefined, environment: S.anthropic?.environment, keysAt: "https://console.anthropic.com/settings/keys", privacy: "Claude API usage is billed separately from your Claude subscription and has its own limits.", models: 0, free: 0, approved: true }} refresh={refresh} away={S.here === false} />
-      {providers.map((p) => <Provider key={p.id} p={p} refresh={refresh}
-        label={panel?.data.status?.enabled && p.id === "openai" ? "OpenAI API · metered" : p.name} />)}
+      <ProviderTiles label="Plans" tiles={plans} open={open} onOpen={setOpen}
+        note={<>Signed in with your own account, so there's no per-token cost here. “Runs the {w("crew")}” marks the one that does; open Anthropic under API keys to run it on the API instead.</>} />
+      {runners.error && <Banner tone="bad" title={runners.error} />}
+      <ProviderTiles label="API keys" tiles={keys} open={open} onOpen={setOpen}
+        note={<>Billed per token. Keys are kept on this machine in <code>camp/providers.json</code>, which only you can read and no {w("crew")} member can open, and are never shown again.</>} />
 
-      <Runners stamp={connected} away={S.here === false} refresh={refresh} />
+      <AutoInfo models={list?.models.length} subscription={S.runtime === "claude-code"}
+        kept={gone.length > 0 && <p className="set-note">Also kept out of Auto: {gone.map((x, i) => <span key={x}>{i ? ", " : ""}<code>{x}</code> <Button small onClick={() => void set(x)}>Allow</Button></span>)}</p>} />
 
-      <AutoInfo models={list?.models.length} subscription={S.runtime === "claude-code"} />
-      {list && <AutoModels models={list.models.filter((m) => !m.runner)} excluded={S.settings.autoExclude ?? []} refresh={refresh} onError={setError} />}
-
-      <h4 className="set-sub">Small jobs</h4>
-      <p className="set-note">Naming a conversation, tidying a memory, and suggesting what to keep after a run are done by one small model. They're short and simple, so a free model usually does.</p>
-      <div className="pc-field prov-small"><span className="pc-label">Model for small jobs</span>
-        <ModelSelect label="Model for small jobs" value={small} models={list?.models} onChange={(v) => void setSmall(v)}
-          extras={[{ value: "", label: "Claude Haiku (the default)" }, { value: "auto", label: "Auto (the cheapest model that's up to it)" }]} />
-      </div>
-      {small === "auto" && <p className="set-note">Auto sends each small job to the cheapest model that's connected and up to it (a free one, if you've connected one), and to the next best when that one fails or is rate limited. It chooses among Claude Haiku and other providers' models, never a large one.</p>}
+      <SettingsSub>{cap(w("camp"))}</SettingsSub>
+      <SettingsList>
+        <SettingsListRow title="Small jobs" note="Naming a conversation, tidying a memory, and suggesting what to keep after a run are done by one small model. They're short and simple, so a free model usually does."
+          control={<div className="prov-small">
+            <ModelSelect label="Model for small jobs" value={small} models={list?.models} onChange={(v) => void setSmall(v)}
+              extras={[{ value: "", label: "Claude Haiku (the default)" }, { value: "auto", label: "Auto (the cheapest model that's up to it)" }]} />
+          </div>}>
+          {small === "auto" && <p className="set-note">Auto sends each small job to the cheapest model that's connected and up to it (a free one, if you've connected one), and to the next best when that one fails or is rate limited. It chooses among Claude Haiku and other providers' models, never a large one.</p>}
+        </SettingsListRow>
+        <SettingsListRow title="Models guide" note={<>A page in the wiki that lays out every model you can use, by cost, speed, and what each is good for. It's rewritten whenever you connect or disconnect a provider; the {w("crew")} can read it too.</>}
+          control={<>
+            <Button small disabled={guide === "writing"} onClick={writeGuide}>{guide === "writing" ? "Writing…" : "Update the guide"}</Button>
+            <Button small onClick={() => say({ do: "open-file", path: "camp/wiki/notes/models-guide.md" })}>Open the guide</Button>
+            {guide === "done" && <span className="work-done" role="status">Written to the wiki.</span>}
+          </>} />
+        <SettingsListRow fold title="What to know" note="Confidential projects, web search, costs and limits">
+          <ul className="pc-provnotes">
+          <li><b>Confidential projects stay with Claude unless you approve a provider.</b> In a project whose web setting is "careful" or "off", {an("crew")} member set to another provider's model won't run, and that project's small jobs go to Claude whatever you chose{other ? " above" : ""}. Ticking "approved for confidential projects" in a key's panel lifts that for that provider only.</li>
+          <li><b>These models don't have Claude's web search or fetch.</b> {cap(an("crew"))} member running on one works from files and the tools the {w("camp")} gives it.</li>
+          <li><b>Long, many-step work is where they struggle.</b> Planning and editing code depend on calling tools reliably over many turns. Summaries, lookups and reviews are a better fit.</li>
+          <li><b>Only DeepSeek's and OpenAI's costs are estimated.</b> DeepSeek's is counted at its listed peak-hour prices; off-peak is half that, so the estimate runs high. OpenAI's are counted at its listed standard prices; one it hasn't listed yet is counted at the dearest, which runs high. The {w("camp")} doesn't know the others' prices, so their usage counts as $0 in its estimates; free tiers also limit how many requests you can make a minute.</li>
+          <li><b>DeepSeek thinks before it answers.</b> That thinking is billed as output and isn't shown in the feed, so a reply can take a while to start. The {w("camp")}'s small jobs ask it not to.</li>
+          <li><b>OpenAI's API is billed apart from ChatGPT.</b> A key from platform.openai.com is paid for by the token; a ChatGPT Plus or Pro subscription doesn't cover it. GPT-6, GPT-5 and the o-series think before they answer, and that thinking is billed as output. GPT-6.1 Terra can't call tools here, so it suits small jobs, not {w("crew")} work.</li>
+          <li><b>OpenRouter lists hundreds of models.</b> Only its free ones are offered in the pickers.</li>
+        </ul>
+        </SettingsListRow>
+      </SettingsList>
       {(error || listError) && <Banner tone="bad" title={error || listError} />}
-
-      <h4 className="set-sub">Models guide</h4>
-      <p className="set-note">A page in the wiki that lays out every model you can use, by cost, speed, and what each is good for. It's rewritten whenever you connect or disconnect a provider; the {w("crew")} can read it too.</p>
-      <div className="set-actions">
-        <Button small disabled={guide === "writing"} onClick={writeGuide}>{guide === "writing" ? "Writing…" : "Update the guide"}</Button>
-        <Button small onClick={() => say({ do: "open-file", path: "camp/wiki/notes/models-guide.md" })}>Open the guide</Button>
-        {guide === "done" && <span className="work-done" role="status">Written to the wiki.</span>}
-      </div>
-
-      <h4 className="set-sub">What to know</h4>
-      <ul className="prov-notes">
-        <li><b>Confidential projects stay with Claude unless you approve a provider.</b> In a project whose web setting is "careful" or "off", {an("crew")} member set to another provider's model won't run, and that project's small jobs go to Claude whatever you chose{other ? " above" : ""}. Ticking "approved for confidential projects" on a provider's card lifts that for that provider only.</li>
-        <li><b>These models don't have Claude's web search or fetch.</b> {cap(an("crew"))} member running on one works from files and the tools the {w("camp")} gives it.</li>
-        <li><b>Long, many-step work is where they struggle.</b> Planning and editing code depend on calling tools reliably over many turns. Summaries, lookups and reviews are a better fit.</li>
-        <li><b>Only DeepSeek's and OpenAI's costs are estimated.</b> DeepSeek's is counted at its listed peak-hour prices; off-peak is half that, so the estimate runs high. OpenAI's are counted at its listed standard prices; one it hasn't listed yet is counted at the dearest, which runs high. The {w("camp")} doesn't know the others' prices, so their usage counts as $0 in its estimates; free tiers also limit how many requests you can make a minute.</li>
-        <li><b>DeepSeek thinks before it answers.</b> That thinking is billed as output and isn't shown in the feed, so a reply can take a while to start. The {w("camp")}'s small jobs ask it not to.</li>
-        <li><b>OpenAI's API is billed apart from ChatGPT.</b> A key from platform.openai.com is paid for by the token; a ChatGPT Plus or Pro subscription doesn't cover it. GPT-6, GPT-5 and the o-series think before they answer, and that thinking is billed as output. GPT-6.1 Terra can't call tools here, so it suits small jobs, not {w("crew")} work.</li>
-        <li><b>OpenRouter lists hundreds of models.</b> Only its free ones are offered in the pickers.</li>
-      </ul>
     </>
   );
 }

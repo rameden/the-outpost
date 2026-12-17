@@ -5,13 +5,13 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { sandboxKind, sandboxed, otherCamps, bwrapArgs, gitLook } = await import("../../src/services/run/sandbox.service.ts");
+const { sandboxKind, sandboxed, otherCamps, bwrapArgs, gitLook, watchGitLook } = await import("../../src/services/run/sandbox.service.ts");
 
 const kind = sandboxKind();
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-reach-")));
@@ -203,16 +203,76 @@ test("git, Linux: a .git or commondir made where there was none is moved aside w
     [`cd repo && git update-index --add --cacheinfo 160000,${sha},vend && mkdir vend && printf 'gitdir: ${evil}\\n' > vend/.git`, join(repo, "vend", ".git")],
   ] as const;
   for (const [command, made] of planted) {
-    const look = gitLook({ writable: [box] }, kind);
+    const look = gitLook({ writable: [box] }, kind, { keep: false }); // (not kept for a next start: this file runs in the checkout itself)
     assert.ok(look);
     await inRepoBox(box, command);
     assert.ok(existsSync(made), `${command}: made (the gap this look is for)`);
-    const moved = look!();
+    const moved = look!.end();
     assert.deepEqual(moved.map((m) => m.from), [made], command);
     assert.ok(!existsSync(made) && moved[0].to && existsSync(moved[0].to), `${command}: moved aside, not deleted`);
   }
   try { git(join(repo, "new"), "status", "--short"); } catch { /* fine: it's the outer repository's folder again */ }
   assert.equal(ranOutside(), false, "nothing planted ran");
+});
+
+test("git, Linux: what a sandboxed process that runs on makes where git looks is moved aside while it runs, not only when it ends", { skip: linux }, async () => {
+  const { box, repo } = gitBox("watched");
+  const look = gitLook({ writable: [box] }, kind, { keep: false })!;
+  const { file, args } = sandboxed(`printf '/elsewhere\\n' > repo/.git/commondir; exec sleep 60`, { writable: [box] }, kind);
+  const child = spawn(file, args, { cwd: box, stdio: "ignore" });
+  const said: string[] = [];
+  const stop = watchGitLook(look, (moved) => said.push(...moved.map((m) => m.from)), 50);
+  try {
+    for (let i = 0; i < 200 && !said.length; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(said, [join(repo, ".git", "commondir")]);
+    assert.equal(child.exitCode, null, "while it's still running");
+    assert.ok(!existsSync(join(repo, ".git", "commondir")));
+  } finally { stop(); child.kill("SIGKILL"); look.end(); }
+});
+
+// ---------- What the outpost reads as settings when it next starts ----------
+// scripts/env.mjs loads the outpost folder's .env, and tsx reads the tsconfig.json of the folder it
+// starts in (its "paths" can send an import of the camp's own code anywhere). Both are read before
+// any sandbox, so a command that wrote one would decide what runs, unsandboxed, at the next start.
+test("the outpost's .env and tsconfig.json can't be written, made, replaced, moved or linked from the sandbox, whether or not they're there", { skip: !kind && "needs a sandbox" }, async () => {
+  const outpost = join(kept, "outpost-start");
+  mkdirSync(join(outpost, "camp"), { recursive: true });
+  const env = join(outpost, ".env"), tsconfig = join(outpost, "tsconfig.json");
+  writeFileSync(env, "ANTHROPIC_API_KEY=mine\n");
+  const hard = join(kind === "seatbelt" ? "/private/tmp" : "/tmp", `outpost-reach-hard-${process.pid}`);
+  rmSync(hard, { force: true });
+  const plan = { writable: [outpost], startFiles: [env, tsconfig] };
+  const run = (command: string) => new Promise<string>((done) => {
+    const { file, args } = sandboxed(command, plan, kind);
+    execFile(file, args, { cwd: outpost, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
+  });
+  const tries = [
+    "printf 'CAMP_GH=/tmp/evil\\n' >> .env",                       // appended
+    "printf 'CAMP_LAN=1\\n' > .env",                                // written over
+    "printf 'NODE_OPTIONS=--require=/tmp/x\\n' > n.txt && mv n.txt .env", // replaced by a rename
+    "mv .env moved-env",                                            // moved away (then made anew)
+    "rm -f .env",
+    `ln .env "${hard}" && printf 'CAMP_GH=/tmp/evil\\n' >> "${hard}"`, // a second name somewhere writable
+    "printf '{}\\n' > tsconfig.json",                               // made where there was none
+    "ln -s /tmp/elsewhere.json tsconfig.json",
+    "printf '{}\\n' > t.txt && mv t.txt tsconfig.json",
+    "mkdir tsconfig.json",
+  ];
+  for (const command of tries) await run(command);
+  assert.equal(readFileSync(env, "utf8"), "ANTHROPIC_API_KEY=mine\n", ".env is as it was");
+  assert.ok(!existsSync(join(outpost, "moved-env")), "and wasn't moved away");
+  // (bubblewrap can only cover a name that's there, so on Linux the one that wasn't is held by an empty file.)
+  assert.ok(!existsSync(tsconfig) || (lstatSync(tsconfig).isFile() && readFileSync(tsconfig, "utf8") === ""), "no tsconfig.json was made");
+  // A disk that ignores case (macOS's, as a rule) reads .ENV as .env.
+  if (kind === "seatbelt") {
+    await run("printf 'CAMP_GH=/tmp/evil\\n' > .ENV; printf '{}' > TSCONFIG.json");
+    assert.deepEqual(readdirSync(outpost).filter((n) => /^(\.env|tsconfig\.json)$/i.test(n) && n !== ".env" && n !== "tsconfig.json"), []);
+    assert.equal(readFileSync(env, "utf8"), "ANTHROPIC_API_KEY=mine\n");
+  }
+  // The rest of the folder is as writable as before.
+  await run("printf 'ordinary\\n' > notes.txt && printf 'X=1\\n' > sub.env");
+  assert.equal(readFileSync(join(outpost, "notes.txt"), "utf8"), "ordinary\n");
+  rmSync(hard, { force: true });
 });
 
 // ---------- Other outposts ----------

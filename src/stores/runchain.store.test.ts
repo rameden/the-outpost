@@ -91,3 +91,16 @@ test("F4-r4: a conversation with more runs on record than it keeps never drops a
   for (let i = 1; i <= 60; i++) { carryOn("t-many", `b${i}`, `b${i - 1}`); closeCarried("t-many", `b${i}`, "broke-off"); }
   assert.equal(stoppedByYou("t-many", "s0"), true);
 });
+
+test("a run stopped while it is going here, having replied to nothing, keeps its mark until it has closed: letting go leaves it out", () => {
+  markStopped("t-first", "f1", true); // Stop is pressed on a conversation's first run (kept.service.ts, youStopped)
+  assert.deepEqual(forgetCarried("t-first", "f1"), [], "still winding down: its own isn't let go of yet");
+  assert.equal(stoppedByYou("t-first", "f1"), true);
+  closeCarried("t-first", "f1", "stopped");
+  assert.equal(stoppedByYou("t-first", "f1"), true);
+  assert.deepEqual(forgetCarried("t-first", "f1"), ["f1"], "closed, it goes");
+  assert.equal(existsSync(fileOf("t-first")), false);
+  // One marked at the next start (the outpost went down before it closed) isn't going: it goes at once.
+  markStopped("t-first2", "f2");
+  assert.deepEqual(forgetCarried("t-first2", "f2"), ["f2"]);
+});

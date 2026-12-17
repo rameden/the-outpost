@@ -13,9 +13,10 @@ import { rl } from "./tools/tools.tool.js";
 import { attachConsole } from "./services/run/events.service.js";
 import { CREW } from "./services/crew/crew.service.js";
 import { say, w } from "./services/crew/words.service.js";
-import { claimJob, loadJobs } from "./services/jobs/jobs.service.js";
+import { claimSlot, loadJobs } from "./services/jobs/jobs.service.js";
 import { isPaused, pausedNote } from "./stores/pause.store.js";
-import { claimScheduler, dueJobs, holderText, runJob, schedulerOwner } from "./services/jobs/scheduler.service.js";
+import { claimScheduler, dropWatchSlot, dueJobs, handBackLeftSlot, holderText, keepWatchSlot, runJob, schedulerOwner } from "./services/jobs/scheduler.service.js";
+import { failed } from "./stores/errlog.store.js";
 
 const TICK_MS = 30_000;
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
@@ -33,11 +34,16 @@ async function runDue() {
     return;
   }
   standingBy = false;
-  // One at a time. Each is claimed first (its next run time moves on before it starts), so a crash
-  // part-way, or a second watcher, never runs the same slot again.
+  // A slot an earlier watcher died part-way through is handed back first, so it's due again below.
+  handBackLeftSlot();
+  // One at a time. Each is claimed first (its next run time moves on before it starts), so a second
+  // watcher never runs the same slot. The slot is kept on disk while it runs (camp/watch-slot.json),
+  // so if this watcher dies part-way, the next start runs it once more.
   for (const due of dueJobs()) {
-    const job = claimJob(due.name);
-    if (job) await runJob(job, undefined, undefined, { claimed: true });
+    const claim = claimSlot(due.name);
+    if (!claim) continue;
+    keepWatchSlot(claim.slot);
+    try { await runJob(claim.job, undefined, undefined, { claimed: true }); } finally { dropWatchSlot(claim.slot); }
   }
 }
 
@@ -56,7 +62,8 @@ async function main() {
   const jobs = loadJobs();
   console.log(`🔭 Watching ${jobs.length} job${jobs.length === 1 ? "" : "s"}. Ctrl+C to stop.`);
   for (;;) {
-    await runDue();
+    // One bad pass (a file it couldn't read or write) mustn't end the watcher: try again next tick.
+    try { await runDue(); } catch (e) { failed("scheduled jobs", e); console.error(e); }
     await new Promise((r) => setTimeout(r, TICK_MS));
   }
 }

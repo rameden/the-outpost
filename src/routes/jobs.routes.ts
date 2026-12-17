@@ -1,10 +1,10 @@
 // Jobs and triggers: work that starts by the clock or when something arrives, and the inbox of what it left.
 
 import { emit } from "../services/run/events.service.js";
-import { loadJobs, saveJobs, approveScript, saveJobByHand, scriptApproved } from "../services/jobs/jobs.service.js";
+import { changingJobs, loadJobs, saveJobs, approveScript, saveJobByHand, scriptApproved } from "../services/jobs/jobs.service.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { isPaused } from "../stores/pause.store.js";
-import { cleanTrigger, loadTriggers, saveTriggers, setTriggerEnabled } from "../services/jobs/triggers.service.js";
+import { cleanTrigger, clearGaveUp, loadTriggers, saveTriggers, setTriggerEnabled } from "../services/jobs/triggers.service.js";
 import { runJob, inboxUnread, markInboxSeen } from "../services/jobs/scheduler.service.js";
 import { OUTPOST } from "../config/outpost.js";
 import { watcherStatus } from "../services/jobs/watcher.service.js";
@@ -25,7 +25,7 @@ export const jobsRoutes: Route[] = [
     return send(res, 200, { ok, unread: inboxUnread() });
   }),
 
-  // Triggers ({ action: "add", trigger } | { action: "enable" | "disable" | "delete" | "check", name }).
+  // Triggers ({ action: "add", trigger } | { action: "enable" | "disable" | "delete" | "check" | "clear", name }). clear: what it gave up on, seen.
   post("/api/triggers", { action: text, trigger: sent, name: text }, async ({ res, body }) => {
     const action = body.action;
     if (action === "add") {
@@ -42,6 +42,7 @@ export const jobsRoutes: Route[] = [
     if (action === "enable" || action === "disable") setTriggerEnabled(name, action === "enable");
     else if (action === "delete") saveTriggers(loadTriggers().filter((t) => t.name !== name));
     else if (action === "check") await pollTriggers();
+    else if (action === "clear") clearGaveUp(name);
     else throw refuse(400, "Unknown action.");
     return send(res, 200, { ok: true });
   }),
@@ -67,10 +68,9 @@ export const jobsRoutes: Route[] = [
     if (!job) throw refuse(404, `No job named "${body.name}"`);
     const name = job.name;
     if (action === "enable" || action === "disable") {
-      saveJobs(jobs.map((j) => (j.name === name ? { ...j, enabled: action === "enable" } : j)));
+      changingJobs(() => saveJobs(loadJobs().map((j) => (j.name === name ? { ...j, enabled: action === "enable" } : j))));
     } else if (action === "delete") {
-      saveJobs(jobs.filter((j) => j.name !== name));
-      approveScript(name);
+      changingJobs(() => { saveJobs(loadJobs().filter((j) => j.name !== name)); approveScript(name); });
     } else if (action === "approve") {
       // The script was put in (or changed) outside mission control: this is you saying it may run as it now reads.
       if (job.script?.trim() && !scriptApproved(job) && !fromHere(req)) throw refuse(403, onlyHere("A job's script is approved", "From here you can switch the job off or delete it."));

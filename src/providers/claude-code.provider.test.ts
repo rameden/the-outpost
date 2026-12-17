@@ -419,3 +419,134 @@ test("calls that start while their reply is still arriving wait for the rest of 
   assert.ok(settled.dispatch >= stopAt, `the first waited for the reply to end (${settled.dispatch} ms, the reply ended at ${stopAt} ms)`);
   assert.ok(settled.dispatch_helper >= stopAt);
 });
+
+// ---------- Stop before the session starts ----------
+// The sign-in check runs two CLI calls (cached for 5 minutes) before the session starts. A Stop
+// that lands while they run, or that was pressed before the run was called, ends the run there.
+function slowClaude(): string {
+  const dir = mkdtempSync(join(tmpdir(), "slow-claude-"));
+  const exe = join(dir, "claude");
+  writeFileSync(exe, "#!/bin/sh\nexec sleep 30\n");
+  chmodSync(exe, 0o755);
+  return exe;
+}
+// A session that would do the whole task if it were ever started.
+function wouldRun(state: { started: boolean }) {
+  return async function* ({ prompt }: any) {
+    state.started = true;
+    for await (const _ of prompt) break;
+    yield { type: "assistant", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "text", text: "All the work, done after Stop." }], usage: { input_tokens: 10, output_tokens: 5 } } };
+    yield { type: "result", subtype: "success", is_error: false, result: "All the work, done after Stop.", stop_reason: "end_turn", terminal_reason: "completed", num_turns: 1, total_cost_usd: 0.01, usage: { input_tokens: 10, output_tokens: 5 } };
+  };
+}
+const quietRun = (signal: AbortSignal) => ({ model: "sonnet", system: "", task: "do it", tools: [], maxTurns: 3, messages: [], signal,
+  onDelta: () => {}, onText: () => {}, onTool: () => {} });
+
+test("Stop while Claude Code's sign-in is checked ends the run as stopped, and the session never starts", async () => {
+  const { runClaudeCode } = await import("./claude-code.provider.ts");
+  const state = { started: false };
+  useQueryForTests(wouldRun(state) as any); // also clears the cached sign-in, so it's checked again
+  process.env.CLAUDE_CODE_EXECUTABLE = slowClaude();
+  try {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 150);
+    const t0 = Date.now();
+    const r = await runClaudeCode(quietRun(stop.signal));
+    assert.equal(r.status, "stopped");
+    assert.equal(state.started, false, "no session, so no tool ran");
+    assert.ok(Date.now() - t0 < 5_000, `the sign-in check gave up when Stop came (${Date.now() - t0} ms)`);
+  } finally {
+    process.env.CLAUDE_CODE_EXECUTABLE = fakeClaude;
+  }
+  // The check that was cut short isn't kept as the answer: the next run checks again, and runs.
+  const r = await runClaudeCode(quietRun(new AbortController().signal));
+  assert.equal(r.status, "done");
+  assert.equal(state.started, true);
+});
+
+test("a run called with Stop already pressed ends as stopped without checking the sign-in", async () => {
+  const { runClaudeCode } = await import("./claude-code.provider.ts");
+  const state = { started: false };
+  useQueryForTests(wouldRun(state) as any);
+  process.env.CLAUDE_CODE_EXECUTABLE = slowClaude();
+  try {
+    const stop = new AbortController();
+    stop.abort();
+    const t0 = Date.now();
+    const r = await runClaudeCode(quietRun(stop.signal));
+    assert.equal(r.status, "stopped");
+    assert.equal(state.started, false);
+    assert.ok(Date.now() - t0 < 1_000);
+  } finally {
+    process.env.CLAUDE_CODE_EXECUTABLE = fakeClaude;
+  }
+});
+
+// ---------- How a session ended: the result's stop_reason and terminal_reason ----------
+// What the real CLI (2.1.347) was seen to send: a finished reply ends success / end_turn /
+// completed. A reply cut at the output limit is sent back for more by Claude Code itself, three
+// times, and then the session ends with a made-up assistant message (error: max_output_tokens)
+// and success / is_error / stop_sequence / api_error. The rest are from the SDK's types.
+type Ending = { subtype?: string; is_error?: boolean; stop_reason?: string | null; terminal_reason?: string; result?: string; before?: any[] };
+function endsAs(e: Ending) {
+  return async function* ({ prompt }: any) {
+    for await (const _ of prompt) break;
+    yield { type: "assistant", parent_tool_use_id: null, message: { id: "msg_0", content: [{ type: "text", text: "part of the answer" }], usage: { input_tokens: 10, output_tokens: 5 } } };
+    for (const m of e.before ?? []) yield m;
+    const subtype = e.subtype ?? "success", isError = e.is_error ?? false;
+    yield { type: "result", subtype, is_error: isError, num_turns: 1, total_cost_usd: 0.01, usage: { input_tokens: 10, output_tokens: 5 },
+      ...("stop_reason" in e ? { stop_reason: e.stop_reason } : {}), ...(e.terminal_reason ? { terminal_reason: e.terminal_reason } : {}),
+      ...(subtype === "success" ? { result: e.result ?? "part of the answer" } : { errors: [e.result ?? "it went wrong"] }) };
+    // (Claude Code exits with an error after a result that is one, and the SDK raises it.)
+    if (isError || subtype !== "success") throw new Error(`Claude Code returned an error result: ${e.result ?? subtype}`);
+  };
+}
+const cutByCli = { type: "assistant", parent_tool_use_id: null, error: "max_output_tokens",
+  message: { id: "3ecb177e", content: [{ type: "text", text: "API Error: Claude's response exceeded the 30 output token maximum." }], stop_reason: "stop_sequence" } };
+const refusedNoFallback = { type: "system", subtype: "model_refusal_no_fallback", original_model: "claude-sonnet-5-5", request_id: null, api_refusal_category: "cyber", content: "declined" };
+
+test("a session's status follows how the SDK says it ended", async () => {
+  const { runClaudeCode } = await import("./claude-code.provider.ts");
+  const cases: [string, Ending, string | RegExp][] = [
+    ["a finished reply", { stop_reason: "end_turn", terminal_reason: "completed" }, "done"],
+    ["a stop sequence", { stop_reason: "stop_sequence", terminal_reason: "completed" }, "done"],
+    ["no reply to give a reason (completed)", { stop_reason: null, terminal_reason: "completed" }, "done"],
+    ["an older CLI that sends neither", {}, "done"],
+    ["a refusal", { stop_reason: "refusal", terminal_reason: "completed" }, "refused"],
+    ["a refusal no other model took up", { is_error: true, stop_reason: "refusal", before: [refusedNoFallback], result: "declined" }, "refused"],
+    ["a refusal said only by the system message", { stop_reason: null, terminal_reason: "completed", before: [refusedNoFallback] }, "refused"],
+    ["the output token limit", { stop_reason: "max_tokens", terminal_reason: "completed" }, "cut_off"],
+    ["the context window", { stop_reason: "model_context_window_exceeded", terminal_reason: "completed" }, "cut_off"],
+    ["cut off after Claude Code's own retries", { is_error: true, stop_reason: "stop_sequence", terminal_reason: "api_error", before: [cutByCli], result: "API Error: Claude's response exceeded the 30 output token maximum." }, "cut_off"],
+    ["a prompt too long to send", { subtype: "error_during_execution", is_error: true, stop_reason: null, terminal_reason: "prompt_too_long", result: "Prompt is too long" }, "cut_off"],
+    ["out of turns, said by terminal_reason", { stop_reason: "tool_use", terminal_reason: "max_turns" }, "out_of_turns"],
+    ["the budget, said by terminal_reason", { stop_reason: "end_turn", terminal_reason: "budget_exhausted" }, "over_budget"],
+    ["a tool call left unanswered", { stop_reason: "tool_use", terminal_reason: "completed" }, /stopped for a reason this run doesn't handle \(tool_use\)/],
+    ["a paused turn", { stop_reason: "pause_turn", terminal_reason: "completed" }, /doesn't handle \(pause_turn\)/],
+    ["a stop reason it doesn't know", { stop_reason: "something_new", terminal_reason: "completed" }, /doesn't handle \(something_new\)/],
+    ["a hook that stopped it", { stop_reason: "end_turn", terminal_reason: "hook_stopped" }, /doesn't handle \(hook_stopped\)/],
+    ["a deferred tool", { stop_reason: "tool_use", terminal_reason: "tool_deferred" }, /doesn't handle \(tool_deferred\)/],
+    ["an end it doesn't know", { stop_reason: "end_turn", terminal_reason: "something_newer" }, /doesn't handle \(something_newer\)/],
+    ["aborted, though nobody here stopped it", { stop_reason: null, terminal_reason: "aborted_streaming" }, /doesn't handle \(aborted_streaming\)/],
+    ["an API error", { is_error: true, stop_reason: "stop_sequence", terminal_reason: "api_error", result: "API Error: 529 overloaded" }, /Claude Code stopped with an error: API Error: 529 overloaded/],
+  ];
+  for (const [what, ending, want] of cases) {
+    useQueryForTests(endsAs(ending) as any);
+    const got = await runClaudeCode({ model: "sonnet", system: "", task: "go", tools: [], maxTurns: 3, messages: [], onDelta: () => {}, onText: () => {}, onTool: () => {} })
+      .then((r) => r.status, (e) => String(e?.message ?? e));
+    if (typeof want === "string") assert.equal(got, want, what);
+    else assert.match(got, want, what);
+  }
+});
+
+test("a refused or cut-off session ends the crew member's run that way, saying so", async () => {
+  useQueryForTests(endsAs({ stop_reason: "refusal", terminal_reason: "completed" }) as any);
+  const refused = await runDirect("scout", "Something it won't do");
+  assert.equal(refused?.status, "refused");
+  assert.match(refused!.text, /part of the answer[\s\S]*\[Stopped: the model declined this request\.\]/);
+  useQueryForTests(endsAs({ is_error: true, stop_reason: "stop_sequence", terminal_reason: "api_error", before: [cutByCli], result: "API Error: Claude's response exceeded the 30 output token maximum." }) as any);
+  const cut = await runDirect("scribe", "Write a very long thing");
+  assert.equal(cut?.status, "cut_off");
+  assert.match(cut!.text, /part of the answer[\s\S]*\[Stopped: the model reached its token limit/);
+  assert.doesNotMatch(cut!.text, /API Error/, "the made-up error message isn't the answer");
+});

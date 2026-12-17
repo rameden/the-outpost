@@ -101,5 +101,6 @@ test("today's page, a brief on request, and a pull request's feedback brought to
   assert.equal((await call("/api/triggers", { action: "add", trigger: { name: "my-prs", kind: "github-pr", link: link.name, describe: true, project: project.id } })).status, 200);
   const trigger = await until("the trigger's first look", () => { try { const t = JSON.parse(readFileSync(join(camp, "camp", "triggers.json"), "utf8"))[0]; return t.primed ? t : undefined; } catch { return undefined; } });
   assert.deepEqual([trigger.kind, trigger.describe, trigger.seen.length], ["github-pr", true, 2], "the feedback and the head it saw are noted, not started");
+  assert.equal((await call("/api/triggers", { action: "clear", name: "my-prs" })).status, 200, "what it gave up on can be cleared from its card");
   assert.equal((await call("/api/drive", { brief: false, retro: true })).json.drive.brief, false);
 });

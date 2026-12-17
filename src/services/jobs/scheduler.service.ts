@@ -8,8 +8,9 @@ import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, 
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
-import { PRIVATE_FILE, makeStateDir, writeJsonAtomic } from "../../utils/atomic.js";
-import { giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
+import type { AgentResult } from "../run/agent.service.js";
+import { PRIVATE_FILE, makeStateDir, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingJobs, giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
 import { turnsOf } from "../../stores/threads.store.js";
 import { emit } from "../run/events.service.js";
@@ -51,14 +52,18 @@ const isOurs = (l: SchedulerLock) => l.pid === process.pid && (l.started === und
 let judged: { raw: string; at: number; live: boolean } | null = null;
 function holderLive(l: SchedulerLock, raw: string): boolean {
   if (judged && judged.raw === raw && Math.abs(Date.now() - judged.at) < 5_000) return judged.live;
-  let live: boolean;
-  if (l.pid === process.pid) live = isOurs(l); // our pid but not our start: an earlier process that had it
-  else if (l.started) {
-    const now = processStart(l.pid);
-    live = now === null ? alive(l.pid) : now === l.started; // alive but its start unreadable: can't tell, so hold back as before
-  } else live = alive(l.pid) && isNode(l.pid); // the old format: no start time to go by
+  const live = stillRunning(l);
   judged = { raw, at: Date.now(), live };
   return live;
+}
+// Whether the process with this pid is still the one that started when `started` says.
+function stillRunning(l: { pid: number; started?: string }): boolean {
+  if (l.pid === process.pid) return l.started === undefined ? ourStart() === null : l.started === ourStart(); // our pid but not our start: an earlier process
+  if (l.started) {
+    const now = processStart(l.pid);
+    return now === null ? alive(l.pid) : now === l.started; // alive but its start unreadable: can't tell, so hold back as before
+  }
+  return alive(l.pid) && isNode(l.pid); // the old format: no start time to go by
 }
 function isNode(pid: number): boolean {
   const name = processName(pid);
@@ -145,8 +150,8 @@ export function releaseScheduler() {
 export const INBOX_PATH = campFile("inbox.md");
 
 function updateJob(name: string, patch: Partial<Job>) {
-  // Re-read first: the camp may have added or changed jobs meanwhile.
-  saveJobs(loadJobs().map((j) => (j.name === name ? { ...j, ...patch } : j)));
+  // Re-read first, under the lock: the camp, or the other process, may have changed jobs meanwhile.
+  changingJobs(() => saveJobs(loadJobs().map((j) => (j.name === name ? { ...j, ...patch } : j))));
 }
 
 // What a run is given beyond the job itself: what its script printed just now, and the latest
@@ -286,17 +291,63 @@ export function toInbox(heading: string, body: string) {
 // its slot: queue.service.ts). The slot is handed back, so the job is due again and the next tick
 // runs it, once. One that was part-way says so in the inbox: what it had already done isn't undone,
 // and the run that follows starts from the top.
-export function returnSlot(slot: JobSlot, wasRunning: boolean): boolean {
+// by: what went down under it, the outpost's server (its queue) or the background watcher.
+export function returnSlot(slot: JobSlot, wasRunning: boolean, by: "outpost" | "watcher" = "outpost"): boolean {
   if (!giveBackSlot(slot)) return false; // run or claimed since, or handed back already
-  const text = wasRunning ? "It was part-way when the outpost closed, so that run didn't finish. It runs again now, from the start."
-    : "It was waiting its turn when the outpost closed. It runs now.";
+  const went = by === "watcher" ? "the background watcher running it stopped (killed, crashed or the machine went down)" : "the outpost closed";
+  const text = wasRunning ? `It was part-way when ${went}, so that run didn't finish. It runs again now, from the start.`
+    : `It was waiting its turn when ${went}. It runs now.`;
   if (wasRunning) toInbox(`${dateTime(new Date())} · ${slot.name} (cut off)`, text);
   emit({ type: "notice", who: slot.name, emoji: "⏰", depth: 0, text });
   console.log(`   Scheduled job "${slot.name}": ${text}`);
   return true;
 }
+// The watcher (watch.ts) has no queue file, so it keeps the slot it's running here while the run
+// lasts, with its own pid and start time. A watcher that dies part-way (killed, crashed, the machine
+// shut down) leaves the file behind; whoever runs the jobs next, a watcher or mission control, hands
+// that slot back (returnSlot) before anything else, so the job runs once more and the inbox says
+// "(cut off)". Only under the scheduler lock, so the two can't both do it; and never while the
+// process that wrote it is still alive, which is a watcher that's merely slow.
+export const WATCH_SLOT = campFile("watch-slot.json");
+type LeftSlot = { pid: number; started?: string; slot: JobSlot };
+export function keepWatchSlot(slot: JobSlot) {
+  writeJsonAtomic(WATCH_SLOT, { pid: process.pid, ...(ourStart() ? { started: ourStart()! } : {}), slot } satisfies LeftSlot);
+}
+export function dropWatchSlot(slot: JobSlot) {
+  const left = readJsonFile(WATCH_SLOT, null) as LeftSlot | null;
+  if (left?.pid === process.pid && left.slot?.stamp === slot.stamp) rmSync(WATCH_SLOT, { force: true });
+}
+export function handBackLeftSlot(): boolean {
+  const left = readJsonFile(WATCH_SLOT, null) as Partial<LeftSlot> | null;
+  if (left === null) return false;
+  const { pid, slot } = left;
+  if (!Number.isInteger(pid) || typeof slot?.name !== "string" || typeof slot.stamp !== "string") {
+    rmSync(WATCH_SLOT, { force: true }); // not a record we wrote: nothing to hand back
+    return false;
+  }
+  if (stillRunning({ pid: pid!, started: left.started })) return false;
+  rmSync(WATCH_SLOT, { force: true });
+  return returnSlot(slot, true, "watcher");
+}
 // What a run that was stopped says. The outpost closing isn't you stopping it: that run comes back.
 const stoppedNote = () => (campClosing() ? "cut off: the outpost closed. It runs again when the outpost is back up." : "stopped by you");
+
+// A run that didn't finish its job: what its inbox entry is headed (after the job's name) and the
+// line it opens with. What it did say comes below, but isn't its report: the next run isn't given
+// it as "what you reported last time", and a watch job looks at the same change again.
+// (stopped is handled apart, and error goes the way of a run that threw.)
+const UNFINISHED: Record<Exclude<AgentResult["status"], "done" | "stopped" | "error">, { heading: string; why: string }> = {
+  out_of_turns: { heading: "ran out of turns", why: "The run used all its turns before it finished." },
+  over_budget: { heading: "over budget", why: "The run reached its budget before it finished." },
+  refused: { heading: "refused", why: "The model declined the request." },
+  // Not "(cut off)": that heading is returnSlot's, for a run the outpost or the watcher went down
+  // under, which runs again now. This one waits for its next slot.
+  cut_off: { heading: "reached the model's limit", why: "The model reached its token limit, or filled its context window, before it finished." },
+};
+
+// What runJob runs a job's task with, and how it tells you of a report. A seam for the tests,
+// which stand in a result and see what would have been notified.
+export const jobRunner = { runExpedition, notify };
 
 // asked: you started this run yourself ("Run now", or by name from the terminal). A run you asked
 // for always happens; only a run that came due on its own can be skipped as having nothing to see.
@@ -324,7 +375,8 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     emit({ type: "job", name: job.name, outcome: "quiet" });
     return;
   }
-  // The run ended well: what the job watches has been looked at up to when it started.
+  // The run ended well (it finished, and reported or said there was nothing new; or its script
+  // skipped): what the job watches has been looked at up to when it started. Nothing else writes it.
   const seen = job.watch?.length ? { seenUpTo: started.toISOString() } : {};
   const quiet = () => {
     if (job.watch?.length) updateJob(job.name, seen);
@@ -333,7 +385,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
   const report = (text: string) => {
     toInbox(`${dateTime(started)} · ${job.name}`, text);
     updateJob(job.name, { lastReport: text.slice(0, 3000), lastReportAt: started.toISOString(), ...seen });
-    notify(`${OUTPOST.name}: ${job.name}`, text);
+    jobRunner.notify(`${OUTPOST.name}: ${job.name}`, text);
     emit({ type: "job", name: job.name, outcome: "reported", text });
   };
   try {
@@ -375,7 +427,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       fileConversation(runId, job.project);
       autoTitle(runId, `${job.name} (scheduled job)`);
     }
-    const result = await runExpedition(jobBrief(job, { scriptOutput, context: jobContext(job), ...(carried ? { continues: { reported: carried.reported } } : {}) }), {
+    const result = await jobRunner.runExpedition(jobBrief(job, { scriptOutput, context: jobContext(job), ...(carried ? { continues: { reported: carried.reported } } : {}) }), {
       job: job.name, displayTask: job.task, signal, id: runId, unattended: true,
       ...(same ? { inConversation: true, by: `job:${job.name}`, ...(carried ? { replyTo: carried.replyTo } : {}) } : {}),
       ...(job.project ? { project: job.project } : {}),
@@ -387,6 +439,16 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     if (result.status === "stopped") {
       emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
       return; // a half-finished run isn't a report
+    }
+    // Only a run that finished is a report (or a quiet run). One that failed goes the way of a
+    // run that threw: the same "(failed)" entry, and the same allowance for being out of usage.
+    if (result.status === "error") throw new Error(result.text.trim() || "The run failed.");
+    if (result.status !== "done") {
+      const { heading, why } = UNFINISHED[result.status];
+      const said = result.text.trim();
+      toInbox(`${dateTime(started)} · ${job.name} (${heading})`, said ? `${why} This isn't its report.\n\nWhat it said:\n\n${said}` : why);
+      emit({ type: "job", name: job.name, outcome: "failed", text: why });
+      return;
     }
     if (isQuiet(result.text)) {
       quiet();
