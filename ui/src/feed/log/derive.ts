@@ -67,21 +67,3 @@ export function filesOf(nodes: FeedNode[]): FileNode[] {
 export function unsent(plan: PlanNode): { step: PlanStep; state: StepState }[] {
   return plan.steps.filter((s) => s.quests.length === 0).map((step) => ({ step, state: stepState(step, plan.ended) }));
 }
-
-// A plan as it was written, read as numbered rows: a line that starts "1." or "2)" opens a row,
-// and the lines under it are that row's own. What comes before the first row, and a paragraph
-// after the last, stay as text. Nothing numbered: null, and the plan is shown as it was written.
-export type PlanRow = { n: string; text: string; more: string[] };
-export function planRows(body: string): { before: string; rows: PlanRow[]; after: string } | null {
-  const before: string[] = [], after: string[] = [], rows: PlanRow[] = [];
-  let gap = false; // a blank line since the last row's text
-  for (const line of body.split("\n")) {
-    const numbered = line.match(/^\s*(\d+)[.)]\s+(.*\S)\s*$/);
-    if (numbered) { rows.push({ n: numbered[1], text: numbered[2], more: [] }); gap = false; after.length = 0; continue; }
-    if (!line.trim()) { gap = true; continue; }
-    if (!rows.length) before.push(line.trim());
-    else if (after.length || (gap && !/^\s/.test(line))) after.push(line.trim());
-    else rows.at(-1)!.more.push(line.trim());
-  }
-  return rows.length ? { before: before.join("\n"), rows, after: after.join("\n") } : null;
-}

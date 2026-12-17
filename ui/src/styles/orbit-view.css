@@ -147,20 +147,20 @@
 /* Acting from here (Act.tsx): a line to type and a button to send it; a word to an expedition, and its Stop. */
 .orb-say { display: grid; gap: 5px; margin: 0; }
 .orb-say-row { display: flex; gap: 6px; }
-.orb-asks .ask-row input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--o-line-2); border-radius: 0; background: #0e131d; color: var(--o-ink); font: 12px/1.4 var(--sans); }
+.orb-asks .pc-ask__input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--o-line-2); border-radius: 0; background: #0e131d; color: var(--o-ink); font: 12px/1.4 var(--sans); }
 .orb-say-note { margin: 0; font: 11px/1.4 var(--sans); color: var(--o-dim); } .orb-say-note.bad { color: var(--o-bad); }
 .orb-hand { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--o-line); }
 .orb-sure { display: flex; gap: 6px; } .orb-sure .orb-btn { flex: 1; }
 .orb-stop { color: var(--o-bad); } .orb-stop:hover:not(:disabled) { border-color: var(--o-bad); color: var(--o-bad); }
-/* A decision, answered here. The card is the page's own (AskCard.tsx), given this view's colours and its square corners. */
+/* A decision, answered here. The card is the page's own (feed/AskCard.tsx, the catalog's AskCard), given this view's colours and its square corners. */
 .orb-asks { margin: 0 0 6px; --accent: var(--o-warn); --accent-ink: var(--o-bg); --accent-soft: rgba(240, 178, 74, .07); --surface: #0e131d; --surface-2: #0e131d; --border: var(--o-line); --border-strong: var(--o-line-2); --field: var(--o-line-2); --text: var(--o-ink); --muted: var(--o-dim); --faint: var(--o-faint); --bad: var(--o-bad); --shadow: none; --shadow-lg: none; }
 .orb-panel .orb-asks h4 { color: var(--o-warn); }
-.orb-asks .ask { margin: 0 0 8px; padding: 10px 12px; border-radius: 0; gap: 8px; font: 13px/1.45 var(--sans); color: var(--o-ink); }
-.orb-asks :is(.ask-body, .ask-plain, .btn) { border-radius: 0; }
-.orb-asks .ask-body { max-height: 220px; overflow-y: auto; font-size: 12px; } .orb-asks .ask-body.cmd { font-size: 11px; }
-.orb-asks .ask-plain { font-size: 12px; } .orb-asks .ask-plain dl > div { grid-template-columns: 84px minmax(0, 1fr); }
-.orb-asks .btn { padding: 5px 10px; font: 600 12px/1.3 var(--sans); color: var(--o-ink); } .orb-asks .btn.primary { color: var(--o-bg); } .orb-asks .btn.danger { color: var(--o-bad); }
-.orb-asks :is(.ask-note, .ask-question) { font-size: 12px; }
+.orb-asks .pc-ask { margin: 0 0 8px; padding: 10px 12px; border-radius: 0; gap: 8px; font: 13px/1.45 var(--sans); color: var(--o-ink); }
+.orb-asks :is(.pc-ask__body, .pc-ask__plain, .pc-btn) { border-radius: 0; }
+.orb-asks .pc-ask__body { max-height: 220px; overflow-y: auto; font-size: 12px; } .orb-asks .pc-ask__body--cmd { font-size: 11px; }
+.orb-asks .pc-ask__plain { font-size: 12px; } .orb-asks .pc-ask__plain dl > div { grid-template-columns: 84px minmax(0, 1fr); }
+.orb-asks .pc-btn { padding: 5px 10px; font: 600 12px/1.3 var(--sans); color: var(--o-ink); } .orb-asks .pc-btn--primary { color: var(--o-bg); } .orb-asks .pc-btn--danger { color: var(--o-bad); }
+.orb-asks :is(.pc-ask__note, .pc-ask__question) { font-size: 12px; }
 /* A plan's steps, in the panel. (The same steps are the waypoints round the sun.) */
 .orb-plan { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
 .orb-plan li { display: grid; grid-template-columns: 7px minmax(0, 1fr); gap: 8px; align-items: baseline; font: 12px/1.4 var(--sans); color: var(--o-dim); }

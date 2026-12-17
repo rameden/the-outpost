@@ -508,6 +508,8 @@ export interface SpecTableColumn<Row> {
   label: React.ReactNode;
   /** Right-aligned, tabular figures. */
   num?: boolean;
+  /** App patch (parts-sync.ts). The column names its row: its cells are row headers. */
+  rowHead?: boolean;
   /** The column head becomes a button that sorts by it. */
   sortable?: boolean;
   /** What to sort by when the cell isn't plain text or a number: a date, a size in bytes. */
@@ -563,7 +565,7 @@ export function SpecTable<Row extends Record<string, React.ReactNode>>({ columns
       })}</tr></thead>
       <tbody>
         {sorted.map((r, i) => (
-          <tr key={i}>{columns.map(c => <td key={c.key} className={c.num ? "num" : undefined}>{r[c.key]}</td>)}</tr>
+          <tr key={i}>{columns.map(c => c.rowHead ? <th key={c.key} scope="row">{r[c.key]}</th> : <td key={c.key} className={c.num ? "num" : undefined}>{r[c.key]}</td>)}</tr>
         ))}
       </tbody>
     </table>
@@ -665,8 +667,8 @@ export interface ComposerProps {
 export interface SendHow { running: boolean; steer: boolean; }
 
 /** A theme pack's own words for the crew and a run (ThemePack's words). Any left out read as the Guild's: crew, expedition. */
-export interface PackWords { crew?: string; expedition?: string; quest?: string; camp?: string; }
-const packWords = (w?: PackWords) => ({ crew: "crew", expedition: "expedition", quest: "quest", camp: "camp", ...w });
+export interface PackWords { crew?: string; expedition?: string; quest?: string; /** App patch (parts-sync.ts): more than one quest. */ quests?: string; camp?: string; }
+const packWords = (w?: PackWords) => ({ crew: "crew", expedition: "expedition", quest: "quest", quests: `${w?.quest ?? "quest"}s`, camp: "camp", ...w });
 
 /** The message box: a ruled box that grows with the text, takes a 2px accent edge on focus, and has Send at its foot, or while the crew is out the split Stop with Queue or Steer. Give it mentions or commands and it becomes the app's contentEditable box, with @ and / suggestions at the caret. */
 export function Composer({ placeholder, value, onChange, onSend, onAttach, attachments, meta, sendLabel = "Send",
@@ -946,11 +948,16 @@ export interface DialogProps {
   children: React.ReactNode;
   /** Close on a click on the scrim. Default true. */
   closeOnScrim?: boolean;
+  /** App patch (parts-sync.ts). The dialog is a form: Enter in a one-line field sends it, and so does a submit button at the foot. */
+  onSubmit?: (ev: React.FormEvent) => void;
+  /** App patch (parts-sync.ts). Its width in px where 520 is too narrow: a long text to read over. Never wider than the window. */
+  width?: number;
 }
 
 /** A plate that floats over a faded page for one short task. Focus goes in when it opens, Tab stays inside it, and Escape closes it. A dialog opened from a dialog stacks on top: only the top one takes Escape and the keyboard, the ones under it go inert, and closing it hands focus back to the button in the one below. */
-export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true }: DialogProps) {
+export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, onSubmit, width }: DialogProps) {
   const box = React.useRef<HTMLElement>(null);
+  const Box = (onSubmit ? "form" : "section") as "section"; // App patch (parts-sync.ts): a form when it's given onSubmit
   const id = React.useId();
   const depth = useModal(box, onClose);
   React.useEffect(() => {
@@ -960,7 +967,7 @@ export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true
   return (
     <>
       <div className="pc-scrim" data-depth={depth || undefined} style={{ zIndex: modalZ(depth, 0) }} onClick={closeOnScrim ? onClose : undefined} />
-      <section ref={box} className="pc-dialog" data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
+      <Box ref={box} className="pc-dialog" data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined }} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onSubmit={onSubmit}>
         <header className="pc-dialog__head">
           <h2 className="pc-dialog__title" id={id}>{title}</h2>
           {no !== undefined ? <span className="pc-no">{no}</span> : <span />}
@@ -968,7 +975,7 @@ export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true
         </header>
         <div className="pc-dialog__body">{children}</div>
         {foot && <footer className="pc-dialog__foot">{foot}</footer>}
-      </section>
+      </Box>
     </>
   );
 }
@@ -1100,11 +1107,13 @@ export interface ProseProps {
   /** Paragraphs, lists, code, quotes and tables: what a renderer makes of a message's Markdown. */
   children: React.ReactNode;
   className?: string;
+  /** App patch (parts-sync.ts). The caller's own size for it: a report read in a narrow panel. */
+  style?: React.CSSProperties;
 }
 
 /** A message as rich text in the read style: the spacing, lists, code, quotes and tables between the lines. */
-export function Prose({ children, className }: ProseProps) {
-  return <div className={cx("pc-prose", className)}>{children}</div>;
+export function Prose({ children, className, style }: ProseProps) {
+  return <div className={cx("pc-prose", className)} style={style}>{children}</div>;
 }
 
 export interface CodeBlockProps {
@@ -1112,10 +1121,14 @@ export interface CodeBlockProps {
   lang?: string;
   /** The code as plain text, so Copy copies exactly what is shown. */
   children: string;
+  /** App patch (parts-sync.ts). The same code, coloured: drawn in place of the plain text. Copy still copies `children`. */
+  code?: React.ReactNode;
+  /** App patch (parts-sync.ts). Copy's name to a screen reader, where another Copy stands near it (the one under an answer): Copy the code. */
+  copyLabel?: string;
 }
 
 /** A block of code on surface-2 with its language and a Copy button that says Copied for a moment. */
-export function CodeBlock({ lang, children }: CodeBlockProps) {
+export function CodeBlock({ lang, children, code, copyLabel }: CodeBlockProps) {
   const [copied, setCopied] = React.useState(false);
   const copy = () => {
     navigator.clipboard?.writeText(children).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {});
@@ -1124,9 +1137,9 @@ export function CodeBlock({ lang, children }: CodeBlockProps) {
     <figure className="pc-code">
       <figcaption className="pc-code__head">
         <span className="pc-label">{lang ?? "Code"}</span>
-        <Button variant="quiet" small icon={copied ? "check" : "copy"} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
+        <Button variant="quiet" small icon={copied ? "check" : "copy"} aria-label={copyLabel && (copied ? "Copied" : copyLabel)} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
       </figcaption>
-      <pre><code>{children}</code></pre>
+      <pre>{code ?? <code>{children}</code>}</pre>
     </figure>
   );
 }
@@ -3588,6 +3601,8 @@ export interface ChartPart {
   tone?: ChartTone;
   /** Any CSS colour or token, if neither of the above. */
   color?: string;
+  /** App patch (parts-sync.ts). What the part counts, on hover over its row in a StackedBar's key. */
+  hint?: string;
 }
 
 const AUTO_COLOURS = ["var(--accent)", "var(--info)", "var(--good)", "var(--c-wizard)", "var(--c-scribe)", "var(--field)"];
@@ -3612,12 +3627,12 @@ export function StackedBar({ parts, label, format = v => String(v), unit, legend
     <figure className="pc-stack">
       <figcaption className="pc-stack__head"><span className="pc-label">{label}</span><span className="pc-meta">{format(sum)}{unit ? " " + unit : ""}</span></figcaption>
       <div className="pc-stack__bar" role="img" aria-label={`${typeof label === "string" ? label + ": " : ""}${said}`}>
-        {parts.map((p, i) => p.value > 0 && <span key={p.label} style={{ flexGrow: p.value, background: partColour(p, i) }} />)}
+        {parts.map((p, i) => p.value > 0 && <span key={p.label} title={`${p.label}: ${format(p.value)}` /* App patch (parts-sync.ts) */} style={{ flexGrow: p.value, background: partColour(p, i) }} />)}
       </div>
       {legend && (
         <ul className="pc-legend">
           {parts.map((p, i) => (
-            <li key={p.label}><span className="pc-legend__key" style={{ background: partColour(p, i) }} aria-hidden="true" />
+            <li key={p.label} title={p.hint}><span className="pc-legend__key" style={{ background: partColour(p, i) }} aria-hidden="true" />
               <span className="pc-legend__label">{p.label}</span><span className="pc-legend__value">{format(p.value)}</span>
               <span className="pc-meta">{Math.round((p.value / sum) * 100)}%</span></li>
           ))}
@@ -3729,6 +3744,8 @@ export interface MediaItem {
   caption?: React.ReactNode;
   /** Quiet sans facts: size, when. */
   meta?: React.ReactNode;
+  /** App patch (parts-sync.ts). On hover over its tile in a grid: where the picture is. */
+  title?: string;
 }
 
 export interface ImageViewerProps {
@@ -3783,21 +3800,26 @@ export interface ImageGridProps {
   label: string;
   /** Smallest tile width, px. Default 132. */
   min?: number;
+  /** App patch (parts-sync.ts). A picture couldn't be fetched: the caller takes it out of the items. */
+  onGone?: (index: number) => void;
+  /** App patch (parts-sync.ts). The grid's last cell: a Button that shows the rest. */
+  more?: React.ReactNode;
 }
 
 /** Thumbnails in a ruled grid, 4:3 and cropped to fill; a clip says VIDEO in a small sans tag. Press one to open it in the viewer. */
-export function ImageGrid({ items, onOpen, label, min = 132 }: ImageGridProps) {
+export function ImageGrid({ items, onOpen, label, min = 132, onGone, more }: ImageGridProps) {
   return (
     <ul className="pc-imagegrid" aria-label={label} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))` }}>
       {items.map((it, i) => (
         <li key={i}>
-          <button type="button" className="pc-imagegrid__tile" onClick={() => onOpen?.(i)} aria-label={"Open " + it.alt}>
-            <img src={it.poster ?? it.src} alt="" loading="lazy" />
+          <button type="button" className="pc-imagegrid__tile" onClick={() => onOpen?.(i)} aria-label={"Open " + it.alt} title={it.title}>
+            <img src={it.poster ?? it.src} alt="" loading="lazy" onError={onGone && (() => onGone(i))} />
             {it.kind === "video" && <span className="pc-imagegrid__badge">VIDEO</span>}
           </button>
           {it.caption && <span className="pc-imagegrid__cap">{it.caption}</span>}
         </li>
       ))}
+      {more && <li>{more}</li>}
     </ul>
   );
 }
@@ -4682,6 +4704,12 @@ export interface StackQueued {
   held?: React.ReactNode;
   /** A queued request with no text of its own (a ticket, a job) can't be edited or steered. */
   fixed?: boolean;
+  /** App patch (parts-sync.ts). Its own id: the row (and an open editor) stays with its message as the queue moves. */
+  id?: string;
+  /** App patch (parts-sync.ts). Something is being done with it now: its buttons wait. */
+  busy?: boolean;
+  /** App patch (parts-sync.ts). Why the last press didn't work, under the row. */
+  error?: React.ReactNode;
 }
 
 export interface StatusStackProps {
@@ -4693,7 +4721,12 @@ export interface StatusStackProps {
   queued?: StackQueued[];
   /** A run is working, so a queued message can be steered in now. */
   live?: boolean;
-  onEdit?: (index: number, text: string) => void;
+  /** App patch (parts-sync.ts): answering false (or a promise of it) says the change wasn't kept, and the editor stays open. */
+  onEdit?: (index: number, text: string) => void | boolean | Promise<void | boolean>;
+  /** App patch (parts-sync.ts). The editor was left without saving. */
+  onCancel?: (index: number) => void;
+  /** App patch (parts-sync.ts). The pack's words: { crew: "staff", expedition: "assignment", quest: "story", quests: "stories" }. */
+  words?: PackWords;
   onSteer?: (index: number) => void;
   onRemove?: (index: number) => void;
   /** Send a held message without waiting any longer. */
@@ -4703,14 +4736,17 @@ export interface StatusStackProps {
   onFold?: (folded: boolean) => void;
 }
 
-function StackQueuedRow({ q, n, live, onEdit, onSteer, onRemove, onRelease }: {
-  q: StackQueued; n: number; live?: boolean; onEdit?: (t: string) => void; onSteer?: () => void; onRemove?: () => void; onRelease?: () => void;
+function StackQueuedRow({ q, n, live, onEdit, onSteer, onRemove, onRelease, onCancel, pw }: {
+  q: StackQueued; n: number; live?: boolean; onEdit?: (t: string) => void | boolean | Promise<void | boolean>; onSteer?: () => void; onRemove?: () => void; onRelease?: () => void;
+  onCancel?: () => void; pw: ReturnType<typeof packWords>;
 }) {
   const [editing, setEditing] = React.useState<string | null>(null);
-  const save = () => { if (editing === null || !editing.trim()) return; onEdit?.(editing); setEditing(null); };
+  // App patch (parts-sync.ts): a save that answers false wasn't kept, so the editor stays open; a busy row waits.
+  const save = async () => { if (editing === null || !editing.trim() || q.busy) return; if ((await onEdit?.(editing)) !== false) setEditing(null); };
+  const cancel = () => { setEditing(null); onCancel?.(); };
   const onKey = (ev: React.KeyboardEvent) => {
-    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); setEditing(null); }
-    if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); save(); }
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); }
+    if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); void save(); }
   };
   return (
     <li className={cx("pc-status-stack__queued", q.held != null && "pc-status-stack__queued--held")}>
@@ -4720,8 +4756,8 @@ function StackQueuedRow({ q, n, live, onEdit, onSteer, onRemove, onRelease }: {
           <textarea autoFocus aria-label="Change the queued message" value={editing} rows={Math.min(6, Math.max(2, editing.split("\n").length))}
             onChange={ev => setEditing(ev.target.value)} onKeyDown={onKey} />
           <span className="pc-status-stack__actions">
-            <Button small variant="primary" disabled={!editing.trim()} onClick={save} title="Keep the change (⌘Enter)">Save</Button>
-            <Button small onClick={() => setEditing(null)} title="Leave it as it was (Esc)">Cancel</Button>
+            <Button small variant="primary" disabled={q.busy || !editing.trim()} onClick={() => void save()} title="Keep the change (⌘Enter)">Save</Button>
+            <Button small disabled={q.busy} onClick={cancel} title="Leave it as it was (Esc)">Cancel</Button>
           </span>
         </span>
       ) : (
@@ -4731,13 +4767,14 @@ function StackQueuedRow({ q, n, live, onEdit, onSteer, onRemove, onRelease }: {
             {q.held != null && <small>{q.held}</small>}
           </span>
           <span className="pc-status-stack__actions">
-            {q.held != null && onRelease && <Button small onClick={onRelease} title="Send it without waiting any longer">Send it anyway</Button>}
-            {!q.fixed && onEdit && <Button small onClick={() => setEditing(q.text)} title="Change what it says before it goes">Edit</Button>}
-            {live && !q.fixed && onSteer && <Button small onClick={onSteer} title="Say it to the crew now: they read it on their next step, without waiting for the expedition to finish">Steer now</Button>}
-            {onRemove && <Button small onClick={onRemove} title="Take it off the queue: it won't be sent" aria-label={`Take off queued message ${n}`}>Remove</Button>}
+            {q.held != null && onRelease && <Button small disabled={q.busy} onClick={onRelease} title="Send it without waiting any longer">Send it anyway</Button>}
+            {!q.fixed && onEdit && <Button small disabled={q.busy} onClick={() => setEditing(q.text)} title="Change what it says before it goes">Edit</Button>}
+            {live && !q.fixed && onSteer && <Button small disabled={q.busy} onClick={onSteer} title={`Say it to the ${pw.crew} now: they read it on their next step, without waiting for the ${pw.expedition} to finish`}>Steer now</Button>}
+            {onRemove && <Button small disabled={q.busy} onClick={onRemove} title="Take it off the queue: it won't be sent" aria-label={`Take off queued message ${n}`}>Remove</Button>}
           </span>
         </>
       )}
+      {q.error != null && q.error !== "" && <div className="pc-form-error" role="alert">{q.error}</div>}
     </li>
   );
 }
@@ -4755,14 +4792,15 @@ function StepGlyph({ state }: { state: StepState }) {
 }
 
 /** What's going on in a conversation, in one card over the message box: the working run's plan, the quests out on it and the messages queued behind it. Folds to its header line. Nothing when there's nothing to show. */
-export function StatusStack({ steps = [], quests = [], queued = [], live, onEdit, onSteer, onRemove, onRelease, defaultFolded = false, onFold }: StatusStackProps) {
+export function StatusStack({ steps = [], quests = [], queued = [], live, onEdit, onSteer, onRemove, onRelease, onCancel, defaultFolded = false, onFold, words }: StatusStackProps) {
+  const pw = packWords(words);
   const [folded, setFolded] = React.useState(defaultFolded);
   const id = React.useId();
   if (!steps.length && !quests.length && !queued.length) return null;
   const done = steps.filter(s => s.state === "done").length;
   const summary = [
     steps.length ? `Plan: ${done} of ${steps.length} done` : "",
-    quests.length ? `${quests.length} ${quests.length === 1 ? "quest" : "quests"} out` : "",
+    quests.length ? `${quests.length} ${quests.length === 1 ? pw.quest : pw.quests} out` : "",
     queued.length ? `${queued.length} queued` : "",
   ].filter(Boolean).join(" · ");
   const fold = (f: boolean) => { setFolded(f); onFold?.(f); };
@@ -4784,7 +4822,7 @@ export function StatusStack({ steps = [], quests = [], queued = [], live, onEdit
             </ol>
           )}
           {quests.length > 0 && (
-            <ul className="pc-status-stack__quests" aria-label="Quests out">
+            <ul className="pc-status-stack__quests" aria-label={`${pw.quests[0].toUpperCase()}${pw.quests.slice(1)} out`}>
               {quests.map((q, i) => (
                 <li key={i}>{q.crew && CREW_MARKS[q.crew]
                   ? <svg className="pc-status-stack__crew" data-crew={q.crew} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{CREW_MARKS[q.crew]}</svg>
@@ -4795,7 +4833,7 @@ export function StatusStack({ steps = [], quests = [], queued = [], live, onEdit
           {queued.length > 0 && (
             <ul className="pc-status-stack__queue" aria-label="Queued">
               {queued.map((q, i) => (
-                <StackQueuedRow key={i} q={q} n={i + 1} live={live}
+                <StackQueuedRow key={q.id ?? i} q={q} n={i + 1} live={live} pw={pw} onCancel={onCancel && (() => onCancel(i))}
                   onEdit={onEdit && (t => onEdit(i, t))} onSteer={onSteer && (() => onSteer(i))}
                   onRemove={onRemove && (() => onRemove(i))} onRelease={onRelease && (() => onRelease(i))} />
               ))}
@@ -4846,13 +4884,22 @@ export interface FindingsDockProps {
   /** A line after the buttons, say what the last press came to. */
   hint?: React.ReactNode;
   defaultFolded?: boolean;
+  /** App patch (parts-sync.ts). */
+  onFold?: (folded: boolean) => void;
+  /** App patch (parts-sync.ts). The ticked findings are on their way: Send waits. */
+  sending?: boolean;
+  /** App patch (parts-sync.ts). A box was ticked or unticked. */
+  onTick?: (id: string, ticked: boolean) => void;
+  /** App patch (parts-sync.ts). The pack's words, for who a request goes to when `to` is left out: { crew: "staff" }. */
+  words?: PackWords;
 }
 
 const FINDING_LABEL: Record<FindingSeverity, string> = { blocker: "Must fix", should: "Should fix", nit: "Small" };
 const FINDING_ORDER: Record<FindingSeverity, number> = { blocker: 0, should: 1, nit: 2 };
 
 /** Every review finding the person hasn't dealt with, kept over the message box: grouped by review, must fix first. Tick the ones to fix and send them, untick the ones to drop and dismiss them. Folds to its header line. */
-export function FindingsDock({ groups, to = "the crew", onSend, onDismiss, onPost, onClear, hint, defaultFolded = false }: FindingsDockProps) {
+export function FindingsDock({ groups, to: toWhom, onSend, onDismiss, onPost, onClear, hint, defaultFolded = false, onFold, sending, onTick, words }: FindingsDockProps) {
+  const to = toWhom ?? `the ${packWords(words).crew}`;
   const [folded, setFolded] = React.useState(defaultFolded);
   const [ticks, setTicks] = React.useState<Record<string, boolean>>({});
   const [said, setSaid] = React.useState<React.ReactNode>(null);
@@ -4876,7 +4923,7 @@ export function FindingsDock({ groups, to = "the crew", onSend, onDismiss, onPos
   const line = said ?? hint;
   return (
     <section className="pc-findings" aria-label="Open review findings">
-      <button type="button" className="pc-findings__head" aria-expanded={!folded} aria-controls={id} onClick={() => setFolded(!folded)} title={folded ? "Show the findings" : "Fold them to this line"}>
+      <button type="button" className="pc-findings__head" aria-expanded={!folded} aria-controls={id} onClick={() => { setFolded(!folded); onFold?.(!folded); }} title={folded ? "Show the findings" : "Fold them to this line"}>
         <Icon name="checklist" />
         <b>{title}</b>
         {blockers > 0 && <Pill tone="bad">{blockers} must fix</Pill>}
@@ -4889,14 +4936,15 @@ export function FindingsDock({ groups, to = "the crew", onSend, onDismiss, onPos
       {!folded && (
         <div className="pc-findings__body" id={id}>
           {sorted.map(g => (
-            <div key={g.id} className="pc-findings__group" role="group" aria-label="A review's findings">
+            <div key={g.id} className="pc-findings__group" role="group" aria-label={typeof g.who === "string" ? `${g.who}'s review` : "A review's findings"}>
               {sorted.length > 1 && <div className="pc-findings__who">{g.emoji != null && <span aria-hidden="true">{g.emoji}</span>} {g.who}</div>}
               <ul>
                 {g.findings.map(f => (
                   <li key={f.id}>
                     <label className={cx("pc-findings__row", f.taken != null && "pc-findings__row--sent", f.fixed && "pc-findings__row--fixed")} title={f.detail}>
                       <input type="checkbox" className="pc-check" checked={!!f.fixed || (f.taken == null && ticked(f))} disabled={f.taken != null}
-                        onChange={ev => { setSaid(null); setTicks(t => ({ ...t, [f.id]: ev.target.checked })); }} />
+                        aria-label={typeof f.title === "string" ? `${f.fixed ? "Fixed" : "Include"}: ${f.title}` : undefined}
+                        onChange={ev => { setSaid(null); setTicks(t => ({ ...t, [f.id]: ev.target.checked })); onTick?.(f.id, ev.target.checked); }} />
                       <Pill tone={f.severity === "blocker" ? "bad" : f.severity === "should" ? "live" : "plain"}>{FINDING_LABEL[f.severity]}</Pill>
                       <span className="pc-findings__title">{f.title}</span>
                       {f.taken != null && <Pill tone={f.fixed ? "done" : "plain"}>{f.taken}</Pill>}
@@ -4909,7 +4957,7 @@ export function FindingsDock({ groups, to = "the crew", onSend, onDismiss, onPos
           {(open.length > 0 || fixed.length > 0) && (
             <div className="pc-findings__foot">
               {open.length > 0 && <>
-                <Button small variant="primary" onClick={send} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">
+                <Button small variant="primary" onClick={send} disabled={sending} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">
                   {chosen.length ? `Send ${chosen.length} to ${to}` : `Send to ${to}`}
                 </Button>
                 <Button small onClick={dismiss} title="Take the unticked findings off this list. They stay in the review in the conversation.">
@@ -4984,18 +5032,21 @@ export interface CutOffProps {
   busy?: string;
   /** A line under the rows when the last press failed. */
   error?: React.ReactNode;
+  /** App patch (parts-sync.ts). The pack's words: { expedition: "assignment", camp: "newsroom" }. */
+  words?: PackWords;
 }
 
 /** Runs a restart cut off that wait on the person, one row each over the message box: pick it up from what it had done, or leave it. */
-export function CutOff({ items, onPickUp, onLeave, busy, error }: CutOffProps) {
+export function CutOff({ items, onPickUp, onLeave, busy, error, words }: CutOffProps) {
+  const pw = packWords(words);
   if (!items.length) return null;
   return (
     <WaitingList label="Cut off by a restart">
       {items.map(c => (
-        <WaitingRow key={c.id} held={c.again} title={c.task ?? "Expedition cut off"}
+        <WaitingRow key={c.id} held={c.again} title={c.task ?? `${pw.expedition[0].toUpperCase()}${pw.expedition.slice(1)} cut off`}
           note={c.again
-            ? "Cut off again within minutes of being picked up, so it's left for you. Pick it up when whatever keeps restarting the camp is sorted out."
-            : "The camp was restarted while this was running. It can carry on from what it had done."}
+            ? `Cut off again within minutes of being picked up, so it's left for you. Pick it up when whatever keeps restarting the ${pw.camp} is sorted out.`
+            : `The ${pw.camp} was restarted while this was running. It can carry on from what it had done.`}
           actions={<>
             <Button small variant="primary" disabled={busy === c.id} title="Carry on from what it had done, without redoing finished work" onClick={() => onPickUp(c.id)}>Pick it up</Button>
             <Button small disabled={busy === c.id} title="Leave it as it is: Resume stays in its conversation" onClick={() => onLeave(c.id)}>Leave it</Button>
@@ -5041,10 +5092,16 @@ export interface NextStepProps {
   /** One repository's row in Files: no stages and no branch. */
   compact?: boolean;
   busy?: boolean;
+  /** App patch (parts-sync.ts). The strip's name. Default "Where this work stands". */
+  label?: string;
+  /** App patch (parts-sync.ts). False: no stages, for work with no branch of its own. Default true. */
+  stages?: boolean;
+  /** App patch (parts-sync.ts). The folder the branch is checked out in, on hover over it. */
+  path?: string;
 }
 
 /** The strip under a conversation's title: the stages its branch goes through, where it is now, and the one thing to do next, with the rest behind More. */
-export function NextStep({ stage, says, repo, branch, prUrl, next, more = [], others, compact, busy }: NextStepProps) {
+export function NextStep({ stage, says, repo, branch, prUrl, next, more = [], others, compact, busy, label, stages = true, path }: NextStepProps) {
   const [open, setOpen] = React.useState(false);
   const wrap = React.useRef<HTMLSpanElement>(null);
   React.useEffect(() => {
@@ -5057,8 +5114,8 @@ export function NextStep({ stage, says, repo, branch, prUrl, next, more = [], ot
   }, [open]);
   const at = WORK_AT[stage];
   return (
-    <div className={cx("pc-next", compact && "pc-next--compact")} data-stage={stage} role="group" aria-label="Where this work stands">
-      {!compact && (
+    <div className={cx("pc-next", compact && "pc-next--compact")} data-stage={stage} role="group" aria-label={label ?? "Where this work stands"}>
+      {!compact && stages && (
         <ol className="pc-next__steps" aria-label="Stages">
           {WORK_STEPS.map((s, i) => <li key={s} className={cx(i < at && "pc-next__done", i === at && "pc-next__now")} aria-current={i === at ? "step" : undefined}>{s}</li>)}
         </ol>
@@ -5066,7 +5123,7 @@ export function NextStep({ stage, says, repo, branch, prUrl, next, more = [], ot
       <span className="pc-next__says">
         {repo && !compact && <strong className="pc-next__repo">{repo}</strong>}
         <span role="status">{says}</span>
-        {branch && !compact && <code><Icon name="branch" /> {branch}</code>}
+        {branch && !compact && <code title={path}><Icon name="branch" /> {branch}</code>}
         {prUrl && <a href={prUrl} target="_blank" rel="noopener noreferrer" title="Open the pull request"><Icon name="link" />{compact ? "" : "Open it"}</a>}
         {others && others.count > 0 && (
           <LinkButton inherit title="Each repository's own stage and next step are on its row in Files" onClick={others.onShow}>
@@ -5104,7 +5161,7 @@ const ASK_NOTE: Record<AskKind, string> = {
   plan: "Nothing starts until you approve.",
   shell: "This runs on your machine.",
   job: "It runs on schedule while HQ is open.",
-  tool: "This connector tool makes changes outside the camp.",
+  tool: "", // App patch (parts-sync.ts): AskCard says it, with the pack's word for the camp
   browser: "This is a site on the web, not one on your machine. You can watch it in the browser, and take over there.",
   question: "The Quartermaster is waiting for your answer before planning.",
   describe: "This replaces the pull request's description on GitHub, under your name, with exactly what's written here. Nothing else about the pull request changes.",
@@ -5140,7 +5197,7 @@ export function askAnswerOf(d: AskDecision, kind: AskKind = "plan"): AskAnswer {
 }
 
 /** Words that the string protocol reads as an answer of their own, so they can't be sent as a request for changes. */
-const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*)$/i;
+const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*|(y|later)\+replace)$/i; // App patch (parts-sync.ts): and the two that replace a waiting plan
 
 export interface AskCardProps {
   kind: AskKind;
@@ -5166,6 +5223,16 @@ export interface AskCardProps {
   /** Shows Turn into tickets under a plan. */
   onTickets?: () => void;
   sending?: boolean;
+  /** App patch (parts-sync.ts). The pack's words: { camp: "ship" }. */
+  words?: PackWords;
+  /** App patch (parts-sync.ts). The card's id, so a notification or a link can scroll to it. */
+  id?: string;
+  /** App patch (parts-sync.ts). Asked in place of the buttons before the answer goes: a sentence, and its own Buttons. */
+  question?: { text: React.ReactNode; actions: React.ReactNode };
+  /** App patch (parts-sync.ts). The plan is drawn elsewhere (the log under the card): its wording folds behind "The plan as it was written". */
+  written?: boolean;
+  /** App patch (parts-sync.ts). An answered command as a record: one line (how it ended, and the command's first line) that opens to the whole card. */
+  folded?: boolean;
 }
 
 function planRowsOf(body: string): { before: string; rows: Array<{ n: string; text: string; more: string[] }>; after: string } | null {
@@ -5202,7 +5269,8 @@ function AskPlanRows({ body }: { body: string }) {
 }
 
 /** An approval card: a plan, a shell command, a connector call, a question, or a review or pull request description to put on GitHub as the person. A 2px accent edge on the accent tint, lifted, until it's answered; then a quiet record. */
-export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending }: AskCardProps) {
+export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {
+  const pw = packWords(words);
   const [draft, setDraft] = React.useState("");
   const [pattern, setPattern] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -5225,8 +5293,25 @@ export function AskCard({ kind, title, body, plain, note, like, outcome, held, o
       onChange={ev => { setDraft(ev.target.value); setProblem(null); }} onKeyDown={ev => { if (ev.key === "Enter") { ev.preventDefault(); onEnter(); } }} />
   );
   const problemLine = problem && <span className="pc-ask__problem" id={hintId} role="alert">{problem}</span>;
+  // App patch (parts-sync.ts): an answered command is a record, and a run can have dozens.
+  if (resolved && folded) {
+    return (
+      <div className="pc-ask pc-ask--resolved pc-ask--folded" id={id} data-kind={kind}>
+        <Disclosure summary={<><span className="pc-ask__outcome">{outcome}</span><code>{body.split("\n").find(l => l.trim()) ?? ""}</code></>}>
+          <div className="pc-ask__title">{title}</div>
+          {plain && (
+            <div className="pc-ask__plain" role="note" aria-label="In plain words">
+              <div className="pc-ask__plain-head">In plain words</div>
+              <dl>{plain.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+            </div>
+          )}
+          <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>
+        </Disclosure>
+      </div>
+    );
+  }
   return (
-    <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} data-kind={kind}>
+    <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} id={id} data-kind={kind}>
       {kind === "plan" && onTickets && body.trim() ? (
         <div className="pc-ask__head">
           <div className="pc-ask__title">{title}</div>
@@ -5240,22 +5325,25 @@ export function AskCard({ kind, title, body, plain, note, like, outcome, held, o
           <div className="pc-ask__plain-foot">A summary by the small model, and it can be wrong. What runs is exactly the {kind === "tool" ? "call" : "command"} below.</div>
         </div>
       )}
-      {kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}
+      {written ? <Disclosure summary="The plan as it was written"><div className="pc-ask__body">{body}</div></Disclosure>
+        : kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}
       {resolved ? (
         <>
           <div className="pc-ask__outcome">{outcome}</div>
           {held && onStart && (
             <div className="pc-ask__start">
               <Button variant="primary" disabled={sending} onClick={onStart}>{sending ? "Starting…" : "Start plan"}</Button>
-              <span className="pc-ask__note">It carries on this conversation. Nobody has left camp yet.</span>
+              <span className="pc-ask__note">It carries on this conversation. Nobody has left {pw.camp} yet.</span>
             </div>
           )}
         </>
       ) : (
         <>
-          <div className="pc-ask__note">{note ?? ASK_NOTE[kind]}</div>
+          <div className="pc-ask__note">{note ?? (kind === "tool" ? `This connector tool makes changes outside the ${pw.camp}.` : ASK_NOTE[kind])}</div>
           <div className="pc-ask__row">
-            {kind === "plan" ? (
+            {question ? (
+              <><span className="pc-ask__question">{question.text}</span>{question.actions}</>
+            ) : kind === "plan" ? (
               <>
                 <Button variant="primary" disabled={sending} onClick={() => decide({ action: "approve" })}>Approve and start</Button>
                 <Button disabled={sending} onClick={() => decide({ action: "approveLater" })} title="Approve it now, and start it yourself from this card whenever you're ready">Approve, start later</Button>
@@ -5417,17 +5505,33 @@ export interface QuestRowProps {
   /** Everything the quest did: Messages, ToolLines, Notices and its own QuestRows. With none, the row doesn't open. */
   children?: React.ReactNode;
   defaultOpen?: boolean;
+  /** App patch (parts-sync.ts). Whether it's open, when the caller keeps that itself: with onToggle the row is a button that calls it. */
+  open?: boolean;
+  onToggle?: () => void;
+  /** App patch (parts-sync.ts). The row's own tooltip, in place of "Show what this step did". */
+  title?: string;
+  /** App patch (parts-sync.ts). The row's id, so a link elsewhere can scroll to it. */
+  id?: string;
+  /** App patch (parts-sync.ts). A control of the row's own beside it, outside the button: a failed step's retry. */
+  aside?: React.ReactNode;
+  /** App patch (parts-sync.ts). The caller's own lines under the row, open or not: what it's doing now, the page it's on. */
+  under?: React.ReactNode;
+  /** App patch (parts-sync.ts). The run's total, at the foot of the log: quieter, with no line under it. */
+  total?: boolean;
+  /** App patch (parts-sync.ts). The app's colour class for someone added to the crew (c-x-teal): it sets --c, and the name is drawn in it. */
+  crewClass?: string;
 }
 
 /** One quest as a row of the log: number or time, who, what, how it stands, how long, and a mark. It opens to everything the quest did, so quests nest inside quests. A quest waiting on the person is always open. */
-export function QuestRow({ state, time, who, crew, what, tags, says, seconds, doing, brief, procs, children, defaultOpen = false }: QuestRowProps) {
+export function QuestRow({ state, time, who, crew, what, tags, says, seconds, doing, brief, procs, children, defaultOpen = false, open: held, onToggle, title, id, aside, under, total, crewClass }: QuestRowProps) {
   const [mine, setMine] = React.useState(defaultOpen);
-  const opens = children != null;
-  const open = opens && (state === "waiting" || mine);
+  // App patch (parts-sync.ts): the caller may keep whether it's open.
+  const opens = onToggle != null || children != null;
+  const open = onToggle ? !!held : opens && (state === "waiting" || mine);
   const cells = (
     <>
       <span className="pc-qrow__time">{time}</span>
-      <span className="pc-qrow__who" data-crew={crew}>{who}</span>
+      <span className={cx("pc-qrow__who", crewClass)} data-crew={crew}>{who}</span>
       <span className="pc-qrow__what">{what}{tags}</span>
       <span className="pc-qrow__status">{state === "done" && says == null ? <span className="pc-sr">done</span> : says}</span>
       <span className="pc-qrow__took">{seconds === undefined ? "" : took(seconds)}</span>
@@ -5435,10 +5539,13 @@ export function QuestRow({ state, time, who, crew, what, tags, says, seconds, do
     </>
   );
   return (
-    <div className={cx("pc-qrow", open && "pc-qrow--open")}>
-      {opens
-        ? <button type="button" className="pc-qrow__row" data-state={state} aria-expanded={open} title={open ? "Hide what this step did" : "Show what this step did"} onClick={() => setMine(!open)}>{cells}</button>
-        : <div className="pc-qrow__row" data-state={state}>{cells}</div>}
+    <div className={cx("pc-qrow", open && "pc-qrow--open", total && "pc-qrow--total")} id={id}>
+      {(() => {
+        const row = opens
+          ? <button type="button" className="pc-qrow__row" data-state={state} aria-expanded={open} title={title ?? (open ? "Hide what this step did" : "Show what this step did")} onClick={onToggle ?? (() => setMine(!open))}>{cells}</button>
+          : <div className="pc-qrow__row" data-state={state} title={title}>{cells}</div>;
+        return aside ? <div className="pc-qrow__line">{row}{aside}</div> : row;
+      })()}
       {!open && doing != null && state === "working" && (
         <div className="pc-qrow__doing"><span className="pc-qrow__time" aria-hidden="true" /><span className="pc-qrow__who" aria-hidden="true" /><span className="pc-qrow__said">{doing}</span></div>
       )}
@@ -5457,18 +5564,19 @@ export function QuestRow({ state, time, who, crew, what, tags, says, seconds, do
           </div>
         );
       })()}
+      {under}
     </div>
   );
 }
 
 /** A small chip on a quest's row: the plan step it's on, Helper, or its processes. */
-export function QuestTag({ children, going, title }: { children: React.ReactNode; going?: boolean; title?: string }) {
-  return <span className={cx("pc-qrow__tag", going && "pc-qrow__tag--going")} title={title}>{children}</span>;
+export function QuestTag({ children, going, bad, title }: { children: React.ReactNode; going?: boolean; /** App patch (parts-sync.ts). */ bad?: boolean; title?: string }) {
+  return <span className={cx("pc-qrow__tag", going && "pc-qrow__tag--going", bad && "pc-qrow__tag--bad")} title={title}>{children}</span>;
 }
 
 export interface PlanListProps {
-  /** Where each step stands, in the plan's order: counted in the head and drawn as its bar. */
-  states: StepState[];
+  /** Where each step stands, in the plan's order: counted in the head and drawn as its bar. App patch (parts-sync.ts): left out for a log with no plan, whose head is its name alone. */
+  states?: StepState[];
   /** list: the head over the QuestRows (children). trail: a card holding `trail`. */
   view?: "list" | "trail";
   onView?: (view: "list" | "trail") => void;
@@ -5480,10 +5588,21 @@ export interface PlanListProps {
   cap?: React.ReactNode;
   /** The plan's rows: QuestRows for the quests sent, plain QuestRows for the steps nobody is on yet. */
   children?: React.ReactNode;
+  /** App patch (parts-sync.ts). The list's name, as a group: "Log". */
+  label?: string;
+  /** App patch (parts-sync.ts). How wide the rows' who column is: "9ch". */
+  whoWidth?: string;
+  /** App patch (parts-sync.ts). false: rows with no head over them (a later stretch of a run's rows). */
+  head?: boolean;
+  /** App patch (parts-sync.ts). Under the trail, in its card: the quests sent on no step. */
+  under?: React.ReactNode;
 }
 
 /** The plan approved, while the run goes: a head that counts the steps and draws them as a bar, List or Trail and Full screen, then a row per step. As a trail it's a card. */
-export function PlanList({ states, view = "list", onView, onFull, trail, cap = "Log", children }: PlanListProps) {
+export function PlanList({ states: given, view = "list", onView, onFull, trail, cap = "Log", children, label, whoWidth, head = true, under }: PlanListProps) {
+  // App patch (parts-sync.ts): a log with no plan, and the list's own name and who column.
+  const states = given ?? [];
+  const frame = { role: label ? "group" : undefined, "aria-label": label, style: whoWidth ? { "--lg-who": whoWidth } as React.CSSProperties : undefined };
   const count = (st: StepState) => states.filter(x => x === st).length;
   const stands = [`${count("done")} of ${states.length} done`, count("out") && `${count("out")} working`, count("todo") && `${count("todo")} queued`,
     count("failed") && `${count("failed")} didn't finish`, count("stopped") && `${count("stopped")} cut short`].filter(Boolean).join(" · ");
@@ -5498,23 +5617,26 @@ export function PlanList({ states, view = "list", onView, onFull, trail, cap = "
       {onFull && <button type="button" className="pc-plan-view pc-plan-full" aria-label="Open the trail map, full screen" title="The trail map, over the whole page" onClick={onFull}><Icon name="focus" /><span>Full screen</span></button>}
     </>
   );
-  if (view === "trail") {
-    return (
+  if (view === "trail" && given) {
+    const card = (
       <div className="pc-plan-card" role="group" aria-label="The plan, step by step">
         <div className="pc-plan-card__head"><b>Plan</b><span>{stands}</span>{views}</div>
         <div className="pc-plan-card__trail" role="group" aria-label="The plan as a trail" tabIndex={0}>{trail}</div>
+        {under}
       </div>
     );
+    // App patch (parts-sync.ts): the plan's rows still follow its card.
+    return children == null && !label ? card : <div className="pc-plan pc-plan--trail" {...frame}>{card}{children}</div>;
   }
   const n = states.length;
   return (
-    <div className="pc-plan">
-      <div className="pc-plan__head" role="group" aria-label="The plan, step by step">
+    <div className="pc-plan" {...frame}>
+      {head && <div className="pc-plan__head" role={given ? "group" : undefined} aria-label={given ? "The plan, step by step" : undefined}>
         <span className="pc-plan__cap">{cap}</span>
-        <span className="pc-plan__meta">{stands}</span>
+        {given && <span className="pc-plan__meta">{stands}</span>}
         {n > 0 && <span className="pc-plan__bar" aria-hidden="true"><i className="pc-plan__bar-done" style={{ width: `${(count("done") / n) * 100}%` }} /><i className="pc-plan__bar-out" style={{ width: `${(count("out") / n) * 100}%` }} /></span>}
-        {views}
-      </div>
+        {given && views}
+      </div>}
       {children}
     </div>
   );
@@ -5601,14 +5723,16 @@ export interface MessageProps {
   streaming?: boolean;
   /** What they said: Prose, or plain text. */
   children: React.ReactNode;
+  /** App patch (parts-sync.ts). The app's colour class for someone added to the crew (c-x-teal): it sets --c. */
+  crewClass?: string;
 }
 
 /** What a crew member said in a run: a 30px ringed avatar, the name in their colour, then the words. */
-export function Message({ crew = "other", who, mark, avatar, aside, streaming, children }: MessageProps) {
+export function Message({ crew = "other", who, mark, avatar, aside, streaming, children, crewClass }: MessageProps) {
   const drawing = mark == null ? CREW_MARKS[crew] : undefined;
   const initial = mark ?? (typeof who === "string" ? who.replace(/^the\s+/i, "").charAt(0) : null);
   return (
-    <div className="pc-msg" data-crew={crew}>
+    <div className={cx("pc-msg", crewClass)} data-crew={crew}>
       {avatar ?? <div className="pc-msg__avatar" aria-hidden="true">{drawing ? <svg className="pc-msg__mark" viewBox="0 0 24 24" focusable="false">{drawing}</svg> : initial}</div>}
       <div className="pc-msg__main">
         <div className="pc-msg__who">{who}{aside}</div>
@@ -5667,14 +5791,16 @@ export interface NoticeProps {
   kind?: "notice" | "route" | "sys";
   /** The line icon before the words. route defaults to cpu (the app's model icon), sys to server; a plain notice has none. "none" leaves it out. */
   icon?: IconName | "none";
+  /** App patch (parts-sync.ts). More about it, on hover: why Auto picked the model. */
+  title?: string;
   children: React.ReactNode;
 }
 
 /** A quiet line in a run, set in from the avatars and left aligned: an italic note, the model Auto picked with the model icon, or the camp's own word with the camp icon. */
-export function Notice({ kind = "notice", icon, children }: NoticeProps) {
+export function Notice({ kind = "notice", icon, title, children }: NoticeProps) {
   const mark = icon === "none" ? undefined : icon ?? (kind === "route" ? "cpu" : kind === "sys" ? "server" : undefined);
   return (
-    <div className={cx("pc-notice", kind === "route" && "pc-notice--route", kind === "sys" && "pc-notice--sys")}>
+    <div className={cx("pc-notice", kind === "route" && "pc-notice--route", kind === "sys" && "pc-notice--sys")} title={title}>
       {mark && <Icon name={mark} className="pc-notice__icon" />}<span>{children}</span>
     </div>
   );
@@ -5741,12 +5867,14 @@ export function Chip({ tone = "plain", icon, dot, menu, onClick, title, children
 export interface PillProps {
   /** plain (surface-2, muted), live (accent tint), done (green tint) or bad (red tint). */
   tone?: "plain" | "live" | "done" | "bad";
+  /** App patch (parts-sync.ts). What the word means, on hover. */
+  title?: string;
   children: React.ReactNode;
 }
 
 /** A round tinted word that says how something stands: must fix, serving, done, failed. */
-export function Pill({ tone = "plain", children }: PillProps) {
-  return <span className={cx("pc-pill", tone !== "plain" && "pc-pill--" + tone)}>{children}</span>;
+export function Pill({ tone = "plain", title, children }: PillProps) {
+  return <span className={cx("pc-pill", tone !== "plain" && "pc-pill--" + tone)} title={title}>{children}</span>;
 }
 
 // ---------------------------------------------------------------------------
@@ -5756,11 +5884,13 @@ export function Pill({ tone = "plain", children }: PillProps) {
 export interface DotProps {
   /** idle (faint, the default), live (green) or warn (red). */
   tone?: "idle" | "live" | "warn";
+  /** App patch (parts-sync.ts). Any CSS colour or token, for a state the tones don't cover. */
+  color?: string;
 }
 
 /** A 7px round mark before a state's words: faint when idle, green when live, red on a warning. Decorative: the words say it. */
-export function Dot({ tone = "idle" }: DotProps) {
-  return <span className={cx("pc-dot", tone !== "idle" && "pc-dot--" + tone)} aria-hidden="true" />;
+export function Dot({ tone = "idle", color }: DotProps) {
+  return <span className={cx("pc-dot", tone !== "idle" && "pc-dot--" + tone)} style={color ? { background: color } : undefined} aria-hidden="true" />;
 }
 
 // ---------------------------------------------------------------------------

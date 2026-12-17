@@ -5,6 +5,7 @@
 // you answered) is drawn as the feed draws it today, in its place among the lines.
 
 import { useContext, useState, type ReactNode } from "react";
+import { LinkButton } from "../../parts/parts.tsx";
 import { clock, cx, plural } from "../../utils/format.ts";
 import { Detail } from "../context/Detail.tsx";
 import type { FeedNode, ToolNode } from "../reducer.ts";
@@ -37,10 +38,10 @@ export function ActionLines({ nodes, now, view }: { nodes: FeedNode[]; now?: boo
   return (
     <div className="lg-acts">
       {hidden > 0 && (
-        <button type="button" className="lg-act lg-more" aria-expanded={false} onClick={() => setAll(true)}>
+        <LinkButton inherit icon={false} className="lg-act lg-more" aria-expanded={false} onClick={() => setAll(true)}>
           <span className="lg-verb" aria-hidden="true">…</span>
           <span className="lg-act-what">{hidden} earlier {plural(hidden, "action")}</span>
-        </button>
+        </LinkButton>
       )}
       {shown.map((n, i) => (n.kind === "tool"
         ? <ActionLine key={n.id} tool={n} now={!!now && n === last} when={times[i] === times.slice(0, i).findLast(Boolean) ? "" : times[i]} />

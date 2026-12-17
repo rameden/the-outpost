@@ -69,8 +69,8 @@ button.trail-chip:hover { border-color: var(--c, var(--c-other)); background: co
      (the day wound back) fades where it stood: Trail.tsx keeps it drawn for these 260ms, and glides
      the plans already there to make room. How a step stands changes colour rather than snapping.
      Changing how you look at the map plays none of it: Trail.tsx skips a new view to its end. */
-  :is(.trail, .plan-trail) :is(.trail-step, .trail-n, .trail-way, .trail-chip i, .trail-moon i) { transition: background-color 260ms ease-out, border-color 260ms ease-out, color 260ms ease-out; }
-  :is(.trail, .plan-trail) :is(.trail-orbit, .trail-edge path, .trail-knot) { transition: stroke 260ms ease-out, fill 260ms ease-out; }
+  :is(.trail, .pc-plan-card__trail) :is(.trail-step, .trail-n, .trail-way, .trail-chip i, .trail-moon i) { transition: background-color 260ms ease-out, border-color 260ms ease-out, color 260ms ease-out; }
+  :is(.trail, .pc-plan-card__trail) :is(.trail-orbit, .trail-edge path, .trail-knot) { transition: stroke 260ms ease-out, fill 260ms ease-out; }
   /* The tree: a bough grows from the trunk, then its steps come out along it, nearest the trunk first. */
   .trail .trail-bough { animation: trail-grow 420ms var(--ease) backwards; }
   .trail .trail-knot { animation: fade-in 200ms ease-out; }

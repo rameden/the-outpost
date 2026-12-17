@@ -22,20 +22,11 @@ const ALLOWED = new Set([
   "src/routes/router.ts: Missing or wrong camp token", // the x-camp-token header, by name
   "src/routes/crew.routes.ts: The Quartermaster already sends the crew.", // an answer the scan never saw while it sat in src/server.ts; kept word for word by the move to a route table, to be written with w() after it
   "src/services/outposts/ui-files.service.ts: Mission control", // a default; its caller passes word("Hq")
-  // The Parts Catalog's parts that say the Guild's words themselves (CrewBar, StatusStack, FindingsDock,
-  // CutOff, AskCard). The page draws CrewBar and gives it the pack's own (its label, and each member's line,
-  // so "At camp" is never the part's); Drawer takes the pack's words now, as Composer and SendButton do with
-  // `words`. The others take them in the catalog before they're wired in, and their lines here go then
-  // (notes/parts-catalog-plan.md).
+  // The Parts Catalog's part that says the Guild's words itself: CrewBar ("At camp"). The page draws it and
+  // gives it the pack's own (its label, and each member's line, so "At camp" is never the part's). Drawer,
+  // StatusStack, FindingsDock, CutOff and AskCard take the pack's words now, as Composer and SendButton do
+  // with `words` (notes/parts-catalog-plan.md).
   "ui/src/parts/parts.tsx: At camp",
-  "ui/src/parts/parts.tsx: Say it to the crew now: they read it on their next step, without waiting for the expedition to finish",
-  "ui/src/parts/parts.tsx: Quests out",
-  "ui/src/parts/parts.tsx: the crew",
-  "ui/src/parts/parts.tsx: Expedition cut off",
-  "ui/src/parts/parts.tsx: The camp was restarted while this was running. It can carry on from what it had done.",
-  "ui/src/parts/parts.tsx: Cut off again within minutes of being picked up, so it's left for you. Pick it up when whatever keeps restarting the camp is sorted out.",
-  "ui/src/parts/parts.tsx: This connector tool makes changes outside the camp.",
-  "ui/src/parts/parts.tsx: It carries on this conversation. Nobody has left camp yet.",
 ]);
 
 function* files(dir: string): Generator<string> {

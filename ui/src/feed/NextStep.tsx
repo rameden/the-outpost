@@ -6,11 +6,11 @@
 // as the one main button (Commit, Pull request, Bring in feedback, Resume, Remove the worktree),
 // with the others behind "More". Nothing here happens by itself: every step is your click.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { Confirm } from "../components/Confirm.tsx";
-import { Icon } from "../components/bits.tsx";
-import { cx, plural } from "../utils/format.ts";
+import { NextStep as NextStepPart, type NextStepAction, type WorkStage } from "../parts/parts.tsx";
+import { plural } from "../utils/format.ts";
 import { Presence } from "../components/Presence.tsx";
 import type { CampState, WorkspaceStatus } from "../types/camp.ts";
 import { CommitDialog } from "./CommitDialog.tsx";
@@ -18,13 +18,11 @@ import { ScribeMark } from "./hooks/useScribeDraft.tsx";
 import { REPO_CHANGED, sayRepoChanged } from "../services/bus.service.ts";
 import { PrDialog } from "./PrDialog.tsx";
 import { bringFeedback } from "./Workspaces.tsx";
-import { useDismiss } from "../hooks/usePopover.ts";
 
 import { w } from "../utils/words.ts";
 type Pr = CampState["prs"][number];
-export type Stage = "working" | "failed" | "changes" | "committed" | "unpushed" | "feedback" | "open" | "merged" | "closed" | "clean";
-export const STEPS = ["Work", "Commit", "Pull request", "Review", "Merged"] as const;
-const AT: Record<Stage, number> = { working: 0, failed: 0, clean: 0, changes: 1, committed: 2, unpushed: 3, open: 3, feedback: 3, closed: 3, merged: 4 };
+// The stages themselves (Work, Commit, Pull request, Review, Merged) and which one each of these is at are the part's.
+export type Stage = WorkStage;
 
 export function prSays(p: Pr): string {
   if (p.state === "MERGED") return "merged";
@@ -74,10 +72,8 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   const [st, setSt] = useState<{ branch: string; changed: number; commits: number; exists: boolean; ahead?: number } | null>(null);
   const [looks, setLooks] = useState(0);
   const [open, setOpen] = useState<"commit" | "pr" | "remove" | null>(null);
-  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const menu = useRef<HTMLSpanElement>(null);
   const close = useCallback(() => setOpen(null), []);
   const changed = () => (onChanged ? onChanged() : setLooks((n) => n + 1));
 
@@ -93,7 +89,6 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   }, [stamp]);
   // What your last click came to is said in place of the stage, until things move on by themselves.
   useEffect(() => { setNote(""); }, [pr?.checked, pr?.state, status, running]);
-  useDismiss(more, () => setMore(false), menu);
   // A click on the run's own card (Workspaces.tsx) changed this worktree: look again.
   useEffect(() => {
     const hear = (ev: Event) => { if (ws && (ev as CustomEvent<{ path: string }>).detail.path === ws.path) setLooks((n) => n + 1); };
@@ -137,7 +132,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   ] : []).filter((a): a is Action => !!a && a !== next && (!feedbackOnly || a === "feedback"));
 
   async function act(a: Action) {
-    setMore(false); setNote("");
+    setNote("");
     if (a === "commit" || a === "pr" || a === "remove") return setOpen(a);
     setBusy(true);
     try {
@@ -163,37 +158,16 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
     remove: "Remove this worktree's folder (its branch is kept). Git refuses if there are uncommitted changes.",
   };
 
+  // A step as the part takes it: its words (with the Scribe's mark while it drafts that one), its hint, and what it does.
+  const step = (a: Action, label: string): NextStepAction => ({
+    label: <>{label}{ws && (a === "commit" || a === "pr") && <ScribeMark kind={a} path={ws.path} />}</>, hint: hint[a], onClick: () => act(a),
+  });
   return (
-    <div className={cx("next-step", `at-${stage}`, compact && "compact")} role="group" aria-label={repo ? `Where the work in ${repo} stands` : "Where this work stands"}>
-      {ws && !compact && (
-        <ol className="next-steps" aria-label="Stages">
-          {STEPS.map((s, i) => <li key={s} className={cx(i < AT[stage] && "done", i === AT[stage] && "now")} aria-current={i === AT[stage] ? "step" : undefined}>{s}</li>)}
-        </ol>
-      )}
-      <span className="next-says">
-        {repo && !compact && <strong className="next-repo">{repo}</strong>}
-        <span role="status">{note || says[stage]}</span>
-        {branch && !compact && <code title={ws?.path}><Icon name="branch" /> {branch}</code>}
-        {pr && <a href={pr.url} target="_blank" rel="noopener noreferrer" title="Open the pull request">{compact ? "" : "Open it "}<Icon name="link" /></a>}
-        {elsewhere && elsewhere.count > 0 && (
-          <button type="button" className="linkish" title="Each repository's own stage and next step are on its row in Files" onClick={elsewhere.onShow}>
-            +{elsewhere.count} more {plural(elsewhere.count, "repo")}
-          </button>
-        )}
-      </span>
-      <span className="next-actions">
-        {next && <button type="button" className="btn small primary" disabled={busy} title={hint[next]} onClick={() => act(next)}>{busy ? "Working…" : <>{LABEL[next]}{ws && (next === "commit" || next === "pr") && <ScribeMark kind={next} path={ws.path} />}</>}</button>}
-        {others.length > 0 && (
-          <span className="next-more" ref={menu}>
-            <button type="button" className="btn small" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((m) => !m)}>More</button>
-            {more && (
-              <span className="popover next-menu" role="menu" aria-label="Other steps">
-                {others.map((a) => <button key={a} type="button" role="menuitem" className="mention-item" title={hint[a]} onClick={() => act(a)}><span>{a === "pr" && pr?.state === "OPEN" ? "Update the pull request…" : LABEL[a]}{ws && (a === "commit" || a === "pr") && <ScribeMark kind={a} path={ws.path} />}</span></button>)}
-              </span>
-            )}
-          </span>
-        )}
-      </span>
+    <>
+      <NextStepPart stage={stage} says={note || says[stage]} label={repo ? `Where the work in ${repo} stands` : undefined} stages={!!ws}
+        repo={repo} branch={branch} path={ws?.path} prUrl={pr?.url} others={elsewhere} compact={compact} busy={busy}
+        next={next ? step(next, LABEL[next]) : undefined}
+        more={others.map((a) => step(a, a === "pr" && pr?.state === "OPEN" ? "Update the pull request…" : LABEL[a]))} />
       {open === "commit" && ws && st && (
         <CommitDialog w={ws} expId={lastRun} branch={branch} changed={st.changed} onClose={close}
           onDone={(commit) => { setOpen(null); setNote(`Committed: ${commit}`); changed(); }} />
@@ -208,7 +182,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
           <p className="meta">Git refuses if the worktree has uncommitted changes, and nothing is lost.</p>
         </Confirm>
       )}</Presence>
-    </div>
+    </>
   );
 }
 

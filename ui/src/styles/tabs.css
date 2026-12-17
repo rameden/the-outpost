@@ -88,10 +88,6 @@
 /* An installed skill's use and standing: one line of small facts, then Pin. */
 .skill-standing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; }
 .skill-standing .linkish[aria-pressed="true"] { text-decoration: underline; text-decoration-thickness: 2px; }
-/* Usage: what the learning reviews cost, folded under the totals. */
-.review-spend { margin: -4px 0 14px; font-size: 13px; color: var(--muted); }
-.review-spend summary { cursor: pointer; }
-.review-spend .list { margin-top: 8px; }
 .mem-place { --c: var(--c-other); padding: 16px 0 8px; border-top: 1px solid var(--border); }
 .mem-place-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 6px; }
 .mem-found { margin: 0 0 6px; }

@@ -7,6 +7,7 @@
 import { useEffect } from "react";
 import { scribeAsk, type CommitDraft, type DraftKind, type PrText } from "../../../../src/shared/drafts.ts";
 import { startScribe, useScribeEntry } from "../../stores/scribedrafts.store.ts";
+import { LinkButton } from "../../parts/parts.tsx";
 
 type DraftOf<K extends DraftKind> = K extends "commit" ? CommitDraft : PrText;
 export type ScribeState<K extends DraftKind> =
@@ -46,5 +47,5 @@ export function ScribeNote({ state, used, onUse }: { state: ScribeState<DraftKin
   if (state.stage === "writing") return <div className="meta scribe-note" role="status">🪶 The Scribe is {state.queued ? "waiting its turn to write" : "writing"} this from the diff and your skills. You can see it in the conversation; this text changes when it's done, unless you've edited it.</div>;
   if (state.stage === "failed") return <div className="meta scribe-note" role="status">🪶 {state.why} The first draft stands.</div>;
   if (used) return <div className="meta scribe-note" role="status">🪶 Written by the Scribe from the diff. Read it over.</div>;
-  return <div className="meta scribe-note" role="status">🪶 The Scribe's draft is ready. You've edited this one, so it wasn't swapped in. <button type="button" className="linkish" onClick={onUse}>Use the Scribe's draft</button></div>;
+  return <div className="meta scribe-note" role="status">🪶 The Scribe's draft is ready. You've edited this one, so it wasn't swapped in. <LinkButton onClick={onUse}>Use the Scribe's draft</LinkButton></div>;
 }

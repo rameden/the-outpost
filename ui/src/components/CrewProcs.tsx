@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText, statusOf } from "../services/api.service.ts";
-import { cx } from "../utils/format.ts";
+import { Banner, ProcChips } from "../parts/parts.tsx";
 import { PROCS_CHANGED } from "../services/bus.service.ts";
 import type { Proc } from "../types/camp.ts";
 
@@ -96,12 +96,12 @@ export function ProcOutput({ proc, onChanged }: { proc: Proc; onChanged: () => v
   return (
     <div className="proc-view">
       <div className="proc-bar">
-        <code title={`${proc.command}\n\nin ${proc.cwd}`}>{proc.command}</code>
-        {port !== undefined && <span className="proc-port" title={proc.listening ? `Serving on port ${port}` : `Handed PORT=${port}`}>:{port}</span>}
-        <span className={cx("proc-state", running ? "on" : "off")}>{running ? `${proc.owner.agent}, running` : endOf(proc)}</span>
-        {running && <button type="button" className="btn small" disabled={stopping} onClick={stop}>{stopping ? "Stopping…" : "Stop"}</button>}
+        {/* The catalog's chip, as under the quest that started it: the command, its port, how it ended, and Stop. The edge under it is green once it's serving on its port. */}
+        <ProcChips procs={[{ id: proc.id, command: proc.command, port, state: !running ? "exited" : proc.listening !== undefined ? "ready" : "running", end: running ? undefined : endOf(proc) }]}
+          onStop={() => void stop()} stopping={stopping ? [proc.id] : []} />
+        <span className="proc-state" title={`${proc.command}\n\nin ${proc.cwd}${port === undefined ? "" : proc.listening ? `\nServing on port ${port}` : `\nHanded PORT=${port}`}`}>{running ? `${proc.owner.agent}, running` : proc.owner.agent}</span>
       </div>
-      {error && <div className="form-error term-error" role="alert">{error}</div>}
+      {error && <div className="term-error"><Banner tone="bad" title={error} /></div>}
       <pre className="proc-out" ref={box} tabIndex={0} aria-label={`Output of ${proc.id}`}>
         {lost > 0 && <span className="proc-lost">({lost.toLocaleString()} bytes before this aren't kept){"\n"}</span>}
         {text || (running ? "Nothing printed yet." : "It printed nothing.")}
