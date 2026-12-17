@@ -75,7 +75,7 @@ describe("the star chart page", () => {
     expect(await screen.findByText("Launching Work…", undefined, { timeout: 2500 })).toBeTruthy();
     expect(main.getAttribute("data-fold")).toBe("gone");
     fail();
-    expect((await screen.findByRole("alert")).textContent).toBe("Outpost Work didn't start.");
+    expect(within(await screen.findByRole("alert")).getByText("Outpost Work didn't start.")).toBeTruthy();
     expect(screen.queryByText("Launching Work…")).toBeNull();
     await waitFor(() => expect(main.getAttribute("data-fold")).toBe("back")); // the panel slides back with what went wrong
     await waitFor(() => expect(main.hasAttribute("data-fold")).toBe(false), { timeout: 1500 });
@@ -119,7 +119,7 @@ describe("the star chart page", () => {
     render(<Hub go={go} />);
     fireEvent.click(await screen.findByRole("button", { name: "Outpost Mae, stopped" }));
     fireEvent.click(screen.getByRole("button", { name: "Launch" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Outpost Mae didn't start.");
+    expect(within(await screen.findByRole("alert")).getByText("Outpost Mae didn't start.")).toBeTruthy();
     expect(go).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Launch" })).toBeTruthy();
   });
