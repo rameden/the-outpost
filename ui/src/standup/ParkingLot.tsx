@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addItem, checklistLines, checklistOf, setItem, toItems, uncheckAll } from "../../../src/shared/checklist.ts";
 import { Icon } from "../components/bits.tsx";
 import { Markdown, MarkdownLine } from "../components/Markdown.tsx";
+import { Button, IconButton, Input, LinkButton, Pill, TextArea, Toggle } from "../parts/parts.tsx";
 import { titleOf } from "../stores/notes.store.ts";
 import { isStandupNoteEmpty, type ParkingTopic, type StandupNote } from "../stores/standup.store.ts";
 import { cx, plural, when } from "../utils/format.ts";
@@ -48,14 +49,13 @@ function BoardNoteChecklist({ text, onChange }: BoardNoteChecklistProps) {
         <div className="note-list-none">
           <span>{text.trim() ? "This note has no checklist yet." : "Add the first item below."}</span>
           {text.trim() && (
-            <button
-              type="button"
-              className="linkish"
+            <LinkButton
+              icon={false}
               title="Make each line of the note an item you can tick"
               onClick={() => onChange(toItems(text))}
             >
               Turn its lines into items
-            </button>
+            </LinkButton>
           )}
         </div>
       )}
@@ -68,14 +68,11 @@ function BoardNoteChecklist({ text, onChange }: BoardNoteChecklistProps) {
                 className={cx("note-item", l.done && "done")}
                 style={l.indent ? { paddingLeft: Math.min(l.indent, 8) * 8 } : undefined}
               >
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={l.done}
-                    onChange={(ev) => onChange(setItem(text, l.line, ev.target.checked))}
-                  />
-                  <span>{l.text ? <MarkdownLine text={l.text} /> : <i className="meta">(empty)</i>}</span>
-                </label>
+                <Toggle
+                  checked={l.done}
+                  onChange={(ev) => onChange(setItem(text, l.line, ev.target.checked))}
+                  label={<span>{l.text ? <MarkdownLine text={l.text} /> : <i className="meta">(empty)</i>}</span>}
+                />
               </li>
             );
           }
@@ -89,7 +86,7 @@ function BoardNoteChecklist({ text, onChange }: BoardNoteChecklistProps) {
         })}
       </ul>
       <form className="note-add" onSubmit={(ev) => { ev.preventDefault(); add(); }}>
-        <input
+        <Input
           ref={boxRef}
           aria-label="Add a checklist item"
           placeholder="Add an item…"
@@ -97,14 +94,14 @@ function BoardNoteChecklist({ text, onChange }: BoardNoteChecklistProps) {
           value={adding}
           onChange={(ev) => setAdding(ev.target.value)}
         />
-        <button type="submit" className="su-btn su-btn-sm" disabled={!adding.trim()}>Add</button>
+        <Button type="submit" small disabled={!adding.trim()}>Add</Button>
       </form>
       {total > 0 && (
         <div className="note-list-foot">
           <span className="meta" role="status">{done} of {total} done</span>
-          <button type="button" className="linkish" disabled={!done} onClick={() => onChange(uncheckAll(text))}>
+          <LinkButton icon={false} disabled={!done} onClick={() => onChange(uncheckAll(text))}>
             Uncheck all
-          </button>
+          </LinkButton>
         </div>
       )}
     </div>
@@ -150,16 +147,13 @@ function BoardNoteEditor({ note, autoFocusBody, onEdit, onBack, onDelete }: Boar
   return (
     <div className="note-edit su-lot-editor">
       <div className="note-bar">
-        <button
-          type="button"
-          className="hist-icon"
-          aria-label="All board notes"
+        <IconButton
+          icon="chevronLeft"
+          label="All board notes"
           title="Back to all board notes"
           onClick={onBack}
-        >
-          <Icon name="chevronLeft" />
-        </button>
-        <input
+        />
+        <Input
           className="note-title"
           aria-label="Note title"
           placeholder={empty ? "Untitled note" : titleOf({ title: "", text: note.text })}
@@ -167,53 +161,43 @@ function BoardNoteEditor({ note, autoFocusBody, onEdit, onBack, onDelete }: Boar
           value={note.title}
           onChange={(ev) => onEdit({ title: ev.target.value })}
         />
-        <button
-          type="button"
-          className={cx("hist-icon", view === "list" && "on")}
+        <IconButton
+          icon="checklist"
+          label="Checklist"
+          on={view === "list"}
           aria-pressed={view === "list"}
-          aria-label="Checklist"
           title={view === "list" ? "Back to writing" : "Checklist: tick items off, and add to them"}
           onClick={() => toggle("list")}
-        >
-          <Icon name="checklist" />
-        </button>
-        <button
-          type="button"
-          className={cx("hist-icon", preview && "on")}
+        />
+        <IconButton
+          icon="eye"
+          label="Preview"
+          on={preview}
           aria-pressed={preview}
-          aria-label="Preview"
           title={preview ? "Back to writing" : "Preview: show the note formatted"}
           disabled={empty && !preview}
           onClick={() => toggle("read")}
-        >
-          <Icon name="eye" />
-        </button>
-        <button
-          type="button"
-          className="hist-icon"
-          aria-label={copied ? "Copied" : "Copy note"}
+        />
+        <IconButton
+          icon={copied ? "check" : "copy"}
+          label={copied ? "Copied" : "Copy note"}
           title="Copy the note"
           disabled={empty}
           onClick={() => void copy()}
-        >
-          <Icon name={copied ? "check" : "copy"} />
-        </button>
-        <button
-          type="button"
-          className="hist-icon"
-          aria-label="Delete note"
+        />
+        <IconButton
+          icon="trash"
+          label="Delete note"
           title="Delete this board note"
           onClick={onDelete}
-        >
-          <Icon name="trash" />
-        </button>
+        />
       </div>
       {view === "list" ? (
         <BoardNoteChecklist text={note.text} onChange={(text) => onEdit({ text })} />
       ) : preview ? (
         <div className="note-read su-lot-note-read"><Markdown text={note.text} /></div>
       ) : (
-        <textarea
+        <TextArea
           ref={boxRef}
           className="note-text su-lot-note-text"
           aria-label="Board note"
@@ -297,11 +281,11 @@ export function ParkingLot({
             <div className="su-lot-sec-title">
               <Icon name="note" />
               <h4>Board notes</h4>
-              <span className="su-lot-kind su-lot-kind-note">Saved to this board</span>
+              <Pill tone="live">Saved to this board</Pill>
             </div>
             <div className="su-lot-sec-actions">
               {!openNote && savedCount > 0 && (
-                <input
+                <Input
                   className="su-lot-search"
                   type="search"
                   aria-label="Narrow board notes"
@@ -310,9 +294,9 @@ export function ParkingLot({
                   onChange={(ev) => setWords(ev.target.value)}
                 />
               )}
-              <button type="button" className="su-btn su-go su-btn-sm" onClick={handleNewNote}>
-                <span aria-hidden="true">＋ </span>New note
-              </button>
+              <Button variant="primary" small icon="plus" onClick={handleNewNote}>
+                New note
+              </Button>
             </div>
           </div>
 
@@ -332,7 +316,7 @@ export function ParkingLot({
           ) : shownNotes.length === 0 ? (
             <p className="su-lot-empty">
               Nothing matches.{" "}
-              <button type="button" className="linkish" onClick={() => setWords("")}>Show them all</button>
+              <LinkButton icon={false} onClick={() => setWords("")}>Show them all</LinkButton>
             </p>
           ) : (
             <div className="su-lot-notes-grid" role="list" aria-label="Board notes">
@@ -349,7 +333,7 @@ export function ParkingLot({
                     >
                       <span className="su-lot-note-head">
                         <b>{title}</b>
-                        <span className="su-lot-kind su-lot-kind-note">Note</span>
+                        <Pill tone="live">Note</Pill>
                       </span>
                       {ex && <span className="note-card-text">{ex}</span>}
                       {total > 0 && (
@@ -361,15 +345,13 @@ export function ParkingLot({
                       )}
                       <small>{when(note.updated)}</small>
                     </button>
-                    <button
-                      type="button"
+                    <IconButton
                       className="su-lot-note-del"
-                      aria-label={`Delete ${title}`}
+                      icon="trash"
+                      label={`Delete ${title}`}
                       title="Delete board note"
                       onClick={() => handleDeleteNote(note.id)}
-                    >
-                      <Icon name="trash" />
-                    </button>
+                    />
                   </div>
                 );
               })}
@@ -381,7 +363,7 @@ export function ParkingLot({
           <div className="su-lot-sec-head">
             <div className="su-lot-sec-title">
               <h4>Parked topics</h4>
-              <span className="su-lot-kind su-lot-kind-topic">Today&apos;s standup</span>
+              <Pill>Today&apos;s standup</Pill>
             </div>
           </div>
           {topics.length === 0 ? (
@@ -390,17 +372,15 @@ export function ParkingLot({
             <ul className="su-lot">
               {topics.map((topic) => (
                 <li key={topic.id}>
-                  <span className="su-lot-kind su-lot-kind-topic">Parked</span>
+                  <Pill>Parked</Pill>
                   <span className="su-lot-topic-text">{topic.text}</span>
                   <small>raised by {topic.by}</small>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${topic.text}`}
+                  <IconButton
+                    icon="x"
+                    label={`Remove ${topic.text}`}
                     title="Remove topic"
                     onClick={() => onRemove(topic.id)}
-                  >
-                    ✕
-                  </button>
+                  />
                 </li>
               ))}
             </ul>

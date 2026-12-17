@@ -6,6 +6,7 @@
 import { Icon } from "../components/bits.tsx";
 import type { StandupGroupsState } from "../stores/standup.store.ts";
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
+import { Button, IconButton } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import {
   colorSlot,
@@ -108,40 +109,33 @@ export function Route({
       {(onToggleAll || onShuffle || onStartOver) && (
         <div className="su-route-tools">
           {onToggleAll && (
-            <button
-              type="button"
-              className="su-btn su-all-btn"
+            <Button
+              variant={viewAll ? "primary" : "outline"}
               aria-label="All team"
               aria-pressed={viewAll}
               title={viewAll ? "Return to one person at a time" : "Show every visible team member's tickets together"}
               onClick={onToggleAll}
             >
               All
-            </button>
+            </Button>
           )}
           {onStartOver && (
-            <button
-              type="button"
-              className="su-shuffle-btn"
-              aria-label="Start over"
+            <IconButton
+              icon="back"
+              label="Start over"
               title="Start over: clear who has spoken"
               disabled={!canStartOver}
               onClick={onStartOver}
-            >
-              <Icon name="back" />
-            </button>
+            />
           )}
           {onShuffle && (
-            <button
-              type="button"
-              className="su-shuffle-btn"
-              aria-label="Shuffle order"
+            <IconButton
+              icon="shuffle"
+              label="Shuffle order"
               title={showGroups ? "Shuffle unlocked groups and members within each group" : "Shuffle order"}
               disabled={shuffling || people.length < 2}
               onClick={onShuffle}
-            >
-              <Icon name="shuffle" />
-            </button>
+            />
           )}
         </div>
       )}

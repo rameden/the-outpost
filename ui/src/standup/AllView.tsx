@@ -5,6 +5,7 @@
 import { Icon } from "../components/bits.tsx";
 import type { StandupGroupsState } from "../stores/standup.store.ts";
 import type { Standup, StandupPerson } from "../types/camp.ts";
+import { Button } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import {
   colorSlot,
@@ -70,14 +71,13 @@ export function AllView({
           <div className="su-all-person-meta">
             {summary.needsWork && <span className="su-all-pill su-all-pill-need">Needs work</span>}
             {said && <span className="su-all-pill su-all-pill-said">Spoken</span>}
-            <button
-              type="button"
-              className="su-btn su-btn-sm"
+            <Button
+              small
               aria-label={`Focus ${person.name}`}
               onClick={() => onFocusPerson(routeIdx)}
             >
               Focus
-            </button>
+            </Button>
           </div>
         </header>
         <Waypoints
@@ -103,9 +103,9 @@ export function AllView({
           </p>
         </div>
         <div className="su-right">
-          <button type="button" className="su-btn" onClick={onExitAll}>
+          <Button onClick={onExitAll}>
             {returnLabel}
-          </button>
+          </Button>
         </div>
       </header>
 
