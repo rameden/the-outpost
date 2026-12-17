@@ -16,10 +16,12 @@
 .dialog-folder-row input { flex: 1; min-width: 0; font: 13px var(--mono); color: var(--text); padding: 6px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
 .dialog-folder-row select { flex: 1; min-width: 0; }
 .dialog-folder-row > .pc-btn { flex: none; }
-.conv-head { display: flex; align-items: center; gap: 10px; padding: 10px clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--border); min-width: 0; }
+.conv-head { display: flex; align-items: center; gap: 6px 10px; padding: 10px clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--border); min-width: 0; }
+/* (the switch keeps to one line: the title gives way beside it, and on a phone the switch goes under the title) */
+.conv-head .pc-seg { flex: none; flex-wrap: nowrap; }
+@media (max-width: 600px) { .conv-head { flex-wrap: wrap; } }
 .conv-head h2 { margin: 0; font: 600 15px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
-.drawer { --c: var(--c-other); position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 100vw); z-index: 46; background: var(--surface); border-left: 1px solid var(--border-strong); box-shadow: var(--shadow-side); display: flex; flex-direction: column; }
 /* A crew member's page (AgentDrawer.tsx): the catalog's Drawer, down the right of the window over its
    backdrop, and what goes inside it, laid out as the catalog's AgentDrawer card lays it out: the conversation,
    a run's steps, the runs as small ruled cards, the memory box, a file open in place, and the line under

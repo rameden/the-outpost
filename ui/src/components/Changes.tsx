@@ -142,7 +142,7 @@ export function Changes({ changes, onOpen, onReveal, onMention, onShowAll }: {
       path: `${c.root.link}|${c.root.path ?? ""}\n${c.path}`, state: stateOf(c.mark), name: <PathName path={c.path} />, disabled: gone,
       label: `${clean}${folder ? "/" : ""}: ${(WHAT[c.mark] ?? "Changed").toLowerCase()}`,
       title: gone ? `${ref}\nDeleted, so there's nothing to open.` : folder ? `${ref}\nA new folder: show it in the tree above.` : `${ref}\nShow what changed in it.`,
-      after: gone ? undefined : <IconButton icon="at" className="ch-at" label={`Mention the changed ${folder ? "folder" : "file"} ${clean} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)} />,
+      after: gone ? null : <IconButton icon="at" className="ch-at" label={`Mention the changed ${folder ? "folder" : "file"} ${clean} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)} />,
     };
   };
   return (

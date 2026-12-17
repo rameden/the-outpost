@@ -664,6 +664,11 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
   }, [hd, cast, seed, custom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
+  // HD going off takes the world maker with it. If the keyboard was in there it would drop to the page,
+  // and the view's keys with it: the view takes it back.
+  useEffect(() => {
+    if (!hd && !root.current?.contains(document.activeElement)) root.current?.focus({ preventScroll: true });
+  }, [hd]);
   // Replay: fetch the last day and play it back. (The demo ends: it's the real camp's day.)
   const startReplay = useCallback(async () => {
     setTold("");

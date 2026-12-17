@@ -6,15 +6,14 @@
 // What an event says was written by whoever made it, so it's shown as plain text and nothing else.
 
 import { KeptNote } from "./KeptNote.tsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { invalidate, setCached, useCached } from "../services/cache.service.ts";
 import { cx, date, shortDate, timeOfDay, weekday } from "../utils/format.ts";
 import type { CalendarWeek, WeekCalendars, WeekEvent } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { Button, IconButton, LinkButton, Toggle } from "../parts/parts.tsx";
+import { Button, IconButton, LinkButton, Popover, Toggle } from "../parts/parts.tsx";
 import { Dialog } from "./Dialog.tsx";
-import { usePopover } from "../hooks/usePopover.ts";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 
 const DAY = 86_400_000;
@@ -40,7 +39,8 @@ export function daysOf(e: WeekEvent, days: Date[]): string[] {
 
 // The Calendars menu: tick the calendars the week shows. Each tick is saved at once.
 function CalendarPicker() {
-  const { open, setOpen, box } = usePopover();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   // The list is kept from the last time the menu was open, and asked for again as it opens.
   // Each tick's answer is the list as it now is; the weeks kept are read again.
   const { data, error: readError } = useCached<WeekCalendars>(open ? "/api/gcal/calendars" : null);
@@ -54,10 +54,12 @@ function CalendarPicker() {
   };
   const shown = list?.calendars.filter((c) => c.shown).map((c) => c.id) ?? [];
   return (
-    <span className="home-week-cals" ref={box}>
-      <Button small aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>Calendars</Button>
-      {open && (
-        <div className="popover home-week-cals-menu" role="group" aria-label="Calendars the week shows">
+    <>
+      {/* (the first time, the list is still being read as the panel opens, so the keyboard stays on the
+          button: Escape there shuts the panel too, as it does from inside it) */}
+      <Button ref={button} small aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}
+        onKeyDown={(ev) => { if (open && ev.key === "Escape") { ev.stopPropagation(); setOpen(false); } }}>Calendars</Button>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={button} placement="bottom-end" plate role="group" label="Calendars the week shows" className="home-week-cals-menu">
           {error && <div className="meta bad" role="alert">{error}</div>}
           {!list ? !error && <Skeleton label="Reading your calendars"><Bone w="80%" /><Bone w="65%" /><Bone w="72%" /></Skeleton> : <>
             {list.calendars.map((c) => (
@@ -71,9 +73,8 @@ function CalendarPicker() {
                 : "Showing the calendars ticked in Google Calendar."}
             </div>
           </>}
-        </div>
-      )}
-    </span>
+      </Popover>
+    </>
   );
 }
 

@@ -170,6 +170,9 @@
 .file-layer { justify-content: flex-end; padding: 0; overflow: hidden; }
 .file-layer > .pc-scrim { background: var(--scrim-light); }
 .file-layer > .pc-sheet { height: 100%; max-width: calc(100vw - 56px); }
+/* (four buttons with unsaved changes: on a phone they take a second row in place of widening the sheet) */
+.file-layer .pc-sheet__foot { flex-wrap: wrap; }
+.file-layer .pc-banner { margin-bottom: 10px; }
 /* A Markdown file laid out to read: a column the width of a page, in the answer's own type. */
 .file-page { max-width: 820px; margin: 0 auto; padding: 28px 32px 56px; font-size: 15px; }
 .file-page .md { line-height: 1.65; }

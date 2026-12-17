@@ -9,7 +9,7 @@ import { memoryKey, memoryWhere } from "../feed/conversation.ts";
 import type { CampState, MemoryPlace } from "../types/camp.ts";
 import { cClass, cx } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
-import { Avatar, NavItem, NavList, NavSection, type Crew as PartCrew, type IconName } from "../parts/parts.tsx";
+import { Avatar, NavItem, NavList, NavSection, SettingsNote, type Crew as PartCrew, type IconName } from "../parts/parts.tsx";
 import { AvatarCostume } from "./Costume.tsx";
 import { isSix, ringOf } from "./CrewPicture.tsx";
 import { AutoChanges } from "../settings/AutoChanges.tsx";
@@ -59,7 +59,7 @@ export function MemoryRail({ S, member, onPick, refresh, onOpenInbox }: {
   return (
     <>
       <AutoChanges auto={S.memoryAuto} refresh={refresh} />
-      <p className="set-note">Only the newest part of each memory fits in a prompt; the rest is still on disk, and the {w("crew")} can search it with <code>recall</code> (along with past sessions, this project's earlier conversations and the wiki).</p>
+      <SettingsNote>Only the newest part of each memory fits in a prompt; the rest is still on disk, and the {w("crew")} can search it with <code>recall</code> (along with past sessions, this project's earlier conversations and the wiki).</SettingsNote>
       <div className="mem-crew">
         <nav className="mem-rail" aria-label="Where memory is kept">
           <NavList>{you.map(item)}</NavList>
