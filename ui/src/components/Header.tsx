@@ -133,7 +133,7 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, chart, ru
 // full-screen views: Orbit, the trail map and the constellation. (The trail map also opens from a plan card, or
 // /trail; the constellation is Memory → Map put over the page, or /constellation.) Barnstorm and Whiteout, the games, are the last rows of ···.
 // A row with an href is a link to another page (newTab: in its own tab) rather than a switch.
-// A row with checked is a switch, on or off: the tick takes the icon's place.
+// A row with checked is a switch, on or off: it keeps its icon, and a tick at the row's end says it's on.
 type ToolItem = { label: string; icon: IconName; title: string; onClick?: () => void; href?: string; newTab?: boolean; checked?: boolean; wide?: boolean; says?: string; quiet?: boolean };
 function ToolMenu({ name, title, icon, groups, waiting, foot }: {
   name: string; title: string; icon: IconName; groups: (ToolItem | false | undefined)[][];

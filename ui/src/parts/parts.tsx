@@ -942,10 +942,12 @@ export function MenuItem({ icon, kbd, meta, danger, checked, check, className, c
   return (
     <button type="button" {...rest} role={radio ? (check ? "menuitemcheckbox" : "menuitemradio") : "menuitem"} aria-checked={radio ? checked : undefined}
       className={cx("pc-menu__item", danger && "pc-menu__item--danger", className)}>
-      {radio ? <Icon name="check" className="pc-tick" /> : icon && <Icon name={icon} />}
+      {radio && !(check && icon) ? <Icon name="check" className="pc-tick" /> : icon && <Icon name={icon} />}
       {children}
       {kbd && <Kbd>{kbd}</Kbd>}
       {meta && <span className="pc-meta">{meta}</span>}
+      {/* App patch (parts-sync.ts): a switch with an icon keeps the icon, and is ticked at its end. */}
+      {radio && check && icon && <Icon name="check" className="pc-tick pc-tick--end" />}
     </button>
   );
 }
