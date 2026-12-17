@@ -22,7 +22,7 @@
 // header, brings this checkout up to date and restarts it (Updates.tsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
-import { Icon } from "../components/bits.tsx";
+import { Button, Field, IconButton, Input, TextArea } from "../parts/parts.tsx";
 import { contour } from "../components/OutpostSystem.tsx";
 import { cx, date, plural } from "../utils/format.ts";
 import { PLANET_R, STARS, SUN_R } from "../orbit/scene.ts";
@@ -330,7 +330,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
         </div>
         <div className="con-tools">
           <UpdatesButton u={updates} pressed={updating} onClick={showUpdates} />
-          <button type="button" className="con-tool worded" aria-pressed={naming} onClick={() => { setNaming(!naming); setPicked(null); setUpdating(false); setError(""); }}>New outpost</button>
+          <Button small aria-pressed={naming} onClick={() => { setNaming(!naming); setPicked(null); setUpdating(false); setError(""); }}>New outpost</Button>
         </div>
       </header>
 
@@ -342,10 +342,11 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
             <p>{locked.split(/(npm start -- --link)/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>
           </div>
           <form className="hub-new" onSubmit={(e) => { e.preventDefault(); void signIn(); }}>
-            <label htmlFor="hub-signin-link">Or paste the link it prints here</label>
-            <input id="hub-signin-link" value={pasted} onChange={(e) => { setPasted(e.target.value); setRefused(""); }} placeholder="http://localhost:4700/#k=…" autoComplete="off" autoCapitalize="off" spellCheck={false} />
+            <Field label="Or paste the link it prints here">
+              <Input id="hub-signin-link" className="hub-link" value={pasted} onChange={(e) => { setPasted(e.target.value); setRefused(""); }} placeholder="http://localhost:4700/#k=…" autoComplete="off" autoCapitalize="off" spellCheck={false} />
+            </Field>
             {refused && <p className="con-error" role="alert">{refused}</p>}
-            <button type="submit" className="btn small primary" disabled={!pasted.trim() || signingIn}>{signingIn ? "Signing in…" : "Sign in"}</button>
+            <Button small variant="primary" type="submit" disabled={!pasted.trim() || signingIn}>{signingIn ? "Signing in…" : "Sign in"}</Button>
           </form>
         </div>
       ) : lost ? (
@@ -363,15 +364,15 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               {!outposts.length ? <>
                 <b>There are no outposts yet.</b>
                 <span>Make your first one: it starts empty, with a team, memory and settings of its own.</span>
-                <button type="button" className="btn small primary" onClick={() => { setNaming(true); setPicked(null); setUpdating(false); setError(""); }}>Make an outpost</button>
+                <Button small variant="primary" onClick={() => { setNaming(true); setPicked(null); setUpdating(false); setError(""); }}>Make an outpost</Button>
               </> : !up ? <>
                 <b>{starting ? "An outpost is starting…" : "No outpost is running."}</b>
                 {!starting && <span>Launch one to go in: it starts, and this page takes you to it, signed in.{outposts.length > 1 ? " Or pick another on the chart." : ""}</span>}
-                {!starting && next && <button type="button" className="btn small primary" disabled={busy !== null} onClick={() => void launch(next)}>{busy === "launch" ? "Launching…" : `Launch ${next.name}`}</button>}
+                {!starting && next && <Button small variant="primary" disabled={busy !== null} onClick={() => void launch(next)}>{busy === "launch" ? "Launching…" : `Launch ${next.name}`}</Button>}
               </> : <>
                 <b>{up} of {outposts.length} {up === 1 ? "is" : "are"} running.</b>
                 <span>Go into one that's running, or pick another on the chart to launch it.</span>
-                {next && <button type="button" className="btn small primary" disabled={busy !== null} onClick={() => void launch(next)}>{busy === "launch" ? "Entering…" : `Enter ${next.name}`}</button>}
+                {next && <Button small variant="primary" disabled={busy !== null} onClick={() => void launch(next)}>{busy === "launch" ? "Entering…" : `Enter ${next.name}`}</Button>}
               </>}
             </div>
           )}
@@ -398,22 +399,24 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
         <aside className="con-panel" aria-label="A new outpost">
           <header>
             <h3>A new outpost</h3>
-            <button type="button" className="con-tool" title="Close (Esc)" aria-label="Close" onClick={shut}><Icon name="x" /></button>
+            <IconButton icon="x" label="Close" title="Close (Esc)" onClick={shut} />
           </header>
           <div className="con-panel-body">
             <form id="hub-new" className="hub-new" onSubmit={(ev) => void make(ev)}>
-              <label htmlFor="hub-new-name">Name the new outpost</label>
-              <input id="hub-new-name" ref={nameField} value={newName} maxLength={24} placeholder="Work" autoComplete="off" onChange={(ev) => setNewName(ev.target.value)} />
-              <label htmlFor="hub-new-about">What it's for <span className="con-quiet">(optional)</span></label>
-              <textarea id="hub-new-about" rows={3} maxLength={400} value={newAbout} placeholder="The payments team at Acme. Jira project PAY."
-                onChange={(ev) => setNewAbout(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) ev.currentTarget.form?.requestSubmit(); }} />
+              <Field label="Name the new outpost">
+                <Input id="hub-new-name" ref={nameField} value={newName} maxLength={24} placeholder="Work" autoComplete="off" onChange={(ev) => setNewName(ev.target.value)} />
+              </Field>
+              <Field label={<>What it's for <span className="con-quiet">(optional)</span></>}>
+                <TextArea id="hub-new-about" rows={3} maxLength={400} value={newAbout} placeholder="The payments team at Acme. Jira project PAY."
+                  onChange={(ev) => setNewAbout(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) ev.currentTarget.form?.requestSubmit(); }} />
+              </Field>
             </form>
             <p className="con-quiet">It starts empty, with a team, memory, settings and keys of its own, and takes the next line out on the chart. Its team reads what it's for before every request; change it later in the outpost's Settings, General.</p>
             {error && <p className="con-error" role="alert">{error}</p>}
           </div>
           <footer>
-            <button type="submit" form="hub-new" className="btn primary" disabled={busy !== null || !newName.trim()}>{busy === "new" ? "Making…" : "Make"}</button>
-            <button type="button" className="btn" onClick={shut}>Cancel</button>
+            <Button variant="primary" type="submit" form="hub-new" disabled={busy !== null || !newName.trim()}>{busy === "new" ? "Making…" : "Make"}</Button>
+            <Button onClick={shut}>Cancel</Button>
           </footer>
         </aside>
       ) : sel ? (
@@ -421,7 +424,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
           <header>
             <span className="con-dot" aria-hidden="true" />
             <h3>Outpost {sel.name}</h3>
-            <button type="button" className="con-tool" title="Close (Esc)" aria-label="Close this outpost" onClick={shut}><Icon name="x" /></button>
+            <IconButton icon="x" label="Close this outpost" title="Close (Esc)" onClick={shut} />
           </header>
           <div className="con-panel-body" aria-live="polite">
             {sel.description && <p className="con-text hub-purpose">{sel.description}</p>}
@@ -440,10 +443,10 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
             {error && <p className="con-error" role="alert">{error}</p>}
           </div>
           <footer>
-            <button type="button" className="btn primary" disabled={busy !== null} onClick={() => void launch(sel)}>
+            <Button variant="primary" disabled={busy !== null} onClick={() => void launch(sel)}>
               {busy === "launch" ? (sel.running ? "Entering…" : "Launching…") : sel.running ? "Enter" : "Launch"}
-            </button>
-            {sel.ours && sel.running && <button type="button" className="btn" disabled={busy !== null} onClick={() => void stop(sel)}>{busy === "stop" ? "Stopping…" : "Stop"}</button>}
+            </Button>
+            {sel.ours && sel.running && <Button disabled={busy !== null} onClick={() => void stop(sel)}>{busy === "stop" ? "Stopping…" : "Stop"}</Button>}
           </footer>
         </aside>
       ) : null}
