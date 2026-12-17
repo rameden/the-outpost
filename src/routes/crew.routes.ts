@@ -8,7 +8,7 @@ import { listModels } from "../providers/models.provider.js";
 import { setAgentSettings, EFFORTS, TURNS_MIN, TURNS_MAX, type Effort } from "../services/outposts/settings.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
 import { CREW, addMember, updateMember, removeMember, activePack, setPack, addPack, updatePack, removePack, type CrewId } from "../services/crew/crew.service.js";
-import { noSuch, w as word } from "../services/crew/words.service.js";
+import { noSuch, say, w as word } from "../services/crew/words.service.js";
 import { readSession, workspace } from "../services/memory/memory.service.js";
 import { imageType } from "../services/run/attachments.service.js";
 import { isAutoChoice } from "../services/routing/routing.service.js";
@@ -61,7 +61,7 @@ export const crewRoutes: Route[] = [
     }
     // Whether this crew member may send helpers of its own: set on its own, apart from the model.
     if (typeof body.helpers === "boolean" && body.model === undefined) {
-      if (id === "quartermaster") throw refuse(400, "The Quartermaster already sends the crew.");
+      if (id === "quartermaster") throw refuse(400, say("The Quartermaster already sends the {crew}."));
       setAgentSettings(id, { helpers: body.helpers });
       return send(res, 200, { ok: true });
     }

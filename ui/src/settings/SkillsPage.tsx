@@ -6,7 +6,7 @@ import { leadName, plural } from "../utils/format.ts";
 import { w, a as an } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { Icon } from "../components/bits.tsx";
-import { Button, Plate, PlateBody } from "../parts/parts.tsx";
+import { Button, Plate, PlateBody, SettingsSub } from "../parts/parts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { SkillEditor } from "./SkillEditor.tsx";
@@ -51,7 +51,7 @@ export function InstalledSkills({ S, refresh }: { S: CampState; refresh: () => v
       )}</Presence>
       {owners.map((o) => (
         <div key={o} className="skill-owner">
-          <div className="set-sub">{label(o)}</div>
+          <SettingsSub>{label(o)}</SettingsSub>
           <ul className="list">
             {S.installedSkills.filter((s) => s.owner === o).map((s) => (
               <li key={s.path}>

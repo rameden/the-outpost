@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import type { BrowserRequest, BrowserRequestDetails, BrowserResponseBody } from "../../../src/shared/browser.ts";
-import { Button, IconButton, LinkButton, Tabs } from "../parts/parts.tsx";
+import { BarList, Button, IconButton, LinkButton, Tabs } from "../parts/parts.tsx";
 import { errorText } from "../services/api.service.ts";
 import { requestDetails, responseBody } from "../services/browser.service.ts";
 import { copyText } from "./copying.ts";
@@ -139,21 +139,10 @@ function Response({ tab, request }: { tab: string; request: BrowserRequest }) {
 function Timing({ request, details }: { request: BrowserRequest; details: BrowserRequestDetails | null }) {
   const t = details?.timing;
   const phases = PHASES.filter((p) => typeof t?.[p.key] === "number");
-  const longest = Math.max(1, ...phases.map((p) => t![p.key]!));
   if (!phases.length) return <div className="devtools-empty">{request.done ? `${millis(request.ms) || "No time"} in all. Chrome gave no breakdown for this one.` : "Still loading…"}</div>;
   return (
     <div className="devtools-timing">
-      <table>
-        <tbody>
-          {phases.map((p) => (
-            <tr key={p.key}>
-              <th scope="row">{p.label}</th>
-              <td className="devtools-timing-bar"><span style={{ width: `${(t![p.key]! / longest) * 100}%` }} /></td>
-              <td className="devtools-timing-ms">{millis(t![p.key])}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <BarList label="Where the time went" items={phases.map((p) => ({ label: p.label, value: t![p.key]! }))} format={millis} />
       {request.ms !== undefined && <p>{millis(request.ms)} in all.</p>}
     </div>
   );

@@ -1401,7 +1401,7 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     }));
   });
 
-  test("Teams popover overrides global .popover bottom/left and constrains list rows without horizontal overflow", async () => {
+  test("the Teams panel hangs from the top right and constrains list rows without horizontal overflow", async () => {
     const stylesDir = join(__dirname, "..", "styles");
     const sheet = (file: string) => readFileSync(join(stylesDir, file), "utf8");
     const style = document.createElement("style");

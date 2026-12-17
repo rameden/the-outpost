@@ -21,6 +21,7 @@
 .term-actions { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; max-width: 100%; overflow-x: auto; padding-left: 8px; }
 .term-action { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 14px 14px 12px; margin: 0 0 12px; min-width: 0; }
 .term-action .pc-field { margin-bottom: 10px; }
+.term-action .pc-toggle + .pc-hint { display: block; margin-top: 2px; }
 .term-action textarea.pc-input { font: 13px/1.5 var(--font-mono); resize: vertical; width: 100%; }
 .ta-top { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: flex-end; }
 .ta-top .pc-field { flex: 1 1 200px; min-width: 0; }
