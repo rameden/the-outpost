@@ -19,7 +19,7 @@ export type Surface = "cli" | "ui" | "gateway";
 // While a run is going: "dispatch" runs it anyway; "reject" says to wait (it would change what the
 // run is working on, or asks you something in the middle of it).
 export type BusyPolicy = "dispatch" | "reject";
-export type Category = "Requests" | "Getting about" | "Panes" | "Records" | "Folders & work" | "Models & spend" | "Connectors" | "Info";
+export type Category = "Requests" | "Getting about" | "Panes" | "Records" | "Folders & work" | "Models & spend" | "Skills" | "Connectors" | "Info";
 
 // What's different about a command on one surface.
 type Variant = { args?: string; description?: string; hidden?: boolean };
@@ -111,7 +111,7 @@ export type CommandName<S extends Surface = Surface> = Registered extends infer 
   : never;
 
 const ALL: readonly CommandDef[] = COMMAND_REGISTRY;
-export const CATEGORIES: readonly Category[] = ["Requests", "Getting about", "Panes", "Records", "Folders & work", "Models & spend", "Connectors", "Info"];
+export const CATEGORIES: readonly Category[] = ["Requests", "Getting about", "Panes", "Records", "Folders & work", "Models & spend", "Skills", "Connectors", "Info"];
 
 // A command as one surface has it: its args, description and hiddenness there.
 export type SurfaceCommand = { name: string; aliases: readonly string[]; args?: string; brief?: string; description: string; category: Category; busy: BusyPolicy; hidden: boolean };
@@ -129,21 +129,25 @@ export function commandsOn(surface: Surface, opts: { hidden?: boolean } = {}): S
 export function findCommand(name: string, surface: Surface): SurfaceCommand | undefined {
   const n = name.toLowerCase();
   const def = ALL.find((d) => d.surfaces.includes(surface) && (d.name === n || (d.aliases ?? []).includes(n)));
-  return def ? onSurface(def, surface) : joinedOn(surface).find((c) => c.name === n);
+  return def ? onSurface(def, surface) : joinedOn(surface).find((c) => c.name === n || c.aliases.includes(n));
 }
 
 // ---------- Commands that join while the camp runs ----------
 // A connector's prompts (src/services/integrations/mcpcontext.service.ts) are / entries too:
 // /<server>:<prompt>, with the prompt's arguments as its args. Each surface asks for the ones of the
 // crew member it's talking to and joins them here (the page in ui/src/stores/connectorContext.store.ts,
-// the terminal in camp.ts), so /help, the / menu and the palette list them with the rest. A set
-// joined from a source replaces what that source joined before. Not on a chat gateway.
+// the terminal in camp.ts), so /help, the / menu and the palette list them with the rest. So are the
+// skills on disk (skillCommands, below): the page joins them from its state, the terminal from
+// skills/. A set joined from a source replaces what that source joined before. Not on a chat gateway.
 export type JoinedPrompt = { server: string; prompt: string; arguments: readonly { name: string; required: boolean; description?: string }[] };
 export type JoinedCommand = SurfaceCommand & { prompt: JoinedPrompt };
-const joined = new Map<string, JoinedCommand[]>();
-const joinedOn = (surface: Surface): JoinedCommand[] => (surface === "gateway" ? [] : [...joined.values()].flat());
+export type JoinedSkill = { owner: string; name: string; path: string };
+export type SkillCommand = SurfaceCommand & { skill: JoinedSkill };
+const joined = new Map<string, (JoinedCommand | SkillCommand)[]>();
+const joinedOn = (surface: Surface): (JoinedCommand | SkillCommand)[] => (surface === "gateway" ? [] : [...joined.values()].flat());
 export const isJoined = (c: SurfaceCommand): c is JoinedCommand => "prompt" in c && !!(c as JoinedCommand).prompt;
-export function joinCommands(source: string, list: JoinedCommand[]): void {
+export const isSkill = (c: SurfaceCommand): c is SkillCommand => "skill" in c && !!(c as SkillCommand).skill;
+export function joinCommands(source: string, list: (JoinedCommand | SkillCommand)[]): void {
   if (list.length) joined.set(source, list);
   else joined.delete(source);
 }
@@ -161,6 +165,36 @@ export function promptCommand(p: { server: string; name: string; description?: s
     description: `${description} (a prompt from the ${p.server} connector)`, category: "Connectors", busy: "dispatch", hidden: false,
     prompt: { server: p.server, prompt: p.name, arguments: p.arguments },
   };
+}
+
+// The skills on disk as commands: /<name>, with whatever follows it as the task. A name the
+// registry has, or that two owners' skills share, goes as /<owner>:<name>; every skill answers to
+// that too. owner: a crew member's id, or "shared".
+export function skillCommands(list: readonly { owner: string; name: string; description?: string; path: string }[]): SkillCommand[] {
+  const taken = new Set(ALL.flatMap((d) => [d.name, ...(d.aliases ?? [])]));
+  const count = new Map<string, number>();
+  for (const s of list) count.set(part(s.name), (count.get(part(s.name)) ?? 0) + 1);
+  return list.map((s) => {
+    const bare = part(s.name), full = `${part(s.owner)}:${bare}`;
+    const name = taken.has(bare) || (count.get(bare) ?? 0) > 1 ? full : bare;
+    const said = (s.description ?? "").trim().replace(/^["']|["']$/g, "") || `Use the ${s.name} skill`;
+    return {
+      name, aliases: name === full ? [] : [full], args: "[what to do]",
+      brief: said.length > 60 ? `${said.slice(0, 59)}…` : said,
+      description: `${said} (${s.owner === "shared" ? "a shared skill" : `the ${s.owner}'s skill`}: sends a request that follows it)`,
+      category: "Skills", busy: "dispatch", hidden: false,
+      skill: { owner: s.owner, name: s.name, path: s.path },
+    };
+  });
+}
+
+// The request a skill's command sends: to its owner (a shared one, or the Quartermaster's, to
+// whoever you're talking to, which is him unless you're in a conversation with someone else),
+// naming its SKILL.md so the run gets it in full (src/services/run/skillindex.service.ts), then
+// what you typed after it. to: an "@scout " you put before it yourself, which goes instead.
+export function skillRequest(c: SkillCommand, arg: string, to = ""): string {
+  const at = to || (c.skill.owner === "shared" || c.skill.owner === "quartermaster" ? "" : `@${c.skill.owner} `);
+  return `${at}Use the ${c.skill.name} skill: open ${c.skill.path} and follow it.${arg.trim() ? `\n\n${arg.trim()}` : ""}`;
 }
 
 // What was typed after a prompt's command, as its arguments: in order, a "quoted value" as one, a
@@ -255,9 +289,11 @@ export function helpText(surface: Surface, fill: (text: string) => string = (t) 
 // (send it on as a request). Otherwise the command's handler ran, or what was wrong was told.
 export type Handlers<S extends Surface, Ctx = void> = { [K in CommandName<S>]: (arg: string, ctx: Ctx) => unknown };
 export type Dispatched = { ran: "none" } | { ran: "command"; name: string; result: unknown } | { ran: "refused"; message: string };
-// A connector's prompt (a joined command) goes to opts.prompt, with its arguments read and checked.
+// A connector's prompt (a joined command) goes to opts.prompt, with its arguments read and checked;
+// a skill's to opts.skill, with the request it makes (skillRequest).
 export async function dispatch<S extends Surface, Ctx = void>(text: string, surface: S, handlers: Handlers<S, Ctx>,
-  opts: { busy?: boolean; fill?: (t: string) => string; ctx?: Ctx; prompt?: (c: JoinedCommand, values: Record<string, string>, ctx: Ctx) => unknown } = {}): Promise<Dispatched> {
+  opts: { busy?: boolean; fill?: (t: string) => string; ctx?: Ctx; prompt?: (c: JoinedCommand, values: Record<string, string>, ctx: Ctx) => unknown;
+    skill?: (c: SkillCommand, request: string, ctx: Ctx) => unknown } = {}): Promise<Dispatched> {
   const parsed = parseSlash(text, surface);
   if (!parsed) return { ran: "none" };
   if ("unknown" in parsed) return { ran: "refused", message: `There's no /${parsed.unknown}.${parsed.suggest ? ` Did you mean /${parsed.suggest}?` : ""} Type /help for the list.` };
@@ -267,6 +303,10 @@ export async function dispatch<S extends Surface, Ctx = void>(text: string, surf
     const read = promptValues(command, arg);
     if ("problem" in read) return { ran: "refused", message: read.problem };
     return { ran: "command", name: command.name, result: await opts.prompt(command, read.values, opts.ctx as Ctx) };
+  }
+  if (isSkill(command)) {
+    if (!opts.skill) return { ran: "refused", message: `/${command.name} isn't something this can do yet.` };
+    return { ran: "command", name: command.name, result: await opts.skill(command, skillRequest(command, arg), opts.ctx as Ctx) };
   }
   const problem = busyProblem(command, !!opts.busy, opts.fill) ?? usageProblem(command, arg);
   if (problem) return { ran: "refused", message: problem };

@@ -48,7 +48,7 @@ export function usePaletteItems({ palette, S, inbox, tickets, act, setSettings, 
   return useMemo<PaletteItem[]>(() => !palette || !S ? [] : [
     // help is the palette itself (with "/"), find is typing here, and good/bad need a note's words.
     ...pageCommands().filter((c) => !["help", "find", "good", "bad"].includes(c.name)).map((c): PaletteItem => ({
-      id: `do:${c.name}`, group: "Do", icon: c.prompt ? "plug" : COMMAND_ICONS[c.name] ?? "focus", label: c.does, hint: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, run: () => act.current.command(c.name),
+      id: `do:${c.name}`, group: "Do", icon: c.prompt ? "plug" : c.skill ? "bolt" : COMMAND_ICONS[c.name] ?? "focus", label: c.does, hint: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, run: () => act.current.command(c.name),
     })),
     ...PAGES.map(([label, icon, to]): PaletteItem => ({ id: `page:${label}`, group: "Pages", icon, label, run: () => { setSettings(null); setView(to); } })),
     ...S.characters.map((c): PaletteItem => ({ id: `crew:${c.id}`, group: "Crew", icon: "users", label: c.name, hint: c.role, run: () => setAgentId(c.id) })),

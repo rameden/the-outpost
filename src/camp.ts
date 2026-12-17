@@ -36,7 +36,8 @@ import { history, fileConversation, getProject } from "./services/projects/conve
 import { giveFeedback } from "./services/memory/feedback.service.js";
 import { checkpointDiff, undoCheckpoint } from "./services/run/checkpoints.service.js";
 import { pausedUntil, pauseMessage } from "./stores/limits.store.js";
-import { dispatch, helpText, joinCommands, promptCommand, type Handlers, type JoinedCommand } from "./shared/commands.js";
+import { dispatch, helpText, joinCommands, promptCommand, skillCommands, type Handlers, type JoinedCommand } from "./shared/commands.js";
+import { allSkillDirs, skillsInDirs } from "./services/run/skillindex.service.js";
 import { getPrompt, listPrompts } from "./services/integrations/mcpcontext.service.js";
 import { saveUpload } from "./services/run/attachments.service.js";
 
@@ -299,6 +300,17 @@ async function joinPrompts() {
   try { joinCommands("connectors", (await listPrompts("quartermaster", inProject)).map(promptCommand)); } catch { /* none, then */ }
 }
 
+// The skills on disk, as /<name> commands (shared/commands.ts skillCommands): read again after each
+// line, so one added or removed meanwhile is there or gone.
+function joinSkills() {
+  try {
+    joinCommands("skills", skillCommands(skillsInDirs(allSkillDirs()).map((s) => {
+      const [, owner, name] = s.dir.split("/");
+      return { owner, name, description: s.desc, path: s.path };
+    })));
+  } catch { /* none, then */ }
+}
+
 // One of them typed: filled in by its server and sent to the Quartermaster as an attached file,
 // between connectorData's tags (mcpcontext.service.ts).
 async function runPrompt(c: JoinedCommand, values: Record<string, string>) {
@@ -311,11 +323,12 @@ async function runPrompt(c: JoinedCommand, values: Record<string, string>) {
   }
 }
 
-// A line typed at the prompt: a /command (the registry's, or a connector's prompt), else a request.
+// A line typed at the prompt: a /command (the registry's, a skill's or a connector's prompt), else a request.
 async function handle(input: string) {
   const cmd = input.trim();
-  const done = await dispatch(cmd, "cli", CLI, { fill: say, prompt: runPrompt });
+  const done = await dispatch(cmd, "cli", CLI, { fill: say, prompt: runPrompt, skill: (_c, request) => send(request) });
   void joinPrompts();
+  joinSkills();
   if (done.ran === "refused") return console.log(done.message);
   if (done.ran === "none") return send(cmd);
 }
@@ -409,6 +422,7 @@ async function main() {
   console.log(`${sign()}  ${w("ready")}. Type a request for the ${CREW.quartermaster.name}, or /help.`);
   await describeRuntime();
   await joinPrompts();
+  joinSkills();
   announcePending();
   const firstTask = process.argv.slice(2).join(" ");
   let task = firstTask || (await rl.question(`\n${CREW.quartermaster.emoji} What's the ${w("expedition")}? `));

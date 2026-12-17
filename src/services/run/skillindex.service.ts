@@ -91,7 +91,11 @@ const VAGUE = new Set(["asked", "whenever", "task", "something", "like", "exampl
   "file", "change", "code", "run", "write", "new", "way", "kind", "own", "first", "read", "open", "check"].map((w) => [...wordsOf(w)][0] ?? w));
 // Short words the matcher would drop (it keeps three letters and up) spelled out, on both sides.
 const spelled = (t: string) => t.replace(/\bPRs?\b/gi, "pull request").replace(/\bMRs?\b/g, "merge request");
-export type SkillMatch = { key: string; name: string; desc: string; path: string; dir: string; score: number; strong: boolean; why: string };
+export type SkillMatch = { key: string; name: string; desc: string; path: string; dir: string; score: number; strong: boolean; why: string; asked?: true };
+// A task that names a skill's SKILL.md (a /skill command from the message box or the terminal,
+// src/shared/commands.ts skillRequest, or a brief that says "Follow skills/…/SKILL.md") asks for
+// that skill, whatever its words: it goes first, and in full.
+const names = (task: string, s: SkillMeta) => task.includes(s.path);
 // Pure: the skills a task looks like, best first. A trigger phrase whose words are all in the task
 // is a strong match (its instructions go in the prompt); otherwise enough of the words of its name
 // and description is a suggestion (named, to be opened). Nothing is called, so it's free and
@@ -112,6 +116,7 @@ export function matchSkills(skills: SkillMeta[], task: string, limit = 3): Skill
   for (const s of skills) {
     const key = s.dir.replace(/^skills\//, "");
     const base = { key, name: s.name, desc: s.desc, path: s.path, dir: s.dir };
+    if (names(task, s)) { out.push({ ...base, score: 3, strong: true, why: "asked for by name", asked: true }); continue; }
     if (s.triggers.length) {
       // A skill that names its triggers is matched on them alone: its description is for the reader.
       const hits = s.triggers.filter((t) => { const ws = [...wordsOf(spelled(t))]; return ws.length > 0 && ws.every(has) && near(ws); });
@@ -134,9 +139,13 @@ export function matchSkills(skills: SkillMeta[], task: string, limit = 3): Skill
 // named with the file to open. skip: skill folders already in the prompt in full (always on).
 const FITS_EACH = 8000, FITS_ALL = 12_000;
 // lead: the one who sends others (the Quartermaster): told which fit, to name them in its briefs, never given them whole.
-export function fitsBlock(dirs: string[], task: string, skip: string[] = [], lead = false): { text: string; inlined: string[]; suggested: string[] } {
-  const found = matchSkills(skillsInDirs(dirs).filter((s) => !skip.includes(s.dir)), task);
-  if (!found.length) return { text: "", inlined: [], suggested: [] };
+// A skill the task names (asked) counts whoever owns it: you asked for it.
+export function fitsBlock(dirs: string[], task: string, skip: string[] = [], lead = false): { text: string; inlined: string[]; suggested: string[]; asked: string[] } {
+  const own = skillsInDirs(dirs);
+  const others = skillsInDirs(allSkillDirs().filter((d) => !dirs.includes(d))).filter((s) => names(task, s));
+  const found = matchSkills([...own, ...others].filter((s) => !skip.includes(s.dir)), task);
+  const asked = found.filter((f) => f.asked).map((f) => f.key);
+  if (!found.length) return { text: "", inlined: [], suggested: [], asked };
   const inlined: { m: SkillMatch; body: string }[] = [];
   let used = 0;
   for (const m of lead ? [] : found.filter((f) => f.strong).slice(0, 2)) {
@@ -150,11 +159,11 @@ export function fitsBlock(dirs: string[], task: string, skip: string[] = [], lea
   }
   const named = found.filter((f) => !inlined.some((i) => i.m.key === f.key));
   if (lead) return { text: "## Skills that fit this request\nWhoever does this work should follow these: name each in their brief (\"Follow <path>\"), or follow it yourself if you do the work.\n" +
-    found.map((m) => `- ${m.key}: ${m.desc} (${m.path})`).join("\n"), inlined: [], suggested: found.map((m) => m.key) };
+    found.map((m) => `- ${m.key}: ${m.desc} (${m.path})${m.asked ? " (asked for by name: every brief for this work names it)" : ""}`).join("\n"), inlined: [], suggested: found.map((m) => m.key), asked };
   const text = "## Skills for this task\nThese match what you've been asked to do. A skill is how this user wants this kind of work done: follow it rather than working from habit." +
-    (inlined.length ? "\n\n" + inlined.map(({ m, body }) => `### ${m.name} (${m.path})\n${body}\n(Anything else it refers to is in ${m.dir}/.)`).join("\n\n") : "") +
+    (inlined.length ? "\n\n" + inlined.map(({ m, body }) => `### ${m.name} (${m.path})${m.asked ? "\nYou were asked to use this skill by name." : ""}\n${body}\n(Anything else it refers to is in ${m.dir}/.)`).join("\n\n") : "") +
     (named.length ? `\n\n${inlined.length ? "Also likely to apply, open before you start" : "Open before you start"}:\n` + named.map((m) => `- ${m.name}: ${m.desc} (read ${m.path})`).join("\n") : "");
-  return { text, inlined: inlined.map((i) => i.m.key), suggested: named.map((m) => m.key) };
+  return { text, inlined: inlined.map((i) => i.m.key), suggested: named.map((m) => m.key), asked };
 }
 
 // The names of the skills in these folders (what skillIndex lists, without the descriptions).

@@ -231,7 +231,8 @@ export type AgentResult = {
   // the ones it opened (skillindex.service.ts). For the quest log and the skills' hit rate.
   skills?: RunSkills;
 };
-export type RunSkills = { always: string[]; inlined: string[]; suggested: string[]; read: string[] };
+// asked: the ones the request named (a /skill command), which went in whole whatever its words.
+export type RunSkills = { always: string[]; inlined: string[]; suggested: string[]; read: string[]; asked?: string[] };
 
 // Which skills a run opens: a read of a SKILL.md, by whatever tool reads files.
 function noticingSkills(t: Tool, read: Set<string>): Tool {
@@ -379,7 +380,7 @@ export async function runAgent(
   const taskText = requestText(task);
   // The skills this task looks like (skillindex.service.ts): strong matches in full, the rest named.
   // What was suggested and what the run then opened is counted when it ends (curator.service.ts).
-  const fits = opts.plain ? { text: "", inlined: [], suggested: [] } : (spec.id === "quartermaster"
+  const fits = opts.plain ? { text: "", inlined: [], suggested: [], asked: [] } : (spec.id === "quartermaster"
     ? fitsBlock(allSkillDirs(), taskText, [], true) // it picks who does the work, so every crew member's skills, named for its briefs
     : fitsBlock(spec.skillDirs, taskText, always.map((s) => s.dir)));
   noteSkillsInlined(fits.inlined);
@@ -509,8 +510,8 @@ export async function runAgent(
       ...(map ? { codemap: map.note.why ?? "sent" } : {}) };
     result.stamp = stamp;
     if (!opts.plain) {
-      const skills = { always: always.map((a) => a.key), inlined: fits.inlined, suggested: fits.suggested, read: [...skillsRead] };
-      if (Object.values(skills).some((l) => l.length)) result.skills = skills;
+      const skills: RunSkills = { always: always.map((a) => a.key), inlined: fits.inlined, suggested: fits.suggested, read: [...skillsRead], ...(fits.asked.length ? { asked: fits.asked } : {}) };
+      if (Object.values(skills).some((l) => l?.length)) result.skills = skills;
       if (spec.id !== "quartermaster") noteSkillRun(skills); // (the Quartermaster names skills in briefs: not opening one isn't a miss)
     }
     if (status === "done") reviewAtEnd();
