@@ -18,7 +18,7 @@
 .proj-page section > .section-label, .proj-page .proj-section-head .section-label { color: var(--accent); }
 .proj-page section > .section-label, .proj-page .proj-section-head { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .proj-edit-actions { display: flex; align-items: center; gap: 10px; }
-.proj-edit { width: 100%; min-height: 160px; padding: 9px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); color: var(--text); font: 13px/1.5 var(--sans); resize: vertical; }
+.proj-edit.pc-input { width: 100%; min-height: 160px; resize: vertical; }
 .proj-folder .checks-edit { flex-basis: 100%; }
 .proj-defaults { margin-top: -8px; }
 .proj-pins { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; overflow-wrap: anywhere; }
@@ -29,21 +29,22 @@
 .proj-files li { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
 .proj-files code { overflow-wrap: anywhere; }
 .proj-files .chg { flex: none; min-width: 58px; color: var(--muted); font-size: 12px; }
-.proj-files .linkish { margin-left: auto; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-files .pc-link { margin-left: auto; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-files .meta { margin: 0 0 0 auto; }
 .proj-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.proj-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); text-align: left; color: var(--text); font-size: 14px; }
-.proj-row:hover { border-color: var(--border-strong); background: var(--surface-2); }
+/* A conversation's row and a project's card are the catalog's Button, laid out as a row and as a card. */
+.pc-btn.proj-row { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: none; text-align: left; color: var(--text); font-size: 14px; font-weight: 400; white-space: normal; }
+.pc-btn.proj-row:hover { border-color: var(--border-strong); background: var(--surface-2); }
 .proj-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.proj-row .meta { flex: none; margin: 0; }
-.done .proj-row { background: none; }
+.proj-row .pc-meta { flex: none; }
+.done .pc-btn.proj-row { background: none; }
 .done .proj-row-title { color: var(--muted); font-weight: 500; }
 .proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-.proj-card { display: grid; gap: 6px; align-content: start; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); text-align: left; color: var(--text); min-height: 120px; transition: border-color .12s, box-shadow .12s, transform .12s; }
-.proj-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
-@media (prefers-reduced-motion: reduce) { .proj-card:hover { transform: none; } }
-.proj-card b { font-size: 15px; }
+.pc-btn.proj-card { justify-items: start; justify-content: stretch; font-weight: 400; white-space: normal; display: grid; gap: 6px; align-content: start; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); text-align: left; color: var(--text); min-height: 120px; transition: border-color .12s, box-shadow .12s, transform .12s; }
+.pc-btn.proj-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .pc-btn.proj-card:hover { transform: none; } }
+.proj-card b { font-size: 15px; font-weight: 600; }
 .proj-card code { color: var(--muted); }
 .proj-card-desc { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.proj-card .meta { margin: 0; align-self: end; }
+.proj-card .pc-meta { align-self: end; }
 
