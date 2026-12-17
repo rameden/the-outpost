@@ -120,6 +120,20 @@ test("Stop ends it with the run", async () => {
   assert.equal(groupAlive(r.proc.pid), false);
 });
 
+test("Stop while it's being started: it's stopped at once, not left running after the run was stopped", async () => {
+  const { localSpawner } = P;
+  // Stop lands while the spawner is still at work (a sandboxed one waits for its proxy first).
+  const before = new AbortController();
+  let spawned = false;
+  const r1 = await P.startProc({ command: "sleep 30", cwd: process.cwd(), owner: owner("e-stop-start"), signal: before.signal,
+    spawn: async (port, id) => { before.abort(); await new Promise((ok) => setTimeout(ok, 20)); spawned = true; return localSpawner("sleep 30", process.cwd())(port, id); } });
+  if ("refused" in r1) assert.equal(spawned, false);
+  else {
+    assert.notEqual(r1.proc.state, "running", "stopped with the run, not left running after Stop");
+    assert.equal(groupAlive(r1.proc.pid), false);
+  }
+});
+
 test("at boot, what a killed camp left running is stopped, checked by pid and start time; and its ids aren't used again", async () => {
   await P.resetProcsForTests();
   const orphan = spawn("/bin/sh", ["-c", "sleep 60"], { detached: true, stdio: "ignore" });
