@@ -6,9 +6,9 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { listModels } from "./models.provider.js";
 import { coolDown, routingPolicy, snapshot } from "../services/routing/autoroute.service.js";
-import { askClaudeCode } from "./claude-code.provider.js";
+import { askClaudeCode, runClaudeCode } from "./claude-code.provider.js";
 import { getProject } from "../services/projects/conversations.service.js";
-import { anthropicKey, maySend, otherModel, providerAsk } from "./providers.provider.js";
+import { anthropicKey, maySend, otherModel, providerAsk, providerChat } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
 
@@ -17,11 +17,23 @@ export const SMALL_MODEL = "claude-haiku-5-5";
 const AUTO_TRIES = 3;
 
 // One model, asked once: another provider's, or Claude through your subscription or the API key.
-async function askOn(model: string, system: string, prompt: string, maxTokens: number): Promise<string> {
+// signal: the request is ended when it fires (the job is no longer waited for), and the ask fails.
+async function askOn(model: string, system: string, prompt: string, maxTokens: number, signal?: AbortSignal): Promise<string> {
   const other = otherModel(model);
-  if (other) return providerAsk(other, system, prompt, maxTokens);
-  if (campRuntime() === "claude-code") return (await askClaudeCode(system, prompt, model)).text;
-  const r = await new Anthropic({ apiKey: anthropicKey() }).messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content: prompt }] });
+  if (other) {
+    if (!signal) return providerAsk(other, system, prompt, maxTokens);
+    // (providerAsk takes no signal: this is the request it makes, with one.)
+    const r = await providerChat({ ...other, system, messages: [{ role: "user", content: prompt }], maxTokens, quick: true, signal });
+    return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+  }
+  if (campRuntime() === "claude-code") {
+    if (!signal) return (await askClaudeCode(system, prompt, model)).text;
+    // (askClaudeCode takes no signal: this is the run it makes, with one. A stopped run comes back as a result.)
+    const r = await runClaudeCode({ model, system, task: prompt, tools: [], maxTurns: 1, messages: [], signal, onDelta: () => {}, onText: () => {}, onTool: () => {} });
+    if (signal.aborted) throw new Error("The small job was stopped.");
+    return r.text;
+  }
+  const r = await new Anthropic({ apiKey: anthropicKey() }).messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content: prompt }] }, signal ? { signal } : undefined);
   return r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
 
@@ -49,7 +61,9 @@ export async function smallRoutes(system: string, prompt: string, maxTokens: num
 // project: the project the text comes from, if any. A project you've marked confidential (web:
 // careful, or off) isn't sent to another provider unless you've approved that provider for it:
 // otherwise its small jobs stay on Claude whatever you chose.
-export async function askSmall(system: string, prompt: string, maxTokens = 1500, o: { project?: string } = {}): Promise<string> {
+// signal: whoever asked has stopped waiting (Stop, while a run's transcript was being summarised):
+// the request is ended and the ask fails. A job stopped that way says nothing about the model it was on.
+export async function askSmall(system: string, prompt: string, maxTokens = 1500, o: { project?: string; signal?: AbortSignal } = {}): Promise<string> {
   legacyOnly();
   // You can point these at another model (Settings → Models): a free one from a provider you've connected, say, or Auto.
   const chosen = smallModel();
@@ -57,13 +71,16 @@ export async function askSmall(system: string, prompt: string, maxTokens = 1500,
     const routes = await smallRoutes(system, prompt, maxTokens, o.project).catch((): Route[] => []);
     let failed: unknown;
     for (const r of routes) {
-      try { return await askOn(r.model, system, prompt, maxTokens); }
-      catch (e) { failed = e; coolDown(r.id, routingPolicy().cooldownMs, "failed a small job"); } // set aside for a minute, and the next one's asked
+      try { return await askOn(r.model, system, prompt, maxTokens, o.signal); }
+      catch (e) {
+        if (o.signal?.aborted) throw e; // stopped, not failed: the route isn't set aside, and no other is asked
+        failed = e; coolDown(r.id, routingPolicy().cooldownMs, "failed a small job"); // set aside for a minute, and the next one's asked
+      }
     }
     if (failed) throw failed;
-    return askOn(SMALL_MODEL, system, prompt, maxTokens); // nothing could be chosen: the default, as if Auto were off
+    return askOn(SMALL_MODEL, system, prompt, maxTokens, o.signal); // nothing could be chosen: the default, as if Auto were off
   }
   const other = otherModel(chosen ?? undefined);
-  if (other && maySend(other.provider, getProject(o.project)?.settings?.web)) return providerAsk(other, system, prompt, maxTokens);
-  return askOn(other ? SMALL_MODEL : chosen ?? SMALL_MODEL, system, prompt, maxTokens);
+  if (other && maySend(other.provider, getProject(o.project)?.settings?.web)) return askOn(chosen!, system, prompt, maxTokens, o.signal);
+  return askOn(other ? SMALL_MODEL : chosen ?? SMALL_MODEL, system, prompt, maxTokens, o.signal);
 }

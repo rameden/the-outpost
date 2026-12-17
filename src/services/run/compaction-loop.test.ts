@@ -322,3 +322,66 @@ test("when a smaller route cannot fit an unshrinkable request under hard limit, 
   assert.equal(mainRequests().length, 1, "Claude handled Turn 2 after capacity reroute");
   assert.ok(routeEvents().some((e) => e.switched && e.trigger === "capacity" && e.model === "claude-sonnet-5-5"));
 });
+
+test("Stop while the summary is being written ends the run at once, with its transcript as it was", async () => {
+  setContextForTests(8_000);
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0.7 }));
+  const c = new AbortController();
+  let step = 0, summaryAsked = 0;
+  const reader = readerTool((i) => `read ${i.path}`);
+  // Long replies, turn after turn: nothing to clear or save to a file, so the middle has to be summarised.
+  apiScript = (body) => {
+    // The summariser takes four seconds: Stop is pressed just after it's asked.
+    if (String(body.system).includes("working notes")) { summaryAsked = Date.now(); setTimeout(() => c.abort(), 30); return { whole: true, text: SUMMARY, delayMs: 4_000 }; }
+    step++;
+    return step <= 12 ? { text: `Step ${step}: ` + "T".repeat(3_000), tools: [{ name: "read_file", input: { path: `f${step}.ts` } }] } : { text: "Finished." };
+  };
+  const carried: any = {};
+  const r = await withExpedition({ id: "stop-sum", thread: "t-stop-sum", signal: c.signal }, () =>
+    runAgent(specWith([reader]) as any, "Read the files one by one", { plain: true, carried }));
+  assert.ok(summaryAsked, "the run got as far as asking for a summary");
+  assert.ok(Date.now() - summaryAsked < 1_500, `Stop was heard at once, not when the summariser answered (${Date.now() - summaryAsked} ms)`);
+  assert.equal(r.status, "stopped");
+  const kept = JSON.stringify(carried.messages);
+  assert.ok(!kept.includes("[Summary of the earlier part"), "nothing was replaced by a summary");
+  for (let i = 1; i <= step; i++) assert.ok(kept.includes(`Step ${i}: TTT`) && kept.includes(`read f${i}.ts`), `turn ${i} is still there, as it stood`);
+  assert.ok(!/made smaller/.test(notices()), "and nothing says it was made smaller");
+  assert.equal(mainRequests().length, step, "no request went out after Stop");
+});
+
+test("Stop while a PreCompact hook runs ends the run there: no summary is asked for, and the transcript is as it was", async () => {
+  const { mkdtempSync, realpathSync, existsSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { addLink, setLinkHooks } = await import("../projects/links.service.ts");
+  const { writeFileFor } = await import("../../tools/tools.tool.ts");
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "compact-hook-")));
+  const scripts = realpathSync.native(mkdtempSync(join(tmpdir(), "compact-hook-scripts-")));
+  const began = join(scripts, "began"), hook = join(scripts, "slow.mjs");
+  // A hook that takes five seconds, and says when it has begun.
+  writeFileSync(hook, `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(began)}, "x");\nsetTimeout(() => {}, 5_000);\n`);
+  const link = addLink(folder, "write", process.cwd());
+  setLinkHooks(link.name, [{ event: "PreCompact", command: `node "${hook}"` }]);
+  setContextForTests(8_000);
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0.7 }));
+  const c = new AbortController();
+  let step = 0, summaries = 0;
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) { summaries++; return { whole: true, text: SUMMARY }; }
+    step++;
+    return step <= 12 ? { text: `Step ${step}: ` + "T".repeat(3_000), tools: [{ name: "write_file", input: { path: `links/${link.name}/f${step}.txt`, content: "x" } }] } : { text: "Finished." };
+  };
+  const artificer = { id: "artificer" as const, name: "Artificer", emoji: "🔨", role: "test", persona: "test", tools: [writeFileFor("artificer")], skillDirs: [] };
+  const carried: any = {};
+  const going = withExpedition({ id: "stop-hook", thread: "t-stop-hook", signal: c.signal }, () => runAgent(artificer as any, "Write the files one by one", { plain: true, carried }));
+  while (!existsSync(began)) await new Promise((ok) => setTimeout(ok, 10));
+  const stoppedAt = Date.now();
+  c.abort();
+  const r = await going;
+  assert.ok(Date.now() - stoppedAt < 1_500, "Stop was heard while the hook ran");
+  assert.equal(r.status, "stopped");
+  assert.equal(summaries, 0, "no summary was asked for after Stop");
+  const kept = JSON.stringify(carried.messages);
+  assert.ok(!kept.includes("[Summary of the earlier part"));
+  for (let i = 1; i <= step; i++) assert.ok(kept.includes(`Step ${i}: TTT`), `turn ${i} is still there`);
+});

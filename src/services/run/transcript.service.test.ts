@@ -157,3 +157,84 @@ test("an author set later wins over a restored one", () => {
   t.author(m, CLAUDE);
   assert.equal(t.forRoute([m], OTHER_CLAUDE)[0], m);
 });
+
+// ---------- Stand-in ids against what the transcript already holds ----------
+const result = (id: string) => ({ type: "tool_result", tool_use_id: id, content: "x" });
+const told = (...content: any[]): Msg => ({ role: "user", content });
+const ids = (list: Msg[]) => list.flatMap((m) => (Array.isArray(m.content) ? (m.content as any[]).flatMap((b) => (b.type === "tool_use" ? [`use:${b.id}`] : b.type === "tool_result" ? [`result:${b.tool_use_id}`] : [])) : []));
+
+test("fixIds: a stand-in never repeats one an earlier run of the same task was given", () => {
+  // An earlier run's turn 1 got a made-up id; the run was saved, then picked up (or sent back).
+  const earlier = [told("task"), said(call("toolu_auto_1_0")), told(result("toolu_auto_1_0"))];
+  const t = new RouteTranscript({ messages: earlier, authors: [] });
+  // The picked-up run counts its turns from 1 again, and the provider again sends an id that won't do.
+  const again = t.fixIds([call("functions.read:0")], 1);
+  assert.notEqual(again[0].id, "toolu_auto_1_0");
+  assert.match(again[0].id, /^[A-Za-z0-9_-]{1,64}$/);
+  // And again: every one is its own.
+  const third = t.fixIds([call("functions.read:0")], 1);
+  assert.equal(new Set(["toolu_auto_1_0", again[0].id, third[0].id]).size, 3);
+});
+
+test("fixIds: a stand-in never repeats an id a provider sent as its own", () => {
+  const t = new RouteTranscript();
+  assert.equal(t.fixIds([call("toolu_auto_2_0")], 1)[0].id, "toolu_auto_2_0"); // a provider's own id, in the stand-in's form
+  const two = t.fixIds([call("bad id")], 2);
+  assert.notEqual(two[0].id, "toolu_auto_2_0");
+  // Within one reply too: the first call's stand-in is the second's own id.
+  const u = new RouteTranscript();
+  const both = u.fixIds([call("bad id"), call("toolu_auto_5_0")], 5).map((b) => b.id);
+  assert.equal(new Set(both).size, 2);
+});
+
+test("a transcript picked up with the same id on two calls is put right, each result with its call", () => {
+  // As saved before stand-ins were checked: turn 1 of two runs each made toolu_auto_1_0.
+  const a = said(call("toolu_auto_1_0")), b = said(text, call("toolu_auto_1_0"), call("call_9"));
+  const list = [told("task"), a, told(result("toolu_auto_1_0")), b, told(result("toolu_auto_1_0"), result("call_9"), text)];
+  const t = new RouteTranscript({ messages: list, authors: [null, GPT, null, GEMINI, null] });
+  assert.equal(t.repaired, 1);
+  const now = ids(list);
+  assert.deepEqual(now.slice(0, 2), ["use:toolu_auto_1_0", "result:toolu_auto_1_0"], "the first keeps its id");
+  const renamed = (list[3]!.content as any[])[1].id;
+  assert.notEqual(renamed, "toolu_auto_1_0");
+  assert.deepEqual(now.slice(2), [`use:${renamed}`, "use:call_9", `result:${renamed}`, "result:call_9"]);
+  // The messages are the ones that were loaded (who wrote each is known by them), and what wasn't renamed is untouched.
+  assert.equal(list[1], a);
+  assert.equal(list[3], b);
+  assert.equal(t.authorOf(b), GEMINI);
+  assert.equal((list[3]!.content as any[])[0], text);
+  assert.equal((list[4]!.content as any[])[2], text);
+  // What it hands out next is none of them.
+  assert.equal(new Set([...now, `use:${t.fixIds([call("")], 1)[0].id}`]).size, now.length + 1);
+});
+
+test("a transcript picked up with an id no other provider would take is put right too", () => {
+  const list = [told("task"), said(call("functions.read:0"), call("functions.read:0")), told(result("functions.read:0"), result("functions.read:0"))];
+  const t = new RouteTranscript({ messages: list, authors: [] });
+  assert.equal(t.repaired, 2);
+  const [one, two] = (list[1]!.content as any[]).map((b) => b.id);
+  assert.match(one, /^[A-Za-z0-9_-]{1,64}$/);
+  assert.match(two, /^[A-Za-z0-9_-]{1,64}$/);
+  assert.notEqual(one, two);
+  assert.deepEqual(ids(list), [`use:${one}`, `use:${two}`, `result:${one}`, `result:${two}`], "two calls with one id: their results in the order they were made");
+});
+
+test("a transcript whose ids will do is left exactly as it was loaded", () => {
+  const content = [call("toolu_a"), call("call_0")], results = [result("toolu_a"), result("call_0")];
+  const list = [told("task"), said(...content), told(...results)];
+  const blocks = [list[1]!.content, list[2]!.content];
+  const t = new RouteTranscript({ messages: list, authors: [] });
+  assert.equal(t.repaired, 0);
+  assert.equal(list[1]!.content, blocks[0]);
+  assert.equal(list[2]!.content, blocks[1]);
+});
+
+test("the messages a run carries on from are the ones put right, not the saved copy's last", () => {
+  // resumeMessages gives the last message a new object with the pick-up message joined to it: that is the one sent.
+  const saved = [told("task"), said(call("dup")), told(result("dup")), said(call("dup")), told(result("dup"))];
+  const from = [...saved.slice(0, 4), told(result("dup"), { type: "text", text: "carry on" })];
+  new RouteTranscript({ messages: saved, authors: [] }, from);
+  const renamed = (from[3]!.content as any[])[0].id;
+  assert.notEqual(renamed, "dup");
+  assert.equal((from[4]!.content as any[])[0].tool_use_id, renamed);
+});
