@@ -20,7 +20,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { BugReport, BugTicketDraft } from "../../../src/shared/bugreport.ts";
 import { covers, isNoCut, leavingOf, MAX_BOXES, noCut, type CutBox, type Goes, type ReportCut, type Said } from "../../../src/shared/reportcut.ts";
-import { Icon } from "../components/bits.tsx";
+import { Button, Disclosure, IconButton, Toggle } from "../parts/parts.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { reportShotUrl } from "../services/api.service.ts";
 import { draftReportTicket } from "../services/browser.service.ts";
@@ -37,10 +37,7 @@ const Still = ({ show }: { show: boolean }) => (show ? <small className="browser
 // A box, and whether it goes.
 function Check({ on, label, onChange, children, sub }: { on: boolean; label: string; onChange: (on: boolean) => void; children: ReactNode; sub?: boolean }) {
   return (
-    <label className={cx("browser-leave-check", sub && "sub")}>
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
-      {children}
-    </label>
+    <Toggle className={cx("browser-leave-check", sub && "sub")} checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={label} label={children} />
   );
 }
 
@@ -90,14 +87,14 @@ function Picture({ report, name, label, sent, boxes, goes, keep, onSent, onBoxes
             <img ref={img} src={reportShotUrl(report.id, name)} alt={label} draggable={false} loading="lazy" onLoad={() => setLoaded(true)} />
             {boxes.map((b, i) => (
               <span key={i} className="browser-leave-box" style={style(b)}>
-                <button type="button" className="hist-icon" aria-label={`Remove box ${i + 1} on ${label}`} title="Remove this box" onClick={() => onBoxes(boxes.filter((_, j) => j !== i))}><Icon name="x" /></button>
+                <IconButton icon="x" label={`Remove box ${i + 1} on ${label}`} title="Remove this box" onClick={() => onBoxes(boxes.filter((_, j) => j !== i))} />
               </span>
             ))}
             {drawing && <span className="browser-leave-box drawing" style={style(drawing.box)} />}
           </div>
           <div className="browser-leave-pictools">
             <small className="browser-leave-hint">{boxes.length ? `${boxes.length} blocked out, in grey, rounded out a little to the picture's grid.` : "Drag on the picture to block out part of it."}</small>
-            {!whole && !full && <button type="button" className="btn small quiet" aria-label={`Block out the whole picture: ${label}`} onClick={() => onBoxes([...boxes, { x: 0, y: 0, w: wide, h: high }])}>Block out the whole picture</button>}
+            {!whole && !full && <Button variant="quiet" small aria-label={`Block out the whole picture: ${label}`} onClick={() => onBoxes([...boxes, { x: 0, y: 0, w: wide, h: high }])}>Block out the whole picture</Button>}
           </div>
         </>
       )}
@@ -214,11 +211,12 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
                     <Check sub on={!r.body.out} label={`Send what ${r.method} ${r.url} sent and was answered`} onChange={(on) => flip("bodies", r.i, !on)}>
                       <span className={cx(r.body.out && "struck")}>With what it sent and was answered</span><Where goes={r.body.goes} />
                     </Check>
-                    <details className="browser-leave-body">
-                      <summary>Show it</summary>
-                      {r.body.sent !== undefined && <><small>Sent</small><pre>{r.body.sent}</pre></>}
-                      {r.body.answered !== undefined && <><small>Answered</small><pre>{r.body.answered}</pre></>}
-                    </details>
+                    <div className="browser-leave-body">
+                      <Disclosure summary="Show it">
+                        {r.body.sent !== undefined && <><small>Sent</small><pre>{r.body.sent}</pre></>}
+                        {r.body.answered !== undefined && <><small>Answered</small><pre>{r.body.answered}</pre></>}
+                      </Disclosure>
+                    </div>
                   </>
                 )}
                 <Still show={still(r.out || !!r.body?.out)} />
@@ -244,7 +242,7 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
                     <Check sub on={!c.stack.out} label={`Send the stack of ${c.text.slice(0, 80)}`} onChange={(on) => flip("stacks", c.i, !on)}>
                       <span className={cx(c.stack.out && "struck")}>With its stack</span><Where goes={c.stack.goes} />
                     </Check>
-                    <details className="browser-leave-body"><summary>Show it</summary><pre>{c.stack.text}</pre></details>
+                    <div className="browser-leave-body"><Disclosure summary="Show it"><pre>{c.stack.text}</pre></Disclosure></div>
                   </>
                 )}
                 <Still show={still(c.out || !!c.stack?.out)} />
@@ -270,14 +268,12 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
       </section>
 
       <div className="browser-leave-foot">
-        <label className="browser-leave-keep">
-          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-          <span>Keep with the report: the {w("crew")}'s reading leaves out the same, and the next draft starts from it.</span>
-        </label>
+        <Toggle className="browser-leave-keep" checked={keep} onChange={(e) => setKeep(e.target.checked)}
+          label={<span>Keep with the report: the {w("crew")}'s reading leaves out the same, and the next draft starts from it.</span>} />
         {!keep && <small className="browser-leave-hint" role="status">Not kept: only the ticket leaves these out. The {w("crew")} will still be able to read the whole report.</small>}
         <div className="browser-report-actions">
-          <button type="button" className="btn small quiet" onClick={onBack}>Back</button>
-          <button type="button" className="btn small primary" disabled={busy} onClick={() => void confirm()}>{busy ? "Drafting…" : "Draft the ticket"}</button>
+          <Button variant="quiet" small onClick={onBack}>Back</Button>
+          <Button variant="primary" small disabled={busy} onClick={() => void confirm()}>{busy ? "Drafting…" : "Draft the ticket"}</Button>
         </div>
       </div>
     </div>

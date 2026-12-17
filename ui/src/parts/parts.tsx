@@ -589,10 +589,12 @@ export interface TabsProps {
   value: string;
   onChange: (id: string) => void;
   label?: string;
+  /** App patch (parts-sync.ts). Gives each tab the id `${ids}-${tab}`, controlling the panel `${ids}-${tab}-pane`. */
+  ids?: string;
 }
 
 /** Words on the page's colour with a 2px accent line under the open one. Arrow keys move between them; Home and End go to the first and last. */
-export function Tabs({ tabs, value, onChange, label }: TabsProps) {
+export function Tabs({ tabs, value, onChange, label, ids }: TabsProps) {
   const onKey = (ev: React.KeyboardEvent) => {
     const i = tabs.findIndex(t => t.id === value);
     const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
@@ -606,7 +608,7 @@ export function Tabs({ tabs, value, onChange, label }: TabsProps) {
   return (
     <div className="pc-tabs" role="tablist" aria-label={label} onKeyDown={onKey}>
       {tabs.map(t => (
-        <button key={t.id} type="button" className="pc-tab" role="tab" data-tab={t.id}
+        <button key={t.id} type="button" className="pc-tab" role="tab" data-tab={t.id} id={ids && `${ids}-${t.id}`} aria-controls={ids && `${ids}-${t.id}-pane`}
           aria-selected={t.id === value} tabIndex={t.id === value ? 0 : -1} onClick={() => onChange(t.id)}>
           {t.label}{t.count !== undefined && <> <Count needs={t.needs}>{t.count}</Count></>}
         </button>

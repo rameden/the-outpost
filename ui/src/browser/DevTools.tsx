@@ -8,9 +8,8 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { BrowserRequest } from "../../../src/shared/browser.ts";
-import { Icon } from "../components/bits.tsx";
+import { IconButton, Tabs } from "../parts/parts.tsx";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { cx } from "../utils/format.ts";
 import { ConsolePane } from "./ConsolePane.tsx";
 import { DEVTOOLS_HEIGHT, DEVTOOLS_KEYS, errorCount, type ConsoleLine } from "./devtools.ts";
 import { NetworkPane } from "./NetworkPane.tsx";
@@ -87,17 +86,11 @@ export function DevTools({ tab, lines, requests, locked, onClose, onError }: {
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}
         onDoubleClick={() => keep(fit(DEVTOOLS_HEIGHT.fallback))} />
       <div className="browser-devtools-head">
-        <div role="tablist" aria-label="Developer tools" className="browser-devtools-tabs">
-          {(["console", "network"] as const).map((t) => (
-            <button key={t} type="button" role="tab" id={`devtools-${t}`} aria-selected={shown === t} aria-controls={`devtools-${t}-pane`}
-              className={cx("browser-devtools-tab", shown === t && "selected")} onClick={() => show(t)}>
-              {t === "console" ? "Console" : "Network"}
-              {t === "console" && errors > 0 && <span className="browser-devtools-count bad" aria-label={`${errors} ${errors === 1 ? "error" : "errors"}`}>{errors}</span>}
-              {t === "network" && requests.length > 0 && <span className="browser-devtools-count" aria-hidden="true">{requests.length}</span>}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="hist-icon" aria-label="Close the developer tools" title="Close the developer tools" onClick={onClose}><Icon name="x" /></button>
+        <Tabs label="Developer tools" ids="devtools" value={shown} onChange={(t) => show(t as DevToolsTab)} tabs={[
+          { id: "console", label: <>Console{errors > 0 && <span className="pc-count browser-count-bad" aria-label={`${errors} ${errors === 1 ? "error" : "errors"}`}>{errors}</span>}</> },
+          { id: "network", label: <>Network{requests.length > 0 && <span className="pc-count" aria-hidden="true">{requests.length}</span>}</> },
+        ]} />
+        <IconButton icon="x" label="Close the developer tools" onClick={onClose} />
       </div>
       <div className="browser-devtools-body" role="tabpanel" id={`devtools-${shown}-pane`} aria-labelledby={`devtools-${shown}`}>
         {shown === "console"

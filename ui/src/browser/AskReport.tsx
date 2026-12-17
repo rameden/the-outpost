@@ -12,6 +12,7 @@ import type { ReportLink } from "../../../src/shared/bugreport.ts";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { makeReportLink, reportLinks, revokeReportLink } from "../services/browser.service.ts";
 import { when } from "../utils/format.ts";
+import { Button, Field, Input } from "../parts/parts.tsx";
 
 const ADDRESS_KEY = "camp-report-link-address";
 
@@ -49,32 +50,33 @@ export function AskReport({ onClose, onError }: { onClose: () => void; onError: 
   return (
     <form className="browser-record stopping browser-ask" aria-label="Ask for a bug report" onSubmit={(e) => { e.preventDefault(); void make(); }}>
       <p className="browser-ask-about">A link someone without a key can send one bug report through, recorded with the Outpost Recorder extension in their own Chrome. It takes one report, lasts a day, and opens nothing else.</p>
-      <label>What it's about<input value={name} maxLength={80} placeholder="The save bug on the orders page" autoFocus onChange={(e) => setName(e.target.value)} /></label>
-      <label>The address they reach this outpost at
-        <input value={origin} list="browser-ask-addresses" placeholder="https://mae.example.com" required onChange={(e) => setOrigin(e.target.value)} />
-        <datalist id="browser-ask-addresses">{addresses.map((a) => <option key={a} value={a} />)}</datalist>
-      </label>
+      <Field label="What it's about"><Input value={name} maxLength={80} placeholder="The save bug on the orders page" autoFocus onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label="The address they reach this outpost at">
+        <Input value={origin} list="browser-ask-addresses" placeholder="https://mae.example.com" required onChange={(e) => setOrigin(e.target.value)} />
+      </Field>
+      <datalist id="browser-ask-addresses">{addresses.map((a) => <option key={a} value={a} />)}</datalist>
       {made && (
-        <label>The link: send it to them. It isn't shown again.
+        <div className="browser-ask-made">
+          <span className="pc-label">The link: send it to them. It isn't shown again.</span>
           <span className="browser-ask-link">
-            <input readOnly value={made.link} aria-label="The upload link" onFocus={(e) => e.target.select()} />
-            <button type="button" className="btn small quiet" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
+            <Input readOnly value={made.link} aria-label="The upload link" onFocus={(e) => e.target.select()} />
+            <Button variant="quiet" small onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
           </span>
-        </label>
+        </div>
       )}
       {links.length > 0 && (
         <ul className="browser-ask-waiting" aria-label="Links waiting for a report">
           {links.map((l) => (
             <li key={l.id}>
               <span>{l.name || "A link with no name"} <small>· made {when(l.made)}, good until {when(l.expires)}</small></span>
-              <button type="button" className="btn small quiet" onClick={() => void takeBack(l.id)}>Take back</button>
+              <Button variant="quiet" small onClick={() => void takeBack(l.id)}>Take back</Button>
             </li>
           ))}
         </ul>
       )}
       <div className="browser-record-actions">
-        <button type="button" className="btn small quiet" onClick={onClose}>Close</button>
-        <button type="submit" className="btn small primary" disabled={busy || !origin.trim()}>{made ? "Make another link" : "Make the link"}</button>
+        <Button variant="quiet" small onClick={onClose}>Close</Button>
+        <Button type="submit" variant="primary" small disabled={busy || !origin.trim()}>{made ? "Make another link" : "Make the link"}</Button>
       </div>
     </form>
   );
