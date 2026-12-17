@@ -132,7 +132,7 @@ test("a pull request: the title and description are drafted for you to change, a
   expect((within(dialog).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(DRAFT.body);
   expect(calls[0]).toEqual({ url: "/api/repo/pr/draft", body: { link: "web", path: W.path, base: "abc123", expedition: "run1" } });
   await waitFor(() => expect(calls[1]).toMatchObject({ url: "/api/send", body: { replyTo: "run1", aside: true } })); // the Scribe, sent in to write it properly
-  expect(within(dialog).getByText(/This pushes/).textContent).toContain("MP-544-open-button");
+  expect(within(dialog).getByText(/^Pushes/).textContent).toContain("MP-544-open-button");
   fireEvent.change(title, { target: { value: "MP-544: An Open button on citations" } });
   fireEvent.change(within(dialog).getByLabelText("Description"), { target: { value: "My own words." } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Push and open it" }));
@@ -245,7 +245,7 @@ test("uncommitted changes: the next step is Commit, in a dialog with the ticket 
   await waitFor(() => expect((within(dialog).getByLabelText("Message") as HTMLTextAreaElement).value).toBe("MP-544: Open button on citations"));
   expect(calls.find((c) => c.url === "/api/repo/commit/draft")!.body).toEqual({ link: "web", path: W.path, expedition: "run1" });
   st = standing(0, 1);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Commit" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Commit\b/ }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(calls.find((c) => c.url === "/api/repo/commit")!.body).toEqual({ link: "web", path: W.path, message: "MP-544: Open button on citations" });
   // Committed: the strip looks again, and the next step is the pull request.
@@ -377,11 +377,11 @@ test("the commit dialog: a refusal from git is shown and the dialog stays", asyn
   const onDone = vi.fn(), onClose = vi.fn();
   render(<CommitDialog w={W} branch="main" changed={1} onClose={onClose} onDone={onDone} />);
   const dialog = screen.getByRole("dialog", { name: "Commit to main" });
-  expect(within(dialog).getByText(/the 1 changed file/)).toBeTruthy();
+  expect(within(dialog).getByText(/The 1 changed file/)).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "  " } });
-  expect((within(dialog).getByRole("button", { name: "Commit" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(dialog).getByRole("button", { name: /^Commit\b/ }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Fix the nav on small screens" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Commit" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Commit\b/ }));
   expect(within(await within(dialog).findByRole("alert")).getByText("nothing to commit, working tree clean")).toBeTruthy();
   expect(onDone).not.toHaveBeenCalled();
   fireEvent.keyDown(document, { key: "Escape" });

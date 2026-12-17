@@ -106,10 +106,8 @@
 .jira-children li:first-child button { border-top: 0; }
 /* A ticket over the page (Jira, Linear or the Outpost's own) and its drafts: the part's Dialog, made wider. */
 .pc-dialog:has(> .pc-dialog__body > :is(.jira-body, .outpost-ticket, .draft-tickets)) { width: min(820px, calc(100vw - 32px)); }
-.dialog.jira-ticket { width: min(820px, calc(100vw - 32px)); }
 .jira-criteria { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
 .conv-head .jira-key { font-family: var(--mono); font-size: 12px; }
-.jira-ticket .file-head b { font: 600 15px var(--sans); }
 .pc-dialog__foot .jira-out { margin-right: auto; text-decoration: none; }
 .jira-out .icon { width: 14px; height: 14px; }
 .jira-body h3 { margin: 18px 0 6px; font-family: var(--sans); }
@@ -174,11 +172,6 @@
 .note-filed .jira-key { font-size: 11px; }
 .wizard-whose { padding: 6px 2px 2px; }
 /* A question before something that costs something */
-.dialog.confirm { width: min(460px, calc(100vw - 32px)); } /* the terminal's and a broken panel's own questions (Terminal.tsx, ErrorBoundary.tsx) */
-.confirm-host { position: relative; z-index: 60; } /* a question drawn in place sits above whatever asked it */
-.confirm-body { font-size: 14px; color: var(--text); }
-.confirm-body p { margin: 0 0 10px; }
-.confirm-body p.meta { margin-top: 0; }
 .move-outposts { border: 0; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; } /* "Move to another outpost…" (MoveOutpost.tsx) */
 .move-outposts legend { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
 .conv-suggest { margin-left: auto; display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); white-space: nowrap; }
@@ -186,3 +179,4 @@
 .footprint ul { margin: 0 0 10px; padding-left: 18px; }
 .footprint li { margin: 2px 0; overflow-wrap: anywhere; }
 .footprint code { font-size: 12px; }
+.confirm-host { position: relative; z-index: 60; } /* a question drawn in place sits above whatever asked it (MoveOutpost.tsx) */

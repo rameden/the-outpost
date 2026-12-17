@@ -7,8 +7,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
 import type { SkillDetail } from "../types/camp.ts";
-import { Dialog } from "../components/Dialog.tsx";
-import { Banner, Button, Input, TextArea } from "../parts/parts.tsx";
+import { Layer } from "../components/Dialog.tsx";
+import { Banner, Button, Dialog, Input, TextArea } from "../parts/parts.tsx";
 
 import { w, a as an } from "../utils/words.ts";
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${Math.round(n / 102.4) / 10} KB`);
@@ -71,43 +71,48 @@ export function SkillEditor({ owner, name, onClose, onSaved }: { owner: string; 
   }
   const approved = skill?.commands.find((c) => c.endsWith(` skills/${owner}/${name}/${path}`));
 
+  // What the line under the text says: a warning before leaving, what a save did, or a note on this file.
+  const said = note || (path === "SKILL.md"
+    ? `Keep the front matter at the top: the name (the skill's folder) and a one-line description, which is all ${an("crew")} member sees until they open it.`
+    : approved ? "You let this script run without asking. It stays that way when you save: the change is yours." : "");
+  const tone = warned ? "warn" : note.startsWith("Saved.") ? "ok" : undefined;
+
   return (
-    <Dialog as="form" className="dialog file-view skill-editor" label={`Edit the skill ${owner}/${name}`} onClose={() => leave(onClose)} onSubmit={save}>
-        <header className="file-head">
-          <b>skills/{owner}/{name}/{path}</b>
-          <small>{dirty ? "changed, not saved" : kept !== null ? "saved" : ""}</small>
-          <Button variant="quiet" small icon="x" aria-label="Close the editor" title="Close (Esc)" onClick={() => leave(onClose)} />
-        </header>
-        <div className="skill-editor-body">
-          <nav className="skill-editor-files" aria-label="The skill's files">
-            {skill?.files.map((f) => (
-              <Button key={f.path} variant="quiet" small className={cx("skill-editor-file", f.path === path && "on")} aria-current={f.path === path ? "true" : undefined} disabled={!f.text}
-                title={f.text ? f.path : `${f.path} isn't text, so it can't be edited here`} onClick={() => { if (f.path !== path) leave(() => setPath(f.path)); }}>
-                <span>{f.path}</span><small>{kb(f.size)}</small>
-              </Button>
-            ))}
-            {adding === null
-              ? <Button variant="quiet" small className="skill-editor-add" onClick={() => leave(() => setAdding(""))}>Add a file…</Button>
-              : <Input autoFocus aria-label="The new file's path" placeholder="references/notes.md" value={adding} spellCheck={false} autoCapitalize="off"
-                  onChange={(ev) => setAdding(ev.target.value)} onBlur={() => { if (!adding.trim()) setAdding(null); }}
-                  onKeyDown={(ev) => { if (ev.key === "Enter") void add(ev); else if (ev.key === "Escape") { ev.stopPropagation(); setAdding(null); } }} />}
-          </nav>
+    <Layer className="skilled-layer">
+      <Dialog wide width={1040} onClose={() => leave(onClose)} onSubmit={() => void save()}
+        title={<span className="skilled-path"><span className="sr-only">Edit the skill {owner}/{name}: </span>skills/{owner}/{name}/{path}</span>}
+        sub={dirty ? <span className="skilled-dirty">changed, not saved</span> : kept !== null ? "saved" : undefined}
+        foot={<>
+          {dirty && <Button variant="quiet" onClick={() => { setText(kept ?? ""); setNote(""); setWarned(false); }}>Undo changes</Button>}
+          <Button type="submit" variant="primary" kbd="⌘S" disabled={!dirty || busy} title="Save this file (⌘S / Ctrl+S)" onClick={(ev) => { ev.preventDefault(); void save(); }}>{busy ? "Saving…" : "Save"}</Button>
+        </>}>
+        <nav className="skilled-files" aria-label="The skill's files">
+          {skill?.files.map((f) => (
+            <Button key={f.path} variant="quiet" small className={cx("skilled-file", f.path === path && dirty && "dirty")} aria-current={f.path === path ? "true" : undefined} disabled={!f.text}
+              title={f.text ? f.path : `${f.path} isn't text, so it can't be edited here`} onClick={() => { if (f.path !== path) leave(() => setPath(f.path)); }}>
+              <span>{f.path}</span><small>{kb(f.size)}</small>
+            </Button>
+          ))}
+          {adding === null
+            ? <Button variant="quiet" small icon="plus" className="skilled-add" onClick={() => leave(() => setAdding(""))}>Add a file…</Button>
+            : <Input autoFocus aria-label="The new file's path" placeholder="references/notes.md" value={adding} spellCheck={false} autoCapitalize="off"
+                onChange={(ev) => setAdding(ev.target.value)} onBlur={() => { if (!adding.trim()) setAdding(null); }}
+                onKeyDown={(ev) => { if (ev.key === "Enter") void add(ev); else if (ev.key === "Escape") { ev.stopPropagation(); setAdding(null); } }} />}
+        </nav>
+        <div className="skilled-text">
           {kept === null
-            ? <div className="ft-note">{error ? "" : "Opening…"}</div>
-            : <TextArea ref={box} className="skill-editor-text" aria-label={`The text of ${path}`} value={text} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+            ? <p className="skilled-note">{error ? "" : "Opening…"}</p>
+            : <TextArea ref={box} data-autofocus className="pc-mono-area" aria-label={`The text of ${path}`} value={text} spellCheck={false} autoCapitalize="off" autoCorrect="off"
                 onChange={(ev) => { setText(ev.target.value); setNote(""); setWarned(false); }}
                 onKeyDown={(ev) => {
                   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); void save(); } // Tab moves on, as in any form: a keyboard user can always leave the text
                 }} />}
         </div>
-        {error && <Banner tone="bad" title={error} />}
-        <div className="dialog-actions">
-          <span className="meta skill-editor-note" role="status">{note || (path === "SKILL.md"
-            ? `Keep the front matter at the top: the name (the skill's folder) and a one-line description, which is all ${an("crew")} member sees until they open it.`
-            : approved ? "You let this script run without asking. It stays that way when you save: the change is yours." : "")}</span>
-          {dirty && <Button onClick={() => { setText(kept ?? ""); setNote(""); setWarned(false); }}>Undo changes</Button>}
-          <Button type="submit" variant="primary" disabled={!dirty || busy} title="Save this file (⌘S / Ctrl+S)">{busy ? "Saving…" : "Save"}</Button>
+        <div className="skilled-notes">
+          {error && <Banner tone="bad" title={error} />}
+          <p className={cx("skilled-note", tone && `skilled-note--${tone}`)} role="status">{said}</p>
         </div>
-    </Dialog>
+      </Dialog>
+    </Layer>
   );
 }

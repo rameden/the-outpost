@@ -184,12 +184,6 @@
 .md tr.md-row-cut td { color: var(--muted); border-bottom-style: dashed; } /* a row still coming in, or cut off */
 .md li.md-task { list-style: none; margin-left: -1.3em; }
 @media (max-width: 760px) { .file-layer > .pc-sheet { max-width: 100vw; } .file-page { padding: 20px 16px 40px; } }
-.file-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); min-width: 0; }
-.file-head > .icon { width: 16px; height: 16px; flex: none; color: var(--fk, var(--muted)); } /* the same colour its icon has in the tree */
-.file-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px var(--mono); }
-.file-head small { margin-right: auto; flex: none; color: var(--faint); font-size: 12px; }
-.file-body { flex: 1; min-height: 0; overflow: auto; background: var(--bg); }
-.file-body > .ft-note, .file-body > .form-error { padding: 16px; margin: 0; }
 .file-dirty { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .file-unsaved { margin-right: auto; align-self: center; font-size: 13px; color: var(--muted); }
 .file-shown > .ft-note { padding: 0; }
@@ -224,7 +218,6 @@ code.path-link:hover, code.path-link:focus-visible { color: var(--accent); text-
 .hljs-subst, .hljs-params, .hljs-variable { color: var(--text); }
 .file-image { display: block; max-width: calc(100% - 32px); margin: 16px auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .file-video { display: block; max-width: calc(100% - 32px); max-height: calc(100% - 32px); margin: 16px auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #000; }
-.file-view .dialog-actions { margin: 0; padding: 10px 14px; border-top: 1px solid var(--border); }
 @media (max-width: 860px) {
   /* Narrow: the files, and your notes, sit over the page. A panel that's closed is a bar in the stack, wherever its zone is. */
   .app .zone:is([data-part="files"], [data-part="notes"]) { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; width: min(340px, 92vw); box-shadow: var(--shadow-side); }
