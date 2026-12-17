@@ -25,6 +25,10 @@
 .mem-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* A card waiting on you and Settings → Memory's plates: the body is a stack, the boxes fill it. */
 .mem-card, .mem-switches { display: grid; gap: var(--space-2); }
+/* Its lines sit on the stack's gap alone, and "from <conversation>" reads as a link in the line, not a button that makes the line tall. */
+.mem-card > p { margin: 0; }
+.mem-card > .pc-meta .pc-btn { padding: 0; border: 0; font: inherit; font-weight: 600; color: var(--text); vertical-align: baseline; }
+.mem-card > .pc-meta .pc-btn:hover:not(:disabled) { background: none; text-decoration: underline; }
 /* Settings → Memory: its plates stand apart, one under another. */
 .pc-settings__body > .pc-plate + :is(.pc-plate, [role="group"]) { margin-top: var(--space-3); }
 .mem-switches > .pc-toggle + .pc-hint { margin: calc(-1 * var(--space-1)) 0 var(--space-2) var(--space-6); }

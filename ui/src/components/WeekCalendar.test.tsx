@@ -84,7 +84,9 @@ test("Escape on the Calendars button shuts its panel, while the list is still be
   await screen.findByText("Standup");
   const button = screen.getByRole("button", { name: "Calendars" });
   fireEvent.click(button);
-  expect(screen.getByRole("group", { name: "Calendars the week shows" })).toBeTruthy();
+  const panel = screen.getByRole("group", { name: "Calendars the week shows" });
+  // (outside the week's frame: its blur makes it the box a fixed panel is placed in and clipped by)
+  expect(screen.getByRole("region", { name: "Your week" }).contains(panel)).toBe(false);
   fireEvent.keyDown(button, { key: "Escape" });
   expect(screen.queryByRole("group", { name: "Calendars the week shows" })).toBeNull();
   expect(button.getAttribute("aria-expanded")).toBe("false");
