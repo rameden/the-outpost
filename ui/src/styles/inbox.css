@@ -10,7 +10,7 @@
 .inbox-ask-from { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .inbox-ask-from .meta { margin: 0; }
 .inbox-page .mem-waiting { margin: 0; }
-.inbox-page .waiting-list { padding: 0; }
+.inbox-page .pc-waiting-list { padding: 0; }
 .inbox-lines .home-line { flex-wrap: wrap; }
 .inbox-lines .home-line-text { flex: 1 1 200px; }
 /* Today's short preview of it, and the way in. */

@@ -5,36 +5,23 @@
 
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { CutOff as CutOffPart } from "../parts/parts.tsx";
 import type { CampState } from "../types/camp.ts";
-import { Icon } from "./bits.tsx";
-import { w } from "../utils/words.ts";
+import { wordsNow } from "../utils/words.ts";
 
+// The rows are the catalog's CutOff: this does what their buttons ask, and says why if it couldn't.
 export function CutOff({ S, refresh }: { S: CampState; refresh: () => void }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const waiting = S.cutOff ?? [];
-  if (!waiting.length) return null;
   const act = async (id: string, path: string, body: object) => {
     setBusy(id); setError("");
     try { await api(path, body); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   return (
-    <div className="waiting-list" role="group" aria-label="Cut off by a restart">
-      {waiting.map((c) => (
-        <div key={c.id} className={c.again ? "waiting-row held" : "waiting-row"}>
-          <Icon name="clock" />
-          <span className="waiting-what">
-            <span>{c.task || `${w("Expedition")} cut off`}</span>
-            <small>{c.again
-              ? `Cut off again within minutes of being picked up, so it's left for you. Pick it up when whatever keeps restarting the ${w("camp")} is sorted out.`
-              : `The ${w("camp")} was restarted while this was running. It can carry on from what it had done.`}</small>
-          </span>
-          <button type="button" className="btn small primary" disabled={busy === c.id} title="Carry on from what it had done, without redoing finished work" onClick={() => act(c.id, "/api/send", { resume: c.id })}>Pick it up</button>
-          <button type="button" className="btn small" disabled={busy === c.id} title="Leave it as it is: Resume stays in its conversation" onClick={() => act(c.id, "/api/cut-off/leave", { id: c.id })}>Leave it</button>
-        </div>
-      ))}
-      {error && <div className="form-error" role="alert">{error}</div>}
-    </div>
+    <CutOffPart words={wordsNow()} busy={busy || undefined} error={error || undefined}
+      items={(S.cutOff ?? []).map((c) => ({ id: c.id, task: c.task || undefined, again: c.again }))}
+      onPickUp={(id) => void act(id, "/api/send", { resume: id })}
+      onLeave={(id) => void act(id, "/api/cut-off/leave", { id })} />
   );
 }
