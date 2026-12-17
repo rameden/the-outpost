@@ -12,7 +12,10 @@
 // It has no tools of its own, and it passes the outpost's check of a runner (selfTest): asked to
 // call the test tool with a word, it does, and says it has no shell.
 // GRID_RUNNER_PIDS: a file it adds its pid to as it starts a session, so the grid can see that none is left.
-import { appendFileSync } from "node:fs";
+// While a file of that name with ".keep-on-end" after it is there, its stdin closing doesn't end it
+// (SIGTERM still does): a real CLI busy on a reply goes on. The kill cells play that one, so their
+// check that no CLI outlives a killed outpost can fail.
+import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const argv = process.argv.slice(2);
@@ -141,4 +144,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   if (m.method === "session/cancel") { cancelled = true; asking?.abort(); return; }
   if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: "Method not found" } });
 });
-process.stdin.on("end", () => process.exit(0));
+process.stdin.on("end", () => {
+  if (process.env.GRID_RUNNER_PIDS && existsSync(`${process.env.GRID_RUNNER_PIDS}.keep-on-end`)) return void setInterval(() => {}, 1000);
+  process.exit(0);
+});

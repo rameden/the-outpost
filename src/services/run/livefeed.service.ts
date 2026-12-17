@@ -3,7 +3,7 @@
 import type { ServerResponse } from "node:http";
 import { onEvent, continueSeqFrom, type CampEvent } from "./events.service.js";
 import { keepInFeed, loadFeed, saveToFeed } from "../../stores/feed.store.js";
-import { closeCutOff } from "../../stores/threads.store.js";
+import { closeCutOff, runningOnRecord } from "../../stores/threads.store.js";
 
 const BUFFER_SIZE = 800;
 const STREAM_BACKLOG_MAX = 8_000_000;
@@ -16,9 +16,10 @@ const streams = new Set<ServerResponse>();
 
 // The feed is saved to camp/feed.jsonl and reloaded here, so it survives a restart. Called once,
 // as mission control starts: from then on every event is buffered, saved and sent to the open pages.
-// A run the last outpost went down under is closed in the feed and in its conversation's record.
+// A run the last outpost went down under is closed in the feed and in its conversation's record,
+// however far back in the feed it began.
 export function startLiveFeed() {
-  buffer = loadFeed(BUFFER_SIZE, closeCutOff);
+  buffer = loadFeed(BUFFER_SIZE, closeCutOff, runningOnRecord());
   continueSeqFrom(buffer.reduce((m, e) => Math.max(m, e.seq), 0));
   onEvent(onCampEvent);
 }

@@ -26,6 +26,7 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // and metered at the key's API prices.
 
 import { spawn, execFile, type ChildProcess } from "node:child_process";
+import { leash } from "../utils/leash.js";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -283,6 +284,9 @@ async function open(cfg: RunnerConfig, connect: RunnerConnect, flags: string[], 
   if (signal?.aborted) throw new AcpError(`The ${cfg.name} CLI wasn't started: the run was stopped.`);
   const s = startOf(cfg, "acp", flags);
   const child = spawn(s.file, s.args, { env: runnerEnv(cfg, connect, addEnv), cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"], detached: true });
+  // Its group goes with the outpost however the outpost ends (utils/leash.ts): a runner busy on a
+  // reply doesn't end when its stdin closes, and would go on working for nobody.
+  leash(child, "SIGTERM", { group: true });
   const conn = new AcpConnection(child, `The ${cfg.name} CLI`);
   const onAbort = () => conn.close();
   signal?.addEventListener("abort", onAbort, { once: true });
