@@ -25,7 +25,7 @@ export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (loadError) setError(loadError); }, [loadError]);
 
-  useDismiss(true, onClose, box, ".kit-btn, .pc-crewbar__model");
+  useDismiss(true, onClose, box, ".pc-drawer__model, .pc-crewbar__model");
   // Opened, the keyboard is on what's chosen (the first line, until the list arrives), so the arrows start there.
   const listed = !!list;
   useEffect(() => { box.current?.querySelector<HTMLElement>('.pc-picker__list [tabindex="0"]')?.focus({ preventScroll: true }); }, [listed]);

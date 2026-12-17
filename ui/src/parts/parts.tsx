@@ -1023,12 +1023,17 @@ export interface DrawerProps {
   /** Anything else for the ring, such as an img, as on Avatar. */
   picture?: React.ReactNode;
   emoji?: string;
+  /** App patch (parts-sync.ts). The pack's words, for where an idle member is: { camp: "ship" }. */
+  words?: PackWords;
+  /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */
+  className?: string;
   children?: React.ReactNode;
 }
 
 /** A crew member's page, in from the right with a hairline edge and a soft side shadow. */
-export function Drawer({ crew, name, role, status, statusLine, model, onModel, modelCustom, level, runs, done, cost, meta, onClose, tabs, foot, mark, picture, emoji, children }: DrawerProps) {
-  const said = statusLine ?? (status === "active" ? "Working…" : status === "waiting" ? "Waiting for your OK" : "At camp");
+export function Drawer({ crew, name, role, status, statusLine, model, onModel, modelCustom, level, runs, done, cost, meta, onClose, tabs, foot, mark, picture, emoji, words, className, children }: DrawerProps) {
+  const pw = packWords(words);
+  const said = statusLine ?? (status === "active" ? "Working…" : status === "waiting" ? "Waiting for your OK" : pw.camp === "camp" ? `At ${pw.camp}` : `At the ${pw.camp}`);
   const runWords = runs !== undefined
     ? [`${runs} ${runs === 1 ? "run" : "runs"}`, done !== undefined ? `${done}% done` : null].filter(Boolean).join(" · ")
     : null;
@@ -1040,13 +1045,15 @@ export function Drawer({ crew, name, role, status, statusLine, model, onModel, m
   if (level !== undefined) parts.push(<span>{level}</span>);
   if (runWords || cost !== undefined) parts.push(<span>{[runWords, cost].filter(x => x !== null && x !== undefined).map((x, i) => <React.Fragment key={i}>{i > 0 && " · "}{x}</React.Fragment>)}</span>);
   if (meta) parts.push(...meta.map(m => <span>{m}</span>));
-  useRestoreFocus();
+  const box = React.useRef<HTMLElement>(null);
+  const id = React.useId();
+  useModal(box, onClose); // App patch (parts-sync.ts): on the page's modal stack
   return (
-    <aside className="pc-drawer" data-crew={crew} onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
+    <aside ref={box} className={cx("pc-drawer", className)} data-crew={crew} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
       <header className="pc-drawer__head">
-        <Avatar crew={crew} size={56} mark={mark} picture={picture} emoji={emoji} initial={typeof name === "string" ? name : undefined} />
+        <Avatar crew={crew} size={56} mark={mark} picture={picture} emoji={emoji} initial={typeof name === "string" ? name : undefined} className={className} />
         <div>
-          <h2 className="pc-drawer__name">{name}</h2>
+          <h2 className="pc-drawer__name" id={id}>{name}</h2>
           {role && <p className="pc-drawer__role">{role}</p>}
           {parts.length > 0 && <div className="pc-drawer__meta">{parts.map((p, i) => <React.Fragment key={i}>{p}</React.Fragment>)}</div>}
         </div>
@@ -3030,6 +3037,8 @@ export interface TagProps {
   crew?: Crew;
   /** Shows an × to take the tag off. */
   onRemove?: () => void;
+  /** App patch (parts-sync.ts). The ×'s name, in place of "Remove" and the tag's words. */
+  removeLabel?: string;
   /** Makes the tag a filter you can press. */
   onClick?: () => void;
   /** With onClick: the filter is on. */
@@ -3038,7 +3047,7 @@ export interface TagProps {
 }
 
 /** A label that names a thing, not a state: a ticket's label, a note's topic, a workspace, a release line. Ruled, one corner, muted words. A state is a Stamp. */
-export function Tag({ children, color, crew, onRemove, onClick, selected, title }: TagProps) {
+export function Tag({ children, color, crew, onRemove, removeLabel, onClick, selected, title }: TagProps) {
   const dot = (color || crew) && <span className="pc-tag__dot" style={{ background: color ?? `var(--c-${crew})` }} aria-hidden="true" />;
   const words = typeof children === "string" ? children : "tag";
   if (onClick) return (
@@ -3046,7 +3055,7 @@ export function Tag({ children, color, crew, onRemove, onClick, selected, title 
   );
   return (
     <span className="pc-tag" title={title}>{dot}<span>{children}</span>
-      {onRemove && <button type="button" className="pc-tag__x" aria-label={"Remove " + words} onClick={onRemove}><Icon name="x" /></button>}
+      {onRemove && <button type="button" className="pc-tag__x" aria-label={removeLabel ?? "Remove " + words} onClick={onRemove}><Icon name="x" /></button>}
     </span>
   );
 }

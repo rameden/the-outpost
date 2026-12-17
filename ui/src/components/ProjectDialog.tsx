@@ -4,7 +4,7 @@
 // description is the place for standing notes: what the project is, how you like the work done
 // there, what to be careful with.
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { nameNow } from "../utils/format.ts";
 import { friendlyModel } from "../utils/modelNames.ts";
@@ -13,6 +13,8 @@ import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "./ModelSelect.tsx";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
+import { FieldGroup } from "./FieldGroup.tsx";
+import { Banner, Button, Disclosure, Field, Input, Select, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 type NewFolder = { path: string; access: "read" | "write" };
@@ -45,6 +47,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
+  const form = useId();
   const { list: models } = useModelList(S?.runtime ?? "claude-code");
   const allLinks = S?.links ?? [];
   const free = allLinks.filter((l) => !links.includes(l.name));
@@ -107,137 +110,134 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   const customized = [workIn, web, approval, review, codeMap, budget.trim(), Object.keys(agents).length ? "x" : ""].filter(Boolean).length;
 
   return (
-    <Dialog as="form" className="dialog" labelledBy="project-dialog-title" onClose={onClose} onSubmit={save}>
-        <h2 id="project-dialog-title">{project ? `Edit ${project.name}` : "New project"}</h2>
-        <label className="field">Name
-          <input ref={nameInput} value={name} maxLength={60} placeholder="e.g. mi-web-app, Home network" onChange={(ev) => setName(ev.target.value)} />
-        </label>
-        <label className="field">Description
-          <textarea value={description} rows={5} maxLength={4000}
+    <Dialog title={project ? `Edit ${project.name}` : "New project"} onClose={onClose} foot={<>
+      <Button variant="quiet" onClick={onClose}>Cancel</Button>
+      <Button variant="primary" type="submit" form={form} disabled={saving}>{saving ? "Saving…" : project ? "Save" : "Create project"}</Button>
+    </>}>
+      <form id={form} className="dialog-form" onSubmit={save}>
+        <Field label="Name">
+          <Input ref={nameInput} value={name} maxLength={60} placeholder="e.g. mi-web-app, Home network" onChange={(ev) => setName(ev.target.value)} />
+        </Field>
+        <Field label="Description" hint={<>The {w("crew")} reads this at the start of every conversation in the project.</>}>
+          <TextArea value={description} rows={5} maxLength={4000}
             placeholder="What this project is, how you like the work done here, and anything to be careful with."
             onChange={(ev) => setDescription(ev.target.value)} />
-          <span className="field-hint">The {w("crew")} reads this at the start of every conversation in the project.</span>
-        </label>
+        </Field>
 
         {!general && (
-          <div className="field" role="group" aria-label="Folders">Folders
-            <div className="dialog-chips">
-              {links.map((l) => {
-                const link = allLinks.find((x) => x.name === l);
-                return (
-                  <span key={l} className="dialog-chip" title={link?.path}><Icon name="folder" /> links/{l}/ <small>{link ? (link.access === "write" ? "can edit" : "read-only") : "not linked any more"}</small>
-                    <button type="button" className="att-x" aria-label={`Remove ${l} from this project`} onClick={() => setLinks((list) => list.filter((x) => x !== l))}>×</button>
-                  </span>
-                );
-              })}
-              {folders.map((f) => (
-                <span key={f.path} className="dialog-chip" title={f.path}><Icon name="folder" /> {baseName(f.path)} <small>{f.access === "write" ? "can edit" : "read-only"} · linked when you save</small>
-                  <button type="button" className="att-x" aria-label={`Don't link ${f.path}`} onClick={() => setFolders((list) => list.filter((x) => x.path !== f.path))}>×</button>
-                </span>
-              ))}
-              {!links.length && !folders.length && <span className="field-hint">None. The {w("crew")} won't see any of your linked folders in this project.</span>}
-            </div>
+          <FieldGroup label="Folders">
+            {(links.length > 0 || folders.length > 0) ? (
+              <TagList label="This project's folders">
+                {links.map((l) => {
+                  const link = allLinks.find((x) => x.name === l);
+                  return (
+                    <Tag key={l} title={link?.path} removeLabel={`Remove ${l} from this project`} onRemove={() => setLinks((list) => list.filter((x) => x !== l))}>
+                      <Icon name="folder" /> links/{l}/ <small>{link ? (link.access === "write" ? "can edit" : "read-only") : "not linked any more"}</small>
+                    </Tag>
+                  );
+                })}
+                {folders.map((f) => (
+                  <Tag key={f.path} title={f.path} removeLabel={`Don't link ${f.path}`} onRemove={() => setFolders((list) => list.filter((x) => x.path !== f.path))}>
+                    <Icon name="folder" /> {baseName(f.path)} <small>{f.access === "write" ? "can edit" : "read-only"} · linked when you save</small>
+                  </Tag>
+                ))}
+              </TagList>
+            ) : <span className="pc-hint">None. The {w("crew")} won't see any of your linked folders in this project.</span>}
             <div className="dialog-folder-row">
               {free.length > 0 && (
-                <select aria-label="Add a folder that's already linked" value="" onChange={(ev) => { if (ev.target.value) setLinks((list) => [...list, ev.target.value]); }}>
+                <Select aria-label="Add a folder that's already linked" value="" onChange={(ev) => { if (ev.target.value) setLinks((list) => [...list, ev.target.value]); }}>
                   <option value="">Add a linked folder…</option>
                   {free.map((l) => <option key={l.name} value={l.name}>{l.name} · {l.path}</option>)}
-                </select>
+                </Select>
               )}
-              <button type="button" className="btn small" onClick={() => setAdding((v) => !v)}>{adding ? "Cancel" : "Link another folder…"}</button>
+              <Button small onClick={() => setAdding((v) => !v)}>{adding ? "Cancel" : "Link another folder…"}</Button>
             </div>
             {adding && (
               <div className="dialog-folder">
                 <div className="dialog-folder-row">
-                  <button type="button" className="btn small" disabled={picking} onClick={choose}>{picking ? "Choosing…" : "Choose folder…"}</button>
-                  <input value={path} placeholder="/Users/you/Projects/site" aria-label="Folder path" spellCheck={false} autoComplete="off"
+                  <Button small disabled={picking} onClick={choose}>{picking ? "Choosing…" : "Choose folder…"}</Button>
+                  <Input value={path} placeholder="/Users/you/Projects/site" aria-label="Folder path" spellCheck={false} autoComplete="off"
                     onChange={(ev) => setPath(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); addFolder(path); } }} />
-                  <button type="button" className="btn small" onClick={() => addFolder(path)}>Add</button>
+                  <Button small onClick={() => addFolder(path)}>Add</Button>
                 </div>
                 <div className="link-access">
-                  <label><input type="radio" name="projectAccess" checked={access === "write"} onChange={() => setAccess("write")} /> Can edit</label>
-                  <label><input type="radio" name="projectAccess" checked={access === "read"} onChange={() => setAccess("read")} /> Read-only</label>
+                  <Toggle kind="radio" name="projectAccess" label="Can edit" checked={access === "write"} onChange={() => setAccess("write")} />
+                  <Toggle kind="radio" name="projectAccess" label="Read-only" checked={access === "read"} onChange={() => setAccess("read")} />
                 </div>
               </div>
             )}
-            <span className="field-hint">The folders on your disk this project is about. Conversations here can use these and no other linked folders, unless you attach one.</span>
-          </div>
+            <span className="pc-hint">The folders on your disk this project is about. Conversations here can use these and no other linked folders, unless you attach one.</span>
+          </FieldGroup>
         )}
 
-        <label className="field">Pinned references
-          <textarea value={pins} rows={2} spellCheck={false} placeholder={"links/app/docs/architecture.md\nhttps://example.com/api-reference"} onChange={(ev) => setPins(ev.target.value)} />
-          <span className="field-hint">One per line: a file as the {w("crew")} sees it (links/…, camp/wiki/…) or a web address. Files are shown to the {w("crew")} in every conversation here; addresses are listed for them to fetch.</span>
-        </label>
+        <Field label="Pinned references" hint={<>One per line: a file as the {w("crew")} sees it (links/…, camp/wiki/…) or a web address. Files are shown to the {w("crew")} in every conversation here; addresses are listed for them to fetch.</>}>
+          <TextArea value={pins} rows={2} spellCheck={false} placeholder={"links/app/docs/architecture.md\nhttps://example.com/api-reference"} onChange={(ev) => setPins(ev.target.value)} />
+        </Field>
 
-        <details className="dialog-more">
-          <summary>Defaults for this project{customized ? ` (${customized} set)` : ""}</summary>
-          {!general && (
-            <label className="field">Where to work
-              <select value={workIn} onChange={(ev) => setWorkIn(ev.target.value as "" | "worktree")}>
-                <option value="">The linked checkout</option>
-                <option value="worktree">A new worktree and branch for each conversation</option>
-              </select>
-            </label>
-          )}
-          <label className="field">Web access
-            <select value={web} onChange={(ev) => setWeb(ev.target.value as "" | "careful" | "off")}>
-              <option value="">On</option>
-              <option value="careful">On, but confidential: keep this project's names and code out of searches</option>
-              <option value="off">Off: no web search or fetch here</option>
-            </select>
-            {web === "careful" && <span className="field-hint">This is an instruction to the {w("crew")}, not a filter: nothing checks what they search for.</span>}
-          </label>
-          <label className="field">Shell commands
-            <select value={approval} onChange={(ev) => setApproval(ev.target.value as typeof approval)}>
-              <option value="">Same as the {w("camp")} ({S?.settings.approval ?? "safe"})</option>
-              <option value="ask">Ask about every command</option>
-              <option value="safe">Run simple read-only commands; ask about the rest</option>
-              {S?.sandbox?.available && <option value="sandbox">Run the rest in the sandbox without asking</option>}
-              <option value="god">God mode: run everything without asking, unsandboxed</option>
-            </select>
-          </label>
-          <label className="field">Review changes before reporting
-            <select value={review} onChange={(ev) => setReview(ev.target.value as typeof review)}>
-              <option value="">Same as the {w("camp")} ({S?.settings.reviewChanges ? "on" : "off"})</option>
-              <option value="on">Always here: the {nameNow("Warden")} reads the diff first</option>
-              <option value="off">Never here</option>
-            </select>
-            <span className="field-hint">Each review is another {w("quest")}'s worth of usage. This project's page shows what its reviews have been finding.</span>
-          </label>
-          <label className="field">Code map
-            <select value={codeMap} onChange={(ev) => setCodeMap(ev.target.value as typeof codeMap)}>
-              <option value="">On: the {nameNow("Artificer")}, {nameNow("Warden")} and {nameNow("Wizard")} start with a map of the code that bears on the task</option>
-              <option value="off">Off here</option>
-            </select>
-            <span className="field-hint">About 1,500 tokens per run, drawn from the linked folders' last commit.</span>
-          </label>
-          <label className="field">Budget per {w("expedition")} ($)
-            <input type="number" min="0" step="0.25" value={budget} placeholder={S?.budgetUsd ? `Same as the ${w("camp")} ($${S.budgetUsd})` : `Same as the ${w("camp")} (none)`} onChange={(ev) => setBudget(ev.target.value)} />
-          </label>
-          <div className="field" role="group" aria-label="Models">Models
-            {S?.characters.map((c) => {
-              const mine = agents[c.id];
-              const efforts = models?.models.find((m) => m.id === mine?.model)?.efforts ?? [];
-              return (
-                <div key={c.id} className="dialog-model">
-                  <span>{c.emoji} {c.name}</span>
-                  <ModelSelect label={`${c.name}'s model in this project`} value={mine?.model ?? ""} models={models?.models} auto
-                    extras={[{ value: "", label: `Same as the ${w("camp")} (${friendlyModel(c.model, undefined, models?.models)})` }]} onChange={(v) => setAgent(c.id, { model: v, effort: "" })} />
-                  <select aria-label={`${c.name}'s effort in this project`} value={mine?.effort ?? ""} disabled={!mine?.model} onChange={(ev) => setAgent(c.id, { effort: ev.target.value })}>
-                    <option value="">default effort</option>
-                    {efforts.map((e) => <option key={e} value={e}>{e}</option>)}
-                  </select>
-                </div>
-              );
-            })}
+        <Disclosure summary={`Defaults for this project${customized ? ` (${customized} set)` : ""}`}>
+          <div className="dialog-form">
+            {!general && (
+              <Field label="Where to work">
+                <Select value={workIn} onChange={(ev) => setWorkIn(ev.target.value as "" | "worktree")}>
+                  <option value="">The linked checkout</option>
+                  <option value="worktree">A new worktree and branch for each conversation</option>
+                </Select>
+              </Field>
+            )}
+            <Field label="Web access" hint={web === "careful" ? <>This is an instruction to the {w("crew")}, not a filter: nothing checks what they search for.</> : undefined}>
+              <Select value={web} onChange={(ev) => setWeb(ev.target.value as "" | "careful" | "off")}>
+                <option value="">On</option>
+                <option value="careful">On, but confidential: keep this project's names and code out of searches</option>
+                <option value="off">Off: no web search or fetch here</option>
+              </Select>
+            </Field>
+            <Field label="Shell commands">
+              <Select value={approval} onChange={(ev) => setApproval(ev.target.value as typeof approval)}>
+                <option value="">Same as the {w("camp")} ({S?.settings.approval ?? "safe"})</option>
+                <option value="ask">Ask about every command</option>
+                <option value="safe">Run simple read-only commands; ask about the rest</option>
+                {S?.sandbox?.available && <option value="sandbox">Run the rest in the sandbox without asking</option>}
+                <option value="god">God mode: run everything without asking, unsandboxed</option>
+              </Select>
+            </Field>
+            <Field label="Review changes before reporting" hint={<>Each review is another {w("quest")}'s worth of usage. This project's page shows what its reviews have been finding.</>}>
+              <Select value={review} onChange={(ev) => setReview(ev.target.value as typeof review)}>
+                <option value="">Same as the {w("camp")} ({S?.settings.reviewChanges ? "on" : "off"})</option>
+                <option value="on">Always here: the {nameNow("Warden")} reads the diff first</option>
+                <option value="off">Never here</option>
+              </Select>
+            </Field>
+            <Field label="Code map" hint="About 1,500 tokens per run, drawn from the linked folders' last commit.">
+              <Select value={codeMap} onChange={(ev) => setCodeMap(ev.target.value as typeof codeMap)}>
+                <option value="">On: the {nameNow("Artificer")}, {nameNow("Warden")} and {nameNow("Wizard")} start with a map of the code that bears on the task</option>
+                <option value="off">Off here</option>
+              </Select>
+            </Field>
+            <Field label={<>Budget per {w("expedition")} ($)</>}>
+              <Input type="number" min="0" step="0.25" value={budget} placeholder={S?.budgetUsd ? `Same as the ${w("camp")} ($${S.budgetUsd})` : `Same as the ${w("camp")} (none)`} onChange={(ev) => setBudget(ev.target.value)} />
+            </Field>
+            <FieldGroup label="Models">
+              {S?.characters.map((c) => {
+                const mine = agents[c.id];
+                const efforts = models?.models.find((m) => m.id === mine?.model)?.efforts ?? [];
+                return (
+                  <div key={c.id} className="dialog-model">
+                    <span>{c.emoji} {c.name}</span>
+                    <ModelSelect label={`${c.name}'s model in this project`} value={mine?.model ?? ""} models={models?.models} auto
+                      extras={[{ value: "", label: `Same as the ${w("camp")} (${friendlyModel(c.model, undefined, models?.models)})` }]} onChange={(v) => setAgent(c.id, { model: v, effort: "" })} />
+                    <Select aria-label={`${c.name}'s effort in this project`} value={mine?.effort ?? ""} disabled={!mine?.model} onChange={(ev) => setAgent(c.id, { effort: ev.target.value })}>
+                      <option value="">default effort</option>
+                      {efforts.map((e) => <option key={e} value={e}>{e}</option>)}
+                    </Select>
+                  </div>
+                );
+              })}
+            </FieldGroup>
           </div>
-        </details>
+        </Disclosure>
 
-        {error && <div className="form-error" role="alert">{error}</div>}
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={saving}>{saving ? "Saving…" : project ? "Save" : "Create project"}</button>
-        </div>
+        {error && <Banner tone="bad" title={error} />}
+      </form>
     </Dialog>
   );
 }

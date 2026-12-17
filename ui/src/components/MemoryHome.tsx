@@ -12,7 +12,7 @@ import { cx } from "../utils/format.ts";
 import { MemoryRail } from "./MemoryRail.tsx";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Icon } from "./bits.tsx";
+import { Button } from "../parts/parts.tsx";
 import { ZoneBoundary } from "./ErrorBoundary.tsx";
 import { PageTabs, type PageTab } from "./PageTabs.tsx";
 import { WikiHome } from "./Wiki.tsx";
@@ -44,7 +44,7 @@ export function MemoryHome({ S, tab, member, page, setView, refresh, mapFull = f
           <h2>Memory</h2>
           <div className="meta">What the {w("crew")} starts each run knowing: {lines} {lines === 1 ? "line" : "lines"} remembered, and the {w("camp")}'s wiki.</div>
         </div>
-        <div className="proj-actions"><button type="button" className="btn small" title="How memory is looked after: tidying and suggestions" onClick={onOpenSettings}><Icon name="gear" /> Settings</button></div>
+        <div className="proj-actions"><Button small icon="gear" title="How memory is looked after: tidying and suggestions" onClick={onOpenSettings}>Settings</Button></div>
       </header>
       <PageTabs label="Memory" tabs={TABS} value={tab} onChange={(t) => setView({ kind: "memory", tab: t, ...(t === "member" && member ? { member } : {}) })} />
       <div className="page-panel" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>

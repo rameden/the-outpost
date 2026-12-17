@@ -236,6 +236,6 @@ test("any note can become a checklist: its lines turn into items", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Checklist" }));
   expect(screen.getByText("This note has no checklist yet.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Turn its lines into items" }));
-  expect(screen.getByRole("list", { name: "Checklist" }).textContent).toBe("TagDeploy");
+  expect([...screen.getByRole("list", { name: "Checklist" }).querySelectorAll("li")].map((li) => li.textContent!.trim())).toEqual(["Tag", "Deploy"]);
   expect(screen.getByRole("checkbox", { name: "Tag" })).toBeTruthy();
 });

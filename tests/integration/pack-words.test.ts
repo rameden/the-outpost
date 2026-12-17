@@ -22,10 +22,11 @@ const ALLOWED = new Set([
   "src/routes/router.ts: Missing or wrong camp token", // the x-camp-token header, by name
   "src/routes/crew.routes.ts: The Quartermaster already sends the crew.", // an answer the scan never saw while it sat in src/server.ts; kept word for word by the move to a route table, to be written with w() after it
   "src/services/outposts/ui-files.service.ts: Mission control", // a default; its caller passes word("Hq")
-  // The Parts Catalog's parts that say the Guild's words themselves (Drawer, CrewBar, StatusStack, FindingsDock,
-  // CutOff, AskCard). The page draws only CrewBar, and gives it the pack's own (its label, and each member's line,
-  // so "At camp" is never the part's). The others take the pack's words (as Composer and SendButton do, with
-  // `words`) in the catalog before they're wired in, and their lines here go then (notes/parts-catalog-plan.md).
+  // The Parts Catalog's parts that say the Guild's words themselves (CrewBar, StatusStack, FindingsDock,
+  // CutOff, AskCard). The page draws CrewBar and gives it the pack's own (its label, and each member's line,
+  // so "At camp" is never the part's); Drawer takes the pack's words now, as Composer and SendButton do with
+  // `words`. The others take them in the catalog before they're wired in, and their lines here go then
+  // (notes/parts-catalog-plan.md).
   "ui/src/parts/parts.tsx: At camp",
   "ui/src/parts/parts.tsx: Say it to the crew now: they read it on their next step, without waiting for the expedition to finish",
   "ui/src/parts/parts.tsx: Quests out",

@@ -58,21 +58,21 @@ test("a new crew member: the handle follows the name, and what you fill in is se
   render(<CrewDialog member={null} onClose={() => {}} onSaved={onSaved} />);
   const d = screen.getByRole("dialog", { name: "New crew member" });
   fireEvent.click(within(d).getByRole("button", { name: "Add to the crew" }));
-  expect(within(d).getByRole("alert").textContent).toBe("Give the crew member a name.");
+  expect(within(d).getByRole("alert").querySelector("b")!.textContent).toBe("Give the crew member a name.");
   fireEvent.change(within(d).getByLabelText(/^Name/), { target: { value: "Map Maker" } });
   expect((within(d).getByLabelText(/^Handle/) as HTMLInputElement).value).toBe("mapmaker");
   expect(within(d).getByText("You'll message them with @mapmaker.")).toBeTruthy();
   fireEvent.change(within(d).getByLabelText("Icon (an emoji)"), { target: { value: "🗺️" } });
-  fireEvent.click(within(d).getByRole("button", { name: "green" }));
+  fireEvent.click(within(d).getByRole("radio", { name: "green" }));
   fireEvent.change(within(d).getByLabelText(/^What they're for/), { target: { value: "Diagrams: draws maps of codebases." } });
   fireEvent.change(within(d).getByLabelText(/^How they work/), { target: { value: "Start from the entry points." } });
   // Reading the web and being able to change things: allowed, with a warning.
-  expect(within(d).queryByRole("note")).toBeNull();
+  expect(within(d).queryByRole("status")).toBeNull();
   fireEvent.click(within(d).getByLabelText(/Search the web/));
   fireEvent.change(within(d).getByLabelText("Write files"), { target: { value: "project" } });
-  expect(within(d).getByRole("note").textContent).toMatch(/reads the web and can also change things/);
+  expect(within(d).getByRole("status").textContent).toMatch(/reads the web and can also change things/);
   fireEvent.change(within(d).getByLabelText("Write files"), { target: { value: "outputs" } });
-  expect(within(d).queryByRole("note")).toBeNull();
+  expect(within(d).queryByRole("status")).toBeNull();
   fireEvent.click(within(d).getByRole("button", { name: "Add to the crew" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(posts).toEqual([{ path: "/api/crew", body: { action: "add", member: {
