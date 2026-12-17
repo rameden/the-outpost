@@ -190,6 +190,9 @@
 .lazy-wait.inline { position: static; padding: 16px; place-items: start; }
 .clamp { font-size: 13px; color: var(--muted); margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; cursor: pointer; }
 .clamp.open { -webkit-line-clamp: unset; display: block; }
+/* The way to open it from the keyboard: the catalog's Show more, under the words. */
+.clamp-more { display: inline-flex; align-items: center; gap: 3px; margin-top: 2px; font-weight: 500; }
+.clamp-more > .pc-icon { width: 14px; height: 14px; }
 .clamp b { color: var(--text); font-weight: 600; }
 .card-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
 .inbox-note { display: flex; gap: 10px; align-items: center; justify-content: space-between; }

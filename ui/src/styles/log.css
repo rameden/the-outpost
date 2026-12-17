@@ -4,8 +4,9 @@
    that folds away, when each call was made, and the Result box. */
 
 .lg-meta { font: 12px/1.5 var(--mono); color: var(--faint); }
-/* The chip a row keeps from the feed for where its quest works (Nodes.tsx), beside the catalog's tags. */
-.pc-qrow__what > .quest-tree { display: inline-block; margin-left: 8px; vertical-align: baseline; }
+/* Where a row's quest works (Nodes.tsx): the catalog's Tag, beside the row's own tags. Its branch reads as code, without code's box. */
+.pc-qrow__what > .pc-tag { margin-left: 8px; vertical-align: baseline; }
+.pc-qrow__what > .pc-tag code { font: 600 11px/1 var(--mono); color: inherit; background: none; padding: 0; border: 0; }
 
 /* What stays under a row whether it's open or not (the page a stretch is on), and what a closed
    row's step has said once opened from its line (Updates.tsx): set in as the row's body is. */

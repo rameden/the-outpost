@@ -8,11 +8,9 @@ import { treeImageUrl } from "../services/api.service.ts";
 
 import { say } from "../services/bus.service.ts";
 import { languageOf } from "../utils/code.ts";
-import { cx } from "../utils/format.ts";
-import { Icon } from "../components/bits.tsx";
-import { CAMP_FILES, isImage, kindOf, sizeText } from "../components/Files.tsx";
+import { CAMP_FILES, isImage, sizeText } from "../components/Files.tsx";
 import { isMarkdown } from "../components/FileViewer.tsx";
-import { Button } from "../parts/parts.tsx";
+import { Button, Plate } from "../parts/parts.tsx";
 import type { FileNode } from "./reducer.ts";
 
 // What the card calls a file: "Markdown", "TypeScript"… or, for a name we don't know, its extension.
@@ -40,30 +38,24 @@ export function FileCard({ file }: { file: FileNode }) {
   const open = () => say({ do: "open-file", path: file.path });
   const [gone, setGone] = useState(false);
   const picture = gone ? null : pictureUrl(file.path);
-  const text = (
-    <span className="art-text">
-      <span className="art-name">{name}</span>
-      <span className="art-meta">
-        {file.change === "created" ? "Created" : "Updated"} · {typeOf(name)} · {sizeText(file.bytes)}
-        {folder && <> · <span className="art-where">{folder}</span></>}
-      </span>
-    </span>
+  // The catalog's Plate: the file's name as its title, the one button at the head's right, and the
+  // facts about it as the quiet line under. A picture sits between the two.
+  const facts = (
+    <div className="pc-plate__body art-meta">
+      {file.change === "created" ? "Created" : "Updated"} · {typeOf(name)} · {sizeText(file.bytes)}
+      {folder && <> · <span className="art-where">{folder}</span></>}
+    </div>
   );
   // A click anywhere on the card opens the file. The button is what the keyboard and a screen reader
   // reach: it has no click of its own, the card's is the one that's heard.
   const opens = <Button small aria-label={`Open ${name}, ${file.change === "created" ? "created" : "updated"} by ${file.who}`}>{isMarkdown(name) ? "Read" : "Open"}</Button>;
-  if (picture) return (
-    <div className="artifact art-shot" title={`Open ${file.path}`} onClick={open}>
-      {/* (bytes in the address: a picture taken again under the same name is fetched again) */}
-      <img src={`${picture}&v=${file.bytes}`} alt={name} loading="lazy" onError={() => setGone(true)} />
-      <span className="art-foot">{text}{opens}</span>
-    </div>
-  );
   return (
-    <div className={cx("artifact", `fk-${kindOf(name, false)}`)} title={`Open ${file.path}`} onClick={open}>
-      <span className="art-icon" aria-hidden="true"><Icon name={isImage(name) ? "image" : "file"} /></span>
-      {text}
-      {opens}
+    <div className={picture ? "artifact art-shot" : "artifact"} title={`Open ${file.path}`} onClick={open}>
+      <Plate title={name} action={opens}>
+        {/* (bytes in the address: a picture taken again under the same name is fetched again) */}
+        {picture && <img src={`${picture}&v=${file.bytes}`} alt={name} loading="lazy" onError={() => setGone(true)} />}
+        {facts}
+      </Plate>
     </div>
   );
 }

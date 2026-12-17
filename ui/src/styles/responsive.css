@@ -76,14 +76,10 @@
 .fb-eval-done { flex-direction: column; align-items: flex-start; gap: 2px; }
 .exp-foot .foot-actions { margin-left: auto; display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
 .exp-changes { border-top: 1px solid var(--border); padding: 10px 16px 14px; }
-.exp-changes ul { list-style: none; margin: 0 0 8px; padding: 0; font-size: 13px; display: grid; gap: 3px; }
-.exp-changes li code { overflow-wrap: anywhere; }
-.exp-changes .chg { display: inline-block; min-width: 62px; color: var(--muted); }
-pre.diff { white-space: pre; overflow: auto; max-height: 460px; background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; margin: 0; font-size: 12px; line-height: 1.45; }
-pre.diff .add { color: var(--good); background: var(--good-soft); display: block; }
-pre.diff .del { color: var(--bad); background: var(--bad-soft); display: block; }
-pre.diff .hunk { color: var(--info); display: block; }
-pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
+/* Its files (the catalog's ChangedFiles), then each file's Diff, in a box that scrolls when they run long. */
+.exp-changes > .pc-files { margin-bottom: 8px; }
+.exp-diffs { display: grid; gap: 8px; max-height: 460px; overflow: auto; }
+.exp-diffs > div { display: grid; gap: 4px; min-width: 0; }
 .reply-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-2); font-size: 13px; color: var(--muted); }
 /* What the page says back to you, above the message box (StatusLine.tsx). */
 /* Where the status line (StatusLine.tsx, the catalog's) sits: above the message box, as wide as it. */

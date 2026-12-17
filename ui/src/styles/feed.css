@@ -59,11 +59,6 @@
 .pc-plan-card i { font-style: normal; }
 .pc-plan-card > .trail-loose { position: static; padding: 8px 10px 2px; background: none; }
 /* A quest's own worktree: its branch and what became of it. A plain square-cornered box, so the state colour is a straight edge. */
-.quest-tree { flex: none; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/1.2 var(--sans); padding: 2px 6px; border: 1px solid var(--border); border-radius: 0; color: var(--muted); }
-.quest-tree code { font: 600 11px/1 var(--mono); color: inherit; background: none; padding: 0; }
-.quest-tree.working { border-bottom: 2px solid var(--accent); }
-.quest-tree.merged { border-bottom: 2px solid var(--good); }
-.quest-tree.kept { border-bottom: 2px solid var(--bad); color: var(--text); }
 .exp-body:empty { display: none; }
 .exp-reply > :first-child { border-top: 0; }
 .exp-wait { color: var(--faint); font-size: 14px; }
@@ -107,27 +102,16 @@
 .browsing-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
 .browsing-says { font-size: 13px; color: var(--muted); }
 .browsing-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-/* A file the crew wrote: a card under the message, set in from the avatars like the tool lines. */
-.artifact {
-  display: flex; align-items: center; gap: 12px; margin-left: 40px; width: min(440px, calc(100% - 40px));
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface);
-  font: inherit; color: var(--text); text-align: left; cursor: pointer;
-  transition: border-color .12s ease, background-color .12s ease;
-}
-.artifact:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
-/* A picture the crew made (a screenshot): shown in the card, over its name. */
-.artifact.art-shot { flex-direction: column; align-items: stretch; gap: 8px; width: min(560px, calc(100% - 40px)); padding: 8px; }
-.art-shot img { display: block; align-self: flex-start; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: var(--radius-xs); border: 1px solid var(--border); background: var(--surface-2); }
-.art-foot { display: flex; align-items: center; gap: 12px; padding: 0 4px 2px; }
-.art-icon {
-  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm);
-  color: var(--fk, var(--muted)); background: color-mix(in srgb, var(--fk, var(--muted)) 14%, var(--surface));
-}
-.art-icon .icon { width: 20px; height: 20px; }
-.art-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.art-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.art-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.art-where { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+/* A file the crew wrote: the catalog's Plate under the message, set in from the avatars like the tool
+   lines. The whole card opens the file (FileCard.tsx), so it answers the pointer as one thing. */
+.artifact { margin-left: 40px; width: min(440px, calc(100% - 40px)); cursor: pointer; }
+.artifact:hover > .pc-plate { border-color: var(--border-strong); }
+.artifact .pc-plate__title { overflow-wrap: anywhere; }
+.art-meta { font: 12px/1.5 var(--sans); color: var(--muted); overflow-wrap: anywhere; }
+.art-where { font-family: var(--mono); color: var(--faint); }
+/* A picture the crew made (a screenshot): shown in the card, between its name and its facts. */
+.artifact.art-shot { width: min(560px, calc(100% - 40px)); }
+.art-shot img { display: block; max-width: calc(100% - 24px); max-height: 360px; object-fit: contain; margin: 0 12px 8px; border-radius: var(--radius-xs); border: 1px solid var(--border); background: var(--surface-2); }
 
 
 

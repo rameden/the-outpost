@@ -760,6 +760,9 @@ tsx = swap(tsx, 'export function Sheet({ title, no, meta, onClose, side = "right
   'export function Sheet({ title, no, meta, onClose, side = "right", width = 480, actions, tabs, foot, modal, closeLabel, closeTitle, children }: SheetProps) {', "Sheet's signature");
 tsx = swap(tsx, '          {actions}\n          <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />\n        </header>\n        {tabs}\n        <div className="pc-sheet__body">',
   '          {actions}\n          <Button variant="quiet" icon="x" aria-label={closeLabel ?? "Close"} title={closeTitle} onClick={onClose} />\n        </header>\n        {tabs}\n        <div className="pc-sheet__body">', "Sheet's Close");
+// Sheet: a width in CSS's own words as well as px (the feed's side panel is min(380px, 42%)).
+tsx = swap(tsx, "  /** Width in px. Default 480. */\n  width?: number;\n  /** Buttons in the head, before Close. */",
+  "  /** Width in px. Default 480. App patch (parts-sync.ts): or a CSS width. */\n  width?: number | string;\n  /** Buttons in the head, before Close. */", "Sheet's width");
 // Terminal: the app's xterm in place of the lines, each tab's tooltip, icon and buttons beside it (lock, close),
 // more in the head after the tabs (the crew's processes, quick actions), New's name, the app's own button in
 // place of Close (it hides the panel, and the shells go on), and no tab picked.
