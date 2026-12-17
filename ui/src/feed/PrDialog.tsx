@@ -65,7 +65,7 @@ export function PrDialog({ w, expId, onClose, onDone }: {
   return createPortal(
     <Layer>
       <Dialog title={existing ? `Update pull request #${existing.number}` : "Open a pull request"} width={760} onClose={onClose} closeOnScrim={!edited}
-        onSubmit={(ev) => { ev.preventDefault(); void go(); }}
+        onSubmit={() => void go()}
         foot={<>
           <Button variant="quiet" onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!draft || busy || !title.trim() || !!who?.problem}>{busy ? "Working…" : existing ? "Update the pull request" : "Push and open it"}</Button>

@@ -3,6 +3,7 @@
 // change a part in the catalog, then run the script, so the two stay one design. Each part draws with the
 // pc-* classes in styles/parts.css and the tokens in styles/tokens.css and palettes.css, so it follows
 // data-theme and data-palette with no props. What the catalog doesn't have yet: notes/parts-catalog-plan.md.
+// Catalog version 1797483743-d1f8.
 
 import * as React from "react";
 import { cx } from "../utils/format.ts";
@@ -964,31 +965,40 @@ export interface DialogProps {
   children: React.ReactNode;
   /** Close on a click on the scrim. Default true. */
   closeOnScrim?: boolean;
-  /** App patch (parts-sync.ts). The dialog is a form: Enter in a one-line field sends it, and so does a submit button at the foot. */
-  onSubmit?: (ev: React.FormEvent) => void;
+  /** A muted line beside the title, cut short with an ellipsis: what the dialog is about. Shown where no is not given. */
+  sub?: React.ReactNode;
+  /** The big kind, for a task in steps: 760 by 680, a ruled head and foot, and a body that scrolls between them. */
+  wide?: boolean;
+  /** Under the head and over the body, such as a Stepper. */
+  top?: React.ReactNode;
+  /** Makes the dialog a form: Enter in a field, or a submit button in the foot, calls this. */
+  onSubmit?: () => void;
   /** App patch (parts-sync.ts). Its width in px where 520 is too narrow: a long text to read over. Never wider than the window. */
   width?: number;
 }
 
 /** A plate that floats over a faded page for one short task. Focus goes in when it opens, Tab stays inside it, and Escape closes it. A dialog opened from a dialog stacks on top: only the top one takes Escape and the keyboard, the ones under it go inert, and closing it hands focus back to the button in the one below. */
-export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, onSubmit, width }: DialogProps) {
+export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, sub, wide, top, onSubmit, width }: DialogProps) {
   const box = React.useRef<HTMLElement>(null);
-  const Box = (onSubmit ? "form" : "section") as "section"; // App patch (parts-sync.ts): a form when it's given onSubmit
   const id = React.useId();
   const depth = useModal(box, onClose);
+  const Box: any = onSubmit ? "form" : "section";
   React.useEffect(() => {
-    const first = box.current?.querySelector<HTMLElement>("input, textarea, select, [contenteditable='true'], button:not([aria-label='Close'])");
+    const first = box.current?.querySelector<HTMLElement>("[data-autofocus]") ?? box.current?.querySelector<HTMLElement>(".pc-dialog__body :is(input, textarea, select, [contenteditable='true'], button)") ?? box.current?.querySelector<HTMLElement>("input, textarea, select, [contenteditable='true'], button:not([aria-label='Close'])");
     (first ?? box.current)?.focus();
   }, []);
   return (
     <>
       <div className="pc-scrim" data-depth={depth || undefined} style={{ zIndex: modalZ(depth, 0) }} onClick={closeOnScrim ? onClose : undefined} />
-      <Box ref={box} className="pc-dialog" data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined }} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onSubmit={onSubmit}>
-        <header className="pc-dialog__head">
+      <Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined /* App patch (parts-sync.ts) */ }} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}
+        onSubmit={onSubmit ? (e: React.FormEvent) => { e.preventDefault(); onSubmit(); } : undefined}>
+        <header className={cx("pc-dialog__head", no !== undefined && "pc-dialog__head--no")}>
+          {no !== undefined && <span className="pc-no">{no}</span>}
           <h2 className="pc-dialog__title" id={id}>{title}</h2>
-          {no !== undefined ? <span className="pc-no">{no}</span> : <span />}
-          <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />
+          {no !== undefined ? null : sub ? <span className="pc-dialog__sub">{sub}</span> : <span />}
+          <Button variant="quiet" icon="x" aria-label="Close" title="Close (Esc)" onClick={onClose} />
         </header>
+        {top}
         <div className="pc-dialog__body">{children}</div>
         {foot && <footer className="pc-dialog__foot">{foot}</footer>}
       </Box>
@@ -3480,9 +3490,9 @@ export interface StepperProps {
   label?: string;
   /** Lets people go back to a done step. */
   onStep?: (index: number) => void;
-  /** App patch (parts-sync.ts): the furthest step reached. Every step is a button, and those past it are disabled. */
+  /** The furthest step they've been to, from 0. With onStep, any step up to it can be gone back to, even one after the current. */
   reached?: number;
-  /** App patch (parts-sync.ts): no step can be pressed just now. */
+  /** App patch (parts-sync.ts): no step can be pressed just now. Given at all, every step is a button, and those past reached are disabled. */
   disabled?: boolean;
 }
 
@@ -3497,8 +3507,8 @@ export function Stepper({ steps, current, orientation = "horizontal", label = "P
         const said = state === "done" ? "done" : state === "current" ? "current" : state === "blocked" ? "blocked" : "not started";
         return (
           <li key={i} className="pc-stepper__item" data-state={state} aria-current={state === "current" ? "step" : undefined}>
-            {onStep && (reached !== undefined || state === "done")
-              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (reached !== undefined && i > reached)} onClick={() => onStep(i)}>{mark}{words}<span className="pc-sr">, {said}</span></button>
+            {onStep && (disabled !== undefined || (i !== current && (state === "done" || (reached !== undefined && i <= reached))))
+              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (disabled !== undefined && reached !== undefined && i > reached)} onClick={() => onStep(i)}>{mark}{words}<span className="pc-sr">, {said}</span></button>
               : <>{mark}{words}<span className="pc-sr">, {said}</span></>}
           </li>
         );
@@ -4698,6 +4708,540 @@ export function SettingsListRow({ title, note, control, fold, children }: Settin
       {control && <div className="pc-setlist__control">{control}</div>}
       {children && <div className="pc-setlist__wide">{children}</div>}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-105 Wizard: a task in steps, such as starting a ticket
+// ---------------------------------------------------------------------------
+
+export interface WizardProps {
+  title: React.ReactNode;
+  /** A muted line beside the title: the ticket's summary once one is picked. */
+  sub?: React.ReactNode;
+  /** The steps' names: Ticket, Details, Where, Who, Start. */
+  steps: string[];
+  /** The step shown, from 0. */
+  step: number;
+  /** The furthest step reached, from 0: any step up to it can be gone back to. Default: step. */
+  reached?: number;
+  onStep: (index: number) => void;
+  onClose: () => void;
+  /** The last step's button, and Enter on it. */
+  onFinish: () => void;
+  /** The last step's button. Default "Start". */
+  finishLabel?: React.ReactNode;
+  /** Whether this step is filled in enough to go on. Default true. */
+  canNext?: boolean;
+  /** While the last step runs: every button but Close waits, and Close waits too. */
+  busy?: boolean;
+  /** A line in bad over the foot. */
+  error?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+/** A Dialog in its wide kind with a Stepper under the head: Back on the left, then Cancel and "Next: Details" in the foot. Enter goes to the next step; on the last one it does onFinish. Each step's body is yours. */
+export function Wizard({ title, sub, steps, step, reached = step, onStep, onClose, onFinish, finishLabel = "Start", canNext = true, busy, error, children }: WizardProps) {
+  const last = step === steps.length - 1;
+  const submit = () => { if (busy) return; if (last) onFinish(); else if (canNext) onStep(step + 1); };
+  const close = () => { if (!busy) onClose(); };
+  return (
+    <Dialog wide title={title} sub={sub} onClose={close} onSubmit={submit} closeOnScrim={false}
+      top={<div className="pc-wizard__steps"><Stepper steps={steps.map(label => ({ label }))} current={step} reached={reached} onStep={busy ? undefined : onStep} label="Steps" /></div>}
+      foot={<>
+        {error && <p className="pc-wizard__error" role="alert">{error}</p>}
+        {step > 0 && <Button className="pc-wizard__back" disabled={busy} onClick={() => onStep(step - 1)}>Back</Button>}
+        <Button variant="quiet" disabled={busy} onClick={close}>Cancel</Button>
+        <Button variant="primary" type="submit" disabled={busy || !canNext} onClick={(e: React.MouseEvent) => { e.preventDefault(); submit(); }}>{last ? finishLabel : `Next: ${steps[step + 1]}`}</Button>
+      </>}>
+      {children}
+    </Dialog>
+  );
+}
+
+export interface PickRow {
+  id: string;
+  /** A key in mono: OP-3, APP-123. */
+  code?: React.ReactNode;
+  title: React.ReactNode;
+  /** Quiet words under the title: To do · High. */
+  meta?: React.ReactNode;
+}
+
+export interface PickGroup {
+  /** The group's heading: Yours, Jira, Linear. */
+  label?: React.ReactNode;
+  rows: PickRow[];
+  /** Said when it has no rows. */
+  empty?: React.ReactNode;
+  /** Still asking: bones in place of the rows, with these words read out. */
+  loading?: string;
+}
+
+export interface PickListProps {
+  /** The list's name, read out. */
+  label: string;
+  groups: PickGroup[];
+  /** The picked row's id. */
+  value?: string;
+  onPick: (id: string) => void;
+  /** With onQuery, a search row on top. */
+  query?: string;
+  onQuery?: (q: string) => void;
+  placeholder?: string;
+  /** What the search box is called, read out. */
+  searchLabel?: string;
+}
+
+/** A search row over grouped rows to pick one from, each a key, a title and a quiet line. The picked row has a 2px accent edge. Down from the search moves into the list, and Up and Down move along it. */
+export function PickList({ label, groups, value, onPick, query, onQuery, placeholder, searchLabel = "Search" }: PickListProps) {
+  const list = React.useRef<HTMLDivElement>(null);
+  const rows = () => [...(list.current?.querySelectorAll<HTMLElement>(".pc-picklist__row") ?? [])];
+  const move = (e: React.KeyboardEvent, from: number) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const all = rows(); if (!all.length) return;
+    e.preventDefault();
+    const n = from + (e.key === "ArrowDown" ? 1 : -1);
+    if (n < 0) (list.current?.parentElement?.querySelector<HTMLElement>(".pc-picklist__search input"))?.focus();
+    else all[Math.min(n, all.length - 1)].focus();
+  };
+  let i = -1;
+  return (
+    <div className="pc-picklist">
+      {onQuery && (
+        <label className="pc-picklist__search">
+          <Icon name="search" />
+          <input aria-label={searchLabel} placeholder={placeholder} value={query ?? ""} autoComplete="off" spellCheck={false}
+            onChange={e => onQuery(e.target.value)} onKeyDown={e => move(e, -1)} />
+        </label>
+      )}
+      <div ref={list} className="pc-picklist__list" role="listbox" aria-label={label}>
+        {groups.map((g, gi) => (
+          <div key={gi} role="group" aria-label={typeof g.label === "string" ? g.label : undefined}>
+            {g.label && <div className="pc-picklist__label" aria-hidden="true">{g.label}</div>}
+            {g.loading ? <Skeleton label={g.loading}><Bone w="85%" /><Bone w="70%" /><Bone w="78%" /></Skeleton>
+              : !g.rows.length ? g.empty && <p className="pc-picklist__empty">{g.empty}</p>
+              : g.rows.map(r => {
+                const at = ++i;
+                return (
+                  <button key={r.id} type="button" role="option" aria-selected={r.id === value} className={cx("pc-picklist__row", r.id === value && "pc-picklist__row--on")}
+                    onClick={() => onPick(r.id)} onKeyDown={e => move(e, at)}>
+                    {r.code && <span className="pc-picklist__code">{r.code}</span>}
+                    <span className="pc-picklist__title">{r.title}</span>
+                    {r.meta && <span className="pc-picklist__meta">{r.meta}</span>}
+                  </button>
+                );
+              })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export interface CriteriaItem { text: string; on: boolean }
+
+export interface CriteriaListProps {
+  items: CriteriaItem[];
+  onChange: (items: CriteriaItem[]) => void;
+  /** In an empty row. */
+  placeholder?: string;
+  /** The button that adds a row. Default "Add one". */
+  addLabel?: string;
+}
+
+/** A list of lines to tick and reword, such as what "done" means for a ticket: a check and a field on each row, and a button to add one. A row left unticked is kept but not used. */
+export function CriteriaList({ items, onChange, placeholder = "What has to be true when it's done", addLabel = "Add one" }: CriteriaListProps) {
+  const set = (i: number, c: Partial<CriteriaItem>) => onChange(items.map((x, j) => (j === i ? { ...x, ...c } : x)));
+  return (
+    <div className="pc-criteria">
+      <ul className="pc-criteria__list">
+        {items.map((c, i) => (
+          <li key={i} className={cx(!c.on && "pc-criteria__off")}>
+            <input type="checkbox" className="pc-check" checked={c.on} aria-label={`Include: ${c.text || "this one"}`} onChange={e => set(i, { on: e.target.checked })} />
+            <Input aria-label={`Criterion ${i + 1}`} value={c.text} placeholder={placeholder} onChange={e => set(i, { text: e.target.value })} />
+          </li>
+        ))}
+      </ul>
+      <Button variant="quiet" small icon="plus" onClick={() => onChange([...items, { text: "", on: true }])}>{addLabel}</Button>
+    </div>
+  );
+}
+
+export interface WorkCardProps {
+  icon: IconName;
+  /** The project's or folder's name. */
+  name: React.ReactNode;
+  /** What it's on, beside the name: a branch in code, "not used". */
+  now?: React.ReactNode;
+  /** The now line is a change from how it stands (a new branch): it's underlined in accent. */
+  changed?: boolean;
+  /** A small tag after the name: read-only. */
+  tag?: React.ReactNode;
+  /** With onUse, a switch: whether it's used at all. Off, the card's edge is dashed. */
+  on?: boolean;
+  onUse?: (on: boolean) => void;
+  /** With onFold, the head is a button that opens and closes the card, as the project card does to show its list. */
+  open?: boolean;
+  onFold?: () => void;
+  /** A line under the head: why there's nothing to choose. */
+  note?: React.ReactNode;
+  /** A stronger edge, for the card the others hang from. */
+  lead?: boolean;
+  /** Usually WorkPick rows in a radiogroup. */
+  children?: React.ReactNode;
+}
+
+/** Where the work happens, as a card: an icon, the name and what it's on; a switch to use it or not; and under it the choices, such as your checkout or a new worktree. */
+export function WorkCard({ icon, name, now, changed, tag, on = true, onUse, open, onFold, note, lead, children }: WorkCardProps) {
+  const label = typeof name === "string" ? name : undefined;
+  const inner = <><Icon name={icon} /><span className="pc-workcard__name">{name}</span>{now && <span className={cx("pc-workcard__now", changed && "pc-workcard__now--changed")}>{now}</span>}</>;
+  return (
+    <section className={cx("pc-workcard", !on && "pc-workcard--off", lead && "pc-workcard--lead")} role="group" aria-label={label}>
+      <div className="pc-workcard__head">
+        {onFold
+          ? <button type="button" className="pc-workcard__fold" aria-expanded={!!open} onClick={onFold}>{inner}<Icon name={open ? "chevronUp" : "chevron"} /></button>
+          : <div className="pc-workcard__fold">{inner}</div>}
+        {tag && <small className="pc-workcard__tag">{tag}</small>}
+        {onUse && <Toggle kind="switch" className="pc-workcard__use" checked={on} role="switch" onChange={e => onUse(e.target.checked)} label={<span className="pc-sr">Use {label ?? "this"}</span>} />}
+      </div>
+      {note && <p className="pc-workcard__note">{note}</p>}
+      {children}
+    </section>
+  );
+}
+
+/** A group of WorkPick rows: one choice of how, or which. */
+export function WorkChoices({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="pc-workchoices" role="radiogroup" aria-label={label}>{children}</div>;
+}
+
+/** One choice in a WorkCard: a radio dot and its name, with an optional field after it (the new branch's name). */
+export function WorkPick({ on, name, title, onPick, after }: { on: boolean; name: React.ReactNode; title?: string; onPick: () => void; after?: React.ReactNode }) {
+  return (
+    <div className={cx("pc-workpick", after != null && "pc-workpick--with")}>
+      <button type="button" role="radio" aria-checked={on} className="pc-workpick__btn" title={title} onClick={onPick}>
+        <span className="pc-workpick__dot" aria-hidden="true" /><span>{name}</span>
+      </button>
+      {after}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-106 Project dialog parts: folders, pinned references and the crew's models, as the app's
+// ProjectDialog asks for them
+// ---------------------------------------------------------------------------
+
+export interface FolderRow {
+  /** The folder's short name: the link's name, or the folder's own. */
+  name: string;
+  /** The full path on disk, shown under the name in mono. */
+  path?: string;
+  access: "read" | "write";
+  /** A quiet word after the access tag: linked when you save. */
+  note?: React.ReactNode;
+  /** The link is gone from the camp: the row says so and its name goes quiet. */
+  missing?: boolean;
+}
+
+export interface FolderListProps {
+  folders: FolderRow[];
+  /** With it, each row has an X that takes it out. */
+  onRemove?: (index: number) => void;
+  label?: string;
+  /** What shows when there are no folders. */
+  empty?: React.ReactNode;
+}
+
+/** The folders a project is about: one row each, the name, the access as a tag, the path under it, and an X. */
+export function FolderList({ folders, onRemove, label = "Folders", empty = "No folders yet." }: FolderListProps) {
+  if (!folders.length) return <p className="pc-folders__empty">{empty}</p>;
+  return (
+    <ul className="pc-folders" aria-label={label}>
+      {folders.map((f, i) => (
+        <li key={f.path ?? f.name} className={cx("pc-folders__row", f.missing && "pc-folders__row--missing")}>
+          <Icon name="folder" />
+          <span className="pc-folders__main">
+            <span className="pc-folders__top">
+              <span className="pc-folders__name">{f.name}</span>
+              <span className="pc-tag">{f.missing ? "not linked any more" : f.access === "write" ? "can edit" : "read-only"}</span>
+              {f.note && <span className="pc-folders__note">{f.note}</span>}
+            </span>
+            {f.path && <code className="pc-folders__path" title={f.path}>{f.path}</code>}
+          </span>
+          {onRemove && <IconButton icon="x" label={`Remove ${f.name}`} onClick={() => onRemove(i)} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface FolderAddProps {
+  path: string;
+  onPath: (path: string) => void;
+  access: "read" | "write";
+  onAccess: (access: "read" | "write") => void;
+  /** Add the typed path. Enter in the path does the same, without sending the dialog's form. */
+  onAdd: () => void;
+  /** Open the system's folder picker. */
+  onChoose?: () => void;
+  choosing?: boolean;
+  onCancel?: () => void;
+  /** App patch (parts-sync.ts). The pack's words: { crew: "staff" }. */
+  words?: PackWords;
+}
+
+/** Linking a new folder: pick it or type its path, say whether the crew can edit it, Add. Drawn as a dashed box under the list. */
+export function FolderAdd({ path, onPath, access, onAccess, onAdd, onChoose, choosing, onCancel, words }: FolderAddProps) {
+  const pw = packWords(words);
+  return (
+    <div className="pc-folderadd" role="group" aria-label="Link a folder">
+      <div className="pc-folderadd__row">
+        {onChoose && <Button small icon="folder" disabled={choosing} onClick={onChoose}>{choosing ? "Choosing…" : "Choose…"}</Button>}
+        <Input className="pc-folderadd__path" aria-label="Folder path" value={path} placeholder="/Users/you/Projects/site" spellCheck={false} autoComplete="off"
+          onChange={e => onPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (path.trim()) onAdd(); } }} />
+        <Button small disabled={!path.trim()} onClick={onAdd}>Add</Button>
+      </div>
+      <div className="pc-folderadd__row">
+        <Segmented label={`What the ${pw.crew} can do in it`} value={access} onChange={onAccess}
+          options={[{ value: "write", label: "Can edit" }, { value: "read", label: "Read-only" }]} />
+        {onCancel && <Button variant="quiet" small onClick={onCancel}>Cancel</Button>}
+      </div>
+    </div>
+  );
+}
+
+export interface RefListProps {
+  items: string[];
+  onChange: (items: string[]) => void;
+  label?: string;
+  placeholder?: string;
+}
+
+const isWebRef = (s: string) => /^https?:\/\//i.test(s);
+
+/** Pinned references: files the crew is shown and web addresses they can fetch, one row each, with a box to pin another. Pasting several lines pins each. */
+export function RefList({ items, onChange, label = "Pinned references", placeholder = "links/app/docs/architecture.md or https://…" }: RefListProps) {
+  const [draft, setDraft] = React.useState("");
+  const add = (text = draft) => {
+    const fresh = text.split("\n").map(s => s.trim()).filter(s => s && !items.includes(s));
+    if (fresh.length) onChange([...items, ...Array.from(new Set(fresh))]);
+    setDraft("");
+  };
+  return (
+    <div className="pc-refs">
+      {items.length > 0 && (
+        <ul className="pc-refs__list" aria-label={label}>
+          {items.map((r, i) => (
+            <li key={r}>
+              <Icon name={isWebRef(r) ? "globe" : "file"} />
+              <code title={r}>{r}</code>
+              <span className="pc-refs__kind">{isWebRef(r) ? "to fetch" : "shown"}</span>
+              <IconButton icon="x" label={`Unpin ${r}`} onClick={() => onChange(items.filter((_, j) => j !== i))} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="pc-wizard__row">
+        <Input aria-label="Pin a file or web address" value={draft} placeholder={placeholder} spellCheck={false} autoComplete="off"
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+          onPaste={e => { const t = e.clipboardData.getData("text"); if (t.includes("\n")) { e.preventDefault(); add(draft + t); } }} />
+        <Button small icon="pin" disabled={!draft.trim()} onClick={() => add()}>Pin</Button>
+      </div>
+    </div>
+  );
+}
+
+export interface ModelRowProps {
+  crew: Crew;
+  name: React.ReactNode;
+  /** The model and effort selects. */
+  children: React.ReactNode;
+}
+
+/** One crew member's model in a project: their ring and name, then the selects. Rows line up in a column. */
+export function ModelRow({ crew, name, children }: ModelRowProps) {
+  return (
+    <div className="pc-modelrow" role="group" aria-label={typeof name === "string" ? name : undefined}>
+      <span className="pc-modelrow__who"><Avatar crew={crew} size={22} />{name}</span>
+      {children}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-107 Form rows from the app's own dialogs: crew members, tickets, theme packs, commits
+// ---------------------------------------------------------------------------
+
+/** The seven colours a crew member of your own can take, as the app has them (CREW_COLORS). */
+export const OWN_CREW_SWATCHES: Swatch[] = [
+  { value: "teal", label: "Teal", color: "#3c8f9f" }, { value: "rose", label: "Rose", color: "#c2577a" },
+  { value: "blue", label: "Blue", color: "#4a7fd6" }, { value: "gold", label: "Gold", color: "#b8902a" },
+  { value: "green", label: "Green", color: "#4f9a6a" }, { value: "violet", label: "Violet", color: "#8a6fd6" },
+  { value: "slate", label: "Slate", color: "#7d8794" },
+];
+
+/** A box for one emoji: square, centred, a little larger than the words around it. */
+export const EmojiInput = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
+  function EmojiInput({ className, maxLength = 8, ...rest }, ref) {
+    return <input {...rest} ref={ref} maxLength={maxLength} className={cx("pc-input pc-emojiinput", className)} />;
+  });
+
+/** A handle box: an @ that isn't typed, then the handle in mono. Locked, it reads as plain text in a box. */
+export const HandleInput = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
+  function HandleInput({ className, ...rest }, ref) {
+    return (
+      <span className={cx("pc-handle", rest.disabled && "pc-handle--locked", className)}>
+        <span className="pc-handle__at" aria-hidden="true">@</span>
+        <input {...rest} ref={ref} spellCheck={false} autoCapitalize="off" autoComplete="off" className="pc-handle__box" />
+      </span>
+    );
+  });
+
+export interface CheckItem {
+  id: string;
+  label: React.ReactNode;
+  /** A quiet line under it: what it costs, what it asks first. */
+  detail?: React.ReactNode;
+  checked: boolean;
+  /** In place of the box: a select or a switch that sets it more finely. */
+  control?: React.ReactNode;
+  disabled?: boolean;
+}
+
+export interface CheckListProps {
+  label: string;
+  items: CheckItem[];
+  onChange: (id: string, checked: boolean) => void;
+  /** Under the list, set in: a warning that goes with what's ticked. */
+  children?: React.ReactNode;
+}
+
+/** A list of things to switch on, one row each: the box, the words, and a quiet line under them. A row can carry a select in place of the box. */
+export function CheckList({ label, items, onChange, children }: CheckListProps) {
+  return (
+    <div className="pc-checklist" role="group" aria-label={label}>
+      {items.map(it => it.control ? (
+        <div key={it.id} className="pc-checklist__row pc-checklist__row--ctl">
+          <span className="pc-checklist__words"><span className="pc-checklist__label">{it.label}</span>{it.detail && <span className="pc-checklist__detail">{it.detail}</span>}</span>
+          {it.control}
+        </div>
+      ) : (
+        <label key={it.id} className="pc-checklist__row">
+          <input type="checkbox" className="pc-check" checked={it.checked} disabled={it.disabled} onChange={e => onChange(it.id, e.target.checked)} />
+          <span className="pc-checklist__words"><span className="pc-checklist__label">{it.label}</span>{it.detail && <span className="pc-checklist__detail">{it.detail}</span>}</span>
+        </label>
+      ))}
+      {children}
+    </div>
+  );
+}
+
+export interface NameGridRow {
+  id: string;
+  /** What it renames, on the left: Quartermaster, camp. */
+  label: React.ReactNode;
+  value: string;
+  placeholder?: string;
+  /** With it, an emoji box before the name. */
+  emoji?: string;
+  emojiPlaceholder?: string;
+  maxLength?: number;
+}
+
+export interface NameGridProps {
+  label: string;
+  rows: NameGridRow[];
+  onChange: (id: string, patch: { value?: string; emoji?: string }) => void;
+  /** Two columns of rows where there's room: for short words. */
+  columns?: 1 | 2;
+}
+
+/** Names for things, one row each: what it renames on the left, then an emoji and the new name. The old name shows as the box's placeholder. */
+export function NameGrid({ label, rows, onChange, columns = 1 }: NameGridProps) {
+  return (
+    <div className={cx("pc-namegrid", columns === 2 && "pc-namegrid--2")} role="group" aria-label={label}>
+      {rows.map(r => (
+        <div key={r.id} className={cx("pc-namegrid__row", r.emoji !== undefined && "pc-namegrid__row--emoji")}>
+          <span className="pc-namegrid__label">{r.label}</span>
+          {r.emoji !== undefined && <EmojiInput aria-label={`Icon for ${typeof r.label === "string" ? r.label : r.id}`} value={r.emoji} placeholder={r.emojiPlaceholder} onChange={e => onChange(r.id, { emoji: e.target.value })} />}
+          <Input aria-label={`Name for ${typeof r.label === "string" ? r.label : r.id}`} value={r.value} placeholder={r.placeholder} maxLength={r.maxLength ?? 24} onChange={e => onChange(r.id, { value: e.target.value })} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export interface DraftTicket {
+  title: string;
+  criteria: string[];
+  description?: React.ReactNode;
+  keep: boolean;
+}
+
+export interface DraftListProps {
+  drafts: DraftTicket[];
+  onChange: (index: number, patch: Partial<DraftTicket>) => void;
+}
+
+/** Tickets drafted from a note or a plan, to keep or drop: a box, the title to reword, and a line that opens what done means. Dropped rows go quiet. */
+export function DraftList({ drafts, onChange }: DraftListProps) {
+  const [open, setOpen] = React.useState<number | null>(null);
+  return (
+    <ul className="pc-drafts">
+      {drafts.map((d, i) => {
+        const id = `pc-draft-${i}`;
+        return (
+          <li key={i} className={cx("pc-drafts__row", !d.keep && "pc-drafts__row--off")}>
+            <input type="checkbox" className="pc-check" aria-label={`File “${d.title || "this one"}”`} checked={d.keep} onChange={e => onChange(i, { keep: e.target.checked })} />
+            <div className="pc-drafts__main">
+              <Input aria-label={`Title of ticket ${i + 1}`} value={d.title} maxLength={200} onChange={e => onChange(i, { title: e.target.value })} />
+              <button type="button" className="pc-drafts__more" aria-expanded={open === i} aria-controls={id} onClick={() => setOpen(open === i ? null : i)}>
+                <Icon name={open === i ? "chevron" : "chevronRight"} />
+                {d.criteria.length ? `${d.criteria.length} ${d.criteria.length === 1 ? "criterion" : "criteria"}` : "No criteria"}{d.description ? " and a description" : ""}
+              </button>
+              {open === i && (
+                <div className="pc-drafts__body" id={id}>
+                  {d.criteria.length > 0 && <ul className="pc-crit">{d.criteria.map((c, j) => <li key={j}>{c}</li>)}</ul>}
+                  {d.description && <div className="pc-drafts__desc">{d.description}</div>}
+                </div>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** A caution that goes with what's ticked above it: an amber edge and the shield, in plain words. */
+export function WarnNote({ children }: { children: React.ReactNode }) {
+  return <div className="pc-warnnote" role="note"><Icon name="shield" /><span>{children}</span></div>;
+}
+
+export interface ScribeNoteProps {
+  /** writing: the Scribe is at it. waiting: it's queued. used: its draft is in the box. ready: it's done but you've edited, so it waits for Use. failed: why, and the first draft stands. */
+  state: "writing" | "waiting" | "used" | "ready" | "failed";
+  /** For ready: put the Scribe's draft in. */
+  onUse?: () => void;
+  /** For failed: why. */
+  why?: React.ReactNode;
+}
+
+/** A quiet line under a box the Scribe writes into (a commit message, a pull request): what it's doing, and Use when it's done but you've edited. */
+export function ScribeNote({ state, onUse, why }: ScribeNoteProps) {
+  const words = state === "writing" ? "The Scribe is writing this from the diff and your skills. It changes when it's done, unless you've edited it."
+    : state === "waiting" ? "The Scribe is waiting its turn to write this. It changes when it's done, unless you've edited it."
+    : state === "used" ? "Written by the Scribe from the diff. Read it over."
+    : state === "ready" ? "The Scribe's draft is ready. You've edited this one, so it wasn't swapped in."
+    : <>{why ?? "The Scribe couldn't write this just now."} The first draft stands.</>;
+  return (
+    <p className={cx("pc-scribenote", (state === "writing" || state === "waiting") && "pc-scribenote--busy")} role="status">
+      <Avatar crew="scribe" size={22} />
+      <span>{words}{state === "ready" && onUse && <> <LinkButton inherit icon={false} onClick={onUse}>Use the Scribe's draft</LinkButton></>}</span>
+    </p>
   );
 }
 

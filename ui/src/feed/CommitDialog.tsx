@@ -41,7 +41,7 @@ export function CommitDialog({ w, expId, branch, changed, paths, onClose, onDone
   const what = paths ? (paths.length === 1 ? "the 1 file you picked" : `the ${paths.length} files you picked`) : changed === 1 ? "the 1 changed file" : `all ${changed} changed files`;
   return createPortal(
     <Layer>
-      <Dialog title={`Commit to ${branch}`} onClose={onClose} onSubmit={(ev) => { ev.preventDefault(); void go(); }}
+      <Dialog title={`Commit to ${branch}`} onClose={onClose} onSubmit={() => void go()}
         foot={<>
           <Button variant="quiet" onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={busy || !message.trim()}>{busy ? "Committing…" : "Commit"}</Button>
