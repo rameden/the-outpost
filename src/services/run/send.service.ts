@@ -60,7 +60,13 @@ export async function sendMessage(body: Sent): Promise<Answer> {
 // Resume on the page comes here, and so does the outpost itself for a run a restart cut off
 // (queue.service.ts: restoreQueue), so the two start the same run. said: what was sent with it, if
 // anything was. auto: the outpost is doing it, and how many times in a row that makes for this work.
-export const PICK_UP = "Pick up where this left off and finish the job. Check what's already done before redoing anything.";
+// A run a trigger or a scheduled job started had nobody there: its plan went ahead without a card,
+// and what needs a yes was refused. Its Resume, the outpost's or yours, carries that on (the run's
+// turn keeps `by` across a restart), since it carries on a transcript that began from an issue's or
+// a job's text that nobody looked at. A message you type into that conversation is yours: it is
+// attended, as any reply is.
+export const startedUnattended = (by: string | undefined): by is string => !!by && /^(trigger|job):/.test(by);
+export const PICK_UP ="Pick up where this left off and finish the job. Check what's already done before redoing anything.";
 const NOTHING_SAID = fields(SENT)({});
 export async function resumeCutOff(id: string, o: { said?: Sent; auto?: number } = {}): Promise<Answer> {
   // A run that's still going (or waiting its turn) has nothing to pick up: a second run beside it would only get in its way.
@@ -208,6 +214,8 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   if (aside || (takeOver && body.model === undefined)) model = undefined; // (the chat's model was the chat's, not his)
   const where = { project: project.id, links, ...(without.length ? { without } : {}), ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}), ...(model ? { model } : {}) };
   const isNew = !replyTo;
+  const resumes = !!resume && replyTo === resume;
+  const by = resumes ? turnOf(resume)?.by : undefined;
   // A plain chat: outside any project, a message with no @ goes to a model and nobody else (no
   // Quartermaster, no plan, no quests). A reply in one stays one. Asking for a worktree, or
   // starting from a ticket, is asking for work to be done, so that still goes to the crew.
@@ -217,7 +225,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   const request: SentRequest = {
     kind: plain ? "chat" : target && target.id !== "quartermaster" ? "direct" : "expedition",
     ...(target && target.id !== "quartermaster" ? { to: target.id } : {}), ...(direct ? { named: direct[1] } : {}),
-    text, attachments, ...(replyTo ? { replyTo } : {}), ...(resume && replyTo === resume ? { resume: true } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
+    text, attachments, ...(replyTo ? { replyTo } : {}), ...(resumes ? { resume: true } : {}), ...(startedUnattended(by) ? { by, unattended: true } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
     isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
     ...(held ? { plan: held } : {}), ...(step ? { step } : {}), ...(aside ? { aside } : {}), editable: !held && !step && !resume && !aside, ...(hookContext ? { hookContext } : {}),
   };
