@@ -1,7 +1,7 @@
 // The runs that used memory, down the map's left side, newest first. Pick one and the map shows
 // only the lines it used; pick more and theirs join them. The rest of the map steps back (it isn't
 // taken away) until you show it all again.
-import { Icon } from "../components/bits.tsx";
+import { Button, IconButton, LinkButton } from "../parts/parts.tsx";
 import { cx, plural, when } from "../utils/format.ts";
 import type { GraphNode, GraphRun } from "../types/camp.ts";
 
@@ -20,8 +20,8 @@ export function RunsPanel({ runs, picked, byId, classOf, onToggle, onClear, onCl
     <aside className="con-runs" aria-label="Runs that used memory">
       <header>
         <h3>Runs</h3>
-        {picked.size > 0 && <button type="button" className="linkish" title="Back to the whole map (Esc)" onClick={onClear}>Show all</button>}
-        <button type="button" className="con-tool" title="Hide the runs (R)" aria-label="Hide the runs" onClick={onClose}><Icon name="x" /></button>
+        {picked.size > 0 && <LinkButton icon={false} inherit title="Back to the whole map (Esc)" onClick={onClear}>Show all</LinkButton>}
+        <IconButton icon="x" label="Hide the runs" title="Hide the runs (R)" onClick={onClose} />
       </header>
       {runs.length === 0 ? (
         <p className="con-runs-says">No run has used a line that's on the map yet. When one does it's listed here, and picking it shows only the lines it used.</p>
@@ -35,13 +35,13 @@ export function RunsPanel({ runs, picked, byId, classOf, onToggle, onClear, onCl
             const places = [...new Set(r.lines.flatMap((id) => { const n = byId.get(id); return n ? [n.where] : []; }))];
             return (
               <li key={r.id}>
-                <button type="button" className="con-run" aria-pressed={picked.has(r.id)} onClick={() => onToggle(r.id)}>
+                <Button className="con-run" aria-pressed={picked.has(r.id)} onClick={() => onToggle(r.id)}>
                   <b>{runName(r)}</b>
                   <span>
                     <time dateTime={r.time}>{when(r.time)}</time> · {r.lines.length} {plural(r.lines.length, "line")}
                     <i className="con-dots" aria-hidden="true">{places.slice(0, 6).map((w) => <i key={w} className={cx("con-dot", classOf(w))} />)}</i>
                   </span>
-                </button>
+                </Button>
               </li>
             );
           })}
