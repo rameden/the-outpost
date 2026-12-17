@@ -38,16 +38,8 @@
 .proj-row .pc-meta { flex: none; }
 .done .pc-btn.proj-row { background: none; }
 .done .proj-row-title { color: var(--muted); font-weight: 500; }
-.proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-/* A card: the catalog's Button where it opens something (a project, a ticket, a wiki page), and a plain
-   block where it doesn't (Today's tickets, a card still loading). */
-.proj-card, .pc-btn.proj-card { display: grid; gap: 6px; align-content: start; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); text-align: left; color: var(--text); min-height: 120px; transition: border-color .12s, box-shadow .12s, transform .12s; }
-.pc-btn.proj-card { justify-items: start; justify-content: stretch; font-weight: 400; white-space: normal; }
-.proj-card:hover, .pc-btn.proj-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
-@media (prefers-reduced-motion: reduce) { .proj-card:hover, .pc-btn.proj-card:hover { transform: none; } }
-.proj-card b { font-size: 15px; font-weight: 600; }
-.proj-card code { color: var(--muted); }
+/* A project or a wiki page as a Plate (ProjectsOverview.tsx, Wiki.tsx): its folders and its description, three lines at most. */
+.proj-plate .pc-plate__body { display: grid; gap: var(--space-1); }
+.proj-plate code { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .proj-card-desc { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.proj-card .pc-meta { align-self: end; }
-.proj-card .meta { margin: 0; align-self: end; }
 

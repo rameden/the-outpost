@@ -27,8 +27,8 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { cx, plural, when } from "../utils/format.ts";
 import { isWriting, loadNotes, newNote, openNote, suggestIdeas, titleOf, useNotes } from "../stores/notes.store.ts";
 import type { Note } from "../types/camp.ts";
-import { Drawer, Empty } from "./bits.tsx";
-import { Banner, Button, IconButton, Input, LinkButton, Pill, Rail } from "../parts/parts.tsx";
+import { Drawer } from "./bits.tsx";
+import { Banner, Button, EmptyState, IconButton, Input, LinkButton, Pill, Plate, PlateBody, Rail } from "../parts/parts.tsx";
 import type { RailSide } from "./Zones.tsx";
 import { NoteEditor } from "./NoteEditor.tsx";
 import { checklistOf } from "../../../src/shared/checklist.ts";
@@ -92,31 +92,29 @@ export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach,
               {unkept > 0 && !thinking && <LinkButton icon={false} title="Clear out the suggestions you haven't kept (they won't be suggested again) and ask for others" onClick={() => ideas(true)}>Replace the {unkept} you haven't kept</LinkButton>}
               {came && <span className="pc-meta" role="status">{came}</span>}
             </div>
-            {!loaded ? <div className="notes-empty">Opening…</div>
+            {!loaded ? <div className="notes-empty"><EmptyState quiet title="Opening…" /></div>
               : !notes.length ? (
                 <div className="notes-empty">
-                  <Empty title="Nothing noted yet.">
+                  <EmptyState no="NOTES 00" title="Nothing noted yet.">
                     Write things down here as you work: what to ask next, a decision, a command worth keeping. Select text in the thread to add it to a note, or press Note under an answer.
                     <br /><span>Notes are yours. The {w("crew")} sees one only when you put it in a message.</span>
-                  </Empty>
+                  </EmptyState>
                 </div>
-              ) : !shown.length ? <div className="notes-empty">Nothing matches. <LinkButton icon={false} inherit onClick={() => setWords("")}>Show them all</LinkButton></div>
+              ) : !shown.length ? <div className="notes-empty"><EmptyState quiet title="Nothing matches."><LinkButton icon={false} inherit onClick={() => setWords("")}>Show them all</LinkButton></EmptyState></div>
               : (
                 <div className="notes-list" role="list" aria-label={`${notes.length} ${plural(notes.length, "note")}`}>
                   {shown.map((n) => (
                     <div key={n.id} role="listitem">
-                      <Button className={cx("note-card", n.idea && !n.idea.kept && "suggested")} onClick={() => openNote(n.id)}>
-                        <b>{titleOf(n)}</b>
-                        {excerpt(n) && <span className="note-card-text">{excerpt(n)}</span>}
-                        {(n.idea && !n.idea.kept || isWriting(n) || n.ticket || checklistOf(n.text).total > 0) && (
-                          <span className="note-card-tags">
-                            <ChecklistTag note={n} />
-                            {n.idea && !n.idea.kept && <Pill tone="live">Suggested</Pill>}
-                            {isWriting(n) ? <Pill>Ticket being written</Pill> : n.ticket && <Pill>Has a ticket</Pill>}
-                          </span>
-                        )}
-                        <small>{when(n.updated)}{n.from ? ` · from ${n.from.title || "a conversation"}` : ""}</small>
-                      </Button>
+                      <Plate className={cx("plate-opens note-plate", n.idea && !n.idea.kept && "suggested")}
+                        title={<LinkButton icon={false} inherit className="opens-title" onClick={() => openNote(n.id)}>{titleOf(n)}</LinkButton>}
+                        foot={<>
+                          <ChecklistTag note={n} />
+                          {n.idea && !n.idea.kept && <Pill tone="live">Suggested</Pill>}
+                          {isWriting(n) ? <Pill>Ticket being written</Pill> : n.ticket && <Pill>Has a ticket</Pill>}
+                          <span className="pc-meta">{when(n.updated)}{n.from ? ` · from ${n.from.title || "a conversation"}` : ""}</span>
+                        </>}>
+                        {excerpt(n) && <PlateBody><span className="note-card-text">{excerpt(n)}</span></PlateBody>}
+                      </Plate>
                     </div>
                   ))}
                 </div>

@@ -159,7 +159,8 @@ test("plans you approved to start later wait on Home, and Start carries on their
   const props = show();
   const ready = (await screen.findByText("Ready to start · 1")).closest("section")!;
   expect(ready.textContent).toContain("Migrate the settings page");
-  expect(ready.textContent).toContain("2 steps · web · approved");
+  expect(ready.textContent).toContain("2 steps · web");
+  expect(ready.textContent).toContain("approved"); // when, at the Held row's right
   expect(within(ready).getByText(/Warden reviews/)).toBeTruthy(); // the plan, folded under its line
   expect(screen.getByRole("status").textContent).toMatch(/One plan you approved is ready to start when you are\./);
   fireEvent.click(within(ready).getByRole("button", { name: "Migrate the settings page" }));
@@ -173,9 +174,9 @@ test("your tickets, what's upcoming and your notes are part of it; the numbers a
   camp({ "/api/home": page() });
   const props = show();
   const tickets = (await screen.findByText("Your tickets · 1")).closest("section")!;
-  // A card, as on the Tickets page: the key and Jira's status on top, the summary, then where it stands here.
-  expect(within(tickets).getByText("MP-544").className).toBe("jira-key");
-  expect(within(tickets).getByText("In Progress").className).toContain("pill");
+  // A Plate, as every record is: the summary as its title, the key as its number, Jira's status as its stamp, then where it stands here.
+  expect(within(tickets).getByText("MP-544").className).toBe("pc-no");
+  expect(within(tickets).getByText("In Progress").className).toContain("pc-stamp");
   expect(within(tickets).getByText("pull request #7 changes requested")).toBeTruthy();
   fireEvent.click(within(tickets).getByRole("button", { name: "MP-544 Open button" }));
   expect(props.setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "c1" });
@@ -183,9 +184,9 @@ test("your tickets, what's upcoming and your notes are part of it; the numbers a
 
   const upcoming = screen.getByText("Upcoming · 2").closest("section")!;
   // Cards too: a ticket nothing has picked up, with Jira's status on top, and a scheduled job with when it runs.
-  expect(within(upcoming).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["MP-1HighTo DoNext upStart…", "Scheduledwiki-digestRuns by itself, weekdays 08:00"]);
-  expect(within(upcoming).getByText("MP-1").className).toBe("jira-key");
-  expect(within(upcoming).getByText("To Do").className).toContain("pill");
+  expect(within(upcoming).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["Next upMP-1To DoStart…High", "wiki-digestScheduledRuns by itself, weekdays 08:00"]);
+  expect(within(upcoming).getByText("MP-1").className).toBe("pc-no");
+  expect(within(upcoming).getByText("To Do").className).toContain("pc-stamp");
   fireEvent.click(within(upcoming).getByRole("button", { name: /^Start: / }));
   expect(props.onStartTicket).toHaveBeenCalledWith({ key: "MP-1", summary: "Next up" });
 
@@ -214,9 +215,9 @@ test("tickets someone else has are their own section and sentence, and an old on
     camp({ "/api/home": page({ brief: { ...brief, tickets: [old], others } }) });
     show();
     const mine = (await screen.findByText("Your tickets · 1")).closest("section")!;
-    expect(within(mine).getByText("quiet for 6 months")).toBeTruthy();
+    expect(within(mine).getByText(/quiet for 6 months/)).toBeTruthy();
     const theirs = screen.getByText("Waiting on others · 2").closest("section")!;
-    expect(within(theirs).getAllByRole("listitem").map((r) => r.querySelector(".jira-card-top")!.textContent)).toEqual(["MP-77HighCode Review", "MP-78quiet for 5 monthsDeployment Ready"]);
+    expect(within(theirs).getAllByRole("listitem").map((r) => [r.querySelector(".pc-no")!.textContent, r.querySelector(".pc-stamp")!.textContent, r.querySelector(".pc-plate__foot")!.textContent])).toEqual([["MP-77", "Code Review", "High · with someone else"], ["MP-78", "Deployment Ready", "quiet for 5 months · with someone else"]]);
     expect(within(theirs).queryByRole("button", { name: /^Start: / })).toBeNull(); // nothing to start: it's with someone else
   } finally { vi.useRealTimers(); }
 });
@@ -427,7 +428,7 @@ test("a missing Claude sign-in is said plainly on Today, with Check again and th
   const refresh = vi.fn(), onOpenSettings = vi.fn();
   const camp1 = { runtime: "claude-code", login: { ok: false, problem: "Claude Code isn't signed in. Run `claude` in a terminal and sign in." }, providers: [] } as unknown as CampState;
   render(<RunsOn S={camp1} refresh={refresh} onOpenSettings={onOpenSettings} />);
-  const box = screen.getByRole("alert", { name: "What the crew runs on" });
+  const box = within(screen.getByRole("region", { name: "What the crew runs on" })).getByRole("alert");
   expect(within(box).getByText("The crew can't work yet: the Claude sign-in is missing.")).toBeTruthy();
   expect(box.textContent).toContain("Claude Code isn't signed in. Run `claude` in a terminal and sign in. When you've signed in, press Check again.");
   fireEvent.click(within(box).getByRole("button", { name: "Check again" }));
@@ -442,7 +443,7 @@ test("a missing API key is said plainly on Today, with the way to add one or to 
   const onOpenSettings = vi.fn();
   const noKey = { runtime: "api", login: null, anthropic: { connected: false }, providers: [{ id: "openai", connected: false }] } as unknown as CampState;
   const { rerender } = render(<RunsOn S={noKey} refresh={() => {}} onOpenSettings={onOpenSettings} />);
-  const box = screen.getByRole("alert", { name: "What the crew runs on" });
+  const box = within(screen.getByRole("region", { name: "What the crew runs on" })).getByRole("alert");
   expect(within(box).getByText("The crew can't work yet: there's no API key.")).toBeTruthy();
   expect(within(box).getByRole("button", { name: "Use my Claude subscription" })).toBeTruthy();
   fireEvent.click(within(box).getByRole("button", { name: "Add an API key" }));
@@ -464,10 +465,10 @@ test("Today carries the notice above everything else, and not on an earlier day'
   camp({ "/api/home": page(), "/api/brief": { ...brief, day: "2026-11-12" } });
   const noKey = { ...S, runtime: "api", login: null, anthropic: { connected: false }, providers: [] } as unknown as CampState;
   const props = show({ S: noKey, onOpenSettings: vi.fn() });
-  const box = await screen.findByRole("alert", { name: "What the crew runs on" });
+  const box = within(await screen.findByRole("region", { name: "What the crew runs on" })).getByRole("alert");
   fireEvent.click(within(box).getByRole("button", { name: "Add an API key" }));
   expect(props.onOpenSettings).toHaveBeenCalledWith("models");
   fireEvent.change(screen.getByRole("combobox", { name: "Which day's brief" }), { target: { value: "2026-11-12" } });
   await screen.findByText("The brief for 11/12/2026.");
-  expect(screen.queryByRole("alert", { name: "What the crew runs on" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "What the crew runs on" })).toBeNull();
 });

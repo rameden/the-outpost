@@ -37,7 +37,7 @@ import type { View } from "../feed/conversation.ts";
 import { OfferCard } from "../settings/OfferCard.tsx";
 import type { Brief, BriefLine, CampState, HomePage } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { Button, Disclosure, LinkButton, Pill, Select } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Held, LinkButton, Pill, Plate, PlateBody, Select, Stamp } from "../parts/parts.tsx";
 import type { TicketStart } from "./JiraPage.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
@@ -106,13 +106,9 @@ export function RunsOn({ S, refresh, onOpenSettings }: { S: CampState; refresh?:
     setBusy(false);
   };
   return (
-    <section className="home-setup" role="alert" aria-label={`What the ${w("crew")} runs on`}>
-      <b>{signIn ? `The ${w("crew")} can't work yet: the Claude sign-in is missing.` : `The ${w("crew")} can't work yet: there's no API key.`}</b>
-      <p>{signIn
-        ? <>{signIn} When you've signed in, press Check again.</>
-        : <>The {w("camp")} is set to run on the API, and no key is saved for Anthropic or any other provider. Add one, or run the {w("crew")} on your Claude subscription instead.</>}</p>
-      <div className="home-setup-actions">
-        {signIn
+    <section className="home-setup" aria-label={`What the ${w("crew")} runs on`}>
+      <Banner tone="bad" title={signIn ? `The ${w("crew")} can't work yet: the Claude sign-in is missing.` : `The ${w("crew")} can't work yet: there's no API key.`}
+        actions={signIn
           ? <>
             <Button small variant="primary" disabled={busy} onClick={() => void again()}>{busy ? "Checking…" : "Check again"}</Button>
             <Button small onClick={() => onOpenSettings?.("models")}>Use an API key instead</Button>
@@ -120,9 +116,12 @@ export function RunsOn({ S, refresh, onOpenSettings }: { S: CampState; refresh?:
           : <>
             <Button small variant="primary" onClick={() => onOpenSettings?.("models")}>Add an API key</Button>
             <Button small onClick={() => void switchRuntime("claude-code", refresh ?? (() => {}))}>Use my Claude subscription</Button>
-          </>}
-      </div>
-      {note && <div className="form-error" role="alert">{note}</div>}
+          </>}>
+        {signIn
+          ? <>{signIn} When you've signed in, press Check again.</>
+          : <>The {w("camp")} is set to run on the API, and no key is saved for Anthropic or any other provider. Add one, or run the {w("crew")} on your Claude subscription instead.</>}
+      </Banner>
+      {note && <Banner tone="bad" title={note} />}
     </section>
   );
 }
@@ -200,7 +199,8 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   // A newcomer's page, so it offers something to try: nothing is waiting, and there's no brief yet
   // or nothing has ever been asked (the morning brief writes itself, so a brief alone isn't a sign of use).
   const blank = !!home && !day && !held.length && !inbox.waiting && !found.length && (!home.brief || !S.history.conversations.length);
-  const status = (c: { status: string }) => <Pill tone={c.status === "done" ? "done" : c.status === "running" ? "live" : "bad"}>{c.status === "done" ? "Finished" : c.status === "running" ? "Running" : said(c.status)}</Pill>;
+  // Where a conversation stands, as the mark before a plate's title: Finished, Running, or what stopped it.
+  const mark = (c: { status: string }): Mark => ({ status: c.status === "done" ? "done" : c.status === "running" ? "run" : "fail", statusLabel: c.status === "done" ? "Finished" : c.status === "running" ? "Running" : said(c.status) });
 
   const section = (title: string, lines: BriefLine[], hint?: string) => !!lines.length && (
     <section>
@@ -223,31 +223,30 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     </section>
   );
 
-  // Cards in the Tickets page's grid (TicketsPage.tsx), for your tickets, what's upcoming and your recent work: a
-  // key and where it stands on top, the title, then a line on it with its link and its one next step. A card with
+  // Cards for your tickets, what's upcoming and your recent work: each the catalog's Plate, as every record in the
+  // app is. The key is its number, where the tracker has it a Stamp (or, for a conversation, the mark before its
+  // title), its one next step the button in its head, and a line on it with its link in the foot. A card with
   // somewhere to go opens it from anywhere on the card; the link and the step sit above that.
-  type Card = { id: string; tag?: string; meta?: string; pill?: ReactNode; title: string; name?: string; open?: () => void; foot?: string; url?: string; urlTitle?: string; line?: BriefLine };
-  const card = (c: Card) => (
-    <li className={cx("proj-card jira-card home-card", c.open && "opens")} key={c.id}>
-      <span className="jira-card-top">
-        {c.tag && <span className="jira-key">{c.tag}</span>}
-        {c.meta && <span className="meta">{c.meta}</span>}
-        {c.pill}
-      </span>
-      {c.open
-        ? <LinkButton icon={false} inherit className="home-card-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</LinkButton>
-        : <b className="home-card-title">{c.title}</b>}
-      <span className="home-card-foot">
-        <span className="meta">{c.foot}</span>
-        {c.url && <a className="home-line-out" href={c.url} target="_blank" rel="noopener noreferrer" title={c.urlTitle} aria-label={`Open ${c.name ?? c.title} in a new tab`}><Icon name="link" /></a>}
-        {c.line?.act && !day && <Button small disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</Button>}
-      </span>
-    </li>
-  );
+  type Mark = { status: "done" | "run" | "fail"; statusLabel: string };
+  type Card = { id: string; tag?: string; meta?: string; stamp?: ReactNode; mark?: Mark; title: string; name?: string; open?: () => void; foot?: string; url?: string; urlTitle?: string; line?: BriefLine };
+  const card = (c: Card) => {
+    const words = [c.meta, c.foot].filter(Boolean).join(" · ");
+    return (
+      <li key={c.id}>
+        <Plate className={cx(c.open && "plate-opens")} no={c.tag || undefined} status={c.mark?.status} statusLabel={c.mark?.statusLabel} stamp={c.stamp}
+          title={c.open ? <LinkButton icon={false} inherit className="opens-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</LinkButton> : c.title}
+          action={c.line?.act && !day && <Button small disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</Button>}
+          foot={(words || c.url) && <>
+            <span className="pc-meta">{words}</span>
+            {c.url && <a className="home-line-out" href={c.url} target="_blank" rel="noopener noreferrer" title={c.urlTitle} aria-label={`Open ${c.name ?? c.title} in a new tab`}><Icon name="link" /></a>}
+          </>} />
+      </li>
+    );
+  };
   const cards = (title: string, items: Card[], count = true) => !!items.length && (
     <section>
       <div className="section-label">{title}{count ? ` · ${items.length}` : ""}</div>
-      <ul className="proj-grid jira-grid home-cards">{items.map(card)}</ul>
+      <ul className="plate-grid home-cards">{items.map(card)}</ul>
     </section>
   );
   // A ticket's line says where its tracker has it ("In Progress · High") and, for one under way, where it stands here last.
@@ -255,10 +254,10 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     const [, key = "", summary = l.title] = /^([A-Z][A-Z0-9]+-\d+)\s+(.*)$/.exec(l.title) ?? [];
     const parts = l.says.split(" · "), here = underWay ? parts.pop() : undefined, [status, ...rest] = parts;
     const quiet = quietFor(l.changed, false);
-    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), pill: status && <Pill>{status}</Pill>, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
+    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), stamp: status && <Stamp>{status}</Stamp>, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
   };
   // A scheduled job: what it is, and when it runs.
-  const jobCard = (l: BriefLine): Card => ({ id: `job:${l.title}`, pill: <Pill>Scheduled</Pill>, title: l.title, foot: l.says, line: l });
+  const jobCard = (l: BriefLine): Card => ({ id: `job:${l.title}`, stamp: <Stamp>Scheduled</Stamp>, title: l.title, foot: l.says, line: l });
 
   return (<>
     <HomeSky ref={sky} />
@@ -280,7 +279,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
           <Button small disabled={busy === "brief"} title="Look at GitHub, Jira and Linear again and write today's brief now" onClick={rewrite}>{busy === "brief" ? "Writing…" : fresh ? "Write it again" : "Write today's brief"}</Button>
         </div>
       </header>
-      {note && <div className="meta bad" role="alert">{note}</div>}
+      {note && <Banner tone="bad" title={note} />}
       {home && !day && <KeptNote at={homeAt} error={homeError} />}
       {!day && <RunsOn S={S} refresh={refresh} onOpenSettings={onOpenSettings} />}
 
@@ -306,14 +305,9 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
       {last && !day && (
         <section>
           <div className="section-label">Where you left off</div>
-          <div className="home-last">
-            <span className="home-line-text">
-              <span className="home-last-title">{last.title}</span>
-              <span className="meta">{[nameOf(last.project), last.jira ?? last.linear, when(last.updated)].filter(Boolean).join(" · ")}</span>
-            </span>
-            {status(last)}
-            <Button small variant="primary" onClick={() => setView({ kind: "conversation", id: last.id })}>Pick it back up</Button>
-          </div>
+          <Plate title={last.title} {...mark(last)}
+            action={<Button small variant="primary" onClick={() => setView({ kind: "conversation", id: last.id })}>Pick it back up</Button>}
+            foot={<span className="pc-meta">{[nameOf(last.project), last.jira ?? last.linear, when(last.updated)].filter(Boolean).join(" · ")}</span>} />
         </section>
       )}
 
@@ -322,17 +316,17 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
           <div className="section-label">Ready to start · {held.length}</div>
           <div className="home-held-cards">
             {held.map((h) => (
-              <div className="home-last home-held" key={h.ask}>
-                <span className="home-line-text">
-                  <LinkButton icon={false} inherit className="home-last-title" title="Open its conversation" onClick={() => setView({ kind: "conversation", id: h.conversation })}>{h.title}</LinkButton>
-                  <span className="meta">{[h.steps ? `${h.steps} ${plural(h.steps, "step")}` : "", nameOf(h.project), `approved ${when(h.held)}`].filter(Boolean).join(" · ")}</span>
+              <Held key={h.ask}
+                title={<LinkButton icon={false} inherit className="home-held-title" title="Open its conversation" onClick={() => setView({ kind: "conversation", id: h.conversation })}>{h.title}</LinkButton>}
+                note={<>
+                  {[h.steps ? `${h.steps} ${plural(h.steps, "step")}` : "", nameOf(h.project)].filter(Boolean).join(" · ")}
                   <Disclosure summary="The plan"><div className="home-held-plan">{h.plan}</div></Disclosure>
-                </span>
-                <span className="home-held-actions">
-                  <Button small disabled={busy === `aside:${h.ask}`} aria-label={`Remove ${h.title}`} onClick={() => setRemoving(h)}>Remove</Button>
+                </>}
+                when={`approved ${when(h.held)}`}
+                actions={<>
                   <Button small variant="primary" disabled={busy === h.ask} aria-label={busy === h.ask ? undefined : `Start the plan for ${h.title}`} onClick={() => void startPlan(h)}>{busy === h.ask ? "Starting…" : "Start plan"}</Button>
-                </span>
-              </div>
+                  <Button small variant="quiet" disabled={busy === `aside:${h.ask}`} aria-label={`Remove ${h.title}`} onClick={() => setRemoving(h)}>Remove</Button>
+                </>} />
             ))}
           </div>
         </section>
@@ -406,15 +400,16 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
           {brief.yourNotes.length > 0 && (
             <section>
               <div className="section-label">Your notes · {brief.yourNotes.length}</div>
-              <div className="home-notes">
+              <ul className="plate-grid home-notes">
                 {brief.yourNotes.map((n) => (
-                  <Button key={n.id} className="home-note" title="Open this note" onClick={() => onOpenNote(n.id)}>
-                    <b>{n.title}</b>
-                    {n.text && n.text !== n.title && <span>{n.text}</span>}
-                    <span className="meta">{when(n.updated)}</span>
-                  </Button>
+                  <li key={n.id}>
+                    <Plate className="plate-opens note-plate" title={<LinkButton icon={false} inherit className="opens-title" title="Open this note" onClick={() => onOpenNote(n.id)}>{n.title}</LinkButton>}
+                      foot={<span className="pc-meta">{when(n.updated)}</span>}>
+                      {n.text && n.text !== n.title && <PlateBody><span className="note-card-text">{n.text}</span></PlateBody>}
+                    </Plate>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </section>
           )}
           {(brief.done.finished.length > 0 || brief.done.merged.length > 0) && (
@@ -444,12 +439,12 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
               </ul>
             </section>
           )}
-          {brief.notes.map((n) => <div className="meta bad" key={n}>{n}</div>)}
+          {brief.notes.map((n) => <Banner key={n} tone="wait" title={n} />)}
         </>
       )}
 
       {!day && cards("Recent work", recent.map((c) => ({
-        id: c.id, tag: c.jira ?? c.linear, meta: nameOf(c.project), pill: status(c), title: c.title,
+        id: c.id, tag: c.jira ?? c.linear, meta: nameOf(c.project), mark: mark(c), title: c.title,
         open: () => setView({ kind: "conversation", id: c.id }), foot: when(c.updated),
       })), false)}
     </div>

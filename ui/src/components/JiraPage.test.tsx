@@ -48,19 +48,22 @@ const state = (filter = MINE) => ({ jira: { connected: true, siteUrl: "https://t
   links: [{ name: "web", path: "/code/web", access: "write" }, { name: "docs", path: "/code/docs", access: "read" }] }) as unknown as CampState;
 const S = state();
 const show = () => { const onAttach = vi.fn(), refresh = vi.fn(), onStart = vi.fn(); const r = render(<JiraPage S={S} onAttach={onAttach} refresh={refresh} onStart={onStart} />); return { onAttach, refresh, onStart, ...r }; };
-const cards = () => [...document.querySelectorAll(".jira-card")].map((c) => c.querySelector(".jira-key")!.textContent);
+// Each ticket is a Plate; its key is the start of its title button's name.
+const keyOf = (c: Element) => c.querySelector("[data-key]")!.getAttribute("aria-label")!.split(":")[0];
+const cards = () => [...document.querySelectorAll(".ticket-plate")].map(keyOf);
+const plate = (name: string | RegExp) => screen.getByRole("button", { name }).closest(".pc-plate")!;
 
 test("the tickets the filter pulls in are cards, each with what you need at a glance", async () => {
   show();
   await waitFor(() => expect(cards()).toEqual(["MP-544", "MP-601", "MP-590"]));
   expect(calls.filter((c) => c.url.startsWith("/api/jira")).map((c) => c.url)).toEqual(["/api/jira/tickets"]);
-  const first = screen.getByRole("button", { name: "MP-544: Open button on file citations" });
+  const first = plate("MP-544: Open button on file citations");
   expect(first.textContent).toContain("Story");
   expect(first.textContent).toContain("In Progress");
   expect(first.textContent).toMatch(/High · Ryley · changed /);
   expect(first.querySelector(".pc-tag")?.textContent).toBe("web");
-  expect(first.querySelector(".pc-pill")?.className).toBe("pc-pill pc-pill--live");
-  expect(screen.getByRole("button", { name: /^MP-601/ }).textContent).toContain("Unassigned");
+  expect(first.querySelector(".pc-stamp")?.className).toBe("pc-stamp pc-stamp--run");
+  expect(plate(/^MP-601/).textContent).toContain("Unassigned");
   expect(screen.getByText("3 tickets")).toBeTruthy();
   expect(screen.getByText(/Jira: team\.atlassian\.net · Ryley A · read-only/)).toBeTruthy();
   expect(first.querySelector(".outpost-mark")).toBeNull(); // Mae's mark is for Mae's tickets
@@ -130,8 +133,8 @@ test("a card opens the whole ticket: its facts, description and comments, to att
 test("epics: a card says which epic it's in, and the cards can be grouped under their epics or narrowed to one", async () => {
   show();
   await waitFor(() => expect(cards().length).toBe(3));
-  expect(screen.getByRole("button", { name: /^MP-544/ }).querySelector(".jira-epic")!.textContent).toBe("MP-500 · Reports canvas");
-  expect(screen.getByRole("button", { name: /^MP-601/ }).querySelector(".jira-epic")).toBeNull();
+  expect(plate(/^MP-544/).querySelector(".jira-epic")!.textContent).toBe("MP-500 · Reports canvas");
+  expect(plate(/^MP-601/).querySelector(".jira-epic")).toBeNull();
 
   expect(screen.getByLabelText("Epic").previousElementSibling).toBe(screen.getByLabelText("Type")); // side by side, in one group
   fireEvent.change(screen.getByLabelText("Epic"), { target: { value: "jira:MP-500" } });
@@ -141,9 +144,9 @@ test("epics: a card says which epic it's in, and the cards can be grouped under 
   fireEvent.change(screen.getByLabelText("Epic"), { target: { value: "" } });
 
   fireEvent.click(screen.getByRole("button", { name: "Group by epic" }));
-  const sections = () => [...document.querySelectorAll(".jira-section")].map((sec) => `${sec.getAttribute("aria-label")} → ${[...sec.querySelectorAll(".jira-card .jira-key")].map((k) => k.textContent).join(",")}`);
+  const sections = () => [...document.querySelectorAll(".jira-section")].map((sec) => `${sec.getAttribute("aria-label")} → ${[...sec.querySelectorAll(".ticket-plate")].map(keyOf).join(",")}`);
   expect(sections()).toEqual(["MP-500: Reports canvas → MP-544,MP-590", "In no epic → MP-601"]);
-  expect(document.querySelector(".jira-card .jira-epic")).toBeNull(); // it's the heading now: the cards don't repeat it
+  expect(document.querySelector(".ticket-plate .jira-epic")).toBeNull(); // it's the heading now: the cards don't repeat it
   expect(localStorage.getItem("camp-jira-by-epic")).toBe("1");
   fireEvent.click(screen.getByRole("button", { name: /^Done/ }));
   expect(sections()).toEqual(["MP-500: Reports canvas → MP-590"]); // a group with nothing left in it goes

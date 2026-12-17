@@ -11,12 +11,15 @@ beforeEach(setUp);
 afterEach(tearDown);
 
 const show = (connected = true) => render(<TicketsPage S={S(connected)} onAttach={() => {}} refresh={() => {}} onStart={() => {}} />);
-const cards = () => [...document.querySelectorAll(".jira-card")].map((c) => `${c.querySelector(".outpost-mark") ? "◉ " : ""}${c.querySelector(".jira-key")!.textContent}`);
+// Each ticket is a Plate; its key is the start of its title button's name.
+const keyOf = (c: Element) => c.querySelector("[data-key]")!.getAttribute("aria-label")!.split(":")[0];
+const cards = () => [...document.querySelectorAll(".ticket-plate")].map((c) => `${c.querySelector(".outpost-mark") ? "◉ " : ""}${keyOf(c)}`);
+const plate = (name: string | RegExp) => screen.getByRole("button", { name }).closest(".pc-plate")!;
 
 test("Mae's tickets and Jira's are one set of cards, what's being worked on first, Mae's marked as hers", async () => {
   show();
   await waitFor(() => expect(cards()).toEqual(["◉ MAE-1", "MP-544", "◉ MAE-2", "MP-601"]));
-  const card = screen.getByRole("button", { name: "MAE-2: Tidy the settings page" });
+  const card = plate("MAE-2: Tidy the settings page");
   expect(card.querySelector(".outpost-mark")!.getAttribute("aria-label")).toBe("Outpost ticket");
   expect(card.textContent).toContain("To do");
   expect(card.textContent).toMatch(/Web app · 1 criterion · changed /);
@@ -32,11 +35,11 @@ test("a ticket that isn't done and hasn't changed in a month or more says how lo
   await loadTickets();
   show();
   await waitFor(() => expect(screen.getByRole("button", { name: "MP-12: Old one" })).toBeTruthy());
-  expect(screen.getByRole("button", { name: "MP-12: Old one" }).textContent).toMatch(/High · Ryley · quiet for 5 months$/);
-  expect(screen.getByRole("button", { name: "MAE-9: Forgotten" }).textContent).toMatch(/quiet for a year$/);
-  expect(screen.getByRole("button", { name: "MP-544: Open button on file citations" }).textContent).toMatch(/changed /); // four days back: just the date
-  expect(screen.getByRole("button", { name: "MP-544: Open button on file citations" }).textContent).not.toMatch(/quiet/);
-  expect(screen.getByRole("button", { name: "MP-13: Shipped long ago" }).textContent).not.toMatch(/quiet/); // done: nothing to move
+  expect(plate("MP-12: Old one").textContent).toMatch(/High · Ryley · quiet for 5 months$/);
+  expect(plate("MAE-9: Forgotten").textContent).toMatch(/quiet for a year$/);
+  expect(plate("MP-544: Open button on file citations").textContent).toMatch(/changed /); // four days back: just the date
+  expect(plate("MP-544: Open button on file citations").textContent).not.toMatch(/quiet/);
+  expect(plate("MP-13: Shipped long ago").textContent).not.toMatch(/quiet/); // done: nothing to move
 });
 
 test("the Outpost / Jira chips narrow the page to one kind, and the choice is kept", async () => {
