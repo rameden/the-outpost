@@ -206,6 +206,10 @@ a.su-key:hover { text-decoration: underline; }
   background: transparent;
   border: 1.5px dashed var(--muted);
 }
+/* A group's mark in the lists is the catalog's Dot in the group's colour; the ungrouped have a dashed
+   ring in its place, as on the route. */
+.su-g-none { --su-dot: transparent; }
+.su-g-none .pc-dot { box-sizing: border-box; border: 1.5px dashed var(--muted); }
 .su-group-seeds {
   display: flex;
   flex-wrap: wrap;
@@ -363,20 +367,15 @@ a.su-key:hover { text-decoration: underline; }
   outline-offset: 2px;
 }
 
-/* ---------- Empty / setup / failing states ---------- */
+/* ---------- Empty / setup / failing states: the catalog's EmptyState, centred in what's left ---------- */
 .su-state {
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
   justify-content: center;
-  gap: 10px;
   padding: 32px 24px;
-  text-align: center;
 }
-.su-state h3 { margin: 0; font: 600 20px/1.25 var(--font-display); }
-.su-state p { margin: 0; max-width: 440px; color: var(--muted); font-size: 14px; }
-.su-state-actions { display: flex; gap: 8px; margin-top: 6px; }
+.su-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
 /* ---------- The route: a stop for each person, then the parking lot ---------- */
 .su-route-wrap {
@@ -939,15 +938,6 @@ a.su-key:hover { text-decoration: underline; }
 .su-lot small { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .su-lot-empty, .su-hint { margin: 0; color: var(--muted); }
 
-/* ---------- What an assign or an undo came to: a Toast in the corner ---------- */
-.su-told {
-  position: absolute;
-  right: 22px;
-  bottom: 22px;
-  z-index: 9;
-  max-width: calc(100% - 44px);
-}
-
 /* ---------- Open work in a window of its own (popout.ts) ---------- */
 .su-popout { background: var(--surface); }
 .su-popout .su-open { flex: 1; border-left: 0; }
@@ -960,13 +950,6 @@ a.su-key:hover { text-decoration: underline; }
 .su-all-head {
   padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
-}
-.su-all-empty {
-  padding: 28px 16px;
-  text-align: center;
-  color: var(--muted);
-  border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-md);
 }
 .su-all-groups {
   display: flex;

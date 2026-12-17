@@ -14,7 +14,7 @@ import {
 } from "react";
 import { Icon } from "../components/bits.tsx";
 import { errorText } from "../services/api.service.ts";
-import { Banner, Button, Count, Field, IconButton, Input, Menu, MenuItem, MenuSeparator, Popover, Select } from "../parts/parts.tsx";
+import { Banner, Button, Count, Dot, Field, IconButton, Input, Menu, MenuItem, MenuSeparator, Popover, Select } from "../parts/parts.tsx";
 import { searchStandupPeople } from "../services/standup.service.ts";
 import {
   SUGGESTED_STANDUP_GROUPS,
@@ -459,7 +459,7 @@ export function PeoplePanel({
                   }}
                 >
                   {!isRenaming && <span className="su-drag-handle" aria-hidden="true">⋮⋮</span>}
-                  <span className="su-group-dot" aria-hidden="true" />
+                  <Dot color="var(--su-dot, var(--su-g))" />
                   {isRenaming ? (
                     <>
                       <Input
@@ -606,7 +606,7 @@ export function PeoplePanel({
                     onDragEnd={groupId !== null ? clearGroupDrag : undefined}
                   >
                     {groupId !== null && <span className="su-drag-handle" aria-hidden="true">⋮⋮</span>}
-                    <span className="su-group-dot" aria-hidden="true" />
+                    <Dot color="var(--su-dot, var(--su-g))" />
                     <span className="su-people-group-name">{run.name}</span>
                     {run.locked && (
                       <span className="su-lock-icon" title="Position locked on shuffle" aria-label="Position locked">
@@ -648,7 +648,7 @@ export function PeoplePanel({
                 }}
               >
                 <div className="su-people-group-head">
-                  <span className="su-group-dot" aria-hidden="true" />
+                  <Dot color="var(--su-dot, var(--su-g))" />
                   <span className="su-people-group-name">{UNGROUPED_LABEL}</span>
                 </div>
                 <p className="su-people-note su-drop-empty">Drag a teammate here to ungroup.</p>

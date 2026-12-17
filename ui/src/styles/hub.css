@@ -19,9 +19,8 @@
 /* A button that is on (Updates, New outpost): a solid 2px edge. */
 .hub-tools .pc-btn[aria-pressed="true"] { padding: 3px 9px; border: 2px solid var(--accent); }
 /* What the page says in its middle while there's no chart to draw. */
-.hub-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100% - 40px)); margin: 0; display: grid; gap: 8px; justify-items: center; text-align: center; font-size: 14px; color: var(--muted); }
-.hub-empty b { font: 600 18px/1.3 var(--display); color: var(--text); }
-.hub-empty p { margin: 0; }
+/* Where the chart would be: a catalog EmptyState, in the middle of the night. */
+.hub-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100% - 40px)); }
 /* Along the bottom: how to read the chart, one line a thing. */
 .hub-foot { position: absolute; left: calc(var(--notes) + 16px); right: 16px; bottom: 12px; display: grid; gap: 5px; justify-items: start; pointer-events: none; font-family: var(--font-sans); font-size: 12px; color: var(--muted); }
 .hub-foot p { margin: 0; max-width: 560px; }
@@ -33,12 +32,10 @@
 .hub-panel { position: absolute; top: 60px; right: 14px; bottom: 14px; width: 372px; max-width: calc(100% - 28px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: var(--stroke-hair) solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
 .hub-panel > header { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
 .hub-panel > header h3 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hub-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--c-other)); }
 .hub-panel-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 12px; align-content: start; padding: 14px 16px; }
 .hub-panel .pc-facts dd { overflow-wrap: anywhere; }
 .hub-text { margin: 0; font: 15px/1.5 var(--font-sans); overflow-wrap: anywhere; }
 .hub-quiet { margin: 0; font-size: 13px; color: var(--faint); }
-.hub-error { margin: 0; font-size: 13px; color: var(--bad); }
 .hub-panel > footer { flex: none; display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
 .hub-panel > footer .pc-btn--danger { margin-left: auto; }
 .hub-far { opacity: .4; }
@@ -62,9 +59,9 @@
 .hub-new { display: grid; gap: 12px; }
 /* The notice a page that isn't signed in shows, with a field to paste a sign-in link into. */
 .hub-signin { width: min(460px, calc(100% - 40px)); padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.hub-signin > div { display: grid; gap: 8px; justify-items: center; }
 .hub-signin code { white-space: nowrap; }
-.hub-signin .hub-new { width: 100%; margin-top: 8px; justify-items: stretch; text-align: left; }
+.hub-signin .pc-empty { padding-top: 0; }
+.hub-signin .hub-new { width: 100%; justify-items: stretch; text-align: left; }
 .hub-link { font: 13px/1.4 var(--mono); }
 .hub-signin .hub-new .pc-btn { justify-self: start; }
 .hub :is(button, [tabindex]):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
@@ -99,11 +96,9 @@
 .hub-notes-panel { width: 380px; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--border); box-shadow: var(--shadow-lg); }
 .hub-notes-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 14px 16px 20px; font-size: 14px; }
 .hub-notes .pc-iconbtn.checking { color: var(--text); opacity: 1; }
-.hub-notes .pc-iconbtn.checking .pc-icon, .hub-notes-checking .icon { animation: notes-turn 1s linear infinite; }
-.hub-notes-checking { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; color: var(--muted); }
-.hub-notes-checking .icon { width: 15px; height: 15px; flex: none; }
+.hub-notes .pc-iconbtn.checking .pc-icon { animation: notes-turn 1s linear infinite; }
 @keyframes notes-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .hub-notes .pc-iconbtn.checking .pc-icon, .hub-notes-checking .icon { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hub-notes .pc-iconbtn.checking .pc-icon { animation: none; } }
 .hub-notes-body > .meta { margin: 0; font-size: 13px; color: var(--muted); }
 .hub-notes-body a { color: var(--text); }
 @media (max-width: 760px) { .hub-notes-panel { width: calc(100vw - 30px); } }

@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import { Drawer, Icon } from "../components/bits.tsx";
-import { Button, IconButton, LinkButton, Pill, Rail } from "../parts/parts.tsx";
+import { Button, IconButton, LinkButton, Pill, Rail, Spinner } from "../parts/parts.tsx";
 import { date, plural } from "../utils/format.ts";
 import type { Release, Note } from "../../../src/services/outposts/releases.service.ts";
 import { useReleases, type Ask, type Notes } from "./hooks/useReleases.ts";
@@ -57,7 +57,7 @@ export function ReleaseNotes({ data, error, checking, checkNow }: Notes) {
           What's changed in {data?.repo ? <a href={`https://github.com/${data.repo}`} target="_blank" rel="noreferrer">{data.repo}</a> : "Outpost"}, summed up from its merged pull requests every 48 hours.
           {data?.checked ? ` Last looked ${day(data.checked)}${next ? `; next around ${day(next.toISOString())}` : ""}.` : ""}
         </p>
-        {checking && <div className="hub-notes-checking" role="status"><Icon name="refresh" />Looking for pull requests merged since the last write-up, and writing them up. This can take a minute.</div>}
+        {checking && <Spinner label="Looking for pull requests merged since the last write-up, and writing them up. This can take a minute." />}
         {(error || data?.error) && <div className="hist-empty" role="alert">Couldn't read the merged pull requests: {error || data?.error}</div>}
         {data && !list.length && <div className="hist-empty">No release notes yet. A running outpost writes the first a minute after it starts, from the last two weeks of merged pull requests, or <LinkButton icon={false} inherit onClick={() => void checkNow()}>write them now</LinkButton>.</div>}
         {list.map((r) => <ReleaseCard key={r.id} r={r} fresh={dayOf(r.to) === latest} />)}

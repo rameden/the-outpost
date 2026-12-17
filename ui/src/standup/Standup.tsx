@@ -38,7 +38,7 @@ import {
   type StandupNote,
 } from "../stores/standup.store.ts";
 import type { CampState, Standup as StandupData, StandupPerson, StandupTicket } from "../types/camp.ts";
-import { Banner, Button, IconButton, Input, Toast } from "../parts/parts.tsx";
+import { Banner, Button, EmptyState, IconButton, Input, Toast, Toaster } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import { AllView } from "./AllView.tsx";
 import { OpenWork } from "./OpenWork.tsx";
@@ -798,32 +798,26 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     onAssign: handleAssign,
     onPickPerson: viewAll ? setAllAssignId : undefined,
   };
-  // What an assign or an undo came to: said beside Open work, wherever that is.
+  // What an assign or an undo came to: said in the corner of the window Open work is in.
   const told = notice && notice.kind === "assigned" ? (
-    <div className="su-told">
-      <Toast
-        title={`${notice.key} assigned to ${notice.personName}`}
-        action={<Button small variant="quiet" disabled={notice.pending} onClick={handleUndo}>Undo</Button>}
-        life={TOLD_STAYS}
-        onClose={clearNotice}
-      />
-    </div>
+    <Toast
+      title={`${notice.key} assigned to ${notice.personName}`}
+      action={<Button small variant="quiet" disabled={notice.pending} onClick={handleUndo}>Undo</Button>}
+      life={TOLD_STAYS}
+      onClose={clearNotice}
+    />
   ) : notice && notice.kind === "error" ? (
-    <div className="su-told">
-      <Toast
-        tone="bad"
-        title={`${notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}${notice.key}: ${notice.message}`}
-        onClose={clearNotice}
-      />
-    </div>
+    <Toast
+      tone="bad"
+      title={`${notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}${notice.key}: ${notice.message}`}
+      onClose={clearNotice}
+    />
   ) : notice && notice.kind === "changed" ? (
-    <div className="su-told">
-      <Toast
-        tone="bad"
-        title={`Didn't undo ${notice.key}: it changed in Jira since you assigned it. ${notice.currentName ? `${notice.currentName} has it now.` : "Nobody has it now."}`}
-        onClose={clearNotice}
-      />
-    </div>
+    <Toast
+      tone="bad"
+      title={`Didn't undo ${notice.key}: it changed in Jira since you assigned it. ${notice.currentName ? `${notice.currentName} has it now.` : "Nobody has it now."}`}
+      onClose={clearNotice}
+    />
   ) : null;
 
   const prevPerson = clampedAt > 0 ? people[clampedAt - 1] ?? null : null;
@@ -997,62 +991,61 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
 
         {load.kind === "loading" && (
           <div className="su-state" role="status">
-            <h3>Reading the sprint from Jira…</h3>
-            <p>Fetching the active sprint, board columns, and tickets.</p>
+            <EmptyState title="Reading the sprint from Jira…">Fetching the active sprint, board columns, and tickets.</EmptyState>
           </div>
         )}
 
         {load.kind === "no-jira" && (
           <div className="su-state">
-            <h3>Jira isn&apos;t linked yet</h3>
-            <p>Link your Jira account and pick a board in Settings → Connectors to run standup from here.</p>
-            {onOpenConnectors && (
-              <Button variant="primary" onClick={onOpenConnectors}>
-                Open Settings → Connectors
-              </Button>
-            )}
+            <EmptyState
+              title="Jira isn't linked yet"
+              action={onOpenConnectors && <Button onClick={onOpenConnectors}>Open Settings → Connectors</Button>}
+            >
+              Link your Jira account and pick a board in Settings → Connectors to run standup from here.
+            </EmptyState>
           </div>
         )}
 
         {load.kind === "no-board" && (
           <div className="su-state">
-            <h3>No standup board picked</h3>
-            <p>Pick which Jira board to read the active sprint and columns from in Settings → Connectors.</p>
-            {onOpenConnectors && (
-              <Button variant="primary" onClick={onOpenConnectors}>
-                Open Settings → Connectors
-              </Button>
-            )}
+            <EmptyState
+              title="No standup board picked"
+              action={onOpenConnectors && <Button onClick={onOpenConnectors}>Open Settings → Connectors</Button>}
+            >
+              Pick which Jira board to read the active sprint and columns from in Settings → Connectors.
+            </EmptyState>
           </div>
         )}
 
         {load.kind === "no-sprint" && (
           <div className="su-state">
-            <h3>No active sprint on this board</h3>
-            <p>{load.message || "Start a sprint in Jira or pick a different board in Settings → Connectors."}</p>
-            <div className="su-state-actions">
-              <Button onClick={() => void loadData(false)}>Refresh</Button>
-              {onOpenConnectors && (
-                <Button variant="primary" onClick={onOpenConnectors}>
-                  Open Settings → Connectors
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              title="No active sprint on this board"
+              action={
+                <div className="su-state-actions">
+                  <Button onClick={() => void loadData(false)}>Refresh</Button>
+                  {onOpenConnectors && <Button onClick={onOpenConnectors}>Open Settings → Connectors</Button>}
+                </div>
+              }
+            >
+              {load.message || "Start a sprint in Jira or pick a different board in Settings → Connectors."}
+            </EmptyState>
           </div>
         )}
 
         {load.kind === "error" && (
           <div className="su-state" role="alert">
-            <h3>Couldn&apos;t read the standup from Jira</h3>
-            <p>{load.message}</p>
-            <div className="su-state-actions">
-              <Button variant="primary" onClick={() => void loadData(false)}>Try again</Button>
-              {onOpenConnectors && (
-                <Button onClick={onOpenConnectors}>
-                  Open Settings → Connectors
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              title="Couldn't read the standup from Jira"
+              action={
+                <div className="su-state-actions">
+                  <Button onClick={() => void loadData(false)}>Try again</Button>
+                  {onOpenConnectors && <Button onClick={onOpenConnectors}>Open Settings → Connectors</Button>}
+                </div>
+              }
+            >
+              {load.message}
+            </EmptyState>
           </div>
         )}
 
@@ -1126,23 +1119,24 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                 <OpenWork {...openWorkProps} onPopOut={() => setPopBlocked(!openWorkWindow.popOut())} />
               )}
             </div>
-            {openWorkWindow.out
-              ? openWorkWindow.mount && createPortal(
-                  <>
-                    <OpenWork {...openWorkProps} onDock={openWorkWindow.dock} />
-                    {told}
-                  </>,
-                  openWorkWindow.mount,
-                )
-              : told}
-            {popBlocked && !openWorkWindow.out && (
-              <div className="su-told">
-                <Toast
-                  tone="bad"
-                  title="This browser wouldn't open a new window. Allow pop-ups for this page and try again."
-                  onClose={clearPopBlocked}
-                />
-              </div>
+            {openWorkWindow.out && openWorkWindow.mount && createPortal(
+              <>
+                <OpenWork {...openWorkProps} onDock={openWorkWindow.dock} />
+                {told && <Toaster>{told}</Toaster>}
+              </>,
+              openWorkWindow.mount,
+            )}
+            {!openWorkWindow.out && (told || popBlocked) && (
+              <Toaster>
+                {told}
+                {popBlocked && (
+                  <Toast
+                    tone="bad"
+                    title="This browser wouldn't open a new window. Allow pop-ups for this page and try again."
+                    onClose={clearPopBlocked}
+                  />
+                )}
+              </Toaster>
             )}
           </>
         )}

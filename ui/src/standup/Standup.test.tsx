@@ -185,7 +185,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(within(openPanel).getByText("8 unassigned in this sprint")).toBeTruthy();
     const movedSummary = within(whoSection).getByText("Skill builder: preview pane");
     expect(movedSummary.closest(".su-wrow")?.className).toContain("su-fresh");
-    expect(screen.getByText((_, el) => el?.className === "su-told" && (el.textContent?.includes("MP-863 assigned to Ryley Ameden") ?? false))).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.className === "pc-toaster" && (el.textContent?.includes("MP-863 assigned to Ryley Ameden") ?? false))).toBeTruthy();
     expect(mockedAssign).toHaveBeenCalledWith("MP-863", "acc-ra");
 
     // Undo button is enabled once Jira confirms.
@@ -200,7 +200,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     fireEvent.click(within(openPanel).getByRole("button", { name: /Library: move prompt card actions into a kebab menu/ }));
     await waitFor(() => expect(mockedAssign).toHaveBeenCalledWith("MP-862", "acc-ra"));
     expect(screen.queryByText(/MP-863 assigned to/)).toBeNull();
-    expect(screen.getByText((_, el) => el?.className === "su-told" && (el.textContent?.includes("MP-862 assigned to Ryley Ameden") ?? false))).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.className === "pc-toaster" && (el.textContent?.includes("MP-862 assigned to Ryley Ameden") ?? false))).toBeTruthy();
 
     // Moving to another person clears Undo and fresh highlight.
     fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));

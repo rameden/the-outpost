@@ -22,7 +22,7 @@
 // header, brings this checkout up to date and restarts it (Updates.tsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { Button, Facts, Field, IconButton, Input, TextArea } from "../parts/parts.tsx";
+import { Banner, Button, Dot, EmptyState, Facts, Field, IconButton, Input, TextArea } from "../parts/parts.tsx";
 import { contour } from "../components/OutpostSystem.tsx";
 import { cx, date, plural } from "../utils/format.ts";
 import { PLANET_R, STARS, SUN_R } from "../orbit/scene.ts";
@@ -349,24 +349,26 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
       {locked ? (
         <div className="hub-empty hub-signin">
           <div role="alert">
-            <b>Sign in to the star chart</b>
             {/* (The command in what the server says is kept on one line.) */}
-            <p>{locked.split(/(npm start -- --link)/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>
+            <EmptyState title="Sign in to the star chart">
+              {locked.split(/(npm start -- --link)/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}
+            </EmptyState>
           </div>
           <form className="hub-new" onSubmit={(e) => { e.preventDefault(); void signIn(); }}>
             <Field label="Or paste the link it prints here">
               <Input id="hub-signin-link" className="hub-link" value={pasted} onChange={(e) => { setPasted(e.target.value); setRefused(""); }} placeholder="http://localhost:4700/#k=…" autoComplete="off" autoCapitalize="off" spellCheck={false} />
             </Field>
-            {refused && <p className="hub-error" role="alert">{refused}</p>}
+            {refused && <Banner tone="bad" title={refused} />}
             <Button small variant="primary" type="submit" disabled={!pasted.trim() || signingIn}>{signingIn ? "Signing in…" : "Sign in"}</Button>
           </form>
         </div>
       ) : lost ? (
         <div className="hub-empty" role="alert">
-          <b>The chart's server isn't answering</b>
-          <p>Start it again with <code>npm start</code>.</p>
+          <EmptyState title="The chart's server isn't answering">Start it again with <code>npm start</code>.</EmptyState>
         </div>
-      ) : !outposts ? <p className="hub-empty" role="status">Reading the chart…</p> : null}
+      ) : !outposts ? (
+        <div className="hub-empty" role="status"><EmptyState quiet title="Reading the chart…" /></div>
+      ) : null}
 
       {!lost && !locked && (
         <section className="hub-about" aria-label="About The Outpost">
@@ -388,7 +390,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               </>}
             </div>
           )}
-          {error && !open && <p className="hub-error" role="alert">{error}</p>}
+          {error && !open && <Banner tone="bad" title={error} />}
         </section>
       )}
 
@@ -424,7 +426,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               </Field>
             </form>
             <p className="hub-quiet">It starts empty, with a team, memory, settings and keys of its own, and takes the next line out on the chart. Its team reads what it's for before every request; change it later in the outpost's Settings, General.</p>
-            {error && <p className="hub-error" role="alert">{error}</p>}
+            {error && <Banner tone="bad" title={error} />}
           </div>
           <footer>
             <Button variant="primary" type="submit" form="hub-new" disabled={busy !== null || !newName.trim()}>{busy === "new" ? "Making…" : "Make"}</Button>
@@ -434,7 +436,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
       ) : sel ? (
         <aside className="hub-panel" aria-label="The outpost you picked" style={tone(map.bodies.find((b) => b.id === sel.id)?.line ?? 0)}>
           <header>
-            <span className="hub-dot" aria-hidden="true" />
+            <Dot color="var(--c, var(--c-other))" />
             <h3>Outpost {sel.name}</h3>
             <IconButton icon="x" label="Close this outpost" title="Close (Esc)" onClick={shut} />
           </header>
@@ -445,7 +447,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               : "Its team, memory, settings and keys are its own. No other outpost can read them."}</p>
             <Facts items={factsOf(sel)} />
             {sel.running && !sel.ours && <p className="hub-quiet">Started outside the chart, so it's stopped where it was started.</p>}
-            {error && <p className="hub-error" role="alert">{error}</p>}
+            {error && <Banner tone="bad" title={error} />}
           </div>
           <footer>
             <Button variant="primary" disabled={busy !== null} onClick={() => void launch(sel)}>

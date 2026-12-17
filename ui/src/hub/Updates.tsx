@@ -6,7 +6,7 @@
 // Where it can, the panel offers a restart at any time too: on an always-on machine reached
 // from another one, it's the way to start Outpost again without going to that machine.
 
-import { Button, Count, IconButton, Pill } from "../parts/parts.tsx";
+import { Banner, Button, Count, IconButton, Pill } from "../parts/parts.tsx";
 import { plural } from "../utils/format.ts";
 import { ago } from "./ago.ts";
 import type { Updates } from "./hooks/useUpdates.ts";
@@ -29,7 +29,7 @@ function RestartSays({ u }: { u: Updates }) {
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
   return <>
     <p className="hub-quiet">Restarting stops the star chart and the outposts it started, then starts them all again{u.stops.length ? `: ${u.stops.map((x) => x.name).join(", ")}` : ""}. It takes a minute or so.</p>
-    {runs > 0 && <p className="hub-error" role="alert">{runs} {plural(runs, "run")} {runs === 1 ? "is" : "are"} going, and restarting now would cut {runs === 1 ? "it" : "them"} off.</p>}
+    {runs > 0 && <Banner tone="bad" title={`${runs} ${plural(runs, "run")} ${runs === 1 ? "is" : "are"} going, and restarting now would cut ${runs === 1 ? "it" : "them"} off.`} />}
   </>;
 }
 
@@ -59,7 +59,7 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
           ) : (
             <p className="hub-text">Outpost is up to date with {s.upstream}.</p>
           )}
-          {s.error && <p className="hub-error" role="alert">Couldn't reach {s.upstream || "the repository"}: {s.error}</p>}
+          {s.error && <Banner tone="bad" title={`Couldn't reach ${s.upstream || "the repository"}:`}>{s.error}</Banner>}
           {s.commits.length > 0 && !s.restart && (
             <ul className="hub-update-list" aria-label="What an update brings">
               {s.commits.map((c) => <li key={c.sha}><span>{c.subject}</span><span className="hub-quiet hub-mono">{c.sha} · {ago(Date.parse(c.when))}</span></li>)}
@@ -69,7 +69,7 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
           <p className="hub-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
           {!s.restart && s.canRestart && <RestartSays u={u} />}
         </>}
-        {u.error && <p className="hub-error" role="alert">{u.error}</p>}
+        {u.error && <Banner tone="bad" title={u.error} />}
       </div>
       <footer>
         {s?.restart && s.canRestart ? (
