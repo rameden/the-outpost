@@ -15,7 +15,8 @@ import { PlanSteps } from "../context/PlanSteps.tsx";
 import type { FeedDetail } from "../condense.ts";
 import type { FeedNode, QuestNode } from "../reducer.ts";
 import { Fold } from "./Fold.tsx";
-import { InStep } from "./InStep.tsx";
+import { stepItems } from "./Log.tsx";
+import { RunOf } from "../context/RunOf.tsx";
 import { NowLines } from "./NowLines.tsx";
 import { RetryStep } from "./RetryStep.tsx";
 import { Row } from "./Row.tsx";
@@ -26,9 +27,11 @@ const SAYS: Partial<Record<RowState, string>> = { working: "working", waiting: "
 
 // trees: where it works, as the feed's own chips. procs: its background processes, which are part
 // of what the step did: only an open row shows them (the row says how many are going and how many
-// are over). view: how a message is drawn, for the updates a closed row's line opens.
-export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNode; trees?: ReactNode; procs?: ReactNode; view?: (node: FeedNode) => ReactNode; children: ReactNode }) {
+// are over). view: how what the step did is drawn (NodeView): the open row's items, and the
+// updates a closed row's line opens.
+export function LogRow({ quest, trees, procs, view }: { quest: QuestNode; trees?: ReactNode; procs?: ReactNode; view: (node: FeedNode) => ReactNode }) {
   const detail = useContext(Detail);
+  const run = useContext(RunOf);
   const state = questState(quest);
   const out = state === "working" || state === "waiting";
   // What you chose for this row, for as long as Condensed or Detailed stays as it was when you chose.
@@ -38,8 +41,9 @@ export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNo
   // Sent on a step of the plan: the row is that step, numbered and in the plan's words. What the
   // quest was sent with (its brief, written for the crew) and when it left are inside the open row.
   const step = useContext(PlanSteps)?.steps.find((x) => x.n === quest.step);
+  // Inside the step, nothing is a step of the plan: a quest it sends is a row of its own, by the time it set out.
   return (
-    <Row
+    <PlanSteps.Provider value={null}><Row
       id={`quest-${quest.id}`}
       state={state}
       time={step ? String(step.n) : quest.started ? clock(quest.started) : undefined}
@@ -63,7 +67,7 @@ export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNo
           <NowLines nodes={quest.nodes} view={view} />
         </Fold>
       )}>
-      <PlanSteps.Provider value={null}><InStep.Provider value={true}><div className="lg-body">{children}</div></InStep.Provider></PlanSteps.Provider>
-    </Row>
+      {open && stepItems(quest.nodes, quest.status === null, view, run)}
+    </Row></PlanSteps.Provider>
   );
 }

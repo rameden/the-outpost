@@ -1,65 +1,49 @@
 /* The conversation as a log (feed/log/): how a run is drawn, in every look. The list, its head
-   and its rows are the catalog's PlanList and QuestRow (parts.css); here is what the catalog has
-   no part for: what a closed row's step is doing now, a step's action lines, and the Result box.
-   Hairlines in the border colour, mono for meta text, and every colour a token, so palettes and
-   packs carry through. */
+   and its rows are the catalog's PlanList and QuestRow, a step's calls its ToolLines (parts.css);
+   here is how the app lays out what the catalog has no part for: the line under a working row
+   that folds away, when each call was made, and the Result box. */
 
 .lg-meta { font: 12px/1.5 var(--mono); color: var(--faint); }
 /* The chip a row keeps from the feed for where its quest works (Nodes.tsx), beside the catalog's tags. */
 .pc-qrow__what > .quest-tree { display: inline-block; margin-left: 8px; vertical-align: baseline; }
-/* A failed step's retry, beside its row (RetryStep.tsx). */
-.lg-retry { flex: none; }
 
-/* What an open row shows: the step's lines and messages, one under another. The row's body sets
-   them in under the who column. */
-.lg-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-/* What stays under a row whether it's open or not (the page a stretch is on), set in as the body is. */
+/* What stays under a row whether it's open or not (the page a stretch is on), and what a closed
+   row's step has said once opened from its line (Updates.tsx): set in as the row's body is. */
+.lg-body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .pc-qrow > .lg-under { padding: 4px 0 8px 108px; }
-/* What a closed row's step is doing now (NowLines.tsx): one line, tucked up under the row and
-   starting under its what cell (the time and who cells and their gaps; the font is the row's, so
-   the who cell's ch are the same here). What it last said, then the call it's on, each cut short. */
+.lg-fold-in > .lg-said { padding-bottom: 10px; padding-left: 108px; }
+/* The line under a closed working row (NowLines.tsx): the catalog's QuestRow `doing` line, drawn
+   by the app so it can fold away. It starts under the row's what: the time and who cells and their
+   gaps, at the row's 600 14px so the who cell's ch are the same here. What it last said and the
+   call it's on in one line, then how long and the count of its updates. */
 .pc-qrow > .lg-fold { margin-top: -6px; }
-.lg-fold-in > .lg-doing { padding-bottom: 8px; padding-left: min(calc(88px + var(--lg-who, 12ch)), 30%); font: 600 14px/1.5 var(--sans); }
-.lg-line { align-items: baseline; }
-.lg-line .lg-verb { width: auto; }
-.lg-line-said { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px/1.5 var(--sans); color: var(--text); }
-.lg-line-said + .lg-verb::before { content: "·"; margin-right: 12px; color: var(--faint); }
-.lg-line .lg-act-what { flex: 1 1 120px; color: var(--muted); }
-/* The count that opens what the step has said: the catalog's LinkButton, in the line's own quiet colour. */
-.lg-line-more { flex: none; color: var(--muted); white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
-.lg-line-more:hover { color: var(--text); }
-.lg-fold-in > .lg-said { padding-bottom: 10px; padding-left: 108px; } /* what a closed row's step has said, once opened from its line (Updates.tsx) */
+.lg-doing { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; padding: 0 0 6px min(calc(88px + var(--lg-who, 12ch)), 30%); font: 600 14px/1.5 var(--font-sans); }
+.lg-doing-said { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/1.5 var(--font-sans); color: var(--text); }
+.lg-line-more { flex: none; white-space: nowrap; }
 /* Both fold away when the step ends (Fold.tsx): the height runs down to nothing, so the rows below slide up. */
 .lg-fold { display: grid; grid-template-rows: 1fr; min-width: 0; transition: grid-template-rows 280ms cubic-bezier(.3, 0, .2, 1), opacity 200ms ease; }
 .lg-fold.shut { grid-template-rows: 0fr; opacity: 0; }
 .lg-fold-in { min-height: 0; min-width: 0; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .lg-fold { transition: none; } }
 /* The feed's own cards, drawn inside a step, start where the step's lines do. */
-.lg-body .artifact { margin-left: 0; }
+:is(.pc-qrow__body, .lg-body) .artifact { margin-left: 0; }
 /* A step that's on a page in the browser: the feed's own browsing row, under its lines. */
-.lg-body .browsing { margin-left: 0; width: min(520px, 100%); }
+:is(.pc-qrow__body, .lg-body) .browsing { margin-left: 0; width: min(520px, 100%); }
 
-/* What a step did: one mono line per action (verb, what, when). */
-.lg-acts { display: flex; flex-direction: column; gap: 6px; min-width: 0; font: 12px/1.5 var(--mono); color: var(--muted); }
-.lg-body > .lg-acts + .lg-acts { margin-top: -2px; } /* a file's line sits among the calls around it */
-.lg-act { display: flex; gap: 2px 12px; min-width: 0; }
-.lg-verb { flex: none; width: 60px; color: var(--faint); }
-.lg-act-what { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lg-tail { flex: none; color: var(--faint); white-space: nowrap; }
-.lg-act.now .lg-verb { color: var(--accent); }
-.lg-act.now .lg-act-what { color: var(--text); }
-/* The line that opens a long stretch's earlier calls, and a file's path: the catalog's LinkButton, laid out as the lines are. */
-.lg-more { align-items: center; min-height: 28px; color: var(--faint); font: inherit; text-align: left; }
-.lg-more .lg-act-what { flex: none; text-decoration: underline; text-underline-offset: 3px; }
-.lg-more:hover .lg-act-what { color: var(--text); }
-.lg-act-file { color: inherit; font: inherit; text-align: left; }
-.lg-act-file:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.lg-act-other { min-width: 0; font-family: var(--sans); }
+/* What a step did (ActionLines.tsx): a ToolLine per call, spaced as the card's open row spaces its
+   items, with when it was made after it. */
+.lg-acts { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.lg-act { display: flex; align-items: baseline; gap: var(--space-3); max-width: 100%; min-width: 0; }
+.lg-act > .pc-toolline { min-width: 0; }
+.lg-tail { flex: none; font: 400 12px/1.45 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
+/* A file's line (FileLine.tsx): the path in the ToolLine's input place, a link that opens it. */
+.lg-act-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/1.45 var(--font-mono); }
+.lg-act-file > .pc-link { font-family: inherit; }
+.lg-act-other { align-self: stretch; min-width: 0; }
 
 /* What the run wrote: a box with a row per file. It starts closed: its head is the catalog's Disclosure. */
 .lg-result { padding: 0 20px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .lg-result > .pc-disc { border-top: 0; }
-.lg-result .pc-disc__head { min-height: 44px; color: var(--text); font-size: 14px; }
 .lg-result .pc-disc__body { padding: 0 0 8px; }
 .lg-result .pc-disc[data-open] > .pc-disc__body { border-top: 1px solid var(--border); }
 .lg-file { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--border); }
@@ -70,3 +54,10 @@
 /* A picture keeps the feed's card. */
 .lg-result-shot { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .lg-result-shot .artifact { margin-left: 0; }
+
+/* Narrow: the catalog's row has no narrow form, and its what (240px at least) wraps under the time and
+   who, leaving the mark on a line of its own. Make room at the end of the what's line for how long and the
+   mark, so they stay with it; a status in words goes under, with them. */
+@media (max-width: 600px) {
+  .pc-qrow__what { flex-basis: calc(100% - 112px); }
+}

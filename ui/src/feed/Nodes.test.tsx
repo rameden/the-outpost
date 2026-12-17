@@ -81,7 +81,8 @@ test("a run reads as an exchange: your message, formatted, then the answer; no c
   send(store, { type: "expedition_start", id: "exp-m", task: "Swap the buttons in `mp-544`: it should be **Open** then Export\n- keep the icons", source: "user" });
   const ask = screen.getByRole("heading", { level: 3 });
   // What you typed is shown the way the message box showed it, not with its markers.
-  expect(ask.className).toBe("ask-bubble");
+  expect(ask.className).toBe("ask-text");
+  expect(ask.closest(".ask-bubble .pc-bubble")).toBeTruthy();
   expect(within(ask).getByText("mp-544").tagName).toBe("CODE");
   expect(within(ask).getByText("Open").tagName).toBe("STRONG");
   expect(within(ask).getByRole("listitem").textContent).toBe("keep the icons");
@@ -112,10 +113,10 @@ test("under the message: a reply says it follows on, and a scheduled job says it
     { type: "expedition_start", id: "exp-2", task: "And another thing", source: "user", replyTo: "exp-1" },
     { type: "expedition_start", id: "exp-3", task: "Summarise the wiki", source: "job", job: "wiki-digest" },
   );
-  expect(card("First question").querySelector(".ask-meta")!.textContent).not.toMatch(/Follow-up|job/);
-  expect(within(card("And another thing")).getByText("Follow-up").title).toBe("Carries the earlier conversation");
+  expect(card("First question").querySelector(".ask-bubble .pc-bubble__meta")!.textContent).not.toMatch(/Follow-up|job/);
+  expect(within(card("And another thing")).getByText(/Follow-up/).title).toBe("Carries the earlier conversation");
   const job = card("Summarise the wiki");
-  expect(within(job).getByText("Scheduled job · wiki-digest")).toBeTruthy();
+  expect(within(job).getByText(/Scheduled job · wiki-digest/)).toBeTruthy();
   // A job has nobody to talk to: it can be stopped, and that's all.
   expect(within(job).getByText("A scheduled job is running.")).toBeTruthy();
   expect(within(job).getByRole("button", { name: "Stop" })).toBeTruthy();
@@ -127,12 +128,12 @@ test("a very long message is folded until you ask for all of it", () => {
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   const brief = "Pick up APP-12\n" + Array.from({ length: 20 }, (_, i) => `- criterion ${i + 1}`).join("\n");
   send(store, { type: "expedition_start", id: "exp-long", task: brief, source: "user" }, { type: "expedition_start", id: "exp-short", task: "Short one", source: "user" });
-  const ask = card("Short one").parentElement!.querySelector<HTMLElement>('[data-id="exp-long"] .ask-bubble')!;
-  expect(ask.className).toBe("ask-bubble folded");
+  const ask = card("Short one").parentElement!.querySelector<HTMLElement>('[data-id="exp-long"] .ask-text')!;
+  expect(ask.className).toBe("ask-text folded");
   const more = within(ask.closest("article")!).getByRole("button", { name: "Show all of it" });
   expect(more.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(more);
-  expect(ask.className).toBe("ask-bubble");
+  expect(ask.className).toBe("ask-text");
   expect(within(ask.closest("article")!).getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
   expect(within(card("Short one")).queryByRole("button", { name: /Show/ })).toBeNull();
 });

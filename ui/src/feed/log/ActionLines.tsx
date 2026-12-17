@@ -1,11 +1,12 @@
-// What a step did, one mono line per tool call: the verb (what sort of call it was), what it was
-// called on, and when (said once for the calls made in the same minute). The newest line of a step that's still going is marked "now". Condensed
+// What a step did, one line per tool call: the catalog's ToolLine with the verb (what sort of call
+// it was) and what it was called on, then when (said once for the calls made in the same minute). The newest line of a step that's still going is marked "now". Condensed
 // keeps a long stretch to its last few lines, with a line that opens the rest; Detailed shows
 // every one. Anything in the stretch that isn't a tool call (the model being picked, a command
 // you answered) is drawn as the feed draws it today, in its place among the lines.
 
 import { useContext, useState, type ReactNode } from "react";
-import { LinkButton } from "../../parts/parts.tsx";
+import { LinkButton, ToolLine } from "../../parts/parts.tsx";
+import { crewOf } from "../said.tsx";
 import { clock, cx, plural } from "../../utils/format.ts";
 import { Detail } from "../context/Detail.tsx";
 import type { FeedNode, ToolNode } from "../reducer.ts";
@@ -20,8 +21,7 @@ function ActionLine({ tool, now, when }: { tool: ToolNode; now: boolean; when: s
   const what = verb === "tool" ? `${tool.tool} ${tool.input}`.trim() : tool.input;
   return (
     <div className={cx("lg-act", now && "now")} title={`${tool.tool} ${tool.input}`.trim()}>
-      <span className="lg-verb">{verb}</span>
-      <span className="lg-act-what">{what}</span>
+      <ToolLine tool={verb} input={what} crew={crewOf(tool.who).crew} />
       <span className="lg-tail">{now ? "now" : when}</span>
     </div>
   );
@@ -38,9 +38,8 @@ export function ActionLines({ nodes, now, view }: { nodes: FeedNode[]; now?: boo
   return (
     <div className="lg-acts">
       {hidden > 0 && (
-        <LinkButton inherit icon={false} className="lg-act lg-more" aria-expanded={false} onClick={() => setAll(true)}>
-          <span className="lg-verb" aria-hidden="true">…</span>
-          <span className="lg-act-what">{hidden} earlier {plural(hidden, "action")}</span>
+        <LinkButton inherit icon={false} className="lg-more" aria-expanded={false} onClick={() => setAll(true)}>
+          {hidden} earlier {plural(hidden, "action")}
         </LinkButton>
       )}
       {shown.map((n, i) => (n.kind === "tool"

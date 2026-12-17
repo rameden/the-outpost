@@ -38,6 +38,6 @@ export function RetryStep({ quest }: { quest: QuestNode }) {
   const title = live ? `Send step ${n} again: ${who} goes back out with the same brief, and the ${leadName()} waits for it`
     : `Ask the ${leadName()} to send step ${n} again, with the same brief`;
   return (
-    <Button small variant="quiet" icon="refresh" className="lg-retry" disabled={sending} onClick={retry} title={title} aria-label={`Send step ${n} again`} />
+    <Button small variant="quiet" icon="refresh" disabled={sending} onClick={retry} title={title} aria-label={`Send step ${n} again`} />
   );
 }
