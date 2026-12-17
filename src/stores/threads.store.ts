@@ -315,6 +315,11 @@ export function closeCutOff(expeditions: Iterable<string>): number {
   return closed.length;
 }
 
+// The runs the record still says are running, with when each was written down: at start, what
+// the feed is read back for (feed.store.ts, loadFeed), however far back each began.
+export const runningOnRecord = (): { expedition: string; time: string }[] =>
+  all().flatMap((t) => (t.status === "running" ? [{ expedition: t.expedition, time: t.time }] : []));
+
 // A run cut off part-way, on the record: closed as interrupted at the next start, or still
 // "running" with nothing going (an older record, or the camp went down between the two).
 export const cutOffStatus = (status: string) => status === "running" || status === "interrupted";
