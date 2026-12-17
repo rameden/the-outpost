@@ -32,7 +32,8 @@
 .set-control { flex: 1 1 320px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* A wide control (a box to write in, a list, a card) fills its side of the row. */
 .set-row.wide .set-control { display: block; }
-.set-control select, .set-control input:not([type="checkbox"]):not([type="radio"]), .list-edit textarea {
+/* A card in a row (Models: OpenAI's API and ChatGPT plan) keeps its own fields' look. */
+.set-control select:where(:not(.prov *)), .set-control input:not([type="checkbox"]):not([type="radio"]):where(:not(.prov *)), .list-edit textarea {
   font: 14px var(--sans); color: var(--text); padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); min-width: 0;
 }
 .set-control > select, .set-control > input:not([type="checkbox"]) { width: 100%; max-width: 320px; }
