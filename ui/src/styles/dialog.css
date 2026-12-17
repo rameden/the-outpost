@@ -12,8 +12,8 @@
 .confirm-layer { z-index: 60; } /* a question sits above whatever asked it */
 .field-hint { font-size: 12px; font-weight: 400; color: var(--faint); line-height: 1.4; }
 .conv-head { display: flex; align-items: center; gap: 6px 10px; padding: 10px clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--border); min-width: 0; }
-/* (the switch keeps to one line: the title gives way beside it, and on a phone the switch goes under the title) */
-.conv-head .pc-seg { flex: none; }
+/* (the switch keeps to one line at the right of the header: the title gives way beside it, and on a phone it goes under the title) */
+.conv-head .pc-seg { flex: none; margin-left: auto; }
 @media (max-width: 600px) { .conv-head { flex-wrap: wrap; } }
 .conv-head h2 { margin: 0; font: 600 15px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
