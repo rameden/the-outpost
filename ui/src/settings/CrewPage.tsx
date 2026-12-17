@@ -97,7 +97,7 @@ export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
         <NavList>{S.characters.map((x) => <RailItem key={x.id} c={x} on={x.id === c.id} onPick={pick} />)}</NavList>
       </nav>
       <section className={cx("set-crew__place", cClass(c.name))} aria-label={c.name}>
-        <h4 className="set-crew__name">{c.emoji} {c.name}</h4>
+        <h4 className="set-crew__name">{c.name}</h4>
         <SettingsNote>{c.role}</SettingsNote>
         <SettingsSub>Model</SettingsSub>
         <ModelForm key={`${c.id}-${c.model}-${c.effort}-${c.maxTurns}`} c={c} runtime={S.runtime} refresh={refresh} />

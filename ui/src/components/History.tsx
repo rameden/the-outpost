@@ -488,7 +488,6 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       <nav className="hist-nav">
         {/* Search is always a box at the top, ready to type in; Esc or × clears it. */}
         <div className="hist-find">
-          <PartIcon name="search" />
           <Input value={query} placeholder="Search titles and what was said…" aria-label="Search conversations"
             onChange={(ev) => setQuery(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Escape") setQuery(""); }} />
           {query && <Button variant="quiet" small icon="x" aria-label="Clear the search" title="Clear the search (Esc)" onClick={() => setQuery("")} />}

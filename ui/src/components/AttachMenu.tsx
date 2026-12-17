@@ -150,7 +150,7 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
           <div className="fly" role="dialog" aria-label={`Talk to ${an("crew")} member`} onKeyDown={onFlyKeys}>
             <div className="fly-pad">
               <Combobox defaultOpen icon="search" label={`Find ${an("crew")} member`} placeholder={`Enter ${an("crew")} member's name`} value={null} empty={`No one in the ${w("crew")} by that name.`}
-                options={crew.map((c) => ({ value: c.id, label: c.name, meta: c.id === crew[0]?.id ? "Plans and sends the others (default)" : `@${handleOf(c)}`,
+                options={crew.map((c) => ({ value: c.id, label: c.name, meta: c.id === crew[0]?.id ? undefined : `@${handleOf(c)}`,
                   mark: <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} /> }))}
                 onChange={(id) => { const c = crew.find((x) => x.id === id); if (c) talkTo(c); }} />
             </div>
