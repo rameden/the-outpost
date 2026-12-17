@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKey, type PointerEvent as ReactPointer } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
-import { Button } from "../parts/parts.tsx";
+import { Button, IconButton } from "../parts/parts.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { contour } from "../components/OutpostSystem.tsx";
 import { markFor } from "../components/CrewPicture.tsx";
@@ -351,13 +351,13 @@ export function Constellation({ full, onFull, onOpenConversation, onOpenMemory }
             : `${count} ${plural(count, "line")} in ${placeCount} ${plural(placeCount, "place")}`}</p>}
         </div>
         <div className="con-tools">
-          {graph && count > 0 && <Button small title="The runs that used memory (R)" aria-pressed={listing} onClick={() => setRunsOpen(!listing)}>Runs</Button>}
-          <Button small title="Closer (+)" aria-label="Zoom in" onClick={() => zoom(1.4)}>+</Button>
+          {graph && count > 0 && <Button small icon="list" kbd="R" aria-label="Runs" title="The runs that used memory (R)" aria-pressed={listing} onClick={() => setRunsOpen(!listing)}>Runs</Button>}
+          <IconButton icon="plus" label="Zoom in" title="Closer (+)" onClick={() => zoom(1.4)} />
           <Button small title="Further (-)" aria-label="Zoom out" onClick={() => zoom(1 / 1.4)}>−</Button>
-          <Button small title="The whole map (0)" onClick={() => setCam(null)}>Fit</Button>
+          <IconButton icon="focus" label="Fit" title="The whole map (0)" onClick={() => setCam(null)} />
           {full
-            ? <Button small icon="x" aria-label="Leave full screen" title="Leave full screen: back to Memory (Esc)" onClick={() => onFull(false)} />
-            : <Button small icon="focus" className="con-go-full" ref={fullButton} title="The map over the whole page (F)" onClick={() => onFull(true)}><span>Full screen</span></Button>}
+            ? <IconButton icon="x" label="Leave full screen" title="Leave full screen: back to Memory (Esc)" onClick={() => onFull(false)} />
+            : <IconButton icon="expand" label="Full screen" ref={fullButton} title="The map over the whole page (F)" onClick={() => onFull(true)} />}
         </div>
       </header>
 

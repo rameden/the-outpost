@@ -29,22 +29,23 @@
 .trail-step:is(:hover, :focus, :has(:focus-visible)) { height: auto; min-height: var(--step-h); z-index: 2; box-shadow: var(--shadow-lg); }
 .trail-step:is(:hover, :focus, :has(:focus-visible)) .trail-text { display: block; }
 .trail-step:is(:hover, :focus, :has(:focus-visible)) .trail-crew { max-height: none; }
-.trail-step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trail-step-head { display: flex; align-items: center; gap: 8px; }
 .trail-n { min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 11px; background: var(--surface-2); color: var(--text); font: 700 12px var(--sans); font-variant-numeric: tabular-nums; }
 .trail-step.out .trail-n { background: var(--accent-soft); color: var(--accent-deep); }
 .trail-step.done .trail-n { background: var(--good-soft); color: var(--good); }
 .trail-step:is(.failed, .stopped) .trail-n { background: var(--bad-soft); color: var(--bad); }
-.trail-text { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
-.trail-crew { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-height: 24px; overflow: hidden; margin-top: auto; }
-.trail-nobody { font-size: 12px; color: var(--faint); }
-/* One of the crew, in their own colour. A chip that goes somewhere is a button. */
-.trail-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; box-sizing: border-box; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--c, var(--c-other)) 45%, var(--surface)); border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--c, var(--c-other)) 9%, var(--surface)); color: var(--c, var(--c-other)); font: 12px var(--sans); white-space: nowrap; }
-.trail-chip b { font-weight: 600; }
+.trail-text { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font: 13.5px/1.4 var(--font-sans); overflow-wrap: anywhere; }
+.trail-crew { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-height: 24px; overflow: hidden; margin-top: auto; }
+.trail-nobody { font: 12px/1.6 var(--font-sans); color: var(--faint); }
+/* One of the crew sent on it: their ring in their own colour, their name, and how their quest stands. A chip that goes somewhere is a button. */
+.trail-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; box-sizing: border-box; padding: 0 8px 0 0; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-pill);
+  background: none; color: var(--text); font: 12px/1.6 var(--font-sans); white-space: nowrap; }
+.trail-chip b { font-weight: 400; }
 .trail-chip i { font-size: 11px; color: var(--muted); }
 .trail-chip.q-done i { color: var(--good); } .trail-chip:is(.q-failed, .q-stopped) i { color: var(--bad); } .trail-chip.q-out i { color: var(--accent); }
-button.trail-chip:hover { border-color: var(--c, var(--c-other)); background: color-mix(in srgb, var(--c, var(--c-other)) 16%, var(--surface)); }
-.trail-chip:focus-visible { border-radius: var(--radius-lg); }
+button.trail-chip { cursor: pointer; }
+button.trail-chip:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.trail-chip:focus-visible { border-radius: var(--radius-pill); }
 .trail-loose { position: sticky; left: 0; bottom: 0; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 28px; border-top: 1px solid var(--border); background: var(--bg); font-size: 12px; color: var(--muted); }
 .trail-loose > span:first-child { margin-right: 4px; }
 /* 39px: the trunk's middle (7) and how far back a bough reaches to it (BOUGH in Trail.tsx). */
@@ -52,8 +53,8 @@ button.trail-chip:hover { border-color: var(--c, var(--c-other)); background: co
 /* Where a plan leaves the trunk: a knot, filled while that plan is still being walked. */
 .trail-knot { fill: var(--bg); stroke: var(--bark); stroke-width: 2; }
 /* The replay's timeline, along the bottom (Orbit lays it over its sky; here it takes its own row). */
-.trail .orb-reel { position: static; flex: none; margin: 0 16px 16px; font: 12px/1.45 var(--sans); font-variant-numeric: tabular-nums; }
-.trail .orb-reel :focus-visible { border-radius: 0; }
+.trail .orb-reel { position: static; flex: none; margin: 0; padding: 10px 20px; border: 0; border-top: var(--stroke-hair) solid var(--border); background: var(--surface); }
+.trail .orb-reel time { min-width: 60px; font: 12.5px/1 var(--font-mono); color: var(--muted); }
 @media (max-width: 640px) {
   .trail .orb-reel-speed { display: none; }
   .trail-loose { padding: 8px 16px; }

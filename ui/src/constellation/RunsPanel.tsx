@@ -36,11 +36,11 @@ export function RunsPanel({ runs, picked, byId, classOf, onToggle, onClear, onCl
             return (
               <li key={r.id}>
                 <Button className="con-run" aria-pressed={picked.has(r.id)} onClick={() => onToggle(r.id)}>
-                  <b>{runName(r)}</b>
-                  <span>
+                  <span className="con-run-what">{runName(r)}</span>
+                  <small>
                     <time dateTime={r.time}>{when(r.time)}</time> · {r.lines.length} {plural(r.lines.length, "line")}
                     <i className="con-dots" aria-hidden="true">{places.slice(0, 6).map((w) => <i key={w} className={cx("con-dot", classOf(w))} />)}</i>
-                  </span>
+                  </small>
                 </Button>
               </li>
             );

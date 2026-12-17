@@ -157,7 +157,7 @@ test("the runs that used memory are listed down the side: pick one and only its 
   const on = open();
   const runs = await screen.findByRole("complementary", { name: "Runs that used memory" });
   const rows = within(runs).getAllByRole("button", { pressed: false });
-  expect(rows.map((b) => b.querySelector("b")!.textContent)).toEqual(["Fix the docs", "An untitled conversation", "A run with no conversation"]);
+  expect(rows.map((b) => b.querySelector(".con-run-what")!.textContent)).toEqual(["Fix the docs", "An untitled conversation", "A run with no conversation"]);
   expect(rows.map((b) => b.textContent!.replace(/^.*· /, ""))).toEqual(["2 lines", "1 line", "2 lines"]);
   expect([...rows[0].querySelectorAll(".con-dot")].map((d) => d.className)).toEqual(["con-dot c-scribe", "con-dot c-scout"]); // a dot for each place its lines live in
   expect(document.querySelector(".constellation")!.classList.contains("isolating")).toBe(false);
@@ -289,6 +289,8 @@ test("forgetting a line asks first, and takes its star off the map", async () =>
   open();
   fireEvent.click(await star(/^Use British spelling in docs/));
   fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "Forget" }));
+  // The question is asked in the map's own night colours, whatever the page wears.
+  expect((await screen.findByRole("alertdialog")).closest(".confirm-layer")!.classList.contains("con-night")).toBe(true);
   let sure = within(await screen.findByRole("alertdialog"));
   expect(sure.getByText("Forget this line?")).toBeTruthy();
   fireEvent.click(sure.getByRole("button", { name: "Cancel" }));

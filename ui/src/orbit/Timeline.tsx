@@ -16,7 +16,8 @@ export type Time = { now: number | null; quiet: boolean };
 const TICK_MS = 50, SPEEDS = [0.5, 1, 2, 4], MARKS = 80;
 const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
-export function Timeline({ reel, store, time, onLeave }: { reel: Reel; store: FeedStore; time: Time; onLeave: () => void }) {
+// quietLeave: Back to now is a quiet button (the trail map's bar; Orbit's is outlined on its sky).
+export function Timeline({ reel, store, time, onLeave, quietLeave }: { reel: Reel; store: FeedStore; time: Time; onLeave: () => void; quietLeave?: boolean }) {
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
@@ -70,7 +71,7 @@ export function Timeline({ reel, store, time, onLeave }: { reel: Reel; store: Fe
         <Segmented label="How fast it plays" value={String(speed)} options={SPEEDS.map((x) => ({ value: String(x), label: x === 0.5 ? "½×" : `${x}×` }))}
           onChange={(v) => { at.speed = Number(v); setSpeed(Number(v)); }} />
       </span>
-      <Button small onClick={onLeave}>Back to now</Button>
+      <Button small variant={quietLeave ? "quiet" : undefined} onClick={onLeave}>Back to now</Button>
     </section>
   );
 }

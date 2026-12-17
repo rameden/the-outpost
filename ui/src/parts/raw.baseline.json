@@ -23,9 +23,6 @@
  "scenes/GroundControls.tsx": {
   "button": 1
  },
- "standup/OpenWork.tsx": {
-  "button": 1
- },
  "standup/Route.tsx": {
   "button": 2
  },

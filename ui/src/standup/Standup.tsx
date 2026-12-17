@@ -38,7 +38,7 @@ import {
   type StandupNote,
 } from "../stores/standup.store.ts";
 import type { CampState, Standup as StandupData, StandupPerson, StandupTicket } from "../types/camp.ts";
-import { Banner, Button, Input } from "../parts/parts.tsx";
+import { Banner, Button, IconButton, Input, Toast } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import { AllView } from "./AllView.tsx";
 import { OpenWork } from "./OpenWork.tsx";
@@ -109,6 +109,10 @@ type AssignNotice =
       key: string;
       currentName: string | null;
     };
+
+// What an assign came to stays, with its Undo, until the next assign or the next person:
+// the catalog's Toast goes by itself after its life, so it is given a day.
+const TOLD_STAYS = 24 * 60 * 60 * 1000;
 
 function classifyInitialError(err: unknown): Exclude<LoadState, { kind: "loading" | "ready" }> {
   const message = errorText(err);
@@ -782,6 +786,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     }
   };
 
+  const clearNotice = useCallback(() => setNotice(null), []);
+  const clearPopBlocked = useCallback(() => setPopBlocked(false), []);
+
   const openWorkProps = {
     tickets: data?.tickets ?? [],
     people,
@@ -794,26 +801,27 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   // What an assign or an undo came to: said beside Open work, wherever that is.
   const told = notice && notice.kind === "assigned" ? (
     <div className="su-told">
-      <Banner
-        tone="info"
+      <Toast
         title={`${notice.key} assigned to ${notice.personName}`}
-        actions={<Button small disabled={notice.pending} onClick={handleUndo}>Undo</Button>}
+        action={<Button small variant="quiet" disabled={notice.pending} onClick={handleUndo}>Undo</Button>}
+        life={TOLD_STAYS}
+        onClose={clearNotice}
       />
     </div>
   ) : notice && notice.kind === "error" ? (
     <div className="su-told">
-      <Banner
+      <Toast
         tone="bad"
         title={`${notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}${notice.key}: ${notice.message}`}
-        actions={<Button small onClick={() => setNotice(null)}>Dismiss</Button>}
+        onClose={clearNotice}
       />
     </div>
   ) : notice && notice.kind === "changed" ? (
     <div className="su-told">
-      <Banner
+      <Toast
         tone="bad"
         title={`Didn't undo ${notice.key}: it changed in Jira since you assigned it. ${notice.currentName ? `${notice.currentName} has it now.` : "Nobody has it now."}`}
-        actions={<Button small onClick={() => setNotice(null)}>Dismiss</Button>}
+        onClose={clearNotice}
       />
     </div>
   ) : null;
@@ -893,51 +901,60 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               {readLabel}
             </span>
           )}
-          {load.kind === "ready" && (
-            <>
-              <Button
-                title="Read Jira again (R)"
-                disabled={load.refreshing}
-                onClick={() => void loadData(true)}
-              >
-                Refresh
-              </Button>
-              <Button
-                ref={peopleBtnRef}
-                aria-expanded={peopleOpen}
-                aria-haspopup="dialog"
-                aria-pressed={peopleOpen}
-                title="Teams on the route, team groups, and order"
-                onClick={() => { setPeopleError(null); setPeopleOpen((o) => !o); }}
-              >
-                Teams
-              </Button>
-              {openWorkWindow.out && (
+          <span className="su-top-tools">
+            {load.kind === "ready" && (
+              <>
+                <Input
+                  ref={parkRef}
+                  className="su-park"
+                  type="text"
+                  value={parkText}
+                  placeholder="Park a topic…"
+                  aria-label="Park a topic for the parking lot"
+                  onChange={(ev) => setParkText(ev.target.value)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter") {
+                      ev.preventDefault();
+                      parkTopic();
+                    }
+                  }}
+                />
                 <Button
-                  title="Open work is in a window of its own. Click to put it back here."
-                  onClick={openWorkWindow.dock}
+                  small
+                  icon="refresh"
+                  kbd="R"
+                  aria-label="Refresh"
+                  title="Read Jira again (R)"
+                  disabled={load.refreshing}
+                  onClick={() => void loadData(true)}
                 >
-                  Dock Open work
+                  Refresh
                 </Button>
-              )}
-              <Input
-                ref={parkRef}
-                className="su-park"
-                type="text"
-                value={parkText}
-                placeholder="Park a topic…"
-                aria-label="Park a topic for the parking lot"
-                onChange={(ev) => setParkText(ev.target.value)}
-                onKeyDown={(ev) => {
-                  if (ev.key === "Enter") {
-                    ev.preventDefault();
-                    parkTopic();
-                  }
-                }}
-              />
-            </>
-          )}
-          <Button onClick={onClose}>Close</Button>
+                <Button
+                  ref={peopleBtnRef}
+                  small
+                  icon="users"
+                  aria-expanded={peopleOpen}
+                  aria-haspopup="dialog"
+                  aria-pressed={peopleOpen}
+                  title="Teams on the route, team groups, and order"
+                  onClick={() => { setPeopleError(null); setPeopleOpen((o) => !o); }}
+                >
+                  Teams
+                </Button>
+                {openWorkWindow.out && (
+                  <Button
+                    small
+                    title="Open work is in a window of its own. Click to put it back here."
+                    onClick={openWorkWindow.dock}
+                  >
+                    Dock Open work
+                  </Button>
+                )}
+              </>
+            )}
+            <IconButton icon="x" label="Close standup" onClick={onClose} />
+          </span>
         </header>
 
         {load.kind === "ready" && load.refreshError && (
@@ -1120,10 +1137,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               : told}
             {popBlocked && !openWorkWindow.out && (
               <div className="su-told">
-                <Banner
+                <Toast
                   tone="bad"
                   title="This browser wouldn't open a new window. Allow pop-ups for this page and try again."
-                  actions={<Button small onClick={() => setPopBlocked(false)}>Dismiss</Button>}
+                  onClose={clearPopBlocked}
                 />
               </div>
             )}

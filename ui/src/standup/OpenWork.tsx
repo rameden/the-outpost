@@ -1,7 +1,7 @@
 // Open work panel: the sprint's unassigned tickets, filterable by epic.
 // Sub-tasks are grouped as indented rows directly below their parent Story when the parent is
 // also in Open work; otherwise they stay top-level with a small "↳ PARENT-KEY" hint.
-// One click assigns a ticket to whoever is on screen via Jira.
+// A row's button assigns its ticket to whoever is on screen via Jira.
 
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
 import { Button, Field, Select, Tag } from "../parts/parts.tsx";
@@ -59,7 +59,7 @@ export function OpenWork({
         ) : null}
       </header>
       {onPickPerson && people.length > 0 && (
-        <Field label="Assign to" className="su-open-target">
+        <Field label="Assign to">
           <Select
             aria-label="Assign open work to"
             value={currentPerson?.id ?? ""}
@@ -92,22 +92,14 @@ export function OpenWork({
             const isSubtask = indented || orphanParent !== null;
             const showStatus = !!t.status && (isSubtask || t.column > 0);
             const subNote = t.parent ? ` (sub-task of ${t.parent})` : "";
+            const says = !currentPerson
+              ? "Pick someone on the route first"
+              : onAssign
+                ? `Assign ${t.key}${subNote} to ${currentPerson.name}`
+                : `Assigning ${t.key}${subNote} to ${currentPerson.name} isn't enabled yet`;
             return (
               <li key={t.key} className={cx("su-ow-item", indented && "su-ow-sub-item")}>
-                <button
-                  type="button"
-                  className={cx("su-ow", indented && "su-ow-sub", t.flagged && "su-ow-blk", readOnly && "su-ow-ro")}
-                  disabled={!currentPerson}
-                  aria-disabled={readOnly || undefined}
-                  title={
-                    !currentPerson
-                      ? "Pick someone on the route first"
-                      : onAssign
-                        ? `Assign ${t.key}${subNote} to ${currentPerson.name}`
-                        : `Assigning ${t.key}${subNote} to ${currentPerson.name} isn't enabled yet`
-                  }
-                  onClick={() => { if (currentPerson && onAssign) onAssign(t.key); }}
-                >
+                <div className={cx("su-ow", indented && "su-ow-sub", t.flagged && "su-ow-blk")}>
                   <i className={cx("su-ty", `su-ty-${mark}`)} title={t.type} aria-hidden="true" />
                   <span className="sr-only">{t.type}</span>
                   <span className="su-tt">{t.summary}</span>
@@ -123,8 +115,18 @@ export function OpenWork({
                       <span className="su-ow-flag" title={t.flagNote ?? "Flagged"}>⚑ Flagged</span>
                     )}
                   </span>
-                  <span className="su-to">{targetLabel ? `Assign to ${targetLabel}` : "–"}</span>
-                </button>
+                  <Button
+                    small
+                    className="su-to"
+                    disabled={!currentPerson}
+                    aria-disabled={readOnly || undefined}
+                    aria-label={`${says}: ${t.summary}`}
+                    title={says}
+                    onClick={() => { if (currentPerson && onAssign) onAssign(t.key); }}
+                  >
+                    {targetLabel ? `Assign to ${targetLabel}` : "–"}
+                  </Button>
+                </div>
               </li>
             );
           })

@@ -1,10 +1,10 @@
 // The star you picked, in words: the line itself, where it lives and came from, when it was used,
 // and what you can do with it (make it a rule, forget it, merge it with another line of the same place).
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
 import { Icon } from "../components/bits.tsx";
-import { Button, IconButton, LinkButton } from "../parts/parts.tsx";
+import { Button, Facts, IconButton, LinkButton } from "../parts/parts.tsx";
 import { cx, date, dayOrText, plural, when } from "../utils/format.ts";
 import type { GraphEdge, GraphNode, Why } from "../types/camp.ts";
 import { PrSource } from "../components/PrSource.tsx";
@@ -48,7 +48,7 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
     setBusy("");
   };
   const forget = async () => {
-    if (!(await ask({ title: "Forget this line?", body: `It's taken out of ${node.place} for good: "${node.text.length > 160 ? node.text.slice(0, 160) + "…" : node.text}"`, action: "Forget", danger: true }))) return;
+    if (!(await ask({ title: "Forget this line?", body: `It's taken out of ${node.place} for good: "${node.text.length > 160 ? node.text.slice(0, 160) + "…" : node.text}"`, action: "Forget", danger: true, look: "con-night" }))) return;
     setBusy("forget"); setError("");
     try { await api("/api/memory/forget", { where: node.where, line: node.text }); onChanged(true); } catch (e) { setError(errorText(e)); setBusy(""); }
   };
@@ -68,16 +68,15 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
         <IconButton icon="x" label="Close this line" title="Close (Esc)" onClick={onClose} />
       </header>
       <div className="con-panel-body">
-        <p className="con-text">{node.pinned && <span className="con-pinned" title="Pinned: it's in every prompt"><Icon name="pin" /> Pinned</span>}{node.text}</p>
-        <dl className="con-facts">
-          {node.date && <><dt>Kept</dt><dd>{dayOrText(node.date)}</dd></>}
-          <dt>From</dt>
-          <dd>{o ? <>{HOW[o.how] ?? o.how}{o.source && <>, from <PrSource source={o.source} /></>}{o.thread && <>, in <LinkButton icon={false} inherit title="Open that conversation" onClick={() => onOpenConversation(o.thread!)}>{o.title || "a conversation"}</LinkButton></>}</> : "not on record (written before origins were kept, or by hand)"}</dd>
-          <dt>Used</dt>
-          <dd>{node.recalls
+        <p className="con-text">{node.text}</p>
+        {node.pinned && <span className="con-pinned" title="Pinned: it's in every prompt"><Icon name="pin" /> Pinned</span>}
+        <Facts items={[
+          ...(node.date ? [["Kept", dayOrText(node.date)] as [ReactNode, ReactNode]] : []),
+          ["From", o ? <>{HOW[o.how] ?? o.how}{o.source && <>, from <PrSource source={o.source} /></>}{o.thread && <>, in <LinkButton icon={false} inherit title="Open that conversation" onClick={() => onOpenConversation(o.thread!)}>{o.title || "a conversation"}</LinkButton></>}</> : "not on record (written before origins were kept, or by hand)"],
+          ["Used", node.recalls
             ? <>Recalled {node.recalls} {plural(node.recalls, "time")}, last on {day(node.lastRecalled!)}{node.lastThread && <>, in <LinkButton icon={false} inherit title="Open that conversation" onClick={() => onOpenConversation(node.lastThread!.id)}>{node.lastThread.title || "a conversation"}</LinkButton></>}</>
-            : "Not recalled yet"}</dd>
-        </dl>
+            : "Not recalled yet"],
+        ]} />
 
         {merge?.step === "pick" && (
           <section className="con-merge" aria-label="Merge with another line">
@@ -85,7 +84,7 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
             {others.length
               ? <ul className="con-list">{others.map((n) => <li key={n.id}><Button className="con-row" onClick={() => onPick(n)}>{n.text}</Button></li>)}</ul>
               : <p className="con-quiet">There's no other line in {node.place} to merge it with.</p>}
-            <Button onClick={() => onMerge(null)}>Cancel</Button>
+            <Button small onClick={() => onMerge(null)}>Cancel</Button>
           </section>
         )}
         {merge?.step === "drafting" && <p className="con-merge" role="status">Drafting the one line…</p>}
@@ -93,7 +92,7 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
           <section className="con-merge" role="status">
             <p><b>Drafted, and waiting for you.</b> Nothing has changed yet: approve it on the Memory page and it takes both lines' place.</p>
             <p className="con-draft">{merge.text}</p>
-            <Button variant="primary" onClick={onOpenMemory}>Review it</Button>
+            <Button small variant="primary" onClick={onOpenMemory}>Review it</Button>
           </section>
         )}
         {merge?.step === "failed" && <p className="con-error" role="alert">{merge.error}</p>}
@@ -117,9 +116,9 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
       <footer>
         {/* The note about you is edited as written: a camp-wide rule is made from another place's line. */}
         {drafted ? <span className="con-drafted" role="status">A rule is drafted. <LinkButton icon={false} inherit onClick={onOpenMemory}>Approve it on the Memory page</LinkButton></span>
-          : node.kind !== "about" && <Button disabled={!!busy} title="Draft a rule from this line, to edit and approve. A rule is loaded in every prompt." onClick={makeRule}>{busy === "rule" ? "Drafting…" : "Make a rule"}</Button>}
-        <Button disabled={!!busy || merge?.step === "drafting"} aria-pressed={picking} onClick={() => onMerge(picking ? null : { step: "pick" })}>Merge with…</Button>
-        <Button variant="danger" disabled={!!busy} onClick={forget}>Forget</Button>
+          : node.kind !== "about" && <Button small disabled={!!busy} title="Draft a rule from this line, to edit and approve. A rule is loaded in every prompt." onClick={makeRule}>{busy === "rule" ? "Drafting…" : "Make a rule"}</Button>}
+        <Button small disabled={!!busy || merge?.step === "drafting"} aria-pressed={picking} onClick={() => onMerge(picking ? null : { step: "pick" })}>Merge with…</Button>
+        <Button small variant="danger" disabled={!!busy} onClick={forget}>Forget</Button>
       </footer>
     </aside>
   );
