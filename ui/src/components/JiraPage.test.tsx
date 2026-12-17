@@ -111,10 +111,10 @@ test("which tickets are pulled in is the camp's one filter: the page says which,
 test("a card opens the whole ticket: its facts, description and comments, to attach or open in Jira", async () => {
   const { onAttach } = show();
   fireEvent.click(await screen.findByRole("button", { name: "MP-544: Open button on file citations" }));
-  const dialog = await screen.findByRole("dialog", { name: "MP-544: Open button on file citations" });
+  const dialog = await screen.findByRole("dialog", { name: "Open button on file citations" });
   await waitFor(() => expect(within(dialog).getByText("Reporter")).toBeTruthy());
   expect(calls.filter((c) => c.url.startsWith("/api/jira/")).at(-1)!.url).toBe("/api/jira/ticket?key=MP-544");
-  expect([...dialog.querySelectorAll(".jira-facts dd")].map((d) => d.textContent).slice(0, 6)).toEqual(["In Progress", "Story", "High", "Ryley", "Sam", "MP"]);
+  expect([...dialog.querySelectorAll(".pc-facts dd")].map((d) => d.textContent).slice(0, 6)).toEqual(["In Progress", "Story", "High", "Ryley", "Sam", "MP"]);
   expect(within(dialog).getByRole("heading", { name: "Acceptance criteria" })).toBeTruthy(); // the description, formatted
   expect(dialog.querySelector("strong")?.textContent).toBe("Open");
   expect(within(dialog).getByText("Comments (4)")).toBeTruthy();
@@ -154,16 +154,16 @@ test("an epic opens like any ticket, listing what's in it; a ticket leads to its
   show();
   await waitFor(() => expect(cards().length).toBe(3));
   fireEvent.click(screen.getByTitle("Open this epic"));
-  const epic = await screen.findByRole("dialog", { name: "MP-500: Reports canvas" });
+  const epic = await screen.findByRole("dialog", { name: "Reports canvas" });
   await waitFor(() => expect(within(epic).getByText("In this epic (2)")).toBeTruthy());
   expect([...epic.querySelectorAll(".jira-children li")].map((li) => li.textContent)).toEqual(["MP-544Open button on file citationsIn Progress", "MP-590Tidy the report headerDone"]);
   fireEvent.click(within(epic).getByTitle("Open MP-544"));
-  const story = await screen.findByRole("dialog", { name: "MP-544: Open button on file citations" });
+  const story = await screen.findByRole("dialog", { name: "Open button on file citations" });
   await waitFor(() => expect(within(story).getByTitle("Open MP-500")).toBeTruthy());
   expect(within(story).getByTitle("Open MP-500").textContent).toContain("Epic MP-500 Reports canvas");
   expect(within(story).queryByText(/In this epic|Under this ticket/)).toBeNull(); // nothing sits under it
   fireEvent.click(within(story).getByTitle("Open MP-500"));
-  expect(await screen.findByRole("dialog", { name: "MP-500: Reports canvas" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "Reports canvas" })).toBeTruthy();
 });
 
 test("Start work hands the ticket to the kickoff stepper; the page's own button opens it from the first step", async () => {
@@ -193,7 +193,7 @@ test("the brief lists the ticket's acceptance criteria as a checklist, or asks w
 test("an open ticket asks Jira once, however often the page behind it is redrawn (a new onClose each time)", async () => {
   const ticket = (onClose = () => {}) => <TrackerTicket id="MP-544" summary="Open button on file citations" onClose={onClose} onOpen={() => {}} />;
   const { rerender } = render(ticket());
-  const dialog = await screen.findByRole("dialog", { name: "MP-544: Open button on file citations" });
+  const dialog = await screen.findByRole("dialog", { name: "Open button on file citations" });
   await waitFor(() => expect(within(dialog).getByText("Reporter")).toBeTruthy());
   const asked = () => calls.filter((c) => c.url.startsWith("/api/jira/ticket")).length;
   expect(asked()).toBe(1);
@@ -233,7 +233,7 @@ test("a ticket's images sit where its text names them, each once, and the rest c
     { text: "Before" }, { image: { id: "1", name: "a.png" } }, { text: "middle" }, { image: { id: "2", name: "a.png" } }, { text: "[image: a.png]\n[file: spec.pdf]" }]);
   expect(left).toEqual([]);
   render(<TrackerTicket id="MP-700" summary="The broken header" onClose={() => {}} onOpen={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "MP-700: The broken header" });
+  const dialog = await screen.findByRole("dialog", { name: "The broken header" });
   await waitFor(() => expect(dialog.querySelectorAll("img").length).toBe(3));
   const ids = [...dialog.querySelectorAll("img")].map((i) => new URL(i.getAttribute("src")!, "http://camp").searchParams.get("id"));
   const where = [...dialog.querySelectorAll("img")].map((i) => i.closest(".jira-comment") ? "comment" : i.closest(".jira-images") ? "attachments" : "description");
@@ -241,6 +241,40 @@ test("a ticket's images sit where its text names them, each once, and the rest c
   expect(ids).toEqual(["11", "13", "12"]);
   expect(within(dialog).getByText("Attachments (1)")).toBeTruthy();
   expect(within(dialog).queryByText(/\[image:/)).toBeNull();
+});
+
+test("a ticket loading says so; when Jira doesn't answer it says that, and one read before shows as it was, saying when", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] }); // only the clock: waitFor keeps its timers
+  let answer: () => Response = () => new Response(JSON.stringify({ error: "Jira took too long." }), { status: 504 });
+  let hold: Promise<void> | null = null;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    calls.push({ url });
+    if (url.startsWith("/api/debrief")) return new Response(JSON.stringify({ debrief: null, worked: false }));
+    if (hold) await hold;
+    return answer();
+  }));
+  let let_go!: () => void;
+  hold = new Promise((r) => { let_go = r; });
+  const first = render(<TrackerTicket id="MP-9" summary="" onClose={() => {}} onOpen={() => {}} onStart={() => {}} />);
+  const dialog = screen.getByRole("dialog", { name: "Asking Jira…" });
+  expect(within(dialog).getByRole("status", { name: "Asking Jira…" })).toBeTruthy();
+  expect((within(dialog).getByRole("button", { name: "Start work…" }) as HTMLButtonElement).disabled).toBe(true); // nothing to start until it's read
+  expect((within(dialog).getByRole("button", { name: "Open in Jira" }) as HTMLButtonElement).disabled).toBe(true);
+  let_go(); hold = null;
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("Jira didn't answer. Jira took too long.");
+  expect(screen.getByRole("dialog", { name: "Jira didn't answer" })).toBe(dialog); // no longer "Asking"
+  first.unmount();
+  // Read once, then Jira goes quiet: what was read stays, with a line saying when it was read.
+  answer = () => new Response(JSON.stringify({ ...DETAIL, key: "MP-9", summary: "Kept ticket" }));
+  const second = render(<TrackerTicket id="MP-9" summary="Kept ticket" onClose={() => {}} onOpen={() => {}} />);
+  await screen.findByText("Reporter");
+  second.unmount();
+  answer = () => new Response(JSON.stringify({ error: "Jira took too long." }), { status: 504 });
+  vi.setSystemTime(Date.now() + 60 * 60_000); // an hour on: asked again
+  render(<TrackerTicket id="MP-9" summary="Kept ticket" onClose={() => {}} onOpen={() => {}} />);
+  expect((await screen.findByText(/couldn't refresh/)).textContent).toMatch(/^As of \d+\/\d+\/\d{4}, .*couldn't refresh\. Jira took too long\.$/);
+  expect(screen.getByText("Reporter")).toBeTruthy();
+  vi.useRealTimers();
 });
 
 // ---------- Linear beside Jira ----------
@@ -289,7 +323,7 @@ test("a Linear card opens the whole issue from Linear, its images in place, to a
   const onAttach = vi.fn(), onStart = vi.fn();
   render(<JiraPage S={both} onAttach={onAttach} refresh={() => {}} onStart={onStart} />);
   fireEvent.click(await screen.findByRole("button", { name: "ENG-4: Dark mode flickers, in Linear" }));
-  const dialog = await screen.findByRole("dialog", { name: "ENG-4: Dark mode flickers" });
+  const dialog = await screen.findByRole("dialog", { name: "Dark mode flickers" });
   await waitFor(() => expect(within(dialog).getByText("Reporter")).toBeTruthy());
   expect(calls.filter((c) => c.url.includes("/ticket?")).map((c) => c.url)).toEqual(["/api/linear/ticket?key=ENG-4"]);
   const img = dialog.querySelector("img")!;
@@ -307,7 +341,9 @@ test("a Linear issue picked in the palette opens from Linear on arriving", async
   linearToo();
   const onOpened = vi.fn();
   render(<JiraPage S={both} onAttach={() => {}} refresh={() => {}} onStart={() => {}} openTicket={{ key: "ENG-4", tracker: "linear" }} onOpened={onOpened} />);
-  expect(await screen.findByRole("dialog", { name: /^ENG-4/ })).toBeTruthy();
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector(".pc-no")!.textContent).toBe("ENG-4"); // the key before the title, which is the summary once Linear answers
+  expect(await screen.findByRole("dialog", { name: "Dark mode flickers" })).toBeTruthy();
   expect(onOpened).toHaveBeenCalled();
   await waitFor(() => expect(calls.some((c) => c.url === "/api/linear/ticket?key=ENG-4")).toBe(true));
 });

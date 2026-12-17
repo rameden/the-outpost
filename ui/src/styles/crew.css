@@ -3,7 +3,7 @@
    of a member you added, which sits over the card's own button as the model line does. */
 .pc-crewbar__name > .pc-btn { position: relative; z-index: 1; margin: -4px -6px -4px 0; }
 /* The small uppercase label, one style wherever it's used: page sections, menus, Settings groups, question cards, the home date */
-.section-label, .menu-label, .set-group-title, .home-date, .jira-body h3 { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.section-label, .menu-label, .set-group-title, .home-date { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 .section-label { margin: 4px 4px 2px; }
 /* The picture is the member's mark under the theme pack that's on (CrewPicture.tsx): a line drawing
    in their colour. Anyone with no drawing has their emoji there. */
