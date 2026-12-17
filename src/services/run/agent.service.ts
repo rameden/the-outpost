@@ -1239,10 +1239,12 @@ export async function runAgent(
     journal?.end();
     store?.finish();
   };
-  journal?.begin();
-  saveRun();
   crewBegan(spec.id); // (one more run of theirs: what the browser keeps for them is kept until their last has ended)
   try {
+    // A journal that can't be written (a full disk) fails the run here, like any failure: its
+    // transcript is let go of (nothing holds it), and so is the run.
+    journal?.begin();
+    saveRun();
     const r = await work();
     close(r);
     settle(r);

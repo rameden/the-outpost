@@ -23,7 +23,7 @@
 // removed once it has sat untouched for a week, and one that can be is kept by a clock that doesn't
 // jump (pruneJournals, below).
 
-import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { appendLine, readJsonFile, readJsonl, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { sha256 } from "../../utils/hash.js";
 import { archiveFile } from "../../stores/archive.store.js";
@@ -32,6 +32,7 @@ import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { oncePerCamp } from "../../utils/throttle.js";
 import { campDir } from "../../config/paths.js";
+import { failed } from "../../stores/errlog.store.js";
 import { currentSignal, runsBeside, type Work } from "./context.service.js";
 
 export const OPS_DIR = campDir("ops");
@@ -224,8 +225,8 @@ type Rec =
   // all stopped by you is not kept for ever waiting for that (pruneJournals).
   | { kind: "run_stopped"; run: string; at: number }
   | { kind: "started"; run: string; op: string; tool: string; at: number }
-  // failed: the tool threw, and nothing it did is known to have taken effect (failedCleanly): a run that
-  // picks it up runs it again. in: where its result holds (Tool.journalIn: a browser action's tab).
+  // failed: the tool threw, and nothing it did is known to have taken effect (failedCleanly), or it said
+  // in words that it took none (tools.tool.ts, notDone): a run that picks it up runs it again. in: where its result holds (Tool.journalIn: a browser action's tab).
   | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean; in?: string }
   // Started, then refused before it did anything (you said no, or nobody was there to ask): as if
   // it had never started. A run that asks for it again under this id is asked again.
@@ -288,7 +289,7 @@ export function savedFor<T extends { work?: string; brief?: string }>(saved: T[]
 // the restart with what it did still on record.
 let closing = false;
 export const campClosing = () => closing;
-export function markCampClosing(on = true) { closing = on; }
+export function markCampClosing(on = true) { closing = on; if (on) countNow(); }
 
 // Same input, same text: keys sorted, so {a,b} and {b,a} are one operation.
 export function canonical(v: unknown): string {
@@ -312,6 +313,8 @@ type Outcome = { result: string; failed?: boolean; in?: string };
 // One that isn't is left as started with no outcome, as a crash leaves it: held back, and checked.
 // (bash doesn't throw for a command that fails: its exit code is its result, reused like any other,
 // since a command can do part of its work before it fails.)
+// A tool that answers a failure in words says the same in its own terms (tools.tool.ts, notDone and
+// outcomeUnknown), using mayHaveActed for an error from the other end.
 const PARTIAL = new Set(["bug_report_replay", "generate_image"]);
 const UNSURE_CODES = new Set(["ETIMEDOUT", "ECONNRESET", "ECONNABORTED", "EPIPE", "ESOCKETTIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 const UNSURE_WORDS = /\b(timed? ?out|timeout|ETIMEDOUT|ECONNRESET|ECONNABORTED|EPIPE|socket hang up|connection (was )?(reset|closed|lost))\b/i;
@@ -319,10 +322,14 @@ export function failedCleanly(tool: string, err: any): boolean {
   if (PARTIAL.has(tool)) return false;
   for (let e = err, depth = 0; e && depth < 4; e = e.cause, depth++) {
     if (UNSURE_CODES.has(e.code) || e.name === "AbortError" || e.name === "TimeoutError") return false;
+    if (e.killed === true) return false; // a program stopped when its time ran out (execFile's timeout): it may have sent it
     if (UNSURE_WORDS.test(String(e.message ?? e.stderr ?? ""))) return false;
   }
   return !UNSURE_WORDS.test(String(err?.stderr ?? ""));
 }
+// Whether a request that failed with this error may still have reached the other end and been acted
+// on (failedCleanly's rule, for any tool): a timeout, a dropped connection, a program killed on its timer.
+export const mayHaveActed = (err: unknown): boolean => !failedCleanly("", err);
 
 export class OpJournal {
   readonly path: string;
@@ -364,14 +371,21 @@ export class OpJournal {
   // What it picked up is written down again as its own, so a run that picks this one up in turn
   // (if it too breaks off) still has it: the runs this one took from are overtaken by it, and only
   // this one's records are read from then on.
+  // One that can't be written (a full disk) throws, and leaves this run not going: nothing holds it.
   begin() {
     live.add(this.run);
-    this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}),
-      ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}), ...(this.beside ? { beside: true } : {}) });
-    for (const [op, p] of this.prior) {
-      if (p.done) this.done(op, p.tool, p.done.result, p.done.failed, p.done.in);
-      else if (p.started) this.started(op, p.tool);
+    try {
+      this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}),
+        ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}), ...(this.beside ? { beside: true } : {}) });
+      for (const [op, p] of this.prior) {
+        if (p.done) this.done(op, p.tool, p.done.result, p.done.failed, p.done.in);
+        else if (p.started) this.started(op, p.tool);
+      }
+    } catch (err) {
+      live.delete(this.run);
+      throw err;
     }
+    keepCounting();
     sweep();
   }
   // A run that ended on its own terms (done, out of turns, over budget…): nothing of it is continued,
@@ -516,30 +530,58 @@ function resumable(recs: Rec[]): boolean {
 }
 
 // The outpost's own clock: how long it has been up, summed over its starts, in camp/ops/.kept-clock.json.
-// Each sweep adds the time since this process's last one, as the monotonic clock measured it, and
-// never more than the wall clock moved since the file was last written (two camp processes don't
-// count the same hour twice). So a jump of the wall clock adds nothing, and nor does a machine that
-// was off or asleep: a week on this clock is a week the outpost was there to see. The file also
-// holds, for each journal, its date when first seen with that date and the clock then (seen): a
-// journal written to again starts over.
+// Each count adds the time since this process's last one (or since it started, for its first), as
+// the monotonic clock measured it, and never more than the wall clock moved since the file was last
+// written (two camp processes don't count the same hour twice). So a jump of the wall clock adds
+// nothing, and nor does a machine that was off or asleep: a week on this clock is a week the outpost
+// was there to see. It's counted as a sweep looks, every CLOCK_EVERY while the outpost is up, as it
+// closes and as the process exits (keepCounting), so an outpost that's up for a morning each day
+// counts its mornings. The file also holds, for each journal, its date when first seen with that
+// date and the clock then (seen): a journal written to again starts over.
 const CLOCK = `${OPS_DIR}/.kept-clock.json`;
+const CLOCK_EVERY = 15 * 60_000;
 type KeptClock = { up: number; at: number; seen: Record<string, { mtime: number; since: number }> };
+let started = performance.now(); // when this process began, as the monotonic clock has it: its first count runs from here
 const marks = new Map<string, number>(); // camp folder → performance.now() at this process's last count there
-function tick(wall: number): KeptClock {
+function tick(wall: number, mono = performance.now()): KeptClock {
   const c = readJsonFile<any>(CLOCK, null) as any;
-  const was: KeptClock = c && Number.isFinite(c.up) && Number.isFinite(c.at) ? { up: c.up, at: c.at, seen: c.seen && typeof c.seen === "object" ? c.seen : {} } : { up: 0, at: wall, seen: {} };
-  const camp = process.cwd(), mono = performance.now(), last = marks.get(camp);
+  const kept = c && Number.isFinite(c.up) && Number.isFinite(c.at);
+  const was: KeptClock = kept ? { up: c.up, at: c.at, seen: c.seen && typeof c.seen === "object" ? c.seen : {} } : { up: 0, at: wall, seen: {} };
+  const camp = process.cwd(), last = marks.get(camp) ?? started;
   marks.set(camp, mono);
-  const step = last === undefined ? 0 : Math.max(0, Math.min(mono - last, wall - was.at));
+  // (With no clock on file there's no other process's count to stay under: this one's time is its own.)
+  const step = Math.max(0, kept ? Math.min(mono - last, wall - was.at) : mono - last);
   return { ...was, up: was.up + step, at: wall };
 }
 const keepClock = (c: KeptClock) => { try { writeJsonAtomic(CLOCK, c); } catch { /* counted again next time */ } };
 // How long the outpost has been up, by its own clock, counting up to now.
-export function upTime(wall = Date.now()): number {
-  const c = tick(wall);
+export function upTime(wall = Date.now(), mono?: number): number {
+  const c = tick(wall, mono);
   keepClock(c);
   return c.up;
 }
+// From the start (in a camp that already keeps the clock) or the first run that begins here, the
+// clock is kept up to date while this process is up, and once more as it goes. Only a camp that has
+// a clock, or a run here, is counted: a process that only loads this module in a camp with neither
+// (a test, a script) writes nothing.
+const counting = new Set<string>(); // camp folders this process keeps the clock of
+let timer: ReturnType<typeof setInterval> | undefined;
+function countNow() {
+  for (const camp of counting) {
+    if (camp !== process.cwd()) continue; // (paths are the camp folder's own: only that folder's can be written from here)
+    try { upTime(); } catch { /* counted next time */ }
+  }
+}
+function keepCounting() {
+  counting.add(process.cwd());
+  if (timer) return;
+  timer = setInterval(countNow, CLOCK_EVERY);
+  timer.unref?.();
+  process.once("exit", countNow);
+}
+try { if (existsSync(CLOCK)) keepCounting(); } catch { /* counted from the first run */ }
+// For tests: this process's count as if it had just started, at mono on the monotonic clock.
+export function restartClockForTests(mono = performance.now()) { started = mono; marks.clear(); }
 
 // Remove the journals nothing can be picked up from. Never one that was written to within the
 // keeping time (a run may be going in it, here or in another camp process), nor one of a run going now.
@@ -674,19 +716,36 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
       // was cut off. One that came back before that is on record as it finished.
       // One the tool says was refused before it acted did nothing, cut off or not (a card the closing
       // or Stop answered "no" included): it's on record as not run, so no run is told to look for its effect.
+      // A tool that answers in words can say what a failure did (tools.tool.ts, notDone and
+      // outcomeUnknown): one that did nothing is on record as failed, and runs again when picked up;
+      // one whose effect can't be told is left as started with no outcome, like a crash leaves it.
       const cutOff = () => closing || !!currentSignal()?.aborted;
       let refused = false;
+      let said: "not_done" | "unknown" | undefined;
+      // The outcome can't always be written (a full disk). Then the "started" line is what a later
+      // run sees, and holds the call back; this run is told what happened, and the camp's error log too.
+      const record = (write: () => void): boolean => {
+        try { write(); return true; } catch (e) { failed(`journal: ${name}'s outcome couldn't be recorded (${op})`, e, { op, tool: name }); return false; }
+      };
       let out: ToolOutput;
       try {
-        out = await run(input, { opId: op, refused: () => { refused = true; } });
+        out = await run(input, { opId: op, refused: () => { refused = true; }, outcome: (o) => { said = o; } });
       } catch (err: any) {
-        if (refused) j.notRun(op, name);
+        if (refused) record(() => j.notRun(op, name));
         // (One that may have taken effect is left as started, with no outcome: failedCleanly.)
-        else if (!cutOff() && failedCleanly(name, err)) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
+        else if (!cutOff() && said !== "unknown" && (said === "not_done" || failedCleanly(name, err))) record(() => j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true));
         throw err;
       }
-      if (refused) j.notRun(op, name);
-      else if (!cutOff()) j.done(op, name, out, false, t.journalIn?.());
+      if (refused) record(() => j.notRun(op, name));
+      else if (cutOff() || said === "unknown") { /* left as started with no outcome */ }
+      else if (said === "not_done") record(() => j.done(op, name, out, true));
+      else if (!record(() => j.done(op, name, out, false, t.journalIn?.()))) {
+        // It ran, and the journal doesn't say so. Not a failed call: asked again, it would run again.
+        notice(`⚠️ ${name} ran (${op}), but its result couldn't be written to this task's journal.`);
+        const head = `[This call took effect, but couldn't be recorded in this task's journal (operation ${op}): the disk may be full. ` +
+          "Don't make it again: what it did is below. If this task is picked up later, it will be held back and you'll be asked to check.]\n";
+        return typeof out === "string" ? head + out : [{ type: "text", text: head }, ...out];
+      }
       return out;
     },
   };

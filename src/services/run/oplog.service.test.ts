@@ -1030,3 +1030,161 @@ test("a run you stopped is overtaken by nothing: it stays for Resume until it is
   endRunsOf("t-kept", ["e1"]);
   assert.equal(reused(new OpJournal("t-kept:artificer", "e5:q1:artificer:5", "e1", "e5"), push), undefined);
 });
+
+// ---------- What a tool says of a failure, and a journal that can't be written ----------
+// A tool that answers a failure in words (a post GitHub refused, one that timed out) says what it did
+// through ctx.outcome (tools.tool.ts, notDone and outcomeUnknown): one that did nothing runs again
+// when picked up, one whose effect can't be told is held back by O2's rule. And a journal that
+// can't take a call's outcome (a full disk) never makes a call that took effect look like a failure.
+const { notDone, outcomeUnknown } = await import("../../tools/tools.tool.ts");
+const { mayHaveActed, isLiveRun, restartClockForTests } = await import("./oplog.service.ts");
+const { ERRORS_PATH } = await import("../../stores/errlog.store.ts");
+const { chmodSync, appendFileSync } = await import("node:fs");
+const review = { pr: "42", body: "Links need an expiry." };
+// A stand-in post_review: says each time what it's told to, and counts what reached GitHub.
+function poster(answers: Array<"posted" | "refused" | "no answer">) {
+  const s = { posts: 0, calls: 0 };
+  const tool = { def: { name: "post_review", description: "", input_schema: { type: "object" as const } }, run: async (_: unknown, ctx?: any) => {
+    const a = answers[s.calls++] ?? "posted";
+    if (a === "refused") return notDone(ctx, "Not posted: GitHub refused it. HTTP 422");
+    s.posts++; // it went out
+    if (a === "no answer") return outcomeUnknown(ctx, "Whether it was posted isn't known: GitHub didn't answer in time.");
+    return "Posted on pull request #42.";
+  } };
+  return { s, tool };
+}
+const kindsIn = (task: string) => readFileSync(journalOf(task), "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l).kind]; } catch { return ["torn"]; } });
+
+test("a tool that says in words its call did nothing (GitHub refused the post): picked up, the call runs again instead of handing back the refusal", async () => {
+  const p = poster(["refused", "posted"]);
+  const task = "t-said-refused:warden";
+  const one = new OpJournal(task, "e1:q1:warden:1", undefined, "e1");
+  one.begin();
+  assert.match(String(await journaled(p.tool, one, () => {}).run!(review)), /GitHub refused it/);
+  assert.deepEqual(kindsIn(task).slice(-2), ["started", "done"]);
+  one.abandon();
+  const two = new OpJournal(task, "e2:q1:warden:2", "e1", "e2");
+  two.begin();
+  const notices: string[] = [];
+  const said = String(await journaled(p.tool, two, (t) => notices.push(t)).run!(review));
+  assert.match(said, /^Posted/, said);
+  assert.equal(p.s.posts, 1);
+  assert.match(notices[0], /failed before this task was picked up again/);
+  two.end();
+});
+
+test("a tool that says it can't tell whether its call took effect (no answer from GitHub): left as started with no outcome, so a pick-up holds it back", async () => {
+  const p = poster(["no answer"]);
+  const task = "t-said-unknown:warden";
+  const one = new OpJournal(task, "e1:q1:warden:1", undefined, "e1");
+  one.begin();
+  assert.match(String(await journaled(p.tool, one, () => {}).run!(review)), /isn't known/);
+  assert.deepEqual(kindsIn(task).slice(-1), ["started"], "no outcome on record");
+  one.abandon();
+  const two = new OpJournal(task, "e2:q1:warden:2", "e1", "e2");
+  two.begin();
+  const err: Error = await journaled(p.tool, two, () => {}).run!(review).then(() => assert.fail("held back"), (e) => e);
+  assert.match(err.message, /outcome was never recorded/);
+  assert.equal(p.s.posts, 1, "not posted a second time");
+  two.end();
+});
+
+test("a failure's own words decide over failedCleanly: a thrown error the tool says did nothing runs again, one it can't tell about is held back", async () => {
+  for (const [said, held] of [["not_done", false], ["unknown", true]] as const) {
+    const task = `t-thrown-${said}:warden`;
+    let runs = 0;
+    const tool = { def: { name: "post_review", description: "", input_schema: { type: "object" as const } }, run: async (_: unknown, ctx?: any) => {
+      runs++;
+      if (runs === 1) { ctx?.outcome?.(said); throw new Error(said === "unknown" ? "Bad gateway" : "socket hang up"); } // the words alone would say the opposite
+      return "Posted.";
+    } };
+    const one = new OpJournal(task, "e1:q1:warden:1", undefined, "e1");
+    one.begin();
+    await assert.rejects(journaled(tool, one, () => {}).run!(review));
+    one.abandon();
+    const two = new OpJournal(task, "e2:q1:warden:2", "e1", "e2");
+    two.begin();
+    const out = await journaled(tool, two, () => {}).run!(review).then(String, (e: Error) => `held: ${e.message}`);
+    assert.equal(out.startsWith("held:"), held, `${said}: ${out}`);
+    two.end();
+  }
+});
+
+test("mayHaveActed: a timeout, a dropped connection or a program killed on its timer may have reached the other end; a refusal or an answer didn't", () => {
+  assert.equal(mayHaveActed(Object.assign(new Error("Command failed: gh api"), { killed: true, signal: "SIGTERM" })), true);
+  assert.equal(mayHaveActed(Object.assign(new Error("Couldn't reach Figma (TimeoutError)."), { cause: Object.assign(new Error("t"), { name: "TimeoutError" }) })), true);
+  assert.equal(mayHaveActed(Object.assign(new Error("Command failed"), { stderr: "read tcp: connection reset by peer" })), true);
+  assert.equal(mayHaveActed(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), { code: "ECONNREFUSED" })), false);
+  assert.equal(mayHaveActed(Object.assign(new Error("Command failed"), { stderr: "HTTP 422: Unprocessable Entity" })), false);
+});
+
+test("the journal can't take a call's outcome (a full disk): the crew is told it took effect, a pick-up holds it back, and the camp's error log has it", async () => {
+  const task = "t-full:artificer";
+  let pushes = 0;
+  const one = new OpJournal(task, "e1:q1:artificer:1", undefined, "e1");
+  one.begin();
+  // The small "started" line fits; by the time the push is back, nothing more does.
+  const bash = { def: { name: "bash", description: "", input_schema: { type: "object" as const } }, run: async () => { pushes++; chmodSync(one.path, 0o400); return "pushed"; } };
+  const notices: string[] = [];
+  let said: string;
+  try { said = String(await journaled(bash, one, (t) => notices.push(t)).run!(push)); }
+  finally { chmodSync(one.path, 0o600); }
+  assert.match(said, /took effect, but couldn't be recorded .*Don't make it again/s);
+  assert.match(said, /pushed$/);
+  assert.match(notices[0], /ran .* couldn't be written/);
+  assert.deepEqual(kindsIn(task).slice(-1), ["started"], "the started line is what's on record");
+  assert.match(readFileSync(ERRORS_PATH, "utf8"), /outcome couldn't be recorded/);
+  one.abandon();
+  const two = new OpJournal(task, "e2:q1:artificer:2", "e1", "e2");
+  two.begin();
+  await assert.rejects(journaled(bash, two, () => {}).run!(push), /outcome was never recorded/);
+  assert.equal(pushes, 1);
+  two.end();
+});
+
+test("a journal that can't be written as a run begins: begin() throws and leaves the run not going", () => {
+  const task = "t-begin-full:artificer";
+  writeFileSync(journalOf(task), "");
+  chmodSync(journalOf(task), 0o400);
+  const j = new OpJournal(task, "e1:q1:artificer:1", undefined, "e1");
+  try { assert.throws(() => j.begin()); } finally { chmodSync(journalOf(task), 0o600); }
+  assert.equal(isLiveRun("e1:q1:artificer:1"), false);
+});
+
+test("a line torn by an append that failed part-way: the next append in the same process starts on a line of its own", () => {
+  const task = "t-torn-here:artificer";
+  const j = ran(task, "e1:q1:artificer:1", "e1", push, "pushed"); // this process has written to it: its end was checked then
+  appendFileSync(j.path, '{"kind":"done","run":"e1:q1:artif'); // what a full disk let through of the next line
+  chmodSync(j.path, 0o400);
+  try { assert.throws(() => j.started(j.opId("bash", tag), "bash")); } finally { chmodSync(j.path, 0o600); }
+  j.started(j.opId("bash", tag), "bash");
+  assert.deepEqual(kindsIn(task), ["run_start", "started", "done", "torn", "started"]);
+  j.end();
+});
+
+// ---------- The outpost's own clock, over a process's whole time up ----------
+const H = 3_600_000;
+const clockFile = `${OPS_DIR}/.kept-clock.json`;
+const clockUp = () => JSON.parse(readFileSync(clockFile, "utf8")).up as number;
+test("an outpost up for a morning each day counts its mornings, from its start, though it sweeps only once a day", () => {
+  const day0 = Date.now();
+  upTime(day0); // a clock on file
+  const first = clockUp();
+  for (let day = 1; day <= 6; day++) {
+    restartClockForTests(0); // the outpost starts
+    upTime(day0 + day * 24 * H, 4 * H); // its one count, four hours on (a sweep as its first run begins, or the timer)
+  }
+  restartClockForTests();
+  const counted = clockUp() - first;
+  assert.ok(Math.abs(counted - 24 * H) < 1000, `six mornings of four hours, counted ${counted / H} h`);
+});
+
+test("the clock is counted as the outpost closes, up to then", () => {
+  new OpJournal("t-clock:artificer", "c1:q1:artificer:1", undefined, "c1").begin(); // a run here: this camp's clock is kept
+  writeFileSync(clockFile, JSON.stringify({ up: 0, at: Date.now() - 3 * H, seen: {} }));
+  restartClockForTests(performance.now() - 2 * H); // up for two hours
+  markCampClosing();
+  markCampClosing(false);
+  restartClockForTests();
+  assert.ok(Math.abs(clockUp() - 2 * H) < 60_000, `counted ${clockUp() / H} h`);
+});

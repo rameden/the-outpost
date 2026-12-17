@@ -47,13 +47,32 @@ export type ToolOutput = string | Exclude<Anthropic.ToolResultBlockParam["conten
 // ctx.opId: the operation id the call was journaled under (oplog.service.ts), for a tool that can use it as an idempotency key.
 // ctx.refused: for a journaled tool that asks before it acts, to say this call was refused (you said
 // no, or nobody was there to ask) and so did nothing: a run that picks the task up has nothing to look for.
-export type Handler = (input: any, ctx?: { opId?: string; refused?: () => void }) => Promise<ToolOutput>;
+// ctx.outcome: for a journaled tool that answers a failure in words rather than by throwing, to say what
+// the call did: "not_done" (it took no effect: a run that picks the task up runs it again) or
+// "unknown" (it can't be told: the request went out and no answer came back; held back and checked,
+// as a crash leaves a call). Said through notDone and outcomeUnknown, below.
+export type Handler = (input: any, ctx?: { opId?: string; refused?: () => void; outcome?: (o: "not_done" | "unknown") => void }) => Promise<ToolOutput>;
 // A journaled tool's answer for a call it refused before doing anything: a card answered no (by you,
 // or by Stop or the outpost closing while it waited), nobody there to ask, a rule that says no. The
 // journal has it as not run, so a run that picks the task up asks again instead of holding it back.
 // Never for a call that acted and then failed: that one did something.
 export function refuse(ctx: Parameters<Handler>[1], text: string): string {
   ctx?.refused?.();
+  return text;
+}
+// A journaled tool's answer for a call that failed and took no effect (the other end said no, or it
+// stopped before it sent anything). The journal has it as failed, so a run that picks the task up
+// runs it again rather than handing back this text.
+export function notDone(ctx: Parameters<Handler>[1], text: string): string {
+  ctx?.outcome?.("not_done");
+  return text;
+}
+// A journaled tool's answer for a call whose effect can't be told: the request went out and no
+// answer came back (a timeout, a connection dropped). The journal leaves it as started with no
+// outcome, so no run makes it again under its id without the crew checking first. The text should
+// say so: look before asking again.
+export function outcomeUnknown(ctx: Parameters<Handler>[1], text: string): string {
+  ctx?.outcome?.("unknown");
   return text;
 }
 // outputsOnly: a write_file that is kept to the agent's own outputs folder (it can't change a linked folder).
