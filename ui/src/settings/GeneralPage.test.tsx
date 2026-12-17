@@ -37,7 +37,7 @@ test("today's cost can be taken out of the top bar's status menu, at once, and s
 
 test("ADHD-style replies are switched on from General, and the row says when they apply", () => {
   show("general");
-  const row = screen.getByText("ADHD-style replies").closest(".set-row") as HTMLElement;
+  const row = screen.getByText("ADHD-style replies").closest(".pc-setrow") as HTMLElement;
   expect(within(row).getByText(/Applies from the next run/)).toBeTruthy();
   fireEvent.click(within(row).getByRole("checkbox"));
   expect(posts).toEqual([{ path: "/api/adhd-replies", body: { on: true } }]);
@@ -46,7 +46,7 @@ test("ADHD-style replies are switched on from General, and the row says when the
 test("General renames the outpost: the name is first on the page, and Save sends it to the camp", async () => {
   show("general");
   const input = screen.getByRole("textbox", { name: "Outpost name" });
-  expect(document.querySelector(".set-row")).toBe(input.closest(".set-row")); // the first row on the page
+  expect(document.querySelector(".pc-setrow")).toBe(input.closest(".pc-setrow")); // the first row on the page
   expect((input as HTMLInputElement).value).toBe("Home");
   const save = within(input.closest("form")!).getByRole("button", { name: "Save" });
   expect((save as HTMLButtonElement).disabled).toBe(true); // nothing changed yet
@@ -59,7 +59,7 @@ test("General renames the outpost: the name is first on the page, and Save sends
 test("General says what the outpost is for, right under its name, and Save sends it to the camp", async () => {
   show("general");
   const box = screen.getByRole("textbox", { name: "What this outpost is for" });
-  expect(box.closest(".set-row")!.previousElementSibling?.contains(screen.getByRole("textbox", { name: "Outpost name" }))).toBe(true);
+  expect(box.closest(".pc-setrow")!.previousElementSibling?.contains(screen.getByRole("textbox", { name: "Outpost name" }))).toBe(true);
   const save = within(box.closest("form")!).getByRole("button", { name: "Save" });
   expect((save as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(box, { target: { value: "The payments team at Acme." } });

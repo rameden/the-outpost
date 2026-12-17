@@ -8,14 +8,13 @@
 import { useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
-import { Banner, Button, Disclosure, Plate, PlateBody, Stamp, TimeInput, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Plate, PlateBody, SettingRow, Stamp, TimeInput, Toggle } from "../parts/parts.tsx";
 import { leadName, nameNow, plural, weekRange, when } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 
 import { w } from "../utils/words.ts";
 import { useHome } from "../hooks/useHome.ts";
 import { OfferCard } from "./OfferCard.tsx";
-import { Row } from "./Row.tsx";
 
 // The rest of what a switch does, one press away: the line above it says what it is.
 function More({ children }: { children: ReactNode }) {
@@ -39,29 +38,29 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
       <p className="panel-note">What the {w("camp")} does before you ask, while {w("hq")} is open. All of it prepares and proposes: nothing is kept or sent until you approve it.</p>
       {note && <Banner tone="bad" title={note} />}
 
-      <Row className={S.paused ? "pause-row on" : "pause-row"} label="Pause everything"
+      <SettingRow className={S.paused ? "pause-row on" : "pause-row"} label="Pause everything"
         help={S.paused
           ? <>Paused{S.paused.since ? ` since ${when(S.paused.since)}` : ""}{S.paused.reason ? ` (${S.paused.reason})` : ""}. Nothing new starts until you resume.</>
           : "Stop anything new from starting, here and in the background: scheduled jobs, triggers, queued and chained requests, goals, and everything on this page."}>
         <Toggle kind="switch" label={S.paused ? "Paused" : "Running"} checked={!!S.paused} disabled={busy === "pause"} onChange={(ev) => doing("pause", () => api("/api/pause", { on: ev.target.checked }))} />
         <More>Work that's already running is left to finish (Stop ends a run). Requests you send while paused wait in the queue. Pausing is a file, <code>camp/PAUSE</code>, so it also works from the terminal (<code>/pause</code> and <code>/resume</code> in <code>npm run cli</code>, or by making and deleting the file), and the background watcher honours it too.</More>
-      </Row>
+      </SettingRow>
 
-      <Row label="Morning brief" help="Each weekday, where your work stands: what's waiting on you, your tickets and your latest notes.">
+      <SettingRow label="Morning brief" help="Each weekday, where your work stands: what's waiting on you, your tickets and your latest notes.">
         <Toggle kind="switch" label={d.brief ? "On, at" : "Off"} checked={d.brief} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { brief: ev.target.checked }))} />
         {d.brief && <TimeInput label="When the morning brief is written" value={d.briefAt} disabled={busy === "drive"} onChange={(v) => doing("drive", () => api("/api/drive", { briefAt: v }))} />}
         <Button small disabled={busy === "brief"} onClick={() => doing("brief", () => api("/api/brief", {}))}>{busy === "brief" ? "Writing…" : "Write one now"}</Button>
         <More>Written from the {w("camp")}'s record and one look at GitHub, Jira and Linear; no model is called. It lists what's waiting on you, your tickets, what's upcoming and your latest notes. It opens on Today, and goes to the inbox and your phone (without your notes).</More>
-      </Row>
+      </SettingRow>
 
       {d.brief && (
-        <Row label="AI news in the brief" help={<>The brief also lists up to six recent things in AI that could help this {w("camp")}.</>}>
+        <SettingRow label="AI news in the brief" help={<>The brief also lists up to six recent things in AI that could help this {w("camp")}.</>}>
           <Toggle kind="switch" label={d.briefNews ? "On" : "Off"} checked={!!d.briefNews} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { briefNews: ev.target.checked }))} />
           <More>News, new model and API features, best practices for agents, and trends, each with its link and a line on how it could help here. This part is a model call: once a day the smallest model searches the web (a few searches). Links aren't repeated from the last two weeks, and nothing changes because of them: they're for you to read.</More>
-        </Row>
+        </SettingRow>
       )}
 
-      <Row label="Weekly retro" help="On Friday afternoon, up to five things from the week worth keeping, for you to approve.">
+      <SettingRow label="Weekly retro" help="On Friday afternoon, up to five things from the week worth keeping, for you to approve.">
         <Toggle kind="switch" label={d.retro ? "On" : "Off"} checked={d.retro} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { retro: ev.target.checked }))} />
         {projects.map((p) => (
           <Button key={p.id} small disabled={busy === `retro:${p.id}`} onClick={() => doing(`retro:${p.id}`, () => api("/api/retro", { id: p.id }))}>{busy === `retro:${p.id}` ? "Reading the week…" : `Hold ${p.name}'s now`}</Button>
@@ -76,14 +75,14 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
             ))}
           </div>
         )}
-      </Row>
+      </SettingRow>
 
-      <Row label="Ticket debrief" help="When a ticket is done, what went well and what could have gone better, written on the ticket.">
+      <SettingRow label="Ticket debrief" help="When a ticket is done, what went well and what could have gone better, written on the ticket.">
         <Toggle kind="switch" label={d.debrief ? "On" : "Off"} checked={d.debrief} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { debrief: ev.target.checked }))} />
         <More>When a ticket is done (an Outpost ticket reaching Done, or a Jira ticket's or Linear issue's pull request merging), the smallest model reads how the {w("crew")} did on it (the plan, each {w("quest")} and how it ended, what reviews and checks caught, what you had to ask for twice) and writes what went well and what could have gone better on the ticket. It proposes up to four lessons for the {leadName()}, the {w("crew")} or the project. One small call per ticket; nothing is kept until you approve it in the Inbox.</More>
-      </Row>
+      </SettingRow>
 
-      <Row label="Night shift" help={<>While the {w("camp")} sits idle at night, it looks after memory: tidy-ups and rules for you to approve, unused notes archived.</>}>
+      <SettingRow label="Night shift" help={<>While the {w("camp")} sits idle at night, it looks after memory: tidy-ups and rules for you to approve, unused notes archived.</>}>
         <Toggle kind="switch" label={d.night ? "On, from" : "Off"} checked={d.night === true} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { night: ev.target.checked }))} />
         {d.night && <>
           <TimeInput label="When the night shift may start" value={d.nightFrom ?? "01:00"} disabled={busy === "drive"} onChange={(v) => doing("drive", () => api("/api/drive", { nightFrom: v }))} />
@@ -93,14 +92,14 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
         <Button small disabled={busy === "night"} onClick={() => doing("night", () => api("/api/night", {}))}>{busy === "night" ? "Working…" : "Run it now"}</Button>
         <More>Off unless you turn it on. Between these hours, once the {w("camp")} has sat idle for half an hour, it drafts shorter versions of the memories that are getting full, and the rule engine looks for rules in your notes and feedback and over the rules in force. It archives notes nobody has used in 45 days (90 for a project's notes): recall still finds them, and you can undo that for 7 days or restore them from a place's Archived fold. It also notes what housekeeping could clear and unchecks the note checklists you've set to "Uncheck every night". Small changes to memory happen on their own and can be undone for 7 days; the rest wait for you to approve. It makes at most eight small model calls a night, and waits while your usage limit is used up.</More>
         {home.lastNight && <div className="unasked-more"><p className="pc-hint night-last">Last night shift, {when(home.lastNight.finished)}: {home.lastNight.line}</p></div>}
-      </Row>
+      </SettingRow>
 
-      <Row label="Your pull requests" help={<>The {w("camp")} follows the pull requests you opened in linked repositories. {home.pulls.error ? `They couldn't be read: ${home.pulls.error}` : home.pulls.fetched ? `Last read ${when(home.pulls.fetched)}: ${home.pulls.count} open.` : "They haven't been read yet."}</>}>
+      <SettingRow label="Your pull requests" help={<>The {w("camp")} follows the pull requests you opened in linked repositories. {home.pulls.error ? `They couldn't be read: ${home.pulls.error}` : home.pulls.fetched ? `Last read ${when(home.pulls.fetched)}: ${home.pulls.count} open.` : "They haven't been read yet."}</>}>
         <Toggle kind="switch" label={S.settings.prWatch ? "Watching" : "Not watching"} checked={S.settings.prWatch} disabled={busy === "watch"} onChange={(ev) => doing("watch", () => api("/api/pr-watch", { on: ev.target.checked }))} />
         <More>It follows them wherever their branches live, reading them again every ten minutes. One that needs you (review comments, a failed check, ready to merge) is listed in the Inbox.</More>
-      </Row>
+      </SettingRow>
 
-      <Row wide label="Feedback on a pull request starts work" help="A trigger per repository: new review comments or a failed check start work on them.">
+      <SettingRow wide label="Feedback on a pull request starts work" help="A trigger per repository: new review comments or a failed check start work on them.">
         {watching.length > 0 && (
           <ul className="list">
             {watching.map((t) => (
@@ -117,7 +116,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
         {!watching.length && !home.offers.length && <p className="pc-hint">No repository has one yet. The {w("camp")} offers it here once it sees you bringing review comments in by hand.</p>}
         <p className="pc-hint">Change what a trigger says, or add one for issues, Jira tickets or Linear issues, under <Button variant="quiet" small onClick={() => onOpenSection("jobs")}>Scheduled jobs</Button>.</p>
         <More>New review comments or a failed check carry on the conversation that did the work. Nobody is at the page when it fires, so it runs as a scheduled job does: its plan goes ahead, and nothing that would need your yes is done (no push, no reply or post on GitHub): it's said in the report. It can also have the {nameNow("Scribe")} redraft the description after each push, put in its report for you to post.</More>
-      </Row>
+      </SettingRow>
     </div>
   );
 }

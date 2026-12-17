@@ -5,7 +5,7 @@ import type { PlanSelection } from "../../../src/shared/chatgpt-plan.ts";
 import { api, unlockPlan } from "../services/api.service.ts";
 import { chatgptPlan } from "../services/chatgpt-plan.service.ts";
 import { Layer } from "../components/Dialog.tsx";
-import { Button, Dialog, Field, Input, ProviderCard, Select, Stamp, TextArea } from "../parts/parts.tsx";
+import { Button, Dialog, Field, Input, ProviderCard, Select, SettingsActions, Stamp, TextArea } from "../parts/parts.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { ChatGPTPlanLabel, ChatGPTPlanPaused } from "./ChatGPTPlanRun.tsx";
 
@@ -26,9 +26,9 @@ export function OwnerModels({ S, refresh }: { S: CampState; refresh: () => void 
   const locked = (available || signOutOnly) && !open ? <ProviderCard name="ChatGPT plan" status="Locked"
     note={signOutOnly ? "The ChatGPT plan is off, but an account may still be signed in on this outpost."
       : "Unlocking asks for a yes on this machine's desktop, so only someone at it can sign in or change the plan."}>
-    <div className="set-actions">
+    <SettingsActions>
       <Button small disabled={!!code} onClick={() => void unlock()}>{signOutOnly ? "Unlock to sign out of ChatGPT plan" : "Unlock ChatGPT plan"}</Button>
-    </div>
+    </SettingsActions>
     {code && <p>Check the local desktop prompt for {code}. Only allow a matching code.</p>}
     {error && <p role="alert">Access denied. Use the local browser and desktop confirmation.</p>}
   </ProviderCard> : undefined;

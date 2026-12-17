@@ -9,7 +9,7 @@ import { wearPack } from "../stores/themes.store.ts";
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const rowOf = (label: string) => [...document.querySelectorAll(".set-row")].find((r) => r.querySelector(".set-label .pc-label")?.textContent === label)!;
+const rowOf = (label: string) => [...document.querySelectorAll(".pc-setrow")].find((r) => r.querySelector(".pc-setrow__label b")?.textContent === label)!;
 const open = (what: string) => {
   fireEvent.click(screen.getByRole("button", { name: `Change ${what}` }));
   return screen.getByRole("dialog", { name: what[0].toUpperCase() + what.slice(1) });
@@ -133,7 +133,7 @@ test("the theme pack sheet makes packs of your own: New pack… opens the dialog
   fireEvent.click(within(sheet).getByRole("button", { name: "New pack…" }));
   expect(screen.queryByRole("dialog", { name: "Theme pack" })).toBeNull();
   const fresh = screen.getByRole("dialog", { name: "New theme pack" });
-  expect(fresh.closest(".set-control")).toBeNull(); // not inside the row, whose styles are for its own controls
+  expect(fresh.closest(".pc-setrow__control")).toBeNull(); // not inside the row, whose styles are for its own controls
   fireEvent.click(within(fresh).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog", { name: "New theme pack" })).toBeNull();
 
@@ -269,7 +269,7 @@ test("colours are picked for the mode showing: a sun and a moon mark what light 
   expect(within(sheet).getByRole("button", { name: /^Camp/ }).getAttribute("aria-pressed")).toBe("true");
   pick(sheet, "Moss");
   expect(wears(sheet)).toEqual(["Light mode:Harbor", "Dark mode:Moss"]);
-  expect((screen.getByLabelText("Theme") as HTMLSelectElement).value).toBe("dark");
+  expect((screen.getByRole("combobox", { name: "Theme" }) as HTMLSelectElement).value).toBe("dark");
   done();
   expect(rowOf("Colours").querySelector(".look-now")?.textContent).toBe("MossHarborMossChange");
   expect(rowOf("Colours").querySelector(".look-sides .look-showing")?.textContent).toBe("Moss");
