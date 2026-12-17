@@ -12,7 +12,8 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api, errorText, storeGet, storeSet, termStreamUrl } from "../services/api.service.ts";
 import { cx, youActed } from "../utils/format.ts";
-import { Banner, Button, Chip, EmptyState, Icon, IconButton, Terminal as TerminalFrame, type TerminalTab } from "../parts/parts.tsx";
+import { Banner, Button, Chip, Confirm, EmptyState, Icon, IconButton, Terminal as TerminalFrame, type TerminalTab } from "../parts/parts.tsx";
+import { Layer } from "./Dialog.tsx";
 import type { TerminalInfo, TermAction } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { ProcOutput, portOf, procLabel, useCrewProcs } from "./CrewProcs.tsx";
@@ -251,27 +252,12 @@ export function actionTitle(a: TermAction, live: boolean) {
 // A quick action was about to type into a terminal you locked: it didn't. What now is yours to
 // say: somewhere else (a new terminal, the safe way on), here after all, or nowhere.
 function LockedWarning({ title, children, onNew, onHere, onCancel }: { title: string; children: ReactNode; onNew: () => void; onHere: () => void; onCancel: () => void }) {
-  const safe = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    safe.current?.focus();
-    const esc = (ev: KeyboardEvent) => { if (ev.key === "Escape") onCancel(); };
-    document.addEventListener("keydown", esc);
-    return () => document.removeEventListener("keydown", esc);
-  }, [onCancel]);
+  // The catalog's Confirm: the safe way on is the act, with the cursor on it; Esc, the scrim and Cancel cancel.
   return (
-    <>
-      {/* A mouse shortcut for Cancel: Esc and the Cancel button do the same from the keyboard. */}
-      <div className="drawer-backdrop" aria-hidden="true" onClick={onCancel} />
-      <div className="dialog confirm term-locked" role="alertdialog" aria-modal="true" aria-labelledby="term-locked-title" aria-describedby="term-locked-body">
-        <h2 id="term-locked-title">{title}</h2>
-        <div className="confirm-body" id="term-locked-body">{children}</div>
-        <div className="dialog-actions">
-          <Button variant="quiet" onClick={onCancel}>Cancel</Button>
-          <Button onClick={onHere}>Unlock and run here</Button>
-          <Button ref={safe} variant="primary" onClick={onNew}>Run in a new terminal</Button>
-        </div>
-      </div>
-    </>
+    <Layer>
+      <Confirm title={title} action="Run in a new terminal" onConfirm={onNew} onCancel={onCancel}
+        also={<Button onClick={onHere}>Unlock and run here</Button>}>{children}</Confirm>
+    </Layer>
   );
 }
 

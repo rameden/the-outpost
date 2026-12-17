@@ -217,14 +217,14 @@ test("editing a skill: its files open as text, a save goes to the camp, and a re
   };
   const onClose = vi.fn(), onSaved = vi.fn();
   render(<SkillEditor owner="shared" name="pdf-tables" onClose={onClose} onSaved={onSaved} />);
-  const dialog = await screen.findByRole("dialog", { name: "Edit the skill shared/pdf-tables" });
+  const dialog = await screen.findByRole("dialog", { name: /^Edit the skill shared\/pdf-tables/ });
   const box = await within(dialog).findByLabelText("The text of SKILL.md") as HTMLTextAreaElement;
   expect(box.value).toBe(MD);
   expect(calls.map((c) => c.url)).toEqual(["/api/skills/files?owner=shared&name=pdf-tables", "/api/skills/files?owner=shared&name=pdf-tables&path=SKILL.md"]);
   const files = within(within(dialog).getByRole("navigation", { name: "The skill's files" })).getAllByRole("button");
   expect(files.map((b) => b.textContent)).toEqual([`SKILL.md${MD.length} B`, "assets/logo.png2 KB", "scripts/extract.py30 B", "Add a file…"]);
   expect((files[1] as HTMLButtonElement).disabled).toBe(true); // not text: nothing to edit
-  const save = within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  const save = within(dialog).getByRole("button", { name: /^Save/ }) as HTMLButtonElement;
   expect(save.disabled).toBe(true); // nothing changed yet
 
   fireEvent.change(box, { target: { value: "# No front matter" } });
@@ -255,7 +255,7 @@ test("editing a skill: its files open as text, a save goes to the camp, and a re
   expect(script.value).toBe("print('hi')\n");
   expect(within(dialog).getByRole("status").textContent).toMatch(/You let this script run without asking/);
   fireEvent.change(script, { target: { value: "print('hello')\n" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
   await waitFor(() => expect(within(dialog).getByRole("status").textContent).toBe("Saved. It still runs without asking, as you've just written it."));
 
   // A new file is made empty, then opened to write in.

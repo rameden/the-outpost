@@ -1190,12 +1190,14 @@ export interface ConfirmProps {
   /** App patch (parts-sync.ts). False: the act can't go ahead yet (nothing picked). Its button is disabled, without busy's spinner; Cancel stays. */
   ready?: boolean;
   cancelLabel?: string;
+  /** App patch (parts-sync.ts). Another way on, an outline Button between Cancel and the act. */
+  also?: React.ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 /** A short yes-or-no before an act that can't be taken back. Enter does it, Escape cancels. */
-export function Confirm({ title, children, action, danger, busy, ready = true, cancelLabel = "Cancel", onConfirm, onCancel }: ConfirmProps) {
+export function Confirm({ title, children, action, danger, busy, ready = true, cancelLabel = "Cancel", also, onConfirm, onCancel }: ConfirmProps) {
   const box = React.useRef<HTMLElement>(null);
   const titleId = React.useId();
   const bodyId = React.useId();
@@ -1216,6 +1218,7 @@ export function Confirm({ title, children, action, danger, busy, ready = true, c
         {children && <div className="pc-dialog__body" id={bodyId}>{/* App patch (parts-sync.ts): paragraphs of its own aren't put in a <p> */}{React.Children.toArray(children).every(c => typeof c === "string" || typeof c === "number") ? <p>{children}</p> : children}</div>}
         <footer className="pc-dialog__foot">
           <Button variant="quiet" className="pc-confirm__cancel" onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
+          {also /* App patch (parts-sync.ts) */}
           <Button variant={danger ? "danger" : "primary"} className="pc-confirm__go" onClick={onConfirm}
             disabled={busy || !ready} aria-busy={busy || undefined}>{busy ? <><Spinner label="" />{action}</> : action}</Button>
         </footer>
@@ -5235,19 +5238,23 @@ export interface ScribeNoteProps {
   onUse?: () => void;
   /** For failed: why. */
   why?: React.ReactNode;
+  /** App patch (parts-sync.ts). What the pack calls the Scribe: "Comms Officer". */
+  who?: string;
+  /** App patch (parts-sync.ts). The Scribe's drawing as the pack draws it, in place of the catalog's. */
+  mark?: React.ReactNode;
 }
 
 /** A quiet line under a box the Scribe writes into (a commit message, a pull request): what it's doing, and Use when it's done but you've edited. */
-export function ScribeNote({ state, onUse, why }: ScribeNoteProps) {
-  const words = state === "writing" ? "The Scribe is writing this from the diff and your skills. It changes when it's done, unless you've edited it."
-    : state === "waiting" ? "The Scribe is waiting its turn to write this. It changes when it's done, unless you've edited it."
-    : state === "used" ? "Written by the Scribe from the diff. Read it over."
-    : state === "ready" ? "The Scribe's draft is ready. You've edited this one, so it wasn't swapped in."
-    : <>{why ?? "The Scribe couldn't write this just now."} The first draft stands.</>;
+export function ScribeNote({ state, onUse, why, who = "Scribe", mark }: ScribeNoteProps) {
+  const words = state === "writing" ? `The ${who} is writing this from the diff and your skills. It changes when it's done, unless you've edited it.`
+    : state === "waiting" ? `The ${who} is waiting its turn to write this. It changes when it's done, unless you've edited it.`
+    : state === "used" ? `Written by the ${who} from the diff. Read it over.`
+    : state === "ready" ? `The ${who}'s draft is ready. You've edited this one, so it wasn't swapped in.`
+    : <>{why ?? `The ${who} couldn't write this just now.`} The first draft stands.</>;
   return (
     <p className={cx("pc-scribenote", (state === "writing" || state === "waiting") && "pc-scribenote--busy")} role="status">
-      <Avatar crew="scribe" size={22} />
-      <span>{words}{state === "ready" && onUse && <> <LinkButton inherit icon={false} onClick={onUse}>Use the Scribe's draft</LinkButton></>}</span>
+      <Avatar crew="scribe" size={22} mark={mark} />
+      <span>{words}{state === "ready" && onUse && <> <LinkButton inherit icon={false} onClick={onUse}>{`Use the ${who}'s draft`}</LinkButton></>}</span>
     </p>
   );
 }
