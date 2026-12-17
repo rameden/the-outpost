@@ -144,6 +144,11 @@ test("the Views menu holds Orbit, the trail map, the constellation and Standup, 
   const menu = screen.getByRole("menu", { name: "Views" });
   // The trail map also opens from a plan's card, and the constellation is Memory's Map (feed/PlanList.tsx, MemoryHome.tsx).
   expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-label"))).toEqual(["Orbit", "Trail map", "Constellation", "Standup"]);
+  // Each row leads with its own icon; the tick that says it's on is a second mark, at the row's end.
+  for (const row of within(menu).getAllByRole("menuitemcheckbox")) {
+    expect(row.firstElementChild?.matches("svg.pc-icon:not(.pc-tick)")).toBe(true);
+    expect(row.lastElementChild?.matches("svg.pc-tick")).toBe(true);
+  }
   fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Constellation" }));
   expect(onConstellation).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("menu", { name: "Views" })).toBeNull(); // picking shuts the menu

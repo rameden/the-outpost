@@ -942,10 +942,12 @@ export function MenuItem({ icon, kbd, meta, danger, checked, check, className, c
   return (
     <button type="button" {...rest} role={radio ? (check ? "menuitemcheckbox" : "menuitemradio") : "menuitem"} aria-checked={radio ? checked : undefined}
       className={cx("pc-menu__item", danger && "pc-menu__item--danger", className)}>
-      {radio ? <Icon name="check" className="pc-tick" /> : icon && <Icon name={icon} />}
+      {radio && !(check && icon) ? <Icon name="check" className="pc-tick" /> : icon && <Icon name={icon} />}
       {children}
       {kbd && <Kbd>{kbd}</Kbd>}
       {meta && <span className="pc-meta">{meta}</span>}
+      {/* App patch (parts-sync.ts): a switch with an icon keeps the icon, and is ticked at its end. */}
+      {radio && check && icon && <Icon name="check" className="pc-tick pc-tick--end" />}
     </button>
   );
 }
@@ -2424,6 +2426,8 @@ export interface ComboOption {
   label: string;
   /** Quiet sans words at the right: a path, a count. */
   meta?: React.ReactNode;
+  /** App patch (parts-sync.ts). A picture before the label (a crew member's), in the tick's place. */
+  mark?: React.ReactNode;
   /** A heading the option sits under. Options with the same group are drawn together, in the order the groups first appear. */
   group?: string;
 }
@@ -2506,7 +2510,7 @@ export function Combobox({ label, options, value, onChange, placeholder, empty =
             {o.group && (i === 0 || shown[i - 1].group !== o.group) && <li className="pc-combo__group" role="presentation">{o.group}</li>}
             <li id={id + "-" + i} role="option" aria-selected={o.value === value} data-active={i === active || undefined}
               className="pc-combo__opt" onMouseDown={e => { e.preventDefault(); pick(o); }} onMouseMove={() => { if (active !== i) setActive(i); }}>
-              <Icon name="check" className="pc-tick" />
+              {o.mark ?? <Icon name="check" className="pc-tick" />}
               <span className="pc-combo__label">{mark(o.label)}</span>
               {o.meta && <span className="pc-meta">{o.meta}</span>}
             </li>

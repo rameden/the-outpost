@@ -189,6 +189,21 @@ if (!tsx.includes("check?: boolean;")) {
     "export function MenuItem({ icon, kbd, meta, danger, checked, check, className, children, ...rest }: MenuItemProps) {", "MenuItem's signature");
   tsx = swap(tsx, 'role={radio ? "menuitemradio" : "menuitem"}', 'role={radio ? (check ? "menuitemcheckbox" : "menuitemradio") : "menuitem"}', "MenuItem's role");
 }
+// Combobox: an option can carry a picture before its name (a crew member's, in the message box's + menu), in the tick's place.
+if (!tsx.includes("A picture before the label")) {
+  tsx = swap(tsx, "  /** Quiet sans words at the right: a path, a count. */\n  meta?: React.ReactNode;\n  /** A heading the option sits under.",
+    "  /** Quiet sans words at the right: a path, a count. */\n  meta?: React.ReactNode;\n  /** App patch (parts-sync.ts). A picture before the label (a crew member's), in the tick's place. */\n  mark?: React.ReactNode;\n  /** A heading the option sits under.", "ComboOption's mark");
+  tsx = swap(tsx, '              <Icon name="check" className="pc-tick" />\n              <span className="pc-combo__label">',
+    '              {o.mark ?? <Icon name="check" className="pc-tick" />}\n              <span className="pc-combo__label">', "Combobox's option mark");
+}
+// MenuItem: a switch that has an icon keeps it (the header's Views and ··· menus: Orbit, Focus mode), and its
+// tick goes to the row's end. Without this the tick took the icon's place, so a row that's off had no mark at all.
+if (!tsx.includes("pc-tick--end")) {
+  tsx = swap(tsx, '      {radio ? <Icon name="check" className="pc-tick" /> : icon && <Icon name={icon} />}\n',
+    '      {radio && !(check && icon) ? <Icon name="check" className="pc-tick" /> : icon && <Icon name={icon} />}\n', "MenuItem's leading mark");
+  tsx = swap(tsx, '      {meta && <span className="pc-meta">{meta}</span>}\n    </button>\n  );\n}\n\n/** A group\'s heading in sans capitals. */',
+    '      {meta && <span className="pc-meta">{meta}</span>}\n      {/* App patch (parts-sync.ts): a switch with an icon keeps the icon, and is ticked at its end. */}\n      {radio && check && icon && <Icon name="check" className="pc-tick pc-tick--end" />}\n    </button>\n  );\n}\n\n/** A group\'s heading in sans capitals. */', "MenuItem's trailing tick");
+}
 // NavItem: a conversation row carries its ⋯ menu inside its li, and the li is what's dragged.
 if (!tsx.includes("after?: React.ReactNode;\n  /** Props for the li")) {
   tsx = swap(tsx, '  thread?: "live" | "idle";\n  children: React.ReactNode;\n}',
@@ -822,6 +837,9 @@ css = swap(css, "/* The Parts Catalog parts. Every value comes from a token in t
    components/bundle.css, less its body rule and its copy of the palettes (palettes.css has them). Every value
    comes from a token in tokens.css, so palettes and theme packs carry through. Only pc-* classes live here. */`, "the stylesheet's opening comment");
 // NavItem's row with buttons after it, and a group's own list under it (see the NavItem patch above).
+// MenuItem's trailing tick (a switch with an icon) sits at the row's end.
+if (!css.includes(".pc-tick--end")) css = swap(css, '.pc-menu__item[aria-checked="false"] .pc-tick { visibility: hidden; }\n',
+  '.pc-menu__item[aria-checked="false"] .pc-tick { visibility: hidden; }\n.pc-menu__item > .pc-tick--end { margin-left: auto; } /* App patch (parts-sync.ts) */\n', "MenuItem's trailing tick");
 if (!css.includes(".pc-nav__row")) css = swap(css, ".pc-nav__name {", ".pc-nav__row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }\n.pc-nav__row > .pc-nav__item { flex: 1; min-width: 0; }\n.pc-nav__row > .pc-nav { flex-basis: 100%; padding-left: var(--space-4); }\n.pc-nav__name {", "NavItem's row");
 // The Composer's and AttachmentChip's app patches (above): the tools after +, the + turning to × while its
 // menu is open, files held over the box, and a chip's picture and link.

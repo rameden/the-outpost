@@ -275,6 +275,7 @@ textarea.pc-input { font: 14px/1.5 var(--font-sans); padding: 8px 10px; min-heig
 .pc-menu__item[aria-checked="true"] { font-weight: 600; }
 .pc-menu__item[aria-checked] .pc-tick { width: 18px; flex: none; color: var(--accent-deep); }
 .pc-menu__item[aria-checked="false"] .pc-tick { visibility: hidden; }
+.pc-menu__item > .pc-tick--end { margin-left: auto; } /* App patch (parts-sync.ts) */
 .pc-menu__item--danger, .pc-menu__item--danger .pc-icon { color: var(--bad); }
 .pc-menu__item:disabled { color: var(--faint); cursor: default; background: none; }
 .pc-menu__sep { height: 1px; margin: 6px 0; background: var(--border); }

@@ -9,9 +9,10 @@ import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import { JiraPicker } from "./JiraPicker.tsx";
 import { WorkOptions } from "./WorkOptions.tsx";
 import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
-import { Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type IconName } from "../parts/parts.tsx";
+import { Avatar, Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type Crew as PartCrew, type IconName } from "../parts/parts.tsx";
+import { isSix, ringOf } from "./CrewPicture.tsx";
 import { w, a as an } from "../utils/words.ts";
-import { cx, handleOf } from "../utils/format.ts";
+import { cClass, cx, handleOf } from "../utils/format.ts";
 export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes" | "resources";
 type Fly = Exclude<MenuView, "main">;
 
@@ -149,7 +150,8 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
           <div className="fly" role="dialog" aria-label={`Talk to ${an("crew")} member`} onKeyDown={onFlyKeys}>
             <div className="fly-pad">
               <Combobox defaultOpen icon="search" label={`Find ${an("crew")} member`} placeholder={`Enter ${an("crew")} member's name`} value={null} empty={`No one in the ${w("crew")} by that name.`}
-                options={crew.map((c) => ({ value: c.id, label: c.name, meta: c.id === crew[0]?.id ? "Plans and sends the others (default)" : `Goes straight to them: @${handleOf(c)}` }))}
+                options={crew.map((c) => ({ value: c.id, label: c.name, meta: c.id === crew[0]?.id ? "Plans and sends the others (default)" : `@${handleOf(c)}`,
+                  mark: <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} /> }))}
                 onChange={(id) => { const c = crew.find((x) => x.id === id); if (c) talkTo(c); }} />
             </div>
             <div className="fly-foot" aria-hidden="true"><span><Kbd>↑↓</Kbd> Navigate</span><span><Kbd>↵</Kbd> Select</span><span><Kbd>esc</Kbd> Dismiss</span></div>
