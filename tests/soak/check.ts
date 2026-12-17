@@ -12,6 +12,9 @@
 //   feed.jsonl       every event: a job's run and how it ended ("job"), notices, runs started and ended
 //   errors.jsonl     what failed where nobody was waiting (failed() in errlog.store.ts)
 //   inbox.md         the reports, and the "(cut off)" and "(failed)" entries
+//   watch-slot.json  the slot a background watcher is running (scheduler.service.ts): left behind, the watcher died under it
+//   queue.json       runs waiting or going, kept across a restart (a trigger's among them: queuefile.store.ts)
+//   night/<day>.json the night shift's record of a night: the chores done (steps) and how often it was started (tries)
 // and, from a soak's records folder (soak.ts), when it's there:
 //   timeline.jsonl   what the soak did and when, with the outpost's clock at the time
 //   events.jsonl     what happened on the stand-in GitHub (an issue labelled, a comment, a push)
@@ -23,11 +26,11 @@
 // Given an outpost's own folder and no records (the NUC), it answers what the outpost's own files
 // can answer, and says for the rest what would have to be kept to answer it.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Verdict = "ok" | "explained" | "fail" | "pending" | "unknown";
-export type Row = { area: "jobs" | "watch" | "triggers" | "twice" | "kept"; subject: string; verdict: Verdict; what: string; evidence: string[]; fail: boolean };
+export type Row = { area: "soak" | "jobs" | "watch" | "triggers" | "night" | "twice" | "kept"; subject: string; verdict: Verdict; what: string; evidence: string[]; fail: boolean };
 export type Report = { dir: string; outpost: string | null; pass: boolean; rows: Row[]; missing: string[]; counts: Record<Verdict, number>; notes: string[] };
 
 // ---------- Reading ----------
@@ -150,6 +153,12 @@ export function check(dir: string): Report {
   if (!records) notes.push("No soak records here (timeline, stand-in calls): only what the outpost kept is read, and its clock is taken as the real one.");
   const zone = soak?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+  // The soak itself: a step that couldn't be done, or an outpost that didn't come back, leaves the rest
+  // of the timetable untested, so whatever passes after it isn't a pass. (Not starting on a nearly
+  // full disk is also the outpost's own failure.)
+  for (const l of timeline.filter((x) => /^launch failed|^step failed|^the soak couldn't go on/.test(String(x.what)))) {
+    row("soak", "the soak", "fail", `${l.what} at ${String(l.real)}: what the timetable did after it may not have reached the outpost`, [JSON.stringify(Object.fromEntries(Object.entries(l).filter(([k]) => !["real", "offsetMs", "what"].includes(k)))).slice(0, 300)]);
+  }
   const clock = clockOf(timeline);
   const toReal = toRealOf(clock);
   const feedAt = (e: any) => toReal(ms(e.time ?? e.at));
@@ -176,9 +185,24 @@ export function check(dir: string): Report {
     ...log.filter((l) => about.test(l.text) && SAYS_WHY.test(l.text) && l.at >= a && l.at <= b).map((l) => `outpost.log ${iso(l.at)}: ${l.text.slice(0, 160)}`),
   ];
 
-  // A job's run the outpost cut off by going down and ran again from the start (returnSlot): said, but whatever the first had done is done twice.
-  const cutOff = (name: string, a: number, b: number) => lines(/part-way when the outpost closed|cut off/i, a, b + 5000).filter((l) => l.includes(name));
-  const RERUN = "cut off when the outpost went down and run again from the start, as returnSlot does and the inbox says; whatever the first run had done, it did twice";
+  // A job's run cut off by the outpost going down, or by the background watcher running it dying,
+  // and run again from the start (returnSlot in scheduler.service.ts): its notice, sent with the
+  // inbox's "(cut off)" entry, says "It was part-way when the outpost closed" or "… when the
+  // background watcher running it stopped". Whatever the first run had done is done again: the
+  // owner accepted that on 12/16/2026 (F6, "F6 is fine"), so a rerun with this line between the
+  // two runs is explained, not failed. Two runs with no such line between them stay a failure.
+  const PART_WAY = /It was part-way when (the outpost closed|the background watcher running it stopped)/;
+  const cutOff = (name: string, a: number, b: number): string[] => {
+    const said = feed.filter((e) => e.type === "notice" && e.who === name && PART_WAY.test(String(e.text ?? "")) && feedAt(e) >= a && feedAt(e) <= b + 5000)
+      .map((e) => `feed notice ${iso(feedAt(e))}: ${name}: ${String(e.text).slice(0, 160)}`);
+    // The feed is the timed record; on a full disk it may not have been written, and the outpost's log has the same words.
+    if (said.length) return said;
+    return log.filter((l) => l.text.includes(`Scheduled job "${name}"`) && PART_WAY.test(l.text) && l.at >= a && l.at <= b + 5000).map((l) => `outpost.log ${iso(l.at)}: ${l.text.slice(0, 160)}`);
+  };
+  const cutOffInInbox = (name: string) => inbox.split("\n").filter((l) => /^## /.test(l) && l.endsWith(` · ${name} (cut off)`)).length;
+  const rerun = (name: string, said: string[]) => (said.length
+    ? `: cut off when ${said.some((l) => /background watcher/.test(l)) ? "the background watcher running it stopped" : "the outpost went down"} and run again from the start, as returnSlot does and the inbox says (${cutOffInInbox(name)} "(cut off)" entr${cutOffInInbox(name) === 1 ? "y" : "ies"} for it there). Whatever the first run had done, it did again: accepted by the owner (F6, 12/16/2026)`
+    : ", and no line between them says the first was cut off");
   // ---------- Jobs ----------
   const jobEvents = feed.filter((e) => e.type === "job");
   for (const job of jobs) {
@@ -208,8 +232,10 @@ export function check(dir: string): Report {
         const said = lines(about, a, b);
         const why = happened(a, b);
         const last = i + 1 === points.length - 1;
+        // A known row, not picked yet: after the clock goes back, the next run is still lastRun + the interval ahead (nextRunOf).
+        const back = tl(/clock moved back/, a, b).length ? "; this is F10 in notes/hardening/unattended.md (the clock went back: the next run waits for lastRun + the interval, by the outpost's clock), not picked by the owner" : "";
         row("jobs", name, said.length ? "explained" : "fail",
-          `${slots} slot${slots === 1 ? "" : "s"} of "${job.schedule}" between ${when(a)} and ${last ? `the end, ${when(b)}` : when(b)} with no run${why.length ? ` (${why.join("; ")})` : " while the outpost was up"}${said.length ? "" : ", and no line saying why"}`,
+          `${slots} slot${slots === 1 ? "" : "s"} of "${job.schedule}" between ${when(a)} and ${last ? `the end, ${when(b)}` : when(b)} with no run${why.length ? ` (${why.join("; ")})` : " while the outpost was up"}${said.length ? "" : ", and no line saying why"}${back}`,
           said.length ? said : [`up for ${Math.round(upMs / 1000)}s of ${Math.round((b - a) / 1000)}s`]);
       }
       // One slot, two runs: two starts closer together than half the interval, with nothing between that says it was cut off and run again.
@@ -218,7 +244,7 @@ export function check(dir: string): Report {
         // Closer than half the interval by both clocks: the outpost's own (a jump forward makes a run due at once) and the real one.
         if (runs[i + 1] - runs[i] >= L / 2 || Math.abs(runsOutpost[i + 1] - runsOutpost[i]) >= L / 2) continue;
         const said = cutOff(name, runs[i], runs[i + 1]);
-        row("twice", name, "fail", `two runs ${Math.round((runs[i + 1] - runs[i]) / 1000)}s apart (${when(runs[i])}, ${when(runs[i + 1])}) for one "${job.schedule}" slot${said.length ? `: ${RERUN}` : ""}`, said);
+        row("twice", name, said.length ? "explained" : "fail", `two runs ${Math.round((runs[i + 1] - runs[i]) / 1000)}s apart (${when(runs[i])}, ${when(runs[i + 1])}) for one "${job.schedule}" slot${rerun(name, said)}`, said);
       }
       if (!gaps) row("jobs", name, "ok", `${runs.length} runs, no slot of "${job.schedule}" passed without one while the outpost was up`);
     } else if (daily) {
@@ -252,8 +278,10 @@ export function check(dir: string): Report {
         const shown = `${date} ${hm} ${z}${s.gap ? " (that time doesn't exist that day: the clocks went forward)" : s.at.length > 1 ? " (that time happens twice that day: the clocks went back)" : ""}`;
         if (onDate.length === 1) row("jobs", name, "ok", `ran once for ${shown}, at ${iso(onDate[0])} outpost time`);
         else if (onDate.length > 1) {
-          const said = cutOff(name, toReal(onDate[0]), toReal(onDate.at(-1)!));
-          row("twice", name, "fail", `ran ${onDate.length} times for ${shown}${said.length ? `: ${RERUN}` : ""}`, [...onDate.map((r) => `run started ${iso(r)} outpost time (${parts(r, z).hm} local)`), ...said]);
+          // Each run after the first needs its own line, between it and the run before.
+          const saids = onDate.slice(1).map((r, k) => cutOff(name, toReal(onDate[k]), toReal(r)));
+          const said = saids.every((x) => x.length) ? saids.flat() : [];
+          row("twice", name, said.length ? "explained" : "fail", `ran ${onDate.length} times for ${shown}${rerun(name, said)}`, [...onDate.map((r) => `run started ${iso(r)} outpost time (${parts(r, z).hm} local)`), ...said]);
         }
         else {
           // Not run that day. A slot the clock jumped over is due once after the jump (the next run says so, or nothing does).
@@ -306,6 +334,12 @@ export function check(dir: string): Report {
     }
   }
   if (!jobs.length) notes.push("No jobs in camp/jobs.json.");
+  // A background watcher's slot left behind (watch-slot.json): the watcher died part-way through that
+  // job's run. Whoever runs the jobs next hands it back and runs it once more, with a "(cut off)" line
+  // (handBackLeftSlot): the rerun is judged above like the outpost's own. Left at the end, it hasn't
+  // been handed back yet: not skipped (it will run) and not twice (yet), so it waits.
+  const leftSlot = readJson<any>(join(camp, "watch-slot.json"), null);
+  if (leftSlot?.slot?.name) row("jobs", String(leftSlot.slot.name), "pending", `a background watcher's slot is left in camp/watch-slot.json (pid ${leftSlot.pid}, slot ${leftSlot.slot.stamp}): if that watcher is gone, the next start hands it back and runs the job once more, saying "(cut off)"`);
 
   // ---------- Triggers ----------
   // A run's start: a request to the model that carries a trigger's brief and nothing answered after it.
@@ -325,6 +359,7 @@ export function check(dir: string): Report {
     return end ? { status: String(end.status), text: String(end.text ?? "") } : { status: "no end in the feed", text: "" };
   };
   const finished = (c: any) => endOf(c)?.status === "done";
+  const scribePickUps = runStarts.filter((e) => /^@scribe Pick up where this left off/.test(String(e.task)) && runEnds.get(e.id)?.status === "done").sort((a, b) => feedAt(a) - feedAt(b));
   const outcome = (c: any) => { const e = endOf(c); return e ? `${e.status}${e.status === "done" ? "" : `: ${e.text.slice(0, 120)}`}` : "its run isn't in the feed"; };
   const repoOfLink = (link: string) => `${ghEvents.find((e) => e.repo)?.repo?.split("/")[0] ?? "soak"}/${link}`;
   // The first time GitHub answered the outpost's read for this kind of trigger after `t`: the trigger's first look notes what's there then, and starts nothing.
@@ -339,6 +374,16 @@ export function check(dir: string): Report {
     const said = (a: number) => lines(new RegExp(`trigger ${name}\\b|\\b${name}\\b`), a, end);
     if (seen.length >= 500) notes.push(`Trigger ${name}: its seen list is at its cap (500); the oldest items it had have been dropped.`);
     if (t.lastError) row("triggers", name, "explained", `its last poll failed and says why (triggers.json lastError, the last only)`, [`lastPoll ${t.lastPoll}: ${String(t.lastError).slice(0, 200)}`]);
+    // Items that couldn't be started are tried again on later looks, MAX_TRIES (3) in all
+    // (triggers.service.ts), kept in `tries` and not in `seen` meanwhile: at the end, still waiting.
+    // One given up on is in `seen` with a line in errors.jsonl ("gave up on <item> after 3 tries"):
+    // a skip with a line. A try that failed started no run, so a retry that does start one is its
+    // only run (counted below, like any other).
+    const tries: Record<string, number> = t.tries && typeof t.tries === "object" ? t.tries : {};
+    const waitingTry = (id: string) => Object.keys(tries).find((k) => k === id || k.startsWith(`${id}@`) || k.startsWith(`${id}^`));
+    for (const [item, n] of Object.entries(tries)) row("triggers", name, "pending", `${item} couldn't be started (${n} of 3 tries so far): it's tried again on the next look`, t.lastError ? [String(t.lastError).slice(0, 200)] : []);
+    const gaveUp = errors.filter((e) => String(e.what ?? "") === `trigger ${name}` && /gave up on/.test(String(e.message ?? e.error ?? "")));
+    for (const e of gaveUp) row("triggers", name, "explained", `${String(e.message ?? e.error).slice(0, 160)}: given up on, with this line in camp/errors.jsonl`, [`errors.jsonl ${e.at ?? e.time}`]);
     if (!records) {
       // What the outpost's own record of its conversations says (threads.jsonl: each turn with who started it and how it stands).
       const turns = threads.filter((x) => x.by === `trigger:${name}`);
@@ -377,7 +422,7 @@ export function check(dir: string): Report {
         if (ms(e.at) < primedAt && !runs.length) { row("triggers", name, "fail", `${label}: after the trigger was made but before its first look at GitHub that worked (${iso(primedAt)}), which notes what's there and starts nothing: swallowed, with no line saying so`); continue; }
         const answered = calls.some((c) => c.args?.[0] === "issue" && c.code === 0 && ms(c.at) > ms(e.at) && (c.items ?? []).some((x: any) => x.issue === `${repo}#${e.number}`));
         // Shown but not in seen: waiting its turn (a poll starts at most three), not lost.
-        if (!runs.length && answered && !seen.includes(`#${e.number}`)) { row("triggers", name, "pending", `${label}: GitHub showed it, and it waits for a later poll (each starts at most three)`); continue; }
+        if (!runs.length && answered && !seen.includes(`#${e.number}`)) { row("triggers", name, "pending", waitingTry(`#${e.number}`) ? `${label}: GitHub showed it, and starting it failed ${tries[waitingTry(`#${e.number}`)!]} time(s): it's tried again on the next look` : `${label}: GitHub showed it, and it waits for a later poll (each starts at most three)`); continue; }
         judge(label, runs, e, seen.includes(`#${e.number}`) ? "no run started, yet the trigger has it as seen (so it never will)" : "pending");
       }
       continue;
@@ -405,6 +450,7 @@ export function check(dir: string): Report {
         row("triggers", name, said(ms(e.at)).length ? "explained" : "fail", `${label}: a commit was pushed (${pushedAfter.token}, ${when(ms(pushedAfter.at))}) before the outpost read it, and pulls.service.ts takes feedback from before the last push as answered: it never starts a run, and nothing says so`);
         continue;
       }
+      if (!carried.length && shown.length && waitingTry(`#${e.number}`)) { row("triggers", name, "pending", `${label}: GitHub showed it, and starting its run failed ${tries[waitingTry(`#${e.number}`)!]} time(s): it's tried again on the next look`); continue; }
       judge(label, carried, e, shown.length ? `no run's brief has it, though GitHub showed it to the outpost after (${seen.filter((s) => s.startsWith(`#${e.number}@`)).length} feedback marks for #${e.number} seen)` : "pending");
     }
     // New commits: with describe, each head after the first the trigger saw starts one description run.
@@ -419,13 +465,68 @@ export function check(dir: string): Report {
         if (runs.length > want) row("twice", name, "fail", `${item}: ${runs.length} description runs for ${want} new head${want === 1 ? "" : "s"} it saw`, runs.map((c) => `started ${c.at}: ${outcome(c)}`));
         else if (runs.length < want) row("triggers", name, said(made).length ? "explained" : "fail", `${item}: ${want} new heads seen but ${runs.length} description runs`, said(made));
         else if (pushes.length && !want) row("triggers", name, "pending", `${item}: ${pushes.length} push${pushes.length === 1 ? "" : "es"} (${pushes.map((p) => p.token).join(", ")}) but no new head seen by the trigger yet`);
-        else if (pushes.length) row("triggers", name, runs.every(finished) ? "ok" : "fail", `${item}: ${pushes.length} push${pushes.length === 1 ? "" : "es"}, ${want} new head${want === 1 ? "" : "s"} seen, ${runs.length} description run${runs.length === 1 ? "" : "s"} (${ended.join("; ")})`);
+        else if (pushes.length) {
+          // A description run cut off and picked up again from its saved transcript: the stand-in can't
+          // tell what a picked-up Scribe run is for (its brief isn't in it), so it's found in the feed,
+          // as a later "@scribe Pick up where this left off" run that finished, one for each.
+          const unfinished = runs.filter((c) => !finished(c));
+          const taken = new Set<string>();
+          const pickedUp = unfinished.map((c) => {
+            const p = scribePickUps.find((e) => !taken.has(e.id) && feedAt(e) > ms(c.at));
+            if (p) taken.add(p.id);
+            return p;
+          });
+          const allCarried = pickedUp.every(Boolean);
+          row("triggers", name, allCarried ? "ok" : "fail", `${item}: ${pushes.length} push${pushes.length === 1 ? "" : "es"}, ${want} new head${want === 1 ? "" : "s"} seen, ${runs.length} description run${runs.length === 1 ? "" : "s"} (${ended.join("; ")})${unfinished.length && allCarried ? `: cut off, picked up again by itself and finished, ${pickedUp.map((e) => when(feedAt(e))).join(", ")}` : ""}`);
+        }
       }
     }
   }
   // Runs picked up again after a break (a restored transcript): not a second start, but listed.
   const restored = modelCalls.filter((c) => c.fresh && c.restored);
   if (restored.length) notes.push(`${restored.length} run${restored.length === 1 ? " was" : "s were"} picked up again from a saved transcript: ${restored.slice(0, 6).map((c) => `${c.about?.kind === "job" ? `job ${c.about.job}` : c.about?.kind === "trigger" ? `${c.about.trigger} ${c.about.item}` : c.who} at ${c.at}`).join("; ")}.`);
+
+  // Runs still waiting in the queue file at the end (queuefile.store.ts): kept across a restart, a
+  // trigger's included, and started on the next start (restoreQueue). Not lost and not yet run: they
+  // wait. A run started from it after a restart is a fresh start of the item's run, so if one ever
+  // started twice (kept in the queue and also picked up), the counts per item above would show it.
+  const queue = readJson<any>(join(camp, "queue.json"), null);
+  for (const q of [...(queue?.queued ?? []), ...(queue?.running ?? [])]) {
+    if (!q?.trigger) continue;
+    row("triggers", String(q.trigger.trigger?.name ?? "?"), "pending", `a run for ${q.trigger.item?.id ?? q.label ?? "an item"} was still ${(queue?.running ?? []).includes(q) ? "going" : "waiting"} in camp/queue.json at the end: kept across a restart, it starts (or is picked up) on the next start`);
+  }
+
+  // ---------- The night shift ----------
+  // camp/night/<day>.json: written as a night starts and after each chore (steps), with how often
+  // that night was started (tries; NIGHT_TRIES is 3). A night cut off part-way carries on from the
+  // chore after the last one recorded, so no chore is in steps twice; a chore cut off part-way runs
+  // again from its start, like a job's slot (F6). After its third try a night is given up on, and the
+  // morning card says so (readNight). An unfinished night with tries to spare once its hours are
+  // over is one nobody hears of.
+  const nightDir = join(camp, "night");
+  const settings = readJson<any>(join(camp, "settings.json"), {});
+  const nightTo = /^\d{1,2}:\d{2}$/.test(String(settings?.drive?.nightTo ?? "")) ? String(settings.drive.nightTo).padStart(5, "0") : "05:00";
+  const nightFrom = /^\d{1,2}:\d{2}$/.test(String(settings?.drive?.nightFrom ?? "")) ? String(settings.drive.nightFrom).padStart(5, "0") : "01:00";
+  const endOutpost = end + ([...clock].reverse().find((c) => c.real <= end)?.offset ?? 0);
+  let nightFiles: string[] = [];
+  try { nightFiles = readdirSync(nightDir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort(); } catch { /* no night yet */ }
+  for (const f of nightFiles) {
+    const r = readJson<any>(join(nightDir, f), null);
+    const day = f.slice(0, 10);
+    if (!r) { row("night", day, "fail", `camp/night/${f} can't be read`); continue; }
+    const steps: string[] = Array.isArray(r.steps) ? r.steps : [];
+    const tries = Number(r.tries ?? 1);
+    const twice = [...new Set(steps.filter((x, i) => steps.indexOf(x) !== i))];
+    if (twice.length) row("twice", `night ${day}`, "fail", `chore${twice.length === 1 ? "" : "s"} ${twice.join(", ")} recorded twice in one night`, [`steps: ${steps.join(", ")}`]);
+    const again = tries > 1 ? ` It was started ${tries} times: each carried on from the chore after the last one recorded (a chore cut off part-way ran again from its start, like a job's slot: F6).` : "";
+    if (r.finished) { row("night", day, tries > 1 ? "explained" : "ok", `finished, ${steps.length} chore${steps.length === 1 ? "" : "s"} (${steps.join(", ") || "none recorded"}).${again}`); continue; }
+    if (tries >= 3) { row("night", day, "explained", `started ${tries} times and not finished (${steps.join(", ") || "no chore"} done): given up on for the night, and the morning card says so (readNight).${again}`); continue; }
+    // Its hours: from nightFrom on `day` to nightTo, the next day if they cross midnight.
+    const over = (slotsOn(nightFrom > nightTo ? nextDate(day) : day, nightTo, zone).at[0] ?? Infinity) < endOutpost;
+    row("night", day, over ? "fail" : "pending", over
+      ? `cut short: started ${tries} time${tries === 1 ? "" : "s"}, ${steps.join(", ") || "no chore"} done, not finished, and its hours (to ${nightTo}) were over by the end: nothing says so (the morning card shows only a night that finished or was given up on)`
+      : `under way at the end: ${steps.join(", ") || "no chore"} done so far, ${tries} tr${tries === 1 ? "y" : "ies"}`, Array.isArray(r.notes) ? r.notes.slice(0, 4) : []);
+  }
 
   // ---------- Side effects ----------
   // Writes to GitHub: an unattended outpost posts nothing (triggers.service.ts), so any write is one too many.
@@ -441,8 +542,11 @@ export function check(dir: string): Report {
     const twice = [...byPrev].filter(([, n]) => n > 1);
     for (const [m, n] of twice) {
       const job = m.split(" ")[0], after = ms(m.split("after=")[1]);
-      const said = Number.isFinite(after) ? cutOff(job, toReal(after), end).slice(0, 2) : [];
-      row("twice", job, "fail", `its script ran ${n} times for one slot (each line names the same run before it: ${m})${said.length ? `: ${RERUN}` : ""}`, said);
+      // The runs that wrote these lines: the ones after the run they name (whose own start is at or just after it, by the outpost's clock).
+      const later = jobEvents.filter((e) => e.name === job && e.outcome === "running" && ms(e.time) >= after).map((e) => ms(e.time)).sort((a, b) => a - b).slice(1, n + 1);
+      const saids = later.length === n ? later.slice(1).map((r, k) => cutOff(job, toReal(later[k]), toReal(r))) : [];
+      const said = saids.length && saids.every((x) => x.length) ? saids.flat() : [];
+      row("twice", job, said.length ? "explained" : "fail", `its script ran ${n} times for one slot (each line names the same run before it: ${m})${rerun(job, said)}`, said);
     }
     if (!twice.length) row("twice", marks[0].split(" ")[0], "ok", `its script ran ${marks.length} times, each after a different run`);
   }
@@ -457,7 +561,7 @@ export function check(dir: string): Report {
     const outpostAt = (r: number) => r + ([...clock].reverse().find((c) => c.real <= r)?.offset ?? 0);
     for (let i = 0; i + 1 < list.length; i++) if (list[i + 1] - list[i] < L / 2 - 30_000 && Math.abs(outpostAt(list[i + 1]) - outpostAt(list[i])) < L / 2) {
       const said = cutOff(job.name, list[i], list[i + 1]);
-      row("twice", job.name, "fail", `the model was asked to start "${job.name}" twice, ${Math.round((list[i + 1] - list[i]) / 1000)}s apart${said.length ? `: ${RERUN}` : ""}`, said);
+      row("twice", job.name, said.length ? "explained" : "fail", `the model was asked to start "${job.name}" twice, ${Math.round((list[i + 1] - list[i]) / 1000)}s apart${rerun(job.name, said)}`, said);
     }
   }
 
@@ -483,10 +587,11 @@ export function check(dir: string): Report {
 export function printReport(r: Report, o: { quiet?: boolean } = {}): string {
   const out: string[] = [];
   out.push(`# Soak check: ${r.pass ? "PASS" : "FAIL"}`, "", `${r.dir}`, "", `ok ${r.counts.ok} · explained ${r.counts.explained} · failed ${r.counts.fail} · pending ${r.counts.pending} · not checked ${r.counts.unknown}`, "");
-  const areas: [Row["area"], string][] = [["jobs", "Scheduled times"], ["watch", "Watch changes"], ["triggers", "Trigger events"], ["twice", "Side effects, once each"]];
+  const areas: [Row["area"], string][] = [["soak", "The soak itself"], ["jobs", "Scheduled times"], ["watch", "Watch changes"], ["triggers", "Trigger events"], ["night", "The night shift"], ["twice", "Side effects, once each"]];
   for (const [area, title] of areas) {
     const list = r.rows.filter((x) => x.area === area && (!o.quiet || x.verdict !== "ok"));
     const all = r.rows.filter((x) => x.area === area);
+    if ((area === "night" || area === "soak") && !all.length) continue; // the night shift is off unless it was switched on; the soak's own steps went as planned
     out.push(`## ${title} (${all.length} rows${o.quiet ? `, ${all.length - list.length} ok not shown` : ""})`, "");
     for (const x of list) {
       out.push(`- ${x.verdict.toUpperCase().padEnd(9)} ${x.subject}: ${x.what}`);
