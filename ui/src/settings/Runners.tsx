@@ -1,7 +1,8 @@
-// Settings → Models → Runners: other companies' coding CLIs the outpost can run as crew (GitHub
-// Copilot). Off until you switch one on. Each shows whether its CLI is installed and signed in,
-// how it's connected (its own sign-in, or a key connected above), which of its models Auto may
-// pick, and how it's kept to this outpost's approvals. Signing in happens in the CLI itself.
+// Settings → Models → a runner's panel: another company's coding CLI the outpost can run as crew
+// (GitHub Copilot), opened from its tile among the plans. Off until you switch it on. It shows
+// whether its CLI is installed and signed in, how it's connected (its own sign-in, or a key
+// connected on this page), which of its models Auto may pick, and how it's kept to this outpost's
+// approvals. Signing in happens in the CLI itself.
 
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
@@ -9,7 +10,7 @@ import { forgetModelLists } from "../hooks/useModelList.ts";
 import type { RunnerState } from "../../../src/providers/runners.provider.ts";
 import { w } from "../utils/words.ts";
 
-function status(r: RunnerState): { text: string; ok: boolean } {
+export function runnerStatus(r: RunnerState): { text: string; ok: boolean } {
   if (!r.on) return { text: "Off", ok: false };
   if (r.ready) return { text: `Ready · ${r.connect === "signin" ? "your sign-in (subscription)" : `your ${r.ways.find((x) => x.id === r.connect)?.label.replace(/^Your /, "") ?? "key"} (metered)`}`, ok: true };
   if (r.installed === false) return { text: "Not installed", ok: false };
@@ -17,7 +18,7 @@ function status(r: RunnerState): { text: string; ok: boolean } {
   return { text: "Can't be used", ok: false };
 }
 
-function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: (next?: RunnerState) => void }) {
+export function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: (next?: RunnerState) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const send = async (path: string, body: object) => {
@@ -26,13 +27,14 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
     catch (e) { setError(errorText(e)); }
     setBusy(false);
   };
-  const s = status(r);
+  const s = runnerStatus(r);
   return (
     <section className="prov" aria-label={r.name}>
       <div className="prov-head">
         <h4>{r.name}</h4>
         <span className={s.ok ? "pill done" : "pill"}>{s.text}{r.version ? ` · ${r.version}` : ""}</span>
       </div>
+      <p className="set-note">A runner is another company's coding CLI, run on this machine as {w("crew")}. It uses the account you signed that CLI in with (your subscription there, so no dollar cost here), or, where the CLI allows it, an API key connected on this page, which is metered like any other key. Sign in to a CLI in the CLI itself: its credentials never pass through the {w("camp")}.</p>
       <p className="set-note">{r.held} This hasn't been tried against every version of the CLI, so it stays off until you switch it on.</p>
       <label className="switch">
         <input type="checkbox" checked={r.on} disabled={busy || away} aria-label={`Run ${r.name} as ${w("crew")}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, on: ev.target.checked })} /> {r.on ? "On" : "Off"}
@@ -81,20 +83,13 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
   );
 }
 
-// stamp: changes when what's connected above does, so a key's availability is read again.
-export function Runners({ stamp, away, refresh }: { stamp: string; away: boolean; refresh: () => void }) {
+// The runners and what changes them. stamp: changes when what's connected on the page does, so a
+// key's availability is read again.
+export function useRunners(stamp: string, refresh: () => void) {
   const [list, setList] = useState<RunnerState[] | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => api<{ runners: RunnerState[] }>("/api/runners").then((r) => { setList(r.runners ?? []); setError(""); }, (e) => setError(errorText(e))), []);
   useEffect(() => { void load(); }, [load, stamp]);
   const changed = (next?: RunnerState) => { if (next) setList((was) => (was ?? []).map((r) => (r.id === next.id ? next : r))); refresh(); };
-  return (
-    <>
-      <h4 className="set-sub">Runners</h4>
-      <p className="set-note">A runner is another company's coding CLI, run on this machine as {w("crew")}. It uses the account you signed that CLI in with (your subscription there, so no dollar cost here), or, where the CLI allows it, an API key connected above, which is metered like any other key. Sign in to a CLI in the CLI itself: its credentials never pass through the {w("camp")}.</p>
-      {list?.map((r) => <Runner key={r.id} r={r} away={away} changed={changed} />)}
-      {!list && !error && <p className="set-note">Looking…</p>}
-      {error && <div className="form-error" role="alert">{error}</div>}
-    </>
-  );
+  return { list, error, changed };
 }
