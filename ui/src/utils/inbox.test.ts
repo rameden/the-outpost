@@ -11,6 +11,10 @@ test("a report is headed by the job's name: the app's own, or its id in words; o
   expect(reportName("morning-brief (failed)")).toBe("Morning brief (failed)");
   expect(reportName("nightly-tidy_up")).toBe("Nightly tidy up");
   expect(reportName("digest (failed)")).toBe("Digest (failed)");
+  expect(reportName("digest (ran out of turns)")).toBe("Digest (ran out of turns)");
+  expect(reportName("digest (over budget)")).toBe("Digest (over budget)");
+  expect(reportName("digest (refused)")).toBe("Digest (refused)");
+  expect(reportName("digest (cut off)")).toBe("Digest (cut off)");
   expect(reportName("Skills archived (2026-11-16)")).toBe("Skills archived (2026-11-16)");
   expect(reportName("Weekly Review")).toBe("Weekly Review");
 });

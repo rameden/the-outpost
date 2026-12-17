@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const dir = enterSandbox("schedlock");
-const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_LOCK, runJob } = await import("./scheduler.service.ts");
+const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_LOCK, runJob, jobRunner, INBOX_PATH } = await import("./scheduler.service.ts");
 const { loadJobs, saveJobs, approveScript, claimJob } = await import("./jobs.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { markCampClosing } = await import("../run/oplog.service.ts");
@@ -198,4 +198,51 @@ test("a watch job that keeps failing runs once per slot, not on every tick", () 
   watchJob("w-again");
   assert.ok(claimJob("w-again"), "due: handed out");
   assert.equal(claimJob("w-again"), null, "the same slot isn't handed out twice, however its run ends");
+});
+
+// A run that didn't finish (out of turns, over budget, refused, cut off by the model's token limit)
+// isn't a report: it's filed as what it was, the change it was looking at is looked at again next
+// slot, and the next run isn't handed its partial text as "what you reported last time".
+const endings = [
+  ["out_of_turns", "ran out of turns"],
+  ["over_budget", "over budget"],
+  ["refused", "refused"],
+  ["cut_off", "cut off"],
+] as const;
+for (const [status, heading] of endings) {
+  test(`a watch job whose run ended ${status} isn't a report, and sees the same change next slot`, async () => {
+    const name = `w-${status}`;
+    watchJob(name, { noAgent: false });
+    const real = jobRunner.runExpedition;
+    let asked = 0;
+    let said: string | undefined;
+    const off = onEvent((e: any) => { if (e.type === "job" && e.name === name && e.outcome === "failed") said = e.text; });
+    try {
+      jobRunner.runExpedition = (async () => { asked++; return { text: "half of a report", status, turns: 3 }; }) as any;
+      assert.equal(await pass(name), "failed");
+      assert.ok(said, "the failure says why");
+      const inbox = readFileSync(INBOX_PATH, "utf8");
+      assert.match(inbox, new RegExp(`## .* · ${name} \\(${heading}\\)\n\n[^\n]+\n\nWhat it said:\n\nhalf of a report\n`));
+      const after = jobNow(name);
+      assert.equal(after.lastReport, "what it said last time", "the partial text isn't the last report");
+      assert.equal(after.seenUpTo, undefined, "the change isn't counted as looked at");
+      jobRunner.runExpedition = (async () => { asked++; return { text: "the whole report", status: "done", turns: 3 }; }) as any;
+      assert.equal(await pass(name), "reported", "the next slot looks at the same change");
+      assert.equal(jobNow(name).lastReport, "the whole report");
+      assert.equal(await pass(name), "quiet", "and once it has, it isn't run again");
+      assert.equal(asked, 2);
+    } finally { jobRunner.runExpedition = real; off(); }
+  });
+}
+
+test("a run that ended in error is a failed run, not a report", async () => {
+  watchJob("w-error", { noAgent: false });
+  const real = jobRunner.runExpedition;
+  try {
+    jobRunner.runExpedition = (async () => ({ text: "The API answered 500.", status: "error", turns: 1 })) as any;
+    assert.equal(await pass("w-error"), "failed");
+    assert.match(readFileSync(INBOX_PATH, "utf8"), /· w-error \(failed\)\n\nThe API answered 500\.\n/);
+    assert.equal(jobNow("w-error").lastReport, "what it said last time");
+    assert.equal(jobNow("w-error").seenUpTo, undefined);
+  } finally { jobRunner.runExpedition = real; }
 });
