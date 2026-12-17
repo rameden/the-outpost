@@ -6,7 +6,7 @@ import { legacyOnly } from "../chatgpt/scope.service.js";
 import { randomUUID } from "node:crypto";
 import { emit, onEvent } from "./events.service.js";
 import { markCampClosing } from "./oplog.service.js";
-import { cardLapsed, stoppedBeforeItClosed, youStopped } from "./kept.service.js";
+import { cardLapsed, lapsedRun, leftBy, stoppedBeforeItClosed, youStopped } from "./kept.service.js";
 import { stopProcs } from "./procs.service.js";
 import { declineAsksOf, onCardLapsed } from "./ask.service.js";
 import { newSteering, type Steering } from "./context.service.js";
@@ -65,7 +65,10 @@ export const runningWork = (): ReadonlyMap<string, Work> => running;
 let queueKept = false;
 const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ? { task: w.task } : {}), ...(w.after ? { after: w.after } : {}),
   ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}), ...(w.trigger ? { trigger: w.trigger } : {}), ...(w.job ? { job: w.job } : {}),
-  ...(w.controller?.signal.aborted ? { stopped: true } : {}), // (the outpost's own closing stops them after this is written)
+  // Winding down: from your Stop, or from a card of it that lapsed, which isn't you stopping it
+  // (kept.service.ts says who may carry each on). The outpost's own closing stops them after this is written.
+  ...(w.controller?.signal.aborted && leftBy("stopped", w.controller.signal) === "stopped" ? { stopped: true } : {}),
+  ...(w.controller && lapsedRun(w.controller.signal) ? { lapsed: true } : {}),
   ...(w.resumedFrom ? { resumedFrom: w.resumedFrom, resumedAt: w.resumedAt, ...(w.restored ? { restored: w.restored } : {}) } : {}) });
 export function keepQueue() {
   if (!queueKept) return;
@@ -213,6 +216,8 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   } : undefined;
   const task = (r.named ? r.text.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? r.text : r.text).replace(/\s+/g, " ").slice(0, 90);
   const base = { task, after: r.after, said: r.text, retext, request: r };
+  // A Resume of a run a trigger or a job started: on record as theirs, and unattended as it was (send.service.ts).
+  const startedBy = { ...(r.by ? { by: r.by } : {}), ...(r.unattended ? { unattended: true } : {}) };
   if (r.kind === "chat") return { ...base, label: "chat", run: async (signal, id, steering) => {
     const c = chained();
     const res = await runChat(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, steering, stillRunning: inFlight, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
@@ -221,7 +226,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   } };
   if (r.kind === "direct") return { ...base, label: `@${r.to}`, run: async (signal, id, steering) => {
     const c = chained();
-    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside, resume: r.resume });
+    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside, resume: r.resume, ...startedBy });
     if (r.isNew && res) void titleConversation(id, r.text, res.text);
     if (res && !r.aside) void afterRun({ run: id, who: r.to!, project: where.project, task: r.text, reply: res.text });
     if (res && !r.aside) void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
@@ -231,7 +236,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
     const c = chained();
     // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
     const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
-      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}), ...(r.step ? { nextStep: r.step } : {}) });
+      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}), ...(r.step ? { nextStep: r.step } : {}), ...startedBy });
     if (r.isNew) void titleConversation(id, r.text, res.text);
     void afterRun({ run: id, who: "quartermaster", project: where.project, task: r.text, reply: res.text });
     void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
@@ -293,13 +298,13 @@ export function restoreQueue() {
       leave(c, true);
       console.log(`   Left for you: ${c.task || c.id} was cut off again soon after it was picked up.`);
       emit({ type: "notice", who: "Restart", emoji: "⏪", depth: 0, expeditionId: c.id, text: "Cut off again within minutes of being picked up, so it's left for you. Resume it when whatever keeps restarting the {camp} is sorted out." });
-    } else if (mode === "ask") leave(c);
+    } else if (c.lapsed || mode === "ask") leave(c); // (one whose card lapsed was waiting on you already)
     else if (mode === "on" && pickUp) {
       void pickUp(c.id, c.times).then((problem) => { if (problem) throw new Error(problem); })
         .catch((e: any) => { leave(c); console.error(`💥 picking up ${c.task || c.id}: ${e?.message ?? e}`); });
     }
   }
-  const auto = mode === "on" ? plan.pickUp.filter((c) => !c.again).length : 0;
+  const auto = mode === "on" ? plan.pickUp.filter((c) => !c.again && !c.lapsed).length : 0;
   if (auto) console.log(`   ${auto} run${auto === 1 ? "" : "s"} the restart cut off ${auto === 1 ? "is" : "are"} being picked up.`);
   drain();
 }

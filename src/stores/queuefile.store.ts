@@ -33,7 +33,9 @@ export const RESTARTED = "restarted";
 // after: the run it was chained to when it was sent (what it's told about, whatever it waits for
 // now). inThread: the conversation it was sent in, if any. resume: it is a Resume of the run it
 // replies to (yours, or the outpost's own after a restart), not a new message after it: a run you
-// stopped is carried on only by one (kept.service.ts).
+// stopped is carried on only by one (kept.service.ts). by, unattended: what started the run it
+// resumes, when that wasn't you typing, and that nobody was there for it (a trigger, a scheduled
+// job): a Resume carries that on (send.service.ts), so it is kept here and on the run's turn.
 export type SentRequest = {
   kind: "chat" | "direct" | "expedition";
   to?: string;
@@ -42,6 +44,8 @@ export type SentRequest = {
   attachments: Attachment[];
   replyTo?: string;
   resume?: boolean;
+  by?: string;
+  unattended?: boolean;
   after?: string;
   inThread?: string;
   isNew: boolean;
@@ -67,13 +71,15 @@ export type SavedTrigger = { trigger: Pick<Trigger, "name" | "kind" | "task"> & 
 // listed here only so a run of it that was going counts as cut off. job: a scheduled job's run, with the
 // slot it was handed (jobs.service.ts), which is handed back if the run never finished.
 // stopped: you had stopped this run, and it was still winding down when this was written.
+// lapsed: a card of it lapsed (nobody answered it in a day), which ended it waiting on you, and it was
+// still winding down: a break, not your Stop (kept.service.ts), but not one to pick up by itself either.
 // resumedFrom: this is a run the outpost picked up by itself after a restart cut one off, and how
 // many times in a row that work has now been picked up. resumedAt: when it last started (or, until
 // it has, when it was put in the queue). restored: how many messages of the cut-off run's
 // transcript were kept, for the feed to say.
 export type SavedWork = { id: string; label: string; task?: string; after?: string; held?: string; thread?: string; request?: SentRequest; trigger?: SavedTrigger;
   job?: { name: string; stamp: string; before?: string };
-  stopped?: boolean; resumedFrom?: number; resumedAt?: number; restored?: number };
+  stopped?: boolean; lapsed?: boolean; resumedFrom?: number; resumedAt?: number; restored?: number };
 export type SavedQueue = { queued: SavedWork[]; running: SavedWork[] };
 
 const EMPTY: SavedQueue = { queued: [], running: [] };
@@ -101,8 +107,9 @@ export type RunRecord = { began: (id: string) => boolean; endedAs: (id: string) 
 
 // A run the outpost may pick up by itself. times: how many times in a row its work will then have
 // been picked up. again: it was itself picked up, and cut off within PICKUP_LOOP_MS of starting,
-// so whatever cut it off is likely to do so again: it's left for you.
-export type PickUp = { id: string; task?: string; times: number; again: boolean };
+// so whatever cut it off is likely to do so again: it's left for you. lapsed: it had ended waiting
+// on you (a card of it lapsed) and was still winding down: it's left for you too.
+export type PickUp = { id: string; task?: string; times: number; again: boolean; lapsed?: true };
 export const PICKUP_LOOP_MS = 10 * 60_000;
 
 // What to put back on the queue after a restart, in the order it goes. dropped: what can't be
@@ -110,7 +117,8 @@ export const PICKUP_LOOP_MS = 10 * 60_000;
 // cutOff: the runs the restart cut off, which what's queued behind them waits for. pickUp: the
 // ones of those the restart itself cut off part-way, which can be resumed without asking: not a
 // scheduled job's (the scheduler runs it again), not one you had stopped, and not one that ended
-// some other way (failed, or with something for you) just as the outpost went down.
+// some other way (failed, or with something for you) just as the outpost went down. One whose card
+// had lapsed is listed with `lapsed`, to be left for you rather than started.
 export function planRestore(saved: SavedQueue, record: RunRecord, now = Date.now()): { queue: SavedWork[]; dropped: SavedWork[]; cutOff: string[]; pickUp: PickUp[] } {
   const dropped: SavedWork[] = [];
   const pickUp: PickUp[] = [];
@@ -126,7 +134,7 @@ export function planRestore(saved: SavedQueue, record: RunRecord, now = Date.now
       // ("stopped" is also how a run the outpost closed under is written down, in the moment it has left.)
       if (!r.job && !r.label.startsWith("job:") && !r.stopped && (ended === "running" || ended === "interrupted" || ended === "stopped")) {
         pickUp.push({ id: r.id, ...(r.task ? { task: r.task } : {}), times: (r.resumedFrom ?? 0) + 1,
-          again: !!r.resumedFrom && typeof r.resumedAt === "number" && now - r.resumedAt < PICKUP_LOOP_MS });
+          again: !!r.resumedFrom && typeof r.resumedAt === "number" && now - r.resumedAt < PICKUP_LOOP_MS, ...(r.lapsed ? { lapsed: true as const } : {}) });
       }
     } else if (r.request || r.trigger) back.push({ ...r }); // taken off the queue, but it never started: it goes again
     else dropped.push(r);
