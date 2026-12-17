@@ -5,7 +5,7 @@ import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState
 import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
 import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { pageCommand, pageCommands, parseCommand, say, type Sent } from "../services/bus.service.ts";
-import { findCommand, isJoined, promptValues } from "../../../src/shared/commands.ts";
+import { findCommand, isJoined, isSkill, promptValues, skillRequest } from "../../../src/shared/commands.ts";
 import { loadConnectorContext, useConnectorContext } from "../stores/connectorContext.store.ts";
 import { ComposerMeter } from "./ComposerMeter.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
@@ -468,12 +468,12 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     clearTimeout(mentionTimer.current);
     // A message that starts with / is a command for the page: offer the ones that fit.
     const typed = el ? el.value.slice(0, el.selectionStart) : "";
-    // After a crew member's @name it's one of their connectors' prompts alone: the page's own commands aren't said to anyone.
+    // After a crew member's @name it's one of their connectors' prompts, or a skill, alone: the page's own commands aren't said to anyone.
     const leadIn = addressed(typed);
     const slash = typed.slice(leadIn);
     if (el && /^\/[a-z0-9_:-]*$/.test(slash) && el.value === typed) {
       if (slash === "/") void loadConnectorContext(target, forProject); // a connector's prompts are / entries too: asked for again as the menu opens
-      const items = pageCommands().filter((c) => (!leadIn || c.prompt) && c.name.startsWith(slash.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
+      const items = pageCommands().filter((c) => (!leadIn || c.prompt || c.skill) && c.name.startsWith(slash.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
       closeMenu();
       return setMention(items.length ? { items, index: 0, start: leadIn } : null);
     }
@@ -598,10 +598,11 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     if (!message && !attachments.length && !resources.length) return null;
     setError("");
     // /new, /focus, /good…: for the page itself, not the crew.
-    // After a crew member's @name, only a connector's prompt is one (@scout /server:prompt …): anything else is said to them as it is.
+    // After a crew member's @name, only a connector's prompt or a skill is one (@scout /server:prompt …): anything else is said to them as it is.
     const to = given === undefined ? message.slice(0, addressed(message)) : "";
     const asked = attachments.length || resources.length || given !== undefined || ownLine(message) ? null : parseCommand(message.slice(to.length));
-    const command = asked && (!to || pageCommand(asked.name)?.prompt) ? asked : null;
+    const command = asked && (!to || pageCommand(asked.name)?.prompt || pageCommand(asked.name)?.skill) ? asked : null;
+    const skill = command && pageCommand(command.name)?.skill ? findCommand(command.name, "ui") : undefined;
     // A connector's prompt (/server:prompt …): its arguments read as a command's are, and none it
     // needs left out; then it goes as a message whose attachment is the prompt, filled in by its server.
     const joined = command && pageCommand(command.name)?.prompt ? findCommand(command.name, "ui") : undefined;
@@ -612,6 +613,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       prompt = { server: joined.prompt.server, name: joined.prompt.prompt, values: read.values };
       message = `${to}Run the ${prompt.server} prompt /${joined.name}, attached.`;
       now = false; // it has an attachment, so it isn't said into a run that's going
+    } else if (skill && isSkill(skill)) {
+      // A skill (/pr-review …): a request to its owner (or the @name you gave) naming its SKILL.md, so the run gets it in full.
+      message = skillRequest(skill, command!.arg, to);
+      now = false; // a run takes its skills as it starts, so it isn't said into one that's going
     } else if (command) {
       say({ do: "command", name: command.name, arg: command.arg || undefined });
       setText("");

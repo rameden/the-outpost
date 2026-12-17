@@ -130,8 +130,8 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
   };
   const command = (name: string, arg?: string) => {
     const c = pageCommand(name);
-    // A connector's prompt goes in the message box, where its arguments are typed and it's sent (Composer.tsx).
-    if (c?.prompt) return composer.current?.setText(`/${c.name} ${arg ?? ""}`);
+    // A connector's prompt, or a skill, goes in the message box, where what it's for is typed and it's sent (Composer.tsx).
+    if (c?.prompt || c?.skill) return composer.current?.setText(`/${c.name} ${arg ?? ""}`);
     const run = c && (commands as Record<string, (arg: string) => unknown>)[c.name];
     if (!c || !run) return;
     const busy = busyProblem(c, convRunning, fillWords);

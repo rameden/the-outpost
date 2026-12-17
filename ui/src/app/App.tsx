@@ -9,6 +9,7 @@ import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
 import { DRAWN } from "../starloop/arriving.ts";
 import { useCampState } from "../hooks/useCampState.ts";
+import { joinCommands, skillCommands } from "../../../src/shared/commands.ts";
 import type { AgentTab } from "../components/AgentDrawer.tsx";
 import { Composer, type ComposerHandle } from "../components/Composer.tsx";
 import { Dock } from "../components/Dock.tsx";
@@ -136,6 +137,8 @@ export function App({ store }: { store: FeedStore }) {
   const [keysOpen, setKeysOpen] = useState(false); // the shortcut sheet (?)
   const [paletteTicket, setPaletteTicket] = useState<TicketAt | null>(null); // a Jira or Linear ticket picked in the palette, for the Tickets page to open
   const { S, refresh, patch, stale } = useCampState(!!settings || !!palette || view.kind === "memory" || view.kind === "activity");
+  // The skills on disk are / commands too (/pr-review …): the / menu and the palette list them, and the message box sends them (Composer.tsx).
+  useEffect(() => { if (S?.installedSkills) joinCommands("skills", skillCommands(S.installedSkills)); }, [S?.installedSkills]);
   const conn = useCampEvents(store, refresh);
 
   const [agentId, setAgentId] = useState<string | null>(null);
