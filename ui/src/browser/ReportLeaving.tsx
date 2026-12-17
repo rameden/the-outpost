@@ -20,7 +20,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { BugReport, BugTicketDraft } from "../../../src/shared/bugreport.ts";
 import { covers, isNoCut, leavingOf, MAX_BOXES, noCut, type CutBox, type Goes, type ReportCut, type Said } from "../../../src/shared/reportcut.ts";
-import { Button, Disclosure, Redactor, Toggle, type RedactBox } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Redactor, Toggle, type RedactBox } from "../parts/parts.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { reportShotUrl } from "../services/api.service.ts";
 import { draftReportTicket } from "../services/browser.service.ts";
@@ -127,7 +127,7 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
         {report.from && (
           <p className="browser-report-from">Not recorded here: {report.from.via === "link" ? "sent in through an upload link" : "imported from a file"}{report.from.name ? ` (${report.from.name})` : ""} on {when(report.from.at)}. The ticket leads with that, and fences what the sender wrote.</p>
         )}
-        {broken && <p className="form-error" role="alert">What was kept to leave out of this report couldn't be read. Until you draft again, the {w("crew")} is shown none of what could be left out; drafting starts over from what's ticked here.</p>}
+        {broken && <Banner tone="bad" title="What was kept to leave out of this report couldn't be read.">Until you draft again, the {w("crew")} is shown none of what could be left out; drafting starts over from what's ticked here.</Banner>}
       </div>
 
       <section className="browser-leave-part" aria-label="The report">

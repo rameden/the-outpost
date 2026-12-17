@@ -9,7 +9,7 @@ import { useState } from "react";
 import type { BrowserRecording, BugReportSummary } from "../../../src/shared/bugreport.ts";
 import { noteRecording, stopRecording } from "../services/browser.service.ts";
 import { ReportForm, type ReportFields } from "./ReportForm.tsx";
-import { Button, Input } from "../parts/parts.tsx";
+import { Button, Dot, Input } from "../parts/parts.tsx";
 
 // front: the tab showing. onShow: bring a tab to the front. onSaved: the report it became.
 export function RecordBar({ recording, front, onShow, onSaved, onError }: {
@@ -35,7 +35,7 @@ export function RecordBar({ recording, front, onShow, onSaved, onError }: {
   if (recording.tab !== front) {
     return (
       <div className="browser-record" role="status">
-        <span className="browser-record-dot" aria-hidden="true" />
+        <Dot tone="warn" />
         <span className="browser-record-said">Recording another tab ({steps}).</span>
         <Button variant="quiet" small onClick={() => onShow(recording.tab)}>Show</Button>
       </div>
@@ -47,7 +47,7 @@ export function RecordBar({ recording, front, onShow, onSaved, onError }: {
   }
   return (
     <div className="browser-record" role="status" aria-label={`Recording a bug report, ${steps}`}>
-      <span className="browser-record-dot" aria-hidden="true" />
+      <Dot tone="warn" />
       <span className="browser-record-said">Recording · {steps}</span>
       <Input className="browser-record-note" aria-label="A note for the recording" value={note} maxLength={2000} placeholder="Add a note here…"
         onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && note.trim()) { e.preventDefault(); void add(false); } }} />

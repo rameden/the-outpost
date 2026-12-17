@@ -7,7 +7,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { BrowserRequest } from "../../../src/shared/browser.ts";
-import { Button, IconButton, Input, Segmented, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, EmptyState, IconButton, Input, Segmented, Toggle } from "../parts/parts.tsx";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { clearDevtools, requestsDetails } from "../services/browser.service.ts";
 import { cx } from "../utils/format.ts";
@@ -86,7 +86,7 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
         </span>
       </div>
       {/* (Always here, empty until there's something to say: a live region is read when its words change.) */}
-      <div className={cx("devtools-said", said?.bad && "bad")} role="status">{said?.text}</div>
+      <div className="devtools-said" role="status">{said && <Banner live={false} tone={said.bad ? "bad" : "good"} title={said.text} />}</div>
       <div className="devtools-split">
         <div className="devtools-requests" ref={list}
           onScroll={(e) => { const el = e.currentTarget; stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8; }}>
@@ -108,7 +108,7 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
               ))}
             </tbody>
           </table>
-          {!rows.length && <div className="devtools-empty">{requests.length ? "No requests match the filter." : "No requests yet. They show here as the page makes them."}</div>}
+          {!rows.length && (requests.length ? <EmptyState quiet title="No requests match the filter." /> : <EmptyState quiet title="No requests yet.">They show here as the page makes them.</EmptyState>)}
         </div>
         {chosen && <RequestDetails key={chosen.id} tab={tab} request={chosen} onClose={() => setPicked(null)} say={say} />}
       </div>

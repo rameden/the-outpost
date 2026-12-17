@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import type { BrowserRequest, BrowserRequestDetails, BrowserResponseBody } from "../../../src/shared/browser.ts";
-import { BarList, Button, IconButton, LinkButton, Tabs } from "../parts/parts.tsx";
+import { BarList, Button, EmptyState, IconButton, LinkButton, Tabs } from "../parts/parts.tsx";
 import { errorText } from "../services/api.service.ts";
 import { requestDetails, responseBody } from "../services/browser.service.ts";
 import { copyText } from "./copying.ts";
@@ -120,7 +120,7 @@ function Response({ tab, request }: { tab: string; request: BrowserRequest }) {
   if (!request.done) return <div className="devtools-empty">Still loading…</div>;
   if (problem) return <div className="devtools-empty" role="status">{problem}</div>;
   if (!body) return <div className="devtools-empty">Asking Chrome…</div>;
-  if (!body.body && !body.cut) return <div className="devtools-empty">No body.</div>;
+  if (!body.body && !body.cut) return <EmptyState quiet title="No body." />;
   const mime = body.mimeType ?? request.mimeType ?? "";
   if (body.base64) {
     if (body.cut) return <div className="devtools-empty">{bytes(body.size)} of {mime || "binary"}: too big to show here.</div>;

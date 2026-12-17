@@ -1990,14 +1990,16 @@ export interface BannerProps {
   /** One or two Buttons at the right. */
   actions?: React.ReactNode;
   onClose?: () => void;
+  /** App patch (parts-sync.ts). False: not a status or alert of its own, for a banner inside something that is said another way. */
+  live?: boolean;
 }
 
 const BANNER_GLYPH = { info: "○", wait: "▲", good: "✓", bad: "✕" } as const;
 
 /** A note across the top of a page or plate about the whole of it. Drawn with a 2px line in its tone, not a tint. */
-export function Banner({ tone = "info", blocking, title, children, actions, onClose }: BannerProps) {
+export function Banner({ tone = "info", blocking, title, children, actions, onClose, live = true }: BannerProps) {
   return (
-    <div className={cx("pc-banner", blocking && "pc-banner--blocking")} data-tone={tone} role={tone === "bad" ? "alert" : "status"}>
+    <div className={cx("pc-banner", blocking && "pc-banner--blocking")} data-tone={tone} role={!live ? undefined : tone === "bad" ? "alert" : "status"}>
       <span className="pc-banner__glyph" aria-hidden="true">{BANNER_GLYPH[tone]}</span>
       <div className="pc-banner__body"><b>{title}</b>{children && <span> {children}</span>}</div>
       {actions && <div className="pc-banner__actions">{actions}</div>}
