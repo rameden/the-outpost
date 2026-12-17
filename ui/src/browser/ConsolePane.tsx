@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { BrowserConsoleLine } from "../../../src/shared/browser.ts";
-import { Disclosure, IconButton, Input, Tag, TextArea } from "../parts/parts.tsx";
+import { Button, Disclosure, Input, Tag, TextArea } from "../parts/parts.tsx";
 import { clearDevtools, evaluate } from "../services/browser.service.ts";
 import { errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
@@ -69,7 +69,6 @@ export function ConsolePane({ tab, lines, locked, onError }: { tab: string; line
   return (
     <div className="devtools-console">
       <div className="devtools-bar">
-        <IconButton icon="trash" label="Clear the console" onClick={() => void clear()} />
         <Input className="devtools-filter" type="search" aria-label="Filter the console" placeholder="Filter" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
         <div className="devtools-chips" role="group" aria-label="Levels">
           {LEVELS.map(({ level, label }) => (
@@ -78,6 +77,7 @@ export function ConsolePane({ tab, lines, locked, onError }: { tab: string; line
             </Tag>
           ))}
         </div>
+        <Button variant="quiet" small className="devtools-clear" aria-label="Clear the console" onClick={() => void clear()}>Clear</Button>
       </div>
       <div className="devtools-lines" ref={list} role="log" aria-label="Console" aria-live="off"
         onScroll={(e) => { const el = e.currentTarget; stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8; }}>
@@ -86,7 +86,7 @@ export function ConsolePane({ tab, lines, locked, onError }: { tab: string; line
         {hidden > 0 && shown.length > 0 && <div className="devtools-hidden">{hidden} hidden by the filter</div>}
       </div>
       <div className={cx("devtools-prompt", locked && "locked")}>
-        <span className="devtools-caret" aria-hidden="true">›</span>
+        <span className="devtools-caret" aria-hidden="true">&gt;</span>
         <TextArea rows={1} aria-label="Run JavaScript in the page" spellCheck={false} autoCapitalize="off" autoCorrect="off" value={code} disabled={locked}
           placeholder={locked ? "Someone else is using this page: take over to run anything in it." : "Run JavaScript in the page (Enter)"}
           aria-busy={running || undefined} aria-invalid={!!problem || undefined}
@@ -99,7 +99,8 @@ export function ConsolePane({ tab, lines, locked, onError }: { tab: string; line
 
 function ConsoleRow({ line, count }: { line: BrowserConsoleLine; count: number }) {
   const [open, setOpen] = useState(false);
-  const mark = line.kind === "input" ? "›" : line.kind === "result" ? "‹" : line.level === "error" ? "✕" : line.level === "warn" ? "!" : "";
+  // The catalog's Console's signs: > what you ran, < its answer, i, ! and ×.
+  const mark = line.kind === "input" ? ">" : line.kind === "result" ? "<" : line.level === "error" ? "×" : line.level === "warn" ? "!" : line.level === "info" ? "i" : "";
   return (
     <div className={cx("devtools-line", line.level, line.kind)} data-level={line.level}>
       <span className="devtools-mark" aria-hidden="true">{mark}</span>

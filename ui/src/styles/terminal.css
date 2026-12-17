@@ -57,3 +57,6 @@
 .pc-confirm:has(.term-would) .pc-dialog__foot { flex-wrap: wrap; }
 .pc-confirm:has(.term-would) .pc-dialog__foot .pc-btn { white-space: nowrap; }
 .pc-confirm:has(.term-would) { width: min(560px, 100%); }
+/* The shell's folder in the head: it gives way to the tabs and the quick actions, never wrapping the head,
+   and is cut from its start so the folder's own name stays (Terminal.tsx marks the path left to right). */
+.term .pc-term__cwd { flex: 0 1 auto; min-width: 0; max-width: 30%; direction: rtl; text-align: left; }

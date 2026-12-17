@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { isFailed, stepLine, type BugReport, type ReportStep } from "../../../src/shared/bugreport.ts";
 import type { ReportCut } from "../../../src/shared/reportcut.ts";
-import { Button, Disclosure, IconButton, Tabs } from "../parts/parts.tsx";
+import { Button, Disclosure, IconButton, ShotTimeline, Tabs, type Shot } from "../parts/parts.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { reportShotUrl } from "../services/api.service.ts";
 import { loadReport, removeReport } from "../services/browser.service.ts";
@@ -64,6 +64,13 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
     try { await removeReport(report.id); onDeleted(); } catch (e) { onError(e); }
   };
 
+  // The pictures, in order, as the catalog's ShotTimeline: each step's that has one, and the page as it was left.
+  // A click, a page change and the note that says where it went wrong carry the card's flags.
+  const shots: Shot[] = [
+    ...report.steps.filter((s) => s.shot).map((s) => ({ id: s.shot!, src: reportShotUrl(report.id, s.shot!), at: seconds(s.at), label: s.kind === "note" ? (s.wrong ? "Went wrong here" : "A note") : stepLine(s),
+      flag: s.kind === "click" ? "click" as const : s.kind === "navigate" ? "nav" as const : s.kind === "note" && s.wrong ? "error" as const : undefined })),
+    ...(report.endShot ? [{ id: report.endShot, src: reportShotUrl(report.id, report.endShot), at: seconds(report.duration), label: "As it was left" }] : []),
+  ];
   return (
     <section className="browser-report" aria-label={`Bug report: ${report.title}`}>
       {head}
@@ -91,6 +98,7 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
         <ReportLeaving report={report} kept={kept} broken={broken} onBack={() => setLeaving(false)} onError={onError}
           onDrafted={(draft, cut) => { setKept(cut); setBroken(false); setLeaving(false); newTicket(draft); }} />
       ) : <>
+      {shots.length > 1 && <ShotTimeline label="Pictures" selected={picked} onSelect={setPicked} shots={shots} />}
       {picked && <img className="browser-report-shot" src={reportShotUrl(report.id, picked)} alt={picked === "end.jpg" ? "The page as you left it" : `The page after step ${parseInt(picked, 10)}`} />}
       <Tabs label="Bug report" value={pane} onChange={(p) => setPane(p as Pane)}
         tabs={([["steps", "Steps", report.steps.length, false], ["console", "Console", errors.length, true], ["network", "Network", failed.length, true]] as const).map(([p, label, n, bad]) => ({

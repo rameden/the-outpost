@@ -868,6 +868,8 @@ if (!css.includes(".pc-files__item")) css = swap(css, ".pc-files__letter {", `.p
 .pc-files__path.pc-files__path--own { display: flex; direction: ltr; }
 .pc-files__letter {`, "ChangedFiles' letter");
 if (!css.includes(".pc-diff__none")) css = swap(css, "\n.pc-diff__word {", "\n.pc-diff__none { padding: 12px; background: var(--bg); color: var(--muted); font: 13px/1.5 var(--font-sans); }\n.pc-diff__word {", "Diff's words");
+// App patch (parts-sync.ts): in split view a long line wraps on its own side; the fixed columns let it run over the other side.
+css = swap(css, ".pc-diff__table--split td:nth-child(4) {", ".pc-diff__table--split .pc-diff__code { white-space: pre-wrap; overflow-wrap: anywhere; } /* App patch (parts-sync.ts) */\n.pc-diff__table--split td:nth-child(4) {", "Diff's split lines");
 if (!css.includes(".pc-editor--grow")) css = swap(css, ".pc-editor__text {", `.pc-editor--grow { overflow: visible; min-width: max(100%, max-content); }
 .pc-editor--grow .pc-editor__gutter { position: sticky; left: 0; z-index: 1; }
 .pc-editor__pane { position: relative; min-width: 0; }

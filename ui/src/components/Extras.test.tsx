@@ -154,7 +154,7 @@ test("a file that's neither a .skill nor a zip is left out before anything is se
   answer = () => { asked++; return { json: {} }; };
   render(<SkillImport S={S} refresh={() => {}} />);
   fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["hello"], "notes.txt")] } });
-  expect(screen.getByRole("alert").textContent).toMatch(/notes\.txt isn't a \.skill file/);
+  expect(screen.getByRole("alert").textContent).toMatch(/Left out notes\.txt: only \.skill, \.zip can go in/);
   expect(asked).toBe(0);
 });
 

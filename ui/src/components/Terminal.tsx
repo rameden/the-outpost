@@ -46,6 +46,10 @@ function themeNow(): ITheme {
   };
 }
 
+// The folder on show in the head, as a shell writes it: a home folder as ~ (macOS and Linux homes).
+// Marked left to right, since the head cuts it from its start (terminal.css).
+export const homeShort = (path: string | undefined) => path && `\u200e${path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~")}\u200e`;
+
 type Fit = { cols: number; rows: number };
 // The size a shell starts at when nothing says how big its terminal will be.
 const USUAL: Fit = { cols: 100, rows: 24 };
@@ -395,7 +399,8 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
       if (t.closest(".pc-term__head") && !t.closest("button, a, input, select, textarea, [role=tab]")) onHide();
     }}>
       <TerminalFrame tabs={[...shellTabs, ...procTabs]} tab={at} onTab={pick} onNew={open} newLabel="New terminal"
-        close={<IconButton icon="down" label="Hide the terminal" title="Hide the terminal (Ctrl+`). Your shells keep running." onClick={onHide} />}
+        cwd={homeShort((procShown ?? shown)?.cwd)}
+        close={<Button variant="quiet" small icon="chevron" aria-label="Hide the terminal" title="Hide the terminal (Ctrl+`). Your shells keep running." onClick={onHide} />}
         tools={(
           <>
             {crew.procs.length > 0 && (
