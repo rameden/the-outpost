@@ -35,9 +35,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointer, type RefObject } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
-import { Button, IconButton, Segmented, Select } from "../parts/parts.tsx";
+import { Button, IconButton, Pill, Segmented, Select } from "../parts/parts.tsx";
 import { Dialog } from "../components/Dialog.tsx";
-import { STEP_MARK, STEP_SAYS, stepPill } from "../feed/steps.ts";
+import { STEP_MARK, STEP_SAYS, stepTone } from "../feed/steps.ts";
 import { stepState, type PlanQuest } from "../feed/reducer.ts";
 import { createFeedStore, useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, clock, cx, leadName } from "../utils/format.ts";
@@ -62,6 +62,7 @@ const brief = (task: string) => task.replace(/\s+/g, " ").slice(0, 60);
 const ZOOMS = [1, 0.8, 0.65, 0.5];
 // How the whole map is drawn, and where that's remembered.
 type Draw = "tree" | "rings";
+type Show = "plan" | Draw; // what the switch along the top is set to
 const DRAW_KEY = "camp-trail-whole";
 // How long a plan that has gone stays on the whole map while it fades (styles/trail.css has the same).
 const GO_MS = 260;
@@ -228,7 +229,7 @@ function TrailRings({ plans, going, crewId, openIn, onOnly, cam: ctl, scale }: {
               <div className="trail-run-foot">
                 <span className="trail-count">{tally(statesOf(p.plan))}</span>
                 {ring.follows && <span className="trail-follows">Follows ring {ringNo.get(ring.follows)}</span>}
-                <Button small aria-label={`Just this plan: ${brief(p.task)}`} title="Look at this plan on its own" onClick={() => onOnly(p.expId)}>Just this one</Button>
+                <Button small variant="quiet" aria-label={`Just this plan: ${brief(p.task)}`} title="Look at this plan on its own" onClick={() => onOnly(p.expId)}>Just this one</Button>
               </div>
               <Loose at={p} crewId={crewId} onOpen={openIn(p)} />
             </li>
@@ -303,7 +304,7 @@ function TrailRings({ plans, going, crewId, openIn, onOnly, cam: ctl, scale }: {
         {/* What's under the pointer or the keyboard, in full. Not read out: the waypoint itself says all of it. */}
         <p className="trail-readout" aria-hidden="true">
           {hotPlan && hotStep && hotState ? (
-            <><b>Ring {ringNo.get(hotPlan.expId)} · Step {hotStep.n}</b><span className={stepPill(hotState)}><i>{STEP_MARK[hotState]}</i> {STEP_SAYS[hotState]}</span>
+            <><b>Ring {ringNo.get(hotPlan.expId)} · Step {hotStep.n}</b><Pill tone={stepTone(hotState)}><i>{STEP_MARK[hotState]}</i> {STEP_SAYS[hotState]}</Pill>
               <span className="trail-readout-text">{hotStep.text}</span>
               <span className="trail-readout-who">{hotStep.quests.length ? [...new Set(hotStep.quests.map((q) => `${q.emoji} ${q.who}`))].join(", ") : hotState === "todo" ? "Nobody sent yet" : `The ${leadName()}'s own`}</span></>
           ) : hotPlan ? (
@@ -434,6 +435,12 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
   }, [whole, draw, drawn.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tree or rings: remembered for next time, and fitted to the window afresh.
   const drawAs = (d: Draw) => { if (d === draw) return; byHand.current = false; setZoom(1); setDraw(d); storeSet(DRAW_KEY, d); };
+  // The one switch along the top: this plan on its own, or every plan as a tree or as rings.
+  const showAs = (v: Show) => {
+    if (v === "plan") { if (whole) toggleWhole(); return; }
+    if (!whole) toggleWhole();
+    drawAs(v);
+  };
   const zoomBy = (d: 1 | -1) => {
     if (draw === "rings") return ringCam.current?.zoom(d > 0 ? 1.4 : 1 / 1.4);
     byHand.current = true; setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) - d))]); };
@@ -489,10 +496,11 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
               <Button small aria-label="Draw the map bigger" title={draw === "rings" ? "Closer (+, or scroll)" : "Bigger (+)"} disabled={draw === "tree" && zoom === ZOOMS[0]} onClick={() => zoomBy(1)}>+</Button>
             </span>
           )}
-          {whole && (
-            <Segmented<Draw> label="How the whole map is drawn" value={draw} onChange={drawAs} options={[
-              { value: "tree", label: <span title="As a tree: the day is the trunk, each plan a bough (R)">Tree</span> },
-              { value: "rings", label: <span title="As rings: each plan a ring, the first asked innermost (R)">Rings</span> },
+          {(whole || plans.length > 1) && (
+            <Segmented<Show> label="How to show the plans" value={whole ? draw : "plan"} onChange={showAs} options={[
+              { value: "plan", label: <span title="One plan at a time (M)">This plan</span> },
+              { value: "tree", label: <span title="Every plan at once, as a tree: the day is the trunk, each plan a bough (M, then R)">Tree</span> },
+              { value: "rings", label: <span title="Every plan at once, as rings: each plan a ring, the first asked innermost (M, then R)">Rings</span> },
             ]} />
           )}
           {plans.length > 1 && shown && !whole && (
@@ -501,10 +509,7 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
               {plans.toReversed().map((p, i) => <option key={p.expId} value={p.expId}>{clock(p.time)} · {brief(p.task)}{i === 0 ? " (newest)" : ""}</option>)}
             </Select>
           )}
-          {(whole || plans.length > 1) && (
-            <Button small aria-pressed={whole} title={whole ? "Back to one plan at a time (M)" : "Every plan at once, on one map (M)"} onClick={toggleWhole}>Whole map</Button>
-          )}
-          <Button small aria-pressed={!!replay} title={replay ? "End the replay and show the plan as it is now (P)" : "Replay: watch the last day's plans fill in again, in about half a minute (P)"} onClick={toggleReplay}>Replay</Button>
+          <Button small variant="quiet" kbd="P" aria-label="Replay" aria-pressed={!!replay} title={replay ? "End the replay and show the plan as it is now (P)" : "Replay: watch the last day's plans fill in again, in about half a minute (P)"} onClick={toggleReplay}>Replay</Button>
           <IconButton icon="x" label="Leave the trail map" title="Back to the page (Esc)" onClick={onClose} />
         </div>
       </header>
@@ -523,7 +528,7 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
                     <time dateTime={p.time}>{clock(p.time)}</time>
                     <b title={p.task}>{p.task}</b>
                     <span className="trail-count">{tally(statesOf(p.plan))}</span>
-                    <Button small aria-label={`Just this plan: ${brief(p.task)}`} title="Look at this plan on its own" onClick={() => only(p.expId)}>Just this one</Button>
+                    <Button small variant="quiet" aria-label={`Just this plan: ${brief(p.task)}`} title="Look at this plan on its own" onClick={() => only(p.expId)}>Just this one</Button>
                   </div>
                   <TrailGround plan={p.plan} expId={p.expId} crewId={crewId} onOpen={openIn(p)} label={`The steps of: ${brief(p.task)}`} tree />
                   <Loose at={p} crewId={crewId} onOpen={openIn(p)} />
@@ -551,7 +556,7 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
           <p>{replay ? "Trails appear here as the day plays on." : `When you ask the ${leadName()} something, it appears here as a trail (a plan's steps, or a conversation's asks), and fills in as the ${w("crew")} works.`}</p>
         </div>
       )}
-      {replay && <Timeline reel={replay.reel} store={replay.store} time={time} onLeave={leaveReplay} />}
+      {replay && <Timeline reel={replay.reel} store={replay.store} time={time} onLeave={leaveReplay} quietLeave />}
     </div>
     </Dialog>
   );
