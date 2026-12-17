@@ -51,7 +51,7 @@ export function BrowserStage({ onClose, least, children }: { onClose: () => void
       const inside = ev.target instanceof Node && !!stage.current?.contains(ev.target);
       if (!inside && typingIn(ev.target)) return;
       // Something open over the page, or a menu, answers Escape first.
-      if (document.querySelector('.drawer, .popover, [role="dialog"], [role="menu"]')) return;
+      if (document.querySelector('.pc-pop, [role="dialog"], [role="menu"]')) return;
       close.current();
     };
     addEventListener("keydown", onKey);

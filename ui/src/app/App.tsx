@@ -287,7 +287,7 @@ export function App({ store }: { store: FeedStore }) {
       // The keys are the shortcut list's (shortcuts.ts), which the shortcut sheet shows.
       if (matches("palette", ev)) { ev.preventDefault(); setPalette((p) => (p ? null : { start: "" })); }
       else if (matches("next", ev)) { ev.preventDefault(); act.current.command("next"); }
-      else if (matches("shortcuts", ev) && !document.querySelector(".dialog, .popover")) { ev.preventDefault(); setKeysOpen(true); }
+      else if (matches("shortcuts", ev) && !document.querySelector(".pc-dialog, .pc-pop")) { ev.preventDefault(); setKeysOpen(true); }
     };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);

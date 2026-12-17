@@ -46,7 +46,7 @@ test("Escape that belongs to something else doesn't close it", () => {
   screen.getByLabelText("Address").addEventListener("keydown", (e) => e.preventDefault(), { once: true });
   screen.getByLabelText("Address").dispatchEvent(answered);
   // A dialog or a menu open over the page closes first.
-  for (const over of [{ role: "dialog" }, { role: "menu" }, { class: "popover" }]) {
+  for (const over of [{ role: "dialog" }, { role: "menu" }, { class: "pc-pop" }]) {
     const el = document.createElement("div");
     for (const [k, v] of Object.entries(over)) el.setAttribute(k, v);
     document.body.append(el);

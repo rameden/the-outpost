@@ -87,12 +87,10 @@ a.su-key:hover { text-decoration: underline; }
 .su-top-tools .pc-btn[aria-pressed="true"] { padding: 3px 9px; border: 2px solid var(--accent); }
 
 /* ---------- People manager popover ---------- */
-.popover.su-people {
+.su-people {
   position: absolute;
   top: 72px;
   right: 22px;
-  bottom: auto;
-  left: auto;
   z-index: 20;
   box-sizing: border-box;
   width: min(480px, calc(100vw - 32px));
@@ -108,10 +106,10 @@ a.su-key:hover { text-decoration: underline; }
   flex-direction: column;
   gap: 14px;
 }
-.popover.su-people > * { flex-shrink: 0; min-width: 0; }
+.su-people > * { flex-shrink: 0; min-width: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .popover.su-people {
-    animation-name: pop-down;
+  .su-people {
+    animation: pop-down 130ms var(--ease);
     transform-origin: top right;
   }
 }

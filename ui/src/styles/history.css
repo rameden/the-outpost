@@ -42,9 +42,6 @@
 .hist-found .pc-nav__name { white-space: normal; }
 .hist-found small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 /* Not History's any more: the wiki, notes, Jira and the browser still use these, until their own phases move them onto parts. */
-.hist-search { margin: 2px 4px 4px; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); color: var(--text); font-size: 14px; min-width: 0; }
-.hist-icon { border: 0; background: none; color: var(--muted); width: 26px; height: 26px; border-radius: var(--radius-xs); display: grid; place-items: center; font-size: 16px; line-height: 1; flex: none; }
-.hist-icon:hover, .hist-icon[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
 /* Switching your checkout's branch, in the "where to work" panel: a box right under "Linked checkout" */
 /* Jira: the link form in Settings, and the ticket picker in the + menu */
 .jira-form { display: grid; gap: 2px; }

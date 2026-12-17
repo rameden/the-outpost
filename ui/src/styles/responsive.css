@@ -84,7 +84,6 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .status-line:has(> .pc-statusline:empty) { display: none; }
 .status-line > .pc-statusline { max-width: 1100px; margin-inline: auto; }
 .reply-bar b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-.badge.follow { background: var(--info-soft); color: var(--info); }
 .limits { margin-top: var(--space-2); display: grid; gap: var(--space-3); }
 .limit-as-of { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; align-items: center; }
 
