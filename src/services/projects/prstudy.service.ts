@@ -425,7 +425,7 @@ async function studyOnce(projectId: string, deps: StudyDeps): Promise<StudyResul
   }), undefined, { from: "pr-study" });
   if (proposed.length) {
     emit({ type: "notice", who: deps.who ?? "Scout", emoji: "🏹", depth: 0,
-      text: `🏹 Read the review comments on ${read} and put ${proposed.length === 1 ? "one rule" : `${proposed.length} rules`} forward for the project's notes, for you to approve.` });
+      text: `Read the review comments on ${read} and put ${proposed.length === 1 ? "one rule" : `${proposed.length} rules`} forward for the project's notes, for you to approve.` });
     emit({ type: "changed", what: "memory" });
   }
   const says = proposed.length

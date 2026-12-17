@@ -61,7 +61,7 @@ test("Usage shows a request and its result with their formatting, not the marks 
 test("the tabs are Inbox (first, with the inbox's count), Pull requests, Usage, Stats, Automatic work and Scheduled jobs", () => {
   const { setTab } = show("usage", camp(), { waiting: 3, fresh: 2, total: 5 });
   const tabs = within(screen.getByRole("tablist", { name: "Activity" })).getAllByRole("tab");
-  expect(tabs.map((t) => t.textContent)).toEqual(["Inbox5", "Pull requests", "Usage", "Stats", "Automatic work", "Scheduled jobs"]);
+  expect(tabs.map((t) => t.textContent)).toEqual(["Inbox 5", "Pull requests", "Usage", "Stats", "Automatic work", "Scheduled jobs"]);
   expect(tabs[2].getAttribute("aria-selected")).toBe("true"); // a tab chosen before is still the one shown
   fireEvent.click(tabs[5]);
   expect(setTab).toHaveBeenCalledWith("jobs");
@@ -122,7 +122,7 @@ test("Pull requests lists your open ones from GitHub, links each, and opens the 
   const link = await screen.findByRole("link", { name: "Speed up the feed" });
   expect(link.getAttribute("href")).toBe(pull.url);
   expect(screen.getByText(/1 open pull request by me/)).toBeTruthy();
-  expect(screen.getByText("1 failing check").className).toContain("bad");
+  expect(screen.getByText("1 failing check").className).toContain("pc-stamp--fail");
   fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
   expect(setView).toHaveBeenCalledWith({ kind: "conversation", id: "c1" });
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -155,5 +155,5 @@ test("Pull requests lists teammates' open ones under yours, with who opened each
   expect(link.getAttribute("href")).toBe(teamPull.url);
   expect(screen.getByText(/1 open, 1 asking for your review/)).toBeTruthy();
   expect(link.closest("li")!.textContent).toContain("sam · o/r#9");
-  expect(screen.getByText("your review is requested").className).toContain("live");
+  expect(screen.getByText("your review is requested").className).toContain("pc-stamp--wait");
 });

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { api } from "../services/api.service.ts";
 import { leadName, money, plural } from "../utils/format.ts";
 import type { Payoff } from "../types/camp.ts";
+import { SpecTable } from "../parts/parts.tsx";
 
 import { a as an } from "../utils/words.ts";
 // One line per thing, in plain words: what it was used for, what came of it, what it used.
@@ -46,14 +47,11 @@ export function PayoffSection({ project, reloadKey, estimated }: { project: { id
   return (
     <section>
       <div className="section-label">Is it paying off? · last {p.days} days</div>
-      <table className="payoff">
-        <tbody>
-          {rows.map((r) => <tr key={r.what}><th scope="row">{r.what}</th><td>{r.came}</td><td className="payoff-cost">{r.cost === null ? "" : money(r.cost)}</td></tr>)}
-        </tbody>
-      </table>
+      <SpecTable columns={[{ key: "what", label: "What", rowHead: true }, { key: "came", label: "What came of it" }, { key: "cost", label: "Used", num: true }]}
+        rows={rows.map((r) => ({ what: r.what, came: r.came, cost: r.cost === null ? "" : money(r.cost) }))} />
       {p.total > 0 && (
-        <div className="meta">{p.checkingShare}% of this project's usage went on checking the work (reviews, second opinions, sent-back checks){estimated ? "; amounts are estimates at API prices" : ""}.
-          A review the {leadName()} runs by itself counts under the work. If the checking rarely finds anything, it can be turned down in Settings or in this project's own defaults.</div>
+        <p className="meta">{p.checkingShare}% of this project's usage went on checking the work (reviews, second opinions, sent-back checks){estimated ? "; amounts are estimates at API prices" : ""}.
+          A review the {leadName()} runs by itself counts under the work. If the checking rarely finds anything, it can be turned down in Settings or in this project's own defaults.</p>
       )}
     </section>
   );

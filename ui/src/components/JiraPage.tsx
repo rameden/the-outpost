@@ -5,19 +5,18 @@
 //
 // Epics: an epic opens like any ticket, listing the tickets in it.
 
-import { KeptNote } from "./KeptNote.tsx";
 import { useCached } from "../services/cache.service.ts";
-import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
-import { when } from "../utils/format.ts";
+import { dateTime, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { ticketImageUrl } from "../services/api.service.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 import type { CampState, TicketCard, TicketDetail, TicketRef } from "../types/camp.ts";
-import { Icon } from "./bits.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
-import { Dialog } from "./Dialog.tsx";
+import { Layer } from "./Dialog.tsx";
 import { STATUS_NAMES } from "../stores/tickets.store.ts";
-export const pillOf = (g: TicketCard["group"]) => (g === "done" ? "pill done" : g === "doing" ? "pill live" : "pill");
+import { Banner, Bone, Button, Dialog, Facts, Icon, KeptNote, Lines, LinkButton, Pill, Skeleton, Tag, TagList } from "../parts/parts.tsx";
+// The tone of a ticket's state Pill, on a ticket's list of the tickets under it.
+export const pillTone = (g: TicketCard["group"]) => (g === "done" ? "done" : g === "doing" ? "live" : "plain");
 
 // A ticket's text with its images where they sit: a line that's only [image: name] is that image.
 // The same name twice (image.png) is the ticket's images of that name in turn. take hands out each
@@ -78,79 +77,73 @@ export function TrackerTicket({ id, summary, tracker = "jira", onClose, onAttach
   const { data, at, error: readError } = useCached<TicketDetail>(`${T.api}/ticket?key=${encodeURIComponent(id)}`);
   const t = data ?? null;
   const error = t ? "" : readError;
-  const facts: [string, string | null | undefined][] = t ? [["Status", t.status], ["Type", t.type], ["Priority", t.priority], ["Assignee", t.assignee ?? "Unassigned"], ["Reporter", t.reporter],
+  const facts: [string, string | null | undefined][] = t ? [["Status", t.status ?? STATUS_NAMES[t.group]], ["Type", t.type], ["Priority", t.priority], ["Assignee", t.assignee ?? "Unassigned"], ["Reporter", t.reporter],
     ["Project", t.project], ["Changed", t.updated ? when(t.updated) : null]] : [];
   // The text with its images in place, the description's first. (images: none from a ticket kept before there were any.)
   const { take, left } = imageTaker(t?.images ?? []);
   const text = { description: withImages(t?.description ?? "", take), comments: (t?.comments ?? []).map((c) => withImages(c.text, take)), left };
   return (
-    <Dialog className="dialog file-view jira-ticket" label={`${id}: ${t?.summary ?? summary}`} onClose={onClose}>
-        <header className="file-head">
-          <span className="jira-key">{id}</span>
-          <b>{t?.summary ?? summary}</b>
-          {t && <span className={pillOf(t.group)}>{t.status ?? STATUS_NAMES[t.group]}</span>}
-          <button type="button" className="hist-icon" aria-label="Close the ticket" title="Close (Esc)" onClick={onClose}>×</button>
-        </header>
-        <div className="file-body jira-body">
-          {t && <KeptNote at={at} error={readError} />}
-          {error ? <div className="form-error" role="alert">{error}</div> : !t ? (
-            <Skeleton label={`Asking ${T.name}…`}><Bone className="bone-facts" /><Bone w="25%" h="1.1em" /><Lines n={4} /><Bone w="30%" h="1.1em" /><Lines n={2} /></Skeleton>
-          ) : (
-            <>
-              <dl className="jira-facts">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-              {t.labels.length > 0 && <div className="jira-labels">{t.labels.map((l) => <span key={l} className="jira-label">{l}</span>)}</div>}
-              {t.epic && (
-                <button type="button" className="jira-epic jira-epic-link" title={`Open ${t.epic.key}`} onClick={() => onOpen(t.epic!.key)}>
-                  <Icon name="bookmark" /><span className="meta">{t.epic.type ?? "Parent"}</span> <span className="jira-key">{t.epic.key}</span> {t.epic.summary}
-                </button>
-              )}
-              <h3>Description</h3>
-              {t.description ? <TicketText ticket={t.key} tracker={tracker} parts={text.description} /> : <div className="meta">No description.</div>}
-              {text.left.length > 0 && (
-                <>
-                  <h3>Attachments ({text.left.length})</h3>
-                  <div className="jira-images">{text.left.map((im) => <TicketImage key={im.id} ticket={t.key} tracker={tracker} image={im} />)}</div>
-                </>
-              )}
-              {t.criteria.length > 0 && (
-                <>
-                  <h3>Acceptance criteria ({t.criteria.length})</h3>
-                  <ul className="jira-criteria">{t.criteria.map((c, i) => <li key={i}>{c}</li>)}</ul>
-                </>
-              )}
-              {t.children.length > 0 && (
-                <>
-                  <h3>{t.type === "Epic" ? "In this epic" : tracker === "linear" ? "Sub-issues" : "Under this ticket"} ({t.children.length}{t.moreChildren ? "+" : ""})</h3>
-                  <ul className="jira-children">
-                    {t.children.map((c) => (
-                      <li key={c.key}>
-                        <button type="button" title={`Open ${c.key}`} onClick={() => onOpen(c.key)}>
-                          <span className="jira-key">{c.key}</span><span className="jira-summary">{c.summary}</span><span className={pillOf(c.group)}>{c.status ?? STATUS_NAMES[c.group]}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  {t.moreChildren && <div className="meta">The first {t.children.length}; the rest are in {T.name}.</div>}
-                </>
-              )}
-              <TicketDebrief ticketKey={id} tracker={tracker} />
-              <h3>Comments{t.comments.length ? ` (${t.comments.length + t.earlierComments})` : ""}</h3>
-              {t.earlierComments > 0 && <div className="meta">The latest {t.comments.length}; {t.earlierComments} earlier ones are in {T.name}.</div>}
-              {!t.comments.length && <div className="meta">None yet.</div>}
-              {t.comments.map((c, i) => (
-                <div key={i} className="jira-comment">
-                  <div className="meta"><b>{c.author}</b>{c.created ? ` · ${when(c.created)}` : ""}</div>
-                  <TicketText ticket={t.key} tracker={tracker} parts={text.comments[i]} />
-                </div>
-              ))}
-            </>
-          )}
-        </div>
-          <div className="dialog-actions">
-            {t && <a className="btn" href={t.url} target="_blank" rel="noopener noreferrer">Open in {T.name} <Icon name="link" /></a>}
-            {onAttach && <button type="button" className="btn" disabled={!t} title="Attach this ticket to the message you're writing" onClick={() => t && onAttach(t, tracker)}>Attach to message</button>}
-            {onStart && <button type="button" className="btn primary" disabled={!t} title="Pick this ticket up: check what done means, say where and who, and start" onClick={() => t && onStart({ key: t.key, summary: t.summary, ...(tracker === "linear" ? { tracker } : {}) })}>Start work…</button>}
-          </div>
-    </Dialog>
+    <Layer className="tracker-ticket">
+      <Dialog wide width={820} no={id} title={t?.summary ?? (summary || (error ? `${T.name} didn't answer` : `Asking ${T.name}…`))} onClose={onClose} foot={<>
+        <span className="pc-foot__left">
+          {t ? <a className="pc-btn pc-btn--quiet" href={t.url} target="_blank" rel="noopener noreferrer"><Icon name="link" />Open in {T.name}</a>
+            : <Button variant="quiet" icon="link" disabled>Open in {T.name}</Button>}
+        </span>
+        {onAttach && <Button disabled={!t} title="Attach this ticket to the message you're writing" onClick={() => t && onAttach(t, tracker)}>Attach to message</Button>}
+        {onStart && <Button variant="primary" data-autofocus disabled={!t} title="Pick this ticket up: check what done means, say where and who, and start" onClick={() => t && onStart({ key: t.key, summary: t.summary, ...(tracker === "linear" ? { tracker } : {}) })}>Start work…</Button>}
+      </>}>
+        {error ? <Banner tone="bad" title={`${T.name} didn't answer.`}>{error}</Banner> : !t ? (
+          <Skeleton label={`Asking ${T.name}…`}><Bone w="60%" h={18} /><Lines n={3} /><Bone w="40%" h={14} /><Lines n={4} /></Skeleton>
+        ) : (
+          <>
+            {at > 0 && <KeptNote at={dateTime(new Date(at))} error={readError} />}
+            <Facts items={facts.filter(([, v]) => v) as [string, string][]} />
+            {t.labels.length > 0 && <TagList label="Labels">{t.labels.map((l) => <Tag key={l}>{l}</Tag>)}</TagList>}
+            {t.epic && (
+              <p className="tracker-epic">In <LinkButton inherit icon={false} title={`Open ${t.epic.key}`} onClick={() => onOpen(t.epic!.key)}>{t.epic.type ?? "Parent"} <code>{t.epic.key}</code> {t.epic.summary}</LinkButton></p>
+            )}
+            <h3 className="pc-ticket__h">Description</h3>
+            {t.description ? <div className="pc-ticket__desc"><TicketText ticket={t.key} tracker={tracker} parts={text.description} /></div> : <p className="pc-ticket__none">No description.</p>}
+            {text.left.length > 0 && (
+              <>
+                <h3 className="pc-ticket__h">Attachments ({text.left.length})</h3>
+                <div className="jira-images">{text.left.map((im) => <TicketImage key={im.id} ticket={t.key} tracker={tracker} image={im} />)}</div>
+              </>
+            )}
+            {t.criteria.length > 0 && (
+              <>
+                <h3 className="pc-ticket__h">Acceptance criteria ({t.criteria.length})</h3>
+                <ul className="pc-crit">{t.criteria.map((c, i) => <li key={i}>{c}</li>)}</ul>
+              </>
+            )}
+            {t.children.length > 0 && (
+              <>
+                <h3 className="pc-ticket__h">{t.type === "Epic" ? "In this epic" : tracker === "linear" ? "Sub-issues" : "Under this ticket"} ({t.children.length}{t.moreChildren ? "+" : ""})</h3>
+                <ul className="jira-children">
+                  {t.children.map((c) => (
+                    <li key={c.key}>
+                      <Button variant="quiet" title={`Open ${c.key}`} onClick={() => onOpen(c.key)}>
+                        <code>{c.key}</code><span>{c.summary}</span><Pill tone={pillTone(c.group)}>{c.status ?? STATUS_NAMES[c.group]}</Pill>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                {t.moreChildren && <p className="pc-ticket__from">The first {t.children.length}; the rest are in {T.name}.</p>}
+              </>
+            )}
+            <TicketDebrief ticketKey={id} tracker={tracker} />
+            <h3 className="pc-ticket__h">Comments{t.comments.length ? ` (${t.comments.length + t.earlierComments})` : ""}</h3>
+            {t.earlierComments > 0 && <p className="pc-ticket__from">The latest {t.comments.length}; {t.earlierComments} earlier ones are in {T.name}.</p>}
+            {!t.comments.length && <p className="pc-ticket__none">None yet.</p>}
+            {t.comments.map((c, i) => (
+              <div key={i} className="jira-comment">
+                <span className="jira-comment__by"><b>{c.author}</b>{c.created ? ` · ${when(c.created)}` : ""}</span>
+                <div className="pc-ticket__desc"><TicketText ticket={t.key} tracker={tracker} parts={text.comments[i]} /></div>
+              </div>
+            ))}
+          </>
+        )}
+      </Dialog>
+    </Layer>
   );
 }

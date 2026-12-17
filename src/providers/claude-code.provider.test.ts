@@ -241,7 +241,7 @@ test("out of turns: the run carries on in the same session and finishes, as one 
   assert.equal(r?.turns, 6, "turns from both allowances");
   assert.equal(r?.usage.input, 2000, "usage from both allowances");
   assert.ok(Math.abs(r!.costUsd! - 0.2) < 1e-9, "cost is the session's running total");
-  assert.deepEqual(events.filter((e) => e.type === "notice" && /carrying on/.test(e.text)).map((e) => e.text), [`🔁 Scribe used its ${seen.sent[1].match(/run's (\d+) turns/)[1]} turns and is carrying on, 1 of 2.`]);
+  assert.deepEqual(events.filter((e) => e.type === "notice" && /carrying on/.test(e.text)).map((e) => e.text), [`Scribe used its ${seen.sent[1].match(/run's (\d+) turns/)[1]} turns and is carrying on, 1 of 2.`]);
   assert.equal(events.filter((e) => e.type === "return").length, 1);
   const all = recentQuests(1000);
   assert.equal(all.length, before + 1, "one quest-log record");

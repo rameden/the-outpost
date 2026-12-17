@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import { sayRepoChanged } from "../services/bus.service.ts";
-import { Dialog } from "../components/Dialog.tsx";
+import { Layer } from "../components/Dialog.tsx";
+import { Button, Dialog, Field, TextArea } from "../parts/parts.tsx";
 import { ScribeNote, useScribeDraft } from "./hooks/useScribeDraft.tsx";
 
 // expId: the run this work is from (which conversation, so which title and ticket, and where the Scribe writes).
@@ -37,19 +38,21 @@ export function CommitDialog({ w, expId, branch, changed, paths, onClose, onDone
     try { const r = await api<{ commit: string }>("/api/repo/commit", { link: w.link, path: w.path, message, ...(paths ? { paths } : {}) }); sayRepoChanged(w.path); onDone(r.commit); }
     catch (e) { setError(errorText(e)); setBusy(false); }
   }
+  const what = paths ? (paths.length === 1 ? "The 1 file you picked" : `The ${paths.length} files you picked`) : changed === 1 ? "The 1 changed file" : `All ${changed} changed files`;
+  const commit = () => { if (message.trim() && !busy) void go(); };
   return createPortal(
-    <Dialog as="form" className="dialog pr-dialog commit-dialog" label={`Commit to ${branch}`} onClose={onClose} onSubmit={(ev) => { ev.preventDefault(); void go(); }}>
-        <h2>Commit to {branch}</h2>
-        <div className="meta">Commits {paths ? (paths.length === 1 ? "the 1 file you picked" : `the ${paths.length} files you picked`) : changed === 1 ? "the 1 changed file" : `all ${changed} changed files`} in this worktree to its branch. Your own git hooks run as usual, and nothing is pushed.</div>
-        <label className="field">Message
-          <textarea value={message} rows={scribe.stage === "off" ? 3 : 6} autoFocus onChange={(ev) => { setMessage(ev.target.value); setEdited(true); setUsed(false); }}
-            onKeyDown={(ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); if (message.trim() && !busy) void go(); } }} />
-        </label>
+    <Layer className="git-layer">
+      <Dialog wide title={`Commit to ${branch}`} sub={`${what}, to this worktree's branch`} onClose={onClose} onSubmit={commit}
+        foot={<>
+          {error && <p className="pc-wizard__error" role="alert">{error}</p>}
+          <Button variant="quiet" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" kbd="⌘↵" disabled={busy || !message.trim()} onClick={(ev) => { ev.preventDefault(); commit(); }}>{busy ? "Committing…" : "Commit"}</Button>
+        </>}>
+        <Field label="Message" hint="The first line is the summary. Your own git hooks run as usual, and nothing is pushed.">
+          <TextArea data-autofocus className="pc-mono-area" value={message} rows={9} onChange={(ev) => { setMessage(ev.target.value); setEdited(true); setUsed(false); }}
+            onKeyDown={(ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); commit(); } }} />
+        </Field>
         <ScribeNote state={scribe} used={used} onUse={() => scribe.stage === "ready" && take(scribe.draft.message)} />
-        {error && <div className="form-error" role="alert">{error}</div>}
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={busy || !message.trim()}>{busy ? "Committing…" : "Commit"}</button>
-        </div>
-    </Dialog>, document.body);
+      </Dialog>
+    </Layer>, document.body);
 }

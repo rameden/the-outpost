@@ -36,11 +36,11 @@ test("the calls the table uses: write_file, bash and edit_file go one at a time,
 // Where Stop falls in a turn of write_file, bash, edit_file. `ran`: the calls that reached their tool.
 const STOPS: { when: string; stopAt: "before" | "write_file" | "bash"; ran: string[]; answers: string[]; notice: string | null }[] = [
   { when: "before the first call", stopAt: "before", ran: [], answers: [NOT_RUN_STOPPED, NOT_RUN_STOPPED, NOT_RUN_STOPPED],
-    notice: "⏹ Stopped: 3 more tool calls in this turn weren't run (write_file, bash, edit_file)." },
+    notice: "Stopped: 3 more tool calls in this turn weren't run (write_file, bash, edit_file)." },
   { when: "between the first call and the second", stopAt: "write_file", ran: ["write_file"], answers: ["wrote", NOT_RUN_STOPPED, NOT_RUN_STOPPED],
-    notice: "⏹ Stopped: 2 more tool calls in this turn weren't run (bash, edit_file)." },
+    notice: "Stopped: 2 more tool calls in this turn weren't run (bash, edit_file)." },
   { when: "during the second call, which answers as it stops", stopAt: "bash", ran: ["write_file", "bash"], answers: ["wrote", "Stopped by the user.", NOT_RUN_STOPPED],
-    notice: "⏹ Stopped: 1 more tool call in this turn wasn't run (edit_file)." },
+    notice: "Stopped: 1 more tool call in this turn wasn't run (edit_file)." },
 ];
 for (const c of STOPS) {
   test(`Stop ${c.when}: no call starts after it, and each that didn't is answered as not run`, async () => {

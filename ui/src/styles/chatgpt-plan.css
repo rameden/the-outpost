@@ -1,20 +1,21 @@
-.prov.plan-card { display: grid; gap: 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; padding: 16px; grid-template-columns: minmax(0, 1fr); }
+.plan-card { display: grid; gap: 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.prov.plan-card { padding: 16px; }
+.plan-card > .plan-link { justify-self: start; }
 .plan-card .prov-head { flex-wrap: wrap; margin: 0; }
 .plan-link { color: var(--accent); display: inline-flex; align-items: center; min-height: 28px; text-decoration: underline; text-underline-offset: 3px; }
-.plan-card .set-note, .plan-card p { margin: 0; }
-.plan-states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); gap: 10px; background: var(--bg); border-radius: var(--radius-sm); padding: 12px; margin: 0; }
-.plan-states dt, .plan-log > span { color: var(--muted); }
-.plan-states dd { margin: 2px 0 0; font-weight: 600; }
+.plan-card p { margin: 0; }
+/* The card's rows are spaced by its grid, so its button rows (SettingsActions) take no padding of their own. */
+.plan-card .pc-setactions { padding: 0; }
+.plan-log > span { color: var(--muted); }
 .plan-yes { color: var(--good); }
-.plan-picker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.plan-picker select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--field); border-radius: var(--radius-sm); padding: 6px; max-width: 100%; }
+.plan-picker { min-width: 0; max-width: 100%; }
 .plan-log { border-top: 1px solid var(--border); padding-top: 12px; }
 .plan-log ol { list-style: none; margin: 0; padding: 0; max-height: 15rem; overflow: auto; }
 .plan-log li { padding: 8px 0; }
 .plan-card [role=alert] { color: var(--bad); }
-@media (max-width: 640px) { .plan-picker select { font-size: 16px; } }
 
-.plan-pilot { width: min(560px, 92vw); max-height: 78vh; overflow: auto; padding: 24px; background: var(--panel, #24252c); color: var(--text, #eee); border: 1px solid #8886; border-radius: 16px; overflow-wrap: anywhere; }
-.plan-pilot::backdrop { background: #0008; }
-.plan-pilot textarea, .plan-pilot input { display: block; box-sizing: border-box; width: 100%; margin: 12px 0; padding: 10px; }
-.plan-pilot article { border-top: 1px solid #8886; margin-top: 20px; white-space: pre-wrap; }
+.plan-pilot { display: grid; gap: var(--space-3); overflow-wrap: anywhere; }
+.plan-pilot p { margin: 0; }
+.plan-pilot-pick { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.plan-pilot-pick .pc-input { width: auto; max-width: 100%; }
+.plan-pilot article { border-top: var(--stroke-hair) solid var(--border); padding-top: var(--space-3); white-space: pre-wrap; }

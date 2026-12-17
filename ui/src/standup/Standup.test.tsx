@@ -44,6 +44,9 @@ const mockedSave = vi.mocked(standupService.saveStandupSettings);
 const mockedAssign = vi.mocked(standupService.assignStandupTicket);
 const mockedUndo = vi.mocked(standupService.undoStandupAssign);
 
+// The Open work row a ticket's Assign button sits in.
+const rowOf = (button: HTMLElement) => button.closest(".su-ow") as HTMLElement;
+
 beforeEach(() => {
   localStorage.clear();
   clearStandupDay();
@@ -107,7 +110,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(screen.getByRole("heading", { level: 3, name: "Parking lot" })).toBeTruthy();
     const openPanel = screen.getByRole("complementary", { name: "Open work" });
     expect(within(openPanel).getByText("Pick someone to hand work to")).toBeTruthy();
-    const firstOpenBtn = within(openPanel).getAllByRole("button").find((b) => b.textContent?.includes("MP-862")) as HTMLButtonElement;
+    const firstOpenBtn = within(openPanel).getAllByRole("button").find((b) => rowOf(b)?.textContent?.includes("MP-862")) as HTMLButtonElement;
     expect(firstOpenBtn.disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "End standup" }));
@@ -182,7 +185,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(within(openPanel).getByText("8 unassigned in this sprint")).toBeTruthy();
     const movedSummary = within(whoSection).getByText("Skill builder: preview pane");
     expect(movedSummary.closest(".su-wrow")?.className).toContain("su-fresh");
-    expect(screen.getByText((_, el) => el?.className === "su-told" && (el.textContent?.includes("MP-863 assigned to Ryley Ameden") ?? false))).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.className === "pc-toaster" && (el.textContent?.includes("MP-863 assigned to Ryley Ameden") ?? false))).toBeTruthy();
     expect(mockedAssign).toHaveBeenCalledWith("MP-863", "acc-ra");
 
     // Undo button is enabled once Jira confirms.
@@ -197,7 +200,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     fireEvent.click(within(openPanel).getByRole("button", { name: /Library: move prompt card actions into a kebab menu/ }));
     await waitFor(() => expect(mockedAssign).toHaveBeenCalledWith("MP-862", "acc-ra"));
     expect(screen.queryByText(/MP-863 assigned to/)).toBeNull();
-    expect(screen.getByText((_, el) => el?.className === "su-told" && (el.textContent?.includes("MP-862 assigned to Ryley Ameden") ?? false))).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.className === "pc-toaster" && (el.textContent?.includes("MP-862 assigned to Ryley Ameden") ?? false))).toBeTruthy();
 
     // Moving to another person clears Undo and fresh highlight.
     fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
@@ -304,7 +307,8 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     const openPanel = screen.getByRole("complementary", { name: "Open work" });
     const list = within(openPanel).getByRole("list");
     const items = within(list).getAllByRole("listitem");
-    const buttons = items.map((li) => within(li).getByRole("button"));
+    // A row holds what the ticket is and one button, which assigns it.
+    const buttons = items.map((li) => rowOf(within(li).getByRole("button")));
 
     // Visual and DOM/keyboard focus order: MP-866 followed directly by its two sub-tasks, then MP-862, then orphan MP-873.
     expect(buttons.map((b) => b.querySelector(".su-key")?.textContent)).toEqual([
@@ -336,7 +340,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
 
     // Filtering by parent's epic keeps the parent and its indented sub-tasks together.
     fireEvent.click(within(openPanel).getByRole("button", { name: "Mira Studio" }));
-    const filteredKeys = within(list).getAllByRole("button").map((b) => b.querySelector(".su-key")?.textContent);
+    const filteredKeys = within(list).getAllByRole("button").map((b) => rowOf(b).querySelector(".su-key")?.textContent);
     expect(filteredKeys).toEqual(["MP-866", "MP-871", "MP-872"]);
   });
 
@@ -370,7 +374,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(within(openPanel).queryByText("MP-863")).toBeNull();
     expect(within(whoSection).queryByText("Skill builder: preview pane")).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next · Dana →" }));
     expect(screen.getByText("Skill builder: preview pane")).toBeTruthy();
@@ -457,12 +461,12 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     await waitFor(() => expect(undoSub.disabled).toBe(false));
     fireEvent.click(undoSub);
     await waitFor(() => expect(mockedUndo).toHaveBeenNthCalledWith(1, "MP-871", null, "acc-ra"));
-    const childBtnRestored = within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ });
+    const childBtnRestored = rowOf(within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ }));
     expect(childBtnRestored.className).toContain("su-ow-sub");
 
     // Assign parent MP-866: remaining sub-task MP-871 promotes to top-level with "↳ MP-866" hint.
     fireEvent.click(within(openPanel).getByRole("button", { name: /Studio: keyboard shortcuts sheet/ }));
-    const promotedBtn = within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ });
+    const promotedBtn = rowOf(within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ }));
     expect(promotedBtn.className).not.toContain("su-ow-sub");
     expect(promotedBtn.textContent).toContain("↳ MP-866");
 
@@ -471,7 +475,7 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     await waitFor(() => expect(undoParent.disabled).toBe(false));
     fireEvent.click(undoParent);
     await waitFor(() => expect(mockedUndo).toHaveBeenNthCalledWith(2, "MP-866", null, "acc-ra"));
-    const regroupedBtn = within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ });
+    const regroupedBtn = rowOf(within(openPanel).getByRole("button", { name: /Wire Escape and arrow keys/ }));
     expect(regroupedBtn.className).toContain("su-ow-sub");
     expect(regroupedBtn.textContent).not.toContain("↳ MP-866");
   });
@@ -597,7 +601,7 @@ describe("the four empty and failing states", () => {
     expect(screen.getByText("This board has no active sprint right now.")).toBeTruthy();
   });
 
-  test("3. Person with no tickets: stop stays on the route with 'needs work' and an empty table", async () => {
+  test("3. Person with no tickets: stop stays on the route with 'needs work' and the box that points to Open work", async () => {
     const standup = makeStandup({
       people: [
         { id: "acc-empty", name: "Pat Zero", initials: "PZ" },
@@ -612,7 +616,9 @@ describe("the four empty and failing states", () => {
     render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
 
     expect(await screen.findByRole("heading", { level: 3, name: "Pat Zero" })).toBeTruthy();
-    expect(screen.getByText("No tickets in this sprint.")).toBeTruthy();
+    // Nothing to draw a table of: the dashed box stands in its place and points to Open work.
+    expect(screen.queryByText("No tickets in this sprint.")).toBeNull();
+    expect(document.querySelector(".su-wtable")).toBeNull();
     expect(screen.getByText("Needs work. Pick from Open work →")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Pat Zero:/ }).textContent).toContain("needs work");
   });
@@ -748,7 +754,7 @@ describe("shuffle button next to the crew trail", () => {
 
     const shuffleBtn = screen.getByRole("button", { name: "Shuffle order" }) as HTMLButtonElement;
     expect(shuffleBtn.getAttribute("title")).toBe("Shuffle order");
-    expect(shuffleBtn.textContent?.trim()).toBe("");
+    expect(shuffleBtn.textContent?.trim()).toBe("Shuffle");
     expect(shuffleBtn.disabled).toBe(false);
 
     fireEvent.click(shuffleBtn);
@@ -1025,7 +1031,7 @@ describe("View All mode", () => {
     expect(targetSelect.value).toBe("acc-da");
     fireEvent.change(targetSelect, { target: { value: "acc-kw" } });
 
-    const mp862Btn = within(openPanel).getAllByRole("button").find((b) => b.textContent?.includes("MP-862"))!;
+    const mp862Btn = within(openPanel).getAllByRole("button").find((b) => rowOf(b)?.textContent?.includes("MP-862"))!;
     fireEvent.click(mp862Btn);
     await waitFor(() => expect(mockedAssign).toHaveBeenCalledWith("MP-862", "acc-kw"));
     const kiraCard = within(allSection).getByRole("article", { name: "Kira Wu" });
@@ -1395,7 +1401,7 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
     }));
   });
 
-  test("Teams popover overrides global .popover bottom/left and constrains list rows without horizontal overflow", async () => {
+  test("the Teams panel hangs from the top right and constrains list rows without horizontal overflow", async () => {
     const stylesDir = join(__dirname, "..", "styles");
     const sheet = (file: string) => readFileSync(join(stylesDir, file), "utf8");
     const style = document.createElement("style");
@@ -1417,8 +1423,8 @@ describe("Team groups management, trail shading, grouped View All, and grouped s
       expect(computed.position).toBe("absolute");
       expect(computed.bottom).toBe("auto");
       expect(computed.left).toBe("auto");
-      expect(computed.top).toBe("58px");
-      expect(computed.right).toBe("16px");
+      expect(computed.top).toBe("72px");
+      expect(computed.right).toBe("22px");
       expect(computed.boxSizing).toBe("border-box");
       expect(computed.overflowX).toBe("hidden");
       expect(computed.overflowY).toBe("auto");

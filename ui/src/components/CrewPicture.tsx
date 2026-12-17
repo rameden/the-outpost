@@ -24,3 +24,13 @@ export function CrewPicture({ id, emoji, pack }: { id: string | null | undefined
   const mark = markFor(id, emoji, pack);
   return mark ? <svg className="avatar-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{mark}</svg> : <>{emoji}</>;
 }
+
+// What a catalog Avatar or Drawer takes to draw them: their mark under the pack that's on; with none, one
+// of the six shows their emoji as a picture (the part would draw the Guild's mark otherwise) and anyone
+// else their own emoji.
+const SIX = new Set(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
+export const isSix = (id: string | null | undefined): boolean => !!id && SIX.has(id);
+export function ringOf(id: string | null | undefined, emoji: string | undefined): { mark: ReactNode } | { picture: ReactNode } | { emoji: string | undefined } {
+  const mark = markFor(id, emoji);
+  return mark ? { mark } : isSix(id) ? { picture: <span className="pc-avatar__emoji">{emoji}</span> } : { emoji };
+}

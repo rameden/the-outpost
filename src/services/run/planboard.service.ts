@@ -110,7 +110,7 @@ export async function takeTurn(board: PlanBoard, n: number, signal: AbortSignal 
       const idle = held.filter((h) => !h.coming);
       if (idle.length && looked) {
         const broke = idle.some((h) => h.state.startsWith("came back"));
-        notice(`⏸ Step ${n} isn't sent: it starts after ${stepList(held)}.`);
+        notice(`Step ${n} isn't sent: it starts after ${stepList(held)}.`);
         return { go: false, why: `Not sent: step ${n} of the plan starts after ${stepList(held)}. ` +
           (broke ? `A step that came back without finishing has to be finished first (dispatch it again, with its step number), or the plan changed (submit_plan). `
             : `Dispatch ${idle.length > 1 ? "those" : "that"} too, each with its step number. `) +
@@ -123,7 +123,7 @@ export async function takeTurn(board: PlanBoard, n: number, signal: AbortSignal 
         // Something isn't out or waiting yet: the rest of this turn's dispatches may still be arriving.
         if (idle.length) { await boardTurns(board, signal, stepSettle()); continue; }
       }
-      if (!told) { told = true; notice(`⏸ Step ${n} is ready, and starts by itself once ${stepNames(held.map((h) => h.n))} ${held.length > 1 ? "are" : "is"} back.`); }
+      if (!told) { told = true; notice(`Step ${n} is ready, and starts by itself once ${stepNames(held.map((h) => h.n))} ${held.length > 1 ? "are" : "is"} back.`); }
       await boardTurns(board, signal);
     }
   } finally {

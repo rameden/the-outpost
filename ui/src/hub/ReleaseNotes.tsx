@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { Drawer, Icon } from "../components/bits.tsx";
+import { Button, IconButton, LinkButton, Pill, Rail, Spinner } from "../parts/parts.tsx";
 import { date, plural } from "../utils/format.ts";
 import type { Release, Note } from "../../../src/services/outposts/releases.service.ts";
 import { useReleases, type Ask, type Notes } from "./hooks/useReleases.ts";
@@ -23,9 +24,7 @@ export function ReleaseDrawer({ open, onToggle, ask }: { open: boolean; onToggle
   if (!open) {
     return (
       <div className="hub-notes">
-        <button type="button" className="zone-rail" aria-expanded="false" aria-label="Show the release notes" title="Release notes: what's changed in Outpost" onClick={onToggle}>
-          <Icon name="bookmark" /><span>Release notes</span>
-        </button>
+        <Rail side="start" icon="bookmark" label="Release notes" aria-label="Show the release notes" title="Release notes: what's changed in Outpost" onClick={onToggle} />
       </div>
     );
   }
@@ -35,10 +34,8 @@ export function ReleaseDrawer({ open, onToggle, ask }: { open: boolean; onToggle
 function OpenDrawer({ onToggle, ask }: { onToggle: () => void; ask: Ask }) {
   const notes = useReleases(ask);
   const check = (
-    <button type="button" className={notes.checking ? "hist-icon checking" : "hist-icon"} aria-label="Check now" aria-busy={notes.checking} disabled={notes.checking}
-      title={notes.checking ? "Checking…" : "Check now: look for pull requests merged since the last write-up, and write them up"} onClick={() => void notes.checkNow()}>
-      <Icon name="refresh" />
-    </button>
+    <IconButton icon="refresh" label="Check now" className={notes.checking ? "checking" : undefined} aria-busy={notes.checking} disabled={notes.checking}
+      title={notes.checking ? "Checking…" : "Check now: look for pull requests merged since the last write-up, and write them up"} onClick={() => void notes.checkNow()} />
   );
   return (
     <div className="hub-notes open">
@@ -60,9 +57,9 @@ export function ReleaseNotes({ data, error, checking, checkNow }: Notes) {
           What's changed in {data?.repo ? <a href={`https://github.com/${data.repo}`} target="_blank" rel="noreferrer">{data.repo}</a> : "Outpost"}, summed up from its merged pull requests every 48 hours.
           {data?.checked ? ` Last looked ${day(data.checked)}${next ? `; next around ${day(next.toISOString())}` : ""}.` : ""}
         </p>
-        {checking && <div className="hub-notes-checking" role="status"><Icon name="refresh" />Looking for pull requests merged since the last write-up, and writing them up. This can take a minute.</div>}
+        {checking && <Spinner label="Looking for pull requests merged since the last write-up, and writing them up. This can take a minute." />}
         {(error || data?.error) && <div className="hist-empty" role="alert">Couldn't read the merged pull requests: {error || data?.error}</div>}
-        {data && !list.length && <div className="hist-empty">No release notes yet. A running outpost writes the first a minute after it starts, from the last two weeks of merged pull requests, or <button type="button" className="linkish" onClick={() => void checkNow()}>write them now</button>.</div>}
+        {data && !list.length && <div className="hist-empty">No release notes yet. A running outpost writes the first a minute after it starts, from the last two weeks of merged pull requests, or <LinkButton icon={false} inherit onClick={() => void checkNow()}>write them now</LinkButton>.</div>}
         {list.map((r) => <ReleaseCard key={r.id} r={r} fresh={dayOf(r.to) === latest} />)}
       </div>
     </section>
@@ -92,9 +89,9 @@ function ReleaseSide({ title, notes, url, fresh }: { title: string; notes: Note[
   return (
     <div className={open ? "release-side" : "release-side folded"}>
       <h3>
-        <button type="button" className="release-fold" aria-expanded={open} title={open ? `Fold the ${title.toLowerCase()} notes away` : `Show the ${title.toLowerCase()} notes`} onClick={() => setOpen((o) => !o)}>
+        <Button variant="quiet" className="release-fold" aria-expanded={open} title={open ? `Fold the ${title.toLowerCase()} notes away` : `Show the ${title.toLowerCase()} notes`} onClick={() => setOpen((o) => !o)}>
           <Icon name={open ? "chevron" : "chevronRight"} /><span>{title}</span><span className="release-count">{notes.length}</span>
-        </button>
+        </Button>
       </h3>
       {open && (
         <ul>
@@ -113,7 +110,7 @@ function NoteLine({ n, url, fresh }: { n: Note; url: Map<number, string>; fresh:
   return (
     <li className={n.major ? "release-note major" : "release-note"}>
       <div>
-        {n.major && fresh && <span className="pill release-major">New</span>}
+        {n.major && fresh && <Pill tone="live">New</Pill>}
         <b>{n.title}</b>
         {n.prs.map((x) => <a key={x} className="release-pr" href={url.get(x)} target="_blank" rel="noreferrer">#{x}</a>)}
       </div>

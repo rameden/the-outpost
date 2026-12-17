@@ -5,7 +5,7 @@
 
 import { markFor } from "../components/CrewPicture.tsx";
 import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
-import { Icon } from "../components/bits.tsx";
+import { Button, IconButton } from "../parts/parts.tsx";
 import type { CrewStatus, QuestOut } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, cx, leadName, shortModel, took } from "../utils/format.ts";
@@ -46,9 +46,9 @@ function Kit({ name, kit, picked, onPick }: { name: string; kit: KitItem[]; pick
           const open = picked === k.id;
           return (
             <li key={k.id} className={cx(`kit-${k.kind}`, (k.state === "error" || k.state === "signin") && "bad", open && "on")}>
-              <button type="button" aria-expanded={open} onClick={() => onPick(open ? null : k.id)}>
+              <Button variant="quiet" className="orb-row" aria-expanded={open} onClick={() => onPick(open ? null : k.id)}>
                 <i aria-hidden="true" /><span>{k.name}</span><em>{k.kind === "skill" ? (k.shared ? "shared skill" : "skill") : k.state === "error" ? "connector, failing" : k.state === "signin" ? "connector, needs a sign-in" : k.state === "connected" ? "connector" : "connector, not yet used"}</em>
-              </button>
+              </Button>
               {open && (
                 <div className="orb-kit-about">
                   <p>{k.about || (k.kind === "skill" ? "A skill, with nothing said about it." : "A connector, with nothing said about it.")}</p>
@@ -97,7 +97,7 @@ export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clo
       <header>
         <span className="orb-p-face" aria-hidden="true">{markFor(body.id, body.emoji) ? <svg className="orb-p-mark" viewBox="0 0 24 24">{markFor(body.id, body.emoji)}</svg> : body.emoji ?? body.name.slice(0, 1)}</span>
         <div><h3>{body.name}</h3>{body.role && <p>{body.role}</p>}</div>
-        <button type="button" className="orb-tool" aria-label="Back to the whole system" title="Back to the whole system (Esc)" onClick={onBack}><Icon name="x" /></button>
+        <IconButton icon="x" label="Back to the whole system" title="Back to the whole system (Esc)" onClick={onBack} />
       </header>
       <dl className="orb-facts">
         <div><dt>Now</dt><dd className="orb-state">{sayOf(st, out, now).text}</dd></div>
@@ -120,7 +120,7 @@ export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clo
               <p className="orb-w-doing">{q.waiting ? "Waiting for your OK" : quiet ? `${quietFor(q, now)}. ${q.line}` : q.line}</p>
               <Log lines={q.log} />
               {hand(q.expId)}
-              {onOpenQuest && <button type="button" className="orb-btn" onClick={() => onOpenQuest(q)}>{q.waiting ? "Go to it and answer" : "Go to it in the conversation"}</button>}
+              {onOpenQuest && <Button small onClick={() => onOpenQuest(q)}>{q.waiting ? "Go to it and answer" : "Go to it in the conversation"}</Button>}
             </article>
           );
         })}
@@ -132,7 +132,7 @@ export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clo
             {r.plan && <ol className="orb-plan">{r.plan.map((s) => <li key={s.n} className={`way-${s.state}`}><i aria-hidden="true" /><span>{s.text}</span></li>)}</ol>}
             <Log lines={r.log} />
             {live && <Hand expId={r.expId} />}
-            {onOpenConversation && r.thread && <button type="button" className="orb-btn" onClick={() => onOpenConversation(r.thread!)}>Open the conversation</button>}
+            {onOpenConversation && r.thread && <Button small onClick={() => onOpenConversation(r.thread!)}>Open the conversation</Button>}
           </article>
         ))}
         {!out.length && !runs.length && !asks.length && (
@@ -145,7 +145,7 @@ export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clo
       {(live || onOpenAgent) && (
         <footer>
           {live && <Dispatch id={body.id} name={body.name} lead={lead} onSent={onSent} />}
-          {onOpenAgent && <button type="button" className="orb-btn" onClick={() => onOpenAgent(body.id)}>Open {body.name}'s page</button>}
+          {onOpenAgent && <Button small onClick={() => onOpenAgent(body.id)}>Open {body.name}'s page</Button>}
         </footer>
       )}
     </aside>

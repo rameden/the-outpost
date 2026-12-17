@@ -7,13 +7,14 @@ import { memo, useContext, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
-import { autoName, cClass, clock, crewId, crewName, cx, emojiNow, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
+import { autoName, clock, crewName, cx, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { complain } from "../components/StatusLine.tsx";
-import { w } from "../utils/words.ts";
+import { w, wordsNow } from "../utils/words.ts";
+import { Bubble, Button, IconButton, LinkButton, Notice, Pill, QuestTag, SendButton, Tag, ToolLine } from "../parts/parts.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { FileCard } from "./FileCard.tsx";
 import { Changes } from "./Changes.tsx";
@@ -32,8 +33,8 @@ import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
 import type { ExpNode, FeedNode, NextStepOffer, QuestNode, QuestTree } from "./reducer.ts";
-import { CrewPicture } from "../components/CrewPicture.tsx";
 import { Log } from "./log/Log.tsx";
+import { crewOf, said } from "./said.tsx";
 import { LogRow } from "./log/LogRow.tsx";
 
 export type OnReply = (expId: string, task: string) => void;
@@ -55,16 +56,7 @@ function MsgView({ node }: { node: Extract<FeedNode, { kind: "msg" }> }) {
   const mine = restyled?.id === node.id;
   const other = mine && !node.streaming ? restyled.text : null;
   const adhd = mine && restyled.adhd;
-  return (
-    <div className={cx("msg", cClass(node.who))}>
-      <div className="avatar" aria-hidden="true"><CrewPicture id={crewId(node.who)} emoji={emojiNow(node.who, node.emoji)} /></div>
-      <div style={{ minWidth: 0 }}>
-        <div className="msg-who">{nameNow(node.who)}{adhd && <AdhdBadge rewritten={other !== null} />}</div>
-        {/* Text arriving as it's written is shown plain, then formatted once it's whole. */}
-        {node.streaming ? <div className="md streaming">{node.text}</div> : <Markdown text={other ?? node.text} />}
-      </div>
-    </div>
-  );
+  return said(node, { text: other, aside: adhd && <AdhdBadge rewritten={other !== null} /> });
 }
 
 const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onReply: OnReply }) {
@@ -74,16 +66,16 @@ const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onR
     case "ask": return <AskCard ask={node} />;
     case "plan": return <PlanList plan={node} />;
     case "msg": return <MsgView node={node} />;
-    case "tool": return <div className={cx("tool", cClass(node.who))}><b>{node.tool}</b><code title={node.input}>{node.input}</code></div>;
+    case "tool": return <ToolLine tool={node.tool} input={node.input} crew={crewOf(node.who).crew} />;
     case "file": return <FileCard file={node} />;
-    case "notice": return <div className="notice">{shown(node.kept ?? node.text)}</div>;
+    case "notice": return <Notice>{shown(node.kept ?? node.text)}</Notice>;
     case "route": return (
-      <div className="notice route" title={`${autoName(node.choice)}: ${node.reason}`}>
-        🧭 {nameNow(node.who)} {node.switched ? "switched to" : "is on"} <b>{shortModel(node.model)}{node.effort ? ` · ${node.effort}` : ""}</b> ({autoName(node.choice)}). {node.reason}
-      </div>
+      <Notice kind="route" title={`${autoName(node.choice)}: ${node.reason}`}>
+        {nameNow(node.who)} {node.switched ? "switched to" : "is on"} <b>{shortModel(node.model)}{node.effort ? ` · ${node.effort}` : ""}</b> ({autoName(node.choice)}). {node.reason}
+      </Notice>
     );
-    case "sys": return <div className="sys">{shown(node.text)}</div>;
-    case "steer": return <div className="steer-msg"><small>You, while it was working</small>{node.text}</div>;
+    case "sys": return <Notice kind="sys">{shown(node.text)}</Notice>;
+    case "steer": return <Bubble from="you" meta="You, while it was working">{node.text}</Bubble>;
   }
 });
 
@@ -93,13 +85,15 @@ const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onR
 
 // Where a quest works when others change the same repository at once, and what became of it.
 const TREE_SAYS = { working: "own worktree", merged: "merged back", kept: "kept on branch", unchanged: "no changes" } as const;
+// The Tag's dot: how it stands, beside the words that say so. One that changed nothing has none.
+const TREE_DOT = { working: "var(--accent)", merged: "var(--good)", kept: "var(--bad)", unchanged: undefined } as const;
 // With one repository the chip names the branch; with several they all share it, so each names its repository.
 function TreeChip({ tree, several }: { tree: QuestTree; several: boolean }) {
   const title = tree.state === "working" ? `Working in its own worktree of links/${tree.link}, on the branch ${tree.branch}`
     : tree.state === "merged" ? `Its changes to links/${tree.link} are merged back into the folder${tree.files ? ` (${tree.files} file${tree.files === 1 ? "" : "s"})` : ""}. The worktree and branch are gone.`
     : tree.state === "kept" ? `Not merged into links/${tree.link}: ${tree.reason ?? "see the note below"}. Its changes are on the branch ${tree.branch}.`
     : `It changed nothing in links/${tree.link}. The worktree and branch are gone.`;
-  return <span className={cx("quest-tree", tree.state)} title={title}><code>{several || tree.state === "merged" || tree.state === "unchanged" ? `links/${tree.link}` : tree.branch}</code> {TREE_SAYS[tree.state]}</span>;
+  return <Tag color={TREE_DOT[tree.state]} title={title}><code>{several || tree.state === "merged" || tree.state === "unchanged" ? `links/${tree.link}` : tree.branch}</code> {TREE_SAYS[tree.state]}</Tag>;
 }
 
 // Its background processes are part of what it did, shown with their Output and Stop when the row
@@ -113,12 +107,10 @@ function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
     <LogRow quest={quest}
       trees={<>
         {quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)}
-        {going > 0 && <span className="quest-step procs-going" title={`${going === 1 ? "A background process it started is" : `${going} background processes it started are`} still going. Open the row for ${going === 1 ? "its" : "their"} output, or to stop ${going === 1 ? "it" : "them"}.`}>{going} {procsWord(going)} running</span>}
-        {over > 0 && <span className="quest-step" title={`${over === 1 ? "A background process it started has" : `${over} background processes it started have`} ended. Open the row for ${over === 1 ? "its" : "their"} output.`}>{over} ended {procsWord(over)}</span>}
+        {going > 0 && <QuestTag going title={`${going === 1 ? "A background process it started is" : `${going} background processes it started are`} still going. Open the row for ${going === 1 ? "its" : "their"} output, or to stop ${going === 1 ? "it" : "them"}.`}>{going} {procsWord(going)} running</QuestTag>}
+        {over > 0 && <QuestTag title={`${over === 1 ? "A background process it started has" : `${over} background processes it started have`} ended. Open the row for ${over === 1 ? "its" : "their"} output.`}>{over} ended {procsWord(over)}</QuestTag>}
       </>}
-      procs={quest.procs && quest.procs.length > 0 && <ProcChips procs={quest.procs} />} view={(n) => <NodeView node={n} onReply={onReply} />}>
-      <Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} />
-    </LogRow>
+      procs={quest.procs && quest.procs.length > 0 && <ProcChips procs={quest.procs} />} view={(n) => <NodeView node={n} onReply={onReply} />} />
   );
 }
 
@@ -128,7 +120,8 @@ function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
 
 // Your side of the exchange: what you asked, set as a message. It's formatted the way the message
 // box showed it as you typed (code, bold, lists), and a very long one (a ticket's brief, say) is
-// folded until you ask for the rest. Under it: when, and what kind of request it was if that isn't plain.
+// folded until you ask for the rest. In the bubble's foot, as the Bubble card has it: when, and what kind of
+// request it was if that isn't plain. Under it, Edit.
 const LONG_ASK = { chars: 900, lines: 14 };
 function Ask({ exp }: { exp: ExpNode }) {
   const [whole, setWhole] = useState(false);
@@ -138,17 +131,20 @@ function Ask({ exp }: { exp: ExpNode }) {
   return (
     <div className="exp-ask">
       {exp.attachments.length > 0 && <div className="exp-atts">{exp.attachments.map((a, i) => <AttachmentChip key={i} a={a} big />)}</div>}
-      {/* Still the run's heading, so it can be found and jumped to like one. */}
-      <div className={cx("ask-bubble", long && !whole && "folded")} role="heading" aria-level={3}><Markdown text={handlesNow(exp.task)} /></div>
-      {long && <button type="button" className="linkish" aria-expanded={whole} onClick={() => setWhole((v) => !v)}>{whole ? "Show less" : "Show all of it"}</button>}
-      {edit.editor}
-      <div className="ask-meta">
-        {exp.source === "job" && <span title="Sent by a scheduled job, not typed just now">Scheduled job · {exp.job}</span>}
-        {exp.followUp && <span title="Carries the earlier conversation"><Icon name="reply" /> Follow-up</span>}
-        {edit.button}
-        {/* How long the answer took lives here, on hover, not under the answer. */}
-        <time title={exp.end ? `Answered in ${took(exp.end.seconds)}` : undefined}>{clock(exp.time)}</time>
+      <div className="ask-bubble">
+        <Bubble from="you" meta={<>
+          {exp.source === "job" && <span title="Sent by a scheduled job, not typed just now">Scheduled job · {exp.job} · </span>}
+          {exp.followUp && <span title="Carries the earlier conversation"><Icon name="reply" /> Follow-up · </span>}
+          {/* How long the answer took lives here, on hover, not under the answer. */}
+          <time title={exp.end ? `Answered in ${took(exp.end.seconds)}` : undefined}>{clock(exp.time)}</time>
+        </>}>
+          {/* Still the run's heading, so it can be found and jumped to like one. */}
+          <div className={cx("ask-text", long && !whole && "folded")} role="heading" aria-level={3}><Markdown text={handlesNow(exp.task)} /></div>
+        </Bubble>
       </div>
+      {long && <LinkButton icon={false} aria-expanded={whole} onClick={() => setWhole((v) => !v)}>{whole ? "Show less" : "Show all of it"}</LinkButton>}
+      {edit.editor}
+      {edit.button && <div className="ask-meta">{edit.button}</div>}
     </div>
   );
 }
@@ -168,10 +164,10 @@ function NextStepButton({ next }: { next: NextStepOffer }) {
     try { await api("/api/send", { next: next.id }); setState("gone"); } catch (e) { setState("gone"); complain(errorText(e)); }
   }
   return (
-    <button type="button" className="btn small primary" disabled={state === "sending"} onClick={send}
+    <Button small variant="primary" disabled={state === "sending"} onClick={send}
       title={`Send this to ${crewName(next.who)} as offered, without another turn of the ${leadName()}'s`}>
       {state === "sending" ? "Sending…" : next.label}
-    </button>
+    </Button>
   );
 }
 
@@ -225,29 +221,29 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
           <footer className="exp-foot">
             {rated && feedback.thumbs}
             {rated && evalForm.button}
-            {!ok && <span className={cx("pill", "bad")}>{spaced(end.status)}</span>}
+            {!ok && <Pill tone="bad">{spaced(end.status)}</Pill>}
             {ok && end.next && <NextStepButton key={end.next.id} next={end.next} />}
             {!ok && exp.source !== "job" && (
-              <button type="button" className="btn small primary" title={`Start again from what this ${w("expedition")} had done, without redoing finished work`} disabled={resuming} onClick={resume}>Resume</button>
+              <Button small variant="primary" title={`Start again from what this ${w("expedition")} had done, without redoing finished work`} disabled={resuming} onClick={resume}>Resume</Button>
             )}
             <span className="foot-actions">
               {end.changed > 0 && (
-                <button type="button" className={cx("icon-btn", "foot-changes", showChanges && "on")} aria-pressed={showChanges}
-                  aria-label={showChanges ? "Hide changes" : "View changes"} title={`${end.changed} ${plural(end.changed, "file")} changed`} onClick={() => setShowChanges((v) => !v)}>
-                  <Icon name="diff" /><span>{end.changed}</span>
-                </button>
+                <IconButton icon="diff" on={showChanges} aria-pressed={showChanges}
+                  label={showChanges ? "Hide changes" : "View changes"} title={`${end.changed} ${plural(end.changed, "file")} changed`} onClick={() => setShowChanges((v) => !v)}>
+                  {end.changed}
+                </IconButton>
               )}
               {ok && exp.source !== "job" && (end.changed > 0 || end.workspaces.length > 0) && <AsideButton expId={exp.expId} kind="review" answeredBy={answeredBy} />}
               {ok && exp.source !== "job" && <AsideButton expId={exp.expId} kind="opinion" answeredBy={answeredBy} />}
               {reply && adhd.button}
               {reply && (
-                <button type="button" className="icon-btn" aria-label="Note" title="Keep this answer in a note: the one you have open, or a new one" onClick={() => say({ do: "note", text: answerText })}><Icon name="note" /></button>
+                <IconButton icon="note" label="Note" title="Keep this answer in a note: the one you have open, or a new one" onClick={() => say({ do: "note", text: answerText })} />
               )}
               {reply && <CopyButton text={answerText} label="Copy" title="Copy this answer, as Markdown" />}
               {reply && answer?.kind === "msg" && <ReadAloud icon text={answerText} markdown what={exp.source === "job" ? `Job report · ${exp.job}` : `${nameNow(answer.who)}'s answer`} />}
               {exp.source !== "job" && <ForkButton expId={exp.expId} />}
               {exp.source !== "job" && (
-                <button type="button" className="icon-btn" aria-label="Reply" title="Follow up, carrying this whole conversation over" onClick={() => onReply(exp.expId, exp.task)}><Icon name="reply" /></button>
+                <IconButton icon="reply" label="Reply" title="Follow up, carrying this whole conversation over" onClick={() => onReply(exp.expId, exp.task)} />
               )}
             </span>
           </footer>
@@ -258,10 +254,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
       {exp.thread && <SideNotes thread={exp.thread} after={exp.expId} />}
       {!end && exp.thread && exp.source !== "job" && <AskOnSide thread={exp.thread} />}
       {!end && !stopInBox && <RunFoot job={exp.source === "job"} stop={stop !== "gone" && (
-        <button type="button" className="stop-btn" aria-label={stop === "stopping" ? "Stopping…" : "Stop"}
-          title={stop === "stopping" ? "Stopping…" : `Stop this ${w("expedition")} and every ${w("quest")} in it`} disabled={stop === "stopping"} onClick={stopIt}>
-          <Icon name="stop" />
-        </button>
+        <SendButton round stopping={stop === "stopping"} onStop={stopIt} words={wordsNow()} />
       )} />}
     </article>
   );

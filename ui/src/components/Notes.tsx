@@ -27,18 +27,16 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { cx, plural, when } from "../utils/format.ts";
 import { isWriting, loadNotes, newNote, openNote, suggestIdeas, titleOf, useNotes } from "../stores/notes.store.ts";
 import type { Note } from "../types/camp.ts";
-import { Drawer, Icon } from "./bits.tsx";
+import { Drawer } from "./bits.tsx";
+import { Banner, Button, EmptyState, IconButton, Input, LinkButton, Pill, Plate, PlateBody, Rail } from "../parts/parts.tsx";
+import type { RailSide } from "./Zones.tsx";
 import { NoteEditor } from "./NoteEditor.tsx";
 import { checklistOf } from "../../../src/shared/checklist.ts";
 
 import { w } from "../utils/words.ts";
 // The slim tab down the edge that brings the panel back.
-export function NotesRail({ onShow }: { onShow: () => void }) {
-  return (
-    <button type="button" className="zone-rail" aria-label="Show notes" title="Show your notes" onClick={onShow}>
-      <Icon name="note" /><span>Notes</span>
-    </button>
-  );
+export function NotesRail({ onShow, side = "end" }: { onShow: () => void; side?: RailSide }) {
+  return <Rail side={side} icon="note" label="Notes" aria-label="Show notes" title="Show your notes" onClick={onShow} />;
 }
 
 // onInsert: put this text in the message box. onAttach: attach the note to the message as a file.
@@ -76,48 +74,47 @@ export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach,
   return (
     <Drawer icon="note" label="Notes" onHide={onHide} hideLabel="Hide the notes" hideTitle="Hide your notes"
       // (While a note is open its list, and the list's own New note button, are out of sight: the rail carries one.)
-      tools={note && <button type="button" className="hist-icon" aria-label="New note" title="Start another note" onClick={() => newNote()}><Icon name="plus" /></button>}>
+      tools={note && <IconButton icon="plus" label="New note" title="Start another note" onClick={() => newNote()} />}>
       <aside className="notes" aria-label="Notes">
-        {error && <div className="form-error notes-error" role="alert">{error}</div>}
+        {error && <div className="notes-error"><Banner tone="bad" title={error} /></div>}
         {note ? (
           <NoteEditor key={note.id} note={note} unsaved={unsaved} failed={!!error} nightShift={nightShift} onInsert={onInsert} onAttach={onAttach} onOpenConversation={onOpenConversation} project={project} />
         ) : (
           <>
             <div className="notes-top">
-              <input aria-label="Narrow your notes" className="hist-search" placeholder="Narrow by words…" value={words} onChange={(ev) => setWords(ev.target.value)} />
-              <button type="button" className="btn small primary" onClick={() => newNote()}><span aria-hidden="true">＋ </span>New note</button>
+              <Input aria-label="Narrow your notes" placeholder="Narrow by words…" value={words} onChange={(ev) => setWords(ev.target.value)} />
+              <Button small variant="primary" icon="plus" onClick={() => newNote()}>New note</Button>
             </div>
             <div className="notes-ideas">
-              <button type="button" className="btn small" disabled={!project || thinking}
+              <Button small disabled={!project || thinking}
                 title={project ? `Ask the ${w("camp")} what ${project.name}'s record points at next. What it suggests lands here, marked as suggested.` : "Open a project, or a conversation in one, first: ideas are suggested for a project."}
-                onClick={() => ideas(false)}>{thinking ? "Thinking…" : "Suggest ideas"}</button>
-              {unkept > 0 && !thinking && <button type="button" className="linkish" title="Clear out the suggestions you haven't kept (they won't be suggested again) and ask for others" onClick={() => ideas(true)}>Replace the {unkept} you haven't kept</button>}
-              {came && <span className="meta" role="status">{came}</span>}
+                onClick={() => ideas(false)}>{thinking ? "Thinking…" : "Suggest ideas"}</Button>
+              {unkept > 0 && !thinking && <LinkButton icon={false} title="Clear out the suggestions you haven't kept (they won't be suggested again) and ask for others" onClick={() => ideas(true)}>Replace the {unkept} you haven't kept</LinkButton>}
+              {came && <span className="pc-meta" role="status">{came}</span>}
             </div>
-            {!loaded ? <div className="notes-empty">Opening…</div>
+            {!loaded ? <div className="notes-empty"><EmptyState quiet title="Opening…" /></div>
               : !notes.length ? (
                 <div className="notes-empty">
-                  <b>Nothing noted yet.</b>
-                  <p>Write things down here as you work: what to ask next, a decision, a command worth keeping. Select text in the thread to add it to a note, or press Note under an answer.</p>
-                  <p>Notes are yours. The {w("crew")} sees one only when you put it in a message.</p>
+                  <EmptyState no="NOTES 00" title="Nothing noted yet.">
+                    Write things down here as you work: what to ask next, a decision, a command worth keeping. Select text in the thread to add it to a note, or press Note under an answer.
+                    <br /><span>Notes are yours. The {w("crew")} sees one only when you put it in a message.</span>
+                  </EmptyState>
                 </div>
-              ) : !shown.length ? <div className="notes-empty">Nothing matches. <button type="button" className="linkish" onClick={() => setWords("")}>Show them all</button></div>
+              ) : !shown.length ? <div className="notes-empty"><EmptyState quiet title="Nothing matches."><LinkButton icon={false} inherit onClick={() => setWords("")}>Show them all</LinkButton></EmptyState></div>
               : (
                 <div className="notes-list" role="list" aria-label={`${notes.length} ${plural(notes.length, "note")}`}>
                   {shown.map((n) => (
                     <div key={n.id} role="listitem">
-                      <button type="button" className={cx("note-card", n.idea && !n.idea.kept && "suggested")} onClick={() => openNote(n.id)}>
-                        <b>{titleOf(n)}</b>
-                        {excerpt(n) && <span className="note-card-text">{excerpt(n)}</span>}
-                        {(n.idea && !n.idea.kept || isWriting(n) || n.ticket || checklistOf(n.text).total > 0) && (
-                          <span className="note-card-tags">
-                            <ChecklistTag note={n} />
-                            {n.idea && !n.idea.kept && <span className="note-tag idea">Suggested</span>}
-                            {isWriting(n) ? <span className="note-tag">Ticket being written</span> : n.ticket && <span className="note-tag">Has a ticket</span>}
-                          </span>
-                        )}
-                        <small>{when(n.updated)}{n.from ? ` · from ${n.from.title || "a conversation"}` : ""}</small>
-                      </button>
+                      <Plate className={cx("plate-opens note-plate", n.idea && !n.idea.kept && "suggested")}
+                        title={<LinkButton icon={false} inherit className="opens-title" onClick={() => openNote(n.id)}>{titleOf(n)}</LinkButton>}
+                        foot={<>
+                          <ChecklistTag note={n} />
+                          {n.idea && !n.idea.kept && <Pill tone="live">Suggested</Pill>}
+                          {isWriting(n) ? <Pill>Ticket being written</Pill> : n.ticket && <Pill>Has a ticket</Pill>}
+                          <span className="pc-meta">{when(n.updated)}{n.from ? ` · from ${n.from.title || "a conversation"}` : ""}</span>
+                        </>}>
+                        {excerpt(n) && <PlateBody><span className="note-card-text">{excerpt(n)}</span></PlateBody>}
+                      </Plate>
                     </div>
                   ))}
                 </div>
@@ -139,5 +136,5 @@ function excerpt(n: Note) {
 function ChecklistTag({ note }: { note: Note }) {
   const { done, total } = checklistOf(note.text);
   if (!total) return null;
-  return <span className={cx("note-tag", done === total && "all-done")} title={note.nightly ? "Unchecked every night" : undefined}>{done}/{total} done{note.nightly ? " · daily" : ""}</span>;
+  return <span title={note.nightly ? "Unchecked every night" : undefined}><Pill tone={done === total ? "done" : "plain"}>{`${done}/${total} done${note.nightly ? " · daily" : ""}`}</Pill></span>;
 }

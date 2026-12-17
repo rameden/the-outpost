@@ -26,7 +26,7 @@ test("it opens towards the window's middle, where nothing's in the way", () => {
 });
 
 test("it opens the other way rather than come over the Composer's box", () => {
-  put("composer-box", 150, 400, 50, 150);
+  put("pc-composer", 150, 400, 50, 150);
   render(<Bubble x={100} y={60} text="Over, under!" />);
   expect(said().classList.contains("right")).toBe(true);
   expect(at()).toBe(60);

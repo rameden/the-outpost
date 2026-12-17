@@ -370,7 +370,7 @@ test("its class names are its own: the page's styles for other things by the sam
   expect([first.includes("orbit.css"), first.includes("orbit-view.css")]).toEqual([true, false]);
   // (and the other views' own sheets, which aren't in the first stylesheet either)
   const elsewhere = [...first.filter((file) => file !== "orbit.css"), "trail-view.css", "browser-panel.css"].map(sheet).join("");
-  const taken = [...used].filter((name) => !/^c-/.test(name) && name !== "icon" // (the crew's colours and the icons are meant to be shared)
+  const taken = [...used].filter((name) => !/^(c|pc)-/.test(name) && name !== "icon" // (the crew's colours, the icons and the Parts Catalog's parts are meant to be shared)
     && new RegExp(`(^|[\\s,>+~])\\.${name.replace(/[^\w-]/g, "\\$&")}(?![\\w-])`, "m").test(elsewhere));
   expect(taken).toEqual([]);
 });

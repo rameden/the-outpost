@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { errorText } from "../services/api.service.ts";
 import type { RepoInfo } from "../types/camp.ts";
+import { Banner, Input, Menu, MenuItem } from "../parts/parts.tsx";
 
 // Your checkout's branch, opened from the branch name beside "Branch": one box to find a
 // branch or name a new one. Typing narrows the branches there are; pick one to switch to it, or
@@ -34,30 +35,29 @@ export function BranchPicker({ r, onBranch, onClose }: { r: RepoInfo; onBranch: 
   };
   return (
     <div className="work-branch">
-      <form className="menu-form" onSubmit={submit}>
-        <input aria-label={`Switch or create a branch in ${r.link}`} placeholder="Find a branch, or name a new one" value={typed} disabled={busy} autoFocus
+      <form className="work-branch-form" onSubmit={submit}>
+        <Input aria-label={`Switch or create a branch in ${r.link}`} placeholder="Find a branch, or name a new one" value={typed} disabled={busy} autoFocus
           spellCheck={false} autoCapitalize="off" autoComplete="off"
           onChange={(ev) => { setTyped(ev.target.value); setError(""); setDone(""); }}
           onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") onClose(); }} />
       </form>
-      <div className="work-branch-list" role="group" aria-label={`Branches of ${r.link}`}>
+      <Menu label={`Branches of ${r.link}`} className="fly-rows work-branch-list">
         {name && !exists && (
-          <button type="button" className="work-branch-opt work-new" disabled={busy} title={`Make ${name} from ${r.branch} and switch your checkout to it`} onClick={() => go(name, true)}>
-            <span>Create <span className="mono">{name}</span></span>
-            <small>A new branch from {r.branch}</small>
-          </button>
+          <MenuItem icon="plus" disabled={busy} title={`Make ${name} from ${r.branch} and switch your checkout to it`} onClick={() => go(name, true)}>
+            <span className="fly-row"><span>Create <span className="mono">{name}</span></span><small>A new branch from {r.branch}</small></span>
+          </MenuItem>
         )}
         {matches.slice(0, SHOWN_BRANCHES).map((b) => (
-          <button key={b} type="button" className="work-branch-opt" disabled={busy} title={`Switch your checkout of ${r.link} to ${b}`} onClick={() => go(b, false)}>
+          <MenuItem key={b} disabled={busy} title={`Switch your checkout of ${r.link} to ${b}`} onClick={() => go(b, false)}>
             <span className="mono">{b}</span>
-          </button>
+          </MenuItem>
         ))}
         {matches.length > SHOWN_BRANCHES && <div className="menu-tip">{matches.length - SHOWN_BRANCHES} more: type to narrow them down.</div>}
         {!matches.length && (!name || exists) && <div className="menu-tip">{name ? (name === r.branch ? "You're on that branch." : "That branch is checked out in a worktree: pick that worktree instead.") : "No other branches yet. Type a name to make one."}</div>}
-      </div>
+      </Menu>
       <div className="work-branch-foot">Switches your own checkout now, like <span className="mono">git switch</span>.</div>
       {done && <div className="menu-tip work-done" role="status">{done}</div>}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </div>
   );
 }

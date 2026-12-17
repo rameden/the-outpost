@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from "vitest";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, within } from "@testing-library/react";
 import { Markdown, MarkdownLine } from "./Markdown.tsx";
 import { loadHighlighter } from "../utils/code.ts";
 
@@ -72,7 +72,7 @@ describe("lists", () => {
 
   it("shows a code block set in under an item as code, even when its lines aren't set in", () => {
     const el = md("- `git verify-commit HEAD` (exit 0):\n  ```\ngpg: Good signature\n  ```\n- next");
-    expect(el.querySelector("li > .code-block > pre > code")?.textContent).toBe("gpg: Good signature");
+    expect(el.querySelector("li > .pc-code > pre > code")?.textContent).toBe("gpg: Good signature");
     expect(el.textContent).not.toContain("```");
     expect(el.querySelectorAll(":scope > ul > li")).toHaveLength(2);
   });
@@ -164,19 +164,19 @@ describe("copying a code block", () => {
     const written: string[] = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
     const el = md("Run this:\n\n```bash\n$ npm run ui\n  indented line\n```\n\nThen look.");
-    const btn = el.querySelector<HTMLButtonElement>(".code-block > button.code-copy")!;
-    expect(btn.getAttribute("aria-label")).toBe("Copy the code");
+    const btn = within(el.querySelector<HTMLElement>(".pc-code")!).getByRole("button", { name: "Copy the code" }) as HTMLButtonElement; // in the code block's own head
     expect(btn.tabIndex).toBe(0); // a real button: Tab reaches it
     btn.focus();
     expect(document.activeElement).toBe(btn);
     await act(async () => { fireEvent.click(btn); });
     expect(written).toEqual(["$ npm run ui\n  indented line"]); // what's between the fences: no fence, language or text around it
-    expect(btn.getAttribute("aria-label")).toBe("Copied");
+    expect(within(el as HTMLElement).getByRole("button", { name: "Copied" })).toBe(btn);
   });
 
   it("puts one on every code block, in a list item too", () => {
     const el = md("```\none\n```\n\n- step\n\n  ```\ntwo\n  ```");
-    expect(el.querySelectorAll("button.code-copy")).toHaveLength(2);
+    expect(within(el as HTMLElement).getAllByRole("button", { name: "Copy the code" })).toHaveLength(2);
+    expect(el.querySelectorAll(".pc-code")).toHaveLength(2);
   });
 
   it("copies the raw code from a coloured block, not its markup", async () => {
@@ -184,7 +184,7 @@ describe("copying a code block", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
     const el = md("```ts\nconst a = \"<b>\"; // hi\n```");
     expect(el.querySelector("code.hljs")).not.toBeNull();
-    await act(async () => { fireEvent.click(el.querySelector<HTMLButtonElement>("button.code-copy")!); });
+    await act(async () => { fireEvent.click(within(el as HTMLElement).getByRole("button", { name: "Copy the code" })); });
     expect(written).toEqual(["const a = \"<b>\"; // hi"]);
   });
 });

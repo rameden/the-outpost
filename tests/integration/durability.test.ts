@@ -199,7 +199,7 @@ test("a reply that fell back: the feed says who took over, a tool call from the 
   const r = await runAgent({ id: "scribe", name: "Scribe", emoji: "🪶", role: "r", persona: "p", skillDirs: [], model: "claude-sonnet-5-5", tools: [tool("grep")] }, "go");
   assert.equal(r.status, "done");
   assert.deepEqual(ran, ["grep:after"], "only the call made after the switch runs");
-  assert.ok(events.some((e) => e.type === "notice" && e.text === "↪️ claude-sonnet-5-5 declined this request (cyber); claude-opus-4-8 carried on."));
+  assert.ok(events.some((e) => e.type === "notice" && e.text === "claude-sonnet-5-5 declined this request (cyber); claude-opus-4-8 carried on."));
   // What goes back to the API: the declined attempt's words and the switch mark, not its thinking or its tool call.
   const echoed = api.seen.at(-1)!.body.messages[1].content;
   assert.deepEqual(echoed.map((b: any) => b.type), ["text", "fallback", "text", "tool_use"]);

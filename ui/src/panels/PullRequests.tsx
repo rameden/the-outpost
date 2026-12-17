@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { Empty } from "../components/bits.tsx";
+import { Banner, Button, EmptyState, Plate, PlateBody, Stamp, type StampProps } from "../parts/parts.tsx";
 import type { FeedStore } from "../feed/store.ts";
 import type { View } from "../feed/conversation.ts";
 import type { OpenPulls } from "../types/camp.ts";
@@ -15,8 +15,9 @@ import { plural, when } from "../utils/format.ts";
 
 type Pull = OpenPulls["pulls"][number];
 type TeamPull = OpenPulls["team"]["pulls"][number];
-const tone = (p: Pull) => (p.waiting || p.failing ? "bad" : p.ready ? "done" : p.draft ? "" : "live");
-const teamTone = (p: TeamPull) => (p.askedOfYou ? "live" : p.checks === "failing" || p.conflicts ? "bad" : p.review === "approved" ? "done" : "");
+type Tone = StampProps["tone"];
+const tone = (p: Pull): Tone => (p.failing ? "fail" : p.waiting ? "wait" : p.ready ? "done" : p.draft ? "idle" : "run");
+const teamTone = (p: TeamPull): Tone => (p.askedOfYou ? "wait" : p.checks === "failing" || p.conflicts ? "fail" : p.review === "approved" ? "done" : "idle");
 
 // The last list read, kept across visits to the tab.
 let kept: OpenPulls | null = null;
@@ -53,39 +54,37 @@ export function PullRequests({ store, setView }: { store: FeedStore; setView: (v
           {read.login ? ` by ${read.login}` : ""} in your linked repositories{waiting ? `, ${waiting} waiting on you` : ""}.
           {read.fetched ? ` Checked ${when(read.fetched)}.` : ""}
         </>}
-        {" "}<button type="button" className="pill pill-link" onClick={() => void load(true)} disabled={checking}>{checking ? "Checking…" : "Refresh"}</button>
+        {" "}<Button small variant="quiet" icon="refresh" onClick={() => void load(true)} disabled={checking}>{checking ? "Checking…" : "Refresh"}</Button>
       </p>
-      {(note || read?.error) && <p className="panel-note pulls-error" role="alert">GitHub couldn't be read: {note || read?.error}</p>}
+      {(note || read?.error) && <Banner tone="bad" title="GitHub couldn't be read:">{note || read?.error}</Banner>}
       <h3 className="pulls-head">Yours</h3>
-      {read && !pulls.length ? <Empty title="Nothing open">Pull requests you open in a linked repository show here, with their checks and reviews.</Empty> : (
+      {read && !pulls.length ? <EmptyState title="Nothing open">Pull requests you open in a linked repository show here, with their checks and reviews.</EmptyState> : (
         <ul className="list">
           {pulls.map((p) => (
-            <li className="card pull-card" key={p.url}>
-              <div className="card-top">
-                <a className="who" href={p.url} target="_blank" rel="noreferrer">{p.title}</a>
-                <time dateTime={p.created} title="Opened">{when(p.created)}</time>
-              </div>
-              <div className="meta">{p.repo}#{p.number} · <code>{p.branch}</code>{p.draft ? " · draft" : ""}</div>
-              <div className="pull-foot">
-                <span className={`pill ${tone(p)}`}>{p.says}</span>
-                {p.conversation && <button type="button" className="pill pill-link" onClick={() => setView({ kind: "conversation", id: p.conversation! })}>Open conversation</button>}
-              </div>
+            <li key={p.url}>
+              <Plate className="rec pull-plate" no={`#${p.number}`} title={<a href={p.url} target="_blank" rel="noreferrer">{p.title}</a>}
+                stamp={<Stamp tone={tone(p)}>{p.says}</Stamp>}
+                foot={p.conversation && <Button small onClick={() => setView({ kind: "conversation", id: p.conversation! })}>Open conversation</Button>}>
+                <PlateBody>
+                  <div className="meta">{p.repo}#{p.number} · <code>{p.branch}</code>{p.draft ? " · draft" : ""} · opened <time dateTime={p.created}>{when(p.created)}</time></div>
+                </PlateBody>
+              </Plate>
             </li>
           ))}
         </ul>
       )}
       <h3 className="pulls-head">Teammates'{read && team.length ? <span className="meta"> · {team.length} open{asked ? `, ${asked} asking for your review` : ""}</span> : null}</h3>
-      {read?.team.error && <p className="panel-note pulls-error" role="alert">Your teammates' pull requests couldn't be read: {read.team.error}</p>}
-      {read && !team.length ? <Empty title="Nothing open from teammates">Pull requests other people open in a linked repository show here.</Empty> : (
+      {read?.team.error && <Banner tone="bad" title="Your teammates' pull requests couldn't be read:">{read.team.error}</Banner>}
+      {read && !team.length ? <EmptyState title="Nothing open from teammates">Pull requests other people open in a linked repository show here.</EmptyState> : (
         <ul className="list">
           {team.map((p) => (
-            <li className="card pull-card" key={p.url}>
-              <div className="card-top">
-                <a className="who" href={p.url} target="_blank" rel="noreferrer">{p.title}</a>
-                <time dateTime={p.created} title="Opened">{when(p.created)}</time>
-              </div>
-              <div className="meta">{p.author} · {p.repo}#{p.number} · <code>{p.branch}</code>{p.draft ? " · draft" : ""}</div>
-              <div className="pull-foot"><span className={`pill ${teamTone(p)}`}>{p.says}</span></div>
+            <li key={p.url}>
+              <Plate className="rec pull-plate" no={`#${p.number}`} title={<a href={p.url} target="_blank" rel="noreferrer">{p.title}</a>}
+                stamp={<Stamp tone={teamTone(p)}>{p.says}</Stamp>}>
+                <PlateBody>
+                  <div className="meta">{p.author} · {p.repo}#{p.number} · <code>{p.branch}</code>{p.draft ? " · draft" : ""} · opened <time dateTime={p.created}>{when(p.created)}</time></div>
+                </PlateBody>
+              </Plate>
             </li>
           ))}
         </ul>

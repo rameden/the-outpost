@@ -4,6 +4,8 @@ import type { PlanRecord } from "../../../src/services/run/plan-agent.service.ts
 import type { PlanSelection } from "../../../src/shared/chatgpt-plan.ts";
 import { api, unlockPlan } from "../services/api.service.ts";
 import { chatgptPlan } from "../services/chatgpt-plan.service.ts";
+import { Layer } from "../components/Dialog.tsx";
+import { Button, Dialog, Field, Input, ProviderCard, Select, SettingsActions, Stamp, TextArea } from "../parts/parts.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { ChatGPTPlanLabel, ChatGPTPlanPaused } from "./ChatGPTPlanRun.tsx";
 
@@ -20,23 +22,22 @@ export function OwnerModels({ S, refresh }: { S: CampState; refresh: () => void 
   const available = !!(S.planAvailable && S.here);
   // Plan off, but a sign-in is kept on this machine: the same unlock, for sign-out only.
   const signOutOnly = !available && !!(S.planSignOut && S.here);
-  // Locked, it's a card beside OpenAI's on the Models page; unlocked, the plan's own panel takes its place.
-  const locked = (available || signOutOnly) && !open ? <section className="prov plan-card" aria-label="ChatGPT plan">
-    <div className="prov-head"><h4>ChatGPT plan</h4><span className="pill">Locked</span></div>
-    <p className="set-note">{signOutOnly ? "The ChatGPT plan is off, but an account may still be signed in on this outpost."
-      : "Unlocking asks for a yes on this machine's desktop, so only someone at it can sign in or change the plan."}</p>
-    <div className="set-actions">
-      <button type="button" className="btn small" disabled={!!code} onClick={() => void unlock()}>{signOutOnly ? "Unlock to sign out of ChatGPT plan" : "Unlock ChatGPT plan"}</button>
-    </div>
+  // Locked, it's a tile among the plans on the Models page; unlocked, the plan's own panel takes its place.
+  const locked = (available || signOutOnly) && !open ? <ProviderCard name="ChatGPT plan" status="Locked"
+    note={signOutOnly ? "The ChatGPT plan is off, but an account may still be signed in on this outpost."
+      : "Unlocking asks for a yes on this machine's desktop, so only someone at it can sign in or change the plan."}>
+    <SettingsActions>
+      <Button small disabled={!!code} onClick={() => void unlock()}>{signOutOnly ? "Unlock to sign out of ChatGPT plan" : "Unlock ChatGPT plan"}</Button>
+    </SettingsActions>
     {code && <p>Check the local desktop prompt for {code}. Only allow a matching code.</p>}
     {error && <p role="alert">Access denied. Use the local browser and desktop confirmation.</p>}
-  </section> : undefined;
+  </ProviderCard> : undefined;
   return <ModelsPage S={S} refresh={refresh} locked={locked} plan={(available || signOutOnly) && open ? chatgptPlan : undefined} />;
 }
 
 export function PlanPilot() {
   const [open, show] = useState(false);
-  return <><button type="button" className="btn small" onClick={() => show(true)}>Plan pilot</button>
+  return <><Button small onClick={() => show(true)}>Plan pilot</Button>
     {open && <PilotWindow close={() => show(false)} />}</>;
 }
 const base = "/api/chatgpt-plan/";
@@ -82,28 +83,31 @@ function PilotWindow({ close }: { close: () => void }) {
     void change({ action: "start", ...target, question, id, file: file || undefined, required: file ? ["text", "read_file"] : ["text"] })
       .then(() => { ask(""); approve(""); follow(undefined); }).catch(() => {});
   }
-  return <dialog ref={el => { if (el && !el.open) el.showModal(); }} onCancel={close} className="plan-pilot">
-    <button type="button" className="btn small" onClick={close}>Close</button>
-    <h3>Navigator · plan pilot</h3>
-    <p>Text only. No hosted tools, images, audio or video. Runs share your ChatGPT allowance and may use credits.</p>
-    {error && <p role="alert">{error}</p>}
-    {!choices.length ? <p>Unlock and test a model in Settings → Models first.</p> : <>
-      <select aria-label="Tested plan model" value={model} onChange={e => { pick(e.target.value); follow(undefined); }}>
-        {choices.map(x => <option key={x.model}>{x.model}</option>)}
-      </select> <ChatGPTPlanLabel enabled selection={target} />
-      <textarea aria-label="Ask Navigator" value={question} onKeyDown={e => e.stopPropagation()} onChange={e => ask(e.target.value)} />
-      <label>Optional: approve reading and sending this local file to ChatGPT
-        <input placeholder="project.txt" value={file} onKeyDown={e => e.stopPropagation()} onChange={e => approve(e.target.value)} />
-      </label>
-      {id && <p>Following up: {runs.find(r => r.id === id)?.question} <button type="button" onClick={() => follow(undefined)}>Start fresh</button></p>}
-      <button type="button" className="btn small primary" disabled={busy || !question.trim()} onClick={start}>{file ? "Approve read and send" : "Send on plan"}</button>
-    </>}
-    {runs.map(r => <article key={r.id}>
-      <h4>{r.question}</h4><ChatGPTPlanLabel enabled selection={r.selection} /> {r.selection.model} · {r.state}
-      <p>{r.text}</p>
-      {r.state === "paused" && <ChatGPTPlanPaused enabled selection={r.selection} issue={r.issue ?? "unknown"} resume={() => change({ action: "resume", id: r.id })} />}
-      {r.state === "completed" && r.selection.model === model && <button type="button" className="btn small" onClick={() => follow(r.id)}>Follow up</button>}
-      {(r.state === "queued" || r.state === "running") && <button type="button" className="btn small" onClick={() => void change({ action: "cancel", id: r.id }).catch(() => {})}>Stop</button>}
-    </article>)}
-  </dialog>;
+  // The catalog's Dialog: it shares Settings' modal stack, so Escape here closes this and not Settings too.
+  return <Layer><Dialog wide title="Navigator · plan pilot" onClose={close} foot={<Button variant="quiet" onClick={close}>Close</Button>}>
+    <div className="plan-pilot">
+      <p className="pc-hint">Text only. No hosted tools, images, audio or video. Runs share your ChatGPT allowance and may use credits.</p>
+      {error && <p role="alert">{error}</p>}
+      {!choices.length ? <p>Unlock and test a model in Settings → Models first.</p> : <>
+        <div className="plan-pilot-pick">
+          <Select aria-label="Tested plan model" value={model} onChange={e => { pick(e.target.value); follow(undefined); }}>
+            {choices.map(x => <option key={x.model}>{x.model}</option>)}
+          </Select> <ChatGPTPlanLabel enabled selection={target} />
+        </div>
+        <TextArea aria-label="Ask Navigator" value={question} onKeyDown={e => e.stopPropagation()} onChange={e => ask(e.target.value)} />
+        <Field label="Optional: approve reading and sending this local file to ChatGPT">
+          <Input placeholder="project.txt" value={file} onKeyDown={e => e.stopPropagation()} onChange={e => approve(e.target.value)} />
+        </Field>
+        {id && <p>Following up: {runs.find(r => r.id === id)?.question} <Button small variant="quiet" onClick={() => follow(undefined)}>Start fresh</Button></p>}
+        <Button small variant="primary" disabled={busy || !question.trim()} onClick={start}>{file ? "Approve read and send" : "Send on plan"}</Button>
+      </>}
+      {runs.map(r => <article key={r.id}>
+        <h4>{r.question}</h4><ChatGPTPlanLabel enabled selection={r.selection} /> {r.selection.model} <Stamp tone={r.state === "completed" ? "done" : r.state === "running" ? "run" : r.state === "paused" ? "wait" : "idle"}>{r.state}</Stamp>
+        <p>{r.text}</p>
+        {r.state === "paused" && <ChatGPTPlanPaused enabled selection={r.selection} issue={r.issue ?? "unknown"} resume={() => change({ action: "resume", id: r.id })} />}
+        {r.state === "completed" && r.selection.model === model && <Button small onClick={() => follow(r.id)}>Follow up</Button>}
+        {(r.state === "queued" || r.state === "running") && <Button small onClick={() => void change({ action: "cancel", id: r.id }).catch(() => {})}>Stop</Button>}
+      </article>)}
+    </div>
+  </Dialog></Layer>;
 }

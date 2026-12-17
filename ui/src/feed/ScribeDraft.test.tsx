@@ -43,7 +43,7 @@ test("commit: starts from the camp's line, sends the Scribe into the conversatio
   end({ id: "scribe1", status: "done", text: "Read the diff.\n=== commit message ===\nMP-544: Add an Open button to citations\n=== end ===" });
   await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe("MP-544: Add an Open button to citations"));
   expect(screen.getByRole("status").textContent).toMatch(/Written by the Scribe/);
-  fireEvent.click(screen.getByRole("button", { name: "Commit" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Commit\b/ }));
   await waitFor(() => expect(onDone).toHaveBeenCalledWith("abc Fix"));
   expect(calls.find((c) => c.url === "/api/repo/commit")!.body.message).toBe("MP-544: Add an Open button to citations");
   expect(changed).toHaveBeenCalled();
@@ -101,7 +101,7 @@ test("closed and opened again: the Scribe isn't sent twice, its draft is kept, a
   await new Promise((r) => setTimeout(r, 20));
   expect(calls.filter((c) => c.url === "/api/send")).toHaveLength(1);
   // Committed: the draft goes with it, and the next open writes a fresh one.
-  fireEvent.click(screen.getByRole("button", { name: "Commit" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Commit\b/ }));
   await waitFor(() => expect(calls.some((c) => c.url === "/api/repo/commit")).toBe(true));
   await waitFor(() => expect(screen.queryByText(/draft ready/)).toBeNull());
 });

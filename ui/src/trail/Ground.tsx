@@ -4,7 +4,9 @@
 
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { stepState, type FeedNode, type PlanNode, type PlanQuest, type StepState } from "../feed/reducer.ts";
-import { STEP_MARK, STEP_SAYS, stepPill } from "../feed/steps.ts";
+import { STEP_MARK, STEP_SAYS, stepTone } from "../feed/steps.ts";
+import { Avatar, Pill, type Crew } from "../parts/parts.tsx";
+import { isSix, ringOf } from "../components/CrewPicture.tsx";
 import { cClass, cx, leadName } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { layoutOf, PAD, STEP_H, STEP_W } from "./layout.ts";
@@ -84,8 +86,10 @@ const girth = (col: number) => Math.max(2, 4.5 - col * 0.75); // a line's width,
 // (a colour, or anything else about a role, hangs on the id, not on the name shown).
 export function Chip({ q, ended, expId, crewId, onOpen }: { q: PlanQuest; ended?: string; expId: string; crewId: CrewId; onOpen?: Open }) {
   const state = questState(q, ended), id = crewId(q.who), exp = q.exp ?? expId;
-  const cls = cx("trail-chip", cClass(id) || cClass(q.who), `q-${state}`);
-  const inner = <><span aria-hidden="true">{q.emoji}</span><b>{q.who}</b><i aria-hidden="true">{STEP_MARK[state]}</i></>;
+  const colour = cClass(id) || cClass(q.who);
+  const cls = cx("trail-chip", colour, `q-${state}`);
+  // Their picture in its ring (the catalog's crew mark, drawn as the theme pack draws them), their name, and how their quest stands.
+  const inner = <><Avatar crew={isSix(id) ? id as Crew : "other"} size={22} className={cx("pc-mark", colour)} {...ringOf(id, q.emoji)} /><b>{q.who}</b><i aria-hidden="true">{STEP_MARK[state]}</i></>;
   if (!onOpen) return <span className={cls} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}`}>{inner}<span className="sr-only">, {QUEST_SAYS[state]}</span></span>;
   return (
     <button type="button" className={cls} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}. Go to this ${w("quest")}`} aria-label={`${q.who}, ${QUEST_SAYS[state]}: go to this ${w("quest")}`}
@@ -144,7 +148,7 @@ export const TrailGround = memo(function TrailGround({ plan, expId, crewId, onOp
               style={{ left: spot.x, top: spot.y, "--col": spot.col } as CSSProperties} aria-label={stepSays(spot.n, state, step.text, spot.after)}>
               <div className="trail-step-head">
                 <span className="trail-n">{spot.n}</span>
-                <span className={stepPill(state)}><i aria-hidden="true">{STEP_MARK[state]}</i> {STEP_SAYS[state]}</span>
+                <Pill tone={stepTone(state)}><i aria-hidden="true">{STEP_MARK[state]}</i> {STEP_SAYS[state]}</Pill>
               </div>
               <p className="trail-text" title={step.text}>{step.text}</p>
               <div className="trail-crew">

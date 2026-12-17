@@ -3,7 +3,7 @@
 // menu (Orbit, the trail map and the constellation), a ··· menu for the page's occasional
 // switches and the games (Barnstorm and Whiteout), and Settings. A problem shows by itself.
 
-import { memo, useEffect, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { toggleMode } from "../stores/themes.store.ts";
 import type { Connection } from "../services/camp.service.ts";
@@ -12,7 +12,7 @@ import { runningCount } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cash, cx, money, resetIn } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
-import { Icon, type IconName } from "./bits.tsx";
+import { Button, Chip, Icon as PartIcon, LinkButton, Menu, MenuItem, MenuSeparator, Popover, Stamp, Status, TopBar, type IconName } from "../parts/parts.tsx";
 import { ReadingPlayer } from "./ReadAloud.tsx";
 import { GroundControls } from "../scenes/GroundControls.tsx";
 import { OutpostLogo } from "./OutpostLogo.tsx";
@@ -24,7 +24,6 @@ import { showCost } from "../stores/prefs.store.ts";
 import type { SettingsSection } from "../settings/sections.ts";
 import type { CampState } from "../types/camp.ts";
 import { useNewVersion } from "../services/build.service.ts";
-import { usePopover } from "../hooks/usePopover.ts";
 import { useGithub } from "../hooks/useGithub.ts";
 import { useOffWorld } from "../hooks/useOffWorld.ts";
 
@@ -61,70 +60,70 @@ const GH_MARK = <svg className="gh-mark" viewBox="0 0 16 16" aria-hidden="true">
 // when its sign-in has a problem (or it's signed out); otherwise it's a row of the status menu.
 function GithubButton({ gh }: { gh: ReturnType<typeof useGithub> }) {
   return (
-    <button className={cx("chip", gh.problem && "needs")} type="button" title={gh.title} aria-label={gh.title} disabled={gh.busy} onClick={gh.swap}>
-      {GH_MARK}
-      <span>{gh.busy ? "Switching…" : gh.name}</span>
-      {gh.canSwitch && !gh.busy && <span className="gh-swap" aria-hidden="true">⇄</span>}
-    </button>
+    <Button small variant={gh.problem ? "danger" : "outline"} title={gh.title} aria-label={gh.title} disabled={gh.busy} onClick={gh.swap}>
+      {GH_MARK}{gh.busy ? "Switching…" : gh.name}{gh.canSwitch && !gh.busy && <span aria-hidden="true">⇄</span>}
+    </Button>
   );
 }
 
-// How busy the camp is, as the one status chip in the bar; open, it holds what's set once and
+// A menu row's name, and under it a line on what it does.
+const Says = ({ name, says }: { name: ReactNode; says?: ReactNode }) => <span className="top-row"><b>{name}</b>{says && <small>{says}</small>}</span>;
+
+// How busy the camp is, as the one status in the bar; open, it holds what's set once and
 // seldom looked at: what runs the crew, the GitHub account, the way back to the star chart, and today's spend, each with its switch, and how many runs are still to rate.
 // (A problem with any of them shows in the bar by itself: see the Header.)
 function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, chart, running, questsOut, queued }: {
-  S: CampState | null; refresh: () => void; onOpenSettings?: (section?: SettingsSection) => void; onOpenActivity?: (tab: ActivityTab) => void;
+  S: CampState | null; refresh: () => void; onOpenActivity?: (tab: ActivityTab) => void;
   onRate?: () => void; unrated: number; // runs from the last two weeks with no thumb yet, and the way to the page that lists them
   gh: ReturnType<typeof useGithub>; chart: string | null; running: number; questsOut: number; queued: number;
 }) {
-  const { open, setOpen, box } = usePopover();
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
   const rt = useRuntime(S, refresh);
   const costShown = showCost.use(); // Settings → General can take it out
   const says = `${running === 0 ? "Idle" : running === 1 ? `On ${w("expedition")}` : `${running} ${w("expeditions")} running`}${questsOut > 1 ? ` · ${questsOut} ${w("quests")} out` : ""}${queued ? ` · ${queued} queued` : ""}`;
-  const shut = (then: () => void) => () => { setOpen(false); then(); };
   return (
-    <span className="top-pick" ref={box}>
-      <button className={cx("chip", "chip-status", running > 0 && "busy")} type="button" aria-haspopup="menu" aria-expanded={open}
-        title={`How busy the ${w("camp")} is. Click for what runs the ${w("crew")}, this outpost's GitHub account and today's spend.`} onClick={() => setOpen((o) => !o)}>
-        <span className={cx("dot", running > 0 && "live")} /><span>{says}</span><Icon name="chevron" />
-      </button>
-      {open && (
-        <div className="popover top-menu" role="menu" aria-label={`The ${w("camp")}`}>
-          <button type="button" role="menuitem" className="top-item" title={rt.title} onClick={shut(() => void rt.switchRuntime())}>
-            <span className={cx("dot", !rt.problem && "live", rt.problem && "warn")} />
-            <span><b>{rt.label}</b><small>{rt.problem ? "Sign-in problem: click for what to do" : rt.sub ? "Switch to the API" : "Switch to your Claude subscription"}</small></span>
-          </button>
-          {gh.available && (gh.canSwitch ? (
-            <button type="button" role="menuitem" className="top-item" title={gh.title} disabled={gh.busy} onClick={() => void gh.swap()}>
-              {GH_MARK}<span><b>{gh.busy ? "Switching…" : gh.name}</b><small>{gh.signedOut ? "Nothing is pushed until it's signed in. " : ""}Switch this outpost to {gh.next.login}</small></span>
-            </button>
-          ) : (
-            <div className="top-item" role="presentation" title={gh.title}>
-              {GH_MARK}<span><b>{gh.name}</b><small>{gh.signedOut ? "Pushes and pull requests are refused. Sign in with gh auth login" : "This outpost's GitHub account"}</small></span>
-            </div>
-          ))}
-          {/* The way back to the star chart: only where the chart answers (see chart in the Header). */}
+    <>
+      {/* Status takes no ref: the click says which button the menu hangs from. */}
+      {/* As the TopBar card: in camp (a quiet dot), out (green) while something runs, and busy (tinted) once more waits than can run. */}
+      <Status state={running === 0 ? "camp" : queued ? "busy" : "out"} aria-expanded={open} onClick={(ev) => { btn.current = ev.currentTarget; setOpen((o) => !o); }}
+        title={`How busy the ${w("camp")} is. Click for what runs the ${w("crew")}, this outpost's GitHub account and today's spend.`}>
+        {says}
+      </Status>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={btn} placement="bottom-end">
+        <Menu label={`The ${w("camp")}`} className="top-menu">
+          <MenuItem icon={rt.problem ? "shield" : "spark"} danger={!!rt.problem} title={rt.title} onClick={() => void rt.switchRuntime()}>
+            <Says name={rt.label} says={rt.problem ? "Sign-in problem: click for what to do" : rt.sub ? "Switch to the API" : "Switch to your Claude subscription"} />
+          </MenuItem>
+          {gh.available && (
+            <MenuItem title={gh.title} disabled={gh.busy || !gh.canSwitch} onClick={() => void gh.swap()}>
+              {GH_MARK}
+              {gh.canSwitch
+                ? <Says name={gh.busy ? "Switching…" : gh.name} says={`${gh.signedOut ? "Nothing is pushed until it's signed in. " : ""}Switch this outpost to ${gh.next.login}`} />
+                : <Says name={gh.name} says={gh.signedOut ? "Pushes and pull requests are refused. Sign in with gh auth login" : "This outpost's GitHub account"} />}
+            </MenuItem>
+          )}
+          {/* The way back to the star chart: only where the chart answers (see chart in the Header). A link, drawn as a row. */}
           {chart && (
-            <a role="menuitem" className="top-item" href={chart} title="Back to the star chart, to pick another outpost. This one keeps running.">
-              <Icon name="hub" /><span><b>Outposts</b><small>Back to the star chart. This one keeps running</small></span>
+            <a role="menuitem" className="pc-menu__item" href={chart} title="Back to the star chart, to pick another outpost. This one keeps running.">
+              <PartIcon name="hub" /><Says name="Outposts" says="Back to the star chart. This one keeps running" />
             </a>
           )}
           {costShown && (
-            <button type="button" role="menuitem" className="top-item" onClick={shut(() => onOpenActivity?.("usage"))}
+            <MenuItem icon="chart" onClick={() => onOpenActivity?.("usage")}
               title={rt.sub ? "Today's usage at API prices: an estimate, not a charge (you're on your Claude subscription)" : `Spend today on the API (the whole ${w("crew")})`}>
-              <Icon name="chart" /><span><b>{money(S?.spend?.today ?? 0)} today{rt.sub ? " (est.)" : ""}</b><small>Usage and the {w("log")}</small></span>
-            </button>
+              <Says name={`${money(S?.spend?.today ?? 0)} today${rt.sub ? " (est.)" : ""}`} says={`Usage and the ${w("log")}`} />
+            </MenuItem>
           )}
           {unrated > 0 && onRate && (
-            <button type="button" role="menuitem" className="top-item" onClick={shut(onRate)}
-              title="Runs from the last two weeks with no thumbs up or down. Click to go through them all on one page.">
-              <Icon name="up" /><span><b>{unrated} to rate</b><small>Go through them all on one page</small></span>
-            </button>
+            <MenuItem icon="up" onClick={onRate} title="Runs from the last two weeks with no thumbs up or down. Click to go through them all on one page.">
+              <Says name={`${unrated} to rate`} says="Go through them all on one page" />
+            </MenuItem>
           )}
-          <div className="top-menu-foot">Up to {S?.parallel ?? 3} {w("expeditions")} run at once; the rest wait their turn. Change it in Settings.</div>
-        </div>
-      )}
-    </span>
+          <p className="top-menu-foot">Up to {S?.parallel ?? 3} {w("expeditions")} run at once; the rest wait their turn. Change it in Settings.</p>
+        </Menu>
+      </Popover>
+    </>
   );
 }
 
@@ -134,41 +133,43 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, chart, ru
 // full-screen views: Orbit, the trail map and the constellation. (The trail map also opens from a plan card, or
 // /trail; the constellation is Memory → Map put over the page, or /constellation.) Barnstorm and Whiteout, the games, are the last rows of ···.
 // A row with an href is a link to another page (newTab: in its own tab) rather than a switch.
-type MenuItem = { label: string; icon: IconName; title: string; onClick?: () => void; href?: string; newTab?: boolean; checked?: boolean; wide?: boolean; says?: string; quiet?: boolean };
-function ToolMenu({ name, title, icon, groups, className, waiting, foot }: {
-  name: string; title: string; icon: IconName; groups: (MenuItem | false | undefined)[][];
-  className?: string;
+// A row with checked is a switch, on or off: it keeps its icon, and a tick at the row's end says it's on.
+type ToolItem = { label: string; icon: IconName; title: string; onClick?: () => void; href?: string; newTab?: boolean; checked?: boolean; wide?: boolean; says?: string; quiet?: boolean };
+function ToolMenu({ name, title, icon, groups, waiting, foot }: {
+  name: string; title: string; icon: IconName; groups: (ToolItem | false | undefined)[][];
   waiting?: boolean; // something in here is paused, and there to come back to
   foot?: ReactNode; // a line under the items, to read rather than click (More: Beta)
 }) {
-  const { open, setOpen, box } = usePopover();
-  const shown = groups.map((g) => g.filter((i): i is MenuItem => !!i)).filter((g) => g.length);
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const shown = groups.map((g) => g.filter((i): i is ToolItem => !!i)).filter((g) => g.length);
   const all = shown.flat();
   if (!all.length) return null;
   const lit = all.some((i) => i.checked && !i.quiet); // something in here is on
   return (
-    <span className="top-pick" ref={box}>
-      <button className={cx("icon-btn", lit && "on", !lit && waiting && "egg-paused")} type="button" aria-haspopup="menu" aria-expanded={open}
-        aria-label={name} title={title} onClick={() => setOpen((o) => !o)}>
-        <Icon name={icon} />
-      </button>
-      {open && (
-        <div className={cx("popover", "top-menu", className)} role="menu" aria-label={name}>
-          {shown.map((g, gi) => g.map((i, ii) => {
-            const cls = cx("top-item", "top-tool", i.wide && "wide-only", gi > 0 && ii === 0 && "top-item-sep");
-            const body = <><Icon name={i.icon} /><span><b>{i.label}</b>{i.says && <small>{i.says}</small>}</span>{i.checked && <Icon name="check" />}</>;
-            return i.href ? (
-              <a key={i.icon} role="menuitem" aria-label={i.label} className={cls} title={i.title} href={i.href}
-                {...(i.newTab ? { target: "_blank", rel: "noopener noreferrer" } : {})} onClick={() => setOpen(false)}>{body}</a>
-            ) : (
-              <button key={i.icon} type="button" role={i.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={i.checked} aria-label={i.label}
-                className={cls} title={i.title} onClick={() => { setOpen(false); i.onClick?.(); }}>{body}</button>
-            );
-          }))}
+    <>
+      <Button ref={btn} variant="quiet" icon={icon} className={cx(lit && "on", !lit && waiting && "egg-paused")} aria-haspopup="menu" aria-expanded={open}
+        aria-label={name} title={title} onClick={() => setOpen((o) => !o)} />
+      <Popover open={open} onClose={() => setOpen(false)} anchor={btn} placement="bottom-end">
+        <Menu label={name} className="top-menu">
+          {shown.map((g, gi) => [
+            gi > 0 && <MenuSeparator key={`sep${gi}`} />,
+            ...g.map((i) => {
+              const body = <Says name={i.label} says={i.says} />;
+              return i.href ? (
+                // A link, drawn as a menu row.
+                <a key={i.icon} role="menuitem" aria-label={i.label} className={cx("pc-menu__item", i.wide && "wide-only")} title={i.title} href={i.href}
+                  {...(i.newTab ? { target: "_blank", rel: "noopener noreferrer" } : {})} onClick={() => setOpen(false)}><PartIcon name={i.icon} />{body}</a>
+              ) : (
+                <MenuItem key={i.icon} icon={i.icon} checked={i.checked} check={i.checked !== undefined} aria-label={i.label} className={cx(i.wide && "wide-only")}
+                  title={i.title} onClick={() => i.onClick?.()}>{body}</MenuItem>
+              );
+            }),
+          ])}
           {foot && <p className="top-menu-foot">{foot}</p>}
-        </div>
-      )}
-    </span>
+        </Menu>
+      </Popover>
+    </>
   );
 }
 
@@ -222,77 +223,70 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   useEffect(() => { document.title = inbox.total ? `(${inbox.total}) ${outpost}` : outpost; }, [inbox.total, outpost]);
   useEffect(() => showWaitingOnIcon(inbox.total), [inbox.total]); // and a badge on the tab's icon
 
+  // What the camp is doing, as chips after the logo: only what needs saying (styles/layout.css).
+  // On a phone they scroll sideways and the tools stay put (styles/responsive.css).
+  const chips = (
+    <div className="top-chips">
+      {inbox.total > 0 && (
+        <Chip icon="inbox" tone={inbox.waiting ? "needs" : "news"} title="Open the Inbox: everything waiting on you, and where you answer it" onClick={() => onOpenActivity?.("inbox")}>
+          {inboxLabel(inbox)}
+        </Chip>
+      )}
+      {S?.paused && (
+        <Chip tone="paused" icon="pause" title={`Nothing new starts: jobs, triggers and queued work wait until you resume${S.paused.reason ? ` (${S.paused.reason})` : ""}. What's running finishes. Click to resume.`}
+          onClick={() => void api("/api/pause", { on: false }).then(refresh, (e) => complain(errorText(e)))}>
+          Paused · Resume
+        </Chip>
+      )}
+      {S?.pausedUntil && (
+        <Chip tone="paused" icon="pause" title={`${S.pauseMessage} Click for details.`} onClick={() => onOpenActivity?.("usage")}>
+          Plan limit · resets in {resetIn(S.pausedUntil)}
+        </Chip>
+      )}
+      {S?.credit?.inUse && !S.pausedUntil && (
+        <Chip tone="credit" icon="gauge" title={`Your plan's usage limit is used up, so the ${w("crew")} is running on extra-usage credit, which is charged. Click for details.`} onClick={() => onOpenActivity?.("usage")}>
+          On credit{S.credit.left != null ? ` · ${cash(S.credit.left, S.credit.currency)} left` : ""}
+        </Chip>
+      )}
+      {/* Only a problem with what runs the crew or with GitHub is out here; otherwise they're in the status menu. */}
+      {rt.problem && <Chip tone="paused" icon="shield" title={rt.title} onClick={() => void rt.switchRuntime()}>Claude Code sign-in</Chip>}
+      {gh.available && gh.problem && <GithubButton gh={gh} />}
+      {/* The camp serves a newer build than this page is running. Not reloaded for you: a message may be half written. */}
+      {newVersion && (
+        <Chip tone="news" icon="refresh" title={`The ${w("camp")} has been updated since this page was opened. Reload to use the new version; a message you've started is kept.`} onClick={() => location.reload()}>
+          New version · reload
+        </Chip>
+      )}
+      {/* Connected is the normal state and says nothing; only a lost or not-yet-made connection shows. */}
+      {conn === "offline" ? (
+        // Down for a while: most likely the camp was stopped. The page keeps trying by itself.
+        <Chip tone="offline" dot="warn" title={`The page keeps trying, and picks up by itself once the ${w("camp")} is running again. If it doesn't, open the link the ${w("camp")} prints in the terminal when it starts.`}>
+          The {w("camp")} isn't running. Start it again, or reopen the link it prints in the terminal. <LinkButton icon={false} inherit onClick={() => location.reload()}>Reload</LinkButton>
+        </Chip>
+      ) : conn !== "live" ? (
+        <Chip dot={conn === "reconnecting" ? "warn" : "idle"} title={`Connection to the ${w("camp")}: the page isn't getting updates until it's back`}>
+          {conn === "reconnecting" ? "Reconnecting…" : "Connecting…"}
+        </Chip>
+      ) : stale && (
+        // Connected, but the last reload of the panels failed: say so, and offer another go.
+        <Chip tone="news" icon="refresh" title={`The last reload of the page's panels (${w("crew")}, history, spend) failed, so they may be behind. Click to try again.`} onClick={refresh}>
+          Out of date · retry
+        </Chip>
+      )}
+    </div>
+  );
+
   return (
-    <header className="top">
-      <div className="brand">
-        {/* The logo, as the logo kit draws it: the mark and the name. */}
-        {/* It's also the way home: to Today, the page the camp opens on. */}
-        <h1>{onHome
-          ? <button type="button" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} machine={machine} /></button>
+    <TopBar place={name}
+      // The logo, as the logo kit draws it: the mark and the name. It's also the way home: to Today, the page the camp opens on.
+      brand={<>
+        <h1 className="brand">{onHome
+          ? <Button variant="quiet" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} machine={machine} /></Button>
           : <OutpostLogo name={name} machine={machine} />}</h1>
-        {machine && <span className="machine-tag" title={`This outpost runs on ${machine}, not on the machine you're looking from`}><Icon name="server" />{machine}</span>}
-      </div>
-      <div className="top-right">
-        {/* What the camp is doing, then the page's own switches. On a phone the first group scrolls sideways and the second stays put (styles/responsive.css). */}
-        <div className="top-chips">
-        {inbox.total > 0 && (
-          <button className={cx("chip", inbox.waiting ? "needs" : "news")} type="button" title="Open the Inbox: everything waiting on you, and where you answer it" onClick={() => onOpenActivity?.("inbox")}>
-            <Icon name="inbox" /> {inboxLabel(inbox)}
-          </button>
-        )}
-        {S?.paused && (
-          <button className="chip paused" type="button" title={`Nothing new starts: jobs, triggers and queued work wait until you resume${S.paused.reason ? ` (${S.paused.reason})` : ""}. What's running finishes. Click to resume.`}
-            onClick={() => void api("/api/pause", { on: false }).then(refresh, (e) => complain(errorText(e)))}>
-            ⏸ Paused · Resume
-          </button>
-        )}
-        {S?.pausedUntil && (
-          <button className="chip paused" type="button" title={`${S.pauseMessage} Click for details.`} onClick={() => onOpenActivity?.("usage")}>
-            ⏸ Plan limit · resets in {resetIn(S.pausedUntil)}
-          </button>
-        )}
-        {S?.credit?.inUse && !S.pausedUntil && (
-          <button className="chip credit" type="button" title={`Your plan's usage limit is used up, so the ${w("crew")} is running on extra-usage credit, which is charged. Click for details.`} onClick={() => onOpenActivity?.("usage")}>
-            💳 On credit{S.credit.left != null ? ` · ${cash(S.credit.left, S.credit.currency)} left` : ""}
-          </button>
-        )}
-        {/* Only a problem with what runs the crew or with GitHub is out here; otherwise they're in the status menu. */}
-        {rt.problem && <button className="chip needs" type="button" title={rt.title} onClick={() => void rt.switchRuntime()}>⚠️ Claude Code sign-in</button>}
-        {gh.available && gh.problem && <GithubButton gh={gh} />}
-        {/* The camp serves a newer build than this page is running. Not reloaded for you: a message may be half written. */}
-        {newVersion && (
-          <button className="chip needs" type="button" title={`The ${w("camp")} has been updated since this page was opened. Reload to use the new version; a message you've started is kept.`} onClick={() => location.reload()}>
-            New version · reload
-          </button>
-        )}
-        {/* Connected is the normal state and says nothing; only a lost or not-yet-made connection shows. */}
-        {conn === "offline" ? (
-          // Down for a while: most likely the camp was stopped. The page keeps trying by itself.
-          <span className="chip offline" role="status" title={`The page keeps trying, and picks up by itself once the ${w("camp")} is running again. If it doesn't, open the link the ${w("camp")} prints in the terminal when it starts.`}>
-            <span className="dot warn" />
-            <span>The {w("camp")} isn't running. Start it again, or reopen the link it prints in the terminal.</span>
-            <button type="button" className="linkish" onClick={() => location.reload()}>Reload</button>
-          </span>
-        ) : conn !== "live" ? (
-          <span className="chip" title={`Connection to the ${w("camp")}: the page isn't getting updates until it's back`} role="status">
-            <span className={cx("dot", conn === "reconnecting" && "warn")} />
-            <span>{conn === "reconnecting" ? "Reconnecting…" : "Connecting…"}</span>
-          </span>
-        ) : stale && (
-          // Connected, but the last reload of the panels failed: say so, and offer another go.
-          <button className="chip" type="button" title={`The last reload of the page's panels (${w("crew")}, history, spend) failed, so they may be behind. Click to try again.`} onClick={refresh}>
-            <span className="dot warn" />
-            <span>Out of date · retry</span>
-          </button>
-        )}
-        </div>
-        <div className="top-tools">
-        {/* Winter's drift along the bottom: Clear and Melt, only while there is one. */}
-        <GroundControls />
-        {/* Whatever is being read aloud, wherever it was started: its controls sit here while it reads. */}
-        <ReadingPlayer />
-        {/* With the icons, so it sits as close to them as they do to each other. */}
-        <StatusMenu S={S} refresh={refresh} onOpenSettings={onOpenSettings} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} chart={chart} running={running} questsOut={questsOut} queued={queued} />
+        {machine && <span title={`This outpost runs on ${machine}, not on the machine you're looking from`}><Stamp>{machine}</Stamp></span>}
+      </>}
+      status={<StatusMenu S={S} refresh={refresh} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} chart={chart} running={running} questsOut={questsOut} queued={queued} />}
+      tools={<>
         {/* The full-screen views are in Views; the page's occasional switches, and the game, are behind ···. */}
         <ToolMenu name="Views" icon="views"
           title="Views: Orbit, the trail map, the constellation and Standup, each full screen"
@@ -308,7 +302,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
                 title: "Standup: run the daily standup from Jira, one person at a time, full screen" },
             ],
           ]} />
-        <ToolMenu name="More" icon="more" className="top-more" waiting={barnstorm === "paused" || whiteout === "paused"}
+        <ToolMenu name="More" icon="more" waiting={barnstorm === "paused" || whiteout === "paused"}
           title={barnstorm === "paused" ? "More: Barnstorm is paused, and here to come back to"
             : whiteout === "paused" ? "More: Whiteout is paused, and here to come back to"
             : "More: the browser, focus, layout, light or dark, notifications, About, Promo, Barnstorm and Whiteout"}
@@ -346,13 +340,13 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
                 : "Whiteout: a haze of snow comes down over the page, and you ski down it dodging trees and rocks" },
           ],
         ]} />
-        {onOpenSettings && (
-          <button className="icon-btn" type="button" title="Settings" aria-label="Settings" onClick={() => onOpenSettings()}>
-            <Icon name="gear" />
-          </button>
-        )}
-        </div>
-      </div>
-    </header>
+        {onOpenSettings && <Button variant="quiet" icon="gear" title="Settings" aria-label="Settings" onClick={() => onOpenSettings()} />}
+      </>}>
+      {chips}
+      {/* Winter's drift along the bottom: Clear and Melt, only while there is one. */}
+      <GroundControls />
+      {/* Whatever is being read aloud, wherever it was started: its controls sit here, just before the status, while it reads. */}
+      <ReadingPlayer />
+    </TopBar>
   );
 });

@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryLines } from "./MemoryLines.tsx";
-import { about, scout, scribe } from "./memory.fixtures.ts";
+import { about, said, scout, scribe } from "./memory.fixtures.ts";
 import type { ArchivedNote, CampState, MemoryPlace } from "../types/camp.ts";
 
 const stale: ArchivedNote[] = [
@@ -79,7 +79,7 @@ test("a failed restore says why and leaves the line where it was", async () => {
   render(<MemoryLines S={withCount(2)} refresh={refresh} />);
   fireEvent.click(place("Scribe's memory").getByRole("button", { name: "Archived (2)" }));
   fireEvent.click(await place("Scribe's memory").findByRole("button", { name: "Restore: Draft in Markdown" }));
-  expect((await place("Scribe's memory").findByRole("alert")).textContent).toBe('Couldn\'t restore "Draft in Markdown": That note is no longer in the archive.');
+  expect(said(await place("Scribe's memory").findByRole("alert"))).toBe('Couldn\'t restore "Draft in Markdown": That note is no longer in the archive.');
   expect(refresh).not.toHaveBeenCalled();
   expect((place("Scribe's memory").getByRole("button", { name: "Restore: Draft in Markdown" }) as HTMLButtonElement).disabled).toBe(false);
   expect(place("Scribe's memory").getByRole("button", { name: "Archived (2)" })).toBeTruthy();

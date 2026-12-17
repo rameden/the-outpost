@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { Icon } from "./bits.tsx";
+import { Button, WaitingList, WaitingRow } from "../parts/parts.tsx";
 
 const KEY = "camp-default-hint-off";
 const putAway = (): string[] => { try { const v = JSON.parse(storeGet(KEY) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
@@ -14,13 +14,12 @@ export function DefaultProjectHint({ project, onSet }: { project: { id: string; 
   if (off.includes(project.id)) return null;
   const dismiss = () => { const next = [...off, project.id]; storeSet(KEY, JSON.stringify(next)); setOff(next); };
   return (
-    <div className="waiting-list default-hint-list" role="group" aria-label="Suggestion">
-      <div className="waiting-row default-hint">
-        <Icon name="folder" />
-        <span className="waiting-what">Most of your conversations are in <b>{project.name}</b>. Start new chats there by default?</span>
-        <button type="button" className="btn small primary" onClick={() => onSet(project.id)}>Make it the default</button>
-        <button type="button" className="btn small" onClick={dismiss}>Not now</button>
-      </div>
-    </div>
+    <WaitingList label="Suggestion">
+      <WaitingRow icon="folder" title={<>Most of your conversations are in <b>{project.name}</b>.</>} note="Start new chats there by default?"
+        actions={<>
+          <Button small variant="primary" onClick={() => onSet(project.id)}>Make it the default</Button>
+          <Button small onClick={dismiss}>Not now</Button>
+        </>} />
+    </WaitingList>
   );
 }

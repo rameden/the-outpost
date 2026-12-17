@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { nameNow, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
+import { Button, LinkButton, Select } from "../parts/parts.tsx";
 import type { ChroniclePage, SendResult } from "../types/camp.ts";
 
 import { w } from "../utils/words.ts";
@@ -55,15 +56,15 @@ export function ChronicleSection({ project, reloadKey, onOpen }: { project: { id
         <div className="section-label">Weekly chronicle</div>
         <span className="proj-edit-actions">
           {weeks.length > 1 && (
-            <select aria-label="Week" value={chosen.week} onChange={(ev) => { setWeek(ev.target.value); setNote(""); }}>
+            <Select aria-label="Week" value={chosen.week} onChange={(ev) => { setWeek(ev.target.value); setNote(""); }}>
               {weeks.map((w) => <option key={w.week} value={w.week}>{w.label}</option>)}
-            </select>
+            </Select>
           )}
-          {plain && <button type="button" className="linkish" title="Copy the bullets under “In plain terms”, to paste into a status update" onClick={copy}>Copy the plain bullets</button>}
+          {plain && <LinkButton title="Copy the bullets under “In plain terms”, to paste into a status update" onClick={copy}>Copy the plain bullets</LinkButton>}
           {(happened > 0 || !written) && (
-            <button type="button" className="btn small" disabled={busy || happened === 0}
+            <Button small disabled={busy || happened === 0}
               title={`The ${w("camp")} gathers what its record says happened that week, and the ${nameNow("Scribe")} writes it up from that alone. It runs as a conversation and uses a little of your plan.`}
-              onClick={write}>{busy ? "Starting…" : written ? "Write it again" : "Write it up"}</button>
+              onClick={write}>{busy ? "Starting…" : written ? "Write it again" : "Write it up"}</Button>
           )}
         </span>
       </div>

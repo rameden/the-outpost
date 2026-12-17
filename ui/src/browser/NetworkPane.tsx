@@ -7,7 +7,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { BrowserRequest } from "../../../src/shared/browser.ts";
-import { Icon } from "../components/bits.tsx";
+import { Banner, Button, EmptyState, IconButton, Input, Segmented, Toggle } from "../parts/parts.tsx";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { clearDevtools, requestsDetails } from "../services/browser.service.ts";
 import { cx } from "../utils/format.ts";
@@ -73,25 +73,20 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
   return (
     <div className={cx("devtools-network", chosen && "picked")}>
       <div className="devtools-bar">
-        <button type="button" className="hist-icon" aria-label="Clear the requests" title="Clear the requests" onClick={() => void clear()}><Icon name="trash" /></button>
-        <input className="devtools-filter" type="search" aria-label="Filter the requests" placeholder="Filter" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
-        <div className="devtools-chips" role="radiogroup" aria-label="Kind">
-          {KINDS.map((k) => (
-            <button key={k.kind} type="button" role="radio" className="devtools-chip" aria-checked={kind === k.kind} onClick={() => setKind(k.kind)}>{k.label}</button>
-          ))}
-        </div>
-        <label className="devtools-check" title="Keep the requests when the page loads another">
-          <input type="checkbox" checked={preserve} onChange={(e) => { setPreserve(e.target.checked); storeSet(DEVTOOLS_KEYS.preserve, e.target.checked ? "1" : "0"); }} /> Preserve log
-        </label>
+        <IconButton icon="trash" label="Clear the requests" onClick={() => void clear()} />
+        <Input className="devtools-filter" type="search" aria-label="Filter the requests" placeholder="Filter" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+        <Segmented label="Kind" links value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k.kind, label: k.label }))} />
+        <Toggle className="devtools-check" label="Preserve log" title="Keep the requests when the page loads another" checked={preserve}
+          onChange={(e) => { setPreserve(e.target.checked); storeSet(DEVTOOLS_KEYS.preserve, e.target.checked ? "1" : "0"); }} />
         <span className="devtools-har">
-          <button type="button" className="btn small" disabled={!rows.length || saving} aria-busy={saving || undefined}
-            title={`Save the requests listed as a HAR file. ${SECRETS_NOTE}`} onClick={() => void saveHar(true)}>Save HAR</button>
-          <button type="button" className="btn small" disabled={!rows.length || saving} aria-label="Save HAR without cookies, sign-in headers, keys or tokens"
-            title={`Save the requests listed as a HAR file, without ${TAKEN_OUT}. Their bodies may still hold personal data.`} onClick={() => void saveHar(false)}>Save HAR without cookies</button>
+          <Button small disabled={!rows.length || saving} aria-busy={saving || undefined}
+            title={`Save the requests listed as a HAR file. ${SECRETS_NOTE}`} onClick={() => void saveHar(true)}>Save HAR</Button>
+          <Button small disabled={!rows.length || saving} aria-label="Save HAR without cookies, sign-in headers, keys or tokens"
+            title={`Save the requests listed as a HAR file, without ${TAKEN_OUT}. Their bodies may still hold personal data.`} onClick={() => void saveHar(false)}>Save HAR without cookies</Button>
         </span>
       </div>
       {/* (Always here, empty until there's something to say: a live region is read when its words change.) */}
-      <div className={cx("devtools-said", said?.bad && "bad")} role="status">{said?.text}</div>
+      <div className="devtools-said" role="status">{said && <Banner live={false} tone={said.bad ? "bad" : "good"} title={said.text} />}</div>
       <div className="devtools-split">
         <div className="devtools-requests" ref={list}
           onScroll={(e) => { const el = e.currentTarget; stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8; }}>
@@ -113,7 +108,7 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
               ))}
             </tbody>
           </table>
-          {!rows.length && <div className="devtools-empty">{requests.length ? "No requests match the filter." : "No requests yet. They show here as the page makes them."}</div>}
+          {!rows.length && (requests.length ? <EmptyState quiet title="No requests match the filter." /> : <EmptyState quiet title="No requests yet.">They show here as the page makes them.</EmptyState>)}
         </div>
         {chosen && <RequestDetails key={chosen.id} tab={tab} request={chosen} onClose={() => setPicked(null)} say={say} />}
       </div>

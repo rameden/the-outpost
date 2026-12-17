@@ -9,12 +9,13 @@
 // make it a rule, and ways to ask for a tidy or to find duplicates now (the rule engine's finder on that
 // place, as the night shift runs it: what it finds goes to the Inbox, or is made on its own where the levels allow).
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { cClass, crewName, cx, dayOrText } from "../utils/format.ts";
 import type { CampState, FindReport, MemoryLine, MemoryPlace } from "../types/camp.ts";
 import { findLine } from "./findLine.ts";
+import { Banner, Button, TextArea, Count, Gauge, SettingsActions, SettingsNote, SettingsSub, WarnNote } from "../parts/parts.tsx";
 import { PrSource } from "../components/PrSource.tsx";
 import { MemoryRules } from "./MemoryRules.tsx";
 import { AutoChanges } from "./AutoChanges.tsx";
@@ -36,7 +37,7 @@ function Origin({ line, where }: { line: MemoryLine; where: string }) {
       {HOW[o.how] ?? o.how}
       {o.agent && !where.startsWith("agent:") && <>, by {crewName(o.agent)}</>}
       {o.source && <>, from <PrSource source={o.source} /></>}
-      {o.thread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => say({ do: "open-conversation", id: o.thread! })}>{o.title || "a conversation"}</button></>}
+      {o.thread && <>, in <Button variant="quiet" small title="Open that conversation" onClick={() => say({ do: "open-conversation", id: o.thread! })}>{o.title || "a conversation"}</Button></>}
     </span>
   );
 }
@@ -82,39 +83,53 @@ function NoteList({ m, busy, setBusy, setError, refresh }: { m: MemoryPlace; bus
                 <small>{l.date && <time dateTime={l.date}>{dayOrText(l.date)}</time>}<Origin line={l} where={m.where} />{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small>
                 {isEditing && (
                   <div className="rule-edit">
-                    <textarea rows={2} value={editing.text} aria-label={`Edit note: ${l.text}`} onChange={(ev) => setEditing({ line: editing.line, text: ev.target.value })} />
+                    <TextArea rows={2} value={editing.text} aria-label={`Edit note: ${l.text}`} onChange={(ev) => setEditing({ line: editing.line, text: ev.target.value })} />
                     <div className="mem-wait-actions">
-                      <button type="button" className="btn small primary" disabled={!!busy || !editing.text.trim() || editing.text.trim() === l.text} onClick={() => void saveEdit()}>Save</button>
-                      <button type="button" className="btn small" disabled={!!busy} onClick={() => setEditing(null)}>Cancel</button>
+                      <Button small variant="primary" disabled={!!busy || !editing.text.trim() || editing.text.trim() === l.text} onClick={() => void saveEdit()}>Save</Button>
+                      <Button variant="quiet" small disabled={!!busy} onClick={() => setEditing(null)}>Cancel</Button>
                     </div>
                   </div>
                 )}
               </div>
               {!isEditing && (
                 <>
-                  <button type="button" className="linkish mem-make" aria-label={`Edit: ${l.text}`} title="Edit this note's words" disabled={!!busy} onClick={() => { setError(""); setEditing({ line: l.text, text: l.text }); }}>Edit</button>
-                  <button type="button" className="linkish mem-make" aria-label={`Make a rule: ${l.text}`} title="Draft a rule from this note, to edit and approve. A rule is loaded in every prompt." disabled={!!busy} onClick={() => void makeRule(l)}>{busy === l.text ? "Drafting…" : "Make a rule"}</button>
-                  <button type="button" className="att-x" aria-label={`Forget: ${l.text}`} title="Forget this line" disabled={!!busy} onClick={() => void forget(l)}>×</button>
+                  <Button variant="quiet" small className="mem-make" aria-label={`Edit: ${l.text}`} title="Edit this note's words" disabled={!!busy} onClick={() => { setError(""); setEditing({ line: l.text, text: l.text }); }}>Edit</Button>
+                  <Button variant="quiet" small className="mem-make" aria-label={`Make a rule: ${l.text}`} title="Draft a rule from this note, to edit and approve. A rule is loaded in every prompt." disabled={!!busy} onClick={() => void makeRule(l)}>{busy === l.text ? "Drafting…" : "Make a rule"}</Button>
+                  <Button variant="quiet" small icon="x" className="mem-forget" aria-label={`Forget: ${l.text}`} title="Forget this line" disabled={!!busy} onClick={() => void forget(l)} />
                 </>
               )}
             </li>
           );
         })}
       </ul>
-      {newest.length > shown.length && <button type="button" className="hist-all" onClick={() => setAll(true)}>Show {newest.length - shown.length} older</button>}
+      {newest.length > shown.length && <Button variant="quiet" small onClick={() => setAll(true)}>Show {newest.length - shown.length} older</Button>}
     </>
   );
 }
 
+// How much of a place a prompt loads: the catalog's small Gauge, with the characters as its figure. It turns
+// amber at 80% (filling), and says full once lines no longer fit (unloaded) and only then.
+function MemMeter({ m, title }: { m: MemoryPlace; title: string }) {
+  return (
+    <div className="mem-meter" title={title}>
+      <Gauge small label="Characters a prompt loads" value={m.size / m.limit} full={m.unloaded > 0 ? 0 : 2}
+        figure={`${m.size.toLocaleString()} of ${m.limit.toLocaleString()} characters`} />
+    </div>
+  );
+}
+
+// A caution about memory (it has outgrown what a prompt loads, a draft leaves something out): a WarnNote,
+// said as it appears. ProposalCard.tsx's cards use it too.
+export const MemWarn = ({ children }: { children: ReactNode }) => <div className="mem-warn" role="status"><WarnNote>{children}</WarnNote></div>;
+
 function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refresh: () => void; waiting: boolean }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const full = Math.min(100, Math.round((m.size / m.limit) * 100));
   const lists = m.kind !== "about";
-  // A crew member's memory goes by the name, emoji and colour they have now (the pack that's on).
+  // A crew member's memory goes by the name and colour they have now (the pack that's on). No emoji leads
+  // the name: their picture is in the rail beside this.
   const c = m.kind === "agent" ? (S.characters ?? []).find((x) => `agent:${x.id}` === m.where) : undefined;
   const name = c ? `${c.name}'s memory` : m.name;
-  const emoji = c?.emoji ?? m.emoji;
   const [found, setFound] = useState("");
   const find = async () => {
     setBusy("find"); setError(""); setFound("");
@@ -129,24 +144,21 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
   return (
     <section className={cx("mem-place", m.kind === "agent" && cClass(c?.name ?? m.name.replace(/'s memory$/, "")))} aria-label={name}>
       <div className="mem-place-head">
-        <h4>{emoji ? `${emoji} ` : ""}{name}</h4>
-        <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={lists ? `A prompt loads up to ${m.limit.toLocaleString()} characters of notes: the newest, and older ones that bear on the request.` : `A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
-          <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
-          {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters
-        </span>
-        {m.lines.length >= 4 && <button type="button" className="btn small" disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</button>}
-        {m.lines.length >= 2 && <button type="button" className="btn small" disabled={!!busy} title="Look for notes here that say the same thing, or that a rule already says, and propose a merge or a rule" onClick={find}>{busy === "find" ? "Looking…" : "Find duplicates"}</button>}
+        <h4>{name}</h4>
+        <MemMeter m={m} title={lists ? `A prompt loads up to ${m.limit.toLocaleString()} characters of notes: the newest, and older ones that bear on the request.` : `A prompt loads the newest ${m.limit.toLocaleString()} characters.`} />
+        {m.lines.length >= 4 && <Button small disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</Button>}
+        {m.lines.length >= 2 && <Button small disabled={!!busy} title="Look for notes here that say the same thing, or that a rule already says, and propose a merge or a rule" onClick={find}>{busy === "find" ? "Looking…" : "Find duplicates"}</Button>}
       </div>
       {found && <div className="meta mem-found" role="status" aria-label="What Find duplicates found">{found}</div>}
       {m.unloaded > 0 && (lists
-        ? <div className="mem-warn" role="status">This no longer all fits in a prompt. {m.unloaded} older {m.unloaded === 1 ? "line is" : "lines are"} loaded only when a request is about {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). Make a line a rule to load it every time; a shorter version makes room.</div>
-        : <div className="mem-warn" role="status">The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</div>)}
+        ? <MemWarn>This no longer all fits in a prompt. {m.unloaded} older {m.unloaded === 1 ? "line is" : "lines are"} loaded only when a request is about {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). Make a line a rule to load it every time; a shorter version makes room.</MemWarn>
+        : <MemWarn>The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</MemWarn>)}
       <MemoryRules m={m} S={S} refresh={refresh} />
       <div className="mem-sub-head"><h5>Notes</h5></div>
       {!m.lines.length && <div className="meta">{m.kind === "about" ? `Nothing yet. Write what's true of you whoever you're working with, or let the ${w("crew")} note it as they learn.` : "Nothing remembered yet."}</div>}
       {m.lines.length > 0 && <NoteList m={m} busy={busy} setBusy={setBusy} setError={setError} refresh={refresh} />}
       <MemoryArchive where={m.where} count={archivedCount(m)} refresh={refresh} />
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </section>
   );
 }
@@ -159,7 +171,6 @@ function AboutYou({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; re
   const [busy, setBusy] = useState("");
   const [found, setFound] = useState("");
   const [error, setError] = useState("");
-  const full = Math.min(100, Math.round((m.size / m.limit) * 100));
   // The crew added to it (or a suggestion was approved) while you weren't editing: show that.
   useEffect(() => { if (current !== seen && text === seen) { setText(current); setSeen(current); } }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
@@ -180,27 +191,24 @@ function AboutYou({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; re
     <section className="mem-place" aria-label="About you">
       <div className="mem-place-head">
         <h4>About you</h4>
-        <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={`A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
-          <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
-          {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters
-        </span>
-        {m.lines.length >= 4 && <button type="button" className="btn small" disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</button>}
-        {m.lines.length >= 2 && <button type="button" className="btn small" disabled={!!busy} title="Look for notes here that say the same thing, or that a rule already says, and propose a merge or a rule" onClick={find}>{busy === "find" ? "Looking…" : "Find duplicates"}</button>}
+        <MemMeter m={m} title={`A prompt loads the newest ${m.limit.toLocaleString()} characters.`} />
+        {m.lines.length >= 4 && <Button small disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</Button>}
+        {m.lines.length >= 2 && <Button small disabled={!!busy} title="Look for notes here that say the same thing, or that a rule already says, and propose a merge or a rule" onClick={find}>{busy === "find" ? "Looking…" : "Find duplicates"}</Button>}
       </div>
       {found && <div className="meta mem-found" role="status" aria-label="What Find duplicates found">{found}</div>}
-      {m.unloaded > 0 && <div className="mem-warn" role="status">The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</div>}
+      {m.unloaded > 0 && <MemWarn>The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</MemWarn>}
       <MemoryRules m={m} S={S} refresh={refresh} />
       <div className="mem-sub-head"><h5>Notes</h5></div>
-      <p className="set-note">One short note that every {w("crew")} member starts with: how you like answers, what you call things, what never to do. Write it here, one line each; the {w("crew")} can add to it too, and you can take any line out.</p>
-      <textarea className="mem-about" rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} value={text} aria-label="About you" placeholder={"- Keep answers short, and lead with the answer.\n- I work in Eastern time."}
+      <SettingsNote>One short note that every {w("crew")} member starts with: how you like answers, what you call things, what never to do. Write it here, one line each; the {w("crew")} can add to it too, and you can take any line out.</SettingsNote>
+      <TextArea className="mem-about" rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} value={text} aria-label="About you" placeholder={"- Keep answers short, and lead with the answer.\n- I work in Eastern time."}
         onChange={(ev) => { setText(ev.target.value); setSaved(false); }} />
-      <div className="set-actions">
-        <button type="button" className="btn small primary" disabled={text === seen} onClick={save}>Save</button>
+      <SettingsActions>
+        <Button small variant="primary" disabled={text === seen} onClick={save}>Save</Button>
         {saved && text === seen && <span className="work-done" role="status">Saved. The {w("crew")} starts with it from their next run.</span>}
-      </div>
+      </SettingsActions>
       {m.lines.length > 0 && <NoteList m={m} busy={busy} setBusy={setBusy} setError={setError} refresh={refresh} />}
       <MemoryArchive where={m.where} count={archivedCount(m)} refresh={refresh} />
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </section>
   );
 }
@@ -220,11 +228,11 @@ export function MemoryLines({ S, refresh, where, onOpenInbox }: { S: CampState; 
       {!where && <AutoChanges auto={S.memoryAuto} refresh={refresh} />}
       {waiting.length > 0 && (
         <section aria-label="Waiting for you">
-          <h4 className="set-sub">Waiting for you <span className="count needs">{waiting.length}</span></h4>
-          <p className="set-note">
+          <SettingsSub>Waiting for you <Count needs>{waiting.length}</Count></SettingsSub>
+          <SettingsNote>
             {waiting.length === 1 ? "1 suggestion about this memory is" : `${waiting.length} suggestions about this memory are`} waiting for your say. Nothing is kept or changed until you approve it.{" "}
-            {onOpenInbox && <button type="button" className="linkish" onClick={onOpenInbox}>Answer {waiting.length === 1 ? "it" : "them"} in the Inbox</button>}
-          </p>
+            {onOpenInbox && <Button variant="quiet" small onClick={onOpenInbox}>Answer {waiting.length === 1 ? "it" : "them"} in the Inbox</Button>}
+          </SettingsNote>
         </section>
       )}
       {about && <AboutYou m={about} S={S} refresh={refresh} waiting={(S.memoryProposals ?? []).some((p) => p.kind === "tidy" && p.where === about.where)} />}

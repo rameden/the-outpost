@@ -28,7 +28,8 @@ import { ProposalCard } from "../settings/ProposalCard.tsx";
 import { ApproveRules } from "../settings/RuleCard.tsx";
 import type { BriefLine, CampState, Proposal, RuleProposal } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Empty, Icon } from "./bits.tsx";
+import { Icon } from "./bits.tsx";
+import { Banner, Button, Count, EmptyState, LinkButton, SettingsNote } from "../parts/parts.tsx";
 import { Chained, chainedOf } from "./Waiting.tsx";
 
 // Keep all, or dismiss all, of the memory suggestions shown, one after another through the same
@@ -65,9 +66,9 @@ export function AllAtOnce({ proposals, refresh }: { proposals: Proposal[]; refre
   return (
     <div className="inbox-all">
       <ApproveRules list={rules} refresh={refresh} />
-      {keepable.length > 1 && <button type="button" className="btn small" disabled={!!busy} onClick={() => void run("keep")}>{busy === "keep" ? "Keeping…" : `Keep all ${keepable.length}`}</button>}
-      <button type="button" className="btn small" disabled={!!busy} onClick={() => void run("dismiss")}>{busy === "dismiss" ? "Dismissing…" : `Dismiss all ${proposals.length}`}</button>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {keepable.length > 1 && <Button small disabled={!!busy} onClick={() => void run("keep")}>{busy === "keep" ? "Keeping…" : `Keep all ${keepable.length}`}</Button>}
+      <Button small disabled={!!busy} onClick={() => void run("dismiss")}>{busy === "dismiss" ? "Dismissing…" : `Dismiss all ${proposals.length}`}</Button>
+      {error && <Banner tone="bad" title={error} />}
     </div>
   );
 }
@@ -100,7 +101,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
     setBusy("");
   };
   const step = (l: BriefLine | undefined, title: string) => l?.act && (
-    <button type="button" className="btn small" disabled={busy === l.title} aria-label={busy === l.title ? undefined : `${ACT[l.act.do].replace("…", "")}: ${title}`} onClick={() => void act(l)}>{busy === l.title ? "Starting…" : ACT[l.act.do]}</button>
+    <Button small disabled={busy === l.title} aria-label={busy === l.title ? undefined : `${ACT[l.act.do].replace("…", "")}: ${title}`} onClick={() => void act(l)}>{busy === l.title ? "Starting…" : ACT[l.act.do]}</Button>
   );
 
   const of = (kind: Need["kind"]) => needs.filter((n) => n.kind === kind);
@@ -112,11 +113,11 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {list.map((n) => (
         <li className="home-line" key={n.key}>
           <span className="home-line-text">
-            <button type="button" className="home-line-title" title="Open its conversation" onClick={() => go(n.conversation)}>{n.title}</button>
+            <LinkButton icon={false} inherit className="home-line-title" title="Open its conversation" onClick={() => go(n.conversation)}>{n.title}</LinkButton>
             <span className="meta">{n.says}</span>
           </span>
           {step(briefLineFor(n, brief), n.title)}
-          <button type="button" className="btn small" aria-label={`Open ${n.title}`} onClick={() => go(n.conversation)}>Open</button>
+          <Button small aria-label={`Open ${n.title}`} onClick={() => go(n.conversation)}>Open</Button>
         </li>
       ))}
     </ul>
@@ -128,19 +129,19 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       <p className="panel-note" role="status">
         {count.total ? `${inboxLabel(count)}.` : "Nothing is waiting on you."} Everything that waits on you is listed here, and this is where you answer it.
       </p>
-      {error && <div className="form-error" role="alert">{error}</div>}
-      {nothing && <Empty title="Inbox is empty">Decisions the {w("crew")} needs from you, pull requests with something new, runs that failed, what the {w("crew")} proposes to remember, and reports from scheduled jobs all land here.</Empty>}
+      {error && <Banner tone="bad" title={error} />}
+      {nothing && <EmptyState no="INBOX 00" title="Inbox is empty">Decisions the {w("crew")} needs from you, pull requests with something new, runs that failed, what the {w("crew")} proposes to remember, and reports from scheduled jobs all land here.</EmptyState>}
 
       {decisions.length > 0 && (
         <section aria-label="Decisions">
-          <h3 className="inbox-head">Decisions <span className="count needs">{decisions.length}</span></h3>
-          <p className="set-note">The {w("crew")} has stopped and is waiting for your answer. Answer here, or open the conversation to see what led to it.</p>
+          <h3 className="inbox-head">Decisions <Count needs>{decisions.length}</Count></h3>
+          <SettingsNote>The {w("crew")} has stopped and is waiting for your answer. Answer here, or open the conversation to see what led to it.</SettingsNote>
           <ul className="list inbox-asks">
             {decisions.map(({ ask, card, conversation }) => (
               <li key={ask.id}>
                 <div className="inbox-ask-from">
                   <span className="meta">{ask.who}{titleOf(conversation) ? ` · ${titleOf(conversation)}` : ""}</span>
-                  {conversation && <button type="button" className="linkish" onClick={() => go(conversation)}>Open the conversation</button>}
+                  {conversation && <LinkButton icon={false} onClick={() => go(conversation)}>Open the conversation</LinkButton>}
                 </div>
                 {card ? <AskCard ask={card} /> : <div className="meta">This decision is in its conversation: open it to answer.</div>}
               </li>
@@ -151,30 +152,30 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
 
       {chained.length > 0 && (
         <section aria-label="Chained requests">
-          <h3 className="inbox-head">Chained requests {held > 0 && <span className="count needs">{held}</span>}</h3>
-          <p className="set-note">Requests you queued behind other work. One is held when the work before it didn't finish cleanly: start it anyway, or take it off.</p>
+          <h3 className="inbox-head">Chained requests {held > 0 && <Count needs>{held}</Count>}</h3>
+          <SettingsNote>Requests you queued behind other work. One is held when the work before it didn't finish cleanly: start it anyway, or take it off.</SettingsNote>
           <Chained S={S} refresh={refresh} onOpen={go} />
         </section>
       )}
 
       {prs.length > 0 && (
         <section aria-label="Pull requests">
-          <h3 className="inbox-head">Pull requests <span className="count needs">{prs.length}</span></h3>
+          <h3 className="inbox-head">Pull requests <Count needs>{prs.length}</Count></h3>
           {rows(prs, "Pull requests with something new")}
         </section>
       )}
 
       {failed.length > 0 && (
         <section aria-label="Runs that didn't finish">
-          <h3 className="inbox-head">Runs that didn't finish <span className="count needs">{failed.length}</span></h3>
+          <h3 className="inbox-head">Runs that didn't finish <Count needs>{failed.length}</Count></h3>
           {rows(failed, "Runs that didn't finish")}
         </section>
       )}
 
       {proposals.length > 0 && (
         <section aria-label="Memory">
-          <h3 className="inbox-head">Memory <span className="count needs">{proposals.length}</span></h3>
-          <p className="set-note">What the {w("crew")} suggests remembering, tidying, merging or archiving, and changes to the rules. Nothing is kept or changed until you approve it; you can edit each one first. <button type="button" className="linkish" onClick={() => setView({ kind: "memory" })}>Open Memory</button></p>
+          <h3 className="inbox-head">Memory <Count needs>{proposals.length}</Count></h3>
+          <SettingsNote>What the {w("crew")} suggests remembering, tidying, merging or archiving, and changes to the rules. Nothing is kept or changed until you approve it; you can edit each one first. <LinkButton icon={false} inherit onClick={() => setView({ kind: "memory" })}>Open Memory</LinkButton></SettingsNote>
           <AllAtOnce proposals={proposals} refresh={refresh} />
           <ul className="mem-waiting">{proposals.map((p) => <ProposalCard key={p.id} p={p} refresh={refresh} />)}</ul>
         </section>
@@ -182,15 +183,15 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
 
       {S.skills.length > 0 && (
         <section aria-label="Skills">
-          <h3 className="inbox-head">Skills <span className="count needs">{S.skills.length}</span></h3>
+          <h3 className="inbox-head">Skills <Count needs>{S.skills.length}</Count></h3>
           <Skills S={S} refresh={refresh} />
         </section>
       )}
 
       {finished.length > 0 && (
         <section aria-label="Finished since you looked">
-          <h3 className="inbox-head">Finished since you looked <span className="count">{finished.length}</span>
-            <button type="button" className="btn small" onClick={onSeenAll}>Mark what's finished as seen</button>
+          <h3 className="inbox-head">Finished since you looked <Count>{finished.length}</Count>
+            <Button small onClick={onSeenAll}>Mark what's finished as seen</Button>
           </h3>
           {rows(finished, "Finished since you looked")}
         </section>
@@ -199,13 +200,13 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {fromBrief.length > 0 && (
         <section aria-label="From the brief">
           <h3 className="inbox-head">From the brief</h3>
-          <p className="set-note">What the brief found waiting on you when it was written{home?.brief ? ` (${when(home.brief.written)})` : ""}, beyond what's above. It isn't counted, since it may have moved on: write the brief again on Today to bring it up to date.</p>
+          <SettingsNote>What the brief found waiting on you when it was written{home?.brief ? ` (${when(home.brief.written)})` : ""}, beyond what's above. It isn't counted, since it may have moved on: write the brief again on Today to bring it up to date.</SettingsNote>
           <ul className="list home-lines inbox-lines" aria-label="From the brief">
             {fromBrief.map((l) => (
               <li className="home-line" key={`${l.kind}:${l.title}`}>
                 <span className="home-line-text">
                   {l.conversation
-                    ? <button type="button" className="home-line-title" title="Open its conversation" onClick={() => go(l.conversation!)}>{l.title}</button>
+                    ? <LinkButton icon={false} inherit className="home-line-title" title="Open its conversation" onClick={() => go(l.conversation!)}>{l.title}</LinkButton>
                     : <span className="home-line-title">{l.title}</span>}
                   <span className="meta">{l.says}</span>
                 </span>
@@ -220,7 +221,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {S.inbox.length > 0 && (
         <section aria-label="Reports">
           <h3 className="inbox-head">Reports</h3>
-          <p className="set-note">What scheduled jobs and the {leadName()} wrote for you, newest first. Runs that find nothing new stay quiet.</p>
+          <SettingsNote>What scheduled jobs and the {leadName()} wrote for you, newest first. Runs that find nothing new stay quiet.</SettingsNote>
           <Reports S={S} refresh={refresh} />
         </section>
       )}

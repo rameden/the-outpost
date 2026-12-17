@@ -19,9 +19,10 @@ const limit = (type: string, label: string, utilization: number | undefined, res
 const plan = (limits: unknown[]) => ({ runtime: "claude-code", limits, quests: [], budgetUsd: null }) as unknown as CampState;
 const chat = (tokens: number, window?: number, model = "claude-fable-5-2"): MeterConversation =>
   ({ context: { tokens, model, ...(window ? { window } : {}) }, expeditions: ["run-1"], project: "general" });
-const arc = (key: string) => document.querySelector(`.meter-arc[data-key="${key}"]`);
-const used = (key: string) => arc(key)?.querySelector(".meter-used")?.getAttribute("stroke-dasharray");
-const middle = () => document.querySelector(".meter-num");
+// The limit's ring is the outer one, the context's the inner.
+const arc = (key: string) => document.querySelector(key === "context" ? ".pc-meter__arc--inner" : ".pc-meter__arc:not(.pc-meter__arc--inner)");
+const used = (key: string) => arc(key)?.querySelector(".pc-meter__used")?.getAttribute("stroke-dasharray");
+const middle = () => document.querySelector(".pc-meter__num");
 const label = () => screen.getByRole("button", { name: /^Context and limits/ }).getAttribute("aria-label");
 
 test("it's off until you turn it on, and goes again when you turn it off", () => {
@@ -68,14 +69,14 @@ test("amber from 80%, red from 95%", () => {
 test("a model whose window isn't known shows its token count in words, with no ring and no colour", () => {
   showMeter.set(true);
   render(<ComposerMeter S={plan([])} conversation={chat(68_200, undefined, "deepseek:deepseek-chat")} />);
-  expect(document.querySelector('.meter-fig[data-level="ok"]')?.textContent).toBe("Context 68.2k");
-  expect(document.querySelector(".meter-ring")).toBeNull();
+  expect(document.querySelector(".pc-meter__fig")?.textContent).toBe("Context 68.2k");
+  expect(document.querySelector(".pc-meter__ring")).toBeNull();
   cleanup();
   // Beside a limit that has one: the limit's ring, and the context's words next to it.
   render(<ComposerMeter S={plan([limit("seven_day", "weekly limit", 0.4)])} conversation={chat(68_200, undefined, "deepseek:deepseek-chat")} />);
   expect(arc("limit")).not.toBeNull();
   expect(arc("context")).toBeNull();
-  expect(document.querySelector(".meter-fig")?.textContent).toBe("Context 68.2k");
+  expect(document.querySelector(".pc-meter__fig")?.textContent).toBe("Context 68.2k");
 });
 
 test("the limit is the outer ring, the context the inner, and the middle says the fuller of them", () => {
@@ -84,19 +85,17 @@ test("the limit is the outer ring, the context the inner, and the middle says th
   expect(arc("limit")?.querySelector("circle")?.getAttribute("r")).toBe("12.5");
   expect(arc("context")?.querySelector("circle")?.getAttribute("r")).toBe("9");
   expect(middle()?.textContent).toBe("75");
-  expect(middle()?.getAttribute("data-key")).toBe("limit");
-  expect(middle()?.getAttribute("class")).toBe("meter-num");
+  expect(middle()?.getAttribute("data-level")).toBe("ok");
   cleanup();
   render(<ComposerMeter S={plan([limit("seven_day", "weekly limit", 0.75)])} conversation={chat(880_000, 1_000_000)} />);
   expect(middle()?.textContent).toBe("88");
-  expect(middle()?.getAttribute("data-key")).toBe("context");
-  expect(middle()?.getAttribute("class")).toBe("meter-num warn");
+  expect(middle()?.getAttribute("data-level")).toBe("warn");
   cleanup();
   // A used-up limit reads 100, and an empty context draws its track and no arc.
   render(<ComposerMeter S={plan([limit("five_hour", "5-hour limit", 0.2, undefined, "rejected")])} conversation={chat(0, 1_000_000)} />);
   expect(middle()?.textContent).toBe("100");
   expect(used("context")).toBeUndefined();
-  expect(arc("context")?.querySelector(".meter-track")).not.toBeNull();
+  expect(arc("context")?.querySelector(".pc-meter__track")).not.toBeNull();
 });
 
 test("the tightest plan limit is the one shown; a used-up one counts as full", () => {

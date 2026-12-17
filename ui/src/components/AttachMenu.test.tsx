@@ -26,7 +26,7 @@ function show(repos: RepoInfo[] = [], state: CampState = S) {
   const noop = () => {};
   function Harness() {
     const [view, setView] = useState<MenuView>("main");
-    return <AttachMenu S={state} view={view} setView={setView} repos={repos} work={{}} workLocked={false} onWork={onWork} onClose={noop} onTalkTo={onTalkTo} onPick={noop} onPaste={noop}
+    return <AttachMenu anchor={document.body} S={state} view={view} setView={setView} repos={repos} work={{}} workLocked={false} onWork={onWork} onClose={noop} onTalkTo={onTalkTo} onPick={noop} onPaste={noop}
       onUrl={noop} />;
   }
   render(<Harness />);
@@ -38,7 +38,10 @@ test("the crew flies out from its row, and Enter picks the lit one", () => {
   expect(screen.queryByRole("listbox")).toBeNull();
   fireEvent.click(screen.getByRole("menuitem", { name: "Crew" }));
   const search = screen.getByRole("combobox", { name: "Find a crew member" });
-  expect(screen.getAllByRole("option").map((o) => o.querySelector(".fly-name")?.textContent)).toEqual(["Quartermaster", "Scout", "Scribe"]);
+  expect(screen.getAllByRole("option").map((o) => o.querySelector(".pc-combo__label")?.textContent)).toEqual(["Quartermaster", "Scout", "Scribe"]);
+  // Each row leads with the member's picture, and says only their @name after it (the lead's row says nothing more).
+  expect(screen.getAllByRole("option").map((o) => o.firstElementChild?.getAttribute("data-crew"))).toEqual(["quartermaster", "scout", "scribe"]);
+  expect(screen.getAllByRole("option").map((o) => o.querySelector(".pc-meta")?.textContent)).toEqual([undefined, "@scout", "@scribe"]);
   fireEvent.keyDown(search, { key: "ArrowDown" });
   fireEvent.keyDown(search, { key: "Enter" });
   expect(onTalkTo).toHaveBeenCalledWith("scout");
@@ -51,7 +54,7 @@ test("typing narrows the crew, and the Quartermaster means no one in particular"
   fireEvent.change(search, { target: { value: "scri" } });
   expect(screen.getAllByRole("option")).toHaveLength(1);
   fireEvent.change(search, { target: { value: "" } });
-  fireEvent.click(screen.getAllByRole("option")[0]);
+  fireEvent.mouseDown(screen.getAllByRole("option")[0]);
   expect(onTalkTo).toHaveBeenCalledWith(null);
 });
 
@@ -63,7 +66,7 @@ test("under a theme pack, picking someone puts in the handle the row shows, not 
   const { onTalkTo } = show([], starship);
   fireEvent.click(screen.getByRole("menuitem", { name: "Crew" }));
   expect(screen.getAllByRole("option")[1].textContent).toContain("@testpilot");
-  fireEvent.click(screen.getAllByRole("option")[1]);
+  fireEvent.mouseDown(screen.getAllByRole("option")[1]);
   expect(onTalkTo).toHaveBeenCalledWith("testpilot");
 });
 
@@ -97,11 +100,11 @@ test("the branch row shows where the next request works, and its panel changes i
   const row = screen.getByRole("menuitem", { name: /Branch/ });
   expect(row.textContent).toContain("main");
   fireEvent.click(row);
-  expect(screen.getAllByRole("radio").map((o) => o.textContent)).toEqual(["Branch", "Worktree"]);
+  expect(screen.getAllByRole("radio").map((o) => o.textContent?.trim())).toEqual(["Branch", "Worktree"]);
   expect(screen.getByRole("radio", { name: "Branch" }).getAttribute("aria-checked")).toBe("true");
   expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Branch" })); // the panel opens on the choice that's made
   fireEvent.click(screen.getByRole("button", { name: /^Pick or make a worktree of web/ }));
-  fireEvent.click(screen.getByRole("radio", { name: "fix-nav" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "fix-nav" }));
   expect(onWork).toHaveBeenCalledWith("web", "/w/web/fix-nav");
 });
 

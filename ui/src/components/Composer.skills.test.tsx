@@ -40,7 +40,7 @@ function setup() {
   const ref = createRef<ComposerHandle>();
   const view = render(<><StatusLine /><Composer ref={ref} S={S} store={createFeedStore()} refresh={() => {}} patch={() => {}} context={{ placeholder: "Ask…" }} draftKey="new:" /></>);
   const write = (text: string) => act(() => ref.current!.setText(text));
-  const submit = () => fireEvent.submit(view.container.querySelector("form.composer-box")!);
+  const submit = () => fireEvent.submit(view.container.querySelector("form.composer-form")!);
   return { write, submit, container: view.container };
 }
 const sends = () => asked.filter((a) => a.url === "/api/send").map((a) => a.body);

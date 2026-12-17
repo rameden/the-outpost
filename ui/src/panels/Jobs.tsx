@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { Empty } from "../components/bits.tsx";
+import { Banner, Button, CodeBlock, Disclosure, EmptyState, Plate, PlateBody, Stamp, Toggle } from "../parts/parts.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { leadName, when } from "../utils/format.ts";
 import { Markdown } from "../components/Markdown.tsx";
@@ -11,6 +11,7 @@ import { complain } from "../components/StatusLine.tsx";
 import { JobForm } from "./JobForm.tsx";
 import { BackgroundJobs } from "./BackgroundJobs.tsx";
 import { Triggers } from "./Triggers.tsx";
+import { plateNo } from "./plateNo.ts";
 
 import { w } from "../utils/words.ts";
 import type { Panel } from "./types.ts";
@@ -30,34 +31,39 @@ export function Jobs({ S, refresh, onOpenConversation }: Panel & { onOpenConvers
         {S.paused && <> <b>Everything is paused: no job runs until you resume.</b></>}
       </p>
       <BackgroundJobs />
-      {!S.jobs.length ? editing === "" ? null : <Empty title="No scheduled jobs">Ask the {leadName()} for something recurring, like “Every weekday at 08:00, summarize what's new in the wiki.”</Empty> : (
+      {!S.jobs.length ? editing === "" ? null : <EmptyState no="JOBS 00" title="No scheduled jobs">Ask the {leadName()} for something recurring, like “Every weekday at 08:00, summarize what's new in the wiki.”</EmptyState> : (
         <ul className="list">
-          {S.jobs.map((j) => editing === j.name ? <li key={j.name}><JobForm S={S} job={j} done={closeForm} /></li> : (
-            <li className="card" key={j.name}>
-              <div className="card-top"><span className="who">⏰ {j.name}</span><time>{j.schedule}{j.timezone ? ` · ${j.timezone}` : ""}</time></div>
-              <div className="meta">{j.lastRun ? `Last ran ${when(j.lastRun)}` : "Hasn't run yet"}{j.next ? ` · next ${Date.parse(j.next) <= Date.now() ? "run is due" : when(j.next)}` : ""}
-                {j.contextFrom?.length ? ` · starts from ${j.contextFrom.join(", ")}` : ""}{j.noAgent ? " · no model" : ""}{j.conversation === "same" && !j.noAgent ? " · same conversation each run" : ""}</div>
-              <div className="clamp open">{j.task}</div>
-              {j.script && <details><summary>Script{j.skipExit ? ` (exit ${j.skipExit}: nothing to do)` : ""}</summary><pre className="job-script-shown">{j.script}</pre></details>}
-              {j.script && j.scriptApproved === false && (
-                <div className="meta bad" role="alert">This script was added or changed outside this page, so it won't run (and neither will the job) until you approve it as it reads above.
-                  {" "}<button className="btn small" type="button" onClick={() => act(j.name, "approve")}>Approve the script</button></div>
-              )}
-              {j.lastReport && <details><summary>Last report</summary><Markdown text={j.lastReport} style={{ marginTop: 6, fontSize: 13.5 }} /><div className="card-actions"><ReadAloud text={j.lastReport} markdown what={`Job report · ${j.name}`} /></div></details>}
-              <div className="card-actions">
-                <label className="switch"><input type="checkbox" checked={j.enabled} onChange={(ev) => act(j.name, ev.target.checked ? "enable" : "disable")} /> {j.enabled ? "On" : "Off"}</label>
-                <button className="btn small" type="button" disabled={!!S.paused} title={S.paused ? "Everything is paused: resume to run it" : undefined} onClick={() => act(j.name, "run")}>Run now</button>
-                {j.conversation === "same" && !j.noAgent && j.thread && onOpenConversation && (
-                  <button className="btn small" type="button" title="The conversation every run of this job happens in" onClick={() => onOpenConversation(j.thread!)}>Open its conversation</button>
-                )}
-                <button className="btn small" type="button" onClick={() => setEditing(j.name)}>Edit</button>
-                <button className="btn small danger" type="button" onClick={async () => { if (await ask({ title: `Delete the job "${j.name}"?`, action: "Delete", danger: true })) void act(j.name, "delete"); }}>Delete</button>
-              </div>
+          {S.jobs.map((j, i) => editing === j.name ? <li key={j.name}><JobForm S={S} job={j} done={closeForm} /></li> : (
+            <li key={j.name}>
+              <Plate className="rec" no={plateNo("JOB", i)} title={j.name}
+                stamp={<Stamp tone={S.paused ? "wait" : j.enabled ? "run" : "idle"}>{S.paused && j.enabled ? "Paused" : j.enabled ? "On" : "Off"}</Stamp>}
+                foot={<>
+                  <Toggle kind="switch" label={j.enabled ? "On" : "Off"} checked={j.enabled} onChange={(ev) => act(j.name, ev.target.checked ? "enable" : "disable")} />
+                  <Button small disabled={!!S.paused} title={S.paused ? "Everything is paused: resume to run it" : undefined} onClick={() => act(j.name, "run")}>Run now</Button>
+                  {j.conversation === "same" && !j.noAgent && j.thread && onOpenConversation && (
+                    <Button small title="The conversation every run of this job happens in" onClick={() => onOpenConversation(j.thread!)}>Open its conversation</Button>
+                  )}
+                  <Button small onClick={() => setEditing(j.name)}>Edit</Button>
+                  <Button small variant="danger" onClick={async () => { if (await ask({ title: `Delete the job "${j.name}"?`, action: "Delete", danger: true })) void act(j.name, "delete"); }}>Delete</Button>
+                </>}>
+                <PlateBody>
+                  <div className="meta">{j.schedule}{j.timezone ? ` · ${j.timezone}` : ""} · {j.lastRun ? `last ran ${when(j.lastRun)}` : "hasn't run yet"}{j.next ? ` · next ${Date.parse(j.next) <= Date.now() ? "run is due" : when(j.next)}` : ""}
+                    {j.contextFrom?.length ? ` · starts from ${j.contextFrom.join(", ")}` : ""}{j.noAgent ? " · no model" : ""}{j.conversation === "same" && !j.noAgent ? " · same conversation each run" : ""}</div>
+                  <p className="rec-text">{j.task}</p>
+                  {j.script && <Disclosure summary="Script" meta={j.skipExit ? `exit ${j.skipExit}: nothing to do` : undefined}><div className="raw-code"><CodeBlock lang="Shell">{j.script}</CodeBlock></div></Disclosure>}
+                  {j.script && j.scriptApproved === false && (
+                    <Banner tone="bad" title="This script won't run." actions={<Button small onClick={() => act(j.name, "approve")}>Approve the script</Button>}>
+                      It was added or changed outside this page, so neither it nor the job runs until you approve it as it reads above.
+                    </Banner>
+                  )}
+                  {j.lastReport && <Disclosure summary="Last report"><Markdown text={j.lastReport} style={{ fontSize: 13.5 }} /><ReadAloud text={j.lastReport} markdown what={`Job report · ${j.name}`} /></Disclosure>}
+                </PlateBody>
+              </Plate>
             </li>
           ))}
         </ul>
       )}
-      {editing === "" ? <JobForm S={S} done={closeForm} /> : <button type="button" className="btn small" onClick={() => setEditing("")}>Add a job…</button>}
+      {editing === "" ? <JobForm S={S} done={closeForm} /> : <Button small icon="plus" className="rec-add" onClick={() => setEditing("")}>Add a job…</Button>}
       <Triggers S={S} refresh={refresh} />
     </>
   );

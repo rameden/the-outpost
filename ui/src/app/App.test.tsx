@@ -33,13 +33,13 @@ test("a zone that throws is the only thing lost: the top bar, the conversation a
   expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy(); // the camp opens on today's page
   expect(screen.getByText("Connecting…")).toBeTruthy();
   // What the page says back to you has its place by the message box from the start.
-  expect(document.querySelector(".status-line")?.getAttribute("aria-live")).toBe("polite");
+  expect(document.querySelector(".status-line [role=status]")?.getAttribute("aria-live")).toBe("polite");
 });
 
 test("what the page says back shows by the message box, where a conversation's view can see it", () => {
   const store = createFeedStore();
   render(<App store={store} />);
-  const line = document.querySelector<HTMLElement>(".status-line")!;
+  const line = document.querySelector<HTMLElement>(".status-line [role=status]")!;
   expect(line.childElementCount).toBe(0);
   act(() => say({ do: "command", name: "good" })); // what typing /good does, on a page with nothing to rate
   expect(within(line).getByText("There's no finished answer here to rate yet.")).toBeTruthy();
@@ -132,7 +132,7 @@ test("the trail map and the constellation are in the Views menu too: it or /trai
 
 test("Ctrl+K (⌘K on a Mac) opens the command palette and closes it again, but not from the terminal; /help opens it on the commands", () => {
   render(<App store={createFeedStore()} />);
-  const palette = () => screen.queryByRole("combobox", { name: /Go to a page/ }) as HTMLInputElement | null;
+  const palette = () => screen.queryByRole("combobox", { name: "Go to anything" }) as HTMLInputElement | null;
   expect(palette()).toBe(null);
   fireEvent.keyDown(window, { key: "k", code: "KeyK", ctrlKey: true });
   expect(palette()).toBeTruthy();
@@ -173,6 +173,26 @@ test("an address for a conversation that isn't there says so, and Go to Today go
   fireEvent.click(screen.getByRole("button", { name: "Go to Today" }));
   expect(location.pathname).toBe("/home");
   expect(screen.queryByRole("heading", { name: "No such conversation" })).toBeNull();
+});
+
+test("the message box is in the dock at the foot of the pane, under what waits over it; where there's no message box it's put away, still on the page", async () => {
+  answering([]);
+  history.replaceState(null, "", "/c/nowhere");
+  render(<App store={createFeedStore()} />);
+  await screen.findByRole("heading", { name: "No such conversation" });
+  const box = document.querySelector<HTMLElement>(".mission > .pc-dock > .pc-dock__box")!;
+  const input = document.querySelector<HTMLElement>('[aria-label="Request for the camp"]')!;
+  expect(box.contains(input)).toBe(true); // kept, so what was being written is still there on the way back
+  expect(box.hidden).toBe(true);
+  expect(screen.queryByRole("textbox", { name: "Request for the camp" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Go to Today" }));
+  expect(box.hidden).toBe(false);
+  expect(screen.getByRole("textbox", { name: "Request for the camp" })).toBe(input);
+  // What waits (here, what the page says back) is over the box, and the page's scroller is the one the dock keeps clear of itself.
+  const dock = box.parentElement!;
+  expect(dock.lastElementChild).toBe(box);
+  expect(dock.querySelector(".status-line")!.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(dock.parentElement!.querySelector(".pc-dock-feed")).toBeTruthy();
 });
 
 test("a conversation's address opens that conversation", async () => {

@@ -10,7 +10,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { plural, shown, when } from "../utils/format.ts";
 import type { HomePage } from "../types/camp.ts";
-import { Icon } from "./bits.tsx";
+import { LinkButton, NightCard as NightCardPart, type NightLine } from "../parts/parts.tsx";
 
 import { a as an } from "../utils/words.ts";
 export type Night = NonNullable<HomePage["night"]>;
@@ -32,49 +32,30 @@ export function NightCard({ night, onOpenMemory, onOpenInbox = onOpenMemory, onD
   }
   const { tidied, stale, housekeeping } = night;
   const archived = stale.length > 0 && !onlyListed(stale);
+  // "Memory", in a fold's closing line: the way to the lines themselves.
+  const memory = <LinkButton inherit onClick={onOpenMemory}>Memory</LinkButton>;
+  const lines: NightLine[] = [];
+  if (tidied.length > 0) lines.push({
+    text: <>Drafted {plural(tidied.length, "a shorter version of 1 memory", `shorter versions of ${tidied.length} memories`)}</>, meta: `(${names(tidied)})`,
+    action: { label: <>Look {tidied.length === 1 ? "it" : "them"} over</>, onClick: onOpenInbox },
+  });
+  if (archived) lines.push({ fold: {
+    summary: <>Archived {plural(stale.length, "1 unused note", `${stale.length} unused notes`)}</>,
+    items: stale.map((s) => ({ text: s.text, meta: `${s.name} · ${s.date ? `${s.date} · ` : ""}${whyGone(s)}` })),
+    foot: <>Recall still finds them. Put one back from {memory}: Undo for 7 days, or Restore in its place's Archived fold.</>,
+  } });
+  if (stale.length > 0 && !archived) lines.push({ fold: {
+    summary: <>{plural(stale.length, "1 old line", `${stale.length} old lines`)} worth a look</>,
+    items: stale.map((s) => ({ text: s.text, meta: `${s.name} · ${s.date}` })),
+    foot: <>Not pinned, and more than 90 days old. Nothing was changed: keep, pin or remove them in {memory}.</>,
+  } });
+  if (housekeeping.length > 0) lines.push({
+    text: <>Housekeeping could {housekeeping.map((f) => shown(f.title)).join("; ")}{night.frees ? ` (about ${night.frees})` : ""}.</>,
+    meta: <>Nothing was cleared: ask for {an("camp")} cleanup when you want it done.</>,
+  });
+  for (const n of night.notes) lines.push({ meta: n });
   return (
-    <section className="home-night" aria-label="While you were away">
-      <div className="card-top"><span className="who"><Icon name="clock" /> While you were away</span><span className="meta">Night shift, {when(night.finished)}</span></div>
-      <ul className="night-lines">
-        {tidied.length > 0 && (
-          <li>
-            <span>Drafted {plural(tidied.length, "a shorter version of 1 memory", `shorter versions of ${tidied.length} memories`)} <span className="meta">({names(tidied)})</span></span>
-            <button type="button" className="linkish" onClick={onOpenInbox}>Look {tidied.length === 1 ? "it" : "them"} over</button>
-          </li>
-        )}
-        {archived && (
-          <li>
-            <details className="night-old">
-              <summary>Archived {plural(stale.length, "1 unused note", `${stale.length} unused notes`)}</summary>
-              <ul>
-                {stale.map((s) => <li key={`${s.where}|${s.text}`}><span>{s.text}</span><span className="meta">{s.name} · {s.date ? `${s.date} · ` : ""}{whyGone(s)}</span></li>)}
-              </ul>
-              <p className="meta">Recall still finds them. Put one back from <button type="button" className="linkish" onClick={onOpenMemory}>Memory</button>: Undo for 7 days, or Restore in its place's Archived fold.</p>
-            </details>
-          </li>
-        )}
-        {stale.length > 0 && !archived && (
-          <li>
-            <details className="night-old">
-              <summary>{plural(stale.length, "1 old line", `${stale.length} old lines`)} worth a look</summary>
-              <ul>
-                {stale.map((s) => <li key={`${s.where}|${s.text}`}><span>{s.text}</span><span className="meta">{s.name} · {s.date}</span></li>)}
-              </ul>
-              <p className="meta">Not pinned, and more than 90 days old. Nothing was changed: keep, pin or remove them in <button type="button" className="linkish" onClick={onOpenMemory}>Memory</button>.</p>
-            </details>
-          </li>
-        )}
-        {housekeeping.length > 0 && (
-          <li>
-            <span>Housekeeping could {housekeeping.map((f) => shown(f.title)).join("; ")}{night.frees ? ` (about ${night.frees})` : ""}. <span className="meta">Nothing was cleared: ask for {an("camp")} cleanup when you want it done.</span></span>
-          </li>
-        )}
-        {night.notes.map((n) => <li key={n}><span className="meta">{n}</span></li>)}
-      </ul>
-      <div className="card-actions">
-        <button type="button" className="btn small" disabled={busy} onClick={dismiss}>{busy ? "Dismissing…" : "Dismiss"}</button>
-        <span className="meta" role={note ? "alert" : undefined}>{note || (archived ? "Besides archiving those notes, it only drafted and reported." : "It only drafted and reported. Nothing was applied or deleted.")}</span>
-      </div>
-    </section>
+    <NightCardPart meta={<>Night shift, {when(night.finished)}</>} lines={lines} busy={busy} onDismiss={dismiss}
+      foot={note ? <span role="alert">{note}</span> : archived ? "Besides archiving those notes, it only drafted and reported." : "It only drafted and reported. Nothing was applied or deleted."} />
   );
 }

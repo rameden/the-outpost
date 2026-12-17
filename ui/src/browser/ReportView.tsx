@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { isFailed, stepLine, type BugReport, type ReportStep } from "../../../src/shared/bugreport.ts";
 import type { ReportCut } from "../../../src/shared/reportcut.ts";
-import { Icon } from "../components/bits.tsx";
+import { Banner, Button, Disclosure, IconButton, ShotTimeline, Tabs, type Shot } from "../parts/parts.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { reportShotUrl } from "../services/api.service.ts";
 import { loadReport, removeReport } from "../services/browser.service.ts";
@@ -49,11 +49,11 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
 
   const head = (
     <div className="browser-report-head">
-      <button type="button" className="hist-icon" aria-label="Back to the page" title="Back to the page" onClick={onClose}><Icon name="chevronLeft" /></button>
+      <IconButton icon="chevronLeft" label="Back to the page" onClick={onClose} />
       <b>{report?.title ?? "Bug report"}</b>
     </div>
   );
-  if (gone) return <section className="browser-report" aria-label="Bug report">{head}<div className="form-error browser-error" role="alert">{gone}</div></section>;
+  if (gone) return <section className="browser-report" aria-label="Bug report">{head}<Banner tone="bad" title={gone} /></section>;
   if (!report) return <section className="browser-report" aria-label="Bug report">{head}<p className="browser-wait">Opening the report…</p></section>;
 
   const filed = filedFrom(tickets, report.id);
@@ -64,6 +64,13 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
     try { await removeReport(report.id); onDeleted(); } catch (e) { onError(e); }
   };
 
+  // The pictures, in order, as the catalog's ShotTimeline: each step's that has one, and the page as it was left.
+  // A click, a page change and the note that says where it went wrong carry the card's flags.
+  const shots: Shot[] = [
+    ...report.steps.filter((s) => s.shot).map((s) => ({ id: s.shot!, src: reportShotUrl(report.id, s.shot!), at: seconds(s.at), label: s.kind === "note" ? (s.wrong ? "Went wrong here" : "A note") : stepLine(s),
+      flag: s.kind === "click" ? "click" as const : s.kind === "navigate" ? "nav" as const : s.kind === "note" && s.wrong ? "error" as const : undefined })),
+    ...(report.endShot ? [{ id: report.endShot, src: reportShotUrl(report.id, report.endShot), at: seconds(report.duration), label: "As it was left" }] : []),
+  ];
   return (
     <section className="browser-report" aria-label={`Bug report: ${report.title}`}>
       {head}
@@ -83,39 +90,37 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
         </dl>
       )}
       <div className="browser-report-actions">
-        {filed.map((t) => <button key={t.key} type="button" className="btn small quiet" title={t.title} onClick={() => showTicket(t.key)}>{t.key}</button>)}
-        <button type="button" className="btn small primary" aria-pressed={leaving} title="See what of the report would leave this machine, then write a ticket from it. Nothing is filed until you save it." onClick={() => setLeaving(true)}>{filed.length ? "Draft another ticket" : "Draft a ticket"}</button>
-        <button type="button" className="btn small quiet danger" onClick={() => void remove()}>Delete</button>
+        {filed.map((t) => <Button key={t.key} variant="quiet" small title={t.title} onClick={() => showTicket(t.key)}>{t.key}</Button>)}
+        <Button variant="primary" small aria-pressed={leaving} title="See what of the report would leave this machine, then write a ticket from it. Nothing is filed until you save it." onClick={() => setLeaving(true)}>{filed.length ? "Draft another ticket" : "Draft a ticket"}</Button>
+        <Button variant="danger" small onClick={() => void remove()}>Delete</Button>
       </div>
       {leaving ? (
         <ReportLeaving report={report} kept={kept} broken={broken} onBack={() => setLeaving(false)} onError={onError}
           onDrafted={(draft, cut) => { setKept(cut); setBroken(false); setLeaving(false); newTicket(draft); }} />
       ) : <>
+      {shots.length > 1 && <ShotTimeline label="Pictures" selected={picked} onSelect={setPicked} shots={shots} />}
       {picked && <img className="browser-report-shot" src={reportShotUrl(report.id, picked)} alt={picked === "end.jpg" ? "The page as you left it" : `The page after step ${parseInt(picked, 10)}`} />}
-      <div role="tablist" aria-label="Bug report" className="browser-devtools-tabs browser-report-tabs">
-        {([["steps", "Steps", report.steps.length, false], ["console", "Console", errors.length, true], ["network", "Network", failed.length, true]] as const).map(([p, label, n, bad]) => (
-          <button key={p} type="button" role="tab" aria-selected={pane === p} className={cx("browser-devtools-tab", pane === p && "selected")} onClick={() => setPane(p)}>
-            {label}{n > 0 && <span className={cx("browser-devtools-count", bad && "bad")} aria-label={bad ? `${n} ${p === "console" ? (n === 1 ? "error" : "errors") : "failed"}` : undefined}>{n}</span>}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Bug report" value={pane} onChange={(p) => setPane(p as Pane)}
+        tabs={([["steps", "Steps", report.steps.length, false], ["console", "Console", errors.length, true], ["network", "Network", failed.length, true]] as const).map(([p, label, n, bad]) => ({
+          id: p, label: <>{label}{n > 0 && <span className={cx("pc-count", bad && "browser-count-bad")} aria-label={bad ? `${n} ${p === "console" ? (n === 1 ? "error" : "errors") : "failed"}` : undefined}>{n}</span>}</>,
+        }))} />
       <div className="browser-report-body" role="tabpanel">
         {pane === "steps" && (
           <ol className="browser-report-steps">
             {report.steps.map((s) => (
               <li key={s.n} className={cx(s.kind === "note" && "note", s.kind === "note" && s.wrong && "wrong", s.shot && s.shot === picked && "picked")}>
-                <button type="button" disabled={!s.shot} aria-pressed={!!s.shot && s.shot === picked} title={s.shot ? "Show the page after this step" : undefined} onClick={() => s.shot && setPicked(s.shot)}>
+                <Button variant="quiet" className="browser-report-step" disabled={!s.shot} aria-pressed={!!s.shot && s.shot === picked} title={s.shot ? "Show the page after this step" : undefined} onClick={() => s.shot && setPicked(s.shot)}>
                   <span className="browser-report-n">{s.n}</span>
                   <span className="browser-report-line">{stepLine(s)}</span>
                   <small>{seconds(s.at)}</small>
-                </button>
+                </Button>
               </li>
             ))}
             {report.endShot && (
               <li className={cx("end", picked === report.endShot && "picked")}>
-                <button type="button" aria-pressed={picked === report.endShot} onClick={() => setPicked(report.endShot!)}>
+                <Button variant="quiet" className="browser-report-step" aria-pressed={picked === report.endShot} onClick={() => setPicked(report.endShot!)}>
                   <span className="browser-report-n">■</span><span className="browser-report-line">Stopped on {pathOf(report.end.url)}</span><small>{seconds(report.duration)}</small>
-                </button>
+                </Button>
               </li>
             )}
             {report.cut && <li className="note"><span className="browser-report-line">It ran past the most steps a report holds: what came after isn't here.</span></li>}
@@ -139,11 +144,10 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
                 <small>{seconds(r.at)} · after step {stepBefore(report.steps, r.at)} · {r.type}{r.ms !== undefined ? ` · ${r.ms} ms` : ""}</small>
                 <pre>{r.method} {pathOf(r.url)} → {r.status ? `${r.status}${r.statusText ? ` ${r.statusText}` : ""}` : r.error ?? "no answer"}</pre>
                 {(r.requestBody || r.responseBody) && (
-                  <details>
-                    <summary>What was sent and answered</summary>
+                  <Disclosure summary="What was sent and answered">
                     {r.requestBody && <><small>Sent</small><pre>{r.requestBody}</pre></>}
                     {r.responseBody && <><small>Answered</small><pre>{r.responseBody}</pre></>}
-                  </details>
+                  </Disclosure>
                 )}
               </li>
             ))}

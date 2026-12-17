@@ -19,7 +19,7 @@ const quest = (over: Partial<QuestNode> = {}): QuestNode => ({ kind: "quest", id
   started: "2026-12-16T10:00:00.000Z", ended: "2026-12-16T10:01:00.000Z", ...over });
 const run = (nodes: QuestNode[], end: ExpNode["end"] = null): ExpNode => ({ kind: "exp", id: "e1", expId: "run-1", task: "Look it up", source: "user", followUp: false,
   attachments: [], time: "10:00", nodes, end });
-const show = (q: QuestNode, exp: ExpNode) => render(<RunOf.Provider value={exp}><LogRow quest={q}><p>what it did</p></LogRow></RunOf.Provider>);
+const show = (q: QuestNode, exp: ExpNode) => render(<RunOf.Provider value={exp}><LogRow quest={q} view={() => <p>what it did</p>} /></RunOf.Provider>);
 const retry = () => screen.queryByRole("button", { name: "Send step 1 again" });
 
 test("a failed step in a run that's going: its retry sends it again inside the run, and goes", async () => {

@@ -11,17 +11,16 @@
 // number, if the answer gave one, is scrolled to and marked): a file in a linked folder, or one
 // the camp keeps itself, such as a crew member's output or a wiki page.
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, errorText, treeImageUrl, treeQuery, treeVideoUrl } from "../services/api.service.ts";
 import { languageOf, useHighlighter } from "../utils/code.ts";
 import { sideBySide } from "../utils/diff.ts";
 import { DiffTable } from "./DiffTable.tsx";
-import { cx } from "../utils/format.ts";
 import type { FilePreview } from "../types/camp.ts";
+import { Banner, Button, Dot, Facts, ImageViewer, Sheet, Tabs } from "../parts/parts.tsx";
 import { Markdown } from "./Markdown.tsx";
-import { Icon } from "./bits.tsx";
-import { CAMP_FILES, isImage, kindOf, refOf, sizeText, type FileRoot } from "./Files.tsx";
-import { Dialog } from "./Dialog.tsx";
+import { CAMP_FILES, refOf, sizeText, type FileRoot } from "./Files.tsx";
+import { Layer } from "./Dialog.tsx";
 import { FileEditor } from "./FileEditor.tsx";
 
 import { w } from "../utils/words.ts";
@@ -35,8 +34,6 @@ export function frontMatter(text: string): { meta: [string, string][]; body: str
   return { meta, body: text.slice(m[0].length) };
 }
 type Mode = "read" | "file" | "changes";
-
-const LINE = 19.5; // one line of code, in pixels: 13px at 1.5 (see .file-text)
 
 // changes: open at what's different since the last commit (from the list of changed files).
 // onSaved: the file was written, so whatever lists it (the tree's change marks) can read again.
@@ -77,20 +74,24 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
   const [trouble, setTrouble] = useState<{ error: string; now?: FilePreview } | null>(null);
   // What was asked for (closing, a mention) while changes were unsaved, held until you say.
   const [held, setHeld] = useState<{ then: () => void } | null>(null);
+  // A picture's size, for the viewer's foot as the card has it ("1280 × 720"), read once the picture loads.
+  const imageSrc = file && "image" in file ? treeImageUrl(root.link, root.path, rel) : null;
+  const [imageSize, setImageSize] = useState("");
+  useEffect(() => {
+    setImageSize("");
+    if (!imageSrc) return;
+    const img = new Image();
+    img.onload = () => setImageSize(`${img.naturalWidth} \u00d7 ${img.naturalHeight}`);
+    img.src = imageSrc;
+    return () => { img.onload = null; };
+  }, [imageSrc]);
 
   const lines = useMemo(() => (current !== null ? current.replace(/\n$/, "").split("\n") : null), [current]);
   // The code, coloured by its language (told from the file's name), where it's one we know.
   const language = lines ? languageOf(rel) : null;
   const highlighter = useHighlighter(!!language);
-  const coloured = useMemo(() => (lines && highlighter && !editable ? highlighter.colourCode(lines.join("\n"), rel) : null), [lines, rel, highlighter, editable]);
-  const kind = `fk-${kindOf(rel.split("/").pop() ?? rel, false)}`;
   // The line an answer pointed at stays marked until you change the file under it.
   const marked = line && lines && !dirty && line >= 1 && line <= lines.length ? line : 0;
-
-  // Opened at a line: bring it a little below the top.
-  useEffect(() => {
-    if (marked && !changes && body.current) body.current.scrollTop = Math.max(0, (marked - 4) * LINE);
-  }, [marked, changes, file]);
 
   const page = useMemo(() => (markdown && current !== null ? frontMatter(current) : null), [current, markdown]);
   // What changed is read the first time it's asked for (a tab, or being opened at it).
@@ -126,9 +127,19 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
   function takeTheirs(now: FilePreview) { setFile(now); setDiff(null); revert(); }
   // Closing or mentioning takes the viewer away: with changes unsaved, that waits to be told.
   const ask = (then: () => void) => { if (dirty) setHeld({ then }); else then(); };
-  function onKeys(ev: KeyboardEvent<HTMLElement>) {
-    if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key.toLowerCase() === "s") { ev.preventDefault(); if (dirty) void save(); }
-  }
+  // ⌘S (Ctrl+S) saves, from anywhere in the viewer.
+  const saveKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
+  saveKeys.current = (ev) => {
+    if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.key.toLowerCase() !== "s") return;
+    if (!body.current?.closest('[role="dialog"]')?.contains(ev.target as Node)) return;
+    ev.preventDefault();
+    if (dirty) void save();
+  };
+  useEffect(() => {
+    const keys = (ev: KeyboardEvent) => saveKeys.current(ev);
+    document.addEventListener("keydown", keys);
+    return () => document.removeEventListener("keydown", keys);
+  }, []);
   // Leaving the page altogether with changes unsaved: the browser asks.
   useEffect(() => {
     if (!dirty) return;
@@ -141,78 +152,73 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
     try { await navigator.clipboard.writeText(file?.abs ?? ref); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* no clipboard here */ }
   }
 
+  const close = () => ask(onClose);
+  const tabs = lines ? [
+    ...(markdown ? [{ id: "read", label: <span title="The page, laid out to read">Read</span> }] : []),
+    { id: "file", label: <span title={markdown ? "The file as it's written, with line numbers" : undefined}>{markdown ? "Source" : "File"}</span> },
+    ...(tracked ? [{ id: "changes", label: <span title="What's different since the last commit">Changes</span> }] : []),
+  ] : null;
+  const shownAs = changes ? "changes" : mode === "changes" ? "" : mode;
+
   return (
-    <Dialog className="drawer file-view" backdropClass="file-fly-backdrop" label={ref} onClose={() => ask(onClose)} onKeyDown={onKeys}>
-        <header className={cx("file-head", kind)}>
-          <Icon name={isImage(rel) ? "image" : "file"} />
-          <b title={file?.abs}>{ref}</b>
-          {dirty && <span className="file-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes" />}
-          {file && <small>{language && highlighter ? `${language.name} · ` : ""}{sizeText(file.size)}{lines ? ` · ${lines.length} ${lines.length === 1 ? "line" : "lines"}` : ""}</small>}
-          {lines && (
-            <div className="file-tabs" role="tablist" aria-label="What to show">
-              {markdown && <button type="button" role="tab" aria-selected={mode === "read"} title="The page, laid out to read" onClick={() => show("read")}>Read</button>}
-              <button type="button" role="tab" aria-selected={mode === "file"} title={markdown ? "The file as it's written, with line numbers" : undefined} onClick={() => show("file")}>{markdown ? "Source" : "File"}</button>
-              {tracked && <button type="button" role="tab" aria-selected={changes} title="What's different since the last commit" onClick={() => show("changes")}>Changes</button>}
-            </div>
-          )}
-          <button type="button" className="hist-icon" aria-label="Close the file" title="Close (Esc)" onClick={() => ask(onClose)}>×</button>
-        </header>
+    <Layer className="file-layer">
+      <Sheet modal width={1120} no="File" onClose={close} closeLabel="Close the file" closeTitle="Close (Esc)"
+        title={<span title={file?.abs}>{ref}</span>}
+        meta={file ? [language && highlighter ? language.name : null, sizeText(file.size), lines ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}` : null].filter((m): m is string => !!m) : undefined}
+        actions={dirty ? <span className="file-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes"><Dot color="var(--accent)" /></span> : undefined}
+        tabs={tabs ? <Tabs label="What to show" tabs={tabs} value={shownAs} onChange={(id) => show(id as Mode)} /> : undefined}
+        foot={held ? (
+          <>
+            <span className="file-unsaved">This file has changes you haven't saved.</span>
+            <Button onClick={() => setHeld(null)}>Keep editing</Button>
+            <Button onClick={() => { setHeld(null); revert(); held.then(); }}>Discard them</Button>
+            <Button variant="primary" disabled={saving} onClick={async () => { if (await save()) held.then(); setHeld(null); }}>{saving ? "Saving…" : "Save"}</Button>
+          </>
+        ) : (
+          <>
+            {dirty ? <span className="file-unsaved">Unsaved changes</span>
+              : away && tracked && base !== null && <span className="file-unsaved">Files are edited on the {w("camp")}'s own machine.</span>}
+            <Button onClick={copy} disabled={!file}>{copied ? "Copied" : "Copy path"}</Button>
+            <Button variant={dirty ? "outline" : "primary"} onClick={() => ask(() => onMention(ref))}>Mention in message</Button>
+            {dirty && <Button onClick={revert}>Revert</Button>}
+            {dirty && <Button variant="primary" disabled={saving} title="Save (⌘S)" onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>}
+          </>
+        )}>
         {trouble && (
-          <div className="file-trouble" role="alert">
-            <span>{trouble.now ? "This file changed on disk since you opened it, so your changes weren't saved." : trouble.error}</span>
-            {trouble.now && <button type="button" className="btn" onClick={() => takeTheirs(trouble.now!)}>Load it as it is now</button>}
-            {trouble.now && <button type="button" className="btn" onClick={() => void save(true)}>Save mine over it</button>}
-          </div>
+          <Banner tone="bad" title={trouble.now ? "This file changed on disk since you opened it, so your changes weren't saved." : trouble.error}
+            actions={trouble.now && (
+              <>
+                <Button small onClick={() => takeTheirs(trouble.now!)}>Load it as it is now</Button>
+                <Button small onClick={() => void save(true)}>Save mine over it</Button>
+              </>
+            )} />
         )}
-        <div className="file-body" ref={body}>
-          {error ? <div className="form-error" role="alert">{error}</div>
-            : !file ? <div className="ft-note">Loading…</div>
+        <div className="file-shown" ref={body}>
+          {error ? <Banner tone="bad" title={error} />
+            : !file ? <p className="ft-note">Loading…</p>
             : changes ? (
-              !diff ? <div className="ft-note">Loading…</div>
-                : !rows.length ? <div className="ft-note">{diff.untracked ? "This file is new and too large to lay out here." : "Nothing has changed in this file since the last commit."}</div>
-                : (
-                  <DiffTable rows={rows} layout="split" className="" label={diff.untracked ? "A new file: every line is added" : "Changes since the last commit, old beside new"} />
-                )
+              <DiffTable path={ref} rows={rows} layout="split" label={diff?.untracked ? "A new file: every line is added" : "Changes since the last commit, old beside new"}>
+                {!diff ? "Loading…"
+                  : !rows.length ? (diff.untracked ? "This file is new and too large to lay out here." : "Nothing has changed in this file since the last commit.")
+                  : undefined}
+              </DiffTable>
             )
             : mode === "read" && page ? (
               <article className="file-page">
-                {page.meta.length > 0 && <dl className="file-meta">{page.meta.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
-                {page.body.trim() ? <Markdown text={page.body} /> : <div className="ft-note">This page is empty.</div>}
+                {page.meta.length > 0 && <Facts items={page.meta} />}
+                {page.body.trim() ? <Markdown text={page.body} /> : <p className="ft-note">This page is empty.</p>}
               </article>
             )
-            : editable && current !== null ? <FileEditor rel={rel} text={current} onChange={setDraft} highlighter={highlighter} marked={marked} lineHeight={LINE} />
-            : lines ? (
-              <div className="file-text">
-                {marked > 0 && <div className="file-mark" style={{ top: 10 + (marked - 1) * LINE }} aria-hidden="true" />}
-                <pre className="file-nums" aria-hidden="true">{lines.map((_, i) => i + 1).join("\n")}</pre>
-                {coloured !== null
-                  ? <pre className="file-code hljs" dangerouslySetInnerHTML={{ __html: coloured }} />
-                  : <pre className="file-code">{lines.join("\n")}</pre>}
-              </div>
+            : current !== null ? <FileEditor rel={rel} text={current} onChange={editable ? setDraft : undefined} highlighter={highlighter} marked={marked} />
+            : "image" in file || "video" in file ? (
+              // A picture or a film in the catalog's viewer: zoom and fit for a picture, its name at the foot.
+              <ImageViewer label={rel} index={0} items={["image" in file
+                ? { src: treeImageUrl(root.link, root.path, rel), alt: rel, caption: rel.split("/").pop(), meta: imageSize || undefined }
+                : { src: treeVideoUrl(root.link, root.path, rel), alt: rel, kind: "video", caption: rel.split("/").pop() }]} />
             )
-            : "image" in file ? <img className="file-image" alt={rel} src={treeImageUrl(root.link, root.path, rel)} />
-            : "video" in file ? <video className="file-video" controls preload="metadata" aria-label={rel} src={treeVideoUrl(root.link, root.path, rel)} />
-            : <div className="ft-note">{"tooLarge" in file ? `This file is ${sizeText(file.size)}, too large to show here.` : "This isn't a text file, so there's nothing to show."} The {w("crew")} can still read it.</div>}
+            : <p className="ft-note">{"tooLarge" in file ? `This file is ${sizeText(file.size)}, too large to show here.` : "This isn't a text file, so there's nothing to show."} The {w("crew")} can still read it.</p>}
         </div>
-        <div className="dialog-actions">
-          {held ? (
-            <>
-              <span className="file-unsaved">This file has changes you haven't saved.</span>
-              <button type="button" className="btn" onClick={() => setHeld(null)}>Keep editing</button>
-              <button type="button" className="btn" onClick={() => { setHeld(null); revert(); held.then(); }}>Discard them</button>
-              <button type="button" className="btn primary" disabled={saving} onClick={async () => { if (await save()) held.then(); setHeld(null); }}>{saving ? "Saving…" : "Save"}</button>
-            </>
-          ) : (
-            <>
-              {dirty ? <span className="file-unsaved">Unsaved changes</span>
-                : away && tracked && base !== null && <span className="file-unsaved">Files are edited on the {w("camp")}'s own machine.</span>}
-              <button type="button" className="btn" onClick={copy} disabled={!file}>{copied ? "Copied" : "Copy path"}</button>
-              <button type="button" className={cx("btn", !dirty && "primary")} onClick={() => ask(() => onMention(ref))}>Mention in message</button>
-              {dirty && <button type="button" className="btn" onClick={revert}>Revert</button>}
-              {dirty && <button type="button" className="btn primary" disabled={saving} title="Save (⌘S)" onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>}
-            </>
-          )}
-        </div>
-    </Dialog>
+      </Sheet>
+    </Layer>
   );
 }

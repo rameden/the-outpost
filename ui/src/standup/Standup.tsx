@@ -38,6 +38,7 @@ import {
   type StandupNote,
 } from "../stores/standup.store.ts";
 import type { CampState, Standup as StandupData, StandupPerson, StandupTicket } from "../types/camp.ts";
+import { Banner, Button, EmptyState, IconButton, Input, Toast, Toaster } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import { AllView } from "./AllView.tsx";
 import { OpenWork } from "./OpenWork.tsx";
@@ -108,6 +109,10 @@ type AssignNotice =
       key: string;
       currentName: string | null;
     };
+
+// What an assign came to stays, with its Undo, until the next assign or the next person:
+// the catalog's Toast goes by itself after its life, so it is given a day.
+const TOLD_STAYS = 24 * 60 * 60 * 1000;
 
 function classifyInitialError(err: unknown): Exclude<LoadState, { kind: "loading" | "ready" }> {
   const message = errorText(err);
@@ -781,6 +786,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     }
   };
 
+  const clearNotice = useCallback(() => setNotice(null), []);
+  const clearPopBlocked = useCallback(() => setPopBlocked(false), []);
+
   const openWorkProps = {
     tickets: data?.tickets ?? [],
     people,
@@ -790,28 +798,26 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     onAssign: handleAssign,
     onPickPerson: viewAll ? setAllAssignId : undefined,
   };
-  // What an assign or an undo came to: said beside Open work, wherever that is.
+  // What an assign or an undo came to: said in the corner of the window Open work is in.
   const told = notice && notice.kind === "assigned" ? (
-    <div className="su-told" role="status" aria-live="polite">
-      <span><b>{notice.key}</b> assigned to <b>{notice.personName}</b></span>
-      <button type="button" disabled={notice.pending} onClick={handleUndo}>Undo</button>
-    </div>
+    <Toast
+      title={`${notice.key} assigned to ${notice.personName}`}
+      action={<Button small variant="quiet" disabled={notice.pending} onClick={handleUndo}>Undo</Button>}
+      life={TOLD_STAYS}
+      onClose={clearNotice}
+    />
   ) : notice && notice.kind === "error" ? (
-    <div className="su-told su-told-err" role="alert">
-      <span>
-        {notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}
-        <b>{notice.key}</b>: {notice.message}
-      </span>
-      <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
-    </div>
+    <Toast
+      tone="bad"
+      title={`${notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}${notice.key}: ${notice.message}`}
+      onClose={clearNotice}
+    />
   ) : notice && notice.kind === "changed" ? (
-    <div className="su-told su-told-err" role="alert">
-      <span>
-        Didn't undo <b>{notice.key}</b>: it changed in Jira since you assigned it.{" "}
-        {notice.currentName ? <><b>{notice.currentName}</b> has it now.</> : <>Nobody has it now.</>}
-      </span>
-      <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
-    </div>
+    <Toast
+      tone="bad"
+      title={`Didn't undo ${notice.key}: it changed in Jira since you assigned it. ${notice.currentName ? `${notice.currentName} has it now.` : "Nobody has it now."}`}
+      onClose={clearNotice}
+    />
   ) : null;
 
   const prevPerson = clampedAt > 0 ? people[clampedAt - 1] ?? null : null;
@@ -820,18 +826,18 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const navButtons = (
     <>
       {prevPerson && (
-        <button type="button" className="su-btn" onClick={() => go("prev")}>
+        <Button onClick={() => go("prev")}>
           ← {shortName(prevPerson, people)}
-        </button>
+        </Button>
       )}
       {clampedAt < lotIndex ? (
-        <button type="button" className="su-btn su-go" onClick={() => go("next")}>
+        <Button variant="primary" onClick={() => go("next")}>
           {nextPerson ? `Next · ${shortName(nextPerson, people)} →` : "Parking lot →"}
-        </button>
+        </Button>
       ) : (
-        <button type="button" className="su-btn su-go" onClick={onClose}>
+        <Button variant="primary" onClick={onClose}>
           End standup
-        </button>
+        </Button>
       )}
     </>
   );
@@ -889,71 +895,76 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               {readLabel}
             </span>
           )}
-          {load.kind === "ready" && (
-            <>
-              <button
-                type="button"
-                className="su-btn"
-                title="Read Jira again (R)"
-                disabled={load.refreshing}
-                onClick={() => void loadData(true)}
-              >
-                Refresh
-              </button>
-              <button
-                ref={peopleBtnRef}
-                type="button"
-                className="su-btn"
-                aria-expanded={peopleOpen}
-                aria-haspopup="dialog"
-                aria-pressed={peopleOpen}
-                title="Teams on the route, team groups, and order"
-                onClick={() => { setPeopleError(null); setPeopleOpen((o) => !o); }}
-              >
-                Teams
-              </button>
-              {openWorkWindow.out && (
-                <button
-                  type="button"
-                  className="su-btn"
-                  title="Open work is in a window of its own. Click to put it back here."
-                  onClick={openWorkWindow.dock}
+          <span className="su-top-tools">
+            {load.kind === "ready" && (
+              <>
+                <Input
+                  ref={parkRef}
+                  className="su-park"
+                  type="text"
+                  value={parkText}
+                  placeholder="Park a topic…"
+                  aria-label="Park a topic for the parking lot"
+                  onChange={(ev) => setParkText(ev.target.value)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter") {
+                      ev.preventDefault();
+                      parkTopic();
+                    }
+                  }}
+                />
+                <Button
+                  small
+                  icon="refresh"
+                  kbd="R"
+                  aria-label="Refresh"
+                  title="Read Jira again (R)"
+                  disabled={load.refreshing}
+                  onClick={() => void loadData(true)}
                 >
-                  Dock Open work
-                </button>
-              )}
-              <input
-                ref={parkRef}
-                className="su-park"
-                type="text"
-                value={parkText}
-                placeholder="Park a topic…"
-                aria-label="Park a topic for the parking lot"
-                onChange={(ev) => setParkText(ev.target.value)}
-                onKeyDown={(ev) => {
-                  if (ev.key === "Enter") {
-                    ev.preventDefault();
-                    parkTopic();
-                  }
-                }}
-              />
-            </>
-          )}
-          <button type="button" className="su-btn" onClick={onClose}>Close</button>
+                  Refresh
+                </Button>
+                <Button
+                  ref={peopleBtnRef}
+                  small
+                  icon="users"
+                  aria-expanded={peopleOpen}
+                  aria-haspopup="dialog"
+                  aria-pressed={peopleOpen}
+                  title="Teams on the route, team groups, and order"
+                  onClick={() => { setPeopleError(null); setPeopleOpen((o) => !o); }}
+                >
+                  Teams
+                </Button>
+                {openWorkWindow.out && (
+                  <Button
+                    small
+                    title="Open work is in a window of its own. Click to put it back here."
+                    onClick={openWorkWindow.dock}
+                  >
+                    Dock Open work
+                  </Button>
+                )}
+              </>
+            )}
+            <IconButton icon="x" label="Close standup" onClick={onClose} />
+          </span>
         </header>
 
         {load.kind === "ready" && load.refreshError && (
-          <div className="su-banner-err" role="alert">
-            <span>Last read from Jira failed: {load.refreshError}</span>
-            <button type="button" className="su-btn su-btn-sm" onClick={() => void loadData(true)}>Try again</button>
-          </div>
+          <Banner
+            tone="bad"
+            title={`Last read from Jira failed: ${load.refreshError}`}
+            actions={<Button small onClick={() => void loadData(true)}>Try again</Button>}
+          />
         )}
 
         {peopleError && !peopleOpen && (
-          <div className="su-banner-err" role="alert">
-            <span>Couldn&apos;t save standup order: {peopleError}</span>
-            <button type="button" className="su-btn su-btn-sm" onClick={() => setPeopleError(null)}>Dismiss</button>
-          </div>
+          <Banner
+            tone="bad"
+            title={`Couldn't save standup order: ${peopleError}`}
+            actions={<Button small onClick={() => setPeopleError(null)}>Dismiss</Button>}
+          />
         )}
 
         {peopleOpen && data && (
@@ -980,62 +991,61 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
 
         {load.kind === "loading" && (
           <div className="su-state" role="status">
-            <h3>Reading the sprint from Jira…</h3>
-            <p>Fetching the active sprint, board columns, and tickets.</p>
+            <EmptyState title="Reading the sprint from Jira…">Fetching the active sprint, board columns, and tickets.</EmptyState>
           </div>
         )}
 
         {load.kind === "no-jira" && (
           <div className="su-state">
-            <h3>Jira isn&apos;t linked yet</h3>
-            <p>Link your Jira account and pick a board in Settings → Connectors to run standup from here.</p>
-            {onOpenConnectors && (
-              <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
-                Open Settings → Connectors
-              </button>
-            )}
+            <EmptyState
+              title="Jira isn't linked yet"
+              action={onOpenConnectors && <Button onClick={onOpenConnectors}>Open Settings → Connectors</Button>}
+            >
+              Link your Jira account and pick a board in Settings → Connectors to run standup from here.
+            </EmptyState>
           </div>
         )}
 
         {load.kind === "no-board" && (
           <div className="su-state">
-            <h3>No standup board picked</h3>
-            <p>Pick which Jira board to read the active sprint and columns from in Settings → Connectors.</p>
-            {onOpenConnectors && (
-              <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
-                Open Settings → Connectors
-              </button>
-            )}
+            <EmptyState
+              title="No standup board picked"
+              action={onOpenConnectors && <Button onClick={onOpenConnectors}>Open Settings → Connectors</Button>}
+            >
+              Pick which Jira board to read the active sprint and columns from in Settings → Connectors.
+            </EmptyState>
           </div>
         )}
 
         {load.kind === "no-sprint" && (
           <div className="su-state">
-            <h3>No active sprint on this board</h3>
-            <p>{load.message || "Start a sprint in Jira or pick a different board in Settings → Connectors."}</p>
-            <div className="su-state-actions">
-              <button type="button" className="su-btn" onClick={() => void loadData(false)}>Refresh</button>
-              {onOpenConnectors && (
-                <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
-                  Open Settings → Connectors
-                </button>
-              )}
-            </div>
+            <EmptyState
+              title="No active sprint on this board"
+              action={
+                <div className="su-state-actions">
+                  <Button onClick={() => void loadData(false)}>Refresh</Button>
+                  {onOpenConnectors && <Button onClick={onOpenConnectors}>Open Settings → Connectors</Button>}
+                </div>
+              }
+            >
+              {load.message || "Start a sprint in Jira or pick a different board in Settings → Connectors."}
+            </EmptyState>
           </div>
         )}
 
         {load.kind === "error" && (
           <div className="su-state" role="alert">
-            <h3>Couldn&apos;t read the standup from Jira</h3>
-            <p>{load.message}</p>
-            <div className="su-state-actions">
-              <button type="button" className="su-btn su-go" onClick={() => void loadData(false)}>Try again</button>
-              {onOpenConnectors && (
-                <button type="button" className="su-btn" onClick={onOpenConnectors}>
-                  Open Settings → Connectors
-                </button>
-              )}
-            </div>
+            <EmptyState
+              title="Couldn't read the standup from Jira"
+              action={
+                <div className="su-state-actions">
+                  <Button onClick={() => void loadData(false)}>Try again</Button>
+                  {onOpenConnectors && <Button onClick={onOpenConnectors}>Open Settings → Connectors</Button>}
+                </div>
+              }
+            >
+              {load.message}
+            </EmptyState>
           </div>
         )}
 
@@ -1109,20 +1119,24 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                 <OpenWork {...openWorkProps} onPopOut={() => setPopBlocked(!openWorkWindow.popOut())} />
               )}
             </div>
-            {openWorkWindow.out
-              ? openWorkWindow.mount && createPortal(
-                  <>
-                    <OpenWork {...openWorkProps} onDock={openWorkWindow.dock} />
-                    {told}
-                  </>,
-                  openWorkWindow.mount,
-                )
-              : told}
-            {popBlocked && !openWorkWindow.out && (
-              <div className="su-told su-told-err" role="alert">
-                <span>This browser wouldn&apos;t open a new window. Allow pop-ups for this page and try again.</span>
-                <button type="button" onClick={() => setPopBlocked(false)}>Dismiss</button>
-              </div>
+            {openWorkWindow.out && openWorkWindow.mount && createPortal(
+              <>
+                <OpenWork {...openWorkProps} onDock={openWorkWindow.dock} />
+                {told && <Toaster>{told}</Toaster>}
+              </>,
+              openWorkWindow.mount,
+            )}
+            {!openWorkWindow.out && (told || popBlocked) && (
+              <Toaster>
+                {told}
+                {popBlocked && (
+                  <Toast
+                    tone="bad"
+                    title="This browser wouldn't open a new window. Allow pop-ups for this page and try again."
+                    onClose={clearPopBlocked}
+                  />
+                )}
+              </Toaster>
             )}
           </>
         )}

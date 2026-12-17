@@ -14,12 +14,12 @@ const repo = { link: "web", branch: "main", access: "write", worktrees: [wt("cam
 
 // The panel, read as text: each card's name and switch, then its rows (the chosen one ticked), or the line it shows instead.
 function panel() {
-  return [...document.querySelectorAll(".work-card")].map((c) => {
+  return [...document.querySelectorAll(".pc-workcard")].map((c) => {
     const sw = c.querySelector<HTMLInputElement>('[role="switch"]');
-    const rows = [...c.querySelectorAll(".work-choices > .work-row > .work-pick, .work-fixed, .work-card-note")].map((r) =>
+    const rows = [...c.querySelectorAll('[role="radiogroup"] > div > [role="radio"], .work-fixed, .pc-workcard__note')].map((r) =>
       r.matches(".work-fixed") ? [...r.children].map((e) => e.textContent).join(" ")
-        : r.matches(".work-card-note") ? r.textContent
-        : r.querySelector(".work-pick-name")!.textContent + (r.getAttribute("aria-checked") === "true" ? " ✓" : ""));
+        : r.matches(".pc-workcard__note") ? r.textContent
+        : r.textContent!.trim() + (r.getAttribute("aria-checked") === "true" ? " ✓" : ""));
     return [`${c.getAttribute("aria-label")}${sw ? (sw.checked ? " (on)" : " (off)") : ""}`, ...rows].join(" | ");
   });
 }
@@ -32,7 +32,7 @@ function show(onBranch = vi.fn(async () => {}), r: RepoInfo = repo, locked = fal
   const box = screen.getByLabelText("Switch or create a branch in web") as HTMLInputElement;
   return { onBranch, onPick, box };
 }
-const branches = () => within(screen.getByRole("group", { name: "Branches of web" })).getAllByRole("button").map((b) => b.textContent);
+const branches = () => within(screen.getByRole("menu", { name: "Branches of web" })).getAllByRole("menuitem").map((b) => b.textContent);
 
 test("your checkout's branch is switched from behind its name, out of the way until you open it", () => {
   render(<WorkOptions repos={[repo]} choice={{}} locked={false} onPick={() => {}} onBranch={async () => {}} />);
@@ -59,12 +59,12 @@ test("typing in the branch box narrows the branches, and offers to make one that
 
 test("pick a branch to switch to it; a name that isn't there makes the branch", async () => {
   const { onBranch, box } = show();
-  fireEvent.click(screen.getByRole("button", { name: "mp-544" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "mp-544" }));
   expect(onBranch).toHaveBeenLastCalledWith("web", "mp-544", false);
   expect((await screen.findByRole("status")).textContent).toBe("Switched to mp-544.");
 
   fireEvent.change(box, { target: { value: "  mp-777-new  " } });
-  fireEvent.click(screen.getByRole("button", { name: /^Create mp-777-new/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Create mp-777-new/ }));
   expect(onBranch).toHaveBeenLastCalledWith("web", "mp-777-new", true);
   await waitFor(() => expect(box.value).toBe(""));
   expect(screen.getByRole("status").textContent).toBe("Made mp-777-new and switched to it.");
@@ -92,19 +92,19 @@ test("Enter does what you typed: that branch if there is one, a new one if there
 test("when git refuses, it says why, and what you typed stays", async () => {
   const { box } = show(vi.fn(async () => { throw new Error("Your local changes to the following files would be overwritten by checkout: src/app.ts"); }));
   fireEvent.change(box, { target: { value: "rel" } });
-  fireEvent.click(screen.getByRole("button", { name: "release" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "release" }));
   expect((await screen.findByRole("alert")).textContent).toContain("would be overwritten by checkout: src/app.ts");
   expect(box.value).toBe("rel");
 });
 
-const picks = () => within(screen.getByRole("radiogroup", { name: "Worktrees of web" })).getAllByRole("radio").map((b) => b.textContent + (b.getAttribute("aria-checked") === "true" ? " ✓" : ""));
+const picks = () => within(screen.getByRole("menu", { name: "Worktrees of web" })).getAllByRole("menuitemradio").map((b) => b.textContent + (b.getAttribute("aria-checked") === "true" ? " ✓" : ""));
 
 test("worktrees are picked from behind the name beside \"Worktree\", like branches: found by typing, the chosen one first", () => {
   const many = { ...repo, worktrees: ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((n) => wt(`guild/q10${n}`)) } as unknown as RepoInfo;
   const onPick = vi.fn();
   render(<WorkOptions repos={[many]} choice={{ web: "/w/web-quests/guild-q10e" }} locked={false} onPick={onPick} onBranch={async () => {}} />);
   expect(panel()).toEqual(["web | Branch | Worktree ✓"]);
-  expect(screen.queryByRole("radiogroup", { name: "Worktrees of web" })).toBeNull();
+  expect(screen.queryByRole("menu", { name: "Worktrees of web" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Pick or make a worktree of web (now guild/q10e)" }));
   expect(picks()).toEqual(["New worktreeA new branch from main, named for the request", "guild/q10e ✓", "guild/q10a", "guild/q10b", "guild/q10c", "guild/q10d", "guild/q10f", "guild/q10g", "guild/q10h"]);
   expect(screen.getByText("1 more: type to narrow them down.")).toBeTruthy();
@@ -112,9 +112,9 @@ test("worktrees are picked from behind the name beside \"Worktree\", like branch
   expect(document.activeElement).toBe(box);
   fireEvent.change(box, { target: { value: "q10b" } });
   expect(picks()).toEqual(["Create q10bA new worktree and branch from main", "guild/q10b"]);
-  fireEvent.click(screen.getByRole("radio", { name: "guild/q10b" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "guild/q10b" }));
   expect(onPick).toHaveBeenLastCalledWith("web", "/w/web-quests/guild-q10b");
-  expect(screen.queryByRole("radiogroup", { name: "Worktrees of web" })).toBeNull(); // picked: the box closes
+  expect(screen.queryByRole("menu", { name: "Worktrees of web" })).toBeNull(); // picked: the box closes
 });
 
 test("typing a name that isn't a worktree makes a new one by that name; Enter picks a worktree by its branch", () => {
@@ -154,7 +154,7 @@ test("on a follow-up there are no choices it can't make: where it works is said 
   const { onBranch } = show(undefined, repo, true);
   expect(screen.queryByRole("radio")).toBeNull();
   expect(panel()).toEqual(["web (on) | Branch main"]);
-  fireEvent.click(screen.getByRole("button", { name: "release" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "release" }));
   expect(onBranch).toHaveBeenLastCalledWith("web", "release", false);
 });
 

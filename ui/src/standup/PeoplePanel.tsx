@@ -11,11 +11,10 @@ import {
   useState,
   type DragEvent,
   type FormEvent,
-  type KeyboardEvent,
 } from "react";
 import { Icon } from "../components/bits.tsx";
-import { usePopover } from "../hooks/usePopover.ts";
 import { errorText } from "../services/api.service.ts";
+import { Banner, Button, Count, Dot, Field, IconButton, Input, Menu, MenuItem, MenuSeparator, Popover, Select } from "../parts/parts.tsx";
 import { searchStandupPeople } from "../services/standup.service.ts";
 import {
   SUGGESTED_STANDUP_GROUPS,
@@ -45,122 +44,43 @@ interface GroupMenuProps {
   onDelete: () => void;
 }
 
-// Per-group "⋯" overflow menu (same pattern as History.tsx's Menu using usePopover).
-// Captures Escape while open so pressing Escape closes only this menu and returns focus
-// to its trigger without dismissing the Teams dialog.
+// Per-group "⋯" overflow menu: the catalog's Menu in a Popover. Escape closes only this menu and
+// returns focus to its trigger, without dismissing the Teams dialog.
 function GroupMenu({
   group,
   onToggleLock,
   onRename,
   onDelete,
 }: GroupMenuProps) {
-  const { open, setOpen, box } = usePopover();
+  const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onCaptureKey = (ev: globalThis.KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
-    document.addEventListener("keydown", onCaptureKey, true);
-    return () => document.removeEventListener("keydown", onCaptureKey, true);
-  }, [open, setOpen]);
-
-  const onMenuKeyDown = (ev: KeyboardEvent<HTMLDivElement>) => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      setOpen(false);
-      triggerRef.current?.focus();
-      return;
-    }
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key)) return;
-    const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>(
-      '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)',
-    ) ?? [])];
-    if (items.length === 0) return;
-    ev.preventDefault();
-    const cur = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = ev.key === "Home"
-      ? 0
-      : ev.key === "End"
-        ? items.length - 1
-        : ev.key === "ArrowDown"
-          ? (cur + 1) % items.length
-          : (cur - 1 + items.length) % items.length;
-    items[next]?.focus();
-  };
-
-  const close = () => setOpen(false);
 
   return (
-    <span className="su-group-menu" ref={box}>
-      <button
+    <span className="su-group-menu" onClick={(ev) => ev.stopPropagation()}>
+      <IconButton
         ref={triggerRef}
-        type="button"
-        className="su-group-more"
-        aria-label={`Options for ${group.name}`}
-        title={`Options for ${group.name}`}
+        icon="more"
+        label={`Options for ${group.name}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={(ev) => {
-          ev.stopPropagation();
-          setOpen((v) => !v);
-        }}
-      >
-        ⋯
-      </button>
-      {open && (
-        <div
-          ref={menuRef}
-          className="su-group-pop"
-          role="menu"
-          aria-label={`${group.name} options`}
-          onClick={(ev) => ev.stopPropagation()}
-          onKeyDown={onMenuKeyDown}
-        >
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={group.pinLast}
+        on={open}
+        onClick={() => setOpen((v) => !v)}
+      />
+      <Popover open={open} onClose={() => setOpen(false)} anchor={triggerRef} placement="bottom-end">
+        <Menu label={`${group.name} options`}>
+          <MenuItem
+            checked={group.pinLast}
+            check
             title="Keep this team at its current position when shuffling"
-            onClick={() => {
-              close();
-              onToggleLock();
-            }}
+            onClick={onToggleLock}
           >
-            <span className="su-menu-check" aria-hidden="true">{group.pinLast ? "✓" : ""}</span>
-            <span>Lock position</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              close();
-              onRename();
-            }}
-          >
-            Rename…
-          </button>
-          <div className="su-pop-sep" role="separator" />
-          <button
-            type="button"
-            role="menuitem"
-            className="danger"
-            onClick={() => {
-              close();
-              onDelete();
-            }}
-          >
-            Delete
-          </button>
-        </div>
-      )}
+            Lock position
+          </MenuItem>
+          <MenuItem onClick={onRename}>Rename…</MenuItem>
+          <MenuSeparator />
+          <MenuItem danger onClick={onDelete}>Delete</MenuItem>
+        </Menu>
+      </Popover>
     </span>
   );
 }
@@ -399,7 +319,7 @@ export function PeoplePanel({
         </span>
         <span className="su-people-controls">
           {groupsState.groups.length > 0 && (
-            <select
+            <Select
               className="su-people-group-select"
               aria-label={`Group for ${person.name}`}
               value={assigned}
@@ -409,29 +329,28 @@ export function PeoplePanel({
               {groupsState.groups.map((g) => (
                 <option key={g.id} value={g.id}>{g.name}</option>
               ))}
-            </select>
+            </Select>
           )}
-          <button
-            type="button"
-            className="su-btn su-btn-sm"
+          <Button
+            small
             aria-label={`Hide ${person.name}`}
             disabled={saving}
             onClick={() => onHide(person)}
           >
             Hide
-          </button>
+          </Button>
         </span>
       </li>
     );
   };
 
   return (
-    <div className="popover su-people" role="dialog" aria-label="Teams on the route">
+    <div className="su-people" role="dialog" aria-label="Teams on the route">
       <div className="su-people-head">
         <h3>Teams on the route</h3>
-        <button type="button" className="su-btn su-btn-sm" onClick={onClose}>Done</button>
+        <Button small onClick={onClose}>Done</Button>
       </div>
-      {error && <p className="su-people-err" role="alert">{error}</p>}
+      {error && <Banner tone="bad" title={error} />}
 
       <div className="su-people-sec" aria-label="Team groups">
         <div className="su-people-label">Team groups ({groupsState.groups.length})</div>
@@ -439,22 +358,21 @@ export function PeoplePanel({
           <div className="su-group-seeds" role="group" aria-label="Suggested team groups">
             <span className="su-people-note">Suggestions:</span>
             {remainingSuggestions.map((name) => (
-              <button
+              <Button
                 key={name}
-                type="button"
-                className="su-btn su-btn-sm su-group-seed"
+                small
                 onClick={() => {
                   setGroupError(null);
                   onCreateGroup(name);
                 }}
               >
                 + {name}
-              </button>
+              </Button>
             ))}
           </div>
         )}
         <form className="su-group-add" onSubmit={submitNewGroup}>
-          <input
+          <Input
             className="su-people-input"
             type="text"
             aria-label="New group name"
@@ -466,9 +384,9 @@ export function PeoplePanel({
               if (groupError) setGroupError(null);
             }}
           />
-          <button type="submit" className="su-btn su-btn-sm">Add group</button>
+          <Button type="submit" small>Add group</Button>
         </form>
-        {groupError && <p className="su-people-err" role="alert">{groupError}</p>}
+        {groupError && <Banner tone="bad" title={groupError} />}
         {groupsState.groups.length === 0 ? (
           <p className="su-people-note">No groups yet. Groups keep teammates together on the route and when shuffling.</p>
         ) : (
@@ -541,10 +459,10 @@ export function PeoplePanel({
                   }}
                 >
                   {!isRenaming && <span className="su-drag-handle" aria-hidden="true">⋮⋮</span>}
-                  <span className="su-group-dot" aria-hidden="true" />
+                  <Dot color="var(--su-dot, var(--su-g))" />
                   {isRenaming ? (
                     <>
-                      <input
+                      <Input
                         className="su-people-input su-group-rename-input"
                         type="text"
                         aria-label={`Rename ${group.name}`}
@@ -568,20 +486,12 @@ export function PeoplePanel({
                         }}
                       />
                       <span className="su-people-actions">
-                        <button
-                          type="button"
-                          className="su-btn su-btn-sm"
-                          onClick={() => commitRename(group.id)}
-                        >
+                        <Button small onClick={() => commitRename(group.id)}>
                           Save
-                        </button>
-                        <button
-                          type="button"
-                          className="su-btn su-btn-sm"
-                          onClick={() => { setRenamingId(null); setGroupError(null); }}
-                        >
+                        </Button>
+                        <Button small onClick={() => { setRenamingId(null); setGroupError(null); }}>
                           Cancel
-                        </button>
+                        </Button>
                       </span>
                     </>
                   ) : (
@@ -592,7 +502,7 @@ export function PeoplePanel({
                           <Icon name="lock" />
                         </span>
                       )}
-                      <span className="su-group-count" title={`${count} visible on route`}>{count}</span>
+                      <span title={`${count} visible on route`}><Count>{count}</Count></span>
                       <GroupMenu
                         group={group}
                         onToggleLock={() => onToggleGroupPinLast(group.id, !group.pinLast)}
@@ -696,7 +606,7 @@ export function PeoplePanel({
                     onDragEnd={groupId !== null ? clearGroupDrag : undefined}
                   >
                     {groupId !== null && <span className="su-drag-handle" aria-hidden="true">⋮⋮</span>}
-                    <span className="su-group-dot" aria-hidden="true" />
+                    <Dot color="var(--su-dot, var(--su-g))" />
                     <span className="su-people-group-name">{run.name}</span>
                     {run.locked && (
                       <span className="su-lock-icon" title="Position locked on shuffle" aria-label="Position locked">
@@ -738,7 +648,7 @@ export function PeoplePanel({
                 }}
               >
                 <div className="su-people-group-head">
-                  <span className="su-group-dot" aria-hidden="true" />
+                  <Dot color="var(--su-dot, var(--su-g))" />
                   <span className="su-people-group-name">{UNGROUPED_LABEL}</span>
                 </div>
                 <p className="su-people-note su-drop-empty">Drag a teammate here to ungroup.</p>
@@ -761,15 +671,14 @@ export function PeoplePanel({
               return (
                 <li key={id}>
                   <span className="su-people-name su-people-muted" title={name}>{name}</span>
-                  <button
-                    type="button"
-                    className="su-btn su-btn-sm"
+                  <Button
+                    small
                     aria-label={`Show ${name}`}
                     disabled={saving}
                     onClick={() => onUnhide(id)}
                   >
                     Show
-                  </button>
+                  </Button>
                 </li>
               );
             })}
@@ -778,16 +687,16 @@ export function PeoplePanel({
       )}
 
       <div className="su-people-sec">
-        <label className="su-people-label" htmlFor="su-add-person">Add someone from Jira</label>
-        <input
-          id="su-add-person"
-          className="su-people-input"
-          type="search"
-          value={query}
-          placeholder="Search assignable people…"
-          onChange={(ev) => setQuery(ev.target.value)}
-        />
-        {searchError && <p className="su-people-err" role="alert">{searchError}</p>}
+        <Field label="Add someone from Jira">
+          <Input
+            className="su-people-input"
+            type="search"
+            value={query}
+            placeholder="Search assignable people…"
+            onChange={(ev) => setQuery(ev.target.value)}
+          />
+        </Field>
+        {searchError && <Banner tone="bad" title={searchError} />}
         {searching ? (
           <p className="su-people-note">Searching Jira…</p>
         ) : addable.length === 0 ? (
@@ -800,15 +709,14 @@ export function PeoplePanel({
               <li key={person.id}>
                 <span className="su-mini-badge" aria-hidden="true">{person.initials}</span>
                 <span className="su-people-name" title={person.name}>{person.name}</span>
-                <button
-                  type="button"
-                  className="su-btn su-btn-sm"
+                <Button
+                  small
                   aria-label={`Add ${person.name}`}
                   disabled={saving}
                   onClick={() => onAdd(person)}
                 >
                   Add
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

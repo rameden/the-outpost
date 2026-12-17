@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, Proposal } from "../types/camp.ts";
+import { Banner, Button, SettingsNote, SettingsSub } from "../parts/parts.tsx";
 import { dateTime, timeOfDay } from "../utils/format.ts";
 
 type Auto = NonNullable<CampState["memoryAuto"]>;
@@ -31,14 +32,14 @@ export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => voi
   const live = auto.changes.filter((c) => !c.undone).length;
   return (
     <section className="upkeep-strip" aria-label="Changed on its own">
-      <h4 className="set-sub">Changed on its own <span className="meta">last 7 days{live ? ` · ${live}` : ""}</span></h4>
-      {auto.setting === "off" && <p className="set-note">Changes on their own are off in Settings → Memory: everything asks you.</p>}
+      <SettingsSub>Changed on its own <span className="meta">last 7 days{live ? ` · ${live}` : ""}</span></SettingsSub>
+      {auto.setting === "off" && <SettingsNote>Changes on their own are off in Settings → Memory: everything asks you.</SettingsNote>}
       {auto.breakers.length > 0 && (
         <ul className="upkeep-list" aria-label="Asking again">
           {auto.breakers.map((b) => (
             <li key={b.key}>
               <span><b>{b.says}</b> <span className="meta">ask you again: you undid or turned down two of them this week.</span></span>
-              <button type="button" className="btn small" disabled={!!busy} onClick={() => void act(b.key, "/api/memory/auto/raise", { key: b.key })}>Let it act on its own again</button>
+              <Button small disabled={!!busy} onClick={() => void act(b.key, "/api/memory/auto/raise", { key: b.key })}>Let it act on its own again</Button>
             </li>
           ))}
         </ul>
@@ -49,8 +50,8 @@ export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => voi
             <li key={h.id}>
               <span>{h.says} <span className="meta">· {h.name} · applies {when(h.until)} unless you say no</span></span>
               <span className="upkeep-acts">
-                <button type="button" className="btn small" disabled={!!busy} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "dismiss" })}>Stop it</button>
-                <button type="button" className="linkish" disabled={!!busy} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "approve" })}>Apply now</button>
+                <Button small disabled={!!busy} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "dismiss" })}>Stop it</Button>
+                <Button variant="quiet" small disabled={!!busy} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "approve" })}>Apply now</Button>
               </span>
             </li>
           ))}
@@ -62,12 +63,12 @@ export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => voi
             <li key={c.id} className={c.undone ? "undone" : undefined}>
               <span>{c.says} <span className="meta">· {c.name} · {when(c.time)}{c.how === "unvetoed" ? ", after 24 hours with no veto" : ""}</span></span>
               {c.undone ? <span className="meta">Undone{c.skillLeft ? `: ${c.skillLeft}` : ""}</span>
-                : <button type="button" className="btn small" disabled={!!busy} aria-label={`Undo: ${c.says}`} onClick={() => void act(c.id, "/api/memory/auto/undo", { id: c.id })}>{busy === c.id ? "Undoing…" : "Undo"}</button>}
+                : <Button small disabled={!!busy} aria-label={`Undo: ${c.says}`} onClick={() => void act(c.id, "/api/memory/auto/undo", { id: c.id })}>{busy === c.id ? "Undoing…" : "Undo"}</Button>}
             </li>
           ))}
         </ul>
       )}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </section>
   );
 }

@@ -5,7 +5,7 @@ import { outpostName } from "../config/outpost.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { tryIt } from "../components/StatusLine.tsx";
-import { Row } from "./Row.tsx";
+import { Button, Input, SettingRow, TextArea, Toggle } from "../parts/parts.tsx";
 
 // This outpost's name: "Outpost <name>" in the header, the tab's title and notifications. Kept in
 // camp/outpost.json; the folder it lives in stays where it is.
@@ -26,13 +26,13 @@ function OutpostName({ S, refresh }: { S: CampState; refresh: () => void }) {
     } catch (e) { setNote(errorText(e)); }
   };
   return (
-    <Row label="Outpost name" help={<>Shown under "Outpost" in the header and in the tab's title, notifications and the theme packs' places, so you can tell your outposts apart (say, Work and Home). Letters, digits and spaces, up to 24 characters. Kept in <code>camp/outpost.json</code>.</>}>
-      <form className="inline-form" onSubmit={save}>
-        <input aria-label="Outpost name" value={name} maxLength={24} onChange={(ev) => { setName(ev.target.value); setNote(""); }} />
-        <button className="btn small primary" type="submit" disabled={!name.trim() || name.trim() === now}>Save</button>
+    <SettingRow label="Outpost name" help={<>Shown under "Outpost" in the header and in the tab's title, notifications and the theme packs' places, so you can tell your outposts apart (say, Work and Home). Letters, digits and spaces, up to 24 characters. Kept in <code>camp/outpost.json</code>.</>}>
+      <form onSubmit={save}>
+        <Input aria-label="Outpost name" value={name} maxLength={24} onChange={(ev) => { setName(ev.target.value); setNote(""); }} />
+        <Button small variant="primary" type="submit" disabled={!name.trim() || name.trim() === now}>Save</Button>
         {note && <span className="meta" role="status"> {note}</span>}
       </form>
-    </Row>
+    </SettingRow>
   );
 }
 
@@ -56,17 +56,17 @@ function OutpostDescription({ S, refresh }: { S: CampState; refresh: () => void 
     } catch (e) { setNote(errorText(e)); }
   };
   return (
-    <Row label="What this outpost is for" wide help={<>A sentence or three the whole {w("crew")} reads before every request, such as who it's for and what's off limits. Anything true of only one project belongs in that project instead. The star chart shows it too. Up to {DESCRIPTION_MAX} characters.</>}>
+    <SettingRow label="What this outpost is for" wide help={<>A sentence or three the whole {w("crew")} reads before every request, such as who it's for and what's off limits. Anything true of only one project belongs in that project instead. The star chart shows it too. Up to {DESCRIPTION_MAX} characters.</>}>
       <form className="outpost-about" onSubmit={save}>
-        <textarea aria-label="What this outpost is for" rows={3} maxLength={DESCRIPTION_MAX} value={text} placeholder="Work: the payments team at Acme. Jira project PAY. Never touch personal repos."
+        <TextArea aria-label="What this outpost is for" rows={3} maxLength={DESCRIPTION_MAX} value={text} placeholder="Work: the payments team at Acme. Jira project PAY. Never touch personal repos."
           onChange={(ev) => { setText(ev.target.value); setNote(""); }} />
-        <div className="inline-form">
-          <button className="btn small primary" type="submit" disabled={text.trim() === now}>Save</button>
+        <div className="pc-setrow__form">
+          <Button small variant="primary" type="submit" disabled={text.trim() === now}>Save</Button>
           <span className="meta">{text.length}/{DESCRIPTION_MAX}</span>
           {note && <span className="meta" role="status"> {note}</span>}
         </div>
       </form>
-    </Row>
+    </SettingRow>
   );
 }
 
@@ -78,17 +78,17 @@ export function General({ S, refresh }: { S: CampState; refresh: () => void }) {
     <>
       <OutpostName S={S} refresh={refresh} />
       <OutpostDescription S={S} refresh={refresh} />
-      <Row label="Name conversations automatically" help="After a new conversation's first answer, the smallest model writes it a short title. Each one uses a little of your plan (or a fraction of a cent on the API). Off, a conversation is named after its first request.">
-        <label className="switch"><input type="checkbox" checked={S.settings.autoTitles}
-          onChange={(ev) => tryIt(() => api("/api/auto-titles", { on: ev.target.checked }), refresh)} /> {S.settings.autoTitles ? "On" : "Off"}</label>
-      </Row>
-      <Row label="ADHD-style replies" help={`The ${w("crew")} lead with the next step, number what has steps, say where things stand, keep lists to five and leave out the filler. Applies from the next run; earlier replies stay as they were written. Also /adhd, in the / menu and ⌘K.`}>
-        <label className="switch"><input type="checkbox" checked={S.settings.adhdReplies}
-          onChange={(ev) => tryIt(() => api("/api/adhd-replies", { on: ev.target.checked }), refresh)} /> {S.settings.adhdReplies ? "On" : "Off"}</label>
-      </Row>
-      <Row label="Today's cost in the status menu" help={`${S.runtime === "claude-code" ? "The estimate at API prices (your plan isn't charged per run)" : "What the API has cost today"}. It's in the menu under the top bar's status chip (Idle, or what's running); hidden, Orbit leaves it out too. Remembered in this browser. Usage & ${w("expeditions")}, in this menu, always shows it.`}>
-        <label className="switch"><input type="checkbox" checked={costShown} onChange={(ev) => showCost.set(ev.target.checked)} /> {costShown ? "Shown" : "Hidden"}</label>
-      </Row>
+      <SettingRow label="Name conversations automatically" help="After a new conversation's first answer, the smallest model writes it a short title. Each one uses a little of your plan (or a fraction of a cent on the API). Off, a conversation is named after its first request.">
+        <Toggle kind="switch" label={S.settings.autoTitles ? "On" : "Off"} checked={S.settings.autoTitles}
+          onChange={(ev) => tryIt(() => api("/api/auto-titles", { on: ev.target.checked }), refresh)} />
+      </SettingRow>
+      <SettingRow label="ADHD-style replies" help={`The ${w("crew")} lead with the next step, number what has steps, say where things stand, keep lists to five and leave out the filler. Applies from the next run; earlier replies stay as they were written. Also /adhd, in the / menu and ⌘K.`}>
+        <Toggle kind="switch" label={S.settings.adhdReplies ? "On" : "Off"} checked={S.settings.adhdReplies}
+          onChange={(ev) => tryIt(() => api("/api/adhd-replies", { on: ev.target.checked }), refresh)} />
+      </SettingRow>
+      <SettingRow label="Today's cost in the status menu" help={`${S.runtime === "claude-code" ? "The estimate at API prices (your plan isn't charged per run)" : "What the API has cost today"}. It's in the menu under the top bar's status chip (Idle, or what's running); hidden, Orbit leaves it out too. Remembered in this browser. Usage & ${w("expeditions")}, in this menu, always shows it.`}>
+        <Toggle kind="switch" label={costShown ? "Shown" : "Hidden"} checked={costShown} onChange={(ev) => showCost.set(ev.target.checked)} />
+      </SettingRow>
     </>
   );
 }

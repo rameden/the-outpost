@@ -16,6 +16,7 @@ import { FindingsNow } from "./context/FindingsNow.tsx";
 import { say, type Sent } from "../services/bus.service.ts";
 import { cx, plural } from "../utils/format.ts";
 import { findingKey, markFindings } from "../stores/findings.store.ts";
+import { Button, LinkButton, Pill, Toggle } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 export type Finding = { severity: "blocker" | "should" | "nit"; file: string; line?: number; title: string; detail: string };
@@ -84,21 +85,20 @@ export function Findings({ list }: { list: Finding[] }) {
   const blockers = list.filter((f) => f.severity === "blocker").length;
   return (
     <div className="findings" role="group" aria-label="Review findings">
-      <div className="findings-head"><b>{list.length} {plural(list.length, "finding")}</b>{blockers > 0 && <span className="pill bad">{blockers} must fix</span>}</div>
+      <div className="findings-head"><b>{list.length} {plural(list.length, "finding")}</b>{blockers > 0 && <Pill tone="bad">{blockers} must fix</Pill>}</div>
       <ul>
         {list.map((f, i) => (
           <li key={i} className={cx("finding", f.severity, at[i]?.busy && "taken", at[i]?.fixed && "fixed")}>
-            <input type="checkbox" checked={at[i]?.busy ? !!at[i]?.fixed : picked[i]} disabled={!!at[i]?.busy}
+            <Toggle label={null} checked={at[i]?.busy ? !!at[i]?.fixed : picked[i]} disabled={!!at[i]?.busy}
               aria-label={at[i]?.fixed ? `Fixed: ${f.title}` : at[i]?.busy ? `Being fixed: ${f.title}` : `Include: ${f.title}`} onChange={(ev) => { setSent(null); setPicked((p) => p.map((v, j) => (j === i ? ev.target.checked : v))); }} />
             <div>
               <div className="finding-top">
-                <span className={cx("pill", f.severity === "blocker" ? "bad" : f.severity === "should" && "live")}>{LABEL[f.severity]}</span>
+                <Pill tone={f.severity === "blocker" ? "bad" : f.severity === "should" ? "live" : "plain"}>{LABEL[f.severity]}</Pill>
                 <b>{f.title}</b>
-                {at[i]?.busy && <span className={cx("pill", at[i]?.fixed && "done")}>{at[i]?.label}</span>}
+                {at[i]?.busy && <Pill tone={at[i]?.fixed ? "done" : "plain"}>{at[i]?.label}</Pill>}
               </div>
               {f.file && (
-                <code className="path-link" role="link" tabIndex={0} title="Open this file" onClick={() => say({ do: "open-file", path: f.file, line: f.line })}
-                  onKeyDown={(ev) => { if (ev.key === "Enter") say({ do: "open-file", path: f.file, line: f.line }); }}>{f.file}{f.line ? `:${f.line}` : ""}</code>
+                <LinkButton className="finding-file" title="Open this file" onClick={() => say({ do: "open-file", path: f.file, line: f.line })}>{f.file}{f.line ? `:${f.line}` : ""}</LinkButton>
               )}
               {f.detail && <p>{f.detail}</p>}
             </div>
@@ -106,11 +106,11 @@ export function Findings({ list }: { list: Finding[] }) {
         ))}
       </ul>
       <div className="findings-foot">
-        <button type="button" className="btn small primary" disabled={!chosen.length || sent === "sending" || sent === "now" || sent === "sent"}
+        <Button small variant="primary" disabled={!chosen.length || sent === "sending" || sent === "now" || sent === "sent"}
           title={`Send the ticked findings as a change request: to the ${w("crew")} now if they're working, else as a reply`}
-          onClick={() => { setSent("sending"); say({ do: "send", text: fixRequest(chosen), sent: (how) => { setSent(how ?? "failed"); if (how) markFindings(chosen, "sent"); } }); }}>Ask for {chosen.length === list.length ? "these" : chosen.length ? `${chosen.length} of them` : "them"} to be fixed</button>
-        {inRepo && <button type="button" className="btn small" disabled={!chosen.length} title="Put a request in the message box to post the ticked findings on the pull request as you. You approve the exact text before anything is posted."
-          onClick={() => { say({ do: "compose", text: postRequest(chosen) }); setSent("box"); }}>Post on the pull request…</button>}
+          onClick={() => { setSent("sending"); say({ do: "send", text: fixRequest(chosen), sent: (how) => { setSent(how ?? "failed"); if (how) markFindings(chosen, "sent"); } }); }}>Ask for {chosen.length === list.length ? "these" : chosen.length ? `${chosen.length} of them` : "them"} to be fixed</Button>
+        {inRepo && <Button small disabled={!chosen.length} title="Put a request in the message box to post the ticked findings on the pull request as you. You approve the exact text before anything is posted."
+          onClick={() => { say({ do: "compose", text: postRequest(chosen) }); setSent("box"); }}>Post on the pull request…</Button>}
         <span className="meta" role="status">{sent ? HINT[sent] : idle}</span>
       </div>
     </div>

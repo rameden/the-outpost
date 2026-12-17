@@ -20,8 +20,12 @@ const ALLOWED = new Set([
   "src/services/projects/links.service.ts: the camp folder", // the working folder, to the model
   "src/services/run/reviewer.service.ts: the camp folder",
   "src/routes/router.ts: Missing or wrong camp token", // the x-camp-token header, by name
-  "src/routes/crew.routes.ts: The Quartermaster already sends the crew.", // an answer the scan never saw while it sat in src/server.ts; kept word for word by the move to a route table, to be written with w() after it
   "src/services/outposts/ui-files.service.ts: Mission control", // a default; its caller passes word("Hq")
+  // The Parts Catalog's part that says the Guild's words itself: CrewBar ("At camp"). The page draws it and
+  // gives it the pack's own (its label, and each member's line, so "At camp" is never the part's). Drawer,
+  // StatusStack, FindingsDock, CutOff and AskCard take the pack's words now, as Composer and SendButton do
+  // with `words` (notes/parts-catalog-plan.md).
+  "ui/src/parts/parts.tsx: At camp",
 ]);
 
 function* files(dir: string): Generator<string> {

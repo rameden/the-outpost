@@ -5,6 +5,7 @@
 import { Icon } from "../components/bits.tsx";
 import type { StandupGroupsState } from "../stores/standup.store.ts";
 import type { Standup, StandupPerson } from "../types/camp.ts";
+import { Button, Dot, EmptyState, Pill } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import {
   colorSlot,
@@ -68,16 +69,15 @@ export function AllView({
             <p>{summaryLine(summary)}</p>
           </div>
           <div className="su-all-person-meta">
-            {summary.needsWork && <span className="su-all-pill su-all-pill-need">Needs work</span>}
-            {said && <span className="su-all-pill su-all-pill-said">Spoken</span>}
-            <button
-              type="button"
-              className="su-btn su-btn-sm"
+            {summary.needsWork && <Pill tone="live">Needs work</Pill>}
+            {said && <Pill tone="done">Spoken</Pill>}
+            <Button
+              small
               aria-label={`Focus ${person.name}`}
               onClick={() => onFocusPerson(routeIdx)}
             >
               Focus
-            </button>
+            </Button>
           </div>
         </header>
         <Waypoints
@@ -103,16 +103,14 @@ export function AllView({
           </p>
         </div>
         <div className="su-right">
-          <button type="button" className="su-btn" onClick={onExitAll}>
+          <Button onClick={onExitAll}>
             {returnLabel}
-          </button>
+          </Button>
         </div>
       </header>
 
       {people.length === 0 ? (
-        <div className="su-all-empty">
-          Nobody on the route yet. Open Teams to add or unhide teammates.
-        </div>
+        <EmptyState title="Nobody on the route yet">Open Teams to add or unhide teammates.</EmptyState>
       ) : showGroups ? (
         <div className="su-all-groups">
           {runs.map((run) => {
@@ -124,7 +122,7 @@ export function AllView({
                 aria-label={run.name}
               >
                 <header className="su-all-group-head">
-                  <span className="su-group-dot" aria-hidden="true" />
+                  <Dot color="var(--su-dot, var(--su-g))" />
                   <h4>{run.name}</h4>
                   {run.locked && (
                     <span className="su-lock-icon" title="Position locked on shuffle" aria-label="Position locked">

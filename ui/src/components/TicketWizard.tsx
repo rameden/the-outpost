@@ -14,20 +14,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
-import { cx, nameNow, plural } from "../utils/format.ts";
+import { cClass, cx, nameNow, plural } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, TicketDetail, PendingAttachment, RepoInfo, SendResult, TicketAttached } from "../types/camp.ts";
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
-import { Icon } from "./bits.tsx";
-import { Pick, UseSwitch } from "./WorkOptions.tsx";
+import { Avatar, Button, Choices, CriteriaList, Disclosure, Facts, Field, FileDrop, Input, LinkButton, PickList, Pill, TextArea, Toggle, Wizard, WorkCard, WorkChoices, WorkPick, type Crew as PartCrew } from "../parts/parts.tsx";
+import { markFor } from "./CrewPicture.tsx";
+import { Layer } from "./Dialog.tsx";
 import { startBrief, ticketBranch } from "./JiraPage.tsx";
 import { STATUS_NAMES, isOutpostKey, useTickets } from "../stores/tickets.store.ts";
-import { Dialog } from "./Dialog.tsx";
 import { useJiraSearch } from "../hooks/useJiraSearch.ts";
 import { w } from "../utils/words.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 export const WIZARD_STEPS = ["Ticket", "Details", "Where", "Who", "Start"] as const;
+// The camp's own six, drawn with their own mark and colour; anyone added is "other" in a colour of their own.
+const CREW_SIX = new Set<string>(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
 type Criterion = { text: string; on: boolean };
 // What the details step shows: a Jira ticket's, or an Outpost ticket's made to look the same.
 type Detail = Pick<TicketDetail, "summary" | "description" | "criteria" | "type" | "status" | "priority" | "assignee" | "epic">;
@@ -102,7 +104,6 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const [extras, setExtras] = useState<PendingAttachment[]>([]);
   const batch = useRef<string | undefined>(undefined);
   const nextKey = useRef(0);
-  const pick = useRef<HTMLInputElement>(null);
   const [linkTyped, setLinkTyped] = useState("");
   const [dragging, setDragging] = useState(false);
   const putExtra = (a: Omit<PendingAttachment, "key">) => { const key = nextKey.current++; setExtras((l) => [...l, { ...a, key }]); setBrief(null); return key; };
@@ -165,7 +166,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const close = useCallback(() => { if (!busy) onClose(); }, [busy, onClose]);
 
   async function startWork() {
-    if (!ticket) return;
+    if (!ticket || !(brief ?? drafted).trim()) return;
     if (uploading) return setError("Still uploading. It'll be ready in a moment.");
     setBusy(true); setError("");
     try {
@@ -178,218 +179,160 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   }
 
   const canNext = step === 0 ? !!ticket : step === 1 ? !!detail : true;
-  const next = () => { if (canNext && step < 4) go(step + 1); };
-  const edit = (i: number, change: Partial<Criterion>) => { setCriteria((l) => l.map((c, j) => (j === i ? { ...c, ...change } : c))); setBrief(null); };
   const included = criteria.filter((c) => c.on && c.text.trim()).length;
 
+  const ownRows = ownShown.map((t) => ({ id: t.key, code: t.key, title: t.title, meta: [STATUS_NAMES[t.status], t.priority].filter(Boolean).join(" · ") }));
+  const trackerRows = (list: typeof issues, prefix: string) => (list ?? []).map((i) => ({ id: `${prefix}${i.key}`, code: i.key, title: i.summary, meta: [i.type, i.status].filter(Boolean).join(" · ") }));
+  const lookup = (rows: typeof issues) => (id: string) => rows?.find((i) => i.key === id);
+  // Each row's id says whose it is: an Outpost ticket's is its key, a Jira or Linear one's is "jira:" or "linear:" and its key.
+  const pick = (id: string) => {
+    const linear = id.startsWith("linear:") ? lookup(linearIssues)(id.slice(7)) : undefined;
+    const jira = id.startsWith("jira:") ? lookup(issues)(id.slice(5)) : undefined;
+    const own = !linear && !jira ? ownShown.find((t) => t.key === id) : undefined;
+    if (linear) setTicket({ key: linear.key, summary: linear.summary, tracker: "linear" });
+    else if (own) setTicket({ key: own.key, summary: own.title });
+    else if (jira) setTicket({ key: jira.key, summary: jira.summary });
+    else return;
+    go(1);
+  };
+  const picked = ticket ? (ticket.tracker === "linear" ? `linear:${ticket.key}` : isOwn ? ticket.key : `jira:${ticket.key}`) : undefined;
+  const asking = (on: boolean, list: unknown[] | null, words: string) => (on && list === null && !error ? words : undefined);
+  const noneYet = query.trim() ? null : "Your filter matches nothing right now. Type a key or some words.";
+  const toggleCopy = (l: string, on: boolean) => (on ? `In use. Turn off to give the ${w("crew")} nothing from links/${l}.` : `Not used. Turn on to use links/${l}.`);
+
   return (
-    <Dialog as="form" className={cx("dialog file-view wizard", dragging && "dragging")} label="Start a ticket" onClose={close}
-        onDragOver={(ev) => { if (step === 1 && [...ev.dataTransfer.types].includes("Files")) { ev.preventDefault(); setDragging(true); } }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(ev) => { if (step !== 1) return; ev.preventDefault(); setDragging(false); void addFiles([...ev.dataTransfer.files].filter((f) => f.type || f.size > 0)); }}
-        onPaste={(ev) => { if (step !== 1) return; const files = [...ev.clipboardData.files]; if (files.length) { ev.preventDefault(); void addFiles(files); } }}
-        onSubmit={(ev) => { ev.preventDefault(); if (step === 4) void startWork(); else next(); }}>
-        <header className="file-head">
-          <b>Start a ticket{ticket ? `: ${ticket.key}` : ""}</b>
-          <small>{ticket ? detail?.summary ?? ticket.summary : ""}</small>
-          <button type="button" className="hist-icon" aria-label="Close" title="Close (Esc)" onClick={close}>×</button>
-        </header>
-        <ol className="wizard-steps" aria-label="Steps">
-          {WIZARD_STEPS.map((name, i) => (
-            <li key={name}>
-              <button type="button" className={cx(i === step && "now", i < step && "done")} aria-current={i === step ? "step" : undefined} disabled={i > reached || busy}
-                onClick={() => go(i)}><span>{i + 1}</span>{name}</button>
-            </li>
-          ))}
-        </ol>
+    <Layer>
+      <Wizard title={ticket ? `Start a ticket: ${ticket.key}` : "Start a ticket"} sub={ticket ? detail?.summary ?? ticket.summary : undefined}
+        steps={[...WIZARD_STEPS]} step={step} reached={reached} onStep={go} onClose={close} busy={busy} error={error || undefined}
+        canNext={step === 4 ? !uploading && !!(brief ?? drafted).trim() : canNext}
+        finishLabel={busy ? "Starting…" : uploading ? "Uploading…" : "Start the work"} onFinish={() => void startWork()}>
+        {step === 0 && (
+          <section aria-label="Choose a ticket" className="ticket-step">
+            <PickList label="Tickets" value={picked} onPick={pick} query={query} onQuery={setQuery} searchLabel="Find a ticket"
+              placeholder={jiraOn || linearOn ? "A key like OP-3 or APP-123, or words…" : "A key like OP-3, or words…"}
+              groups={[
+                { label: jiraOn || linearOn ? "Yours" : undefined, rows: ownRows, empty: query.trim() ? "None of your tickets match." : "None of your tickets waiting. Make one on the Tickets page, or turn a note or a plan into some." },
+                ...(jiraOn ? [{ label: "Jira", rows: trackerRows(issues, "jira:"), loading: asking(jiraOn, issues, "Asking Jira…"), empty: error ? undefined : noneYet ?? "No Jira tickets match." }] : []),
+                ...(linearOn ? [{ label: "Linear", rows: trackerRows(linearIssues, "linear:"), loading: asking(linearOn, linearIssues, "Asking Linear…"), empty: error ? undefined : noneYet ?? "No Linear issues match." }] : []),
+              ]} />
+          </section>
+        )}
 
-        <div className="wizard-body">
-          {step === 0 && (
-            <section aria-label="Choose a ticket">
-              <label className="fly-search wizard-search">
-                <Icon name="search" />
-                <input autoFocus aria-label="Find a ticket" placeholder={jiraOn || linearOn ? "A key like OP-3 or APP-123, or words…" : "A key like OP-3, or words…"} value={query} autoComplete="off" spellCheck={false} onChange={(ev) => setQuery(ev.target.value)} />
-              </label>
-              <div className="wizard-list" role="listbox" aria-label="Tickets">
-                {(jiraOn || linearOn) && <div className="section-label wizard-whose">Yours</div>}
-                {!ownShown.length && <div className="meta">{query.trim() ? "None of your tickets match." : "None of your tickets waiting. Make one on the Tickets page, or turn a note or a plan into some."}</div>}
-                {ownShown.map((t) => (
-                  <button key={t.key} type="button" role="option" aria-selected={ticket?.key === t.key} className={cx("jira-item", ticket?.key === t.key && "on")}
-                    onClick={() => { setTicket({ key: t.key, summary: t.title }); go(1); }}>
-                    <span className="jira-key">{t.key}</span><span className="jira-summary">{t.title}</span><small>{[STATUS_NAMES[t.status], t.priority].filter(Boolean).join(" · ")}</small>
-                  </button>
-                ))}
-                {jiraOn && <div className="section-label wizard-whose">Jira</div>}
-                {jiraOn && issues === null && !error && <Skeleton label="Asking Jira…"><Bone w="85%" /><Bone w="70%" /><Bone w="78%" /></Skeleton>}
-                {jiraOn && issues?.length === 0 && !error && <div className="meta">{query.trim() ? "No Jira tickets match." : "Your filter matches nothing right now. Type a key or some words."}</div>}
-                {issues?.map((i) => (
-                  <button key={i.key} type="button" role="option" aria-selected={ticket?.key === i.key && !ticket.tracker} className={cx("jira-item", ticket?.key === i.key && !ticket.tracker && "on")}
-                    onClick={() => { setTicket({ key: i.key, summary: i.summary }); go(1); }}>
-                    <span className="jira-key">{i.key}</span><span className="jira-summary">{i.summary}</span><small>{[i.type, i.status].filter(Boolean).join(" · ")}</small>
-                  </button>
-                ))}
-                {linearOn && <div className="section-label wizard-whose">Linear</div>}
-                {linearOn && linearIssues === null && !error && <Skeleton label="Asking Linear…"><Bone w="85%" /><Bone w="70%" /><Bone w="78%" /></Skeleton>}
-                {linearOn && linearIssues?.length === 0 && !error && <div className="meta">{query.trim() ? "No Linear issues match." : "Your filter matches nothing right now. Type a key or some words."}</div>}
-                {linearIssues?.map((i) => (
-                  <button key={`linear-${i.key}`} type="button" role="option" aria-selected={ticket?.key === i.key && ticket.tracker === "linear"} className={cx("jira-item", ticket?.key === i.key && ticket.tracker === "linear" && "on")}
-                    onClick={() => { setTicket({ key: i.key, summary: i.summary, tracker: "linear" }); go(1); }}>
-                    <span className="jira-key">{i.key}</span><span className="jira-summary">{i.summary}</span><small>{[i.type, i.status].filter(Boolean).join(" · ")}</small>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {step === 1 && (
-            <section aria-label="The ticket's details">
-              {!detail ? (error ? null : <Skeleton label="Reading the ticket…"><Bone w="55%" /><Bone w="35%" /><Bone w="90%" /><Bone w="80%" /><Bone w="85%" /></Skeleton>) : (
-                <>
-                  <div className="meta">{[detail.type, detail.status, detail.priority, mine ? null : detail.assignee ?? "Unassigned"].filter(Boolean).join(" · ")}{detail.epic ? ` · in ${detail.epic.key} ${detail.epic.summary}` : ""}</div>
-                  <details className="wizard-desc"><summary>What the ticket says</summary>{detail.description ? <Markdown text={detail.description} /> : <div className="meta">It has no description.</div>}</details>
-                  <h3>What "done" means</h3>
-                  <div className="meta">{detail.criteria.length ? `From the ticket's acceptance criteria. Untick, reword or add to them: the ${w("crew")} is asked to go through these one by one at the end.` : `The ticket lists no acceptance criteria. Add your own, or leave it and the ${w("crew")} is asked to say what it takes "done" to mean before changing anything.`}</div>
-                  <ul className="wizard-criteria">
-                    {criteria.map((c, i) => (
-                      <li key={i}>
-                        <input type="checkbox" checked={c.on} aria-label={`Include: ${c.text || "this one"}`} onChange={(ev) => edit(i, { on: ev.target.checked })} />
-                        <input aria-label={`Criterion ${i + 1}`} value={c.text} placeholder="What has to be true when it's done" onChange={(ev) => edit(i, { text: ev.target.value })} />
-                      </li>
-                    ))}
-                  </ul>
-                  <button type="button" className="linkish" onClick={() => { setCriteria((l) => [...l, { text: "", on: true }]); setBrief(null); }}>Add one</button>
-                  <label className="field">Anything else the {w("crew")} should know
-                    <textarea aria-label={`Anything else the ${w("crew")} should know`} rows={3} value={notes} placeholder="Where to look, what to leave alone, how you want it done… (optional)" onChange={(ev) => { setNotes(ev.target.value); setBrief(null); }} />
-                  </label>
-                  <h3>Extra context</h3>
-                  <div className="meta">Designs, screenshots, a spec, a link to the Figma page: anything the ticket doesn't carry. The {w("crew")} gets them with the ticket and is told to look before it plans. Drop files here, paste an image, or:</div>
-                  <div className="wizard-extras">
-                    <input ref={pick} type="file" multiple hidden aria-label="Files to attach" onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-                    <button type="button" className="btn small" onClick={() => pick.current?.click()}><Icon name="plus" /> Files or images…</button>
-                    <span className="wizard-link">
-                      <input aria-label="A link to attach" placeholder="…or paste a link (Figma, a doc)" value={linkTyped} spellCheck={false} autoCapitalize="off"
-                        onChange={(ev) => setLinkTyped(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); addLink(); } }} />
-                      <button type="button" className="btn small" disabled={!linkTyped.trim()} onClick={addLink}>Add link</button>
-                    </span>
-                  </div>
-                  {extras.length > 0 && (
-                    <div className="composer-atts wizard-atts" aria-label="Attached for context">
-                      {extras.map((a) => <AttachmentChip key={a.key} a={a} big status={a.status} onRemove={() => { setExtras((l) => l.filter((x) => x.key !== a.key)); setBrief(null); }} />)}
-                    </div>
-                  )}
-                </>
-              )}
-            </section>
-          )}
-
-          {step === 2 && (
-            <section aria-label="Where the work happens" className="wizard-where">
-              {/* The project, as a card like the composer's: folded to its name, it opens to the list. Under it, how the work is done in its repositories. */}
-              <div className="work-card wizard-project">
-                <div className="work-card-head">
-                  <button type="button" className="work-card-fold" aria-expanded={picking} aria-label={`Project: ${chosen?.name ?? "General"}`}
-                    title={`The conversation is filed there, and the ${w("crew")} sees that project's folders, notes and defaults. Click to pick another.`} onClick={() => setPicking((o) => !o)}>
-                    <Icon name="folder" /><span className="work-card-name">{chosen?.name ?? "General"}</span>
-                    <span className="work-card-now">{links.length ? `${links.length} ${plural(links.length, "folder")} · its notes and defaults come with it` : "no folders"}</span>
-                    <Icon name={picking ? "chevronUp" : "chevron"} />
-                  </button>
+        {step === 1 && (
+          <section aria-label="The ticket's details" className={cx("ticket-step", dragging && "ticket-step--drop")}
+            onDragOver={(ev) => { if ([...ev.dataTransfer.types].includes("Files")) { ev.preventDefault(); setDragging(true); } }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(ev) => { ev.preventDefault(); setDragging(false); void addFiles([...ev.dataTransfer.files].filter((f) => f.type || f.size > 0)); }}
+            onPaste={(ev) => { const files = [...ev.clipboardData.files]; if (files.length) { ev.preventDefault(); void addFiles(files); } }}>
+            {!detail ? (error ? null : <Skeleton label="Reading the ticket…"><Bone w="55%" /><Bone w="35%" /><Bone w="90%" /><Bone w="80%" /><Bone w="85%" /></Skeleton>) : (
+              <>
+                <p className="pc-setnote">{[detail.type, detail.status, detail.priority, mine ? null : detail.assignee ?? "Unassigned"].filter(Boolean).join(" · ")}{detail.epic ? ` · in ${detail.epic.key} ${detail.epic.summary}` : ""}</p>
+                <Disclosure summary="What the ticket says">{detail.description ? <Markdown text={detail.description} /> : <p className="pc-setnote">It has no description.</p>}</Disclosure>
+                <h3 className="pc-wizard__h">What "done" means</h3>
+                <p className="pc-setnote">{detail.criteria.length ? `From the ticket's acceptance criteria. Untick, reword or add to them: the ${w("crew")} is asked to go through these one by one at the end.` : `The ticket lists no acceptance criteria. Add your own, or leave it and the ${w("crew")} is asked to say what it takes "done" to mean before changing anything.`}</p>
+                <CriteriaList items={criteria} onChange={(l) => { setCriteria(l); setBrief(null); }} />
+                <Field label={`Anything else the ${w("crew")} should know`}>
+                  <TextArea rows={3} value={notes} placeholder="Where to look, what to leave alone, how you want it done… (optional)" onChange={(ev) => { setNotes(ev.target.value); setBrief(null); }} />
+                </Field>
+                <h3 className="pc-wizard__h">Extra context</h3>
+                <p className="pc-setnote">Designs, screenshots, a spec, a link to the Figma page: anything the ticket doesn't carry. The {w("crew")} gets them with the ticket and is told to look before it plans. Drop files here, paste an image, or:</p>
+                <div className="pc-wizard__row">
+                  <FileDrop compact buttonLabel="Files or images…" onFiles={(files) => void addFiles(files)} />
+                  <Input aria-label="A link to attach" placeholder="…or paste a link (Figma, a doc)" value={linkTyped} spellCheck={false} autoCapitalize="off"
+                    onChange={(ev) => setLinkTyped(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); addLink(); } }} />
+                  <Button small disabled={!linkTyped.trim()} onClick={addLink}>Add link</Button>
                 </div>
-                {picking ? (
-                  <div className="work-choices" role="radiogroup" aria-label="Project">
-                    {projects.map((p) => <div key={p.id} className="work-row"><Pick on={p.id === project} name={p.name} title={p.links?.length ? p.links.map((l) => `links/${l}`).join(", ") : "No folders"} onClick={() => pickProject(p.id)} /></div>)}
+                {extras.length > 0 && (
+                  <div className="pc-wizard__row" aria-label="Attached for context">
+                    {extras.map((a) => <AttachmentChip key={a.key} a={a} big status={a.status} onRemove={() => { setExtras((l) => l.filter((x) => x.key !== a.key)); setBrief(null); }} />)}
                   </div>
-                ) : editable.length > 0 ? (
-                  <div className="work-choices" role="radiogroup" aria-label="How the work is done">
-                    <div className="work-row">
-                      <Pick on={!inWorktree} name="Your checkout, as it stands" onClick={() => { if (!always) setOwnBranch(false); }}
-                        title={always ? "This project starts every conversation in its own worktree." : `The ${w("crew")} works in your own checkout, on the branch it's on.`} />
-                    </div>
-                    <div className="work-row wizard-wt">
-                      <Pick on={inWorktree} name="New worktree on" onClick={() => setOwnBranch(true)} title="A fresh branch in a folder of its own: your checkout isn't touched, and the work can become a pull request." />
-                      <input aria-label="Branch" className="work-branch-input" spellCheck={false} autoCapitalize="off" value={branchTyped} disabled={!inWorktree}
-                        placeholder={ticket ? ticketBranch(ticket.key, detail?.summary ?? ticket.summary) : ""} onChange={(ev) => setBranchTyped(ev.target.value)} />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="work-card-note">{!links.length ? `This project has no folder. The ${w("crew")} can still read the ticket and answer, but has no code to work in.`
-                    : left.length === links.length ? `Every folder is switched off: the ${w("crew")} can read the ticket and answer, but has no code to work in.`
-                    : repos === null ? "Looking at the folders…" : `None of the folders in use is a git repository the ${w("crew")} may edit, so there's no branch to make.`}</div>
                 )}
+              </>
+            )}
+          </section>
+        )}
+
+        {step === 2 && (
+          <section aria-label="Where the work happens" className="ticket-step ticket-step--where">
+            {/* The project, as a card: folded to its name, it opens to the list. Under it, how the work is done in its repositories. */}
+            <WorkCard lead icon="folder" name={chosen?.name ?? "General"} open={picking} onFold={() => setPicking((o) => !o)}
+              title={`The conversation is filed there, and the ${w("crew")} sees that project's folders, notes and defaults. Click to pick another.`}
+              now={picking ? undefined : links.length ? `${links.length} ${plural(links.length, "folder")} · its notes and defaults come with it` : "no folders"}
+              note={!picking && !editable.length ? (!links.length ? `This project has no folder. The ${w("crew")} can still read the ticket and answer, but has no code to work in.`
+                : left.length === links.length ? `Every folder is switched off: the ${w("crew")} can read the ticket and answer, but has no code to work in.`
+                : repos === null ? "Looking at the folders…" : `None of the folders in use is a git repository the ${w("crew")} may edit, so there's no branch to make.`) : undefined}>
+              {picking ? (
+                <WorkChoices label="Project">
+                  {projects.map((p) => <WorkPick key={p.id} on={p.id === project} name={p.name} title={p.links?.length ? p.links.map((l) => `links/${l}`).join(", ") : "No folders"} onPick={() => pickProject(p.id)} />)}
+                </WorkChoices>
+              ) : editable.length > 0 ? (
+                <WorkChoices label="How the work is done">
+                  <WorkPick on={!inWorktree} name="Your checkout, as it stands" onPick={() => { if (!always) setOwnBranch(false); }}
+                    title={always ? "This project starts every conversation in its own worktree." : `The ${w("crew")} works in your own checkout, on the branch it's on.`} />
+                  <WorkPick on={inWorktree} name="New worktree on" onPick={() => setOwnBranch(true)} title="A fresh branch in a folder of its own: your checkout isn't touched, and the work can become a pull request."
+                    after={<Input aria-label="Branch" spellCheck={false} autoCapitalize="off" value={branchTyped} disabled={!inWorktree}
+                      placeholder={ticket ? ticketBranch(ticket.key, detail?.summary ?? ticket.summary) : ""} onChange={(ev) => setBranchTyped(ev.target.value)} />} />
+                </WorkChoices>
+              ) : null}
+            </WorkCard>
+            {/* The project's folders, each a card with a switch: on, it's worked in as chosen above; off, it's left out. */}
+            {!picking && links.map((l) => {
+              const r = repoOf(l);
+              const on = !left.includes(l);
+              const branched = on && inWorktree && editable.includes(l);
+              const now = !on ? "not used" : branched ? branch : r ? r.branch : repos === null ? "" : "used as it is";
+              return (
+                <WorkCard key={l} icon={r || repos === null ? "branch" : "folder"} name={l} tag={r && r.access !== "write" ? "read-only" : undefined}
+                  on={on} onUse={(v) => setLeft((x) => (v ? x.filter((y) => y !== l) : [...x, l]))} useTitle={toggleCopy(l, on)} changed={branched}
+                  now={now ? <span title={branched ? "A new worktree on this branch" : r && on ? "Your checkout, on the branch it's on" : undefined}>{r && on ? <code>{now}</code> : now}</span> : undefined} />
+              );
+            })}
+            {!picking && links.length > 1 && (
+              <div className="pc-wizard__row">
+                <Button small variant="quiet" onClick={() => setLeft(left.length === links.length ? [] : [...links])}>{left.length === links.length ? "Use all" : "Use none"}</Button>
               </div>
-              {/* The project's folders, each a card with a switch: on, it's worked in as chosen above; off, it's left out. */}
-              {!picking && links.map((l) => {
-                const r = repoOf(l);
-                const on = !left.includes(l);
-                const branched = on && inWorktree && editable.includes(l);
-                const now = !on ? "not used" : branched ? branch : r ? r.branch : repos === null ? "" : "used as it is";
-                return (
-                  <section key={l} className={cx("work-card", !on && "off")} role="group" aria-label={l}>
-                    <div className="work-card-head">
-                      <div className="work-card-fold">
-                        <Icon name={r || repos === null ? "branch" : "folder"} /><span className="work-card-name">{l}</span>
-                        <span className={cx("work-card-now", branched && "changed")} title={branched ? "A new worktree on this branch" : r && on ? "Your checkout, on the branch it's on" : undefined}>{now}</span>
-                      </div>
-                      {r && r.access !== "write" && <small className="work-tag">read-only</small>}
-                      <UseSwitch link={l} on={on} onChange={(v) => setLeft((x) => (v ? x.filter((y) => y !== l) : [...x, l]))} />
-                    </div>
-                  </section>
-                );
-              })}
-              {!picking && links.length > 1 && (
-                <div className="work-bar">
-                  <button type="button" className="work-all" onClick={() => setLeft(left.length === links.length ? [] : [...links])}>{left.length === links.length ? "Use all" : "Use none"}</button>
-                </div>
-              )}
-            </section>
-          )}
+            )}
+          </section>
+        )}
 
-          {step === 3 && (
-            <section aria-label="Who does it">
-              <div className="wizard-who" role="radiogroup" aria-label="Who does it">
-                {S.characters.map((c) => (
-                  <label key={c.id} className={cx("wizard-pick", who === c.id && "on")}>
-                    <input type="radio" name="who" checked={who === c.id} onChange={() => setWho(c.id)} />
-                    <span><b>{c.emoji} {c.name}</b>{c.id === "quartermaster" && <span className="pill">Usual</span>}
-                      <small>{c.id === "quartermaster" ? "Plans it, shows you the plan, and sends whoever each part needs." : `Straight to ${c.name}, with no plan first. ${c.role}`}</small></span>
-                  </label>
-                ))}
-              </div>
-              {who === "quartermaster" ? (
-                <label className="dialog-check"><input type="checkbox" checked={review} onChange={(ev) => setReviewPick(ev.target.checked)} />
-                  Have the {nameNow("Warden")} review the changes before it reports{reviewPick === null ? ` (${reviewDefault ? "on" : "off"} for this project)` : ""}</label>
-              ) : <div className="meta">A review isn't part of a direct chat. When {member?.name ?? "they"} has finished, "Review changes…" on the answer asks someone else to read the diff.</div>}
-            </section>
-          )}
+        {step === 3 && (
+          <section aria-label="Who does it" className="ticket-step">
+            <Choices name="Who does it" value={who} onChange={setWho} options={S.characters.map((c) => {
+              const six = CREW_SIX.has(c.id);
+              const mark = markFor(c.id, c.emoji);
+              return {
+                id: c.id,
+                label: <span className="pc-crewpick"><Avatar crew={six ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined}
+                  {...(mark ? { mark } : six ? { picture: <span className="pc-avatar__emoji">{c.emoji}</span> } : { emoji: c.emoji })} />{c.name}{c.id === "quartermaster" && <Pill>Usual</Pill>}</span>,
+                help: c.id === "quartermaster" ? "Plans it, shows you the plan, and sends whoever each part needs." : `Straight to ${c.name}, with no plan first. ${c.role}`,
+              };
+            })} />
+            {who === "quartermaster" ? (
+              <Toggle checked={review} onChange={(ev) => setReviewPick(ev.target.checked)}
+                label={<>Have the {nameNow("Warden")} review the changes before it reports{reviewPick === null ? ` (${reviewDefault ? "on" : "off"} for this project)` : ""}</>} />
+            ) : <p className="pc-setnote">A review isn't part of a direct chat. When {member?.name ?? "they"} has finished, "Review changes…" on the answer asks someone else to read the diff.</p>}
+          </section>
+        )}
 
-          {step === 4 && ticket && (
-            <section aria-label="Check and start">
-              <dl className="wizard-summary">
-                <div><dt>Ticket</dt><dd><span className="jira-key">{ticket.key}</span> {detail?.summary ?? ticket.summary} <span className="meta">· attached as it stands now</span></dd></div>
-                {ready.length > 0 && <div><dt>Also attached</dt><dd>{ready.map((a) => a.name).join(", ")}</dd></div>}
-                <div><dt>Done means</dt><dd>{included ? `${included} ${plural(included, "criterion").replace("criterions", "criteria")}` : `the ${w("crew")} says what it takes "done" to mean first`}</dd></div>
-                <div><dt>Where</dt><dd>{chosen?.name ?? "General"}{inWorktree ? <> · a new worktree on <code>{branch}</code></> : editable.length ? " · your own checkout" : ""}{left.length ? ` · without ${left.join(", ")}` : ""}</dd></div>
-                <div><dt>Who</dt><dd>{member ? `${member.emoji} ${member.name}` : who}{who === "quartermaster" ? (review ? ` · the ${nameNow("Warden")} reviews the changes before it reports` : " · no review before it reports") : ""}</dd></div>
-                {mine && <div><dt>Ticket</dt><dd>moves to In progress as the work starts, and to Done when its pull request merges</dd></div>}
-                {!mine && (write => write?.on && write.moments?.start !== false && <div><dt>{TRACKERS[tracker].name}</dt><dd>a comment says work has started{write.startStatus ? `, and the ticket moves to ${write.startStatus}` : ""}</dd></div>)(S.settings?.[TRACKERS[tracker].write])}
-              </dl>
-              <label className="field">The brief
-                <textarea className="wizard-brief" aria-label="The brief" rows={11} value={brief ?? drafted} spellCheck={false} onChange={(ev) => setBrief(ev.target.value)} />
-                <span className="field-hint">This is what's sent, word for word. {brief !== null && brief !== drafted
-                  ? <button type="button" className="linkish" onClick={() => setBrief(null)}>Put back the one drafted from your choices</button>
-                  : "Change anything."}</span>
-              </label>
-            </section>
-          )}
-        </div>
-
-        {error && <div className="form-error" role="alert">{error}</div>}
-        <div className="dialog-actions">
-          {step > 0 && <button type="button" className="btn wizard-back" disabled={busy} onClick={() => go(step - 1)}>Back</button>}
-          <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
-          {step < 4
-            ? <button type="submit" className="btn primary" disabled={!canNext}>Next: {WIZARD_STEPS[step + 1]}</button>
-            : <button type="submit" className="btn primary" disabled={busy || uploading || !(brief ?? drafted).trim()}>{busy ? "Starting…" : uploading ? "Uploading…" : "Start the work"}</button>}
-        </div>
-    </Dialog>
+        {step === 4 && ticket && (
+          <section aria-label="Check and start" className="ticket-step">
+            <Facts items={([] as Array<[string, React.ReactNode] | false | undefined | null>).concat([
+              ["Ticket", <><code>{ticket.key}</code> {detail?.summary ?? ticket.summary} <span className="pc-meta">· attached as it stands now</span></>],
+              ready.length > 0 && ["Also attached", ready.map((a) => a.name).join(", ")],
+              ["Done means", included ? `${included} ${plural(included, "criterion").replace("criterions", "criteria")}` : `the ${w("crew")} says what it takes "done" to mean first`],
+              ["Where", <>{chosen?.name ?? "General"}{inWorktree ? <> · a new worktree on <code>{branch}</code></> : editable.length ? " · your own checkout" : ""}{left.length ? ` · without ${left.join(", ")}` : ""}</>],
+              ["Who", `${member?.name ?? who}${who === "quartermaster" ? (review ? ` · the ${nameNow("Warden")} reviews the changes before it reports` : " · no review before it reports") : ""}`],
+              mine && ["Ticket", "moves to In progress as the work starts, and to Done when its pull request merges"],
+              !mine && ((write) => write?.on && write.moments?.start !== false && [TRACKERS[tracker].name as string, `a comment says work has started${write.startStatus ? `, and the ticket moves to ${write.startStatus}` : ""}`])(S.settings?.[TRACKERS[tracker].write]),
+            ]).filter((x): x is [string, React.ReactNode] => !!x)} />
+            <Field label="The brief" hint={<>This is what's sent, word for word. {brief !== null && brief !== drafted
+              ? <LinkButton inherit onClick={() => setBrief(null)}>Put back the one drafted from your choices</LinkButton>
+              : "Change anything."}</>}>
+              <TextArea rows={11} value={brief ?? drafted} spellCheck={false} onChange={(ev) => setBrief(ev.target.value)} />
+            </Field>
+          </section>
+        )}
+      </Wizard>
+    </Layer>
   );
 }

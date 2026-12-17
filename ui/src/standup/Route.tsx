@@ -3,9 +3,11 @@
 // When team groups are in use, each group's contiguous run is shaded in a soft palette tint
 // with a small text label above its stops.
 
+import type { CSSProperties } from "react";
 import { Icon } from "../components/bits.tsx";
 import type { StandupGroupsState } from "../stores/standup.store.ts";
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
+import { Button } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import {
   colorSlot,
@@ -108,40 +110,42 @@ export function Route({
       {(onToggleAll || onShuffle || onStartOver) && (
         <div className="su-route-tools">
           {onToggleAll && (
-            <button
-              type="button"
-              className="su-btn su-all-btn"
+            <Button
+              small
+              variant="quiet"
+              icon="users"
               aria-label="All team"
               aria-pressed={viewAll}
               title={viewAll ? "Return to one person at a time" : "Show every visible team member's tickets together"}
               onClick={onToggleAll}
             >
               All
-            </button>
+            </Button>
           )}
           {onStartOver && (
-            <button
-              type="button"
-              className="su-shuffle-btn"
-              aria-label="Start over"
+            <Button
+              small
+              variant="quiet"
+              icon="back"
               title="Start over: clear who has spoken"
               disabled={!canStartOver}
               onClick={onStartOver}
             >
-              <Icon name="back" />
-            </button>
+              Start over
+            </Button>
           )}
           {onShuffle && (
-            <button
-              type="button"
-              className="su-shuffle-btn"
+            <Button
+              small
+              variant="quiet"
+              icon="shuffle"
               aria-label="Shuffle order"
               title={showGroups ? "Shuffle unlocked groups and members within each group" : "Shuffle order"}
               disabled={shuffling || people.length < 2}
               onClick={onShuffle}
             >
-              <Icon name="shuffle" />
-            </button>
+              Shuffle
+            </Button>
           )}
         </div>
       )}
@@ -225,7 +229,7 @@ export function Route({
         <button
           type="button"
           className={cx("su-stop", "su-lot-stop", !viewAll && at === lotIndex && "su-on")}
-          style={{ left: `${(lotX / VIEW_W) * 100}%`, top: `${waveY(lotX)}px` }}
+          style={{ "--su-lot": `${(lotX / VIEW_W) * 100}%`, top: `${waveY(lotX)}px` } as CSSProperties}
           aria-current={!viewAll && at === lotIndex ? "step" : undefined}
           aria-label={lotAria}
           onClick={() => onGo(lotIndex)}

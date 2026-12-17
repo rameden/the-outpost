@@ -4,6 +4,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AutomaticPage, AutomaticSummary } from "./DrivePage.tsx";
 import { S, camp, page } from "./drive.fixtures.ts";
 
+// A TimeInput is hour, minute and AM/PM parts: what it reads as, and a key pressed on one of them.
+const parts = (el: HTMLElement) => ["Hours", "Minutes", "AM or PM"].map((n) => within(el).getByRole("spinbutton", { name: n }).getAttribute("aria-valuetext"));
+const press = (el: HTMLElement, part: string, key: string) => fireEvent.keyDown(within(el).getByRole("spinbutton", { name: part }), { key });
+
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 test("Automatic work: the brief and its time, the retro, the watch on your pull requests, and the trigger that turns feedback into work", async () => {
@@ -11,12 +15,12 @@ test("Automatic work: the brief and its time, the retro, the watch on your pull 
   const refresh = vi.fn(), onOpenSection = vi.fn();
   const trigger = { name: "my-prs", kind: "github-pr", link: "web", describe: true, enabled: true, task: "x", created: "", seen: 2 };
   render(<AutomaticPage S={S({ triggers: [trigger, { ...trigger, name: "issues", kind: "github-issue" }] })} refresh={refresh} onOpenSection={onOpenSection} />);
-  const row = async (name: string) => (await screen.findByText(name)).closest(".set-row") as HTMLElement;
+  const row = async (name: string) => (await screen.findByText(name)).closest(".pc-setrow") as HTMLElement;
 
   const brief = await row("Morning brief");
-  expect(within(brief).getByLabelText("When the morning brief is written").getAttribute("value")).toBe("08:00");
-  fireEvent.change(within(brief).getByLabelText("When the morning brief is written"), { target: { value: "07:30" } });
-  await waitFor(() => expect(asked).toContain('POST /api/drive {"briefAt":"07:30"}'));
+  expect(parts(within(brief).getByRole("group", { name: "When the morning brief is written" }))).toEqual(["8", "00", "AM"]);
+  press(within(brief).getByRole("group", { name: "When the morning brief is written" }), "Hours", "ArrowDown");
+  await waitFor(() => expect(asked).toContain('POST /api/drive {"briefAt":"07:00"}'));
   fireEvent.click(within(brief).getByRole("checkbox"));
   await waitFor(() => expect(asked).toContain('POST /api/drive {"brief":false}'));
   fireEvent.click(within(brief).getByRole("button", { name: "Write one now" }));
@@ -57,20 +61,20 @@ test("Automatic work: the brief and its time, the retro, the watch on your pull 
 test("Night shift: off until you switch it on, with its hours, a run on request and a line on the last night", async () => {
   const asked = camp({ "/api/home": page(), "/api/drive": { ok: true }, "/api/night": { ok: true } });
   render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
-  const row = (await screen.findByText("Night shift")).closest(".set-row") as HTMLElement;
+  const row = (await screen.findByText("Night shift")).closest(".pc-setrow") as HTMLElement;
   // It says plainly what it will and won't do.
   expect(row.textContent).toMatch(/It archives notes nobody has used in 45 days \(90 for a project's notes\): recall still finds them, and you can undo that for 7 days or restore them from a place's Archived fold\./);
   expect(row.textContent).toMatch(/Small changes to memory happen on their own and can be undone for 7 days; the rest wait for you to approve\./);
   expect(row.textContent).toMatch(/at most eight small model calls a night, and waits while your usage limit is used up/);
   expect((within(row).getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
-  expect(within(row).queryByLabelText("When the night shift may start")).toBeNull(); // no hours to set while it's off
+  expect(within(row).queryByRole("group", { name: "When the night shift may start" })).toBeNull(); // no hours to set while it's off
   expect(row.textContent).not.toMatch(/Last night shift/);
   fireEvent.click(within(row).getByRole("checkbox"));
   await waitFor(() => expect(asked).toContain('POST /api/drive {"night":true}'));
   fireEvent.click(within(row).getByRole("button", { name: "Run it now" }));
   await waitFor(() => expect(asked).toContain("POST /api/night {}"));
   // It comes after the ticket debrief, as its own row.
-  const titles = [...document.querySelectorAll(".set-row .set-label > b")].map((b) => b.textContent);
+  const titles = [...document.querySelectorAll(".pc-setrow .pc-setrow__label b")].map((b) => b.textContent);
   expect(titles.indexOf("Night shift")).toBe(titles.indexOf("Ticket debrief") + 1);
 });
 
@@ -78,33 +82,33 @@ test("Night shift, switched on: its two times can be changed, and the last night
   const on = page();
   const asked = camp({ "/api/home": { ...on, drive: { ...on.drive, night: true, nightFrom: "23:00", nightTo: "05:30" }, lastNight: { day: "2026-11-12", finished: "2026-11-13T02:10:00.000Z", line: "Drafted shorter versions of 2 memories, listed 5 old lines worth a look." } }, "/api/drive": { ok: true } });
   render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
-  const row = (await screen.findByText("Night shift")).closest(".set-row") as HTMLElement;
+  const row = (await screen.findByText("Night shift")).closest(".pc-setrow") as HTMLElement;
   expect((within(row).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
-  const from = within(row).getByLabelText("When the night shift may start") as HTMLInputElement, to = within(row).getByLabelText("When the night shift stops") as HTMLInputElement;
-  expect([from.value, to.value]).toEqual(["23:00", "05:30"]);
-  fireEvent.change(from, { target: { value: "00:30" } });
-  await waitFor(() => expect(asked).toContain('POST /api/drive {"nightFrom":"00:30"}'));
-  fireEvent.change(to, { target: { value: "04:00" } });
-  await waitFor(() => expect(asked).toContain('POST /api/drive {"nightTo":"04:00"}'));
+  const from = within(row).getByRole("group", { name: "When the night shift may start" }), to = within(row).getByRole("group", { name: "When the night shift stops" });
+  expect([parts(from), parts(to)]).toEqual([["11", "00", "PM"], ["5", "30", "AM"]]);
+  press(from, "Hours", "ArrowDown");
+  await waitFor(() => expect(asked).toContain('POST /api/drive {"nightFrom":"22:00"}'));
+  press(to, "Minutes", "ArrowDown");
+  await waitFor(() => expect(asked).toContain('POST /api/drive {"nightTo":"05:25"}'));
   expect(row.textContent).toMatch(/Last night shift, .+: Drafted shorter versions of 2 memories, listed 5 old lines worth a look\./);
 });
 
 test("Automatic work: each row says what it does in one line, and keeps the rest under How it works, closed until asked for", async () => {
   camp({ "/api/home": page() });
   render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
-  const brief = (await screen.findByText("Morning brief")).closest(".set-row") as HTMLElement;
+  const brief = (await screen.findByText("Morning brief")).closest(".pc-setrow") as HTMLElement;
   expect(within(brief).getByText("Each weekday, where your work stands: what's waiting on you, your tickets and your latest notes.")).toBeTruthy();
-  const more = brief.querySelector("details.set-more") as HTMLDetailsElement;
-  expect(more.open).toBe(false);
-  expect(more.querySelector("summary")!.textContent).toBe("How it works");
-  expect(more.textContent).toMatch(/no model is called/);
+  const more = brief.querySelector(".pc-disc") as HTMLElement;
+  expect(more.getAttribute("data-open")).toBeNull();
+  expect(more.querySelector(".pc-disc__head")!.textContent).toBe("▸How it works");
+  expect(more.querySelector(".pc-disc__body")!.textContent).toMatch(/no model is called/);
   // Every row has both: the line, and the longer account.
-  const rows = [...document.querySelectorAll(".unasked-page .set-row")];
-  expect(rows.map((r) => r.querySelector(".set-label > b")!.textContent)).toEqual(["Pause everything", "Morning brief", "AI news in the brief", "Weekly retro", "Ticket debrief", "Night shift", "Your pull requests", "Feedback on a pull request starts work"]);
+  const rows = [...document.querySelectorAll(".unasked-page .pc-setrow")];
+  expect(rows.map((r) => r.querySelector(".pc-setrow__label b")!.textContent)).toEqual(["Pause everything", "Morning brief", "AI news in the brief", "Weekly retro", "Ticket debrief", "Night shift", "Your pull requests", "Feedback on a pull request starts work"]);
   for (const r of rows) {
-    expect(r.querySelector(".set-label > p")!.textContent!.length).toBeGreaterThan(20);
-    expect(r.querySelectorAll("details.set-more > summary")).toHaveLength(1);
-    expect((r.querySelector("details.set-more") as HTMLDetailsElement).open).toBe(false);
+    expect(r.querySelector(".pc-setrow__label p")!.textContent!.length).toBeGreaterThan(20);
+    expect(r.querySelectorAll(".pc-disc > .pc-disc__head")).toHaveLength(1);
+    expect((r.querySelector(".pc-disc__body") as HTMLElement).hidden).toBe(true);
   }
   expect(screen.getByText(/^What the camp does before you ask/).textContent).toMatch(/nothing is kept or sent until you approve it\.$/);
 });
@@ -113,8 +117,8 @@ test("Pause everything: one switch at the top of Automatic work, and the row say
   const asked = camp({ "/api/home": page(), "/api/pause": { ok: true } });
   const refresh = vi.fn();
   const { rerender } = render(<AutomaticPage S={S()} refresh={refresh} onOpenSection={vi.fn()} />);
-  const row = (await screen.findByText("Pause everything")).closest(".set-row") as HTMLElement;
-  expect(row.className).toBe("set-row pause-row");
+  const row = (await screen.findByText("Pause everything")).closest(".pc-setrow") as HTMLElement;
+  expect(row.className).toBe("pc-setrow pause-row");
   expect(row.textContent).toMatch(/scheduled jobs, triggers, queued and chained requests, goals/);
   expect(row.textContent).toMatch(/Work that's already running is left to finish/);
   const off = within(row).getByRole("checkbox", { name: "Running" }) as HTMLInputElement;
@@ -124,8 +128,8 @@ test("Pause everything: one switch at the top of Automatic work, and the row say
   expect(asked).toContain(`POST /api/pause ${JSON.stringify({ on: true })}`);
 
   rerender(<AutomaticPage S={S({ paused: { since: "2026-11-13T09:00:00.000Z", reason: "deploying tonight" } })} refresh={refresh} onOpenSection={vi.fn()} />);
-  const paused = screen.getByText("Pause everything").closest(".set-row") as HTMLElement;
-  expect(paused.className).toBe("set-row pause-row on");
+  const paused = screen.getByText("Pause everything").closest(".pc-setrow") as HTMLElement;
+  expect(paused.className).toBe("pc-setrow pause-row on");
   expect(paused.textContent).toMatch(/Paused since .*2026.* \(deploying tonight\)\. Nothing new starts until you resume\./);
   const on = within(paused).getByRole("checkbox", { name: "Paused" }) as HTMLInputElement;
   expect(on.checked).toBe(true);

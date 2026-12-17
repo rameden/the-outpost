@@ -191,7 +191,7 @@ const typeGood: Rehearsal = {
   trail: [
     out("Artificer"), tool("Artificer", "find_references", "parseAmount"),
     ...Object.keys(NAMED_FIXED).map((f) => tool("Artificer", "edit_file", `${LEDGER}/${f}`)), back("Artificer"),
-    notice("Artificer", `✗ check: ${TSC_CHECK}`), notice("Artificer", "🔁 A check failed: sending Artificer back to fix it (1 of 2)."),
+    notice("Artificer", `✗ check: ${TSC_CHECK}`), notice("Artificer", "A check failed: sending Artificer back to fix it (1 of 2)."),
     out("Artificer"), tool("Artificer", "edit_file", `${LEDGER}/${VAT}`), back("Artificer"),
     notice("Artificer", `✓ check: ${TSC_CHECK}`),
   ],

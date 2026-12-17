@@ -26,7 +26,7 @@ const state = (jira: Partial<JiraStatus>) => ({
   settings: { jiraWrite: { on: false, startStatus: "", prStatus: "" } },
 }) as unknown as CampState;
 const LINKED = { connected: true, siteUrl: "https://team.atlassian.net", email: "me@team.com", displayName: "Ryley A", source: "saved" } as const;
-const hint = () => screen.getByLabelText("API token").closest("label")!.textContent ?? "";
+const hint = () => screen.getByLabelText("API token").closest(".pc-field")!.textContent ?? "";
 
 test("not linked: the form says where the token will be kept, and no longer names camp/jira.json", () => {
   const { rerender } = render(<JiraConnection S={state(KEYCHAIN)} refresh={() => {}} />);
@@ -54,7 +54,7 @@ test("linked: the card says where the token is; set in the environment, it doesn
 test("linked, with the token still in camp/jira.json: the card says why it couldn't be moved", () => {
   const problem = "Jira's API token is still in camp/jira.json: it couldn't be moved to the macOS keychain (the keychain is locked). Jira works as before, and the move is tried again every few minutes.";
   render(<JiraConnection S={state({ ...LINKED, ...KEYCHAIN, problem })} refresh={() => {}} />);
-  expect(screen.getByRole("status").textContent).toBe(problem);
+  expect(screen.getByRole("status").textContent).toContain(problem);
   expect(screen.queryByText(/The API token is kept in/)).toBeNull(); // (it isn't there yet)
   expect(screen.getByRole("button", { name: "Unlink" })).toBeTruthy();
 });
@@ -63,7 +63,7 @@ test("linked, but the keychain is locked: it says whose link and what's wrong, a
   const refresh = vi.fn();
   const problem = "Jira is linked, but its API token can't be read from the macOS keychain: the keychain is locked (as it is over ssh, or before you've logged in at the Mac). Once that's put right Jira works again by itself, within a few minutes; or link Jira again in Settings → Connectors.";
   render(<><JiraConnection S={state({ ...LINKED, ...KEYCHAIN, connected: false, problem })} refresh={refresh} /><ConfirmHost /></>);
-  expect(screen.getByRole("status").textContent).toBe(problem);
+  expect(screen.getByRole("status").textContent).toContain(problem);
   expect(screen.getByText("Ryley A · me@team.com · team.atlassian.net")).toBeTruthy();
   expect(screen.queryByText("Linked")).toBeNull();
   expect(screen.getByLabelText("API token")).toBeTruthy(); // the form, to link again
@@ -76,6 +76,6 @@ test("linked, but the keychain is locked: it says whose link and what's wrong, a
 test("unlinked, but the token wouldn't leave the keychain: it's said above the form", () => {
   const problem = "Jira is unlinked, but its API token couldn't be removed from the macOS keychain: the keychain is locked. It's tried again every few minutes; you can also remove it there yourself (the item \"outpost.mae.0123456789\").";
   render(<JiraConnection S={state({ ...KEYCHAIN, problem })} refresh={() => {}} />);
-  expect(screen.getByRole("status").textContent).toBe(problem);
+  expect(screen.getByRole("status").textContent).toContain(problem);
   expect(screen.queryByRole("button", { name: "Unlink" })).toBeNull(); // (nothing is linked)
 });

@@ -47,10 +47,11 @@ test("no plan by default, remotely or when disabled; separate metered label only
   view.rerender(<ModelsPage S={{ ...S, here: false }} refresh={refresh} plan={plan} />);
   expect(read).not.toHaveBeenCalled();
   view.rerender(<ModelsPage S={S} refresh={refresh} plan={plan} />);
-  expect(await screen.findByRole("region", { name: "OpenAI API · metered" })).toBeTruthy();
+  // The key's card says it's the metered one while the plan is on; its panel keeps the tile's name.
+  expect(await within(screen.getByRole("region", { name: "OpenAI" })).findByRole("heading", { name: "OpenAI API · metered" })).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: /^ChatGPT plan/ }));
   await screen.findByText("Continue with ChatGPT");
-  expect(screen.queryByRole("region", { name: "OpenAI API · metered" })).toBeNull(); // one panel at a time
+  expect(screen.queryByRole("region", { name: "OpenAI" })).toBeNull(); // one panel at a time
   view.rerender(<ModelsPage S={S} refresh={refresh} plan={stubSettings({ status: async () => ({ enabled: false }) })} />);
   await waitFor(() => expect(screen.queryByText("ChatGPT plan")).toBeNull());
   openTile("OpenAI");
@@ -87,7 +88,7 @@ test("plan off with a kept sign-in: unlock, then Sign out through the owner leas
 test("the ChatGPT plan is a tile among the plans, and OpenAI's key one among the keys; each opens its own panel", () => {
   const S = { ...state([prov("groq", "Groq"), prov("openai", "OpenAI")]), here: true, planAvailable: true } as CampState;
   render(<OwnerModels S={S} refresh={vi.fn()} />);
-  const names = (group: string) => within(screen.getByRole("group", { name: group })).getAllByRole("button").map((b) => b.querySelector(".prov-tile-name")?.textContent);
+  const names = (group: string) => within(screen.getByRole("group", { name: group })).getAllByRole("button").map((b) => b.querySelector(".pc-provtile__name")?.textContent);
   expect(names("Plans")).toEqual(["Claude subscription", "ChatGPT plan"]);
   expect(names("API keys")).toEqual(["Anthropic", "Groq", "OpenAI"]);
   expect(tile("ChatGPT plan").textContent).toContain("Locked");
@@ -129,7 +130,7 @@ test("a failed Anthropic connection preserves the input and shows the error", as
   answer = () => new Response(JSON.stringify({ error: "Anthropic didn't accept that key." }), { status: 400 });
   fireEvent.change(input, { target: { value: "sk-ant-rejected" } });
   fireEvent.click(anthropic.getByRole("button", { name: "Connect" }));
-  expect((await anthropic.findByRole("alert")).textContent).toBe("Anthropic didn't accept that key.");
+  expect((await anthropic.findByRole("alert")).textContent).toBe("✕Anthropic didn't accept that key."); // (the banner's glyph, then its words)
   expect(input.value).toBe("sk-ant-rejected");
   expect(refresh).not.toHaveBeenCalled();
 });
@@ -196,7 +197,7 @@ test("paste a key to connect; what the provider says when it refuses is shown; t
   fireEvent.change(box, { target: { value: "bad-key" } });
   answer = () => new Response(JSON.stringify({ error: "Groq didn't accept that key: Invalid API Key" }), { status: 400 });
   fireEvent.click(groq.getByRole("button", { name: "Connect" }));
-  expect((await groq.findByRole("alert")).textContent).toBe("Groq didn't accept that key: Invalid API Key");
+  expect((await groq.findByRole("alert")).textContent).toBe("✕Groq didn't accept that key: Invalid API Key");
   expect(box.value).toBe("bad-key"); // still there to correct
   answer = () => new Response(JSON.stringify({ ok: true }));
   fireEvent.change(box, { target: { value: "gsk_test_key" } });
@@ -238,19 +239,19 @@ test("the small-jobs model: Claude Haiku unless you choose another, with each pr
   // Pick by name from the menu the button opens, unfolding the provider first if it's folded.
   const choose = (name: RegExp, group?: string) => {
     fireEvent.click(button());
-    const menu = within(screen.getByRole("menu", { name: "Model for small jobs" }));
+    const menu = within(screen.getByRole("dialog", { name: "Model for small jobs" }));
     if (group && menu.getByRole("button", { name: group }).getAttribute("aria-expanded") === "false") fireEvent.click(menu.getByRole("button", { name: group }));
-    fireEvent.click(menu.getByRole("menuitemradio", { name }));
+    fireEvent.click(menu.getByRole("radio", { name }));
   };
   fireEvent.click(button());
-  const menu = within(screen.getByRole("menu", { name: "Model for small jobs" }));
-  const names = () => menu.getAllByRole("menuitemradio").map((o) => o.textContent);
+  const menu = within(screen.getByRole("dialog", { name: "Model for small jobs" }));
+  const names = () => menu.getAllByRole("radio").map((o) => o.textContent);
   // The default and Auto come first, and what's set is shown even if the provider no longer lists it; each provider folds.
   expect(names()).toEqual(["Claude Haiku (the default)", "Auto (the cheapest model that's up to it)", "groq:gone-model (not available right now)"]);
   fireEvent.click(menu.getByRole("button", { name: "Groq" }));
   fireEvent.click(menu.getByRole("button", { name: "OpenRouter" }));
-  expect(within(screen.getByRole("group", { name: "Groq" })).getAllByRole("menuitemradio").map((o) => o.textContent)).toEqual(["Llama Fast"]);
-  expect(within(screen.getByRole("group", { name: "OpenRouter" })).getByRole("menuitemradio", { name: "Llama (free)" }).title).toMatch(/^openrouter:meta\/llama:free · free/);
+  expect(within(screen.getByRole("radiogroup", { name: "Groq" })).getAllByRole("radio").map((o) => o.textContent)).toEqual(["Llama Fast"]);
+  expect(within(screen.getByRole("radiogroup", { name: "OpenRouter" })).getByRole("radio", { name: "Llama (free)" }).title).toMatch(/^openrouter:meta\/llama:free · free/);
   fireEvent.click(button()); // shut it again
   choose(/^Llama \(free\)/, "OpenRouter");
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/small", body: { model: "openrouter:meta/llama:free" } }));
@@ -291,7 +292,7 @@ test("Auto: what it is, its three settings, how it has done so far, and what it 
   expect(pick.getAttribute("aria-label")).toBe("Model for small jobs: Auto (the cheapest model that's up to it)");
   expect(screen.getByText(/Auto sends each small job to the cheapest model that's connected and up to it/)).toBeTruthy();
   fireEvent.click(pick);
-  expect(within(screen.getByRole("menu")).queryByText(/not available right now/)).toBeNull();
+  expect(within(screen.getByRole("dialog", { name: "Model for small jobs" })).queryByText(/not available right now/)).toBeNull();
   expect(posts).toEqual([]); // (looking is all it did)
 });
 

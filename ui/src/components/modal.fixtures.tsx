@@ -3,10 +3,11 @@
 import { fireEvent } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { expect } from "vitest";
+import { Button } from "../parts/parts.tsx";
 
 export function Opener({ children }: { children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
-  return <><button type="button" onClick={() => setOpen(true)}>Open it</button>{open && children(() => setOpen(false))}</>;
+  return <><Button onClick={() => setOpen(true)}>Open it</Button>{open && children(() => setOpen(false))}</>;
 }
 
 const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';

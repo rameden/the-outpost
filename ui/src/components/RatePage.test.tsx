@@ -45,15 +45,15 @@ test("Auto-rate shows what it would do first, and only rates on Do it", async ()
   render(<RatePage S={{ unrated: { count: 2 } } as unknown as CampState} />);
   await screen.findByText("Fix the login");
   fireEvent.click(screen.getByRole("button", { name: "Auto-rate…" }));
-  await screen.findByText("Auto-rate would give 1 👍, 1 👎; 0 left for you.");
+  await screen.findByText("Auto-rate would give 1 good, 1 bad; 0 left for you.");
   expect(screen.getByRole("article", { name: "Fix the login" })).toBeTruthy(); // nothing rated yet
   // The thumbs-down is listed with its reason, to look over first; unticked, it's left for you.
-  expect(screen.getByRole("listitem").textContent).toBe(" 👎 Write notes: Wrote about something else.");
+  expect(screen.getByRole("listitem").textContent).toBe(" Bad Write notes: Wrote about something else.");
   fireEvent.click(screen.getByRole("checkbox"));
   const autoPosts = () => fetch.mock.calls.filter(([u]) => String(u).includes("/api/unrated/auto")).map(([, i]) => JSON.parse(String(i?.body)));
   expect(autoPosts()).toEqual([{ preview: true }]);
   fireEvent.click(screen.getByRole("button", { name: "Do it" }));
-  await screen.findByText("Auto-rated: 1 👍, 1 👎; 0 left for you.");
+  await screen.findByText("Auto-rated: 1 good, 1 bad; 0 left for you.");
   await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
   expect(autoPosts()).toEqual([{ preview: true }, { preview: false, leave: ["e1"] }]);
 });

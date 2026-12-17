@@ -36,9 +36,6 @@
    A drawer as tall as its top edge is dragged: Console and Network tabs, a bar of filters, and the
    list. Errors and warnings are marked by a solid line down their left edge (square, never bent
    round a corner) and their colour. */
-.browser { --dt-warn: #8a5a00; --dt-warn-soft: #fbf1dc; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .browser { --dt-warn: #e2b45c; --dt-warn-soft: #2e2512; } }
-:root[data-theme="dark"] .browser { --dt-warn: #e2b45c; --dt-warn-soft: #2e2512; }
 
 /* ---------- Bug reports (browser/RecordBar.tsx, browser/ReportView.tsx) ----------
    The bar above the page while recording, and a report opened in place of the page: its picture,

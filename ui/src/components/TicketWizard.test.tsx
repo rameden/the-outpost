@@ -48,15 +48,18 @@ const S = {
 } as unknown as CampState;
 const next = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Next: ${name}` }));
 // What each chip under "Extra context" reads. One still on its way up reads "name · uploading…", so a bare name means it's attached.
-const chipsIn = (dialog: HTMLElement) => [...within(dialog).getByLabelText("Attached for context").querySelectorAll(".chip-att")].map((c) => c.textContent!.replace("×", ""));
+const chipsIn = (dialog: HTMLElement) => [...within(dialog).getByLabelText("Attached for context").querySelectorAll(".pc-chip__name")].map((c) => c.textContent!);
 
 test("Next, Next, Next, Start: every step is filled in, and what's sent is what the last step shows", async () => {
   const onStarted = vi.fn();
   render(<TicketWizard S={S} onClose={() => {}} onStarted={onStarted} />);
   const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
-  const steps = () => within(within(dialog).getByRole("list", { name: "Steps" })).getAllByRole("button") as HTMLButtonElement[];
-  expect(steps().map((b) => b.textContent)).toEqual(["1Ticket", "2Details", "3Where", "4Who", "5Start"]);
-  expect(steps().map((b) => b.disabled)).toEqual([false, true, true, true, true]); // not past where you've been
+  const stepList = () => within(dialog).getByRole("list", { name: "Steps" });
+  const steps = () => within(stepList()).getAllByRole("listitem");
+  const stepButtons = () => within(stepList()).queryAllByRole("button").map((b) => b.textContent);
+  expect(steps().map((li) => li.textContent)).toEqual(["1Ticket, current", "2Details, not started", "3Where, not started", "4Who, not started", "5Start, not started"]);
+  expect(stepButtons()).toEqual([]); // the step you're on isn't a button, and nothing past it has been reached
+  expect(document.activeElement).toBe(within(dialog).getByLabelText("Find a ticket")); // first focus is the search, not the stepper
 
   // 1: the tickets your filter pulls in; picking one moves on.
   fireEvent.click(await within(dialog).findByRole("option", { name: /MP-544/ }));
@@ -64,9 +67,17 @@ test("Next, Next, Next, Start: every step is filled in, and what's sent is what 
   await within(dialog).findByLabelText("Criterion 1");
   expect((within(dialog).getByLabelText("Criterion 2") as HTMLInputElement).value).toBe("Closing returns to the chat");
   expect(steps()[1].getAttribute("aria-current")).toBe("step");
+  expect(within(dialog).getByRole("heading", { name: "Start a ticket: MP-544" })).toBeTruthy(); // the key in the title, the summary beside it
+  expect(dialog.querySelector(".pc-dialog__sub")!.textContent).toBe("Open button on file citations");
   next("Where");
+  // Back by the stepper, and forward again to a step already reached.
+  expect(stepButtons()).toEqual(["Ticket, done", "Details, done"]);
+  fireEvent.click(within(stepList()).getByRole("button", { name: /Details/ }));
+  expect(steps()[1].getAttribute("aria-current")).toBe("step");
+  expect(stepButtons()).toEqual(["Ticket, done", "3Where, not started"]);
+  fireEvent.click(within(stepList()).getByRole("button", { name: /Where/ }));
   // 3: the first project with a folder, in a new worktree named after the ticket.
-  expect(within(dialog).getByRole("button", { name: "Project: Web app" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: /^Web app/ }).getAttribute("aria-expanded")).toBe("false");
   expect(within(dialog).getByRole("radio", { name: "New worktree on" }).getAttribute("aria-checked")).toBe("true");
   await waitFor(() => expect((within(dialog).getByLabelText("Branch") as HTMLInputElement).placeholder).toBe("MP-544-open-button-on-file-citations"));
   next("Who");
@@ -75,7 +86,7 @@ test("Next, Next, Next, Start: every step is filled in, and what's sent is what 
   expect(within(dialog).getByText(/Have the Warden review the changes before it reports \(off for this project\)/)).toBeTruthy();
   next("Start");
   // 5: what will happen, and the brief word for word.
-  const summary = dialog.querySelector(".wizard-summary")!.textContent!;
+  const summary = dialog.querySelector(".pc-facts")!.textContent!;
   expect(summary).toContain("2 criteria");
   expect(summary).toContain("Web app · a new worktree on MP-544-open-button-on-file-citations");
   expect(summary).toContain("Quartermaster · no review before it reports");
@@ -97,7 +108,7 @@ test("Next, Next, Next, Start: every step is filled in, and what's sent is what 
 test("anything can be changed on the way: the criteria, the notes, where, who, and the brief itself", async () => {
   const onStarted = vi.fn();
   render(<TicketWizard S={S} start={{ key: "MP-544", summary: "Open button on file citations" }} onClose={() => {}} onStarted={onStarted} />);
-  const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket: MP-544" });
   // Opened on a ticket: it starts at its details.
   fireEvent.click(await within(dialog).findByLabelText("Include: Closing returns to the chat")); // untick one
   fireEvent.change(within(dialog).getByLabelText("Criterion 1"), { target: { value: "An Open button on every report" } });
@@ -106,12 +117,12 @@ test("anything can be changed on the way: the criteria, the notes, where, who, a
   fireEvent.change(within(dialog).getByLabelText("Anything else the crew should know"), { target: { value: "Leave the old nav alone." } });
   next("Where");
   // A project whose folder is read-only has no branch to make.
-  fireEvent.click(within(dialog).getByRole("button", { name: "Project: Web app" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Web app/ }));
   fireEvent.click(within(dialog).getByRole("radio", { name: "Docs" }));
   await waitFor(() => expect(within(dialog).queryByLabelText("Branch")).toBeNull());
   expect(within(dialog).getByText(/git repository the crew may edit/)).toBeTruthy();
   expect(within(dialog).getByText("read-only")).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Project: Docs" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Docs/ }));
   fireEvent.click(within(dialog).getByRole("radio", { name: "Web app" }));
   fireEvent.change(await within(dialog).findByLabelText("Branch"), { target: { value: "feat/open-button" } });
   next("Who");
@@ -120,7 +131,7 @@ test("anything can be changed on the way: the criteria, the notes, where, who, a
   const box = within(dialog).getByLabelText("The brief") as HTMLTextAreaElement;
   expect(box.value).toContain("- [ ] An Open button on every report\n- [ ] It works from the keyboard\n\nAlso, from me:\nLeave the old nav alone.");
   expect(box.value).not.toContain("Closing returns to the chat");
-  expect(dialog.querySelector(".wizard-summary")!.textContent).toContain("the Warden reviews the changes before it reports");
+  expect(dialog.querySelector(".pc-facts")!.textContent).toContain("the Warden reviews the changes before it reports");
   // Your own words in the brief are kept, even if you go back and forward.
   fireEvent.change(box, { target: { value: `${box.value}\n\nPS: small commits, please.` } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
@@ -159,10 +170,10 @@ test("what's sent, from what was chosen", () => {
 test("where: each of the project's folders is a card that can be switched off, and your own checkout is a choice", async () => {
   const onStarted = vi.fn();
   render(<TicketWizard S={S} start={{ key: "MP-544", summary: "Open button on file citations" }} onClose={() => {}} onStarted={onStarted} />);
-  const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket: MP-544" });
   await within(dialog).findByLabelText("Criterion 1");
   next("Where");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Project: Web app" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Web app/ }));
   fireEvent.click(within(dialog).getByRole("radio", { name: "Both" }));
   // A card for each folder: web on the new branch, docs (read-only) on its own branch.
   const web = await within(dialog).findByRole("group", { name: "web" });
@@ -179,7 +190,7 @@ test("where: each of the project's folders is a card that can be switched off, a
   fireEvent.click(within(dialog).getByRole("radio", { name: "Your checkout, as it stands" }));
   expect(within(dialog).getByRole("group", { name: "web" }).textContent).toContain("main");
   next("Who"); next("Start");
-  expect(dialog.querySelector(".wizard-summary")!.textContent).toContain("Both · your own checkout · without docs");
+  expect(dialog.querySelector(".pc-facts")!.textContent).toContain("Both · your own checkout · without docs");
   fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith("run1"));
   const sent = calls.find((c) => c.url === "/api/send")!.body;
@@ -205,7 +216,7 @@ test("searching narrows the tickets; a project that reviews by default says so",
   fireEvent.click(within(dialog).getByRole("option", { name: /MP-601/ }));
   await within(dialog).findByLabelText("Criterion 1");
   next("Where");
-  expect(within(dialog).getByRole("button", { name: "Project: Docs" })).toBeTruthy(); // the one you used last
+  expect(within(dialog).getByRole("button", { name: /^Docs/ })).toBeTruthy(); // the one you used last
   next("Who");
   expect((within(dialog).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
   expect(within(dialog).getByText(/\(on for this project\)/)).toBeTruthy();
@@ -214,13 +225,13 @@ test("searching narrows the tickets; a project that reviews by default says so",
 test("extra context: files, images and links added on the details step go with the ticket, and the brief says to look at them", async () => {
   const onStarted = vi.fn();
   render(<TicketWizard S={S} start={{ key: "MP-544", summary: "Open button on file citations" }} onClose={() => {}} onStarted={onStarted} />);
-  const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket: MP-544" });
   await within(dialog).findByLabelText("Criterion 1");
   expect(within(dialog).getByRole("heading", { name: "Extra context" })).toBeTruthy();
 
   // A design and a spec, picked from disk: uploaded straight away, into one batch.
   const design = new File(["png"], "open-button.png", { type: "image/png" }), spec = new File(["# Spec"], "spec.md", { type: "text/markdown" });
-  fireEvent.change(within(dialog).getByLabelText("Files to attach"), { target: { files: [design, spec] } });
+  fireEvent.change(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [design, spec] } });
   await waitFor(() => expect(calls.filter((c) => c.url === "/api/upload").map((c) => [c.body.name, c.body.batch])).toEqual([["open-button.png", undefined], ["spec.md", "b7"]]));
   const chips = () => chipsIn(dialog);
   await waitFor(() => expect(chips()).toEqual(["open-button.png", "spec.md"]));
@@ -238,13 +249,14 @@ test("extra context: files, images and links added on the details step go with t
   expect(chips()).toEqual(["open-button.png", "spec.md", "figma.com/file/abc/MP-544"]);
   expect(within(dialog).getByRole("heading", { name: "Extra context" })).toBeTruthy(); // Enter in the link box didn't move on a step
   // One that fails says so and isn't sent; one you remove isn't either.
-  fireEvent.change(within(dialog).getByLabelText("Files to attach"), { target: { files: [new File(["x"], "huge.bin")] } });
+  fireEvent.change(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [new File(["x"], "huge.bin")] } });
   await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe("That file couldn't be saved."));
-  expect(chips().at(-1)).toBe("huge.bin · failed");
+  expect(chips().at(-1)).toBe("huge.bin");
+  expect(within(dialog).getByRole("img", { name: "Upload failed" })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Remove spec.md" }));
 
   next("Where"); next("Who"); next("Start");
-  expect(dialog.querySelector(".wizard-summary")!.textContent).toContain("Also attachedopen-button.png, figma.com/file/abc/MP-544");
+  expect(dialog.querySelector(".pc-facts")!.textContent).toContain("Also attachedopen-button.png, figma.com/file/abc/MP-544");
   const brief = (within(dialog).getByLabelText("The brief") as HTMLTextAreaElement).value;
   expect(brief).toContain("I've also attached these for context (designs, references): open-button.png, figma.com/file/abc/MP-544. Look at them before you plan, and say so if any of them disagree with the ticket.");
   fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
@@ -259,14 +271,15 @@ test("extra context: files, images and links added on the details step go with t
 
 test("dropping files on the details step, or pasting an image there, attaches them", async () => {
   render(<TicketWizard S={S} start={{ key: "MP-544", summary: "Open button on file citations" }} onClose={() => {}} onStarted={() => {}} />);
-  const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket: MP-544" });
   await within(dialog).findByLabelText("Criterion 1");
   const shot = new File(["png"], "screenshot.png", { type: "image/png" });
   // Wait for each upload to finish, not just for its chip: the chip is there (as "uploading…") from the
   // moment of the drop, and the brief only speaks of what has arrived.
-  fireEvent.drop(dialog, { dataTransfer: { files: [shot], types: ["Files"] } });
+  const form = within(dialog).getByRole("region", { name: "The ticket's details" }); // the step, which fills the body and takes the drop and the paste
+  fireEvent.drop(form, { dataTransfer: { files: [shot], types: ["Files"] } });
   await waitFor(() => expect(chipsIn(dialog)).toEqual(["screenshot.png"]));
-  fireEvent.paste(dialog, { clipboardData: { files: [new File(["png"], "pasted.png", { type: "image/png" })] } });
+  fireEvent.paste(form, { clipboardData: { files: [new File(["png"], "pasted.png", { type: "image/png" })] } });
   await waitFor(() => expect(chipsIn(dialog)).toEqual(["screenshot.png", "pasted.png"]));
   // One attached: the brief speaks of "this", not "these".
   fireEvent.click(within(dialog).getByRole("button", { name: "Remove pasted.png" }));
@@ -280,12 +293,12 @@ test("a Linear issue: listed under Linear, read and attached there, and sent as 
   const L = { ...S, linear: { connected: true }, settings: { ...S.settings, linearWrite: { on: true, startStatus: "In Progress" } } } as unknown as CampState;
   render(<TicketWizard S={L} onClose={() => {}} onStarted={onStarted} />);
   const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
-  expect(within(dialog).getByText("Linear", { selector: ".section-label" })).toBeTruthy();
+  expect(within(dialog).getByText("Linear", { selector: ".pc-picklist__label" })).toBeTruthy();
   fireEvent.click(await within(dialog).findByRole("option", { name: /ENG-12/ }));
   await within(dialog).findByText("What the ticket says");
   expect(calls.some((c) => c.url === "/api/linear/ticket?key=ENG-12")).toBe(true);
   next("Where"); next("Who"); next("Start");
-  const summary = dialog.querySelector(".wizard-summary")!.textContent!;
+  const summary = dialog.querySelector(".pc-facts")!.textContent!;
   expect(summary).toContain("Lineara comment says work has started, and the ticket moves to In Progress");
   fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith("run1"));
@@ -307,7 +320,7 @@ test("a Mae ticket is picked up the same way: its own details, and it moves alon
   expect((within(dialog).getByLabelText("Criterion 1") as HTMLInputElement).value).toBe("Every page has a heading");
   expect(dialog.textContent).toContain("Your ticket · To do · high");
   next("Where"); next("Who"); next("Start");
-  const summary = dialog.querySelector(".wizard-summary")!.textContent!;
+  const summary = dialog.querySelector(".pc-facts")!.textContent!;
   expect(summary).toContain("moves to In progress as the work starts, and to Done when its pull request merges");
   expect(summary).not.toContain("a comment says");
   fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));

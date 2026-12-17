@@ -5,6 +5,7 @@
 import { SHOW_PROC } from "../services/bus.service.ts";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
+import { Button, Dock, EmptyState } from "../parts/parts.tsx";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
 import { DRAWN } from "../starloop/arriving.ts";
@@ -12,7 +13,6 @@ import { useCampState } from "../hooks/useCampState.ts";
 import { joinCommands, skillCommands } from "../../../src/shared/commands.ts";
 import type { AgentTab } from "../components/AgentDrawer.tsx";
 import { Composer, type ComposerHandle } from "../components/Composer.tsx";
-import { Dock } from "../components/Dock.tsx";
 import { History, HistoryRail } from "../components/History.tsx";
 import { TerminalRail } from "../components/TerminalRail.tsx";
 import { BrowserStage } from "../browser/BrowserStage.tsx";
@@ -21,7 +21,7 @@ import { FilesPanel, FilesRail } from "../components/Files.tsx";
 import { NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
 import { appendToNote, newNote, noteFile, notesNow, openNote, titleOf } from "../stores/notes.store.ts";
-import { LayoutFrame } from "../components/Zones.tsx";
+import { LayoutFrame, railSide } from "../components/Zones.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { hear, MENU_BROWSER } from "../services/bus.service.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
@@ -120,7 +120,7 @@ const WARM_MS = 2000;
 // A page on its way: its heading where the page's own goes, and grey lines under it, so nothing moves when it comes.
 function PageWait({ title }: { title: string }) {
   return (
-    <div className="feed proj-page">
+    <div className="feed pc-dock-feed proj-page">
       <header className="proj-head"><div><h2>{title}</h2></div></header>
       <Skeleton label={`Loading ${title}…`}><Lines n={4} /></Skeleton>
     </div>
@@ -147,8 +147,24 @@ export function App({ store }: { store: FeedStore }) {
 
   // The model picker opens under whichever model line was clicked (a crew card's, or the drawer's).
   const [picker, setPicker] = useState<{ id: string; left: number; top: number } | null>(null);
-  const closePicker = useCallback(() => setPicker(null), []);
+  // Shut from inside it (Escape, Cancel, a save), the keyboard goes back to the model line that opened it.
+  // (Once it's gone: while it's up, the page behind it takes no focus.)
+  const pickerFrom = useRef<HTMLElement | null>(null);
+  const pickerBack = useRef<HTMLElement | null>(null);
+  const closePicker = useCallback(() => {
+    const from = pickerFrom.current, on = document.activeElement;
+    pickerFrom.current = null;
+    pickerBack.current = from && (!on || on === document.body || on.closest(".model-picker")) ? from : null;
+    setPicker(null);
+  }, []);
+  useEffect(() => {
+    if (picker || !pickerBack.current) return;
+    const on = document.activeElement; // (a click elsewhere that shut it has taken the keyboard there: leave it)
+    if (pickerBack.current.isConnected && (!on || on === document.body)) pickerBack.current.focus({ preventScroll: true });
+    pickerBack.current = null;
+  }, [picker]);
   const openPicker = useCallback((c: Character, anchor: HTMLElement) => {
+    pickerFrom.current = anchor;
     const r = anchor.getBoundingClientRect();
     setPicker((open) => open?.id === c.id ? null : {
       id: c.id,
@@ -290,7 +306,7 @@ export function App({ store }: { store: FeedStore }) {
       // The keys are the shortcut list's (shortcuts.ts), which the shortcut sheet shows.
       if (matches("palette", ev)) { ev.preventDefault(); setPalette((p) => (p ? null : { start: "" })); }
       else if (matches("next", ev)) { ev.preventDefault(); act.current.command("next"); }
-      else if (matches("shortcuts", ev) && !document.querySelector(".dialog, .popover")) { ev.preventDefault(); setKeysOpen(true); }
+      else if (matches("shortcuts", ev) && !document.querySelector(".pc-dialog, .pc-pop")) { ev.preventDefault(); setKeysOpen(true); }
     };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
@@ -397,7 +413,8 @@ export function App({ store }: { store: FeedStore }) {
         {/* The layout, and beside it the browser's stage while the browser is open (browser/BrowserStage.tsx). */}
         <div className={browserOpen ? "stage-row staged" : "stage-row"}>
         <LayoutFrame layout={layout} onChange={setLayout} className="zones" stateOf={(z) => drawnAs(z.part)} animate>
-          {(zone, state) => {
+          {(zone, state, within) => {
+            const side = railSide(zone, within); // a closed zone's rail, on its own edge
             switch (zone.part) {
               // Each zone keeps its own trouble: one that can't be drawn says so in its own space,
               // and the rest of the page (the message box above all) carries on.
@@ -408,7 +425,7 @@ export function App({ store }: { store: FeedStore }) {
                 </ZoneBoundary>
               );
               // (While the browser has the stage the Workspace is its tab, whatever its own switch says: the tab closes the browser to bring it back.)
-              case "history": return state === "collapsed" ? <HistoryRail onShow={browserOpen ? leaveBrowserForHistory : toggleHistory} /> : (
+              case "history": return state === "collapsed" ? <HistoryRail side={side} onShow={browserOpen ? leaveBrowserForHistory : toggleHistory} /> : (
                 <ZoneBoundary name="Workspace">
                   <History S={S} store={store} view={view} setView={setView} patch={patch} onHide={toggleHistory} needs={needs} inbox={inbox}
                     onStartTicket={startTicket} onNewProject={newProject} onEditProject={editProject} />
@@ -433,22 +450,27 @@ export function App({ store }: { store: FeedStore }) {
                     <Suspense fallback={<PageWait title="Projects" />}><ProjectsOverview S={S} setView={setView} onNew={() => setDialog({ project: null })} /></Suspense>
                   ) : view.kind === "home" && !S ? (
                     // Today's page, before the camp has answered: its heading, and nothing to mislead under it.
-                    <><div className="conv-head"><h2>Today</h2></div><div className="feed" /></>
+                    <><div className="conv-head"><h2>Today</h2></div><div className="feed pc-dock-feed" /></>
                   ) : view.kind === "home" && S ? (
                     <Home S={S} setView={setView} onStartTicket={(t) => setWizard({ ticket: t })} onOpenNote={showNote} onOpenMemory={() => setView({ kind: "memory" })}
                       refresh={refresh} needs={needs} inbox={inbox} asks={asks.length} onOpenInbox={openInbox} onOpenSettings={openSettings} onExample={onExample} />
                   ) : missing ? (
                     <><div className="conv-head"><h2>No such conversation</h2></div>
-                      <div className="feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
-                        <button type="button" className="linkish" onClick={goHome}>Go to Today</button></div></div></>
+                      <div className="feed pc-dock-feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
+                        <Button small onClick={goHome}>Go to Today</Button></div></div></>
                   ) : (
                     <ConversationPane S={S} store={store} view={view} setView={setView} patch={patch} project={project} conversation={conversation} past={pastRead} liveRun={liveRun}
                       detail={detail} setDetail={setDetail} showStatus={showStatus} onStatus={setStatusFor} worktrees={worktrees} mergedPaths={mergedPaths} running={convRunning}
                       stepLooks={stepLooks} stepChanged={stepChanged} onShowRepos={showFiles} onReply={onReply} onExample={onExample} onOpenTicket={setTicketOpen} />
                   )}
                   </ZoneBoundary>
-                  {/* The foot of the pane floats over the thread, which scrolls underneath it (Dock.tsx). */}
-                  <Dock>
+                  {/* The foot of the pane floats over the thread, which scrolls underneath it (the catalog's Dock): what
+                      waits is over the message box, and the box is put away, still mounted, on a page that has none. */}
+                  <Dock boxHidden={!!page || missing} composer={
+                    <ZoneBoundary name="The message box">
+                      <Composer ref={composer} S={S} store={store} refresh={refresh} patch={patch} context={context}
+                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} projectPick={projectPick} />
+                    </ZoneBoundary>}>
                     {/* The message box belongs to conversations: the pages (Projects, a project, Jira, the wiki) don't have one. */}
                     {suggestHere && !page && <DefaultProjectHint key={suggestHere.id} project={suggestHere} onSet={(id) => void setDefaultProject(id)} />}
                     {S && !page && <ZoneBoundary name="Cut off by a restart"><CutOff S={S} refresh={refresh} /></ZoneBoundary>}
@@ -458,37 +480,32 @@ export function App({ store }: { store: FeedStore }) {
                     {view.kind === "conversation" && thread && !page && <GoalBar goal={S?.goals?.find((g) => g.thread === thread)} paused={!!S?.paused} refresh={refresh} />}
                     {/* A conversation's review findings you haven't dealt with yet, kept in sight over the message box. */}
                     {view.kind === "conversation" && !page && !missing && <ZoneBoundary name="Findings"><FindingsDock store={store} view={view} past={past} /></ZoneBoundary>}
-                    <ZoneBoundary name="The message box">
-                      <Composer ref={composer} S={S} store={store} refresh={refresh} patch={patch} context={context}
-                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} projectPick={projectPick} />
-                    </ZoneBoundary>
                   </Dock>
                   {/* Questions asked on the side of this conversation, beside it (feed/Side.tsx). */}
                   {sideHere && <ZoneBoundary name="Side"><SidePanel open={sideHere} live={convRunning ? liveRun : undefined} /></ZoneBoundary>}
                 </main>
               );
               case "files": return state === "collapsed"
-                ? <FilesRail onShow={toggleFiles} />
+                ? <FilesRail side={side} onShow={toggleFiles} />
                 : <ZoneBoundary name="Files">
                     {/* On a narrow page the panel sits over everything: the rest is dimmed, and a press there closes it (styles/notes.css). */}
-                    <button type="button" className="files-scrim" aria-label="Hide the files" tabIndex={-1} onClick={toggleFiles} />
+                    <div className="files-scrim" aria-hidden="true" onClick={toggleFiles} />
                     <FilesPanel roots={fileRoots} refreshKey={running} away={S?.here === false} onHide={toggleFiles} onMention={onMention} rootExtra={worktreeStep} />
                   </ZoneBoundary>;
               case "notes": return state === "collapsed"
-                ? <NotesRail onShow={toggleNotes} />
+                ? <NotesRail side={side} onShow={toggleNotes} />
                 : <ZoneBoundary name="Notes">
                     {/* On a narrow page the panel sits over everything, like Files: a press on the rest closes it. */}
-                    <button type="button" className="notes-scrim" aria-label="Hide the notes" tabIndex={-1} onClick={toggleNotes} />
+                    <div className="notes-scrim" aria-hidden="true" onClick={toggleNotes} />
                     {/* A page with no message box (Projects, Jira, the wiki) has nowhere to send a note to. */}
                     <NotesPanel onHide={toggleNotes} onInsert={page ? undefined : onInsertNote} onAttach={page ? undefined : onAttachNote} onOpenConversation={openConversation} project={notesProject} />
                   </ZoneBoundary>;
               case "terminal": return state === "collapsed"
-                ? <TerminalRail onShow={toggleTerminal} />
+                ? <TerminalRail side={side} onShow={toggleTerminal} />
                 : <ZoneBoundary name="The terminal"><Suspense fallback={<LazyWait inline />}><TerminalPanel project={project?.id} onHide={toggleTerminal} ready={!!S} actions={S?.settings.termActions} onSetUp={setUpTerminal} /></Suspense></ZoneBoundary>;
               default: return (
                 <div className="zone-empty">
-                  <b>Empty zone</b>
-                  <button type="button" className="linkish" onClick={() => setLayoutEditor({ select: zone.id })}>Choose what goes here</button>
+                  <EmptyState title="Empty zone" action={<Button small onClick={() => setLayoutEditor({ select: zone.id })}>Choose what goes here</Button>} />
                 </div>
               );
             }

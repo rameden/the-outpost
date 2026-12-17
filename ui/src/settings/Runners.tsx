@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import type { RunnerState } from "../../../src/providers/runners.provider.ts";
+import { Banner, Button, Choices, ProviderCard, SettingsActions, SettingsNote, Toggle } from "../parts/parts.tsx";
 import { w } from "../utils/words.ts";
 
 export function runnerStatus(r: RunnerState): { text: string; ok: boolean } {
@@ -29,57 +30,51 @@ export function Runner({ r, away, changed }: { r: RunnerState; away: boolean; ch
   };
   const s = runnerStatus(r);
   return (
-    <section className="prov" aria-label={r.name}>
-      <div className="prov-head">
-        <h4>{r.name}</h4>
-        <span className={s.ok ? "pill done" : "pill"}>{s.text}{r.version ? ` · ${r.version}` : ""}</span>
-      </div>
-      <p className="set-note">A runner is another company's coding CLI, run on this machine as {w("crew")}. It uses the account you signed that CLI in with (your subscription there, so no dollar cost here), or, where the CLI allows it, an API key connected on this page, which is metered like any other key. Sign in to a CLI in the CLI itself: its credentials never pass through the {w("camp")}.</p>
-      <p className="set-note">{r.held} This hasn't been tried against every version of the CLI, so it stays off until you switch it on.</p>
-      <label className="switch">
-        <input type="checkbox" checked={r.on} disabled={busy || away} aria-label={`Run ${r.name} as ${w("crew")}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, on: ev.target.checked })} /> {r.on ? "On" : "Off"}
-      </label>
-      {away && <p className="set-note" role="note">A runner is switched on only from the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>}
+    <ProviderCard name={r.name} ok={s.ok} status={`${s.text}${r.version ? ` · ${r.version}` : ""}`}
+      note={<>A runner is another company's coding CLI, run on this machine as {w("crew")}. It uses the account you signed that CLI in with (your subscription there, so no dollar cost here), or, where the CLI allows it, an API key connected on this page, which is metered like any other key. Sign in to a CLI in the CLI itself: its credentials never pass through the {w("camp")}.</>}>
+      <SettingsNote>{r.held} This hasn't been tried against every version of the CLI, so it stays off until you switch it on.</SettingsNote>
+      <Toggle kind="switch" label={r.on ? "On" : "Off"} checked={r.on} disabled={busy || away} aria-label={`Run ${r.name} as ${w("crew")}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, on: ev.target.checked })} />
+      {away && <p className="pc-setnote" role="note">A runner is switched on only from the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>}
       {r.on && (
         <>
-          <fieldset className="field" disabled={busy || away}>
-            <legend>How it connects</legend>
-            {r.ways.map((way) => (
-              <label key={way.id} className="fb-keep">
-                <input type="radio" name={`runner-${r.id}`} checked={r.connect === way.id} disabled={!way.available} onChange={() => void send("/api/runners/set", { id: r.id, connect: way.id })} />
-                {way.label}
-                <span className="field-hint">{way.note}</span>
-                {way.heldBack && way.id !== r.connect && <span className="field-hint" role="status">Held back on this way of connecting until a check passes on it: {way.heldBack}</span>}
-              </label>
-            ))}
-            {r.ways.length === 1 && <span className="field-hint">{r.name} can only use its own account.</span>}
+          <fieldset className="runner-ways" disabled={busy || away}>
+            <legend className="pc-label">How it connects</legend>
+            <Choices name={`How ${r.name} connects`} value={r.connect} onChange={(connect) => void send("/api/runners/set", { id: r.id, connect })}
+              options={r.ways.map((way) => {
+                // A hold on a way that isn't the one chosen is said beside it; on the chosen one it's the problem shown below.
+                const held = way.heldBack && way.id !== r.connect ? `Held back on this way of connecting until a check passes on it: ${way.heldBack}` : "";
+                return {
+                  id: way.id, label: way.label,
+                  help: <>{way.note}{held && <span className="runner-held" role="status">{held}</span>}</>,
+                  // One that can't be picked says why in place of its help: its note says what it needs.
+                  disabled: way.available ? undefined : [way.note, held].filter(Boolean).join(" "),
+                };
+              })} />
+            {r.ways.length === 1 && <span className="pc-hint">{r.name} can only use its own account.</span>}
           </fieldset>
-          {!r.ready && (r.problem || r.hint) && <p className="set-note" role="status"><b>{r.problem}</b> {r.hint}</p>}
+          {!r.ready && (r.problem || r.hint) && <p className="pc-setnote" role="status"><b>{r.problem}</b> {r.hint}</p>}
           {r.selfTest && !r.selfTest.unsafe && (r.selfTest.ran || r.ready) && (
-            <p className="set-note" role="status">{r.selfTest.ran && !r.selfTest.ok ? "Not confirmed by the last check: " : "Last check: "}{r.selfTest.text}</p>
+            <p className="pc-setnote" role="status">{r.selfTest.ran && !r.selfTest.ok ? "Not confirmed by the last check: " : "Last check: "}{r.selfTest.text}</p>
           )}
-          {r.toldApart && <p className="set-note">{r.toldApart}</p>}
+          {r.toldApart && <SettingsNote>{r.toldApart}</SettingsNote>}
           {r.ready && (
-            <div className="field">Its models
-              <span className="field-hint">They're in every model picker under “{r.name} (CLI)”. Auto only picks the ones you tick{r.connect === "signin" ? ", and counts them as costing nothing" : ""}.</span>
+            <div className="pc-field"><span className="pc-label">Its models</span>
+              <span className="pc-hint">They're in every model picker under “{r.name} (CLI)”. Auto only picks the ones you tick{r.connect === "signin" ? ", and counts them as costing nothing" : ""}.</span>
               <div className="auto-pick-list">
                 {r.models.map((m) => (
-                  <label key={m.id} className="auto-pick-item">
-                    <input type="checkbox" checked={m.auto} disabled={busy || away} aria-label={`Auto may use ${m.name} through ${r.name}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, model: m.id, auto: ev.target.checked })} />
-                    <span>{m.name}</span>
-                  </label>
+                  <Toggle key={m.id} className="auto-pick-item" checked={m.auto} disabled={busy || away} aria-label={`Auto may use ${m.name} through ${r.name}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, model: m.id, auto: ev.target.checked })} label={<span>{m.name}</span>} />
                 ))}
               </div>
             </div>
           )}
-          <div className="set-actions">
-            <button type="button" className="btn small" disabled={busy || away} onClick={() => void send("/api/runners/check", { id: r.id })}>{busy ? "Checking…" : "Check again"}</button>
-            <span className="field-hint">Checking starts the CLI and makes a real model request or two, {r.connect === "signin" ? `on your ${r.name} account` : "billed to that key"}.</span>
-          </div>
+          <SettingsActions>
+            <Button small disabled={busy || away} onClick={() => void send("/api/runners/check", { id: r.id })}>{busy ? "Checking…" : "Check again"}</Button>
+            <span className="pc-meta">Checking starts the CLI and makes a real model request or two, {r.connect === "signin" ? `on your ${r.name} account` : "billed to that key"}.</span>
+          </SettingsActions>
         </>
       )}
-      {error && <div className="form-error" role="alert">{error}</div>}
-    </section>
+      {error && <Banner tone="bad" title={error} />}
+    </ProviderCard>
   );
 }
 

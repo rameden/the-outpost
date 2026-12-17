@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { api, errorText } from "../../services/api.service.ts";
+import { Button, Field, LinkButton, TextArea } from "../../parts/parts.tsx";
 import type { Given } from "./useFeedback.tsx";
 
 type Promoted = { ok: true; id: string; dir?: string; files?: number; warnings?: string[] };
@@ -26,16 +27,17 @@ export function useEvalForm(expId: string, given?: Given) {
     setBusy(false);
   }
   const button = (
-    <button type="button" className="linkish" aria-expanded={open} title="Save this run as a test case, so future changes are checked against it" onClick={() => (open ? setOpen(false) : start())}>Make this an eval</button>
+    <LinkButton aria-expanded={open} title="Save this run as a test case, so future changes are checked against it" onClick={() => (open ? setOpen(false) : start())}>Make this an eval</LinkButton>
   );
   const below = open ? (
     <form className="fb-form" onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
-      <label className="fb-keep" htmlFor={`eval-${expId}`}>What should have happened?</label>
-      <textarea id={`eval-${expId}`} value={expect} rows={2} autoFocus placeholder="Optional" onChange={(ev) => setExpect(ev.target.value)} />
+      <Field label="What should have happened?">
+        <TextArea id={`eval-${expId}`} value={expect} rows={2} autoFocus placeholder="Optional" onChange={(ev) => setExpect(ev.target.value)} />
+      </Field>
       {error && <div className="fb-error" role="alert">{error}</div>}
       <div className="fb-form-row">
-        <button type="button" className="linkish" onClick={() => setOpen(false)}>Cancel</button>
-        <button type="submit" className="btn small primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        <Button small variant="quiet" onClick={() => setOpen(false)}>Cancel</Button>
+        <Button type="submit" small variant="primary" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
       </div>
     </form>
   ) : done ? (

@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKey, type PointerEvent as ReactPointer } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
-import { Icon } from "../components/bits.tsx";
+import { Button, IconButton } from "../parts/parts.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { contour } from "../components/OutpostSystem.tsx";
 import { markFor } from "../components/CrewPicture.tsx";
@@ -351,13 +351,13 @@ export function Constellation({ full, onFull, onOpenConversation, onOpenMemory }
             : `${count} ${plural(count, "line")} in ${placeCount} ${plural(placeCount, "place")}`}</p>}
         </div>
         <div className="con-tools">
-          {graph && count > 0 && <button type="button" className="con-tool worded" title="The runs that used memory (R)" aria-pressed={listing} onClick={() => setRunsOpen(!listing)}>Runs</button>}
-          <button type="button" className="con-tool" title="Closer (+)" aria-label="Zoom in" onClick={() => zoom(1.4)}>+</button>
-          <button type="button" className="con-tool" title="Further (-)" aria-label="Zoom out" onClick={() => zoom(1 / 1.4)}>−</button>
-          <button type="button" className="con-tool worded" title="The whole map (0)" onClick={() => setCam(null)}>Fit</button>
+          {graph && count > 0 && <Button small icon="list" kbd="R" aria-label="Runs" title="The runs that used memory (R)" aria-pressed={listing} onClick={() => setRunsOpen(!listing)}>Runs</Button>}
+          <IconButton icon="plus" label="Zoom in" title="Closer (+)" onClick={() => zoom(1.4)} />
+          <Button small title="Further (-)" aria-label="Zoom out" onClick={() => zoom(1 / 1.4)}>−</Button>
+          <IconButton icon="focus" label="Fit" title="The whole map (0)" onClick={() => setCam(null)} />
           {full
-            ? <button type="button" className="con-tool" title="Leave full screen: back to Memory (Esc)" aria-label="Leave full screen" onClick={() => onFull(false)}><Icon name="x" /></button>
-            : <button type="button" className="con-tool worded con-go-full" ref={fullButton} title="The map over the whole page (F)" onClick={() => onFull(true)}><Icon name="focus" /> <span>Full screen</span></button>}
+            ? <IconButton icon="x" label="Leave full screen" title="Leave full screen: back to Memory (Esc)" onClick={() => onFull(false)} />
+            : <IconButton icon="expand" label="Full screen" ref={fullButton} title="The map over the whole page (F)" onClick={() => onFull(true)} />}
         </div>
       </header>
 
@@ -365,7 +365,7 @@ export function Constellation({ full, onFull, onOpenConversation, onOpenMemory }
         <div className="con-empty" role="alert">
           <b>The map couldn't be drawn</b>
           <p>{error}</p>
-          <button type="button" className="btn" onClick={() => void load()}>Try again</button>
+          <Button onClick={() => void load()}>Try again</Button>
         </div>
       ) : !graph ? (
         <p className="con-empty" role="status">Reading the memory…</p>

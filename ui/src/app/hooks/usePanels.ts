@@ -10,7 +10,7 @@ import { OPEN_BROWSER, say } from "../../services/bus.service.ts";
 import { useBrowserOut } from "../../browser/popout.ts";
 import { focusPlan, loadLayout, minDrawn, PANELS, placed, saveLayout, type Layout, type Panel, type Part } from "../../utils/layout.ts";
 
-const RAIL = 30; // a closed panel's tab, in pixels (.zone-rail)
+const RAIL = 32; // a closed panel's tab, in pixels (.pc-rail)
 
 // hasFiles: whether a folder is attached where you are (useFileRoots).
 export function usePanels(hasFiles: boolean) {

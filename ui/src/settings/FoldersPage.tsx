@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
-import { cx } from "../utils/format.ts";
+import { Banner, Button, Input, Plate, PlateBody, SettingsNote, SettingsSub, Stamp, Toggle } from "../parts/parts.tsx";
 import type { CampState, Link, PickResult } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
@@ -47,20 +47,20 @@ function LinkFolder({ S, refresh }: { S: CampState; refresh: () => void }) {
 
   return (
     <div className="wiki-group">
-      <h4>Link a folder</h4>
-      <p>The {w("crew")} reads it as links/&lt;name&gt;/, named after the folder. Linking it here doesn't add it to a project: attach it to a conversation, or add it on a project's page.</p>
-      <div className="dialog-folder">
-        <div className="dialog-folder-row">
-          <button type="button" className="btn small" disabled={picking || away} title={away ? `The folder dialog opens on the ${w("camp")}'s own machine` : undefined} onClick={choose}>{picking ? "Choosing…" : "Choose folder…"}</button>
-          <input value={path} placeholder="/Users/you/Projects/site" aria-label="Folder path" spellCheck={false} autoComplete="off"
+      <SettingsSub>Link a folder</SettingsSub>
+      <SettingsNote>The {w("crew")} reads it as links/&lt;name&gt;/, named after the folder. Linking it here doesn't add it to a project: attach it to a conversation, or add it on a project's page.</SettingsNote>
+      <div className="pc-folderadd" role="group" aria-label="Link a folder">
+        <div className="pc-folderadd__row">
+          <Button small icon="folder" disabled={picking || away} title={away ? `The folder dialog opens on the ${w("camp")}'s own machine` : undefined} onClick={choose}>{picking ? "Choosing…" : "Choose folder…"}</Button>
+          <Input className="pc-folderadd__path" value={path} placeholder="/Users/you/Projects/site" aria-label="Folder path" spellCheck={false} autoComplete="off"
             onChange={(ev) => setPath(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); void link(path); } }} />
-          <button type="button" className="btn small primary" disabled={linking || !path.trim()} onClick={() => link(path)}>{linking ? "Linking…" : "Link"}</button>
+          <Button small variant="primary" disabled={linking || !path.trim()} onClick={() => link(path)}>{linking ? "Linking…" : "Link"}</Button>
         </div>
-        <div className="link-access">
-          <label title={away ? `Only from the ${w("camp")}'s own machine` : undefined}><input type="radio" name="folderAccess" disabled={away} checked={access === "write"} onChange={() => setAccess("write")} /> Can edit</label>
-          <label><input type="radio" name="folderAccess" checked={access === "read"} onChange={() => setAccess("read")} /> Read-only</label>
+        <div className="pc-folderadd__row" role="radiogroup" aria-label={`What the ${w("crew")} can do in it`}>
+          <Toggle kind="radio" name="folderAccess" label="Can edit" title={away ? `Only from the ${w("camp")}'s own machine` : undefined} disabled={away} checked={access === "write"} onChange={() => setAccess("write")} />
+          <Toggle kind="radio" name="folderAccess" label="Read-only" checked={access === "read"} onChange={() => setAccess("read")} />
         </div>
-        {error && <div className="meta bad" role="alert">{error}</div>}
+        {error && <Banner tone="bad" title={error} />}
       </div>
     </div>
   );
@@ -75,22 +75,23 @@ export function FoldersPage({ S, refresh, onAttachLink }: { S: CampState; refres
   return (
     <>
       <LinkFolder S={S} refresh={refresh} />
-      <div className="wiki-group" style={{ marginTop: 18 }}>
-        <h4>Linked folders</h4>
-        <p>Folders on your disk the {w("crew")} can read as links/&lt;name&gt;/, without uploading.</p>
+      <div className="wiki-group">
+        <SettingsSub>Linked folders</SettingsSub>
+        <SettingsNote>Folders on your disk the {w("crew")} can read as links/&lt;name&gt;/, without uploading.</SettingsNote>
         {!links.length && <div className="meta">None yet.</div>}
         <ul className="list">
           {links.map((l) => (
-            <li className="card" key={l.name}>
-              <div className="card-top"><span className="who"><Icon name="folder" /> links/{l.name}</span><span className={cx("pill", l.access === "write" && "live")}>{l.access === "write" ? "Can edit" : "Read-only"}</span></div>
-              <div className="meta" style={{ overflowWrap: "anywhere" }}>{l.path} · {l.files ?? "?"} files</div>
-              <LinkCommands link={l} kind="verify" refresh={refresh} />
-              <LinkCommands link={l} kind="setup" refresh={refresh} />
-              <LinkHooks link={l} refresh={refresh} />
-              <div className="card-actions">
-                <button type="button" className="btn small" onClick={() => onAttachLink(l)}>Attach</button>
-                <button type="button" className="btn small danger" onClick={() => unlink(l)}>Unlink</button>
-              </div>
+            <li key={l.name}>
+              <Plate title={<><Icon name="folder" /> links/{l.name}</>} stamp={<Stamp tone={l.access === "write" ? "run" : "idle"}>{l.access === "write" ? "Can edit" : "Read-only"}</Stamp>}
+                foot={<>
+                  <Button small onClick={() => onAttachLink(l)}>Attach</Button>
+                  <Button small variant="danger" onClick={() => unlink(l)}>Unlink</Button>
+                </>}>
+                <PlateBody><div className="meta" style={{ overflowWrap: "anywhere" }}>{l.path} · {l.files ?? "?"} files</div></PlateBody>
+                <LinkCommands link={l} kind="verify" refresh={refresh} />
+                <LinkCommands link={l} kind="setup" refresh={refresh} />
+                <LinkHooks link={l} refresh={refresh} />
+              </Plate>
             </li>
           ))}
         </ul>

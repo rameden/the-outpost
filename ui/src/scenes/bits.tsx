@@ -8,6 +8,7 @@
 
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { cx } from "../utils/format.ts";
+import { KEEP_CLEAR } from "./useRoom.ts";
 import { ELF } from "../visitors/elves.ts";
 import { Pixels } from "../visitors/Visitors.tsx";
 import type { Look, Paint } from "../visitors/visit.ts";
@@ -70,7 +71,7 @@ const BUBBLE_TALL = 24, LETTER_WIDE = 6.5, BUBBLE_EDGES = 20, BUBBLE_GAP = 4;
 function covered(x: number, y: number, text: string, way: "left" | "right"): { top: number; bubble: boolean }[] {
   const w = text.length * LETTER_WIDE + BUBBLE_EDGES, h = window.innerHeight;
   const from = way === "right" ? x - 12 : x - w + 12, to = from + w;
-  return [...document.querySelectorAll(".composer-box, .visitor-bubble:not(.scene-bubble)")].flatMap((el) => {
+  return [...document.querySelectorAll(`${KEEP_CLEAR}, .visitor-bubble:not(.scene-bubble)`)].flatMap((el) => {
     const r = el.getBoundingClientRect(), gap = el.classList.contains("visitor-bubble") ? BUBBLE_GAP : 0;
     const hit = r.width > 0 && from < r.right + gap && to > r.left - gap && y < h - r.top + gap && y + BUBBLE_TALL > h - r.bottom - gap;
     return hit ? [{ top: h - r.top, bubble: gap > 0 }] : [];

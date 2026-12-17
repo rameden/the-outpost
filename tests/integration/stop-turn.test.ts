@@ -82,7 +82,7 @@ test("Stop during the first of three calls: the second isn't written, the third 
   assert.deepEqual(openAsks(), [], "no card is waiting");
   assert.equal(events.filter((e) => e.type === "ask").length, 0, "and none went up");
   assert.deepEqual(events.filter((e) => e.type === "tool").map((e) => e.tool), ["bash"], "the feed shows only the call that ran");
-  assert.ok(events.some((e) => e.type === "notice" && e.text === "⏹ Stopped: 2 more tool calls in this turn weren't run (write_file, bash)."));
+  assert.ok(events.some((e) => e.type === "notice" && e.text === "Stopped: 2 more tool calls in this turn weren't run (write_file, bash)."));
 
   // Each call has its result: the first what it said, the other two that they weren't run.
   const messages = (carried as any).messages;

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, TermAction } from "../types/camp.ts";
+import { Banner, Button, Field, Input, Select, TextArea, Toggle, SettingsActions, SettingsNote } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 export const TERM_ACTIONS_MAX = 5;
@@ -49,63 +50,63 @@ export function TerminalActions({ S, refresh }: { S: CampState; refresh: () => v
   const full = list.length >= TERM_ACTIONS_MAX;
   return (
     <>
-      <p className="set-note">Quick actions are chips at the top of the terminal: one click runs a command of yours, in the terminal you're looking at or in a new one. Up to {TERM_ACTIONS_MAX}, shown in this order. They're kept in <code>camp/settings.json</code>, which no {w("crew")} member can read or change.</p>
+      <SettingsNote>Quick actions are chips at the top of the terminal: one click runs a command of yours, in the terminal you're looking at or in a new one. Up to {TERM_ACTIONS_MAX}, shown in this order. They're kept in <code>camp/settings.json</code>, which no {w("crew")} member can read or change.</SettingsNote>
       {list.map((a, i) => {
         const n = `Quick action ${i + 1}`;
         const chain = asTyped(a.commands);
         return (
           <fieldset key={i} className="term-action" aria-label={n}>
             <div className="ta-top">
-              <label className="field ta-name">Name on the chip
-                <input value={a.label} maxLength={14} placeholder="Push" aria-label={`${n}: name`} onChange={(ev) => change(i, { label: ev.target.value })} />
-              </label>
-              <label className="field">Where it runs
-                <select value={a.where} aria-label={`${n}: where it runs`} onChange={(ev) => change(i, { where: ev.target.value as Draft["where"] })}>
+              <Field label="Name on the chip" className="ta-name">
+                <Input value={a.label} maxLength={14} placeholder="Push" aria-label={`${n}: name`} onChange={(ev) => change(i, { label: ev.target.value })} />
+              </Field>
+              <Field label="Where it runs">
+                <Select value={a.where} aria-label={`${n}: where it runs`} onChange={(ev) => change(i, { where: ev.target.value as Draft["where"] })}>
                   <option value="current">In the terminal I'm looking at</option>
                   <option value="new">In a new terminal</option>
-                </select>
-              </label>
+                </Select>
+              </Field>
               <span className="ta-tools">
-                <button type="button" className="btn small" aria-label={`Move ${a.label || n} up`} title="Move it earlier" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-                <button type="button" className="btn small" aria-label={`Move ${a.label || n} down`} title="Move it later" disabled={i === list.length - 1} onClick={() => move(i, 1)}>↓</button>
-                <button type="button" className="btn small danger" aria-label={`Remove ${a.label || n}`} onClick={() => { setDone(false); setError(""); setList((l) => l.filter((_, j) => j !== i)); }}>Remove</button>
+                <Button small aria-label={`Move ${a.label || n} up`} title="Move it earlier" disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
+                <Button small aria-label={`Move ${a.label || n} down`} title="Move it later" disabled={i === list.length - 1} onClick={() => move(i, 1)}>↓</Button>
+                <Button small variant="danger" aria-label={`Remove ${a.label || n}`} onClick={() => { setDone(false); setError(""); setList((l) => l.filter((_, j) => j !== i)); }}>Remove</Button>
               </span>
             </div>
             {a.where === "new" && (
               <div className="ta-top">
-                <label className="field">Start in
-                  <select value={a.folder ?? ""} aria-label={`${n}: folder`} onChange={(ev) => change(i, { folder: ev.target.value || undefined, ...(ev.target.value ? {} : { sub: undefined }) })}>
+                <Field label="Start in">
+                  <Select value={a.folder ?? ""} aria-label={`${n}: folder`} onChange={(ev) => change(i, { folder: ev.target.value || undefined, ...(ev.target.value ? {} : { sub: undefined }) })}>
                     <option value="">The project I'm in (its first folder)</option>
                     {S.links.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
                     {a.folder && !S.links.some((l) => l.name === a.folder) && <option value={a.folder}>{a.folder} (no longer linked)</option>}
-                  </select>
-                </label>
+                  </Select>
+                </Field>
                 {a.folder && (
-                  <label className="field ta-sub">A folder inside it (optional)
-                    <input value={a.sub ?? ""} placeholder="apps/web" spellCheck={false} autoCapitalize="off" aria-label={`${n}: folder inside ${a.folder}`} onChange={(ev) => change(i, { sub: ev.target.value || undefined })} />
-                  </label>
+                  <Field label="A folder inside it (optional)" className="ta-sub">
+                    <Input value={a.sub ?? ""} placeholder="apps/web" spellCheck={false} autoCapitalize="off" aria-label={`${n}: folder inside ${a.folder}`} onChange={(ev) => change(i, { sub: ev.target.value || undefined })} />
+                  </Field>
                 )}
               </div>
             )}
-            <label className="field">Commands <span className="field-hint">One per line. With more than one, each runs only if the one before it succeeded.</span>
-              <textarea value={a.commands} rows={Math.min(6, Math.max(2, a.commands.split("\n").length))} spellCheck={false} autoCapitalize="off" placeholder="git push origin HEAD"
+            <Field label="Commands" hint="One per line. With more than one, each runs only if the one before it succeeded.">
+              <TextArea value={a.commands} rows={Math.min(6, Math.max(2, a.commands.split("\n").length))} spellCheck={false} autoCapitalize="off" placeholder="git push origin HEAD"
                 aria-label={`${n}: commands`} onChange={(ev) => change(i, { commands: ev.target.value })} />
-            </label>
+            </Field>
             {chain.includes(" && ") && <div className="ta-typed">Typed as <code>{chain}</code></div>}
-            <label className="fb-keep"><input type="checkbox" checked={!a.ask} onChange={(ev) => change(i, { ask: ev.target.checked ? undefined : true })} /> Run it straight away
-              <span className="field-hint">{a.ask ? "It's typed in, and waits for you to press Enter." : "Untick to have it typed in and wait for your Enter (for something you'd rather read first)."}</span></label>
+            <Toggle label="Run it straight away" checked={!a.ask} onChange={(ev) => change(i, { ask: ev.target.checked ? undefined : true })} />
+            <span className="pc-hint">{a.ask ? "It's typed in, and waits for you to press Enter." : "Untick to have it typed in and wait for your Enter (for something you'd rather read first)."}</span>
           </fieldset>
         );
       })}
-      {!list.length && <p className="set-note">None yet. Start from one of these, or add your own:</p>}
-      <div className="set-actions">
-        <button type="button" className="btn small" disabled={full} title={full ? `That's all ${TERM_ACTIONS_MAX}. Remove one to add another.` : undefined} onClick={() => add(blank())}>Add a quick action</button>
-        {!list.length && STARTERS.map((s) => <button key={s.say} type="button" className="btn small" onClick={() => add({ ...s.make })}>{s.say}</button>)}
+      {!list.length && <SettingsNote>None yet. Start from one of these, or add your own:</SettingsNote>}
+      <SettingsActions>
+        <Button small disabled={full} title={full ? `That's all ${TERM_ACTIONS_MAX}. Remove one to add another.` : undefined} onClick={() => add(blank())}>Add a quick action</Button>
+        {!list.length && STARTERS.map((s) => <Button key={s.say} small onClick={() => add({ ...s.make })}>{s.say}</Button>)}
         <span className="ta-count">{list.length} of {TERM_ACTIONS_MAX}</span>
-        <button type="button" className="btn small primary" disabled={busy || !dirty} onClick={save}>Save</button>
+        <Button small variant="primary" disabled={busy || !dirty} onClick={save}>Save</Button>
         {done && !dirty && <span className="work-done" role="status">Saved. They're in the terminal now.</span>}
-      </div>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      </SettingsActions>
+      {error && <Banner tone="bad" title={error} />}
     </>
   );
 }

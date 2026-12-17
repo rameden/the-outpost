@@ -5,7 +5,7 @@
 // a step only: once it's out again, the new row is the one that says how it stands.
 
 import { useContext, useState } from "react";
-import { Icon } from "../../components/bits.tsx";
+import { Button } from "../../parts/parts.tsx";
 import { complain } from "../../components/StatusLine.tsx";
 import { api, errorText } from "../../services/api.service.ts";
 import { crewName, leadName } from "../../utils/format.ts";
@@ -38,8 +38,6 @@ export function RetryStep({ quest }: { quest: QuestNode }) {
   const title = live ? `Send step ${n} again: ${who} goes back out with the same brief, and the ${leadName()} waits for it`
     : `Ask the ${leadName()} to send step ${n} again, with the same brief`;
   return (
-    <button type="button" className="icon-btn lg-retry" disabled={sending} onClick={retry} title={title} aria-label={`Send step ${n} again`}>
-      <Icon name="refresh" />
-    </button>
+    <Button small variant="quiet" icon="refresh" disabled={sending} onClick={retry} title={title} aria-label={`Send step ${n} again`} />
   );
 }

@@ -6,7 +6,7 @@
 // Where it can, the panel offers a restart at any time too: on an always-on machine reached
 // from another one, it's the way to start Outpost again without going to that machine.
 
-import { Icon } from "../components/bits.tsx";
+import { Banner, Button, Count, IconButton, Pill } from "../parts/parts.tsx";
 import { plural } from "../utils/format.ts";
 import { ago } from "./ago.ts";
 import type { Updates } from "./hooks/useUpdates.ts";
@@ -16,11 +16,11 @@ export function UpdatesButton({ u, pressed, onClick }: { u: Updates; pressed: bo
   const s = u.status;
   const waiting = s && !s.blocked && !s.restart ? s.behind : 0;
   return (
-    <button type="button" className="con-tool worded" aria-pressed={pressed} onClick={onClick}
+    <Button small aria-pressed={pressed} onClick={onClick}
       title={s?.restart ? "Outpost was updated: restart it to use the new code" : waiting ? `${waiting} ${plural(waiting, "update")} to Outpost` : "Look for updates to Outpost"}>
       Updates
-      {s?.restart ? <span className="pill live">restart</span> : waiting ? <span className="pill live">{waiting}</span> : null}
-    </button>
+      {s?.restart ? <Pill tone="live">restart</Pill> : waiting ? <Count needs>{waiting}</Count> : null}
+    </Button>
   );
 }
 
@@ -28,8 +28,8 @@ export function UpdatesButton({ u, pressed, onClick }: { u: Updates; pressed: bo
 function RestartSays({ u }: { u: Updates }) {
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
   return <>
-    <p className="con-quiet">Restarting stops the star chart and the outposts it started, then starts them all again{u.stops.length ? `: ${u.stops.map((x) => x.name).join(", ")}` : ""}. It takes a minute or so.</p>
-    {runs > 0 && <p className="con-error" role="alert">{runs} {plural(runs, "run")} {runs === 1 ? "is" : "are"} going, and restarting now would cut {runs === 1 ? "it" : "them"} off.</p>}
+    <p className="hub-quiet">Restarting stops the star chart and the outposts it started, then starts them all again{u.stops.length ? `: ${u.stops.map((x) => x.name).join(", ")}` : ""}. It takes a minute or so.</p>
+    {runs > 0 && <Banner tone="bad" title={`${runs} ${plural(runs, "run")} ${runs === 1 ? "is" : "are"} going, and restarting now would cut ${runs === 1 ? "it" : "them"} off.`} />}
   </>;
 }
 
@@ -38,47 +38,47 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
   const canUpdate = !!s && !s.blocked && !s.error && s.behind > 0 && !s.restart;
   return (
-    <aside className="con-panel hub-updates" aria-label="Updates">
+    <aside className="hub-panel hub-updates" aria-label="Updates">
       <header>
         <h3>Updates</h3>
-        <button type="button" className="con-tool" title="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+        <IconButton icon="x" label="Close" title="Close (Esc)" onClick={onClose} />
       </header>
-      <div className="con-panel-body" aria-live="polite">
-        {!s ? <p className="con-text" role="status">Looking for updates…</p> : <>
+      <div className="hub-panel-body" aria-live="polite">
+        {!s ? <p className="hub-text" role="status">Looking for updates…</p> : <>
           {u.result && <ul className="hub-update-did">{u.result.did.map((d) => <li key={d}>{d}</li>)}</ul>}
           {s.restart ? <>
-            <p className="con-text"><b>Restart Outpost to use the update.</b> What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.</p>
+            <p className="hub-text"><b>Restart Outpost to use the update.</b> What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.</p>
             {s.canRestart
               ? <RestartSays u={u} />
-              : <p className="con-quiet">The star chart was started in a terminal: stop it there (Ctrl-C) and run <code>npm start</code> again. Outposts started elsewhere need starting again too.</p>}
-            {u.result?.appAgain && <p className="con-quiet">{u.result.appAgain}</p>}
+              : <p className="hub-quiet">The star chart was started in a terminal: stop it there (Ctrl-C) and run <code>npm start</code> again. Outposts started elsewhere need starting again too.</p>}
+            {u.result?.appAgain && <p className="hub-quiet">{u.result.appAgain}</p>}
           </> : s.blocked ? (
-            <p className="con-text">{s.blocked}</p>
+            <p className="hub-text">{s.blocked}</p>
           ) : s.error ? null : s.behind ? (
-            <p className="con-text">{s.behind} {plural(s.behind, "update")} on {s.upstream} that this checkout doesn't have yet.</p>
+            <p className="hub-text">{s.behind} {plural(s.behind, "update")} on {s.upstream} that this checkout doesn't have yet.</p>
           ) : (
-            <p className="con-text">Outpost is up to date with {s.upstream}.</p>
+            <p className="hub-text">Outpost is up to date with {s.upstream}.</p>
           )}
-          {s.error && <p className="con-error" role="alert">Couldn't reach {s.upstream || "the repository"}: {s.error}</p>}
+          {s.error && <Banner tone="bad" title={`Couldn't reach ${s.upstream || "the repository"}:`}>{s.error}</Banner>}
           {s.commits.length > 0 && !s.restart && (
             <ul className="hub-update-list" aria-label="What an update brings">
-              {s.commits.map((c) => <li key={c.sha}><span>{c.subject}</span><span className="con-quiet hub-mono">{c.sha} · {ago(Date.parse(c.when))}</span></li>)}
-              {s.behind > s.commits.length && <li className="con-quiet">and {s.behind - s.commits.length} more</li>}
+              {s.commits.map((c) => <li key={c.sha}><span>{c.subject}</span><span className="hub-quiet hub-mono">{c.sha} · {ago(Date.parse(c.when))}</span></li>)}
+              {s.behind > s.commits.length && <li className="hub-quiet">and {s.behind - s.commits.length} more</li>}
             </ul>
           )}
-          <p className="con-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
+          <p className="hub-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
           {!s.restart && s.canRestart && <RestartSays u={u} />}
         </>}
-        {u.error && <p className="con-error" role="alert">{u.error}</p>}
+        {u.error && <Banner tone="bad" title={u.error} />}
       </div>
       <footer>
         {s?.restart && s.canRestart ? (
-          <button type="button" className="btn primary" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</button>
+          <Button variant="primary" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>
         ) : (<>
-          <button type="button" className="btn primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" ? "Updating…" : "Update"}</button>
-          {s?.canRestart && <button type="button" className="btn" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</button>}
+          <Button variant="primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" ? "Updating…" : "Update"}</Button>
+          {s?.canRestart && <Button disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>}
         </>)}
-        <button type="button" className="btn" disabled={u.busy !== null} onClick={() => void u.check(true)}>{u.busy === "checking" ? "Looking…" : "Look again"}</button>
+        <Button disabled={u.busy !== null} onClick={() => void u.check(true)}>{u.busy === "checking" ? "Looking…" : "Look again"}</Button>
       </footer>
     </aside>
   );

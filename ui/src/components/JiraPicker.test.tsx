@@ -26,11 +26,11 @@ test("picking a ticket: the ones your filter pulls in first, then a search as yo
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
   expect(calls[0].url).toBe("/api/jira/issues?q=");
   expect(screen.getByText("From your filter")).toBeTruthy();
-  expect(screen.getByRole("option").textContent).toBe("MP-544Open button on file citationsStory · In Progress");
+  expect(screen.getByRole("menuitem").textContent).toBe("MP-544 Open button on file citationsStory · In Progress");
   fireEvent.change(screen.getByLabelText("Find a Jira ticket"), { target: { value: "nav" } });
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(calls.at(-1)!.url).toBe("/api/jira/issues?q=nav");
-  fireEvent.click(screen.getByRole("option"));
+  fireEvent.click(screen.getByRole("menuitem"));
   expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ key: "MP-601" }));
 });
 
@@ -57,7 +57,7 @@ test("a Linear issue is searched for at Linear's endpoint, in its own words", as
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
   expect(calls[0].url).toBe("/api/linear/issues?q=");
   expect(screen.getByLabelText("Find a Linear issue")).toBeTruthy();
-  fireEvent.click(screen.getByRole("option"));
+  fireEvent.click(screen.getByRole("menuitem"));
   expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ key: "ENG-12" }));
   unmount();
   render(<JiraPicker tracker="linear" connected={false} onPick={() => {}} onConnect={() => {}} />);

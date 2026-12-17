@@ -49,10 +49,13 @@ test("the crew's processes fold into one tab that opens out to theirs, and stays
   render(<TerminalPanel onHide={() => {}} />);
   const group = await screen.findByRole("button", { name: "Crew processes (2)" });
   expect(group.getAttribute("aria-expanded")).toBe("false");
-  expect(document.getElementById("term-procs")!.hasAttribute("inert")).toBe(true);
+  // Folded, their tabs aren't in the tablist; opened, they come after yours in the same one.
+  const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
+  expect(tabNames()).toEqual(["1: mae"]);
   fireEvent.click(group);
   expect(group.getAttribute("aria-expanded")).toBe("true");
-  expect(document.getElementById("term-procs")!.hasAttribute("inert")).toBe(false);
+  expect(tabNames()).toEqual(["1: mae", "p1: npm run dev :5173", "p2: npm run watch :3101 (ended)"]);
+  expect(screen.getByRole("tab", { name: "p1: npm run dev :5173" }).closest('[role="tablist"]')).toBe(screen.getByRole("tab", { name: "1: mae" }).closest('[role="tablist"]'));
   cleanup();
   render(<TerminalPanel onHide={() => {}} />);
   expect((await screen.findByRole("button", { name: "Crew processes (2)" })).getAttribute("aria-expanded")).toBe("true");
@@ -77,10 +80,10 @@ test("a process's tab shows what it printed, read-only, and Stop stops it", asyn
   const out = screen.getByLabelText("Output of p1");
   expect(out.textContent).toContain("VITE ready");
   expect(out.tagName).toBe("PRE"); // nothing to type into
-  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop p1" }));
   await screen.findByText("stopped by you");
   expect(posts).toContainEqual({ path: "/api/term/procs/stop", body: { id: "p1" } });
-  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
 });
 
 test("an ended one says how it ended, and has no Stop", async () => {
@@ -88,7 +91,7 @@ test("an ended one says how it ended, and has no Stop", async () => {
   await openGroup();
   fireEvent.click(await screen.findByRole("tab", { name: /^p2:/ }));
   expect(await screen.findByText("stopped when its quest ended")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
 });
 
 test("the feed's Output opens that process's tab, even when it asked before the pane was there", async () => {

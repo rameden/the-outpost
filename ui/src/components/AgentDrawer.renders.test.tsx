@@ -45,7 +45,7 @@ test("a burst of words is drawn a frame at a time, through Markdown while it com
     for (let i = 0; i < 5; i++) act(() => { apply({ type: "text_delta", delta: `w${frame * 5 + i} ` }); });
     await act(() => new Promise((r) => setTimeout(r, 20)));
   }
-  const live = container.querySelector(".bubble.agent .md.live")!;
+  const live = container.querySelector(".pc-bubble--agent .md.live")!;
   expect(live.textContent).toContain("w0 w1");
   expect(live.textContent).toContain("w49");
   const replyDraws = formatted.get("reply")!;
@@ -55,6 +55,6 @@ test("a burst of words is drawn a frame at a time, through Markdown while it com
 
   act(() => { apply({ type: "text", text: "The **whole** reply." }); });
   await waitFor(() => expect(container.querySelector(".md.live")).toBeNull());
-  expect(container.querySelector(".bubble.agent:last-child strong")!.textContent).toBe("whole");
+  expect(container.querySelector(".pc-bubble--agent:last-child strong")!.textContent).toBe("whole");
   expect(earlierDrawn.n).toBe(drawnBefore);
 });

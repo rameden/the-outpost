@@ -9,10 +9,10 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 test("limits: budget, expeditions at once, and quests at once", async () => {
   const { container } = render(<Settings S={camp()} section="limits" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
-  fireEvent.change(screen.getByLabelText("Budget per expedition"), { target: { value: "2.5" } });
-  await act(async () => { fireEvent.submit(container.querySelector(".inline-form")!); });
-  await act(async () => { fireEvent.change(screen.getByLabelText("Expeditions at once"), { target: { value: "5" } }); });
-  await act(async () => { fireEvent.change(screen.getByLabelText("Quests at once"), { target: { value: "6" } }); });
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Budget per expedition" }), { target: { value: "2.5" } });
+  await act(async () => { fireEvent.submit(container.querySelector("form")!); });
+  await act(async () => { fireEvent.change(screen.getByRole("combobox", { name: "Expeditions at once" }), { target: { value: "5" } }); });
+  await act(async () => { fireEvent.change(screen.getByRole("combobox", { name: "Quests at once" }), { target: { value: "6" } }); });
   expect(posts).toEqual([
     { path: "/api/budget", body: { usd: 2.5 } },
     { path: "/api/parallel", body: { parallel: 5 } },
@@ -22,7 +22,7 @@ test("limits: budget, expeditions at once, and quests at once", async () => {
 
 test("runs a restart cut off: picked up by itself unless you say to ask first, or to leave them", async () => {
   render(<Settings S={camp()} section="limits" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
-  const pick = screen.getByLabelText("Pick up runs a restart cut off") as HTMLSelectElement;
+  const pick = screen.getByRole("combobox", { name: "Pick up runs a restart cut off" }) as HTMLSelectElement;
   expect(pick.value).toBe("on");
   await act(async () => { fireEvent.change(pick, { target: { value: "ask" } }); });
   expect(posts.at(-1)).toEqual({ path: "/api/pick-up", body: { mode: "ask" } });
@@ -30,7 +30,7 @@ test("runs a restart cut off: picked up by itself unless you say to ask first, o
 
 test("review by another provider: off until turned on, and then names who may stand in, as approved under Models", async () => {
   const off = render(<Settings S={camp({ reviewOtherProvider: false, reviewers: [{ id: "openai", name: "OpenAI", approved: false, usable: true }] } as any)} section="limits" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
-  const sw = within(screen.getByText("Review with a different provider").closest(".set-row") as HTMLElement).getByRole("checkbox") as HTMLInputElement;
+  const sw = within(screen.getByText("Review with a different provider").closest(".pc-setrow") as HTMLElement).getByRole("checkbox") as HTMLInputElement;
   expect(sw.checked).toBe(false);
   expect(screen.queryByText("Who may stand in as the reviewer")).toBeNull();
   await act(async () => { fireEvent.click(sw); });

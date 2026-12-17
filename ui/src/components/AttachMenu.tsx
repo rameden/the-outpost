@@ -3,30 +3,26 @@
 // out beside the menu (the crew, where to work, a link, a ticket, notes): `view` is "main" with
 // nothing out, or the name of the panel that is.
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { CampState, ContextResource, Note, RepoInfo, TicketRef } from "../types/camp.ts";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import { JiraPicker } from "./JiraPicker.tsx";
 import { WorkOptions } from "./WorkOptions.tsx";
 import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
-import { Icon as LineIcon } from "./bits.tsx";
-
+import { Avatar, Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type Crew as PartCrew, type IconName } from "../parts/parts.tsx";
+import { isSix, ringOf } from "./CrewPicture.tsx";
 import { w, a as an } from "../utils/words.ts";
-import { cClass, handleOf } from "../utils/format.ts";
-import { CrewPicture } from "./CrewPicture.tsx";
+import { cClass, cx, handleOf } from "../utils/format.ts";
 export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes" | "resources";
 type Fly = Exclude<MenuView, "main">;
 
-const Icon = ({ d, children }: { d?: string; children?: ReactNode }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{d && <path d={d} />}{children}</svg>
-);
-const FOLDER = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
-
-export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote, resources = [], onResource }: {
+// anchor: what it opens over: the + button, or (alone) the folders label pressed.
+export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote, resources = [], onResource }: {
   S: CampState | null;
   view: MenuView;
   setView: (v: MenuView) => void;
   alone?: boolean;                                // opened from the folders label under the message: the Folders panel by itself, without the menu
+  anchor: Anchor;
   repos: RepoInfo[];                              // linked git repositories the next request could work in
   work: WorkChoice;                               // where it will, for each
   workLocked: boolean;                            // a follow-up: it stays where its conversation was
@@ -56,21 +52,24 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
   const usedRepo = repos.find((r) => r.link === usedNow[0]);
   const oneRepo = repos.length === 1 && !workPlain.length && !workOptIn; // then the row is about its branch
   const box = useRef<HTMLDivElement>(null);
+  // The menu itself, once it's on the page: what a panel opens beside.
+  const [menu, setMenu] = useState<HTMLDivElement | null>(null);
+  const menuRef = useCallback((el: HTMLDivElement | null) => { box.current = el; setMenu(el); }, []);
   const [url, setUrl] = useState("");
 
   // The menu opens with the keyboard on its first row; a panel, on its first control.
   useEffect(() => {
-    const first = view === "main" ? '[data-view="main"] .menu-item' : view === "notes" || view === "resources" ? ".fly button" : view === "work" ? ".fly .work-list button, .fly .work-list input" : ".fly input";
+    const first = view === "main" ? ".attach-main .pc-menu__item" : view === "notes" || view === "resources" ? ".fly button" : view === "work" ? ".fly .work-list button" : ".fly input";
     // Where to work: on the choice that's made, if there is one in view.
-    ((view === "work" && box.current?.querySelector<HTMLElement>('.fly .work-pick[aria-checked="true"]')) || box.current?.querySelector<HTMLElement>(first))?.focus();
-  }, [view]);
+    ((view === "work" && box.current?.querySelector<HTMLElement>('.fly .work-list [role="radio"][aria-checked="true"]')) || box.current?.querySelector<HTMLElement>(first))?.focus();
+  }, [view, menu]);
 
-  // The menu opens upwards from the message box. It may be no taller than the room above it, or
+  // The menu opens upwards from the message box. It may be no taller than the room above its button, or
   // its top rows would be off the page (a short window, or the terminal open underneath).
   useEffect(() => {
     const fit = () => {
-      const bottom = box.current?.getBoundingClientRect().bottom ?? 0;
-      if (bottom > 0) box.current?.style.setProperty("--room", `${Math.max(160, Math.round(bottom) - 28)}px`); // less the menu's own padding, and a gap above it
+      const at = (anchor && "getBoundingClientRect" in anchor ? anchor : anchor && "current" in anchor ? anchor.current : null)?.getBoundingClientRect().top ?? 0;
+      if (at > 0) box.current?.style.setProperty("--room", `${Math.max(160, Math.round(at) - 22)}px`); // less the gap over the button and the window's edge
     };
     fit();
     addEventListener("resize", fit);
@@ -84,32 +83,23 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
   const rest = (v: MenuView) => { window.clearTimeout(intent.current); if (v !== view) intent.current = window.setTimeout(() => setView(v), 160); };
   useEffect(() => () => window.clearTimeout(intent.current), []);
   const flyRow = (v: Fly) => ({
-    className: view === v ? "menu-item has-fly open" : "menu-item has-fly", role: "menuitem" as const, "aria-haspopup": true, "aria-expanded": view === v, "data-fly": v,
+    "aria-haspopup": true, "aria-expanded": view === v, "data-fly": v,
     onClick: () => flyTo(v),
     onKeyDown: (ev: KeyboardEvent<HTMLButtonElement>) => { if (ev.key === "ArrowRight") { ev.preventDefault(); flyTo(v); } },
   });
   // Left arrow in a panel (not while editing text) goes back to its row.
   function onFlyKeys(ev: KeyboardEvent<HTMLDivElement>) {
     const t = ev.target as HTMLInputElement;
-    if (alone || ev.key !== "ArrowLeft" || ((t.tagName === "INPUT" || t.tagName === "TEXTAREA") && t.value)) return;
+    if (!t.closest(".fly") || alone || ev.key !== "ArrowLeft" || ((t.tagName === "INPUT" || t.tagName === "TEXTAREA") && t.value)) return;
     const row = box.current?.querySelector<HTMLElement>(`[data-fly="${view}"]`);
     ev.preventDefault();
     flyTo("main");
     setTimeout(() => row?.focus(), 0);
   }
 
-  // The crew panel: filtered by what's typed, with one row lit.
-  const [q, setQ] = useState("");
-  const [at, setAt] = useState(0);
+  // The crew panel: a box that narrows the crew as you type, with the arrows and Enter to pick.
   const crew = S?.characters ?? [];
-  const found = crew.filter((c) => `${c.name} ${c.id}`.toLowerCase().includes(q.trim().toLowerCase()));
-  useEffect(() => { if (view !== "crew") { setQ(""); setAt(0); } }, [view]);
   const talkTo = (c: (typeof crew)[number]) => onTalkTo(c.id === crew[0]?.id ? null : handleOf(c)); // @testpilot on the starship, as the row says, not @wizard
-  function onCrewKey(ev: KeyboardEvent<HTMLInputElement>) {
-    if (ev.key === "ArrowDown") { ev.preventDefault(); setAt((i) => Math.min(i + 1, found.length - 1)); }
-    else if (ev.key === "ArrowUp") { ev.preventDefault(); setAt((i) => Math.max(i - 1, 0)); }
-    else if (ev.key === "Enter") { ev.preventDefault(); if (found[at]) talkTo(found[at]); }
-  }
 
   function submitUrl(ev: FormEvent) {
     ev.preventDefault();
@@ -123,124 +113,115 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
   useEffect(() => { if (view === "notes" && !noted.loaded) void loadNotes(); }, [view, noted.loaded]);
   const notes = noted.notes.filter((n) => n.text.trim());
 
+
   const showWork = repos.length > 0 || (!!workOptional && workPlain.length > 0);
+  // A row that opens a panel: its icon, its words, what it's set to now (if anything), and the way out to the panel.
+  const more = (now?: string) => <>{now && <span className="attach-now">{now}</span>}<Icon name="chevronRight" /></>;
+  const plain = (icon: IconName, words: string, what: "files" | "folder" | "zip" | "images") => <MenuItem icon={icon} onClick={() => onPick(what)}>{words}</MenuItem>;
+  const workOptions = <WorkOptions fold={repos.length + workPlain.length > 2} repos={repos} choice={work} locked={workLocked} onPick={onWork} onBranch={onBranch} canLeaveOut={workOptional} without={workWithout} plain={workPlain} onPickAll={onWorkAll} optIn={workOptIn} working={workWorking} />;
+  // Opened from the folders label: the Folders panel by itself, where the menu would be.
+  if (alone && view === "work") {
+    return (
+      <Popover open anchor={anchor} placement="top-start" plate initialFocus={false} closeOnPick={false} onClose={onClose} role="dialog" label="Where to work" className="fly fly-wide work-fly">
+        <div ref={box}>{workOptions}</div>
+      </Popover>
+    );
+  }
+  // A panel beside the menu, hanging from its top: the catalog's Popover, which keeps it on the page. Escape
+  // closes the whole menu and gives the keyboard back to the button it opened from; the menu is not "outside".
+  const backToButton = () => (anchor instanceof Element ? anchor : anchor && "current" in anchor ? anchor.current : null) as HTMLElement | null;
+  const fly = (label: string, children: ReactNode, wide?: string) => (
+    <Popover open anchor={menu} placement="right-start" plate initialFocus={false} closeOnPick={false} role="dialog" label={label} className={cx("fly", wide)}
+      onClose={(why) => { if (why === "escape") { onClose(); backToButton()?.focus?.(); } }}>
+      {children}
+    </Popover>
+  );
   return (
-    <div className={alone && view === "work" ? "popover attach-menu alone" : "popover attach-menu"} ref={box}>
-      <div className="menu-view" data-view="main" role="menu" onMouseLeave={() => window.clearTimeout(intent.current)}
-        onMouseOver={(ev) => { const item = (ev.target as HTMLElement).closest<HTMLElement>(".menu-item"); if (item) rest((item.dataset.fly as MenuView | undefined) ?? "main"); }}>
-        <div className="menu-label">Attach</div>
-        <button type="button" className="menu-item" role="menuitem" onClick={() => onPick("files")}><Icon d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"><path d="M14 3v5h5M9 13h6M9 17h6" /></Icon>Files…</button>
-        <button type="button" className="menu-item" role="menuitem" onClick={() => onPick("folder")}><Icon d={FOLDER} />Folder…</button>
-        <button type="button" className="menu-item" role="menuitem" onClick={() => onPick("zip")}><Icon d={FOLDER}><path d="M12 10v2M12 14v2" /></Icon>Folder from .zip…</button>
-        <button type="button" className="menu-item" role="menuitem" onClick={() => onPick("images")}><Icon><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="M21 16l-5-5-9 9" /></Icon>Images…</button>
-        <button type="button" className="menu-item" role="menuitem" onClick={onPaste}><Icon><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4h6v3H9z" /></Icon>Paste image</button>
-        <button type="button" {...flyRow("url")}><Icon d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" /></Icon>URL<LineIcon name="chevronRight" /></button>
-        {onJira && <button type="button" {...flyRow("jira")}><LineIcon name="check" />Jira ticket<LineIcon name="chevronRight" /></button>}
-        {onLinear && <button type="button" {...flyRow("linear")}><LineIcon name="check" />Linear issue<LineIcon name="chevronRight" /></button>}
-        {onNote && <button type="button" {...flyRow("notes")}><LineIcon name="note" />Note<LineIcon name="chevronRight" /></button>}
-        {onResource && resources.length > 0 && <button type="button" {...flyRow("resources")}><LineIcon name="plug" />From a connector<LineIcon name="chevronRight" /></button>}
-        {/* Who answers and where they work: one group, below what's attached. */}
-        {(crew.length > 1 || showWork) && <div className="menu-sep" />}
-        {crew.length > 1 && <button type="button" {...flyRow("crew")}><LineIcon name="users" />{w("Crew")}<LineIcon name="chevronRight" /></button>}
-        {showWork && (
-          <button type="button" {...flyRow("work")}>
-            <LineIcon name={oneRepo ? "branch" : "folder"} />{oneRepo ? "Branch" : "Folders"}
-            <small className="menu-now">{!usedNow.length ? "none used"
+    <Popover open anchor={anchor} placement="top-start" initialFocus={false} closeOnPick={false} onClose={onClose}>
+      <div className="attach-menu" ref={menuRef} onKeyDown={onFlyKeys} onMouseLeave={() => window.clearTimeout(intent.current)}
+        onMouseOver={(ev) => { const item = (ev.target as HTMLElement).closest<HTMLElement>(".attach-main .pc-menu__item"); if (item) rest((item.dataset.fly as MenuView | undefined) ?? "main"); }}>
+        <Menu label="Attach" className="attach-main">
+          <MenuLabel>Attach</MenuLabel>
+          {plain("file", "Files…", "files")}
+          {plain("folder", "Folder…", "folder")}
+          {plain("layers", "Folder from .zip…", "zip")}
+          {plain("image", "Images…", "images")}
+          <MenuItem icon="copy" onClick={onPaste}>Paste image</MenuItem>
+          <MenuItem icon="link" {...flyRow("url")} meta={more()}>URL</MenuItem>
+          {onJira && <MenuItem icon="check" {...flyRow("jira")} meta={more()}>Jira ticket</MenuItem>}
+          {onLinear && <MenuItem icon="check" {...flyRow("linear")} meta={more()}>Linear issue</MenuItem>}
+          {onNote && <MenuItem icon="note" {...flyRow("notes")} meta={more()}>Note</MenuItem>}
+          {onResource && resources.length > 0 && <MenuItem icon="plug" {...flyRow("resources")} meta={more()}>From a connector</MenuItem>}
+          {/* Who answers and where they work: one group, below what's attached. */}
+          {(crew.length > 1 || showWork) && <MenuSeparator />}
+          {crew.length > 1 && <MenuItem icon="users" {...flyRow("crew")} meta={more()}>{w("Crew")}</MenuItem>}
+          {showWork && (
+            <MenuItem icon={oneRepo ? "branch" : "folder"} {...flyRow("work")} meta={more(!usedNow.length ? "none used"
               : oneRepo ? workingOn(repos[0], work[repos[0].link] ?? "")
               : usedNow.length === 1 ? (usedRepo ? `${usedRepo.link} · ${workingOn(usedRepo, work[usedRepo.link] ?? "")}` : usedNow[0])
-              : leftOutNow.length ? `${usedNow.length} of ${usedNow.length + leftOutNow.length} used` : `${usedNow.length} used`}</small>
-            <LineIcon name="chevronRight" />
-          </button>
-        )}
-        <div className="menu-sep" />
-        <div className="menu-tip">Tip: type <kbd>@</kbd> to reference files inline.</div>
-      </div>
+              : leftOutNow.length ? `${usedNow.length} of ${usedNow.length + leftOutNow.length} used` : `${usedNow.length} used`)}>
+              {oneRepo ? "Branch" : "Folders"}
+            </MenuItem>
+          )}
+          <MenuSeparator />
+          <div className="menu-tip">Tip: type <Kbd>@</Kbd> to reference files inline.</div>
+        </Menu>
 
-      {view === "crew" && (
-        <div className="fly" role="dialog" aria-label={`Talk to ${an("crew")} member`} onKeyDown={onFlyKeys}>
-          <label className="fly-search">
-            <LineIcon name="search" />
-            <input role="combobox" aria-expanded="true" aria-controls="fly-crew" aria-autocomplete="list" aria-label={`Find ${an("crew")} member`} placeholder={`Enter ${an("crew")} member's name`}
-              autoComplete="off" value={q} onChange={(ev) => { setQ(ev.target.value); setAt(0); }} onKeyDown={onCrewKey} />
-          </label>
-          <div className="menu-label">{w("Crew")}</div>
-          <div className="fly-list" id="fly-crew" role="listbox">
-            {found.map((c, i) => (
-              <button key={c.id} type="button" role="option" aria-selected={i === at} className={i === at ? "fly-item active" : "fly-item"}
-                title={c.role} onMouseEnter={() => setAt(i)} onClick={() => talkTo(c)}>
-                <span className={`fly-emoji ${cClass(c.name)}`} aria-hidden="true"><CrewPicture id={c.id} emoji={c.emoji} /></span>
-                <span className="fly-name">{c.name}</span>
-                <small>{c.id === crew[0]?.id ? "Plans and sends the others (default)" : `Goes straight to them: @${handleOf(c)}`}</small>
-                {i === at && <kbd aria-hidden="true">↵</kbd>}
-              </button>
-            ))}
-            {!found.length && <div className="menu-tip">No one in the {w("crew")} by that name.</div>}
-          </div>
-          <div className="fly-foot" aria-hidden="true"><span><kbd>↑↓</kbd> Navigate</span><span><kbd>↵</kbd> Select</span><span><kbd>esc</kbd> Dismiss</span></div>
-        </div>
-      )}
+        {view === "crew" && fly(`Talk to ${an("crew")} member`, <>
+            <div className="fly-pad">
+              <Combobox defaultOpen icon="search" label={`Find ${an("crew")} member`} placeholder={`Enter ${an("crew")} member's name`} value={null} empty={`No one in the ${w("crew")} by that name.`}
+                options={crew.map((c) => ({ value: c.id, label: c.name, meta: c.id === crew[0]?.id ? undefined : `@${handleOf(c)}`,
+                  mark: <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} /> }))}
+                onChange={(id) => { const c = crew.find((x) => x.id === id); if (c) talkTo(c); }} />
+            </div>
+            <div className="fly-foot" aria-hidden="true"><span><Kbd>↑↓</Kbd> Navigate</span><span><Kbd>↵</Kbd> Select</span><span><Kbd>esc</Kbd> Dismiss</span></div>
+        </>)}
 
-      {view === "work" && (
-        <div className="fly fly-wide work-fly" role="dialog" aria-label="Where to work" onKeyDown={onFlyKeys}>
-          <WorkOptions fold={repos.length + workPlain.length > 2} repos={repos} choice={work} locked={workLocked} onPick={onWork} onBranch={onBranch} canLeaveOut={workOptional} without={workWithout} plain={workPlain} onPickAll={onWorkAll} optIn={workOptIn} working={workWorking} />
-        </div>
-      )}
+        {view === "work" && fly("Where to work", workOptions, "fly-wide work-fly")}
 
-      {view === "url" && (
-        <div className="fly" role="dialog" aria-label="Attach a link" onKeyDown={onFlyKeys}>
-          <div className="fly-head">Attach a link</div>
-          <form className="menu-form" onSubmit={submitUrl}>
-            <input placeholder="https://…" aria-label="Link to attach" autoComplete="off" value={url} onChange={(ev) => setUrl(ev.target.value)} />
-            <button className="btn small primary" type="submit">Attach</button>
-          </form>
-          <div className="fly-foot" aria-hidden="true"><span><kbd>↵</kbd> Attach</span><span><kbd>esc</kbd> Dismiss</span></div>
-        </div>
-      )}
+        {view === "url" && fly("Attach a link", <>
+            <div className="fly-head">Attach a link</div>
+            <form className="fly-form" onSubmit={submitUrl}>
+              <Input placeholder="https://…" aria-label="Link to attach" autoComplete="off" value={url} onChange={(ev) => setUrl(ev.target.value)} />
+              <Button variant="primary" small type="submit">Attach</Button>
+            </form>
+            <div className="fly-foot" aria-hidden="true"><span><Kbd>↵</Kbd> Attach</span><span><Kbd>esc</Kbd> Dismiss</span></div>
+        </>)}
 
-      {view === "jira" && onJira && (
-        <div className="fly fly-wide" role="dialog" aria-label="Attach a Jira ticket" onKeyDown={onFlyKeys}>
-          <div className="fly-head">Attach a Jira ticket <small>read when attached</small></div>
-          <JiraPicker connected={!!S?.jira?.connected} onPick={(i) => { onJira(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
-        </div>
-      )}
+        {view === "jira" && onJira && fly("Attach a Jira ticket", <>
+            <div className="fly-head">Attach a Jira ticket <small>read when attached</small></div>
+            <JiraPicker connected={!!S?.jira?.connected} onPick={(i) => { onJira(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+        </>, "fly-wide")}
 
-      {view === "linear" && onLinear && (
-        <div className="fly fly-wide" role="dialog" aria-label="Attach a Linear issue" onKeyDown={onFlyKeys}>
-          <div className="fly-head">Attach a Linear issue <small>read when attached</small></div>
-          <JiraPicker tracker="linear" connected={!!S?.linear?.connected} onPick={(i) => { onLinear(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
-        </div>
-      )}
+        {view === "linear" && onLinear && fly("Attach a Linear issue", <>
+            <div className="fly-head">Attach a Linear issue <small>read when attached</small></div>
+            <JiraPicker tracker="linear" connected={!!S?.linear?.connected} onPick={(i) => { onLinear(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+        </>, "fly-wide")}
 
-      {view === "notes" && onNote && (
-        <div className="fly" role="dialog" aria-label="Attach a note" onKeyDown={onFlyKeys}>
-          <div className="fly-head">Attach a note <small>as a file, as it stands now</small></div>
-          <div className="snippet-list">
+        {view === "notes" && onNote && fly("Attach a note", <>
+            <div className="fly-head">Attach a note <small>as a file, as it stands now</small></div>
             {!noted.loaded ? <div className="menu-tip">Opening…</div>
-              : !notes.length && <div className="menu-tip">No notes yet. Write one in the Notes panel (<kbd>/notes</kbd>), then attach it here.</div>}
-            {notes.map((n) => (
-              <div className="snippet" key={n.id}>
-                <button type="button" className="use" onClick={() => onNote(n)}><strong>{titleOf(n)}</strong><span>{n.text.trim().slice(0, 200)}</span></button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+              : !notes.length && <div className="menu-tip">No notes yet. Write one in the Notes panel (<Kbd>/notes</Kbd>), then attach it here.</div>}
+            {notes.length > 0 && (
+              <Menu label="Notes" className="fly-rows">
+                {notes.map((n) => (
+                  <MenuItem key={n.id} onClick={() => onNote(n)}><span className="fly-row"><b>{titleOf(n)}</b><small>{n.text.trim().slice(0, 200)}</small></span></MenuItem>
+                ))}
+              </Menu>
+            )}
+        </>)}
 
-      {view === "resources" && onResource && (
-        <div className="fly" role="dialog" aria-label="Attach from a connector" onKeyDown={onFlyKeys}>
-          <div className="fly-head">Attach from a connector <small>read when the message is sent</small></div>
-          <div className="snippet-list">
-            {resources.map((r) => (
-              <div className="snippet" key={`${r.server} ${r.uri}`}>
-                <button type="button" className="use" onClick={() => onResource(r)} title={r.uri}>
-                  <strong>{r.name}</strong><span>{r.server}{r.description ? ` · ${r.description}` : ""}</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-    </div>
+        {view === "resources" && onResource && fly("Attach from a connector", <>
+            <div className="fly-head">Attach from a connector <small>read when the message is sent</small></div>
+            <Menu label="Resources" className="fly-rows">
+              {resources.map((r) => (
+                <MenuItem key={`${r.server} ${r.uri}`} onClick={() => onResource(r)} title={r.uri}>
+                  <span className="fly-row"><b>{r.name}</b><small>{r.server}{r.description ? ` · ${r.description}` : ""}</small></span>
+                </MenuItem>
+              ))}
+            </Menu>
+        </>)}
+      </div>
+    </Popover>
   );
 }

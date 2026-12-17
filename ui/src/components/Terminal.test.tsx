@@ -87,15 +87,24 @@ test("hiding the pane closes nothing; a shell that ends says so", async () => {
   await vi.waitFor(() => expect(tabs()).toEqual(["1: mae *"]));
   fireEvent.click(screen.getByRole("tab", { name: /1: mae/ }));
   expect(onHide).not.toHaveBeenCalled(); // a tab is a tab, not the header
-  fireEvent.click(document.querySelector(".term-tabs")!); // the empty header beside the tabs
-  expect(onHide).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Hide the terminal" }));
-  expect(onHide).toHaveBeenCalledTimes(2);
+  expect(onHide).toHaveBeenCalledTimes(1);
   expect(posts.filter((p) => p.path === "/api/term/close")).toEqual([]);
   await vi.waitFor(() => expect(streams[0]?.listeners.exit).toBeTruthy());
   streams[0].listeners.exit({ data: JSON.stringify({ code: 0 }) });
   await vi.waitFor(() => expect(tabs()).toEqual(["1: mae (ended) *"]));
   expect(made[0].written.at(-1)).toMatch(/The shell ended/);
+});
+
+test("clicking the empty header beside the tabs hides the pane too", async () => {
+  sessions = [{ id: "a", title: "mae", cwd: "/a", exited: null }];
+  const onHide = vi.fn();
+  render(<TerminalPanel onHide={onHide} />);
+  await vi.waitFor(() => expect(tabs()).toEqual(["1: mae *"]));
+  fireEvent.click(screen.getByRole("tab", { name: /1: mae/ }));
+  expect(onHide).not.toHaveBeenCalled(); // a tab is a tab, not the header
+  fireEvent.click(document.querySelector(".pc-term__head")!); // the empty header beside the tabs
+  expect(onHide).toHaveBeenCalledTimes(1);
 });
 
 test("while it's hidden, its tab brings it back", () => {
@@ -166,7 +175,7 @@ test("quick action chips: one runs in the terminal you're looking at, one opens 
   // Clicked again while it's going: back to its tab, not a second dev server.
   fireEvent.click(screen.getByRole("tab", { name: /1: mae/ }));
   const before = posts.length;
-  expect(screen.getByRole("button", { name: "Dev" }).className).toContain("live");
+  expect(screen.getByRole("button", { name: "Dev" }).className).toContain("pc-topchip--busy"); // lit while its tab is going
   fireEvent.click(screen.getByRole("button", { name: "Dev" }));
   expect(tabs()).toEqual(["1: mae", "2: Dev *"]);
   expect(posts.length).toBe(before);
@@ -176,7 +185,7 @@ test("quick action chips: one runs in the terminal you're looking at, one opens 
   expect(tabs()).toEqual(["1: mae", "2: Dev *"]);
   // Once that shell has ended, the chip starts a fresh one.
   streams.at(-1)!.listeners.exit({ data: JSON.stringify({ code: 0 }) });
-  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Dev" }).className).not.toContain("live"));
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Dev" }).className).not.toContain("pc-topchip--busy"));
   fireEvent.click(screen.getByRole("button", { name: "Dev" }));
   await vi.waitFor(() => expect(tabs()).toEqual(["1: mae", "2: Dev (ended)", "3: Dev *"]));
   // "In this terminal" with a shell that has ended gets a fresh terminal instead of typing into nothing.
@@ -316,7 +325,10 @@ test("when the stream fails the tab says so, stops taking typing, and picks the 
   try {
     await dropped();
     await vi.waitFor(() => expect(tabs()).toEqual(["1: mae (disconnected) *"]));
-    expect(screen.getByRole("status").textContent).toMatch(/No connection to the camp, so this terminal isn't taking typing/);
+    const banner = screen.getByRole("status");
+    expect(banner.textContent).toMatch(/No connection to the camp/);
+    expect(banner.textContent).toMatch(/This terminal isn't taking typing/);
+    expect(within(banner).getByRole("button", { name: "Try now" })).toBeTruthy();
     expect(streams[0].closed).toBe(true); // not left retrying by itself
     expect(made[0].options.disableStdin).toBe(true);
     expect(document.querySelector(".term-view.off")).toBeTruthy();

@@ -17,10 +17,10 @@
 // something back asks first, since tickets drafted before say it's left out. Nothing here can put
 // back what the report itself masked or never kept. The report isn't changed either way.
 
-import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { BugReport, BugTicketDraft } from "../../../src/shared/bugreport.ts";
 import { covers, isNoCut, leavingOf, MAX_BOXES, noCut, type CutBox, type Goes, type ReportCut, type Said } from "../../../src/shared/reportcut.ts";
-import { Icon } from "../components/bits.tsx";
+import { Banner, Button, Disclosure, Redactor, Toggle, type RedactBox } from "../parts/parts.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { reportShotUrl } from "../services/api.service.ts";
 import { draftReportTicket } from "../services/browser.service.ts";
@@ -37,10 +37,7 @@ const Still = ({ show }: { show: boolean }) => (show ? <small className="browser
 // A box, and whether it goes.
 function Check({ on, label, onChange, children, sub }: { on: boolean; label: string; onChange: (on: boolean) => void; children: ReactNode; sub?: boolean }) {
   return (
-    <label className={cx("browser-leave-check", sub && "sub")}>
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
-      {children}
-    </label>
+    <Toggle className={cx("browser-leave-check", sub && "sub")} checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={label} label={children} />
   );
 }
 
@@ -48,33 +45,22 @@ function Check({ on, label, onChange, children, sub }: { on: boolean; label: str
 function Picture({ report, name, label, sent, boxes, goes, keep, onSent, onBoxes }: {
   report: BugReport; name: string; label: string; sent: boolean; boxes: CutBox[]; goes: Goes; keep: boolean; onSent: (on: boolean) => void; onBoxes: (b: CutBox[]) => void;
 }) {
-  const img = useRef<HTMLImageElement>(null);
-  const [drawing, setDrawing] = useState<{ x0: number; y0: number; box: CutBox } | null>(null);
+  // The picture's own size, in its pixels (what a box is sent in): until it has loaded, the size the report says it was
+  // taken at. The catalog's Redactor keeps boxes as shares of the picture; they're turned into its pixels here.
+  const wrap = useRef<HTMLDivElement>(null);
   const [, setLoaded] = useState(false); // (once it has loaded, its own size is known)
-  // The picture's own size, in its pixels (what a box is measured in): until it has loaded, the size the report says it was taken at.
-  const wide = img.current?.naturalWidth || Math.round(report.viewport.width * (report.viewport.scale || 1)) || 1;
-  const high = img.current?.naturalHeight || Math.round(report.viewport.height * (report.viewport.scale || 1)) || 1;
-  const at = (e: ReactPointerEvent) => {
-    const rect = img.current!.getBoundingClientRect();
-    const x = Math.round(((e.clientX - rect.left) / (rect.width || 1)) * wide), y = Math.round(((e.clientY - rect.top) / (rect.height || 1)) * high);
-    return { x: Math.min(Math.max(x, 0), wide), y: Math.min(Math.max(y, 0), high) };
+  const shown = wrap.current?.querySelector("img");
+  const wide = shown?.naturalWidth || Math.round(report.viewport.width * (report.viewport.scale || 1)) || 1;
+  const high = shown?.naturalHeight || Math.round(report.viewport.height * (report.viewport.scale || 1)) || 1;
+  const src = reportShotUrl(report.id, name);
+  const shares: RedactBox[] = boxes.map((b, i) => ({ id: String(i), x: b.x / wide, y: b.y / high, w: b.w / wide, h: b.h / high }));
+  const pixels = (b: RedactBox): CutBox => {
+    const x = Math.round(b.x * wide), y = Math.round(b.y * high);
+    return { x, y, w: Math.min(wide - x, Math.round(b.w * wide)), h: Math.min(high - y, Math.round(b.h * high)) };
   };
-  const span = (x0: number, y0: number, x1: number, y1: number): CutBox => ({ x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) });
+  // Boxes already there keep their own pixels; a new one is measured; past the most a picture takes, no more are added.
+  const change = (next: RedactBox[]) => onBoxes(next.slice(0, MAX_BOXES).map((b) => (/^\d+$/.test(b.id) ? boxes[Number(b.id)] : pixels(b))));
   const full = boxes.length >= MAX_BOXES;
-  const down = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (full || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-    e.preventDefault();
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    const p = at(e);
-    setDrawing({ x0: p.x, y0: p.y, box: { x: p.x, y: p.y, w: 0, h: 0 } });
-  };
-  const move = (e: ReactPointerEvent) => { if (drawing) { const p = at(e); setDrawing({ ...drawing, box: span(drawing.x0, drawing.y0, p.x, p.y) }); } };
-  const up = () => {
-    if (!drawing) return;
-    if (drawing.box.w >= 4 && drawing.box.h >= 4) onBoxes([...boxes, drawing.box]);
-    setDrawing(null);
-  };
-  const style = (b: CutBox) => ({ left: `${(b.x / wide) * 100}%`, top: `${(b.y / high) * 100}%`, width: `${(b.w / wide) * 100}%`, height: `${(b.h / high) * 100}%` });
   const whole = boxes.some((b) => b.x === 0 && b.y === 0 && b.w === wide && b.h === high);
   return (
     <li className={cx("browser-leave-picture", !sent && "out")}>
@@ -85,19 +71,12 @@ function Picture({ report, name, label, sent, boxes, goes, keep, onSent, onBoxes
       <Still show={!sent && !keep} />
       {sent && (
         <>
-          <div className="browser-leave-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrawing(null)}
-            title={full ? `At most ${MAX_BOXES} boxes on one picture` : "Drag to block out part of the picture"}>
-            <img ref={img} src={reportShotUrl(report.id, name)} alt={label} draggable={false} loading="lazy" onLoad={() => setLoaded(true)} />
-            {boxes.map((b, i) => (
-              <span key={i} className="browser-leave-box" style={style(b)}>
-                <button type="button" className="hist-icon" aria-label={`Remove box ${i + 1} on ${label}`} title="Remove this box" onClick={() => onBoxes(boxes.filter((_, j) => j !== i))}><Icon name="x" /></button>
-              </span>
-            ))}
-            {drawing && <span className="browser-leave-box drawing" style={style(drawing.box)} />}
+          <div className="browser-leave-canvas" ref={wrap} onLoadCapture={() => setLoaded(true)} title={full ? `At most ${MAX_BOXES} boxes on one picture` : "Drag to block out part of the picture"}>
+            <Redactor label="Block out" src={src} alt={label} boxes={shares} onChange={change} />
           </div>
           <div className="browser-leave-pictools">
-            <small className="browser-leave-hint">{boxes.length ? `${boxes.length} blocked out, in grey, rounded out a little to the picture's grid.` : "Drag on the picture to block out part of it."}</small>
-            {!whole && !full && <button type="button" className="btn small quiet" aria-label={`Block out the whole picture: ${label}`} onClick={() => onBoxes([...boxes, { x: 0, y: 0, w: wide, h: high }])}>Block out the whole picture</button>}
+            <small className="browser-leave-hint">{boxes.length ? "Each box is rounded out a little to the picture's grid when it's sent." : "Drag on the picture to block out part of it."}</small>
+            {!whole && !full && <Button variant="quiet" small aria-label={`Block out the whole picture: ${label}`} onClick={() => onBoxes([...boxes, { x: 0, y: 0, w: wide, h: high }])}>Block out the whole picture</Button>}
           </div>
         </>
       )}
@@ -148,7 +127,7 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
         {report.from && (
           <p className="browser-report-from">Not recorded here: {report.from.via === "link" ? "sent in through an upload link" : "imported from a file"}{report.from.name ? ` (${report.from.name})` : ""} on {when(report.from.at)}. The ticket leads with that, and fences what the sender wrote.</p>
         )}
-        {broken && <p className="form-error" role="alert">What was kept to leave out of this report couldn't be read. Until you draft again, the {w("crew")} is shown none of what could be left out; drafting starts over from what's ticked here.</p>}
+        {broken && <Banner tone="bad" title="What was kept to leave out of this report couldn't be read.">Until you draft again, the {w("crew")} is shown none of what could be left out; drafting starts over from what's ticked here.</Banner>}
       </div>
 
       <section className="browser-leave-part" aria-label="The report">
@@ -214,11 +193,12 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
                     <Check sub on={!r.body.out} label={`Send what ${r.method} ${r.url} sent and was answered`} onChange={(on) => flip("bodies", r.i, !on)}>
                       <span className={cx(r.body.out && "struck")}>With what it sent and was answered</span><Where goes={r.body.goes} />
                     </Check>
-                    <details className="browser-leave-body">
-                      <summary>Show it</summary>
-                      {r.body.sent !== undefined && <><small>Sent</small><pre>{r.body.sent}</pre></>}
-                      {r.body.answered !== undefined && <><small>Answered</small><pre>{r.body.answered}</pre></>}
-                    </details>
+                    <div className="browser-leave-body">
+                      <Disclosure summary="Show it">
+                        {r.body.sent !== undefined && <><small>Sent</small><pre>{r.body.sent}</pre></>}
+                        {r.body.answered !== undefined && <><small>Answered</small><pre>{r.body.answered}</pre></>}
+                      </Disclosure>
+                    </div>
                   </>
                 )}
                 <Still show={still(r.out || !!r.body?.out)} />
@@ -244,7 +224,7 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
                     <Check sub on={!c.stack.out} label={`Send the stack of ${c.text.slice(0, 80)}`} onChange={(on) => flip("stacks", c.i, !on)}>
                       <span className={cx(c.stack.out && "struck")}>With its stack</span><Where goes={c.stack.goes} />
                     </Check>
-                    <details className="browser-leave-body"><summary>Show it</summary><pre>{c.stack.text}</pre></details>
+                    <div className="browser-leave-body"><Disclosure summary="Show it"><pre>{c.stack.text}</pre></Disclosure></div>
                   </>
                 )}
                 <Still show={still(c.out || !!c.stack?.out)} />
@@ -270,14 +250,12 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
       </section>
 
       <div className="browser-leave-foot">
-        <label className="browser-leave-keep">
-          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-          <span>Keep with the report: the {w("crew")}'s reading leaves out the same, and the next draft starts from it.</span>
-        </label>
+        <Toggle className="browser-leave-keep" checked={keep} onChange={(e) => setKeep(e.target.checked)}
+          label={<span>Keep with the report: the {w("crew")}'s reading leaves out the same, and the next draft starts from it.</span>} />
         {!keep && <small className="browser-leave-hint" role="status">Not kept: only the ticket leaves these out. The {w("crew")} will still be able to read the whole report.</small>}
         <div className="browser-report-actions">
-          <button type="button" className="btn small quiet" onClick={onBack}>Back</button>
-          <button type="button" className="btn small primary" disabled={busy} onClick={() => void confirm()}>{busy ? "Drafting…" : "Draft the ticket"}</button>
+          <Button variant="quiet" small onClick={onBack}>Back</Button>
+          <Button variant="primary" small disabled={busy} onClick={() => void confirm()}>{busy ? "Drafting…" : "Draft the ticket"}</Button>
         </div>
       </div>
     </div>

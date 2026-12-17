@@ -1,6 +1,6 @@
 // The message box: plain text you type, drawn with its markdown styled as you go (compose.ts).
 //
-// It stands in for a <textarea>, and answers to the same few things (value, selectionStart,
+// It stands in for a textarea, and answers to the same few things (value, selectionStart,
 // setSelectionRange, focus), but it's an editable <div>, because a textarea can't style part of
 // its text. To keep that honest, the box never edits itself: every keystroke, deletion, paste
 // and drop is turned into an edit of the text, the text goes up to whoever owns it, and the box

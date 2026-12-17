@@ -102,7 +102,7 @@ test("a second opinion: pick who, and they step into the conversation for that t
   fireEvent.click(screen.getByRole("button", { name: "Second opinion…" }));
   const menu = screen.getByRole("menu", { name: "Second opinion from" });
   // Not the Quartermaster (it sends others), and not whoever gave the answer.
-  expect(within(menu).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["🔭 ScoutResearches"]);
+  expect(within(menu).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["ScoutResearches"]);
   fireEvent.click(within(menu).getByRole("menuitem"));
   await waitFor(() => expect(calls.length).toBe(1));
   expect(calls[0]).toEqual({ url: "/api/send", body: { text: "@scout", replyTo: "run1", aside: true, brief: "opinion" } }); // the camp has the brief
@@ -132,7 +132,7 @@ test("a pull request: the title and description are drafted for you to change, a
   expect((within(dialog).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(DRAFT.body);
   expect(calls[0]).toEqual({ url: "/api/repo/pr/draft", body: { link: "web", path: W.path, base: "abc123", expedition: "run1" } });
   await waitFor(() => expect(calls[1]).toMatchObject({ url: "/api/send", body: { replyTo: "run1", aside: true } })); // the Scribe, sent in to write it properly
-  expect(within(dialog).getByText(/This pushes/).textContent).toContain("MP-544-open-button");
+  expect(within(dialog).getByText(/^Pushes/).textContent).toContain("MP-544-open-button");
   fireEvent.change(title, { target: { value: "MP-544: An Open button on citations" } });
   fireEvent.change(within(dialog).getByLabelText("Description"), { target: { value: "My own words." } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Push and open it" }));
@@ -150,7 +150,7 @@ test("a branch that already has a pull request: the dialog updates that one; a r
   await within(dialog).findByLabelText("Title");
   expect(within(dialog).getByText(/nothing is pushed/)).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Update the pull request" }));
-  expect((await within(dialog).findByRole("alert")).textContent).toBe("gh: not logged in");
+  expect(within(await within(dialog).findByRole("alert")).getByText("gh: not logged in")).toBeTruthy();
   expect(onDone).not.toHaveBeenCalled();
   refuse = false;
   fireEvent.click(within(dialog).getByRole("button", { name: "Update the pull request" }));
@@ -245,7 +245,7 @@ test("uncommitted changes: the next step is Commit, in a dialog with the ticket 
   await waitFor(() => expect((within(dialog).getByLabelText("Message") as HTMLTextAreaElement).value).toBe("MP-544: Open button on citations"));
   expect(calls.find((c) => c.url === "/api/repo/commit/draft")!.body).toEqual({ link: "web", path: W.path, expedition: "run1" });
   st = standing(0, 1);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Commit" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Commit\b/ }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(calls.find((c) => c.url === "/api/repo/commit")!.body).toEqual({ link: "web", path: W.path, message: "MP-544: Open button on citations" });
   // Committed: the strip looks again, and the next step is the pull request.
@@ -335,8 +335,8 @@ test("work in several repositories: one strip, about the one with something to d
   const strip = await screen.findByRole("group", { name: "Where the work in chatbot stands" });
   await waitFor(() => expect(within(strip).getByRole("status").textContent).toBe("2 uncommitted files."));
   expect(within(strip).getByRole("button", { name: "Commit…" })).toBeTruthy();
-  // Its stage is a prefixed class: a bare "changes" would pick up the Files panel's .changes layout.
-  expect(strip.className).toContain("at-changes");
+  // Its stage is said in data-stage, not a class: a bare "changes" would pick up the Files panel's .changes layout.
+  expect(strip.getAttribute("data-stage")).toBe("changes");
   expect(strip.classList.contains("changes")).toBe(false);
 });
 
@@ -377,12 +377,12 @@ test("the commit dialog: a refusal from git is shown and the dialog stays", asyn
   const onDone = vi.fn(), onClose = vi.fn();
   render(<CommitDialog w={W} branch="main" changed={1} onClose={onClose} onDone={onDone} />);
   const dialog = screen.getByRole("dialog", { name: "Commit to main" });
-  expect(within(dialog).getByText(/the 1 changed file/)).toBeTruthy();
+  expect(within(dialog).getByText(/The 1 changed file/)).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "  " } });
-  expect((within(dialog).getByRole("button", { name: "Commit" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(dialog).getByRole("button", { name: /^Commit\b/ }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Fix the nav on small screens" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Commit" }));
-  expect((await within(dialog).findByRole("alert")).textContent).toBe("nothing to commit, working tree clean");
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Commit\b/ }));
+  expect(within(await within(dialog).findByRole("alert")).getByText("nothing to commit, working tree clean")).toBeTruthy();
   expect(onDone).not.toHaveBeenCalled();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(onClose).toHaveBeenCalled();
@@ -450,9 +450,9 @@ test("a review to post waits on a card with its exact text: post it as you, don'
     title: "🛡️ The Warden wants to post this on pull request #42, as ryley-test:", body: "#42 Export threads\nhttps://github.com/acme/widgets/pull/42\n\nI think the links need an expiry." };
   answer = () => ({ json: { ok: true } });
   const { container, unmount } = render(<AskCard ask={ask} />);
-  expect(container.querySelector(".ask-title")!.textContent).toBe("The Warden wants to post this on pull request #42, as ryley-test:");
-  expect(container.querySelector(".ask-body")!.textContent).toContain("I think the links need an expiry.");
-  expect(container.querySelector(".ask-note")!.textContent).toMatch(/under your name, exactly as written here/);
+  expect(container.querySelector(".pc-ask__title")!.textContent).toBe("The Warden wants to post this on pull request #42, as ryley-test:");
+  expect(container.querySelector(".pc-ask__body")!.textContent).toContain("I think the links need an expiry.");
+  expect(container.querySelector(".pc-ask__note")!.textContent).toMatch(/under your name, exactly as written here/);
   expect(screen.queryByText(/Always allow/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Changes to the review"), { target: { value: "Softer" } });
   fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
@@ -470,8 +470,8 @@ test("a new pull request description waits on its own card: update it as you, do
     title: "🪶 The Scribe wants to replace the description of pull request #42, as ryley-test:", body: "#42 Export threads\nhttps://github.com/acme/widgets/pull/42\n\n## Summary\nShare links." };
   answer = () => ({ json: { ok: true } });
   const { container } = render(<AskCard ask={ask} />);
-  expect(container.querySelector(".ask-body")!.textContent).toContain("## Summary\nShare links.");
-  expect(container.querySelector(".ask-note")!.textContent).toMatch(/replaces the pull request's description on GitHub, under your name/);
+  expect(container.querySelector(".pc-ask__body")!.textContent).toContain("## Summary\nShare links.");
+  expect(container.querySelector(".pc-ask__note")!.textContent).toMatch(/replaces the pull request's description on GitHub, under your name/);
   expect(screen.getByRole("button", { name: "Don't update" })).toBeTruthy();
   expect(screen.getByLabelText("Changes to the description")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Update as me" }));
@@ -483,13 +483,13 @@ test("a command's card shows what it does in plain words, above the command, and
   const ask = { kind: "ask" as const, id: "n3", askId: "ask_12", askKind: "shell" as const, who: "Artificer", outcome: null,
     title: "⚔️  The Artificer wants to run a shell command:", body: "for n in 405 406; do gh api repos/o/r/code-scanning/alerts/$n; done" };
   const { container, rerender } = render(<AskCard ask={ask} />);
-  expect(container.querySelector(".ask-plain")).toBeNull(); // not there until it arrives (or when the setting is off)
+  expect(container.querySelector(".pc-ask__plain")).toBeNull(); // not there until it arrives (or when the setting is off)
   rerender(<AskCard ask={{ ...ask, plain: "Does: Downloads two code-scanning alerts.\nChanges: Nothing: it only reads.\nOutside this machine: Reads from GitHub: api.github.com.\nWatch for: Nothing unusual." }} />);
   const note = screen.getByRole("note", { name: "In plain words" });
   expect([...note.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Does", "Changes", "Outside this machine", "Watch for"]);
   expect([...note.querySelectorAll("dd")][2].textContent).toBe("Reads from GitHub: api.github.com."); // only the first colon splits
   expect(note.textContent).toMatch(/it can be wrong\. What runs is exactly the command below\./);
-  expect(note.compareDocumentPosition(container.querySelector(".ask-body")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(note.compareDocumentPosition(container.querySelector(".pc-ask__body")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByRole("button", { name: "Run command" })).toBeTruthy();
 });
 

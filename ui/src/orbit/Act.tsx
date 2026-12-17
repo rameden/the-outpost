@@ -5,6 +5,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { Button, Input } from "../parts/parts.tsx";
 import { AskCard } from "../feed/AskCard.tsx";
 import type { AskNode } from "../feed/reducer.ts";
 import type { SendResult } from "../types/camp.ts";
@@ -35,9 +36,9 @@ export function Say({ label, placeholder, button = "Send", onSay }: { label: str
   return (
     <form className="orb-say" onSubmit={submit}>
       <div className="orb-say-row">
-        <input type="text" aria-label={label} placeholder={placeholder} value={text} disabled={busy} autoComplete="off"
+        <Input type="text" aria-label={label} placeholder={placeholder} value={text} disabled={busy} autoComplete="off"
           onChange={(ev) => { setText(ev.target.value); if (note) setNote(null); }} />
-        <button type="submit" className="orb-btn" disabled={busy || !text.trim()}>{busy ? "Sending…" : button}</button>
+        <Button small type="submit" disabled={busy || !text.trim()}>{busy ? "Sending…" : button}</Button>
       </div>
       {note && <p className={note.bad ? "orb-say-note bad" : "orb-say-note"} role={note.bad ? "alert" : "status"}>{note.text}</p>}
     </form>
@@ -68,8 +69,8 @@ export function Stop({ expId }: { expId: string }) {
   return (
     <>
       {sure
-        ? <span className="orb-sure" role="group" aria-label={`Stop this ${w("expedition")}?`}><button type="button" className="orb-btn orb-stop" onClick={stop}>Yes, stop it</button><button type="button" className="orb-btn" onClick={() => setSure(false)}>Keep it going</button></span>
-        : <button type="button" className="orb-btn orb-stop" disabled={busy} onClick={() => setSure(true)}>{busy ? "Stopping…" : `Stop this ${w("expedition")}`}</button>}
+        ? <span className="orb-sure" role="group" aria-label={`Stop this ${w("expedition")}?`}><Button small variant="danger" onClick={stop}>Yes, stop it</Button><Button small onClick={() => setSure(false)}>Keep it going</Button></span>
+        : <Button small variant="danger" disabled={busy} onClick={() => setSure(true)}>{busy ? "Stopping…" : `Stop this ${w("expedition")}`}</Button>}
       {failed && <p className="orb-say-note bad" role="alert">{failed}</p>}
     </>
   );

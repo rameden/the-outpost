@@ -1,0 +1,38 @@
+{
+ "browser/BrowserView.tsx": {
+  "textarea": 1
+ },
+ "browser/NetworkPane.tsx": {
+  "table": 1
+ },
+ "components/GameBar.tsx": {
+  "button": 6
+ },
+ "components/Markdown.tsx": {
+  "table": 1
+ },
+ "egg/Sortie.tsx": {
+  "button": 1
+ },
+ "finds/Finds.tsx": {
+  "button": 1
+ },
+ "scenes/GroundControls.tsx": {
+  "button": 1
+ },
+ "standup/Route.tsx": {
+  "button": 2
+ },
+ "trail/Ground.tsx": {
+  "button": 1
+ },
+ "trail/Trail.tsx": {
+  "button": 1
+ },
+ "trickortreat/TrickOrTreat.tsx": {
+  "button": 1
+ },
+ "whiteout/RunOver.tsx": {
+  "button": 1
+ }
+}

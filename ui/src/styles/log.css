@@ -1,140 +1,64 @@
-/* The conversation as a log (feed/log/): how a run is drawn, in every look. Hairlines in the
-   border colour, mono for meta text, and every colour a token, so palettes and packs carry
-   through. Corners come from the radius tokens, so the log is rounded like the rest of the page. */
+/* The conversation as a log (feed/log/): how a run is drawn, in every look. The list, its head
+   and its rows are the catalog's PlanList and QuestRow, a step's calls its ToolLines (parts.css);
+   here is how the app lays out what the catalog has no part for: the line under a working row
+   that folds away, when each call was made, and the Result box. */
 
-/* The log: a head, then one aligned row per step. --lg-who is the width of the longest name in
-   it (feed/log/Log.tsx), so the who column fits whatever the pack calls the crew. */
-.lg { display: flex; flex-direction: column; min-width: 0; }
-.lg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-.lg-cap { font: 600 11px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
 .lg-meta { font: 12px/1.5 var(--mono); color: var(--faint); }
-/* How the plan stands sits by the log's name, a pipe between them; the plan's controls keep to the right. */
-.lg-head > .lg-meta { white-space: nowrap; }
-.lg-head > .lg-meta::before { content: "|"; margin-right: 10px; color: var(--faint); }
-/* How far along the plan is (LogHead.tsx): done, then out, of the whole. */
-.lg-bar { flex: none; display: flex; width: 72px; height: 4px; overflow: hidden; border-radius: var(--radius-sm, 2px); background: var(--border); }
-.lg-bar > i { display: block; height: 100%; }
-.lg-bar > .done { background: var(--good); }
-.lg-bar > .out { background: var(--accent); }
-/* What a step's quest was sent with, at the top of its open row (LogRow.tsx): the row itself says the plan's step. */
-.lg-brief { margin: 0; font: 12px/1.5 var(--mono); color: var(--faint); overflow-wrap: anywhere; }
-/* The plan's own controls, in the head: List or Trail, and the trail map. */
-.lg-head > .plan-views { margin-left: auto; }
-.lg-head .plan-view { font: 12px var(--mono); }
-/* The plan as a trail keeps its box; the rows under it start with a line of their own. */
-.lg > .plan-list { margin-bottom: 8px; }
+/* Where a row's quest works (Nodes.tsx): the catalog's Tag, beside the row's own tags. Its branch reads as code, without code's box. */
+.pc-qrow__what > .pc-tag { margin-left: 8px; vertical-align: baseline; }
+.pc-qrow__what > .pc-tag code { font: 600 11px/1 var(--mono); color: inherit; background: none; padding: 0; border: 0; }
 
-.lg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; width: 100%; min-height: 44px; margin: 0; padding: 4px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: 14px/1.5 var(--sans); text-align: left; }
-button.lg-row { cursor: pointer; }
-/* A row with a control of its own beside it (a failed step's retry): the line is the row's. */
-.lg-line { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
-.lg-line > .lg-row { flex: 1; min-width: 0; border-bottom: 0; }
-.lg-retry { flex: none; width: 26px; height: 26px; }
-.lg-retry .icon { width: 15px; height: 15px; }
-button.lg-row:hover { background: var(--surface-2); }
-button.lg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.lg-time { flex: none; width: 64px; font: 12px var(--mono); color: var(--faint); white-space: nowrap; }
-.lg-who { flex: none; width: var(--lg-who, 12ch); font-weight: 600; color: var(--c, var(--c-other)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lg-what { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
-.lg-status { flex: none; font: 12px var(--mono); color: var(--faint); white-space: nowrap; }
-.lg-took { flex: none; width: 56px; text-align: right; font: 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
-.lg-mark { flex: none; display: flex; width: 14px; height: 14px; color: var(--faint); }
-/* How a row stands: said in the status cell, and carried by colour as well. */
-.lg-row:is(.done, .past, .queued) .lg-what { color: var(--muted); }
-.lg-row:is(.working, .waiting) :is(.lg-status, .lg-took, .lg-mark) { color: var(--accent); }
-.lg-row.done .lg-mark { color: var(--good); }
-.lg-row:is(.failed, .stopped) :is(.lg-status, .lg-mark) { color: var(--bad); }
-.lg-row.total { min-height: 36px; border-bottom: 0; }
-.lg-row.total .lg-what { font: 12px var(--mono); color: var(--faint); }
-.lg-row.total .lg-took { color: var(--text); }
-/* The chips a row keeps from the feed: which step of the plan, a helper, where it works. */
-.lg-what > :is(.quest-step, .quest-tree, .steps-tag) { display: inline-block; margin-left: 8px; vertical-align: baseline; }
-.lg-what > .quest-step { font: 11px/1.4 var(--mono); }
-.lg-what > .quest-step.procs-going { color: var(--accent); } /* a background process of the step's is still going (Nodes.tsx) */
-
-/* A step that opens: the row loses its own line, and the step carries it under what it did.
-   What it did starts under the who column (the time cell and the gap after it). */
-.lg-step { border-bottom: 1px solid var(--border); min-width: 0; }
-.lg-step > .lg-row { border-bottom: 0; }
-.lg-step.open { padding-bottom: 10px; }
-.lg-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-left: min(76px, 12%); }
-/* What a closed row's step is doing now (NowLines.tsx): one line, tucked up under the row and
-   starting under its what cell (the time and who cells and their gaps; the font is the row's, so
-   the who cell's ch are the same here). What it last said, then the call it's on, each cut short. */
-.lg-step > .lg-fold { margin-top: -8px; }
-/* A closed step lights up whole under the pointer, the line with its row: the line is tucked up
-   into the row's own space, so the row's highlight alone stopped halfway down it. */
-.lg-step:not(.open):has(> button.lg-row:hover) { background: var(--surface-2); }
-.lg-step:not(.open) > button.lg-row:hover { background: none; }
-.lg-step > .lg-doing, .lg-fold-in > .lg-doing { padding-bottom: 8px; padding-left: min(calc(88px + var(--lg-who, 12ch)), 30%); font: 600 14px/1.5 var(--sans); }
-.lg-line { align-items: baseline; }
-.lg-line .lg-verb { width: auto; }
-.lg-line-said { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px/1.5 var(--sans); color: var(--text); }
-.lg-line-said + .lg-verb::before { content: "·"; margin-right: 12px; color: var(--faint); }
-.lg-line .lg-act-what { flex: 1 1 120px; color: var(--muted); }
-button.lg-line-more { flex: none; margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-button.lg-line-more:hover { color: var(--text); }
-button.lg-line-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.lg-fold-in > .lg-said { padding-bottom: 10px; } /* what a closed row's step has said, once opened from its line (Updates.tsx) */
+/* What stays under a row whether it's open or not (the page a stretch is on), and what a closed
+   row's step has said once opened from its line (Updates.tsx): set in as the row's body is. */
+.lg-body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.pc-qrow > .lg-under { padding: 4px 0 8px 108px; }
+.lg-fold-in > .lg-said { padding-bottom: 10px; padding-left: 108px; }
+/* A phone: the part's row wraps, and left to itself puts the time and who on one line, what on the
+   next and the mark alone on a third. Here who takes the rest of the first line, so how long it took
+   and its mark stay up there with it, and what has the second line to itself. */
+@media (max-width: 600px) {
+  .pc-qrow__row > .pc-qrow__who { flex: 1 1 0; width: auto; min-width: 0; }
+  .pc-qrow__row > .pc-qrow__what { order: 1; flex-basis: 100%; }
+}
+/* The line under a closed working row (NowLines.tsx): the catalog's QuestRow `doing` line, drawn
+   by the app so it can fold away. It starts under the row's what: the time and who cells and their
+   gaps, at the row's 600 14px so the who cell's ch are the same here. What it last said and the
+   call it's on in one line, then how long and the count of its updates. */
+.pc-qrow > .lg-fold { margin-top: -6px; }
+.lg-doing { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; padding: 0 0 6px min(calc(88px + var(--lg-who, 12ch)), 30%); font: 600 14px/1.5 var(--font-sans); }
+.lg-doing-said { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/1.5 var(--font-sans); color: var(--text); }
+.lg-line-more { flex: none; white-space: nowrap; }
 /* Both fold away when the step ends (Fold.tsx): the height runs down to nothing, so the rows below slide up. */
 .lg-fold { display: grid; grid-template-rows: 1fr; min-width: 0; transition: grid-template-rows 280ms cubic-bezier(.3, 0, .2, 1), opacity 200ms ease; }
 .lg-fold.shut { grid-template-rows: 0fr; opacity: 0; }
 .lg-fold-in { min-height: 0; min-width: 0; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .lg-fold { transition: none; } }
-.lg-step > .proc-chips { margin: 0 0 8px; padding-left: min(76px, 12%); }
-/* The feed's own lines, drawn inside a step, start where the step's lines do. */
-.lg-body :is(.notice, .tool, .sys) { padding-left: 0; }
-.lg-body .artifact { margin-left: 0; }
+/* The feed's own cards, drawn inside a step, start where the step's lines do. */
+:is(.pc-qrow__body, .lg-body) .artifact { margin-left: 0; }
 /* A step that's on a page in the browser: the feed's own browsing row, under its lines. */
-.lg-body .browsing { margin-left: 0; width: min(520px, 100%); }
+:is(.pc-qrow__body, .lg-body) .browsing { margin-left: 0; width: min(520px, 100%); }
 
-/* What a step did: one mono line per action (verb, what, when). */
-.lg-acts { display: flex; flex-direction: column; gap: 6px; min-width: 0; font: 12px/1.5 var(--mono); color: var(--muted); }
-.lg-body > .lg-acts + .lg-acts { margin-top: -2px; } /* a file's line sits among the calls around it */
-.lg-act { display: flex; gap: 2px 12px; min-width: 0; }
-.lg-verb { flex: none; width: 60px; color: var(--faint); }
-.lg-act-what { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lg-tail { flex: none; color: var(--faint); white-space: nowrap; }
-.lg-act.now .lg-verb { color: var(--accent); }
-.lg-act.now .lg-act-what { color: var(--text); }
-button.lg-more { align-items: center; min-height: 28px; margin: 0; padding: 0; border: 0; background: none; color: var(--faint); font: inherit; text-align: left; cursor: pointer; }
-button.lg-more .lg-act-what { flex: none; text-decoration: underline; text-underline-offset: 3px; }
-button.lg-more:hover .lg-act-what { color: var(--text); }
-button.lg-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button.lg-act-file { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-button.lg-act-file:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-button.lg-act-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.lg-act-other { min-width: 0; font-family: var(--sans); }
+/* What a step did (ActionLines.tsx): a ToolLine per call, spaced as the card's open row spaces its
+   items, with when it was made after it. */
+.lg-acts { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.lg-act { display: flex; align-items: baseline; gap: var(--space-3); max-width: 100%; min-width: 0; }
+.lg-act > .pc-toolline { min-width: 0; }
+.lg-tail { flex: none; font: 400 12px/1.45 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
+/* A file's line (FileLine.tsx): the path in the ToolLine's input place, a link that opens it. */
+.lg-act-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/1.45 var(--font-mono); }
+.lg-act-file > .pc-link { font-family: inherit; }
+.lg-act-other { align-self: stretch; min-width: 0; }
 
-/* What the run wrote: a box with a row per file. */
-/* It starts closed: the head is a button that opens it. */
+/* What the run wrote: a box with a row per file. It starts closed: its head is the catalog's Disclosure. */
 .lg-result { padding: 0 20px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.lg-result.open { padding-bottom: 8px; }
-.lg-result-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 10px 0; border: 0; background: none; color: var(--text); font: 14px var(--sans); text-align: left; cursor: pointer; }
-.lg-result.open .lg-result-head { border-bottom: 1px solid var(--border); }
-.lg-result-head b { font-weight: 600; }
-.lg-result-head .lg-meta { margin-left: auto; }
-.lg-result-head .icon { flex: none; width: 14px; height: 14px; color: var(--muted); transition: transform .15s ease; }
-.lg-result.open .lg-result-head .icon { transform: rotate(90deg); }
-.lg-result-head:hover b { text-decoration: underline; text-underline-offset: 3px; }
-.lg-result-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lg-result > .pc-disc { border-top: 0; }
+.lg-result .pc-disc__body { padding: 0 0 8px; }
+.lg-result .pc-disc[data-open] > .pc-disc__body { border-top: 1px solid var(--border); }
 .lg-file { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--border); }
-.lg-result > :last-child { border-bottom: 0; }
+.lg-result .pc-disc__body > :last-child { border-bottom: 0; }
 .lg-file-icon { flex: none; display: flex; color: var(--muted); }
 .lg-file-icon .icon { width: 14px; height: 14px; }
 .lg-file-path { flex: 1 1 240px; min-width: 0; font: 12px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
-.lg-open { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; color: var(--text); font: 600 13px var(--sans); cursor: pointer; }
-.lg-open:hover { border-color: var(--border-strong); background: var(--surface-2); }
-.lg-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* A picture keeps the feed's card. */
 .lg-result-shot { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .lg-result-shot .artifact { margin-left: 0; }
-
-/* A plan that's waiting for your answer: its numbered lines are rows in the approval's box. */
-.lg-plan { min-width: 0; }
-.lg-plan ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
-.lg-plan-row { display: flex; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.lg-plan-n { flex: none; width: 28px; font: 12px var(--mono); color: var(--faint); }
-.lg-plan-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
-.lg-plan-more { font-size: 13px; color: var(--muted); white-space: pre-wrap; }
-.lg-plan-note { margin: 0; padding: 8px 0; font-size: 14px; color: var(--muted); white-space: pre-wrap; }

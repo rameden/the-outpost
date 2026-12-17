@@ -91,7 +91,7 @@ test("a sign-in problem is shown instead of switching", () => {
   const off = hear((a) => said.push(a));
   const S = camp({ runtime: "claude-code", login: { ok: false, problem: "Claude Code isn't signed in." } });
   render(<Header S={S} store={createFeedStore()} conn="reconnecting" refresh={() => {}} />);
-  fireEvent.click(screen.getByRole("button", { name: "⚠️ Claude Code sign-in" }));
+  fireEvent.click(screen.getByRole("button", { name: "Claude Code sign-in" }));
   off();
   expect(said).toEqual([{ do: "tell", text: "Claude Code isn't signed in.", error: true }]);
   expect(posts).toEqual([]);
@@ -105,7 +105,7 @@ test("Usage shows plan usage and the pause, and sends you to Settings for the bu
   expect(screen.getByText("5-hour window")).toBeTruthy();
   expect(screen.getByText("used up · resets in 30 min")).toBeTruthy();
   expect(screen.getByText("42% used")).toBeTruthy();
-  expect(container.querySelector(".meter.full")).toBeTruthy();
+  expect(container.querySelector(".pc-gauge[data-state=\"full\"]")).toBeTruthy();
   expect(screen.getByText(/Your plan's 5-hour window is used up\. Queued work and scheduled jobs wait/)).toBeTruthy();
   expect(screen.getByText("No budget · up to 3 at once")).toBeTruthy();
 
@@ -144,6 +144,11 @@ test("the Views menu holds Orbit, the trail map, the constellation and Standup, 
   const menu = screen.getByRole("menu", { name: "Views" });
   // The trail map also opens from a plan's card, and the constellation is Memory's Map (feed/PlanList.tsx, MemoryHome.tsx).
   expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-label"))).toEqual(["Orbit", "Trail map", "Constellation", "Standup"]);
+  // Each row leads with its own icon; the tick that says it's on is a second mark, at the row's end.
+  for (const row of within(menu).getAllByRole("menuitemcheckbox")) {
+    expect(row.firstElementChild?.matches("svg.pc-icon:not(.pc-tick)")).toBe(true);
+    expect(row.lastElementChild?.matches("svg.pc-tick")).toBe(true);
+  }
   fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Constellation" }));
   expect(onConstellation).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("menu", { name: "Views" })).toBeNull(); // picking shuts the menu
@@ -179,7 +184,7 @@ test("what waits on you is one chip: it says the inbox's count and opens the Inb
   const open = (t: string) => opened.push(t);
   const { rerender } = render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} onOpenActivity={open} inbox={{ waiting: 2, fresh: 1, total: 3 }} />);
   const chip = screen.getByRole("button", { name: "2 waiting on you · 1 new" });
-  expect(chip.className).toContain("needs");
+  expect(chip.className).toBe("pc-topchip pc-topchip--needs"); // the catalog's Chip, filled: it waits on you
   expect(chip.title).toContain("Open the Inbox");
   fireEvent.click(chip);
   expect(opened).toEqual(["inbox"]);
@@ -192,8 +197,7 @@ test("what waits on you is one chip: it says the inbox's count and opens the Inb
   const skills = { ...camp(), skills: [{ name: "a" }], inbox: [{ file: "r.md", unread: true }] } as unknown as CampState;
   rerender(<Header S={skills} store={createFeedStore()} conn="live" refresh={() => {}} onOpenActivity={open} onOpenSettings={() => {}} inbox={{ waiting: 0, fresh: 2, total: 2 }} />);
   const news = screen.getByRole("button", { name: "2 new" });
-  expect(news.className).not.toContain("needs");
-  expect(news.className).toContain("news");
+  expect(news.className).toBe("pc-topchip pc-topchip--news"); // news is edged, not filled
   fireEvent.click(news);
   expect(opened).toEqual(["inbox", "inbox", "inbox"]);
   // The gear carries no count of its own: the chip is the one number in the bar.
@@ -248,20 +252,20 @@ test("an outpost on another machine says which: a tag beside the logo and a sign
   const nuc = (here: boolean) => camp({ here, settings: { machine: "OP-NUC" } } as unknown as Partial<CampState>);
   // Opened on its own machine: nothing to say.
   const { rerender } = render(<Header S={nuc(true)} store={createFeedStore()} conn="live" refresh={() => {}} />);
-  expect(document.querySelector(".machine-tag")).toBeNull();
+  expect(screen.queryByTitle(/This outpost runs on/)).toBeNull();
   expect(document.querySelector(".logo-signal")).toBeNull();
   // Over the network: the server says the browser isn't on its machine.
   rerender(<Header S={nuc(false)} store={createFeedStore()} conn="live" refresh={() => {}} />);
-  expect(document.querySelector(".machine-tag")!.textContent).toBe("OP-NUC");
+  expect(screen.getByTitle(/This outpost runs on OP-NUC/).textContent).toBe("OP-NUC");
   expect(document.querySelector("svg.outpost-mark.off-world .logo-signal")).toBeTruthy();
   expect(screen.getByRole("img", { name: "Outpost Mae, on OP-NUC" })).toBeTruthy();
   // Through the desktop app's tunnel it looks local, and the app marks the page instead.
   rerender(<Header S={nuc(true)} store={createFeedStore()} conn="live" refresh={() => {}} />);
-  expect(document.querySelector(".machine-tag")).toBeNull();
+  expect(screen.queryByTitle(/This outpost runs on/)).toBeNull();
   try {
     act(() => { document.documentElement.setAttribute("data-off-world", "1"); });
     rerender(<Header S={nuc(true)} store={createFeedStore()} conn="live" refresh={() => {}} />);
-    expect(document.querySelector(".machine-tag")!.textContent).toBe("OP-NUC");
+    expect(screen.getByTitle(/This outpost runs on OP-NUC/).textContent).toBe("OP-NUC");
   } finally { document.documentElement.removeAttribute("data-off-world"); }
 });
 
@@ -307,7 +311,7 @@ test("the connection chip: quiet while live, and after a long outage it says the
   rerender(<Header S={camp()} store={store} conn="reconnecting" refresh={refresh} />);
   expect(screen.getByRole("status").textContent).toBe("Reconnecting…");
   rerender(<Header S={camp()} store={store} conn="offline" refresh={refresh} />);
-  expect(screen.getByRole("status").textContent).toBe("The camp isn't running. Start it again, or reopen the link it prints in the terminal.Reload"); // the Reload button sits in the chip
+  expect(screen.getByRole("status").textContent).toBe("The camp isn't running. Start it again, or reopen the link it prints in the terminal. Reload"); // the Reload link sits in the chip
   // Connected, but the panels' last reload failed: a chip says so, and a click tries again.
   rerender(<Header S={camp()} store={store} conn="live" stale refresh={refresh} />);
   expect(screen.queryByRole("status")).toBeNull();
@@ -336,7 +340,7 @@ test("on extra-usage credit: the header says so with what's left, and Usage show
   } as Partial<CampState>);
   const opened: string[] = [];
   render(<Header S={S} store={createFeedStore()} conn="live" refresh={() => {}} onOpenActivity={(t) => opened.push(t)} />);
-  fireEvent.click(screen.getByRole("button", { name: "💳 On credit · $37.60 left" }));
+  fireEvent.click(screen.getByRole("button", { name: "On credit · $37.60 left" }));
   expect(opened).toEqual(["usage"]);
   cleanup();
   render(<Usage S={S} refresh={() => {}} />);
@@ -361,7 +365,7 @@ test("what's being read aloud has its controls in the bar, just before the statu
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   const bar = screen.getByRole("region", { name: "Reading aloud" });
   expect(bar.textContent).toContain("Debrief");
-  expect(bar.nextElementSibling?.querySelector(".chip-status")).toBeTruthy();
+  expect(bar.nextElementSibling?.classList.contains("pc-status")).toBe(true);
   fireEvent.click(within(bar).getByRole("button", { name: "Stop reading" }));
   expect(screen.queryByRole("region", { name: "Reading aloud" })).toBeNull();
 });
@@ -370,12 +374,12 @@ test("an outpost the star chart started links back to it, from this machine only
   const S = { ...camp(), settings: { ...camp().settings, chart: "http://127.0.0.1:4700/" } } as CampState;
   const { container, unmount } = render(<Header S={S} store={createFeedStore()} conn="live" refresh={() => {}} onOrbit={() => {}} />);
   expect(screen.queryByRole("link", { name: "Outposts" })).toBeNull(); // not a button in the bar
-  fireEvent.click(container.querySelector(".chip-status")!); // a row of the status menu instead
+  fireEvent.click(container.querySelector(".pc-status")!); // a row of the status menu instead
   const row = screen.getByRole("menuitem", { name: /^Outposts/ });
   expect(row.getAttribute("href")).toBe("http://127.0.0.1:4700/");
   unmount();
   const other = render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} />);
-  fireEvent.click(other.container.querySelector(".chip-status")!);
+  fireEvent.click(other.container.querySelector(".pc-status")!);
   expect(screen.queryByRole("menuitem", { name: /^Outposts/ })).toBeNull();
 });
 

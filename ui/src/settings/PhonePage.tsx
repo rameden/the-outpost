@@ -1,10 +1,9 @@
 // Settings → Phone: approvals on your phone, through ntfy.
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { cx } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
-import { Row } from "./Row.tsx";
+import { Button, Input, SettingRow, Stamp, Toggle, SettingsActions, SettingsNote } from "../parts/parts.tsx";
 
 type PhoneNow = { topic: string; server: string; approve: string[] | null; on: boolean };
 const PHONE_KINDS: [string, string][] = [["plan", "Plans"], ["job", "New jobs"], ["shell", "Shell commands"], ["tool", "Connector writes"]];
@@ -43,33 +42,33 @@ export function Phone({ S, refresh }: { S: CampState; refresh: () => void }) {
   const locked = away || !loaded;
   return (
     <form onSubmit={save}>
-      <p className="set-note">
+      <SettingsNote>
         Get a notification through <a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy</a> when the {w("camp")} needs a decision, with Approve / Decline buttons.
         The text of each approval goes to the ntfy server, and anyone who knows the topic can read it and press the buttons, so make the topic long and random.
-      </p>
-      {away && <p className="set-note" role="note">You're on another machine. Phone approvals are set up and changed only on the {w("camp")}'s own machine, in a browser there, and the topic is shown only there. From here you can turn them off.</p>}
-      <Row label="Status"><span className={cx("pill", p.on ? "done" : "")}>{p.on ? "On" : "Off"}</span></Row>
-      <Row label="Topic" help="Subscribe to this topic in the ntfy app. Leave it empty to turn phone approvals off." wide>
-        <div className="inline-form">
-          <input aria-label="ntfy topic" className="grow" value={topic} spellCheck={false} disabled={locked} placeholder={away && p.topicSet ? "Set (shown on its own machine)" : "camp-…"} onChange={(ev) => setTopic(ev.target.value)} />
-          <button type="button" className="btn small" disabled={locked} onClick={randomTopic}>Generate</button>
+      </SettingsNote>
+      {away && <p className="pc-setnote" role="note">You're on another machine. Phone approvals are set up and changed only on the {w("camp")}'s own machine, in a browser there, and the topic is shown only there. From here you can turn them off.</p>}
+      <SettingRow label="Status"><Stamp tone={p.on ? "done" : "idle"}>{p.on ? "On" : "Off"}</Stamp></SettingRow>
+      <SettingRow label="Topic" help="Subscribe to this topic in the ntfy app. Leave it empty to turn phone approvals off." wide>
+        <div className="pc-setrow__form">
+          <Input aria-label="ntfy topic" className="grow" value={topic} spellCheck={false} disabled={locked} placeholder={away && p.topicSet ? "Set (shown on its own machine)" : "camp-…"} onChange={(ev) => setTopic(ev.target.value)} />
+          <Button small disabled={locked} onClick={randomTopic}>Generate</Button>
         </div>
-      </Row>
-      <Row label="Server" help="Your own ntfy server, or leave empty for https://ntfy.sh." wide>
-        <input aria-label="ntfy server" className="grow" value={server} spellCheck={false} disabled={locked} placeholder="https://ntfy.sh" onChange={(ev) => setServer(ev.target.value)} />
-      </Row>
-      <Row label="Approve from the phone" help="Anything not ticked is notify-only: you answer it at your desk. Questions always need typing, so they're answered here." wide>
+      </SettingRow>
+      <SettingRow label="Server" help="Your own ntfy server, or leave empty for https://ntfy.sh." wide>
+        <Input aria-label="ntfy server" className="grow" value={server} spellCheck={false} disabled={locked} placeholder="https://ntfy.sh" onChange={(ev) => setServer(ev.target.value)} />
+      </SettingRow>
+      <SettingRow label="Approve from the phone" help="Anything not ticked is notify-only: you answer it at your desk. Questions always need typing, so they're answered here." wide>
         <div className="checks">
           {PHONE_KINDS.map(([k, label]) => (
-            <label key={k} className="switch"><input type="checkbox" checked={approve.includes(k)} disabled={locked}
-              onChange={(ev) => setApprove((a) => ev.target.checked ? [...a, k] : a.filter((x) => x !== k))} /> {label}</label>
+            <Toggle key={k} kind="switch" label={label} checked={approve.includes(k)} disabled={locked}
+              onChange={(ev) => setApprove((a) => ev.target.checked ? [...a, k] : a.filter((x) => x !== k))} />
           ))}
         </div>
-      </Row>
-      <div className="set-actions">
-        {away ? p.topicSet && <button className="btn small" type="button" onClick={turnOff}>Turn off</button> : <button className="btn small primary" type="submit" disabled={!loaded}>Save</button>}
+      </SettingRow>
+      <SettingsActions>
+        {away ? p.topicSet && <Button small onClick={turnOff}>Turn off</Button> : <Button small variant="primary" type="submit" disabled={!loaded}>Save</Button>}
         <span className="meta">{note}</span>
-      </div>
+      </SettingsActions>
     </form>
   );
 }

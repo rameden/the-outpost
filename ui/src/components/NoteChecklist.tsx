@@ -12,6 +12,7 @@ import type { Note } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
 import { MarkdownLine } from "./Markdown.tsx";
 import { w } from "../utils/words.ts";
+import { Button, Input, LinkButton, Toggle } from "../parts/parts.tsx";
 
 export function NoteChecklist({ note, nightShift }: { note: Note; nightShift: boolean }) {
   const [adding, setAdding] = useState("");
@@ -31,17 +32,15 @@ export function NoteChecklist({ note, nightShift }: { note: Note; nightShift: bo
       {total === 0 && (
         <div className="note-list-none">
           <span>{note.text.trim() ? "This note has no checklist yet." : "Add the first item below."}</span>
-          {note.text.trim() && <button type="button" className="linkish" title="Make each line of the note an item you can tick" onClick={() => set(toItems(note.text))}>Turn its lines into items</button>}
+          {note.text.trim() && <LinkButton icon={false} inherit title="Make each line of the note an item you can tick" onClick={() => set(toItems(note.text))}>Turn its lines into items</LinkButton>}
         </div>
       )}
       <ul className="note-items" aria-label="Checklist">
         {lines.map((l, i) => {
           if (l.kind === "item") return (
             <li key={i} className={cx("note-item", l.done && "done")} style={l.indent ? { paddingLeft: Math.min(l.indent, 8) * 8 } : undefined}>
-              <label>
-                <input type="checkbox" checked={l.done} onChange={(ev) => set(setItem(note.text, l.line, ev.target.checked))} />
-                <span>{l.text ? <MarkdownLine text={l.text} /> : <i className="meta">(empty)</i>}</span>
-              </label>
+              <Toggle checked={l.done} onChange={(ev) => set(setItem(note.text, l.line, ev.target.checked))}
+                label={<span>{l.text ? <MarkdownLine text={l.text} /> : <i className="pc-meta">(empty)</i>}</span>} />
             </li>
           );
           // The note's other words, around the items: a heading as one, the rest as lines. Blank lines and code fences don't show.
@@ -51,16 +50,15 @@ export function NoteChecklist({ note, nightShift }: { note: Note; nightShift: bo
         })}
       </ul>
       <form className="note-add" onSubmit={(ev) => { ev.preventDefault(); add(); }}>
-        <input ref={box} aria-label="Add an item" placeholder="Add an item…" maxLength={500} value={adding} onChange={(ev) => setAdding(ev.target.value)} />
-        <button type="submit" className="btn small" disabled={!adding.trim()}>Add</button>
+        <Input ref={box} aria-label="Add an item" placeholder="Add an item…" maxLength={500} value={adding} onChange={(ev) => setAdding(ev.target.value)} />
+        <Button small type="submit" disabled={!adding.trim()}>Add</Button>
       </form>
       {total > 0 && (
         <div className="note-list-foot">
-          <span className="meta" role="status">{done} of {total} done</span>
-          <button type="button" className="linkish" disabled={!done} onClick={() => set(uncheckAll(note.text))}>Uncheck all</button>
-          <label className="switch" title={`The night shift unchecks every item once a night, so the list starts each day afresh. Off, the list stays as you leave it.`}>
-            <input type="checkbox" checked={!!note.nightly} onChange={(ev) => editNote(note.id, { nightly: ev.target.checked })} /> Uncheck every night
-          </label>
+          <span className="pc-meta" role="status">{done} of {total} done</span>
+          <LinkButton icon={false} disabled={!done} onClick={() => set(uncheckAll(note.text))}>Uncheck all</LinkButton>
+          <Toggle kind="switch" label="Uncheck every night" title={`The night shift unchecks every item once a night, so the list starts each day afresh. Off, the list stays as you leave it.`}
+            checked={!!note.nightly} onChange={(ev) => editNote(note.id, { nightly: ev.target.checked })} />
         </div>
       )}
       {total > 0 && note.nightly && !nightShift && (

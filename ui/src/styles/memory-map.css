@@ -7,17 +7,22 @@
 .memory-page.on-map > .page-panel { flex: 1 0 auto; display: flex; flex-direction: column; max-width: 1100px; }
 .memory-map { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .memory-map > :not(.con-stand) { box-sizing: border-box; width: 100%; max-width: 860px; margin-inline: auto; }
-/* It stands on Orbit's night sky whatever the theme: the page's colours are set here to that sky's, and the crew's to the ones Orbit gives them.
+/* It stands on Orbit's night sky whatever the theme: the page's colours are set here to that sky's (so the catalog's parts wear them: the
+   tools, the panels, and the question Forget asks, whose layer is given .con-night), and the crew's to the ones Orbit gives them.
    The stars are Orbit's own three sheets (.orb-stars), which reach past the screen: that's why this clips what's outside it rather than hiding it. */
-.constellation {
-  --bg: #05070c; --surface: #0a0d15; --surface-2: #141a28; --border: #262e3e; --border-strong: #3d485e;
-  --text: #ece6d9; --muted: #98a0b2; --faint: #7f889b;
-  --accent: #f0a640; --accent-soft: #3a2a14; --accent-ink: #1b1308; --bad: #e88468; --bad-soft: #33201a;
+.con-night, .constellation {
+  --bg: #05070c; --surface: #141a2a; --surface-2: #1c2438; --border: #2c3550; --border-strong: #3d4867;
+  --text: #ece6d9; --muted: #b9b2a5; --faint: #a9a293;
+  --accent: #f0a640; --accent-deep: #f6bd6c; --accent-soft: #3a2a14; --accent-ink: #1a1206; --bad: #f08c7a; --bad-soft: #33201a;
+  --scrim: rgba(3, 5, 10, .6);
   --c-quartermaster: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-artificer: #e8935f; --c-warden: #8fb0ea; --c-wizard: #d79be0; --c-other: #7cb7c4;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
   --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+  color: var(--text); color-scheme: dark;
+}
+.constellation {
   --o-sun: #e6a53a; /* Orbit's sun, for the Quartermaster's place (the orb-sun-* rules read it) */
-  position: absolute; inset: 0; isolation: isolate; overflow: clip; color: var(--text); outline: none; color-scheme: dark;
+  position: absolute; inset: 0; isolation: isolate; overflow: clip; outline: none;
   background: radial-gradient(120% 95% at 50% 42%, #101627 0%, #090c15 48%, var(--bg) 100%);
 }
 .constellation.inset { position: relative; inset: auto; flex: 1 0 auto; min-height: 360px; border: 1px solid var(--border-strong); border-radius: 12px; }
@@ -68,89 +73,80 @@
 .constellation.picking .con-star.can .con-ring { stroke: var(--accent); }
 .con-about { --c: var(--accent); }
 .con-project { --c: var(--c-other); }
-.con-top { position: absolute; inset: 0 0 auto 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; pointer-events: none; }
+.con-top { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; gap: 12px; padding: 14px 20px; pointer-events: none; }
 .con-top > * { pointer-events: auto; }
-.con-title h2 { margin: 0; font: 600 20px/1.2 var(--display); }
-.con-title p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
-.con-tools { flex: none; display: flex; gap: 6px; }
-.con-tool { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 17px; line-height: 1; cursor: pointer; }
-.con-tool.worded { grid-auto-flow: column; gap: 6px; width: auto; padding: 0 11px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.con-tool:hover { background: var(--surface-2); border-color: var(--muted); }
+.con-title h2 { margin: 0; font: 600 18px/1.3 var(--font-display); }
+.con-title p { margin: 0; font-size: 13px; color: var(--muted); }
+.con-tools { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .con-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100% - 40px)); margin: 0; display: grid; gap: 8px; justify-items: center; text-align: center; font-size: 14px; color: var(--muted); }
 .con-empty b { font: 600 18px/1.3 var(--display); color: var(--text); }
 .con-empty p { margin: 0; }
-.con-foot { position: absolute; left: 16px; bottom: 12px; right: 16px; display: grid; gap: 5px; justify-items: start; pointer-events: none; font-size: 12px; color: var(--muted); }
-.con-foot p { margin: 0; max-width: 560px; }
-.con-hint { color: var(--faint); }
-.con-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; }
+/* Along the bottom: when the recall history starts, then how to read the map with the hint at the far end. */
+.con-foot { position: absolute; left: 20px; right: 20px; bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; pointer-events: none; font: 12.5px/1.4 var(--font-sans); color: var(--muted); }
+.con-foot p { margin: 0; }
+.con-since { order: -1; flex-basis: 100%; }
+.con-foot .con-hint { margin-left: auto; }
+.con-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0; list-style: none; }
 .con-key li { display: inline-flex; align-items: center; gap: 6px; }
 .con-key svg { flex: none; height: 16px; width: auto; overflow: visible; }
-/* The runs that used memory, down the left side: pick one or a few and only their lines stay lit. */
-.con-tool[aria-pressed="true"] { border: 2px solid var(--accent); }
-.con-tool.worded[aria-pressed="true"] { padding: 0 10px; }
-.con-runs { position: absolute; top: 60px; left: 14px; bottom: 14px; width: 264px; max-width: calc(100% - 28px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
-.con-runs > header { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--border); }
-.con-runs > header h3 { flex: 1; margin: 0; font-size: 14px; font-weight: 600; }
-.con-runs-says { margin: 0; padding: 10px 14px 4px; font-size: 12px; line-height: 1.45; color: var(--faint); }
-.con-runs-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 4px; align-content: start; margin: 0; padding: 8px; list-style: none; }
-.con-run { display: grid; gap: 3px; width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer; }
-.con-run:hover { border-color: var(--border-strong); background: var(--surface-2); }
-.con-run[aria-pressed="true"] { border: 2px solid var(--accent); padding: 6px 9px; }
-.con-run b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.con-run > span { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--faint); white-space: nowrap; }
+/* A button that is on (Runs, Merge with…): a solid 2px edge. */
+:is(.con-tools, .con-panel > footer) .pc-btn[aria-pressed="true"] { padding: 3px 9px; border: 2px solid var(--accent); }
+/* The two panels, between the tools and the key: the runs that used memory down the left (pick one or a few and
+   only their lines stay lit), the line you picked down the right. */
+.con-runs, .con-panel { position: absolute; top: 60px; bottom: 64px; max-width: calc(100% - 40px); display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: hidden; background: rgba(14, 18, 31, .94); border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-md); }
+.con-runs { left: 20px; width: 264px; }
+.con-panel { right: 20px; width: 372px; }
+:is(.con-runs, .con-panel) > header { flex: none; display: flex; align-items: center; gap: 8px; }
+:is(.con-runs, .con-panel) > header h3 { flex: 1; min-width: 0; margin: 0; font: 600 15px/1.3 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.con-runs-says { margin: 0; font-size: 13px; color: var(--muted); }
+/* (the 2px of padding is room for a row's focus ring inside the box that scrolls) */
+.con-runs-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 6px; align-content: start; margin: -2px; padding: 2px; list-style: none; }
+.pc-btn.con-run { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 8px 10px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); background: none; color: var(--text); font: 400 14px/1.4 var(--font-sans); text-align: left; }
+.pc-btn.con-run:hover:not(:disabled) { background: var(--surface-2); }
+.pc-btn.con-run[aria-pressed="true"] { border: 2px solid var(--accent); padding: 7px 9px; background: rgba(240, 166, 64, .1); }
+.con-run-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.con-run > small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; font-size: 13px; color: var(--faint); white-space: nowrap; }
 .con-dots { display: inline-flex; gap: 3px; margin-left: auto; padding-left: 6px; }
 .con-dots .con-dot { width: 7px; height: 7px; }
-.constellation.runs-open .con-foot { left: 294px; }
 .constellation.isolating .con-star.dim { opacity: .14; }
 .constellation.isolating .con-edge.dim { opacity: .18; }
 .constellation.isolating .con-place.dim { opacity: .45; }
-.con-panel { position: absolute; top: 60px; right: 14px; bottom: 14px; width: 372px; max-width: calc(100% - 28px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
-.con-panel > header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
-.con-panel > header h3 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.con-emoji { margin-right: 7px; }
 .con-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--c-other)); }
-.con-panel-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 12px; align-content: start; padding: 14px 16px; }
-.con-text { margin: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
-.con-pinned { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); font-size: 11px; font-weight: 600; line-height: 18px; color: var(--muted); vertical-align: 2px; }
-.con-pinned svg { width: 11px; height: 11px; }
-.con-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
-.con-facts dt { color: var(--faint); }
-.con-facts dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.con-panel .linkish { font-size: inherit; text-align: left; }
-.con-panel h4 { margin: 4px 0 -4px; font-size: 12px; font-weight: 600; color: var(--faint); }
-.con-quiet { margin: 0; font-size: 13px; color: var(--faint); }
+.con-panel-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 12px; align-content: start; margin: -2px; padding: 2px; }
+.con-text { margin: 0; font: 15px/1.55 var(--font-sans); overflow-wrap: anywhere; }
+.con-pinned { justify-self: start; display: inline-flex; align-items: center; gap: 4px; font: 12.5px/1.4 var(--font-sans); color: var(--accent-deep); }
+.con-pinned svg { width: 12px; height: 12px; }
+.con-panel .pc-facts dd { overflow-wrap: anywhere; }
+.con-panel .pc-link { text-align: left; }
+.con-panel h4 { margin: 0; font: 600 15px/1.3 var(--font-display); }
+.con-quiet { margin: 0; font-size: 13px; color: var(--muted); }
 .con-history { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
-.con-history li { display: grid; gap: 1px; justify-items: start; padding-bottom: 6px; border-bottom: 1px solid var(--border); color: var(--muted); }
+.con-history li { display: grid; gap: 1px; justify-items: start; padding-bottom: 6px; border-bottom: var(--stroke-hair) solid var(--border); color: var(--muted); }
 .con-history li:last-child { border-bottom: 0; }
 .con-history time, .con-history small { font-size: 12px; color: var(--faint); }
-.con-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.con-list button { display: grid; gap: 2px; width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.con-list button:hover { border-color: var(--border-strong); background: var(--surface-2); }
-.con-list small { font-size: 11px; color: var(--faint); }
+.con-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pc-btn.con-row { display: grid; gap: 2px; width: 100%; padding: 8px 10px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); background: none; font: 400 13px/1.4 var(--font-sans); text-align: left; overflow-wrap: anywhere; }
+.pc-btn.con-row:hover:not(:disabled) { background: var(--surface-2); }
+.con-list small { font-size: 12px; color: var(--faint); }
 .con-list small:empty { display: none; }
 .con-merge { display: grid; gap: 8px; justify-items: start; margin: 0; padding: 10px 12px; border: 2px solid var(--accent); border-radius: var(--radius-md); font-size: 13px; }
 .con-merge p { margin: 0; }
 .con-merge .con-list { width: 100%; max-height: 260px; overflow-y: auto; }
 .con-draft { box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); overflow-wrap: anywhere; }
 .con-error { margin: 0; font-size: 13px; color: var(--bad); }
-.con-panel > footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
-.con-panel > footer .btn.danger { margin-left: auto; }
-.con-panel > footer .btn[aria-pressed="true"] { border: 2px solid var(--accent); padding: 6px 13px; }
+.con-panel > footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.con-drafted { font-size: 13px; color: var(--muted); }
 @media (max-width: 760px) {
   .con-panel { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: 56%; }
   .con-runs { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: 44%; }
-  .constellation.runs-open .con-foot { left: 16px; }
   .con-hint { display: none; }
 }
 /* The same on a wide window when the map's own box is narrow (.narrow is set from the box, not the window). */
 .constellation.narrow .con-panel { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: 56%; }
 .constellation.narrow .con-runs { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: 44%; }
-.constellation.narrow.runs-open .con-foot { left: 16px; }
 /* In the page the box is short as well as narrow: the line you picked takes it all, under the tools (Full screen has the map beside it). */
 .constellation.inset.narrow .con-panel { top: 56px; height: auto; }
-/* There's no room for words beside the other tools there: Full screen keeps its mark (and its name, for a screen reader), and the count goes under the tools on a line of its own. */
-.constellation.narrow .con-go-full { width: 32px; padding: 0; }
-.constellation.narrow .con-go-full span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* There's no room for the count beside the tools there: it goes under them on a line of its own. */
 .constellation.inset.narrow .con-top { flex-direction: column-reverse; align-items: flex-start; gap: 6px; }
 .constellation.inset.narrow .con-tools { align-self: flex-end; }
 .constellation.narrow .con-hint { display: none; }

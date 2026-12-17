@@ -3,16 +3,20 @@
 // pinned references at the start of every conversation filed under the project, so the
 // description is the place for standing notes: what the project is, how you like the work done
 // there, what to be careful with.
+//
+// It's the catalog's ProjectDialog card: a wide Dialog whose head and foot stay put, FolderList and
+// FolderAdd for the folders, RefList for the references, and the defaults as SettingRows.
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { nameNow } from "../utils/format.ts";
+import { cClass, nameNow } from "../utils/format.ts";
 import { friendlyModel } from "../utils/modelNames.ts";
 import type { CampState, History, PickResult, Project, ProjectSettings } from "../types/camp.ts";
 import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "./ModelSelect.tsx";
-import { Icon } from "./bits.tsx";
-import { Dialog } from "./Dialog.tsx";
+import { isSix, ringOf } from "./CrewPicture.tsx";
+import { Layer } from "./Dialog.tsx";
+import { Avatar, Button, Count, Dialog, Disclosure, Field, FolderAdd, FolderList, Input, ModelRow, RefList, Select, SettingRow, TextArea, type Crew, type FolderRow } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 type NewFolder = { path: string; access: "read" | "write" };
@@ -33,7 +37,8 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   const [adding, setAdding] = useState(false);
   const [path, setPath] = useState("");
   const [access, setAccess] = useState<"read" | "write">("write");
-  const [pins, setPins] = useState((project?.pins ?? []).join("\n"));
+  const [pins, setPins] = useState<string[]>(project?.pins ?? []);
+  const [pinDraft, setPinDraft] = useState("");                     // typed into the box and not pinned yet
   const [workIn, setWorkIn] = useState(st.workIn ?? "");
   const [web, setWeb] = useState(st.web ?? "");
   const [approval, setApproval] = useState(st.approval ?? "");
@@ -44,20 +49,20 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // The defaults are drawn once they're opened, not hidden until then: a row's long help measures itself
+  // when it's first drawn, to know whether to offer More.
+  const [defaultsOpen, setDefaultsOpen] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const { list: models } = useModelList(S?.runtime ?? "claude-code");
   const allLinks = S?.links ?? [];
   const free = allLinks.filter((l) => !links.includes(l.name));
-
-  useEffect(() => {
-    nameInput.current?.focus();
-  }, []);
 
   function addFolder(p: string) {
     const clean = p.trim();
     if (!clean) return;
     setFolders((list) => (list.some((f) => f.path === clean) ? list : [...list, { path: clean, access }]));
     setName((n) => (n.trim() ? n : baseName(clean))); // a project named after its folder, unless you've typed a name
+    setError("");
     setPath("");
     setAdding(false);
   }
@@ -73,10 +78,12 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
     setPicking(false);
   }
 
-  async function save(ev: FormEvent) {
-    ev.preventDefault();
+  async function save() {
+    if (saving) return;
     if (!name.trim()) { setError("Give the project a name."); nameInput.current?.focus(); return; }
+    // A path typed and not added, or a reference typed and not pinned, is saved too.
     const pending = adding && path.trim() ? [...folders, { path: path.trim(), access }] : folders;
+    const typed = pinDraft.split("\n").map((s) => s.trim()).filter((s) => s && !pins.includes(s));
     setSaving(true);
     setError("");
     try {
@@ -88,7 +95,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
       const r = await api<{ history: History; project?: string }>("/api/history", {
         action: project ? "project.update" : "project.add",
         ...(project ? { id: project.id } : {}),
-        name, description, links, pins: pins.split("\n"), settings,
+        name, description, links, pins: [...pins, ...new Set(typed)], settings,
         ...(pending.length ? { folders: pending } : {}),
       });
       onSaved(r.history, project?.id ?? r.project ?? "general");
@@ -106,138 +113,119 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   });
   const customized = [workIn, web, approval, review, codeMap, budget.trim(), Object.keys(agents).length ? "x" : ""].filter(Boolean).length;
 
+  // The folders, one row each: those already linked (a link that's gone says so), then the ones to link on save.
+  const rows: FolderRow[] = [
+    ...links.map((l) => {
+      const link = allLinks.find((x) => x.name === l);
+      return { name: l, path: link?.path, access: link?.access ?? "read" as const, missing: !link };
+    }),
+    ...folders.map((f) => ({ name: baseName(f.path), path: f.path, access: f.access, note: "linked when you save" })),
+  ];
+  const removeRow = (i: number) => (i < links.length ? setLinks((list) => list.filter((_, j) => j !== i)) : setFolders((list) => list.filter((_, j) => j !== i - links.length)));
+
   return (
-    <Dialog as="form" className="dialog" labelledBy="project-dialog-title" onClose={onClose} onSubmit={save}>
-        <h2 id="project-dialog-title">{project ? `Edit ${project.name}` : "New project"}</h2>
-        <label className="field">Name
-          <input ref={nameInput} value={name} maxLength={60} placeholder="e.g. mi-web-app, Home network" onChange={(ev) => setName(ev.target.value)} />
-        </label>
-        <label className="field">Description
-          <textarea value={description} rows={5} maxLength={4000}
-            placeholder="What this project is, how you like the work done here, and anything to be careful with."
-            onChange={(ev) => setDescription(ev.target.value)} />
-          <span className="field-hint">The {w("crew")} reads this at the start of every conversation in the project.</span>
-        </label>
+    <Layer>
+      <Dialog wide title={project ? `Edit ${project.name}` : "New project"} sub={project ? undefined : `Read by the ${w("crew")} at the start of every conversation filed here`}
+        onClose={() => { if (!saving) onClose(); }} onSubmit={() => void save()} closeOnScrim={false}
+        foot={<>
+          {error && <p className="pc-wizard__error" role="alert">{error}</p>}
+          <Button variant="quiet" disabled={saving} onClick={onClose} style={{ marginLeft: "auto" }}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={saving} onClick={(ev) => { ev.preventDefault(); void save(); }}>{saving ? "Saving…" : project ? "Save" : "Create project"}</Button>
+        </>}>
+        <Field label="Name" error={!!error && !name.trim()}>
+          <Input ref={nameInput} data-autofocus value={name} maxLength={60} placeholder="mi-web-app, Home network…" onChange={(ev) => { setName(ev.target.value); setError(""); }} />
+        </Field>
+        <Field label="Description" hint="What this project is, how you like the work done here, and anything to be careful with.">
+          <TextArea value={description} rows={4} maxLength={4000} onChange={(ev) => setDescription(ev.target.value)} />
+        </Field>
 
         {!general && (
-          <div className="field" role="group" aria-label="Folders">Folders
-            <div className="dialog-chips">
-              {links.map((l) => {
-                const link = allLinks.find((x) => x.name === l);
-                return (
-                  <span key={l} className="dialog-chip" title={link?.path}><Icon name="folder" /> links/{l}/ <small>{link ? (link.access === "write" ? "can edit" : "read-only") : "not linked any more"}</small>
-                    <button type="button" className="att-x" aria-label={`Remove ${l} from this project`} onClick={() => setLinks((list) => list.filter((x) => x !== l))}>×</button>
-                  </span>
-                );
-              })}
-              {folders.map((f) => (
-                <span key={f.path} className="dialog-chip" title={f.path}><Icon name="folder" /> {baseName(f.path)} <small>{f.access === "write" ? "can edit" : "read-only"} · linked when you save</small>
-                  <button type="button" className="att-x" aria-label={`Don't link ${f.path}`} onClick={() => setFolders((list) => list.filter((x) => x.path !== f.path))}>×</button>
-                </span>
-              ))}
-              {!links.length && !folders.length && <span className="field-hint">None. The {w("crew")} won't see any of your linked folders in this project.</span>}
-            </div>
-            <div className="dialog-folder-row">
-              {free.length > 0 && (
-                <select aria-label="Add a folder that's already linked" value="" onChange={(ev) => { if (ev.target.value) setLinks((list) => [...list, ev.target.value]); }}>
-                  <option value="">Add a linked folder…</option>
-                  {free.map((l) => <option key={l.name} value={l.name}>{l.name} · {l.path}</option>)}
-                </select>
-              )}
-              <button type="button" className="btn small" onClick={() => setAdding((v) => !v)}>{adding ? "Cancel" : "Link another folder…"}</button>
-            </div>
-            {adding && (
-              <div className="dialog-folder">
-                <div className="dialog-folder-row">
-                  <button type="button" className="btn small" disabled={picking} onClick={choose}>{picking ? "Choosing…" : "Choose folder…"}</button>
-                  <input value={path} placeholder="/Users/you/Projects/site" aria-label="Folder path" spellCheck={false} autoComplete="off"
-                    onChange={(ev) => setPath(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); addFolder(path); } }} />
-                  <button type="button" className="btn small" onClick={() => addFolder(path)}>Add</button>
-                </div>
-                <div className="link-access">
-                  <label><input type="radio" name="projectAccess" checked={access === "write"} onChange={() => setAccess("write")} /> Can edit</label>
-                  <label><input type="radio" name="projectAccess" checked={access === "read"} onChange={() => setAccess("read")} /> Read-only</label>
-                </div>
+          <Field label="Folders" hint="The folders on your disk this project is about. Conversations here use these and no other linked folders, unless you attach one.">
+            <FolderList label="This project's folders" folders={rows} onRemove={removeRow} empty={`None yet. The ${w("crew")} won't see any of your linked folders in this project.`} />
+            {adding ? (
+              <FolderAdd path={path} onPath={setPath} access={access} onAccess={setAccess} onAdd={() => addFolder(path)} onChoose={() => void choose()} choosing={picking}
+                onCancel={() => { setAdding(false); setPath(""); }} words={{ crew: w("crew") }} />
+            ) : (
+              <div className="pc-projfolders__more">
+                {free.length > 0 && (
+                  <Select aria-label="Add a folder that's already linked" value="" onChange={(ev) => { if (ev.target.value) setLinks((list) => [...list, ev.target.value]); }}>
+                    <option value="">Add a linked folder…</option>
+                    {free.map((l) => <option key={l.name} value={l.name}>{l.name} · {l.path}</option>)}
+                  </Select>
+                )}
+                <Button small icon="plus" onClick={() => setAdding(true)}>Link another folder</Button>
               </div>
             )}
-            <span className="field-hint">The folders on your disk this project is about. Conversations here can use these and no other linked folders, unless you attach one.</span>
-          </div>
+          </Field>
         )}
 
-        <label className="field">Pinned references
-          <textarea value={pins} rows={2} spellCheck={false} placeholder={"links/app/docs/architecture.md\nhttps://example.com/api-reference"} onChange={(ev) => setPins(ev.target.value)} />
-          <span className="field-hint">One per line: a file as the {w("crew")} sees it (links/…, camp/wiki/…) or a web address. Files are shown to the {w("crew")} in every conversation here; addresses are listed for them to fetch.</span>
-        </label>
+        <Field label="Pinned references" hint={`A file as the ${w("crew")} sees it (links/…, camp/wiki/…) is shown to them in every conversation here. A web address is listed for them to fetch.`}>
+          <RefList items={pins} onChange={setPins} onDraft={setPinDraft} />
+        </Field>
 
-        <details className="dialog-more">
-          <summary>Defaults for this project{customized ? ` (${customized} set)` : ""}</summary>
-          {!general && (
-            <label className="field">Where to work
-              <select value={workIn} onChange={(ev) => setWorkIn(ev.target.value as "" | "worktree")}>
-                <option value="">The linked checkout</option>
-                <option value="worktree">A new worktree and branch for each conversation</option>
-              </select>
-            </label>
-          )}
-          <label className="field">Web access
-            <select value={web} onChange={(ev) => setWeb(ev.target.value as "" | "careful" | "off")}>
-              <option value="">On</option>
-              <option value="careful">On, but confidential: keep this project's names and code out of searches</option>
-              <option value="off">Off: no web search or fetch here</option>
-            </select>
-            {web === "careful" && <span className="field-hint">This is an instruction to the {w("crew")}, not a filter: nothing checks what they search for.</span>}
-          </label>
-          <label className="field">Shell commands
-            <select value={approval} onChange={(ev) => setApproval(ev.target.value as typeof approval)}>
-              <option value="">Same as the {w("camp")} ({S?.settings.approval ?? "safe"})</option>
-              <option value="ask">Ask about every command</option>
-              <option value="safe">Run simple read-only commands; ask about the rest</option>
-              {S?.sandbox?.available && <option value="sandbox">Run the rest in the sandbox without asking</option>}
-              <option value="god">God mode: run everything without asking, unsandboxed</option>
-            </select>
-          </label>
-          <label className="field">Review changes before reporting
-            <select value={review} onChange={(ev) => setReview(ev.target.value as typeof review)}>
-              <option value="">Same as the {w("camp")} ({S?.settings.reviewChanges ? "on" : "off"})</option>
-              <option value="on">Always here: the {nameNow("Warden")} reads the diff first</option>
-              <option value="off">Never here</option>
-            </select>
-            <span className="field-hint">Each review is another {w("quest")}'s worth of usage. This project's page shows what its reviews have been finding.</span>
-          </label>
-          <label className="field">Code map
-            <select value={codeMap} onChange={(ev) => setCodeMap(ev.target.value as typeof codeMap)}>
-              <option value="">On: the {nameNow("Artificer")}, {nameNow("Warden")} and {nameNow("Wizard")} start with a map of the code that bears on the task</option>
-              <option value="off">Off here</option>
-            </select>
-            <span className="field-hint">About 1,500 tokens per run, drawn from the linked folders' last commit.</span>
-          </label>
-          <label className="field">Budget per {w("expedition")} ($)
-            <input type="number" min="0" step="0.25" value={budget} placeholder={S?.budgetUsd ? `Same as the ${w("camp")} ($${S.budgetUsd})` : `Same as the ${w("camp")} (none)`} onChange={(ev) => setBudget(ev.target.value)} />
-          </label>
-          <div className="field" role="group" aria-label="Models">Models
-            {S?.characters.map((c) => {
-              const mine = agents[c.id];
-              const efforts = models?.models.find((m) => m.id === mine?.model)?.efforts ?? [];
-              return (
-                <div key={c.id} className="dialog-model">
-                  <span>{c.emoji} {c.name}</span>
-                  <ModelSelect label={`${c.name}'s model in this project`} value={mine?.model ?? ""} models={models?.models} auto
-                    extras={[{ value: "", label: `Same as the ${w("camp")} (${friendlyModel(c.model, undefined, models?.models)})` }]} onChange={(v) => setAgent(c.id, { model: v, effort: "" })} />
-                  <select aria-label={`${c.name}'s effort in this project`} value={mine?.effort ?? ""} disabled={!mine?.model} onChange={(ev) => setAgent(c.id, { effort: ev.target.value })}>
-                    <option value="">default effort</option>
-                    {efforts.map((e) => <option key={e} value={e}>{e}</option>)}
-                  </select>
-                </div>
-              );
-            })}
-          </div>
-        </details>
-
-        {error && <div className="form-error" role="alert">{error}</div>}
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={saving}>{saving ? "Saving…" : project ? "Save" : "Create project"}</button>
-        </div>
-    </Dialog>
+        <Disclosure summary="Defaults for this project" meta={customized ? <Count>{customized} set</Count> : `Same as the ${w("camp")}`} open={defaultsOpen} onToggle={setDefaultsOpen}>
+          {defaultsOpen && <div className="pc-projdefaults">
+            {!general && (
+              <SettingRow label="Where to work" help="A worktree comes with a branch of its own.">
+                <Select aria-label="Where to work" value={workIn} onChange={(ev) => setWorkIn(ev.target.value as "" | "worktree")}>
+                  <option value="">The linked checkout</option>
+                  <option value="worktree">A new worktree for each conversation</option>
+                </Select>
+              </SettingRow>
+            )}
+            <SettingRow label="Web access" help={web === "careful" ? `This is an instruction to the ${w("crew")}, not a filter: nothing checks what they search for.` : "Confidential keeps this project's names and code out of searches."}>
+              <Select aria-label="Web access" value={web} onChange={(ev) => setWeb(ev.target.value as "" | "careful" | "off")}>
+                <option value="">On</option>
+                <option value="careful">On, confidential</option>
+                <option value="off">Off: no search or fetch</option>
+              </Select>
+            </SettingRow>
+            <SettingRow label="Shell commands">
+              <Select aria-label="Shell commands" value={approval} onChange={(ev) => setApproval(ev.target.value as typeof approval)}>
+                <option value="">Same as the {w("camp")} ({S?.settings.approval ?? "safe"})</option>
+                <option value="ask">Ask about every command</option>
+                <option value="safe">Run simple read-only ones, ask about the rest</option>
+                {S?.sandbox?.available && <option value="sandbox">Run the rest in the sandbox</option>}
+                <option value="god">Run everything, unsandboxed</option>
+              </Select>
+            </SettingRow>
+            <SettingRow label="Review before reporting" help={`The ${nameNow("Warden")} reads the diff first. Each review is another ${w("quest")}'s worth of usage. This project's page shows what its reviews have been finding.`}>
+              <Select aria-label="Review before reporting" value={review} onChange={(ev) => setReview(ev.target.value as typeof review)}>
+                <option value="">Same as the {w("camp")} ({S?.settings.reviewChanges ? "on" : "off"})</option>
+                <option value="on">Always here</option>
+                <option value="off">Never here</option>
+              </Select>
+            </SettingRow>
+            <SettingRow label="Code map" help={`The ${nameNow("Artificer")}, ${nameNow("Warden")} and ${nameNow("Wizard")} start with a map of the code that bears on the task. About 1,500 tokens a run, drawn from the linked folders' last commit.`}>
+              <Select aria-label="Code map" value={codeMap} onChange={(ev) => setCodeMap(ev.target.value as typeof codeMap)}>
+                <option value="">On</option>
+                <option value="off">Off here</option>
+              </Select>
+            </SettingRow>
+            <SettingRow label={<>Budget per {w("expedition")}</>}>
+              <Input type="number" min="0" step="0.25" inputMode="decimal" aria-label="Budget in dollars" value={budget}
+                placeholder={S?.budgetUsd ? `Same as the ${w("camp")} ($${S.budgetUsd})` : `Same as the ${w("camp")} (none)`} onChange={(ev) => setBudget(ev.target.value)} />
+            </SettingRow>
+            <SettingRow label="Models" wide>
+              {S?.characters.map((c) => {
+                const mine = agents[c.id];
+                const efforts = models?.models.find((m) => m.id === mine?.model)?.efforts ?? [];
+                const crew: Crew = isSix(c.id) ? c.id as Crew : "other";
+                return (
+                  <ModelRow key={c.id} crew={crew} name={c.name} avatar={<Avatar crew={crew} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} />}>
+                    <ModelSelect label={`${c.name}'s model in this project`} value={mine?.model ?? ""} models={models?.models} auto
+                      extras={[{ value: "", label: `Same as the ${w("camp")} (${friendlyModel(c.model, undefined, models?.models)})` }]} onChange={(v) => setAgent(c.id, { model: v, effort: "" })} />
+                    <Select aria-label={`${c.name}'s effort in this project`} value={mine?.effort ?? ""} disabled={!mine?.model || !efforts.length} onChange={(ev) => setAgent(c.id, { effort: ev.target.value })}>
+                      <option value="">Default effort</option>
+                      {efforts.map((e) => <option key={e} value={e}>{e}</option>)}
+                    </Select>
+                  </ModelRow>
+                );
+              })}
+            </SettingRow>
+          </div>}
+        </Disclosure>
+      </Dialog>
+    </Layer>
   );
 }

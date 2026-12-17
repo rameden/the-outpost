@@ -7,6 +7,9 @@
 import { useEffect } from "react";
 import { scribeAsk, type CommitDraft, type DraftKind, type PrText } from "../../../../src/shared/drafts.ts";
 import { startScribe, useScribeEntry } from "../../stores/scribedrafts.store.ts";
+import { ScribeNote as Note } from "../../parts/parts.tsx";
+import { markFor } from "../../components/CrewPicture.tsx";
+import { crewName } from "../../utils/format.ts";
 
 type DraftOf<K extends DraftKind> = K extends "commit" ? CommitDraft : PrText;
 export type ScribeState<K extends DraftKind> =
@@ -35,16 +38,16 @@ export function ScribeMark({ kind, path }: { kind: DraftKind; path: string }) {
   if (!e || e.stage === "failed") return null;
   // The dot is drawn by the stylesheet; a screen reader hears "Commit…, the Scribe is writing".
   return e.stage === "writing"
-    ? <span className="scribe-mark writing"><span className="sr-only">, </span>🪶 writing</span>
-    : <span className="scribe-mark ready"><span className="sr-only">, </span>🪶 draft ready</span>;
+    ? <span className="scribe-mark writing"><span className="sr-only">, </span>writing</span>
+    : <span className="scribe-mark ready"><span className="sr-only">, </span>draft ready</span>;
 }
 
 // The line under a dialog's fields: what the Scribe is doing, and its draft to take if you've
-// already changed the text yourself.
+// already changed the text yourself. The catalog's note, with the Scribe called and drawn as the pack has them.
 export function ScribeNote({ state, used, onUse }: { state: ScribeState<DraftKind>; used: boolean; onUse: () => void }) {
   if (state.stage === "off") return null;
-  if (state.stage === "writing") return <div className="meta scribe-note" role="status">🪶 The Scribe is {state.queued ? "waiting its turn to write" : "writing"} this from the diff and your skills. You can see it in the conversation; this text changes when it's done, unless you've edited it.</div>;
-  if (state.stage === "failed") return <div className="meta scribe-note" role="status">🪶 {state.why} The first draft stands.</div>;
-  if (used) return <div className="meta scribe-note" role="status">🪶 Written by the Scribe from the diff. Read it over.</div>;
-  return <div className="meta scribe-note" role="status">🪶 The Scribe's draft is ready. You've edited this one, so it wasn't swapped in. <button type="button" className="linkish" onClick={onUse}>Use the Scribe's draft</button></div>;
+  const who = { who: crewName("scribe"), mark: markFor("scribe", "🪶") ?? undefined };
+  if (state.stage === "writing") return <Note {...who} state={state.queued ? "waiting" : "writing"} />;
+  if (state.stage === "failed") return <Note {...who} state="failed" why={state.why} />;
+  return <Note {...who} state={used ? "used" : "ready"} onUse={onUse} />;
 }

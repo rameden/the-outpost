@@ -11,11 +11,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, treeQuery } from "../services/api.service.ts";
-import { cx } from "../utils/format.ts";
-import { Icon, type IconName } from "./bits.tsx";
+import type { IconName } from "./bits.tsx";
 import type { FileRoot } from "./Files.tsx";
-import { Dialog } from "./Dialog.tsx";
-import { w } from "../utils/words.ts";
+import { Layer, useModalPart } from "./Dialog.tsx";
+import { Palette as Part } from "../parts/parts.tsx";
 import { TRACKERS, type TicketAt, type Tracker } from "../utils/tracker.ts";
 
 export type PaletteGroup = "Do" | "Pages" | "Activity" | "Settings" | "Conversations" | "Projects" | "Crew" | "Tickets" | "Notes" | "Memory" | "Files";
@@ -73,10 +72,10 @@ export function Palette({ items, roots, start = "", trackers = {}, onOpenFile, o
   items: PaletteItem[]; roots: FileRoot[]; start?: string; trackers?: Partial<Record<Tracker, boolean>>; onOpenFile: (root: FileRoot, rel: string) => void; onOpenTicket?: (t: TicketAt) => void; onClose: () => void;
 }) {
   const [query, setQuery] = useState(start);
-  const [at, setAt] = useState(0);
   const [files, setFiles] = useState<{ root: FileRoot; rel: string }[]>([]);
   const [issues, setIssues] = useState<{ key: string; summary: string; tracker: Tracker }[]>([]);
-  const list = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  useModalPart(layer, ".pc-palette", { onClose }); // Tab stays in the box, and it's on top of whatever is open
 
   // Jira tickets and Linear issues by key or title, a moment after you stop typing (from each one that's linked).
   const linked = (Object.keys(TRACKERS) as Tracker[]).filter((t) => trackers[t]);
@@ -134,41 +133,15 @@ export function Palette({ items, roots, start = "", trackers = {}, onOpenFile, o
     if (q) groups.sort((a, b) => (a.group === "Files" ? 1 : 0) - (b.group === "Files" ? 1 : 0) || b.best - a.best || GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
     return groups.flatMap((g) => g.items);
   }, [items, files, issues, query, onOpenFile, onOpenTicket]);
-  useEffect(() => { setAt(0); }, [query]);
-  useEffect(() => { list.current?.querySelector(".active")?.scrollIntoView?.({ block: "nearest" }); }, [at, shown]);
-
   const go = (item?: PaletteItem) => { if (!item) return; onClose(); item.run(); };
-  function onKeyDown(ev: React.KeyboardEvent) {
-    if (ev.key === "Escape") { ev.preventDefault(); onClose(); }
-    else if (ev.key === "ArrowDown") { ev.preventDefault(); setAt((i) => Math.min(shown.length - 1, i + 1)); }
-    else if (ev.key === "ArrowUp") { ev.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
-    else if ((ev.key === "Home" || ev.key === "End") && ev.ctrlKey) { ev.preventDefault(); setAt(ev.key === "Home" ? 0 : Math.max(0, shown.length - 1)); }
-    else if (ev.key === "PageDown") { ev.preventDefault(); setAt((i) => Math.min(shown.length - 1, i + 8)); }
-    else if (ev.key === "PageUp") { ev.preventDefault(); setAt((i) => Math.max(0, i - 8)); }
-    else if (ev.key === "Enter") { ev.preventDefault(); go(shown[at]); }
-  }
 
+  // The catalog's Palette draws it and moves through it with the keys (arrows, Home and End,
+  // PageUp and PageDown, Enter, Escape); what's typed, and what it finds, stay here.
   return (
-    <Dialog className="dialog palette" backdropClass="layout-backdrop" label="Go to anything" onClose={onClose}>
-        <label className="fly-search">
-          <Icon name="search" />
-          <input autoFocus role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label={`Go to a page, conversation, ${w("member")}, project, file, ticket, note, setting or command`}
-            aria-activedescendant={shown[at] ? `palette-${at}` : undefined}
-            placeholder="Go to a page, conversation or setting, or do something (/ for commands)…" value={query} onChange={(ev) => setQuery(ev.target.value)} onKeyDown={onKeyDown} />
-          <kbd>Esc</kbd>
-        </label>
-        <div className="palette-list" id="palette-list" role="listbox" ref={list}>
-          {shown.map((item, i) => (
-            <div key={item.id}>
-              {shown[i - 1]?.group !== item.group && <div className="menu-label">{item.group}</div>}
-              <button type="button" role="option" id={`palette-${i}`} tabIndex={-1} aria-selected={i === at} className={cx("palette-item", i === at && "active")}
-                onMouseMove={() => setAt(i)} onClick={() => go(item)}>
-                <Icon name={item.icon} /><span className="palette-label">{item.label}</span>{item.hint && <small>{item.hint}</small>}
-              </button>
-            </div>
-          ))}
-          {!shown.length && <div className="ft-note">Nothing matches{query.trim().length < 2 && roots.length ? ". Type a little more to look for files." : "."}</div>}
-        </div>
-    </Dialog>
+    <Layer ref={layer} className="palette-layer">
+      <Part items={shown} query={query} onQuery={setQuery} onClose={onClose} onPick={(item) => go(shown.find((i) => i.id === item.id))}
+        label="Go to anything" placeholder="Go to a page, conversation or setting, or do something (/ for commands)…"
+        empty={`Nothing matches${query.trim().length < 2 && roots.length ? ". Type a little more to look for files." : "."}`} />
+    </Layer>
   );
 }

@@ -201,12 +201,12 @@ test("condensed (the default) folds a stretch of tool calls into one row that op
   const head = screen.getByRole("button", { name: /Read 2 files, 1 search, ran 1 command/ });
   expect(head.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText('{"path":"a.ts"}')).toBeNull();
-  expect(screen.getByText('{"command":"ls"}').closest(".lg-doing")).toBeTruthy(); // closed, it still says the call it's on now
+  expect(screen.getByText(/\{"command":"ls"\}/).closest(".lg-doing")).toBeTruthy(); // closed, it still says the call it's on now
   send(store, { type: "text", ...qm, text: "Found it", expeditionId: "exp-c" });
   expect(head.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.getByText('{"command":"ls"}').closest(".lg-fold.shut")).toBeTruthy(); // folding away (log/Fold.tsx)
+  expect(screen.getByText(/\{"command":"ls"\}/).closest(".lg-fold.shut")).toBeTruthy(); // folding away (log/Fold.tsx)
   act(() => { vi.advanceTimersByTime(300); });
-  expect(screen.queryByText('{"command":"ls"}')).toBeNull();
+  expect(screen.queryByText(/\{"command":"ls"\}/)).toBeNull();
   expect(screen.queryByText('{"path":"a.ts"}')).toBeNull();
   fireEvent.click(head);
   expect(screen.getByText('{"path":"a.ts"}')).toBeTruthy();
@@ -250,7 +250,7 @@ test("what you said to a run shows in it, and Resume and a worktree's Commit eac
   expect(posts[1]).toMatchObject({ path: "/api/send", body: { replyTo: "exp-a", aside: true } });
   posts.length = 0;
   fireEvent.change(dialog.getByLabelText("Message"), { target: { value: "Summarize memory papers" } });
-  await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Commit" })); });
+  await act(async () => { fireEvent.click(dialog.getByRole("button", { name: /^Commit\b/ })); });
   expect(a.queryByRole("button", { name: "PR feedback…" })).toBeNull(); // feedback is brought in from the strip at the top, in one place
   expect(posts[0]).toEqual({ path: "/api/repo/commit", body: { link: "site", path: "/repos/site-wt", message: "Summarize memory papers" } });
   expect(within(card("Write the changelog")).queryByRole("button", { name: "Resume" })).toBeNull(); // still running
@@ -263,8 +263,8 @@ test("each quest's own row says what it's for, so two by the same crew member ca
   send(store, { type: "expedition_start", id: "exp-p", task: "Share a whole thread", source: "user" },
     { type: "dispatch", ...smith, questId: "q1", expeditionId: "exp-p", brief: "Backend: thread links" },
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-p", brief: "Studio UI: Share in the menu" });
-  const blocks = [...document.querySelectorAll(".lg-step")];
-  expect(blocks.map((b) => b.querySelector(".lg-what")?.textContent)).toEqual(["Backend: thread links", "Studio UI: Share in the menu"]);
+  const blocks = [...document.querySelectorAll(".pc-qrow")];
+  expect(blocks.map((b) => b.querySelector(".pc-qrow__what")?.textContent)).toEqual(["Backend: thread links", "Studio UI: Share in the menu"]);
   expect(blocks.every((b) => /^quest-q\d+$/.test(b.id))).toBe(true); // the crew bar's rows lead here
   expect(document.querySelector(".whos-out")).toBeNull();            // nothing floats over the answer
 });
@@ -340,7 +340,7 @@ test("a notice and an approval written under one pack read in the pack that's on
     );
     // Who spoke is shown by the mark drawn for them under the pack that's on: the Commander's rocket
     // (a drawing turned on its side, so a group), the Quartermaster's compass (a ring first).
-    const avatars = () => [...document.querySelectorAll(".avatar")].map((a) => a.textContent + (a.querySelector("svg.avatar-mark")?.firstElementChild?.tagName ?? ""));
+    const avatars = () => [...document.querySelectorAll(".pc-msg__avatar")].map((a) => a.textContent + (a.querySelector("svg.avatar-mark")?.firstElementChild?.tagName ?? ""));
     expect(screen.getByText("The ship was restarted while this mission was running.")).toBeTruthy();
     expect(screen.getByText("The Commander asks: which branch?")).toBeTruthy();
     expect(screen.getByText("Not answered (the ship was restarted)")).toBeTruthy();
@@ -402,7 +402,8 @@ test("scrolled up, Jump to latest appears, says when something new came in, and 
   expect(box.top()).toBe(400); // it doesn't pull you down while you read
   // It says who said what since: a review by its findings and must-fixes.
   const jump = screen.getByRole("button", { name: "Quartermaster: new message" });
-  expect(jump.querySelector(".dot.live")).toBeTruthy();
+  expect(jump.classList.contains("pc-topchip--news")).toBe(true);
+  expect(jump.querySelector(".pc-dot--live")).toBeTruthy();
   send(store, { type: "text", who: "Warden", emoji: "🛡️", depth: 0, expeditionId: "j1",
     text: "Review.\n\n```findings\n" + JSON.stringify([{ severity: "blocker", file: "a.ts", title: "Breaks" }, { severity: "should", file: "b.ts", title: "Leaks" }]) + "\n```" });
   expect(jump.textContent).toBe("Quartermaster: new message·Warden: 2 findings1 must fix");
@@ -477,7 +478,7 @@ test("a quest's worktree chip names the branch, or the repository when it works 
     { type: "dispatch", ...smith, questId: "q1", expeditionId: "exp-w", brief: "One repo" },
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-w", brief: "Three repos" },
     tree("q1", "web"), tree("q2", "web"), tree("q2", "api"), tree("q2", "docs"));
-  const chips = [...document.querySelectorAll(".lg-step")].map((q) => [...q.querySelectorAll(".quest-tree code")].map((c) => c.textContent));
+  const chips = [...document.querySelectorAll(".pc-qrow")].map((q) => [...q.querySelectorAll(".pc-qrow__what .pc-tag code")].map((c) => c.textContent));
   expect(chips).toEqual([["outpost/quest-q1"], ["links/web", "links/api", "links/docs"]]);
 });
 

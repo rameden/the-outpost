@@ -215,16 +215,16 @@ describe("the rest of the feed", () => {
       { type: "notice", ...qm, text: "A hook ran.", expeditionId: "O" },
     ]);
     expect(exp(s, "O").nodes).toMatchObject([
-      { kind: "notice", opens: true, text: "🗺️ One step, so started without asking: Artificer resolves the threads" },
+      { kind: "notice", opens: true, text: "One step, so started without asking: Artificer resolves the threads" }, // the old mark at its front is dropped
       { kind: "tool", tool: "submit_plan" }, { kind: "tool", tool: "edit_file" }, { kind: "notice", text: "A hook ran." },
     ]);
     // A run kept before the line was marked: known by how it reads.
     const kept = feedOf([start("K", "Research"), { ...tool("submit_plan"), expeditionId: "K" }, { type: "notice", ...qm, text: "🗺️ One step, so started without asking: Scout researches", expeditionId: "K" }]);
     expect(kinds(exp(kept, "K").nodes)).toEqual(["notice", "tool"]);
     // A second one in the same run (a new plan after it was steered) stays where it was said.
-    const again = feedOf([{ type: "notice", ...qm, opens: true, text: "🗺️ One step, so started without asking: Warden checks", expeditionId: "O" }], s);
+    const again = feedOf([{ type: "notice", ...qm, opens: true, text: "One step, so started without asking: Warden checks", expeditionId: "O" }], s);
     expect(kinds(exp(again, "O").nodes)).toEqual(["notice", "tool", "tool", "notice", "notice"]);
-    expect(exp(again, "O").nodes.at(-1)).toMatchObject({ text: "🗺️ One step, so started without asking: Warden checks" });
+    expect(exp(again, "O").nodes.at(-1)).toMatchObject({ text: "One step, so started without asking: Warden checks" });
   });
 
   test("Auto's choice of model is a line in the run, and a switch part-way ends the message before it", () => {
@@ -245,7 +245,7 @@ describe("the rest of the feed", () => {
   test("job runs and the page's own notes are lines between the cards", () => {
     let s = feedOf([start("A", "One"), { type: "job", name: "digest", outcome: "running" }, { type: "job", name: "digest", outcome: "quiet" }]);
     s = addSysLine(s, "Queued (#1)");
-    expect(s.items.map((n) => (n.kind === "sys" ? n.text : n.kind))).toEqual(["exp", '⏰ Scheduled job "digest" is running', '🤫 "digest" found nothing new', "Queued (#1)"]);
+    expect(s.items.map((n) => (n.kind === "sys" ? n.text : n.kind))).toEqual(["exp", 'Scheduled job "digest" is running', '"digest" found nothing new', "Queued (#1)"]);
   });
 
   test("a direct message is one expedition with one quest, and no Quartermaster", () => {
@@ -463,7 +463,7 @@ describe("files the crew writes", () => {
 });
 
 describe("a reply cut off and asked again", () => {
-  const cutOff = "⏳ The reply was cut off (Network error). Asking again in 2s (1 of 3).";
+  const cutOff = "The reply was cut off (Network error). Asking again in 2s (1 of 3).";
   const broken: Body[] = [
     start("A", "Read the policy"),
     { type: "text_delta", ...qm, delta: "Reading the policy fi", expeditionId: "A" },

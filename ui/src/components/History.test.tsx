@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cardsFor, cardsFrom, latestLiveRun, suggestedDefault, parseView, type View } from "../feed/conversation.ts";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState, History as HistoryData } from "../types/camp.ts";
-import { History, HistoryRail } from "./History.tsx";
+import { age, History, HistoryRail } from "./History.tsx";
 import { ProjectDialog } from "./ProjectDialog.tsx";
 import { ProjectPage } from "./ProjectPage.tsx";
 import { setCrewColors } from "../utils/format.ts";
@@ -59,11 +59,13 @@ function setup(view: View = { kind: "new" }) {
   return { store, setView, patch, send, onNewProject, onEditProject };
 }
 const project = (name: string) => screen.getByRole("button", { name: name }).closest("section")!;
+// What a row says, without how long ago it was touched (that depends on the day the test runs).
+const said = (li: Element) => { const copy = li.cloneNode(true) as Element; copy.querySelectorAll(".hist-age").forEach((x) => x.remove()); return copy.textContent; };
 
 test("conversations sit under their projects, and opening one selects it", () => {
   const { setView } = setup({ kind: "conversation", id: "c2" });
   // The Quartermaster's conversation is listed; the chat with the Scout waits behind the Scout's name.
-  expect(within(project("General")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Rebuild the UI⋯", "Scout1"]);
+  expect(within(project("General")).getAllByRole("listitem").map(said)).toEqual(["Rebuild the UI", "Scout1"]);
   expect(within(project("mi-web-app")).getByRole("button", { name: /^Fix the flaky test/ }).getAttribute("aria-current")).toBe("page");
   fireEvent.click(screen.getByRole("button", { name: /^Rebuild the UI/ }));
   expect(setView).toHaveBeenCalledWith({ kind: "conversation", id: "c1" });
@@ -114,7 +116,7 @@ test("a done conversation sits at the bottom of its project, faded with a check,
   const done = { ...HISTORY, conversations: [conv("d1", "Ship the release", "general", { updated: "2026-11-11T09:00:00Z", done: { at: "2026-11-11T10:00:00Z", by: "ticket" } }), ...HISTORY.conversations] };
   render(<History S={{ ...S, history: done } as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={() => {}} patch={vi.fn()} onNewProject={() => {}} onEditProject={() => {}} />);
   const rows = within(project("General")).getAllByRole("listitem").filter((li) => li.classList.contains("hist-row"));
-  expect(rows.map((li) => li.textContent?.replace(/⋯$/, ""))).toEqual(["Rebuild the UI", expect.stringMatching(/Ship the release$/)]);
+  expect(rows.map((li) => said(li)?.replace(/⋯$/, ""))).toEqual(["Rebuild the UI", expect.stringMatching(/Ship the release$/)]);
   expect(rows[1].classList.contains("done")).toBe(true);
   expect(within(rows[1]).getByTitle(/^Done: its ticket closed/)).toBeTruthy();
 
@@ -189,10 +191,40 @@ test("search looks inside conversations and shows where the words were found", a
   fireEvent.change(screen.getByRole("textbox", { name: "Search conversations" }), { target: { value: "guard" } });
   await vi.waitFor(() => expect(screen.getByText(/the flaky parallel-edit guard/)).toBeTruthy());
   expect(posts.map((p) => p.path)).toEqual(["/api/history/search?q=guard"]);
-  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Fix the flaky testmi-web-app · …the flaky parallel-edit guard…"]);
+  expect(within(screen.getByRole("list", { name: "Found" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Fix the flaky testmi-web-app · …the flaky parallel-edit guard…"]);
   expect(screen.queryByRole("button", { name: "General" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Fix the flaky test/ }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "c2" });
+});
+
+test("the sidebar is composed as the catalog's NavList card: a bordered New conversation over the places, a section head for each project, a square count and how long ago on a row", () => {
+  const { send } = setup({ kind: "conversation", id: "c2" });
+  const nav = screen.getByRole("navigation");
+  const fresh = within(nav).getByRole("button", { name: "New conversation" });
+  expect(fresh.className).toBe("pc-btn hist-new"); // the bordered button, not a row of the list
+  expect(fresh.closest("ul")).toBeNull();
+  const head = project("mi-web-app").querySelector(".hist-project-head")!;
+  expect(head.classList.contains("pc-nav__sec")).toBe(true); // the catalog's NavSection: a capital label over a hairline
+  expect(head.querySelector(".pc-label")!.textContent).toBe("mi-web-app");
+  const row = screen.getByRole("button", { name: /^Fix the flaky test/ });
+  expect(row.querySelector(".hist-age")!.textContent).toMatch(/^(now|\d+[mhdwy])$/); // how long ago, as the card's "2d"
+  send(
+    ev({ type: "expedition_start", id: "c2b", task: "And the other test", source: "user", thread: "c2", expeditionId: "c2b" }),
+    ev({ type: "ask", id: "ask_1", kind: "plan", title: "Plan", body: "1. Fix it", expeditionId: "c2b" }),
+  );
+  expect(row.querySelector(".hist-age")).toBeNull(); // while it runs the row says so instead
+  expect(row.querySelector(".pc-nav__aside--run")!.textContent).toBe("running");
+  const count = within(row).getByTitle("1 waiting for your decision");
+  expect(count.className).toBe("pc-count pc-count--needs"); // NavItem's own count, a direct child of the row's button
+  expect(count.parentElement).toBe(row);
+});
+
+test("a row's age is short: now, minutes, hours, days, weeks, years", () => {
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  const ago = (ms: number) => age(new Date(now - ms).toISOString(), now);
+  const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+  expect([ago(20_000), ago(12 * MIN), ago(5 * HOUR), ago(2 * DAY), ago(20 * DAY), ago(400 * DAY)]).toEqual(["now", "12m", "5h", "2d", "2w", "1y"]);
+  expect(age("not a date", now)).toBe("");
 });
 
 test("search is always a box, above New conversation, and Esc clears it", () => {
@@ -215,7 +247,7 @@ test("a long project shows its newest conversations and a way to see them all; p
   const patch = vi.fn();
   render(<History S={{ ...S, history: many } as CampState} store={store} view={{ kind: "conversation", id: "m7" }} setView={setView} patch={patch} onNewProject={() => {}} onEditProject={() => {}} />);
   // The first five, plus the one you're in.
-  expect(within(project("mi-web-app")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chat 0⋯", "Chat 1⋯", "Chat 2⋯", "Chat 3⋯", "Chat 4⋯", "Chat 7⋯"]);
+  expect(within(project("mi-web-app")).getAllByRole("listitem").map(said)).toEqual(["Chat 0", "Chat 1", "Chat 2", "Chat 3", "Chat 4", "Chat 7"]);
   fireEvent.click(screen.getByRole("button", { name: "View all 8" }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "project", id: "p1" });
   fireEvent.click(screen.getByRole("button", { name: "Options for mi-web-app" }));
@@ -231,7 +263,7 @@ test("projects can be dragged into a new order, or moved a step from their menu,
   render(<History S={{ ...S, history: three } as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={() => {}} patch={patch} onNewProject={() => {}} onEditProject={() => {}} />);
   const types = ["text/plain"];
   const dataTransfer = { types, setData: vi.fn(), effectAllowed: "", dropEffect: "" };
-  const head = (name: string) => project(name).querySelector("header")!;
+  const head = (name: string) => project(name).querySelector(".hist-project-head")!;
 
   // General sits on top: nothing can be dropped beside it from below.
   fireEvent.dragStart(head("mi-web-app"), { dataTransfer });
@@ -263,7 +295,7 @@ test("projects can be dragged into a new order, or moved a step from their menu,
 test("Projects sits under New conversation and opens the projects page; its + opens the dialog; a project's name opens its page", () => {
   const { setView, onNewProject, onEditProject } = setup();
   const nav = screen.getByRole("navigation");
-  expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Projects", "+", "Tickets", "Activity", "Memory", "All runs"]);
+  expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Projects", "", "Tickets", "Activity", "Memory", "All runs"]);
   fireEvent.click(within(nav).getByRole("button", { name: /Projects$/ }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "projects" });
   expect(onNewProject).not.toHaveBeenCalled();
@@ -286,26 +318,41 @@ test("the project dialog: name, description, folders, pinned references, and def
   render(<ProjectDialog S={S} project={null} onClose={() => {}} onSaved={onSaved} />);
   const dialog = screen.getByRole("dialog", { name: "New project" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+  // What's missing is said in the foot, beside the buttons, and the box is marked and has the focus.
   expect(within(dialog).getByRole("alert").textContent).toBe("Give the project a name.");
+  expect(within(dialog).getByRole("alert").closest(".pc-dialog__foot")).toBeTruthy();
+  expect(within(dialog).getByLabelText(/^Name/).getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(within(dialog).getByLabelText(/^Name/));
   fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: "Home network" } });
+  expect(within(dialog).queryByRole("alert")).toBeNull();
   fireEvent.change(within(dialog).getByLabelText(/^Description/), { target: { value: "UniFi gear. Never reboot the gateway." } });
   // Folders: one that's already linked, and one to link when the project is saved.
   fireEvent.change(within(dialog).getByLabelText("Add a folder that's already linked"), { target: { value: "notes" } });
-  expect(within(dialog).getByText(/links\/notes\//)).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Link another folder…" }));
-  fireEvent.click(within(dialog).getByLabelText(/Read-only/));
-  fireEvent.change(within(dialog).getByLabelText("Folder path"), { target: { value: "/Users/me/network" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-  expect(within(dialog).getByText(/linked when you save/)).toBeTruthy();
-  fireEvent.change(within(dialog).getByLabelText(/^Pinned references/), { target: { value: "links/notes/topology.md\nhttps://ui.com/docs" } });
-  fireEvent.change(within(dialog).getByLabelText(/^Web access/), { target: { value: "off" } });
-  fireEvent.change(within(dialog).getByLabelText(/^Budget/), { target: { value: "1.5" } });
+  // Each folder is a row: its name, what the crew may do in it, and where it is.
+  const folders = () => within(dialog).getByRole("list", { name: "This project's folders" });
+  expect(within(folders()).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["notesread-only/Users/me/notes"]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Link another folder" }));
+  const add = within(dialog).getByRole("group", { name: "Link a folder" });
+  fireEvent.click(within(within(add).getByRole("group", { name: "What the crew can do in it" })).getByRole("button", { name: "Read-only" }));
+  fireEvent.change(within(add).getByLabelText("Folder path"), { target: { value: "/Users/me/network" } });
+  fireEvent.click(within(add).getByRole("button", { name: "Add" }));
+  expect(within(folders()).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["notesread-only/Users/me/notes", "networkread-onlylinked when you save/Users/me/network"]);
+  // Pinned references: one pinned with Enter, and one typed and left in the box, which is saved too.
+  const pin = within(dialog).getByLabelText("Pin a file or web address");
+  fireEvent.change(pin, { target: { value: "links/notes/topology.md" } });
+  fireEvent.keyDown(pin, { key: "Enter" });
+  expect(within(within(dialog).getByRole("list", { name: "Pinned references" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["links/notes/topology.mdshown"]);
+  expect(onSaved).not.toHaveBeenCalled(); // Enter in the box pins; it doesn't send the form
+  fireEvent.change(pin, { target: { value: "https://ui.com/docs" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Defaults for this project\s*Same as the camp$/ })); // folded away until asked for
+  fireEvent.change(within(dialog).getByRole("combobox", { name: "Web access" }), { target: { value: "off" } });
+  fireEvent.change(within(dialog).getByLabelText("Budget in dollars"), { target: { value: "1.5" } });
   const modelButton = () => within(dialog).getByRole("button", { name: /^Scout's model in this project:/ }) as HTMLButtonElement;
   await vi.waitFor(() => expect(modelButton().disabled).toBe(false));
   expect(modelButton().getAttribute("aria-label")).toBe("Scout's model in this project: Same as the camp (Claude Sonnet 5.5)");
   fireEvent.click(modelButton());
   fireEvent.click(within(dialog).getByRole("button", { name: "Claude" })); // unfold Claude's models
-  fireEvent.click(within(dialog).getByRole("menuitemradio", { name: /^Claude Haiku 5\.5/ }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: /^Claude Haiku 5\.5/ }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(posts.find((p) => p.path === "/api/history")!.body).toEqual({
@@ -322,8 +369,10 @@ test("a project's page: what the crew is told, what they've learned, usage, file
   const { unmount } = render(<ProjectDialog S={S} project={HISTORY.projects[1]} onClose={() => {}} onSaved={onSaved} />);
   const dialog = screen.getByRole("dialog", { name: "Edit mi-web-app" });
   expect((within(dialog).getByLabelText(/^Description/) as HTMLTextAreaElement).value).toBe("The Meltwater web app. Use pnpm.");
-  expect((within(dialog).getByLabelText(/^Web access/) as HTMLSelectElement).value).toBe("careful");
-  expect(within(dialog).getByText("Defaults for this project (1 set)")).toBeTruthy();
+  // Its defaults are folded away, with how many are set said on the fold.
+  expect(within(dialog).queryByRole("combobox", { name: "Web access" })).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Defaults for this project\s*1 set$/ }));
+  expect((within(dialog).getByRole("combobox", { name: "Web access" }) as HTMLSelectElement).value).toBe("careful");
   unmount();
 
   const setView = vi.fn();
@@ -427,7 +476,7 @@ test("open, history keeps its rail, and clicking the rail closes it, as the rail
   const onHide = vi.fn(), onShow = vi.fn();
   const { container } = render(<History S={S} store={createFeedStore()} view={{ kind: "new" }} setView={() => {}} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}} onHide={onHide} />);
   expect(screen.getByRole("button", { name: "Hide the workspace" }).textContent).toBe("Workspace"); // its name, always shown
-  expect(container.querySelector(".hist-top")!.textContent).toBe("New conversation"); // no « beside it any more
+  expect(screen.getByRole("button", { name: "New conversation" }).textContent).toBe("New conversation"); // no « beside it any more
   fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
   expect(onHide).not.toHaveBeenCalled();
   fireEvent.click(container.querySelector(".zone-rail.open")!); // the rail's empty space
@@ -449,14 +498,14 @@ test("chats with a crew member are kept together under the project, behind their
   const store = createFeedStore(), setView = vi.fn();
   const draw = (view: View) => render(<History S={{ ...S, history } as CampState} store={store} view={view} setView={setView} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}} />);
   const { unmount } = draw({ kind: "new" });
-  const items = () => within(project("mi-web-app")).getAllByRole("listitem").map((li) => li.textContent);
-  expect(items()).toEqual(["Fix the flaky test⋯", "Scout2", "Scribe1"]); // the Quartermaster's stays out in the open
+  const items = () => within(project("mi-web-app")).getAllByRole("listitem").map(said);
+  expect(items()).toEqual(["Fix the flaky test", "Scout2", "Scribe1"]); // the Quartermaster's stays out in the open
   const scout = screen.getByRole("button", { name: /^Scout/ });
   expect(scout.getAttribute("aria-expanded")).toBe("false");
   expect(scout.closest("li")!.className).toContain("c-scout"); // in the Scout's colour
   fireEvent.click(scout);
   expect(scout.getAttribute("aria-expanded")).toBe("true");
-  expect(within(scout.closest("li")!).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Survey of mi-web-app⋯", "What changed in v5?⋯"]); // no "Scout ·" in front: it's under the name
+  expect(within(scout.closest("li")!).getAllByRole("listitem").map(said)).toEqual(["Survey of mi-web-app", "What changed in v5?"]); // no "Scout ·" in front: it's under the name
   fireEvent.click(screen.getByRole("button", { name: /^What changed in v5\?/ }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "s2" });
   fireEvent.click(scout);
@@ -500,7 +549,7 @@ test("the sidebar offers Start a ticket, then Tickets, Activity and Memory under
   const { rerender } = render(<History S={linked} store={createFeedStore()} view={{ kind: "memory" }} setView={setView} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}}
     onStartTicket={onStartTicket} />);
   const nav = screen.getByRole("navigation");
-  expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Start a ticket", "Projects", "+", "Tickets", "Activity", "Memory", "All runs"]);
+  expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Start a ticket", "Projects", "", "Tickets", "Activity", "Memory", "All runs"]);
   expect(within(nav).getByRole("button", { name: "Memory" }).getAttribute("aria-current")).toBe("page"); // you're on it
   fireEvent.click(within(nav).getByRole("button", { name: "Activity" }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "activity" });
@@ -511,7 +560,9 @@ test("the sidebar offers Start a ticket, then Tickets, Activity and Memory under
   rerender(<History S={waiting} store={createFeedStore()} view={{ kind: "new" }} setView={setView} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}}
     onStartTicket={onStartTicket} inbox={{ waiting: 3, fresh: 1, total: 4 }} />);
   const activity = within(nav).getByRole("button", { name: /^Activity/ });
-  expect(within(activity).getByLabelText("4 in the inbox").textContent).toBe("4");
+  const count = within(activity).getByTitle("4 in the inbox"); // the square count at the row's end, as the catalog's NavItem draws it
+  expect(count.textContent).toBe("4");
+  expect(count.className).toBe("pc-count pc-count--needs"); // filled: some of it waits on you
   expect(activity.title).toBe("3 waiting on you · 1 new: open the Inbox");
   expect(within(nav).getByRole("button", { name: "Memory" }).textContent).toBe("Memory");
   fireEvent.click(activity);
@@ -520,7 +571,7 @@ test("the sidebar offers Start a ticket, then Tickets, Activity and Memory under
   expect(onStartTicket).toHaveBeenCalledTimes(1);
   // Without Jira there are still Mae's own tickets to start.
   rerender(<History S={S} store={createFeedStore()} view={{ kind: "new" }} setView={setView} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}} onStartTicket={onStartTicket} />);
-  expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Start a ticket", "Projects", "+", "Tickets", "Activity", "Memory", "All runs"]);
+  expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent)).toEqual(["New conversation", "Start a ticket", "Projects", "", "Tickets", "Activity", "Memory", "All runs"]);
 });
 
 test("words arriving in a reply don't redraw History: only a run starting, ending or asking does", () => {
@@ -556,7 +607,7 @@ test("a project's folders hold the conversations filed in them; new ones are nam
   render(<History S={{ ...S, history: filed } as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={vi.fn()} patch={patch} onNewProject={vi.fn()} onEditProject={vi.fn()} />);
   const web = project("mi-web-app");
   // The loose conversation first; the folders under it, each with what's in it.
-  const top = [...web.querySelector(".hist-list")!.children].map((li) => li.querySelector(".hist-title, .hist-agent-name")?.textContent);
+  const top = [...web.querySelector(".pc-nav")!.children].map((li) => li.querySelector(".pc-nav__name")?.textContent?.trim());
   expect(top).toEqual(["Fix the build", "Copy", "Dev"]);
   const copy = within(web).getByRole("button", { name: /^Copy/ }).closest("li")!;
   expect(within(copy).getByRole("button", { name: /^Launch copy/ })).toBeTruthy();

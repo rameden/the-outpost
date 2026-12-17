@@ -49,7 +49,7 @@ function setup() {
   const box = () => screen.getByRole("textbox");
   const paste = (text: string) => fireEvent.paste(box(), { clipboardData: { files: [], getData: (type: string) => (type === "text/plain" ? text : "") } });
   const drop = (dataTransfer: object) => fireEvent.drop(view.container.querySelector(".composer")!, { dataTransfer: { types: ["Files"], ...dataTransfer } });
-  const submit = () => fireEvent.submit(view.container.querySelector("form.composer-box")!);
+  const submit = () => fireEvent.submit(view.container.querySelector("form.composer-form")!);
   return { ref, box, paste, drop, submit, container: view.container };
 }
 // A file that says it's this big, without being it.

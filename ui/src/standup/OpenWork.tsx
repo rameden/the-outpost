@@ -1,9 +1,10 @@
 // Open work panel: the sprint's unassigned tickets, filterable by epic.
 // Sub-tasks are grouped as indented rows directly below their parent Story when the parent is
 // also in Open work; otherwise they stay top-level with a small "↳ PARENT-KEY" hint.
-// One click assigns a ticket to whoever is on screen via Jira.
+// A row's button assigns its ticket to whoever is on screen via Jira.
 
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
+import { Button, Field, Select, Tag } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import { openWorkEpics, openWorkRows, openWorkTickets, shortName, ticketMark } from "./standup.ts";
 
@@ -44,24 +45,22 @@ export function OpenWork({
           <p>{allOpen.length} unassigned in this sprint</p>
         </div>
         {onDock ? (
-          <button type="button" className="su-btn su-btn-sm" title="Put Open work back in the standup's window" onClick={onDock}>
+          <Button small title="Put Open work back in the standup's window" onClick={onDock}>
             Put back
-          </button>
+          </Button>
         ) : onPopOut ? (
-          <button
-            type="button"
-            className="su-btn su-btn-sm"
+          <Button
+            small
             title="Move Open work to a window of its own, out of a shared standup"
             onClick={onPopOut}
           >
             Pop out ↗
-          </button>
+          </Button>
         ) : null}
       </header>
       {onPickPerson && people.length > 0 && (
-        <label className="su-open-target">
-          <span>Assign to</span>
-          <select
+        <Field label="Assign to">
+          <Select
             aria-label="Assign open work to"
             value={currentPerson?.id ?? ""}
             onChange={(ev) => onPickPerson(ev.target.value)}
@@ -69,21 +68,15 @@ export function OpenWork({
             {people.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
       )}
       {epics.length > 1 && (
         <div className="su-epics" role="group" aria-label="Filter open work by epic">
           {epics.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className="su-ep-b"
-              aria-pressed={activeEpic === name}
-              onClick={() => onEpicChange(name)}
-            >
+            <Tag key={name} selected={activeEpic === name} onClick={() => onEpicChange(name)}>
               {name}
-            </button>
+            </Tag>
           ))}
         </div>
       )}
@@ -99,22 +92,14 @@ export function OpenWork({
             const isSubtask = indented || orphanParent !== null;
             const showStatus = !!t.status && (isSubtask || t.column > 0);
             const subNote = t.parent ? ` (sub-task of ${t.parent})` : "";
+            const says = !currentPerson
+              ? "Pick someone on the route first"
+              : onAssign
+                ? `Assign ${t.key}${subNote} to ${currentPerson.name}`
+                : `Assigning ${t.key}${subNote} to ${currentPerson.name} isn't enabled yet`;
             return (
               <li key={t.key} className={cx("su-ow-item", indented && "su-ow-sub-item")}>
-                <button
-                  type="button"
-                  className={cx("su-ow", indented && "su-ow-sub", t.flagged && "su-ow-blk", readOnly && "su-ow-ro")}
-                  disabled={!currentPerson}
-                  aria-disabled={readOnly || undefined}
-                  title={
-                    !currentPerson
-                      ? "Pick someone on the route first"
-                      : onAssign
-                        ? `Assign ${t.key}${subNote} to ${currentPerson.name}`
-                        : `Assigning ${t.key}${subNote} to ${currentPerson.name} isn't enabled yet`
-                  }
-                  onClick={() => { if (currentPerson && onAssign) onAssign(t.key); }}
-                >
+                <div className={cx("su-ow", indented && "su-ow-sub", t.flagged && "su-ow-blk")}>
                   <i className={cx("su-ty", `su-ty-${mark}`)} title={t.type} aria-hidden="true" />
                   <span className="sr-only">{t.type}</span>
                   <span className="su-tt">{t.summary}</span>
@@ -130,8 +115,18 @@ export function OpenWork({
                       <span className="su-ow-flag" title={t.flagNote ?? "Flagged"}>⚑ Flagged</span>
                     )}
                   </span>
-                  <span className="su-to">{targetLabel ? `Assign to ${targetLabel}` : "–"}</span>
-                </button>
+                  <Button
+                    small
+                    className="su-to"
+                    disabled={!currentPerson}
+                    aria-disabled={readOnly || undefined}
+                    aria-label={`${says}: ${t.summary}`}
+                    title={says}
+                    onClick={() => { if (currentPerson && onAssign) onAssign(t.key); }}
+                  >
+                    {targetLabel ? `Assign to ${targetLabel}` : "–"}
+                  </Button>
+                </div>
               </li>
             );
           })

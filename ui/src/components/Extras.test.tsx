@@ -113,7 +113,7 @@ test("importing a skill: the file is opened and described first; installing says
     : { json: { ok: true, owner: "scout", name: "pdf-tables", files: 2, commands: ["python3 skills/scout/pdf-tables/scripts/extract.py", "pnpm add"] } });
   const refresh = vi.fn();
   render(<SkillImport S={S} refresh={refresh} />);
-  fireEvent.change(screen.getByLabelText("A .skill or SKILL.md file"), { target: { files: [new File(["PK-not-really"], "pdf-tables.skill")] } });
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["PK-not-really"], "pdf-tables.skill")] } });
   const form = await screen.findByRole("form", { name: "Install pdf-tables" });
   expect(calls[0].url).toBe("/api/skills/inspect");
   expect(calls[0].body.name).toBe("pdf-tables.skill");
@@ -143,9 +143,19 @@ test("importing a skill: the file is opened and described first; installing says
 test("a file that isn't a skill is turned away with the reason", async () => {
   answer = () => ({ status: 400, json: { error: "That isn't a .skill file (a .skill is a zip of a skill's folder)." } });
   render(<SkillImport S={S} refresh={() => {}} />);
-  fireEvent.change(screen.getByLabelText("A .skill or SKILL.md file"), { target: { files: [new File(["hello"], "notes.txt")] } });
+  // A zip is let through to be opened, and it's the server that says it isn't a skill.
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["hello"], "notes.zip")] } });
   expect((await screen.findByRole("alert")).textContent).toMatch(/isn't a \.skill file/);
   expect(screen.queryByRole("form")).toBeNull();
+});
+
+test("a file that's not a .skill, a zip or a .md is left out before anything is sent", () => {
+  let asked = 0;
+  answer = () => { asked++; return { json: {} }; };
+  render(<SkillImport S={S} refresh={() => {}} />);
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["hello"], "notes.txt")] } });
+  expect(screen.getByRole("alert").textContent).toMatch(/Left out notes\.txt: only \.skill, \.zip, \.md can go in/);
+  expect(asked).toBe(0);
 });
 
 test("a SKILL.md can be pasted, or chosen as a .md file: it's sent as text and opens in the same install step", async () => {
@@ -162,7 +172,7 @@ test("a SKILL.md can be pasted, or chosen as a .md file: it's sent as text and o
   expect(screen.queryByRole("form", { name: "Paste a SKILL.md" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.change(screen.getByLabelText("A .skill or SKILL.md file"), { target: { files: [new File([md], "code-tldr.md")] } });
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File([md], "code-tldr.md")] } });
   await screen.findByRole("form", { name: "Install code-tldr" });
   expect(calls[1]).toEqual({ url: "/api/skills/inspect", body: { name: "code-tldr.md", markdown: md } });
 });
@@ -237,20 +247,20 @@ test("editing a skill: its files open as text, a save goes to the camp, and a re
   };
   const onClose = vi.fn(), onSaved = vi.fn();
   render(<SkillEditor owner="shared" name="pdf-tables" onClose={onClose} onSaved={onSaved} />);
-  const dialog = await screen.findByRole("dialog", { name: "Edit the skill shared/pdf-tables" });
+  const dialog = await screen.findByRole("dialog", { name: /^Edit the skill shared\/pdf-tables/ });
   const box = await within(dialog).findByLabelText("The text of SKILL.md") as HTMLTextAreaElement;
   expect(box.value).toBe(MD);
   expect(calls.map((c) => c.url)).toEqual(["/api/skills/files?owner=shared&name=pdf-tables", "/api/skills/files?owner=shared&name=pdf-tables&path=SKILL.md"]);
   const files = within(within(dialog).getByRole("navigation", { name: "The skill's files" })).getAllByRole("button");
   expect(files.map((b) => b.textContent)).toEqual([`SKILL.md${MD.length} B`, "assets/logo.png2 KB", "scripts/extract.py30 B", "Add a file…"]);
   expect((files[1] as HTMLButtonElement).disabled).toBe(true); // not text: nothing to edit
-  const save = within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  const save = within(dialog).getByRole("button", { name: /^Save/ }) as HTMLButtonElement;
   expect(save.disabled).toBe(true); // nothing changed yet
 
   fireEvent.change(box, { target: { value: "# No front matter" } });
   expect(within(dialog).getByText("changed, not saved")).toBeTruthy();
   fireEvent.click(save);
-  expect((await within(dialog).findByRole("alert")).textContent).toBe("SKILL.md needs its front matter.");
+  expect((await within(dialog).findByRole("alert")).querySelector(".pc-banner__body")!.textContent).toBe("SKILL.md needs its front matter.");
   expect(box.value).toBe("# No front matter");
   expect(onSaved).not.toHaveBeenCalled();
   // Leaving with unsaved changes is asked about first.
@@ -275,7 +285,7 @@ test("editing a skill: its files open as text, a save goes to the camp, and a re
   expect(script.value).toBe("print('hi')\n");
   expect(within(dialog).getByRole("status").textContent).toMatch(/You let this script run without asking/);
   fireEvent.change(script, { target: { value: "print('hello')\n" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
   await waitFor(() => expect(within(dialog).getByRole("status").textContent).toBe("Saved. It still runs without asking, as you've just written it."));
 
   // A new file is made empty, then opened to write in.

@@ -63,7 +63,7 @@ export function tidyReports(o: { now?: number; up?: number; limits?: ReportLimit
   }
   const swept = sweepReports({ now: o.now, up: o.up, limits: o.limits, keep });
   const line = sweptLine(swept, o.limits?.days);
-  if (line) emit({ type: "notice", who: "Housekeeping", emoji: "🧹", depth: 0, text: `🧹 ${line}` });
+  if (line) emit({ type: "notice", who: "Housekeeping", emoji: "🧹", depth: 0, text: `${line}` });
   if (swept.old.length) emit({ type: "changed", what: "reports" });
   return { ...swept, ...(unsure ? { unsure: true as const } : {}) };
 }

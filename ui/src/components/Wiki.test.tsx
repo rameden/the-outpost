@@ -17,8 +17,8 @@ test("every page is a card under Facts or Notes; narrowing finds one by name or 
   render(<WikiHome S={S} onOpen={onOpen} />);
   expect(screen.getByRole("heading", { name: "Wiki" })).toBeTruthy();
   const facts = within(screen.getByRole("region", { name: "Facts" })), notes = within(screen.getByRole("region", { name: "Notes" }));
-  expect(facts.getAllByRole("button").map((b) => b.textContent)).toEqual(["release-processHow releases go out, and who signs off.updated 11/02/2026"]);
-  expect(notes.getAllByRole("button").map((b) => b.querySelector("b")!.textContent)).toEqual(["agent-memory-2026", "vite-upgrade"]);
+  expect(facts.getAllByRole("button").map((b) => b.closest(".pc-plate")!.textContent)).toEqual(["release-processHow releases go out, and who signs off.updated 11/02/2026"]);
+  expect(notes.getAllByRole("button").map((b) => b.textContent)).toEqual(["agent-memory-2026", "vite-upgrade"]);
   expect(notes.getByText("No summary.")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Narrow the wiki"), { target: { value: "memory harness" } });
   expect(screen.queryByRole("region", { name: "Facts" })).toBeNull(); // a section with nothing left steps aside
@@ -40,7 +40,7 @@ test("a page is read in place, without its front matter, and Back returns to the
   expect(screen.getByText(/A fact: treated as true · updated 11\/02\/2026/)).toBeTruthy();
   expect(screen.queryByText(/summary: How releases/)).toBeNull();
   expect(document.querySelector("script")).toBeNull(); // what a page holds is only ever shown as text
-  fireEvent.click(screen.getByRole("button", { name: "← All pages" }));
+  fireEvent.click(screen.getByRole("button", { name: "All pages" }));
   expect(onOpen).toHaveBeenCalledWith(null);
 });
 
@@ -49,7 +49,7 @@ test("an empty wiki says what it's for; a page that can't be read says why", asy
   expect(screen.getByText(/The wiki is empty/)).toBeTruthy();
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "No such page" }), { status: 404 })));
   rerender(<WikiHome S={S} open="camp/wiki/notes/gone.md" onOpen={() => {}} />);
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("No such page"));
+  await waitFor(() => expect(screen.getByRole("alert").querySelector("b")!.textContent).toBe("No such page"));
 });
 
 test("Memory and Activity are somewhere you can be, and come back to after a reload; the old wiki page lands in Memory", () => {

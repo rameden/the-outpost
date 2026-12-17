@@ -3,6 +3,7 @@ import { errorText } from "../services/api.service.ts";
 import { when } from "../utils/format.ts";
 import { holdDebrief, loadDebrief, type Debrief } from "../stores/tickets.store.ts";
 import { ReadAloud } from "./ReadAloud.tsx";
+import { Banner, Button, Spinner } from "../parts/parts.tsx";
 import type { Tracker } from "../utils/tracker.ts";
 
 import { w, many } from "../utils/words.ts";
@@ -43,27 +44,27 @@ export function TicketDebrief({ ticketKey, stamp, tracker }: { ticketKey: string
   if (tracked && !d && !worked) return null;
   return (
     <section className="ticket-debrief" aria-label={`How the ${w("crew")} did`}>
-      <h3>How the {w("crew")} did</h3>
-      {error && <div className="form-error" role="alert">{error}</div>}
-      {!d ? <div className="meta">Not debriefed yet. The {w("camp")} does it within a couple of minutes of {tracked ? "the ticket's pull request merging" : "a ticket being done"}, if debriefs are on (Settings).</div> : (
+      <div className="ticket-debrief__head">
+        <h3 className="pc-ticket__h">How the {w("crew")} did</h3>
+        {d && !busy && <ReadAloud text={debriefSpeech(d)} what="Debrief" />}
+        <Button small disabled={busy} onClick={hold}>{busy ? "Reading the work…" : d ? "Debrief again" : "Debrief now"}</Button>
+      </div>
+      {error && <Banner tone="bad" title={error} />}
+      {busy ? <Spinner label="Reading the work…" />
+        : !d ? <p className="pc-ticket__none">Not debriefed yet. The {w("camp")} does it within a couple of minutes of {tracked ? "the ticket's pull request merging" : "a ticket being done"}, if debriefs are on (Settings).</p> : (
         <>
-          <div className="meta">{n(d.runs, w("expedition"))} ({d.asks} typed by you) and {n(d.quests, w("quest"))}, costing ${d.cost.toFixed(2)}. Read {when(d.written)}.</div>
-          {d.well.length > 0 && <><h4>Went well</h4><ul className="jira-criteria">{d.well.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
-          {d.better.length > 0 && <><h4>Could have gone better</h4><ul className="jira-criteria">{d.better.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
-          {!d.well.length && !d.better.length && <div className="meta">Nothing stood out either way.</div>}
-          {d.proposed.length > 0 && (
-            <>
-              <h4>Lessons proposed</h4>
-              <ul className="jira-criteria">{d.proposed.map((l, i) => <li key={i}><b>{l.name}:</b> {l.text}</li>)}</ul>
-              <div className="meta">None is kept until you approve it, in Settings under Memory. Once kept, it's in every prompt that {w("crew")} member or project gets.</div>
-            </>
-          )}
+          <p className="pc-ticket__from">{n(d.runs, w("expedition"))} ({d.asks} typed by you) and {n(d.quests, w("quest"))}, costing ${d.cost.toFixed(2)}. Read {when(d.written)}.</p>
+          {d.well.length > 0 || d.better.length > 0 || d.proposed.length > 0 ? (
+            <dl>
+              {d.well.length > 0 && <><dt>Went well</dt><dd><ul>{d.well.map((x, i) => <li key={i}>{x}</li>)}</ul></dd></>}
+              {d.better.length > 0 && <><dt>Could have gone better</dt><dd><ul>{d.better.map((x, i) => <li key={i}>{x}</li>)}</ul></dd></>}
+              {d.proposed.length > 0 && <><dt>Lessons proposed</dt><dd><ul>{d.proposed.map((l, i) => <li key={i}><b>{l.name}:</b> {l.text}</li>)}</ul></dd></>}
+            </dl>
+          ) : null}
+          {!d.well.length && !d.better.length && <p className="pc-ticket__none">Nothing stood out either way.</p>}
+          {d.proposed.length > 0 && <p className="pc-ticket__from">None is kept until you approve it, in Settings under Memory. Once kept, it's in every prompt that {w("crew")} member or project gets.</p>}
         </>
       )}
-      <div className="debrief-actions">
-        <button type="button" className="btn small" disabled={busy} onClick={hold}>{busy ? "Reading the work…" : d ? "Debrief again" : "Debrief now"}</button>
-        {d && <ReadAloud text={debriefSpeech(d)} what="Debrief" />}
-      </div>
     </section>
   );
 }

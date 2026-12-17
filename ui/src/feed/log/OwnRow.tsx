@@ -4,7 +4,8 @@
 // the newest thing in a run that's going. Closed and working, the call it's on now is under it (NowLines.tsx), and folds away when the stretch is over (Fold.tsx). There's no end time for a stretch, so the row has no duration.
 
 import { useContext, useState, type ReactNode } from "react";
-import { clock, cx } from "../../utils/format.ts";
+import { clock } from "../../utils/format.ts";
+import { QuestTag } from "../../parts/parts.tsx";
 import { Detail } from "../context/Detail.tsx";
 import { summarize, type FeedDetail, type StepsNode } from "../condense.ts";
 import type { FeedNode } from "../reducer.ts";
@@ -32,27 +33,27 @@ export function OwnRow({ steps, now, lead, view, children }: { steps: StepsNode;
   const note = notes.at(-1);
   const did = acts.length > 0 ? sum.text : "";
   return (
-    <div className={cx("lg-step", open && "open")}>
-      <Row
-        state={now ? "working" : "past"}
-        time={!lead && began ? clock(began) : undefined}
-        who={whoOf(steps)}
-        what={<>
-          {note?.kind === "notice" ? note.kept ?? note.text : did}
-          {note && did && <span className="steps-tag">{did.toLowerCase()}</span>}
-          {notes.length > 1 && <span className="steps-tag">{notes.length} notes</span>}
-          {sum.allowed > 0 && <span className="steps-tag">{sum.allowed} approved</span>}
-          {sum.declined > 0 && <span className="steps-tag bad">{sum.declined} declined</span>}
-          {sum.unanswered > 0 && <span className="steps-tag">{sum.unanswered} not answered</span>}
-        </>}
-        says={now ? "working" : undefined}
-        open={open}
-        onToggle={() => setMine({ under: detail, open: !open })}
-        title={open ? "Hide these steps" : "Show every step"}
-      />
-      {!open && <Fold shown={!!now}><NowLines nodes={acts} /></Fold>}
-      {open && <div className="lg-body"><ActionLines nodes={steps.nodes} now={now} view={view} /></div>}
-      {children && <div className="lg-body">{children}</div>}
-    </div>
+    <Row
+      state={now ? "working" : "past"}
+      time={!lead && began ? clock(began) : undefined}
+      who={whoOf(steps)}
+      what={note?.kind === "notice" ? note.kept ?? note.text : did}
+      tags={<>
+        {note && did && <QuestTag>{did.toLowerCase()}</QuestTag>}
+        {notes.length > 1 && <QuestTag>{notes.length} notes</QuestTag>}
+        {sum.allowed > 0 && <QuestTag>{sum.allowed} approved</QuestTag>}
+        {sum.declined > 0 && <QuestTag bad>{sum.declined} declined</QuestTag>}
+        {sum.unanswered > 0 && <QuestTag>{sum.unanswered} not answered</QuestTag>}
+      </>}
+      says={now ? "working" : undefined}
+      open={open}
+      onToggle={() => setMine({ under: detail, open: !open })}
+      title={open ? "Hide these steps" : "Show every step"}
+      under={<>
+        {!open && <Fold shown={!!now}><NowLines nodes={acts} /></Fold>}
+        {children && <div className="lg-body lg-under">{children}</div>}
+      </>}>
+      <ActionLines nodes={steps.nodes} now={now} view={view} />
+    </Row>
   );
 }

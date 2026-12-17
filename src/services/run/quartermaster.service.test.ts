@@ -241,7 +241,7 @@ test("a fix that follows a step finished before the break goes back with that st
   assert.match(JSON.stringify(scout[0][0].content), /look it up/, "starting from the brief it was first given");
   assert.match(JSON.stringify(scout[0][1].content), /Scout: found it in the changelog\./, "its own report is still there");
   assert.match(JSON.stringify(scout[0][2].content), /you finished this work[\s\S]*the version is wrong: look again/);
-  assert.ok(events.some((e) => e.type === "notice" && /↩ Scout picks step 1's work back up/.test(e.text)));
+  assert.ok(events.some((e) => e.type === "notice" && /^Scout picks step 1's work back up/.test(e.text)));
   assert.match(again.answers.join("\n"), /Scout's report:\nScout: fixed the version\./);
 });
 
@@ -296,7 +296,7 @@ async function pickUpWithFix(id: string, replyTo: string) {
   return {
     scout: api.seen.filter((s) => s.who === "Scout").map((s) => s.body.messages.length),
     system: systemText(api.seen.find((s) => s.who === "Quartermaster")!.body),
-    backWith: events.some((e) => e.type === "notice" && /↩ Scout picks step 1's work back up/.test(e.text)),
+    backWith: events.some((e) => e.type === "notice" && /^Scout picks step 1's work back up/.test(e.text)),
   };
 }
 

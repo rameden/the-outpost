@@ -3,6 +3,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
+import { Toggle } from "../parts/parts.tsx";
 import { complain } from "../components/StatusLine.tsx";
 
 // Who follows a skill always. Normally a skill is listed for the crew by name and description,
@@ -24,9 +25,8 @@ export function AlwaysOn({ S, skill, refresh }: { S: CampState; skill: Pick<Camp
       title={`Ticked, this skill's instructions are in every one of that ${w("crew")} member's prompts. Unticked, they see its name and description and open it when a task seems to match. Each one that's always on makes every prompt a little longer.`}>
       <span className="meta">Always on for</span>
       {who.map((c) => (
-        <label key={c.id} className={cx("skill-always-who", on.includes(c.id) && "on")}>
-          <input type="checkbox" checked={on.includes(c.id)} disabled={busy} onChange={(ev) => set(c.id, ev.target.checked)} /> {c.emoji} {c.name}
-        </label>
+        <Toggle key={c.id} className={cx("skill-always-who", on.includes(c.id) && "on")} checked={on.includes(c.id)} disabled={busy}
+          onChange={(ev) => set(c.id, ev.target.checked)} label={c.name} />
       ))}
     </div>
   );

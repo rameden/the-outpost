@@ -10,7 +10,7 @@ import { checklistOf } from "../../../src/shared/checklist.ts";
 import { editNote, isWriting, keepIdea, openNote, removeNote, ticketBrief, ticketText, titleOf, writeTicket } from "../stores/notes.store.ts";
 import type { Note } from "../types/camp.ts";
 import { createTicket, filedFrom, showTicket as openTicket, turnIntoTickets, useTickets } from "../stores/tickets.store.ts";
-import { Icon } from "./bits.tsx";
+import { Banner, Button, IconButton, Input, LinkButton, Tabs, TextArea } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import { w } from "../utils/words.ts";
 
@@ -69,38 +69,35 @@ export function NoteEditor({ note, unsaved, failed, nightShift = false, onInsert
   return (
     <div className="note-edit">
       <div className="note-bar">
-        <button type="button" className="hist-icon" aria-label="All notes" title="Back to all your notes" onClick={() => openNote(null)}><Icon name="chevronLeft" /></button>
-        <input className="note-title" aria-label="Title" placeholder={empty ? "Untitled note" : titleOf({ title: "", text: note.text })} maxLength={120} value={note.title}
+        <IconButton icon="chevronLeft" label="All notes" title="Back to all your notes" onClick={() => openNote(null)} />
+        <Input className="note-title" aria-label="Title" placeholder={empty ? "Untitled note" : titleOf({ title: "", text: note.text })} maxLength={120} value={note.title}
           onChange={(ev) => editNote(note.id, { title: ev.target.value })} />
-        <button type="button" className={cx("hist-icon", view === "list" && "on")} aria-pressed={view === "list"} aria-label="Checklist" title={view === "list" ? "Back to writing" : "Checklist: tick items off, and add to them"}
-          disabled={showTicket} onClick={() => toggle("list")}><Icon name="checklist" /></button>
-        <button type="button" className={cx("hist-icon", preview && "on")} aria-pressed={preview} aria-label="Preview" title={preview ? "Back to writing" : "Preview: show the note formatted"}
-          disabled={showTicket || (empty && !preview)} onClick={() => toggle("read")}><Icon name="eye" /></button>
-        <button type="button" className="hist-icon" aria-label={copied ? "Copied" : showTicket ? "Copy the ticket" : "Copy the note"} title={showTicket ? "Copy the ticket, as Markdown" : "Copy the note (or the part you've selected)"} disabled={empty && !showTicket} onClick={copy}><Icon name={copied ? "check" : "copy"} /></button>
-        <button type="button" className="hist-icon" aria-label="Delete this note" title={suggested ? "Delete this suggestion: it won't be suggested again" : "Delete this note"} onClick={remove}><Icon name="trash" /></button>
+        <IconButton icon="checklist" on={view === "list"} aria-pressed={view === "list"} label="Checklist" title={view === "list" ? "Back to writing" : "Checklist: tick items off, and add to them"}
+          disabled={showTicket} onClick={() => toggle("list")} />
+        <IconButton icon="eye" on={preview} aria-pressed={preview} label="Preview" title={preview ? "Back to writing" : "Preview: show the note formatted"}
+          disabled={showTicket || (empty && !preview)} onClick={() => toggle("read")} />
+        <IconButton icon={copied ? "check" : "copy"} label={copied ? "Copied" : showTicket ? "Copy the ticket" : "Copy the note"} title={showTicket ? "Copy the ticket, as Markdown" : "Copy the note (or the part you've selected)"} disabled={empty && !showTicket} onClick={copy} />
+        <IconButton icon="trash" label="Delete this note" title={suggested ? "Delete this suggestion: it won't be suggested again" : "Delete this note"} onClick={remove} />
       </div>
       {ticket && (
-        <div className="tabs note-sides" role="tablist" aria-label="The note, or its ticket">
-          <button type="button" role="tab" className="tab" aria-selected={!showTicket} onClick={() => setSide("note")}>Note</button>
-          <button type="button" role="tab" className="tab" aria-selected={showTicket} onClick={() => setSide("ticket")}>Ticket</button>
-        </div>
+        <Tabs label="The note, or its ticket" tabs={[{ id: "note", label: "Note" }, { id: "ticket", label: "Ticket" }]} value={showTicket ? "ticket" : "note"} onChange={(id) => setSide(id as "note" | "ticket")} />
       )}
       {suggested && !showTicket && (
         <div className="note-idea" role="note">
           <span>The {w("camp")} suggested this. Keep it and it's yours; delete it and it won't be suggested again.</span>
-          <button type="button" className="btn small" onClick={() => void keepIdea(note.id)}>Keep</button>
+          <Button small onClick={() => void keepIdea(note.id)}>Keep</Button>
         </div>
       )}
       {showTicket ? (
         <div className="note-read note-ticket" role="tabpanel" aria-label="Ticket">
-          {ticket!.stale && <div className="note-stale" role="note">The note has changed since this was written. <button type="button" className="linkish" disabled={writing} onClick={write}>Write it again</button></div>}
+          {ticket!.stale && <div className="note-stale"><Banner tone="wait" title="The note has changed since this was written." actions={<Button small disabled={writing} onClick={write}>Write it again</Button>} /></div>}
           <Markdown text={ticketText(ticket!)} />
         </div>
       ) : view === "list"
         ? <NoteChecklist note={note} nightShift={nightShift} />
         : preview
         ? <div className="note-read"><Markdown text={note.text} /></div>
-        : <textarea ref={box} className="note-text" aria-label="The note" spellCheck placeholder="Write here. Markdown works: # headings, - lists, - [ ] checklist items, `code`." value={note.text}
+        : <TextArea ref={box} className="note-text" aria-label="The note" spellCheck placeholder="Write here. Markdown works: # headings, - lists, - [ ] checklist items, `code`." value={note.text}
             onChange={(ev) => editNote(note.id, { text: ev.target.value })} />}
       {!showTicket && !!note.idea?.criteria.length && (
         <div className="note-criteria">
@@ -111,37 +108,37 @@ export function NoteEditor({ note, unsaved, failed, nightShift = false, onInsert
       <div className="note-foot">
         <span className={cx("note-saved", failed && "bad")} role="status">{failed ? "Not saved" : unsaved ? "Saving…" : blank ? "" : "Saved"}</span>
         {note.from && (onOpenConversation
-          ? <button type="button" className="linkish note-from" title="Go to the conversation this note was started from" onClick={() => onOpenConversation(note.from!.conversation)}>From {note.from.title || "a conversation"}</button>
+          ? <LinkButton icon={false} className="note-from" title="Go to the conversation this note was started from" onClick={() => onOpenConversation(note.from!.conversation)}>From {note.from.title || "a conversation"}</LinkButton>
           : <span className="note-from">From {note.from.title || "a conversation"}</span>)}
         {filed.length > 0 && (
           <span className="note-filed">Filed as {filed.slice(0, 3).map((t, i) => (
-            <span key={t.key}>{i > 0 && ", "}<button type="button" className="linkish jira-key" title={`Open ${t.key}: ${t.title}`} onClick={() => openTicket(t.key)}>{t.key}</button></span>
+            <span key={t.key}>{i > 0 && ", "}<LinkButton icon={false} className="jira-key" title={`Open ${t.key}: ${t.title}`} onClick={() => openTicket(t.key)}>{t.key}</LinkButton></span>
           ))}{filed.length > 3 && ` and ${filed.length - 3} more`}</span>
         )}
       </div>
       {writing && (
         <div className="note-writing" role="status">
           <span>Writing the ticket{project ? `: the ${nameNow("Scout")} is reading ${project.name}'s code first` : ""}. It takes a minute or two.</span>
-          {onOpenConversation && <button type="button" className="linkish" onClick={() => onOpenConversation(note.writing!.run)}>Watch</button>}
+          {onOpenConversation && <LinkButton icon={false} inherit onClick={() => onOpenConversation(note.writing!.run)}>Watch</LinkButton>}
         </div>
       )}
       {showTicket ? (
         <div className="note-actions">
-          <button type="button" className="btn small primary" disabled={!onInsert || !onAttach} title={onInsert ? "Put the brief in your message, with the ticket attached. Nothing is sent until you send it." : noBox} onClick={start}>Start work</button>
-          <button type="button" className="btn small" disabled={writing || blank} title="Have it written again from the note as it stands now" onClick={write}>Write it again</button>
-          <button type="button" className="btn small" disabled={filing} title="File this as a ticket, to track on the Tickets page" onClick={addTicket}>{filing ? "Adding…" : "Add to tickets"}</button>
-          {ticket!.conversation && onOpenConversation && <button type="button" className="linkish" title={`The conversation in which the ${nameNow("Scout")} read the code and wrote this`} onClick={() => onOpenConversation(ticket!.conversation!)}>How it was written</button>}
+          <Button small variant="primary" disabled={!onInsert || !onAttach} title={onInsert ? "Put the brief in your message, with the ticket attached. Nothing is sent until you send it." : noBox} onClick={start}>Start work</Button>
+          <Button small disabled={writing || blank} title="Have it written again from the note as it stands now" onClick={write}>Write it again</Button>
+          <Button small disabled={filing} title="File this as a ticket, to track on the Tickets page" onClick={addTicket}>{filing ? "Adding…" : "Add to tickets"}</Button>
+          {ticket!.conversation && onOpenConversation && <LinkButton icon={false} title={`The conversation in which the ${nameNow("Scout")} read the code and wrote this`} onClick={() => onOpenConversation(ticket!.conversation!)}>How it was written</LinkButton>}
         </div>
       ) : (
         <div className="note-actions">
-          <button type="button" className="btn small primary" disabled={empty || !onInsert} title={onInsert ? "Put this note's text (or the part you've selected) in your message" : noBox}
-            onClick={() => onInsert?.(picked())}>Add to message</button>
-          <button type="button" className="btn small" disabled={empty || !onAttach} title={onAttach ? "Attach this note to your message as a file, as it stands now" : noBox}
-            onClick={() => onAttach?.(note)}>Attach as a file</button>
-          {!ticket && <button type="button" className="btn small" disabled={blank || writing || unsaved && failed}
+          <Button small variant="primary" disabled={empty || !onInsert} title={onInsert ? "Put this note's text (or the part you've selected) in your message" : noBox}
+            onClick={() => onInsert?.(picked())}>Add to message</Button>
+          <Button small disabled={empty || !onAttach} title={onAttach ? "Attach this note to your message as a file, as it stands now" : noBox}
+            onClick={() => onAttach?.(note)}>Attach as a file</Button>
+          {!ticket && <Button small disabled={blank || writing || unsaved && failed}
             title={project ? `Have the ${nameNow("Scout")} read ${project.name}'s code and write this up as a ticket the ${w("crew")} can work from: a title, acceptance criteria, and where it goes` : `Have the ${nameNow("Scout")} write this up as a ticket the ${w("crew")} can work from. Outside a project it can't read any code, so its technical notes will be guesses: open a project first for a grounded one.`}
-            onClick={write}>Write up as a ticket</button>}
-          <button type="button" className="btn small" disabled={empty} title="Split this note into tickets, one per piece of work: you choose which to file" onClick={turn}>Turn into tickets</button>
+            onClick={write}>Write up as a ticket</Button>}
+          <Button small disabled={empty} title="Split this note into tickets, one per piece of work: you choose which to file" onClick={turn}>Turn into tickets</Button>
         </div>
       )}
     </div>

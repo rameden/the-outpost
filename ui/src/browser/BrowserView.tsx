@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, type FocusEvent, type FormEvent, type Keybo
 import type { BrowserInput } from "../../../src/shared/browser.ts";
 import { resizeTab, sendInput } from "../services/browser.service.ts";
 import { modKey, onMac } from "../config/shortcuts.ts";
+import { Banner } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import { buttonOf, InputQueue, keyInput, modifiersOf, toViewport } from "./input.ts";
 import { useFrame, type FrameStore } from "./useBrowser.ts";
@@ -234,7 +235,7 @@ export function BrowserView({ tab, frames, dropped = false, onError, onEscape, o
         ? <img className="browser-frame" src={`data:image/jpeg;base64,${frame.data}`} alt="" draggable={false}
           style={fixed ? { width: frame.width / (frame.scale || 1), height: frame.height / (frame.scale || 1) } : undefined} />
         : <div className="browser-wait" role="status">Waiting for the page…</div>}
-      {dropped && <div className="browser-dropped" role="status">Reconnecting…</div>}
+      {dropped && <div className="browser-dropped"><Banner title="Reconnecting…" /></div>}
     </div>
   );
 }

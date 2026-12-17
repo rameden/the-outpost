@@ -7,39 +7,23 @@
 .pane-head.closable:hover:not(:has(button:not(.pane-label):hover, [role="tab"]:hover)) { background: var(--surface-2); }
 .pane-label { display: flex; align-items: center; gap: 8px; flex: none; width: max-content; white-space: nowrap; height: 26px; margin-right: 6px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; cursor: inherit; }
 .pane-label > .icon { width: 15px; height: 15px; }
+.pc-rail.pane-label:hover { background: none; } /* (the catalog's Rail: the whole header lights, not the name alone) */
 .pane-head.closable:hover .pane-label, .pane-label:focus-visible { color: var(--accent); }
 .pane-label:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* In a narrow zone the header takes a second line (the quick actions go under the tabs) rather than squeezing the tabs out. */
-.term-head { flex-wrap: wrap; }
-.term-tabs { flex: 1 1 120px; min-width: 0; display: flex; gap: 2px; overflow-x: auto; }
-.term-tab { display: inline-flex; align-items: center; border-bottom: 2px solid transparent; flex: none; }
-.term-tab.selected { background: var(--surface-2); border-bottom-color: var(--accent); }
-.term-tab > button[role="tab"] { border: 0; background: none; padding: 4px 4px 4px 9px; font: 12px var(--sans); color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.term-tab.selected > button[role="tab"] { color: var(--text); }
-/* The lock on a tab: quiet until it's on, or until you're over the tab. */
-.term-lock { border: 0; background: none; padding: 0 1px; width: 18px; height: 20px; display: grid; place-items: center; color: var(--faint); border-radius: 4px; opacity: 0; }
-.term-lock > .icon { width: 12px; height: 12px; }
-.term-tab:hover .term-lock, .term-lock:focus-visible, .term-lock.on { opacity: 1; }
-.term-lock.on { color: var(--accent); }
-.term-lock:hover { color: var(--text); background: var(--surface); }
-.dialog.term-locked { width: min(500px, calc(100vw - 32px)); } /* three answers, each on one line */
-.term-locked .dialog-actions { flex-wrap: wrap; }
-.term-locked .dialog-actions .btn { white-space: nowrap; }
-.term-would { margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* Quick actions: your own commands as chips, between the tabs and the + (Settings → Terminal). */
+/* The catalog's Terminal fills its zone (Terminal.tsx): its frame's own edge is the zone's. */
+.term > .pc-term { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+/* A tab's lock and close, sized to the tab; the lock is quiet until it's on, or until you're over the tab. */
+:is(.term-lock, .term-x).pc-iconbtn { width: 22px; height: 22px; }
+.term-lock { opacity: 0; }
+:hover > .term-lock, .term-lock:focus-visible, .term-lock.on { opacity: 1; }
+/* Quick actions: your own commands as chips, after the tabs (Settings → Terminal). */
 .term-actions { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; max-width: 100%; overflow-x: auto; padding-left: 8px; }
-.term-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: 600 11px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
-.term-chip > .icon { width: 11px; height: 11px; color: var(--muted); }
-.term-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
-.term-chip:active { transform: translateY(1px); }
-.term-chip.live { border-color: var(--good); }
-.term-chip.live > .icon { color: var(--good); }
-.term-chip.quiet { border-style: dashed; color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; font-family: var(--sans); font-size: 12px; }
 .term-action { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 14px 14px 12px; margin: 0 0 12px; min-width: 0; }
-.term-action .field { margin-bottom: 10px; }
-.term-action textarea { font: 13px/1.5 var(--mono); color: var(--text); padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); resize: vertical; width: 100%; }
+.term-action .pc-field { margin-bottom: 10px; }
+.term-action .pc-toggle + .pc-hint { display: block; margin-top: 2px; }
+.term-action textarea.pc-input { font: 13px/1.5 var(--font-mono); resize: vertical; width: 100%; }
 .ta-top { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: flex-end; }
-.ta-top .field { flex: 1 1 200px; min-width: 0; }
+.ta-top .pc-field { flex: 1 1 200px; min-width: 0; }
 .ta-top .ta-name { flex: 0 1 170px; }
 .ta-tools { display: flex; gap: 6px; margin: 0 0 10px auto; }
 .ta-typed { font-size: 12px; color: var(--muted); margin: -4px 0 10px; overflow-wrap: anywhere; }
@@ -47,33 +31,32 @@
 .term-view { flex: 1; min-height: 0; padding: 6px 4px 4px 12px; overflow: hidden; }
 .term-view .xterm { height: 100%; }
 .term-error { margin: 6px 14px; }
-.term-empty { padding: 14px; font-size: 13px; color: var(--muted); }
-/* The stream to a tab's shell has dropped (Terminal.tsx): the line that says so, and the terminal
-   faded while it takes no typing. */
-.term-link { margin: 6px 14px 0; font-size: 13px; color: var(--muted); }
+.term-empty { padding: 14px; }
+/* What's wrong, over the shell (Terminal.tsx): the stream to a tab's shell has dropped, or its shell
+   is gone; the terminal fades while it takes no typing. */
+.term .pc-term__screen > .pc-banner { margin: 6px 14px 0; }
 .term-view.off { opacity: .55; }
 
 /* The crew's background processes (CrewProcs.tsx): their own tabs after yours, read-only, folded
-   down to one "Crew processes (n)" tab that slides them out when you click it. Not ".crew": that's
-   the crew strip (crew.css), and its padding made these tabs taller than yours. */
-.term-group { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; padding: 4px 7px 4px 9px; border: 0; border-left: 1px solid var(--border); border-bottom: 2px solid transparent; background: none; font: 12px var(--sans); color: var(--muted); white-space: nowrap; cursor: pointer; }
-.term-group:hover { color: var(--text); }
-.term-group.selected { background: var(--surface-2); border-bottom-color: var(--accent); color: var(--text); }
-.term-group > .icon { width: 12px; height: 12px; transition: transform .2s ease; }
-.term-group.open > .icon { transform: rotate(180deg); }
-.term-procs { flex: none; display: grid; grid-template-columns: 1fr; transition: grid-template-columns .22s ease; }
-.term-procs.shut { grid-template-columns: 0fr; }
-.term-procs-in { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
-@media (prefers-reduced-motion: reduce) { .term-procs, .term-group > .icon { transition: none; } }
-.term-tab.proc > button[role="tab"] { padding-right: 9px; font-family: var(--mono); font-size: 11.5px; }
-.term-tab.proc.ended > button[role="tab"] { color: var(--faint); }
+   away behind one "Crew processes (n)" button that opens them out. */
+.term-group > .pc-icon { width: 12px; height: 12px; transition: transform .2s ease; }
+.term-group.open > .pc-icon { transform: rotate(180deg); }
+.term-group.selected { color: var(--text); box-shadow: inset 0 calc(-1 * var(--stroke-mark)) var(--accent); } /* a process of theirs is on show */
+@media (prefers-reduced-motion: reduce) { .term-group > .pc-icon { transition: none; } }
 .proc-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .proc-bar { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 14px; border-bottom: 1px solid var(--border); font-size: 12px; }
-.proc-bar > code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
-.proc-port { flex: none; font: 600 12px var(--mono); color: var(--accent); }
+.proc-bar > .pc-procs { flex: 0 1 auto; min-width: 0; margin: 0; } /* the catalog's chip: the command, its port, how it ended, Stop */
 .proc-state { flex: none; color: var(--muted); }
-.proc-state.on { border-bottom: 2px solid var(--good); }
-.proc-bar .btn { margin-left: auto; flex: none; }
 .proc-out { flex: 1; min-height: 0; margin: 0; padding: 8px 14px; overflow: auto; font: 12.5px/1.45 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .proc-out:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .proc-lost { color: var(--faint); }
+.term > .pc-term > .pc-term__head { cursor: pointer; }
+.term > .pc-term > .pc-term__head:hover:not(:has(button:hover, [role="tab"]:hover)) { background: var(--surface-2); }
+/* A quick action held back by a locked terminal (Terminal.tsx's LockedWarning, the catalog's Confirm): three
+   answers, each on one line, wrapping as whole buttons when the window is narrow. */
+.pc-confirm:has(.pc-code) .pc-dialog__foot { flex-wrap: wrap; }
+.pc-confirm:has(.pc-code) .pc-dialog__foot .pc-btn { white-space: nowrap; }
+.pc-confirm:has(.pc-code) { width: min(560px, 100%); }
+/* The shell's folder in the head: it gives way to the tabs and the quick actions, never wrapping the head,
+   and is cut from its start so the folder's own name stays (Terminal.tsx marks the path left to right). */
+.term .pc-term__cwd { flex: 0 1 auto; min-width: 0; max-width: 30%; direction: rtl; text-align: left; }

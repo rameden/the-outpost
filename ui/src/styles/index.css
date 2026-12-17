@@ -12,6 +12,7 @@
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./palettes.css";
+@import "./parts.css";
 @import "./layout.css";
 @import "./decorations.css";
 @import "./garlands.css";
@@ -30,7 +31,6 @@
 @import "./files-view.css";
 @import "./feed.css";
 @import "./log.css";
-@import "./approvals.css";
 @import "./composer.css";
 @import "./side.css";
 @import "./attachments.css";

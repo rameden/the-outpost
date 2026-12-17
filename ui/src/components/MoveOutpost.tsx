@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import type { History as HistoryData } from "../types/camp.ts";
 import { Confirm } from "./Confirm.tsx";
+import { Choices } from "../parts/parts.tsx";
 
 type Choice = { id: string; name: string; running: boolean };
 type Choices = { outposts: Choice[]; refusal?: string };
@@ -45,20 +46,15 @@ export function MoveOutpost({ id, title, onMoved, onClose }: {
   const why = failed ?? choices?.refusal ?? (none ? "There's no other outpost on this machine yet. Make one from the star chart first." : null);
   return createPortal(
     <div className="confirm-host">
-      <Confirm title={`Move "${title}" to another outpost?`} action={busy ? "Moving…" : "Move"} busy={busy || !picked || !!why} onConfirm={go} onCancel={onClose}>
+      <Confirm title={`Move "${title}" to another outpost?`} action={busy ? "Moving…" : "Move"} busy={busy} ready={!!picked && !why} onConfirm={go} onCancel={onClose}>
         {!choices && !failed && <p className="meta">Looking for the other outposts…</p>}
         {why && <p role="alert">{why}</p>}
         {choices && !why && (
           <>
-            <fieldset className="move-outposts">
-              <legend>Move it to</legend>
-              {choices.outposts.map((o) => (
-                <label key={o.id}>
-                  <input type="radio" name="move-outpost" checked={to === o.id} onChange={() => setTo(o.id)} />
-                  {" "}{o.name} <span className="meta">{o.running ? "running" : "not running"}</span>
-                </label>
-              ))}
-            </fieldset>
+            <div className="move-outposts">
+              <Choices name="Move it to" value={to ?? ""} onChange={setTo}
+                options={choices.outposts.map((o) => ({ id: o.id, label: o.name, help: o.running ? "running" : "not running" }))} />
+            </div>
             {picked && (
               <>
                 <p>The whole conversation, with its attachments, goes to {picked.name}, into its General project, and leaves this outpost.</p>

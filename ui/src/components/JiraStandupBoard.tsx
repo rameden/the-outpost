@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, StandupBoard, StandupSettings } from "../types/camp.ts";
+import { Banner, Button, Select } from "../parts/parts.tsx";
 
 export function JiraStandupBoard({ S, refresh }: { S: CampState; refresh: () => void }) {
   const savedId = S.settings?.standup?.boardId ?? null;
@@ -69,7 +70,7 @@ export function JiraStandupBoard({ S, refresh }: { S: CampState; refresh: () => 
     <div className="jira-filter">
       <div className="section-label">Standup board</div>
       <div className="jira-filter-row">
-        <select
+        <Select
           aria-label="Standup board"
           value={savedId !== null ? String(savedId) : ""}
           disabled={loading || saving}
@@ -86,14 +87,14 @@ export function JiraStandupBoard({ S, refresh }: { S: CampState; refresh: () => 
               {b.name}{b.projectKey ? ` (${b.projectKey})` : ""}
             </option>
           ))}
-        </select>
-        <button type="button" className="btn small" disabled={loading || saving} onClick={() => void load()}>
+        </Select>
+        <Button small disabled={loading || saving} onClick={() => void load()}>
           {loading ? "Loading…" : "Reload boards"}
-        </button>
+        </Button>
         {kept && !saving && !error && <span className="meta" role="status">Kept.</span>}
       </div>
       <div className="field-hint">The Jira board Standup reads its active sprint and columns from.</div>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </div>
   );
 }

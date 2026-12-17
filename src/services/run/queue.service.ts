@@ -421,7 +421,7 @@ function sendGoalRound(goal: Goal, lastRun: string): string | null {
   if (!found) return null;
   const project = projectOf(found.thread).id;
   const brief = continuationPrompt(goal);
-  const shown = `🎯 Goal, round ${goal.rounds} of ${goal.maxRounds}: ${goal.goal}`;
+  const shown = `Goal, round ${goal.rounds} of ${goal.maxRounds}: ${goal.goal}`;
   const where = { project, links: found.links ?? [], ...(found.without?.length ? { without: found.without } : {}), ...(found.model ? { model: found.model } : {}) };
   const label = "goal", task = shown.replace(/\s+/g, " ").slice(0, 90);
   const w = found.agent === CHAT

@@ -2,6 +2,7 @@
 // what it belongs to, where its branch stands, and its thread (or its figures, on Status).
 
 import { useCallback } from "react";
+import { Button, Segmented, Tag } from "../parts/parts.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import type { FeedDetail } from "../feed/condense.ts";
 import type { Past, View } from "../feed/conversation.ts";
@@ -65,24 +66,26 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
       <div className="conv-head">
         <h2>{heading}</h2>
         {project && project.id !== "general" && (
-          <button type="button" className="pill pill-link" title={`Open the project ${project.name}`} onClick={() => setView({ kind: "project", id: project.id })}>{project.name}</button>
+          <Tag title={`Open the project ${project.name}`} onClick={() => setView({ kind: "project", id: project.id })}>{project.name}</Tag>
         )}
         {theirs && (S?.[theirs.tracker]?.connected
-          ? <button type="button" className="pill pill-link jira-key" title={`This conversation is working on ${theirs.key}, in ${TRACKERS[theirs.tracker].name}. Open it.`} onClick={() => onOpenTicket(theirs)}>{theirs.key}</button>
-          : <span className="pill jira-key" title={`This conversation is working on ${theirs.key}, in ${TRACKERS[theirs.tracker].name}`}>{theirs.key}</span>)}
+          ? <Tag title={`This conversation is working on ${theirs.key}, in ${TRACKERS[theirs.tracker].name}. Open it.`} onClick={() => onOpenTicket(theirs)}>{theirs.key}</Tag>
+          : <Tag title={`This conversation is working on ${theirs.key}, in ${TRACKERS[theirs.tracker].name}`}>{theirs.key}</Tag>)}
         {conversation?.ticket && (
-          <button type="button" className="pill pill-link jira-key" title={`This conversation is working on ${conversation.ticket}. Open the ticket.`} onClick={() => showTicket(conversation.ticket!)}>{conversation.ticket}</button>
+          <Tag title={`This conversation is working on ${conversation.ticket}. Open the ticket.`} onClick={() => showTicket(conversation.ticket!)}>{conversation.ticket}</Tag>
         )}
         {conversation && (
-          <span className="detail-switch" role="group" aria-label="How much of the work to show">
-            <button type="button" aria-pressed={!showStatus && detail === "condensed"} title="Fold tool calls and answered commands into one line each" onClick={() => setDetail("condensed")}>Condensed</button>
-            <button type="button" aria-pressed={!showStatus && detail === "detailed"} title="Show every tool call, command and approval" onClick={() => setDetail("detailed")}>Detailed</button>
-            <button type="button" aria-pressed={showStatus} title="This conversation's cost, time, tokens and what fills its context" onClick={() => onStatus(conversation.id)}>Status</button>
-          </span>
+          <Segmented links label="How much of the work to show" value={showStatus ? "status" : detail}
+            onChange={(v: FeedDetail | "status") => { if (v === "status") onStatus(conversation.id); else setDetail(v); }}
+            options={[
+              { value: "condensed", label: <span title="Fold tool calls and answered commands into one line each">Condensed</span> },
+              { value: "detailed", label: <span title="Show every tool call, command and approval">Detailed</span> },
+              { value: "status", label: <span title="This conversation's cost, time, tokens and what fills its context">Status</span> },
+            ]} />
         )}
         {conversation?.suggest && suggested && (
           <span className="conv-suggest">It used {suggested.name}'s folder.
-            <button type="button" className="linkish" onClick={() => moveTo(conversation.id, suggested.id)}>Move it to {suggested.name}</button>
+            <Button small variant="quiet" onClick={() => moveTo(conversation.id, suggested.id)}>Move it to {suggested.name}</Button>
           </span>
         )}
       </div>

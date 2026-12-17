@@ -658,7 +658,7 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
       const before = j.priorOf(op);
       // One that failed did nothing (only those are on record as failed: see failedCleanly), so it
       // runs again, under this id, as if it had never been asked for. Its old error isn't handed back.
-      if (before?.done?.failed) notice(`🔁 ${name} failed before this task was picked up again (${op}); a failure did nothing, so it runs again.`);
+      if (before?.done?.failed) notice(`${name} failed before this task was picked up again (${op}); a failure did nothing, so it runs again.`);
       else if (before?.done) {
         // A result that holds only where it was made (a browser action's tab), and that isn't the one
         // in hand now (the outpost restarted, the browser closed): not handed back as if it stood, and
@@ -666,14 +666,14 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
         // Asking again is the next call like it, which runs.
         const now = t.journalIn?.();
         if (t.journalIn && (before.done.in === undefined || now !== before.done.in)) {
-          notice(`⚠️ ${name} already ran before this task was picked up again (${op}), on a page that's gone since. It wasn't run again.`);
+          notice(`${name} already ran before this task was picked up again (${op}), on a page that's gone since. It wasn't run again.`);
           j.done(op, name, before.done.result, false, before.done.in);
           throw new Error(`Not run: this exact call already ran earlier in this task (operation ${op}), but the page it acted on is gone (the browser was closed or the outpost restarted since), ` +
             `so what it did may not be there any more. What it said then:\n${before.done.result}\n` +
             "Open the page again and look before going on: a form or order it sent may have gone through, and typing that wasn't sent is lost. " +
             "If it needs doing again, make the same call again and it will run.");
         }
-        notice(`↩️ ${name} already ran before this task was picked up again (${op}): its recorded result is reused, and it isn't run a second time.`);
+        notice(`${name} already ran before this task was picked up again (${op}): its recorded result is reused, and it isn't run a second time.`);
         j.done(op, name, before.done.result, false, before.done.in);
         return `[Recorded result reused: this exact call already ran earlier in this task (operation ${op}), so it wasn't run again. If you need a fresh result, change the call.]\n` + before.done.result;
       }
@@ -685,13 +685,13 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
       if (before?.started && !before.done) {
         const settled = t.reconcile ? await t.reconcile(input, op).catch((): Reconciled => ({ state: "unknown" })) : { state: "unknown" as const };
         if (settled.state === "done") {
-          notice(`↩️ ${name} had started before this task was picked up again (${op}); it's confirmed to have taken effect, so it isn't run again.`);
+          notice(`${name} had started before this task was picked up again (${op}); it's confirmed to have taken effect, so it isn't run again.`);
           j.done(op, name, settled.result);
           return `[Confirmed already done earlier in this task (operation ${op}): not run again.]\n${settled.result}`;
         }
         if (settled.state === "unknown") {
           const why = settled.why ? ` ${settled.why}` : "";
-          notice(`⚠️ ${name} had started before this task was picked up again (${op}), and whether it took effect isn't known.${why} It wasn't run again.`);
+          notice(`${name} had started before this task was picked up again (${op}), and whether it took effect isn't known.${why} It wasn't run again.`);
           throw new Error(`Not run: this exact call (operation ${op}) started earlier in this task but its outcome was never recorded, so it may already have taken effect.${why} ` +
             "Check whether it did (look for the file, commit, pull request, comment or message it would have made) before running it again. If it didn't, make the same call again" +
             (!ctx?.opId && j.nextHeld(as, input) ? ": a retry of it was cut off as well, so you'll be asked to check once more before it runs." : " and it will run."));

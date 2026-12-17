@@ -8,10 +8,10 @@ import { clearColumns } from "../utils/buildspot.ts";
 import { ceilingRows, moundCaps } from "./drift.ts";
 import type { Pack } from "./scene.ts";
 
-// What the drift must stay out from under: the Composer's box (and the wizard's, which is one too).
-export const KEEP_CLEAR = ".composer-box";
+// What the drift must stay out from under: the Composer's box, the catalog's message box.
+export const KEEP_CLEAR = ".pc-composer";
 // What it settles on top of: a folded-away zone's rail, when it lies along the window's bottom.
-const LEDGES = ".zone-rail";
+const LEDGES = ".zone-rail, .pc-rail";
 
 // Today's depth, taken again when the page is looked at after a while (it may be another day).
 export function useDepth(of: Pack["depth"]): number | null {

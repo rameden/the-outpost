@@ -49,7 +49,7 @@ function setup(project?: string) {
   const ref = createRef<ComposerHandle>();
   const view = render(<><StatusLine /><Composer ref={ref} S={S} store={createFeedStore()} refresh={() => {}} patch={() => {}} context={{ placeholder: "Ask…", ...(project ? { project } : {}) }} draftKey="new:" /></>);
   const write = (text: string) => act(() => ref.current!.setText(text));
-  const submit = () => fireEvent.submit(view.container.querySelector("form.composer-box")!);
+  const submit = () => fireEvent.submit(view.container.querySelector("form.composer-form")!);
   const openMenu = () => fireEvent.click(screen.getByRole("button", { name: /Attach files, images, or links/ }));
   return { write, submit, openMenu, container: view.container };
 }
@@ -62,8 +62,8 @@ test("the attach menu has the lead's connector resources; one picked is read onl
   fireEvent.click(await screen.findByRole("menuitem", { name: /From a connector/ }));
   const dialog = screen.getByRole("dialog", { name: "Attach from a connector" });
   expect(dialog.textContent).toContain("things · How the things work");
-  fireEvent.click(screen.getByRole("button", { name: /Readme/ }));
-  expect(container.querySelector(".chip-att")?.textContent).toContain("Readme");
+  fireEvent.click(screen.getByRole("menuitem", { name: /Readme/ }));
+  expect(container.querySelector(".pc-chip")?.textContent).toContain("Readme");
   expect(asked.some((a) => a.url === "/api/mcp/resource")).toBe(false); // not read when picked
   write("What does this say?");
   submit();
@@ -77,7 +77,7 @@ test("a binary resource is refused when the message goes, with a line saying so,
   await waitFor(() => expect(asked.some((a) => a.url.startsWith("/api/mcp/context"))).toBe(true));
   openMenu();
   fireEvent.click(await screen.findByRole("menuitem", { name: /From a connector/ }));
-  fireEvent.click(screen.getByRole("button", { name: /logo/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /logo/ }));
   write("Look at this");
   submit();
   await waitFor(() => expect(container.textContent).toContain("isn't text (it's image/png)"));
@@ -153,7 +153,7 @@ test("in a project, the connectors are asked for that project's, and a resource 
   await waitFor(() => expect(asked.some((a) => a.url === "/api/mcp/context?agent=quartermaster&project=secret-work")).toBe(true));
   openMenu();
   fireEvent.click(await screen.findByRole("menuitem", { name: /From a connector/ }));
-  fireEvent.click(screen.getByRole("button", { name: /Readme/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Readme/ }));
   write("What does this say?");
   submit();
   await waitFor(() => expect(sends()).toHaveLength(1));

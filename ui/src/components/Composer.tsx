@@ -1,7 +1,7 @@
 // Where you write to the camp: the message box, attachments (files, folders, images, links,
 // linked folders), @ mentions of crew and project files, and follow-ups to an earlier expedition.
 
-import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
 import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { pageCommand, pageCommands, parseCommand, say, type Sent } from "../services/bus.service.ts";
@@ -19,6 +19,7 @@ import { WorkIn } from "./WorkIn.tsx";
 import { LEFT_OUT, USED, chosenWorkspaces, leftOut, outsideChoice, outsidePick, replyPick, usedIn, type WorkChoice } from "../utils/workIn.ts";
 import { useRepos } from "../hooks/useRepos.ts";
 import { Icon } from "./bits.tsx";
+import { Banner, Button, Composer as ComposerBox, Input, LinkButton, Menu, MenuItem, MenuLabel, Popover, SuggestList, type Crew } from "../parts/parts.tsx";
 import { cx, handleOf, leadName } from "../utils/format.ts";
 import { w, cap, a as an } from "../utils/words.ts";
 import { ChatModel } from "./ChatModel.tsx";
@@ -31,7 +32,6 @@ import { pathOf } from "../services/desktop.service.ts";
 import { isLongPaste, pastedFile, pasteSize } from "../utils/longpaste.ts";
 import { noteFile } from "../stores/notes.store.ts";
 import { isOutpostKey } from "../stores/tickets.store.ts";
-import { useDismiss } from "../hooks/usePopover.ts";
 import { StatusStack, queueBehind } from "./StatusStack.tsx";
 import { NO_RECALL, pastRequests, recallStep, type Recall } from "../utils/recall.ts";
 import { whichOf } from "../config/shortcuts.ts";
@@ -52,7 +52,9 @@ export type ComposerHandle = {
   focus: () => void;
 };
 
-type MentionItem = { value: string; label: string; hint: string };
+// A row of the @ or / list: a crew member (by their mark), a project file or folder, or a command (its / is the list's).
+type MentionItem = { value: string; label: string; hint: string; icon?: "file" | "folder"; crew?: string };
+const CREW_IDS = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
 type Mention = { items: MentionItem[]; index: number; start: number };
 
 // The @word the caret is in, if any: crew at the start of a message, project files anywhere.
@@ -100,12 +102,6 @@ const suggestionOf = (s: FeedState, run: string | undefined): string | null => {
   return null;
 };
 
-// The menu on Stop while an expedition works: what Enter does, queue it for later or say it to the crew now.
-const SEND_OPTIONS = [
-  { label: "Queue", now: false, get hint() { return `Sends once the ${w("expedition")} has finished`; } },
-  { label: "Steer", now: true, get hint() { return `The ${w("crew")} reads it on their next step`; } },
-];
-
 // projectPick: on a new conversation's page (Today too), the project it starts in, with the picker for it.
 export const Composer = memo(function Composer({ S, store, refresh, ref, context, onSent, onFolders, draftKey, hidden, projectPick }: {
   hidden?: boolean; projectPick?: { current?: string; onPick: (id: string | undefined) => void; onDefault: (id: string | undefined) => void };
@@ -151,18 +147,13 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const afterLive = after && inFlight.some((w) => w.id === after.id) ? after : null; // it finished meanwhile: nothing to wait for
   // This conversation's run is working: Send talks to it, unless you've pressed Reply on another run or chained this one.
   const live = !reply && !afterLive && context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null;
-  const [queueOpen, setQueueOpen] = useState(false);
   // What the run you're replying to leads to ("Next step: …"), offered as the empty box's ghost
   // text: Tab takes it into the box (to send or change), Esc waves it off (suggest.ts).
   const suggested = useFeed(store, (s) => suggestionOf(s, context?.replyTo));
   const [waved, setWaved] = useState<string | null>(null);
-  const queueMenu = useRef<HTMLDivElement>(null);
   const [stopping, setStopping] = useState<string | null>(null);
-  // The menu's highlighted option: it follows the mouse and the arrow keys, and starts on what Enter does (Queue or Steer, below).
-  const [pickAt, setPickAt] = useState(0);
   const typed = !!text.trim() || pending.length > 0;
   const offered = !typed && !text && !live && !reply && !afterLive && suggested !== waved ? suggested : null;
-  useEffect(() => { if (!live) setQueueOpen(false); }, [live]);
   // Messages queued behind the run go one after another, each after the last: find the end of the line.
   const queueEnd = (run: string) => queueBehind(S?.queued, run).at(-1)?.id ?? run;
   // While a run works, what Enter does with what you've typed: queue it for when the run has
@@ -174,13 +165,6 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     setStopping(live);
     try { await api("/api/stop", { id: live }); } catch (e) { setStopping(null); setError(errorText(e)); }
   }
-  useEffect(() => {
-    if (!queueOpen) return;
-    const at = steer ? 1 : 0;
-    setPickAt(at);
-    queueMenu.current?.querySelectorAll<HTMLButtonElement>("[role=menuitemradio]")[at]?.focus();
-  }, [queueOpen]);
-  useDismiss(queueOpen, () => setQueueOpen(false), queueMenu);
   const [sends, setSends] = useState(0);
   const { repos, reload: reloadRepos, switchBranch } = useRepos(S?.links); // links added or removed: look again
   // Moving to another project starts from that project's own default for where to work. So does
@@ -212,7 +196,9 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const input = useRef<MessageInputHandle>(null);
   const box = useRef<HTMLDivElement>(null);
   const attachBtn = useRef<HTMLButtonElement>(null);
-  const mentionBox = useRef<HTMLDivElement>(null);
+  const afterBtn = useRef<HTMLButtonElement>(null);
+  const [workAt, setWorkAt] = useState<HTMLElement | null>(null); // the folders label the Folders panel opened from
+  const mentionId = useId();
   const pickFiles = useRef<HTMLInputElement>(null);
   const pickFolder = useRef<HTMLInputElement>(null);
   const pickZip = useRef<HTMLInputElement>(null); // the folder picker can't pick a file, so a zipped folder has its own
@@ -430,16 +416,6 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const chatModelNow = chatModel !== undefined ? chatModel : !followsUp ? storeGet("camp-chat-model") ?? undefined : undefined;
   const dropLinks = (names: string[]) => setPending((list) => list.filter((a) => !(a.kind === "folder" && names.some((n) => a.path === `links/${n}`))));
   useEffect(() => {
-    const onDown = (ev: MouseEvent) => {
-      const t = ev.target as Node;
-      if (!box.current?.querySelector(".attach-menu")?.contains(t) && !attachBtn.current?.contains(t) && !(t as Element).closest?.(".work-in")) setMenu(null);
-      if (!mentionBox.current?.contains(t) && !input.current?.el?.contains(t)) setMention(null);
-      if (!(t as Element).closest?.(".after-pick")) setAfterOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, []);
-  useEffect(() => {
     if (!menu) return;
     const onKey = (ev: globalThis.KeyboardEvent) => { if (ev.key === "Escape") { setMenu(null); attachBtn.current?.focus(); } };
     document.addEventListener("keydown", onKey);
@@ -473,7 +449,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const slash = typed.slice(leadIn);
     if (el && /^\/[a-z0-9_:-]*$/.test(slash) && el.value === typed) {
       if (slash === "/") void loadConnectorContext(target, forProject); // a connector's prompts are / entries too: asked for again as the menu opens
-      const items = pageCommands().filter((c) => (!leadIn || c.prompt || c.skill) && c.name.startsWith(slash.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
+      const items = pageCommands().filter((c) => (!leadIn || c.prompt || c.skill) && c.name.startsWith(slash.slice(1))).map((c) => ({ value: `/${c.name}`, label: `${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
       closeMenu();
       return setMention(items.length ? { items, index: 0, start: leadIn } : null);
     }
@@ -482,12 +458,12 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     mentionTimer.current = setTimeout(async () => {
       const q = t.query.toLowerCase();
       const crew: MentionItem[] = t.atStart && !q.includes("/")
-        ? (S?.characters ?? []).filter((c) => c.id.startsWith(q) || c.name.toLowerCase().startsWith(q) || handleOf(c).startsWith(q)).map((c) => ({ value: handleOf(c), label: `${c.emoji} ${c.name}`, hint: "talk directly" }))
+        ? (S?.characters ?? []).filter((c) => c.id.startsWith(q) || c.name.toLowerCase().startsWith(q) || handleOf(c).startsWith(q)).map((c) => ({ value: handleOf(c), label: c.name, hint: "talk directly", crew: c.id }))
         : [];
       let files: string[] = [];
       try { files = (await api<{ files: string[] }>(`/api/files?q=${encodeURIComponent(t.query)}`)).files; } catch { /* just the crew, then */ }
       if (mentionToken(el)?.query !== t.query) return; // typed on; a newer lookup is coming
-      const items = [...crew, ...files.map((f) => ({ value: f.replace(/\/$/, ""), label: f, hint: f.endsWith("/") ? "folder" : "" }))].slice(0, 12);
+      const items = [...crew, ...files.map((f): MentionItem => ({ value: f.replace(/\/$/, ""), label: f, hint: f.endsWith("/") ? "folder" : "", icon: f.endsWith("/") ? "folder" : "file" }))].slice(0, 12);
       setMention(items.length ? { items, index: 0, start: t.start } : null);
     }, 90);
   }
@@ -514,7 +490,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     setMention(null);
     focus();
   }
-  useEffect(() => { mentionBox.current?.querySelector(".active")?.scrollIntoView({ block: "nearest" }); }, [mention]);
+  useEffect(() => { if (mention) document.getElementById(`${mentionId}-${mention.index}`)?.scrollIntoView?.({ block: "nearest" }); }, [mention, mentionId]);
   useEffect(() => () => clearTimeout(mentionTimer.current), []);
 
   function onKeyDown(ev: KeyboardEvent<HTMLElement>) {
@@ -730,40 +706,36 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     focus,
   }));
 
+  const mentionKind = mention?.items[0]?.value.startsWith("/") ? "command" : "mention";
+  const packWords = { crew: w("crew"), expedition: w("expedition"), quest: w("quest"), camp: w("camp") };
+  const openFolders = (at: HTMLElement) => { setMention(null); setWorkAlone(true); setWorkAt(at); setMenu(menu === "work" ? null : "work"); };
   return (
-    <div className={dragging ? "composer dragging" : "composer"} ref={box} hidden={hidden} onDragOver={onDragOver} onDrop={onDrop}
+    <div className="composer" ref={box} hidden={hidden} onDragOver={onDragOver} onDrop={onDrop}
       onDragLeave={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setDragging(false); }}>
       <StatusStack S={S} store={store} anchor={context?.live ?? context?.replyTo} live={context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null}
         draftKey={draftKey} refresh={refresh} />
       {reply && (
         <div className="reply-bar">
           <Icon name="reply" /><span>Following up on</span><b>{reply.task || `that ${w("expedition")}`}</b>
-          <button type="button" className="att-x" aria-label="Stop following up" title="Send as a new request instead" onClick={() => setReply(null)}>×</button>
+          <Button variant="quiet" small icon="x" aria-label="Stop following up" title="Send as a new request instead" onClick={() => setReply(null)} />
         </div>
       )}
       {afterLive && (
         <div className="reply-bar">
           <Icon name="clock" /><span>Starts after</span><b>{afterLive.name}</b>
-          <button type="button" className="att-x" aria-label="Don't wait: send it now" title="Send it without waiting" onClick={() => setAfter(null)}>×</button>
+          <Button variant="quiet" small icon="x" aria-label="Don't wait: send it now" title="Send it without waiting" onClick={() => setAfter(null)} />
         </div>
       )}
-      {pending.length > 0 && (
-        <div className="chips">
-          {pending.map((a) => <AttachmentChip key={a.key} a={a} status={a.status} onRemove={() => setPending((list) => list.filter((x) => x.key !== a.key))} />)}
-        </div>
-      )}
-      {mention && (
-        <div className={mention.items[0]?.value.startsWith("/") ? "popover mention commands" : "popover mention"} role="listbox" aria-label={`Files and ${w("crew")}`} ref={mentionBox}>
-          {mention.items.map((it, i) => (
-            <button key={it.value + i} type="button" role="option" aria-selected={i === mention.index} className={i === mention.index ? "mention-item active" : "mention-item"}
-              onMouseDown={(ev) => { ev.preventDefault(); pickMention(i); }}>
-              <span>{it.label}</span>{it.hint && <small>{it.hint}</small>}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* The @ and / list, over the box's left edge. The keyboard stays in the box: its arrows move the list (onKeyDown). */}
+      <Popover open={!!mention} anchor={input.current?.el} placement="top-start" initialFocus={false} closeOnPick={false} onClose={() => setMention(null)}>
+        {mention && (
+          <SuggestList id={mentionId} kind={mentionKind} label={`Files and ${w("crew")}`} active={mention.index}
+            items={mention.items.map((it) => ({ id: it.value, label: it.label, meta: it.hint || undefined, icon: it.icon, crew: it.crew ? (CREW_IDS.includes(it.crew) ? it.crew : "other") as Crew : undefined }))}
+            onPick={(it) => pickMention(mention.items.findIndex((x) => x.value === it.id))} onActive={(i) => setMention({ ...mention, index: i })} />
+        )}
+      </Popover>
       {menu && (
-        <AttachMenu S={S} view={menu} setView={setMenu} onClose={closeMenu} alone={workAlone}
+        <AttachMenu S={S} view={menu} setView={setMenu} onClose={closeMenu} alone={workAlone} anchor={workAlone && menu === "work" ? workAt : attachBtn.current}
           repos={workRepos} work={shownChoice} workLocked={followsUp} workOptional workOptIn={optIn} workWithout={notUsed} workPlain={plainFolders} workWorking={working}
           onWorkAll={(v) => {
             // A reply: take out everything the conversation has, or bring back everything it's without.
@@ -788,92 +760,66 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           onNote={(note) => { void addFiles([noteFile(note)]); closeMenu(); focus(); }}
           resources={resourcesHere} onResource={(r) => { attachResource(r); closeMenu(); focus(); }} />
       )}
-      <form className="composer-box" onSubmit={(ev) => void submit(ev, !!live && steer && !/^@\w+/.test(text.trim()))}>
-        <MessageInput ref={input} placeholder={offered ?? (live ? (steer ? `Steer: the ${w("crew")} reads it on their next step…` : "Queue a message for when they're done…") : context?.placeholder ?? `Ask the ${leadName()}…`)} hint={offered ? "Tab" : undefined} label={`Request for the ${w("camp")}`} value={text}
-          onChange={(t) => { setText(t); updateMention(); }} onClick={updateMention} onKeyDown={onKeyDown} onPaste={onPaste} />
-        {/* One row under the text: the + menu, the branch the request will work on (click for the menu's Work in panel), send. */}
-        <div className="composer-bar">
-          <button className="attach-btn" type="button" ref={attachBtn} aria-label="Attach files, images, or links, or pick who to talk to" aria-haspopup="menu" aria-expanded={!!menu}
-            onClick={() => { setMention(null); setWorkAlone(false); setMenu(menu ? null : "main"); }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-          </button>
-          {/* Which project a new conversation starts in. */}
-          {projectPick && S && !followsUp && <ProjectPick projects={S.history.projects} defaultId={S.history.defaultProject} {...projectPick} />}
-          {/* A follow-up to a run that isn't in the record yet: nothing is known about its folders, so nothing is claimed. */}
-          {!(optIn && followsUp && !there) && <WorkIn repos={workRepos} choice={shownChoice} setChoice={setWorkChoice} followUp={followsUp} open={menu === "work"} working={working} without={notUsed} plain={plainFolders} optIn={optIn}
-            onOpen={() => { setMention(null); setWorkAlone(true); setMenu(menu === "work" ? null : "work"); }} />}
-          {/* Outside a project you choose who answers: the model for this conversation. */}
-          {S?.planAvailable && S.here && <PlanPilot />}
-          {optIn && S && !followedProject && <ChatModel S={S} picked={chatModelNow} standing={followed?.model} onPick={pickChatModel} />}
-          {inFlight.length > 0 && (
-            <span className="after-pick">
-              <button type="button" className={afterLive ? "work-btn changed" : "work-btn"} aria-haspopup="menu" aria-expanded={afterOpen}
-                title="Chain it: have this start only once something that's running or waiting has finished. It's told what that work did, and carries on where it worked."
-                onClick={() => { setMention(null); setMenu(null); setAfterOpen((o) => !o); }}><Icon name="clock" /><span>{afterLive ? "After" : "Start after…"}</span></button>
-              {afterOpen && (
-                <div className="popover after-menu" role="menu" aria-label="Start after">
-                  <div className="menu-label">Start this once it has finished</div>
-                  {inFlight.map((w) => {
-                    const name = w.task || w.label;
-                    const here = w.id === context?.replyTo;
-                    return (
-                      <button key={w.id} type="button" role="menuitemradio" aria-checked={afterLive?.id === w.id} className="mention-item"
-                        onClick={() => { setAfter({ id: w.id, name: here ? "this conversation's current run" : name }); setAfterOpen(false); focus(); }}>
-                        <span>{here ? "This conversation's current run" : name}</span><small>{(S?.queued ?? []).some((q) => q.id === w.id) ? "waiting" : w.label}</small>
-                      </button>
-                    );
-                  })}
-                  {afterLive && <button type="button" role="menuitem" className="mention-item" onClick={() => { setAfter(null); setAfterOpen(false); focus(); }}><span>Don't wait: send it now</span></button>}
-                </div>
-              )}
-            </span>
-          )}
-          {/* How full the conversation's context is and your plan's limit, if you've turned it on (Settings → Appearance). */}
-          <ComposerMeter S={S} conversation={followed} />
-          {/* Send, at the right end of the row. While a run works the same button is a red Stop, and its
-              menu picks what Enter does (Queue or Steer), sending what you've typed that way if there is any. */}
-          <span className="composer-end">
-            {live ? (
-              <span className="send-split stop">
-                <button className="btn primary" type="button" disabled={stopping === live} onClick={stopLive}
-                  title={`Stop this ${w("expedition")} and every ${w("quest")} in it`}>{stopping === live ? "Stopping…" : "Stop"}</button>
-                <button className="btn primary send-more" type="button" aria-label="Queue or steer" title={steer ? `Enter steers: say it to the ${w("crew")} now` : "Enter queues: it sends once they are done"} aria-haspopup="menu" aria-expanded={queueOpen} disabled={sending}
-                  onClick={() => { setMention(null); setMenu(null); setAfterOpen(false); setQueueOpen((o) => !o); }}><Icon name="chevron" /></button>
-              </span>
-            ) : <button className="btn primary" type="submit" disabled={sending} aria-busy={sending || undefined}>Send</button>}
-          </span>
-          {/* Over the right end of the row, above the button. */}
-          {live && queueOpen && (
-            <div className="popover send-menu" role="menu" aria-label="Send" ref={queueMenu}
-              onKeyDown={(ev) => {
-                if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
-                ev.preventDefault();
-                const next = (pickAt + (ev.key === "ArrowDown" ? 1 : -1) + SEND_OPTIONS.length) % SEND_OPTIONS.length;
-                setPickAt(next);
-                queueMenu.current?.querySelectorAll<HTMLButtonElement>("[role=menuitemradio]")[next]?.focus();
-              }}>
-              {SEND_OPTIONS.map((o, i) => (
-                <button key={o.label} type="button" role="menuitemradio" aria-checked={steer === o.now} className={cx("mention-item", pickAt === i && "active")}
-                  onMouseEnter={() => setPickAt(i)} onFocus={() => setPickAt(i)}
-                  onClick={() => { setSteer(o.now); setQueueOpen(false); if (typed) void submit(null, o.now); focus(); }}>
-                  <span className="send-pick"><b>{o.label}</b><small>{o.hint}</small></span>{steer === o.now && <Icon name="check" />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+      {/* The box, and one row under the text: the + menu, where and how the request goes (the project, the
+          folders, the model, Start after…), the meter, then Send. While a run works Send is a red Stop, and its
+          menu picks what Enter does (Queue or Steer), sending what you've typed that way if there is any. */}
+      <form className="composer-form" onSubmit={(ev) => void submit(ev, !!live && steer && !/^@\w+/.test(text.trim()))}>
+        <ComposerBox value={text} canSend={typed} sending={sending} dropping={dragging}
+          input={<MessageInput ref={input} placeholder={offered ?? (live ? (steer ? `Steer: the ${w("crew")} reads it on their next step…` : "Queue a message for when they're done…") : context?.placeholder ?? `Ask the ${leadName()}…`)} hint={offered ? "Tab" : undefined} label={`Request for the ${w("camp")}`} value={text}
+            onChange={(t) => { setText(t); updateMention(); }} onClick={updateMention} onKeyDown={onKeyDown} onPaste={onPaste} />}
+          attachments={pending.length > 0 ? pending.map((a) => <AttachmentChip key={a.key} a={a} status={a.status} onRemove={() => setPending((list) => list.filter((x) => x.key !== a.key))} />) : undefined}
+          onAttach={() => { setMention(null); setWorkAlone(false); setMenu(menu ? null : "main"); }} attachRef={attachBtn}
+          attachProps={{ "aria-label": "Attach files, images, or links, or pick who to talk to", "aria-haspopup": "menu", "aria-expanded": !!menu }}
+          tools={<>
+            {/* Which project a new conversation starts in. */}
+            {projectPick && S && !followsUp && <ProjectPick projects={S.history.projects} defaultId={S.history.defaultProject} {...projectPick} />}
+            {/* A follow-up to a run that isn't in the record yet: nothing is known about its folders, so nothing is claimed. */}
+            {!(optIn && followsUp && !there) && <WorkIn repos={workRepos} choice={shownChoice} setChoice={setWorkChoice} followUp={followsUp} open={menu === "work"} working={working} without={notUsed} plain={plainFolders} optIn={optIn}
+              onOpen={openFolders} />}
+            {/* Outside a project you choose who answers: the model for this conversation. */}
+            {S?.planAvailable && S.here && <PlanPilot />}
+            {optIn && S && !followedProject && <ChatModel S={S} picked={chatModelNow} standing={followed?.model} onPick={pickChatModel} />}
+            {inFlight.length > 0 && (
+              <>
+                <Button ref={afterBtn} variant="quiet" small icon="clock" className={cx("composer-label", afterLive && "changed")} aria-haspopup="menu" aria-expanded={afterOpen}
+                  title="Chain it: have this start only once something that's running or waiting has finished. It's told what that work did, and carries on where it worked."
+                  onClick={() => { setMention(null); setMenu(null); setAfterOpen((o) => !o); }}><span>{afterLive ? "After" : "Start after…"}</span></Button>
+                <Popover open={afterOpen} anchor={afterBtn} placement="top-start" closeOnPick={false} onClose={() => setAfterOpen(false)}>
+                  <Menu label="Start after">
+                    <MenuLabel>Start this once it has finished</MenuLabel>
+                    {inFlight.map((w) => {
+                      const name = w.task || w.label;
+                      const here = w.id === context?.replyTo;
+                      return (
+                        <MenuItem key={w.id} checked={afterLive?.id === w.id} meta={(S?.queued ?? []).some((q) => q.id === w.id) ? "waiting" : w.label}
+                          onClick={() => { setAfter({ id: w.id, name: here ? "this conversation's current run" : name }); setAfterOpen(false); focus(); }}>
+                          <span className="composer-after">{here ? "This conversation's current run" : name}</span>
+                        </MenuItem>
+                      );
+                    })}
+                    {afterLive && <MenuItem onClick={() => { setAfter(null); setAfterOpen(false); focus(); }}>Don't wait: send it now</MenuItem>}
+                  </Menu>
+                </Popover>
+              </>
+            )}
+          </>}
+          /* How full the conversation's context is and your plan's limit, if you've turned it on (Settings → Appearance). */
+          meter={<ComposerMeter S={S} conversation={followed} />}
+          running={!!live} onStop={() => void stopLive()} stopping={!!live && stopping === live} steer={steer} words={packWords}
+          onSteer={(now) => { setSteer(now); if (typed) void submit(null, now); focus(); }}
+          onSend={(said) => void submit(null, !!live && steer && !/^@\w+/.test(said.trim()))} />
       </form>
       {pastedNow && (
         <div className="paste-note" role="status">
           That was a lot to paste ({pasteSize(pastedNow.text)}), so it's attached as a file.{" "}
-          <button type="button" className="linkish" onClick={() => keepPasteInline(pastedNow)}>Undo</button>
+          <LinkButton inherit icon={false} onClick={() => keepPasteInline(pastedNow)}>Undo</LinkButton>
         </div>
       )}
-      {error && <div className="form-error">{error}</div>}
-      <input type="file" multiple hidden ref={pickFiles} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-      <input type="file" multiple hidden ref={pickFolder} {...{ webkitdirectory: "" }} onChange={(ev) => { if (ev.target.files) void addFolder(ev.target.files); ev.target.value = ""; }} />
-      <input type="file" accept=".zip,application/zip" multiple hidden ref={pickZip} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-      <input type="file" accept="image/*" multiple hidden ref={pickImages} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
+      {error && <Banner tone="bad" title={error} />}
+      <Input type="file" multiple hidden ref={pickFiles} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
+      <Input type="file" multiple hidden ref={pickFolder} {...{ webkitdirectory: "" }} onChange={(ev) => { if (ev.target.files) void addFolder(ev.target.files); ev.target.value = ""; }} />
+      <Input type="file" accept=".zip,application/zip" multiple hidden ref={pickZip} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
+      <Input type="file" accept="image/*" multiple hidden ref={pickImages} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
     </div>
   );
 });

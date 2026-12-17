@@ -22,7 +22,7 @@ function show(start = "", roots = [{ link: "demo" }]) {
     item("c:1", "Conversations", "Fix the flaky test", "mi-web-app"), item("c:2", "Conversations", "Rebuild the UI", "General"), item("p:1", "Projects", "mi-web-app", "links/mi-web-app")];
   render(<Palette items={items} roots={roots} start={start} onOpenFile={onOpenFile} onClose={onClose} />);
   const box = screen.getByRole("combobox") as HTMLInputElement;
-  const options = () => screen.queryAllByRole("option").map((o) => o.querySelector(".palette-label")!.textContent);
+  const options = () => screen.queryAllByRole("option").map((o) => o.querySelector(".pc-palette__label")!.textContent);
   return { ran, onClose, onOpenFile, box, options };
 }
 
@@ -84,7 +84,7 @@ function showMore(extra: Partial<Parameters<typeof Palette>[0]> = {}) {
     ...Array.from({ length: 9 }, (_, i) => item(`t:MAE-${i + 10}`, "Tickets", `MAE-${i + 10}: Chore ${i}`, "Mae"))];
   render(<Palette items={items} roots={[]} trackers={{ jira: true, linear: true }} onOpenTicket={onOpenTicket} onOpenFile={() => {}} onClose={() => {}} {...extra} />);
   const box = screen.getByRole("combobox") as HTMLInputElement;
-  const options = () => screen.queryAllByRole("option").map((o) => o.querySelector(".palette-label")!.textContent);
+  const options = () => screen.queryAllByRole("option").map((o) => o.querySelector(".pc-palette__label")!.textContent);
   return { ran, onOpenTicket, box, options };
 }
 
@@ -134,7 +134,7 @@ function showAll() {
     item("c:1", "Conversations", "Notes on the release", "General")];
   render(<Palette items={items} roots={[]} onOpenFile={() => {}} onClose={() => {}} />);
   const box = screen.getByRole("combobox") as HTMLInputElement;
-  const options = () => screen.queryAllByRole("option").map((o) => o.querySelector(".palette-label")!.textContent);
+  const options = () => screen.queryAllByRole("option").map((o) => o.querySelector(".pc-palette__label")!.textContent);
   return { ran, box, options };
 }
 
@@ -169,9 +169,10 @@ test("the pages and the crew are offered from the start; / lists every command, 
 
 test("the list is a proper listbox: the box names the active option, and PageDown/End move far", () => {
   const { box } = showAll();
-  expect(box.getAttribute("aria-activedescendant")).toBe("palette-0");
+  const id = (i: number) => screen.getAllByRole("option")[i].id;
+  expect(box.getAttribute("aria-activedescendant")).toBe(id(0));
   fireEvent.keyDown(box, { key: "PageDown" });
-  expect(box.getAttribute("aria-activedescendant")).toBe("palette-8");
+  expect(box.getAttribute("aria-activedescendant")).toBe(id(8));
   fireEvent.keyDown(box, { key: "End", ctrlKey: true });
   const all = screen.getAllByRole("option");
   expect(all.at(-1)!.getAttribute("aria-selected")).toBe("true");

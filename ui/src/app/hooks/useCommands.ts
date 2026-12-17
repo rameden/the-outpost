@@ -50,7 +50,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
   const rate = async (rating: "up" | "down", note?: string) => {
     const id = conversation?.status !== "running" ? conversation?.expeditions.at(-1) : conversation.expeditions.at(-2);
     if (!id) return tell(store, "There's no finished answer here to rate yet.");
-    try { await api("/api/feedback", { id, rating, note: note || undefined }); tell(store, `Rated ${rating === "up" ? "👍" : "👎"}${note ? `: ${note}` : ""}`); }
+    try { await api("/api/feedback", { id, rating, note: note || undefined }); tell(store, `Rated ${rating === "up" ? "good" : "bad"}${note ? `: ${note}` : ""}`); }
     catch (e) { tell(store, errorText(e), true); }
   };
 

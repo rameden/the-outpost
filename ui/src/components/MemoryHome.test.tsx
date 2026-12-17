@@ -124,7 +124,7 @@ test("switching to By member keeps the member you had open; Settings is a click 
 test("a wiki page being read takes the page, and Back returns to the Wiki tab", () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text: "---\nsummary: x\n---\nBody" }))));
   const { setView } = show("wiki", { page: "camp/wiki/facts/release-process.md" });
-  fireEvent.click(screen.getByRole("button", { name: "← All pages" }));
+  fireEvent.click(screen.getByRole("button", { name: "All pages" }));
   expect(setView).toHaveBeenCalledWith({ kind: "memory", tab: "wiki" });
   vi.unstubAllGlobals();
 });
@@ -135,5 +135,6 @@ test("By member: the rail and the heading go by the crew's names now, and say wh
   render(<MemoryHome S={renamed} tab="member" member="scout" setView={vi.fn()} refresh={vi.fn()} onMapFull={vi.fn()} onOpenConversation={vi.fn()} onOpenSettings={vi.fn()} />);
   expect(screen.getByRole("button", { name: "Navigator: 0 rules · 1 note, 1 waiting for you" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Comms Officer: 0 rules · 1 note" })).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "🧭 Navigator's memory" })).toBeTruthy();
+  // The name alone: no emoji leads a crew member's name in the heading (their picture is in the rail).
+  expect(screen.getByRole("heading", { name: "Navigator's memory" })).toBeTruthy();
 });

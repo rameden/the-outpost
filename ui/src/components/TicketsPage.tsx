@@ -26,11 +26,12 @@ import type { CampState, TicketCard, JiraPull, TicketRef, LinearPull, OutpostTic
 import { STATUS_NAMES, STATUS_ORDER, loadTickets, newTicket, removeTicket, showTicket, updateTicket, useTickets } from "../stores/tickets.store.ts";
 import { ask } from "./Confirm.tsx";
 import { Icon } from "./bits.tsx";
+import { Banner, Button, Count, EmptyState, IconButton, Input, LinkButton, Plate, Select, Stamp, Tag, TagList } from "../parts/parts.tsx";
 import { useCached } from "../services/cache.service.ts";
 import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { JiraFilter, filterName } from "./JiraFilter.tsx";
 import { LinearFilter } from "./LinearConnection.tsx";
-import { TrackerTicket, pillOf, type TicketStart } from "./JiraPage.tsx";
+import { TrackerTicket, type TicketStart } from "./JiraPage.tsx";
 import { OutpostMark } from "./OutpostLogo.tsx";
 import { TRACKERS, type TicketAt, type Tracker } from "../utils/tracker.ts";
 
@@ -42,6 +43,8 @@ const EPIC_KEY = "camp-jira-by-epic";
 // What's being worked on first, then what's waiting, then what's done; each kind keeps its own order within.
 const RANK: Record<TicketStatus, number> = { doing: 0, todo: 1, done: 2 };
 const TRACKER_LIST = Object.keys(TRACKERS) as Tracker[];
+// Where a ticket stands, as the stamp in its plate's head: at work, done, or not started.
+const stampTone = (g: TicketStatus) => (g === "done" ? "done" : g === "doing" ? "run" : "idle");
 
 // One card on the page, whichever kind of ticket it is. id: unique on the page (a tracker's key can
 // be the same as another tracker's), and what the board's keys find a card by.
@@ -160,13 +163,13 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
   // takes its place (or the one before, if it was the last), so the keyboard isn't left nowhere.
   const remove = async (card: Extract<Card, { source: "outpost" }>) => {
     if (!await ask({ title: `Delete ${card.key}?`, body: `“${card.title}” is deleted for good, and its key isn't used again.`, action: "Delete ticket", danger: true })) return;
-    const list = [...document.querySelectorAll<HTMLElement>(".tickets-page .jira-card")];
+    const list = [...document.querySelectorAll<HTMLElement>(".tickets-page [data-key]")];
     const at = list.findIndex((c) => c.dataset.key === card.id);
     const after = list[at + 1]?.dataset.key ?? list[at - 1]?.dataset.key;
     try {
       await removeTicket(card.key);
       setMoved(`${card.key} deleted`);
-      if (after) document.querySelector<HTMLElement>(`.tickets-page .jira-card[data-key="${CSS.escape(after)}"]`)?.focus();
+      if (after) document.querySelector<HTMLElement>(`.tickets-page [data-key="${CSS.escape(after)}"]`)?.focus();
     } catch (e) { setMoved(errorText(e)); }
   };
   // Keyboard on the board: the arrows walk the cards (up and down to the nearest card in the next row),
@@ -175,7 +178,7 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
   const WORKFLOW: TicketStatus[] = ["todo", "doing", "done"];
   const onBoardKey = (ev: React.KeyboardEvent<HTMLElement>) => {
     const k = ev.key;
-    const el = (ev.target as HTMLElement).closest<HTMLElement>(".jira-card");
+    const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-key]");
     if (!el) return;
     if ((k === "Delete" || k === "Backspace") && !ev.shiftKey && !ev.altKey && !ev.metaKey && !ev.ctrlKey) {
       const card = drawn.find((c) => c.id === el.dataset.key);
@@ -194,7 +197,7 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
       updateTicket(card.key, { status: to }).then(() => setMoved(`${card.key} moved to ${STATUS_NAMES[to]}`), (e) => setMoved(errorText(e)));
       return;
     }
-    const cardsNow = [...(ev.currentTarget.closest(".tickets-page") ?? document).querySelectorAll<HTMLElement>(".jira-card")];
+    const cardsNow = [...(ev.currentTarget.closest(".tickets-page") ?? document).querySelectorAll<HTMLElement>("[data-key]")];
     const at = cardsNow.indexOf(el);
     let next: HTMLElement | undefined;
     if (k === "ArrowRight") next = cardsNow[at + 1];
@@ -232,7 +235,7 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
   };
   const openSummary = (at: TicketAt) => theirs.find((x) => x.tracker === at.tracker && x.t.key === at.key)?.t.summary ?? epics.find((e) => e.tracker === at.tracker && e.key === at.key)?.summary ?? "";
   return (
-    <div className="feed proj-page jira-page tickets-page">
+    <div className="feed pc-dock-feed proj-page jira-page tickets-page">
       <header className="proj-head">
         <div>
           <h2>Tickets</h2>
@@ -240,18 +243,18 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
           {TRACKER_LIST.filter((t) => on[t]).map((t) => <div key={t} className="meta">{TRACKERS[t].name}: {whoIn[t] ? `${whoIn[t]} · ` : ""}{writes(t)}</div>)}
         </div>
         <div className="proj-actions">
-          {onKickoff && <button type="button" className="btn small" title="Pick up a ticket: choose it, check its details, say where and who, and start" onClick={onKickoff}>Start a ticket…</button>}
-          {anyOn && <button type="button" className="btn small" disabled={busy} title={`Ask ${TRACKER_LIST.filter((t) => on[t]).map((t) => TRACKERS[t].name).join(" and ")} again`}
-            onClick={() => { for (const t of TRACKER_LIST) if (on[t]) void pulls[t].load(); }}>{busy ? "Asking…" : "Refresh"}</button>}
-          <button type="button" className="btn small primary" onClick={() => newTicket(project && project !== "none" ? { project } : {})}><Icon name="plus" /> New ticket</button>
+          {onKickoff && <Button small title="Pick up a ticket: choose it, check its details, say where and who, and start" onClick={onKickoff}>Start a ticket…</Button>}
+          {anyOn && <Button small disabled={busy} title={`Ask ${TRACKER_LIST.filter((t) => on[t]).map((t) => TRACKERS[t].name).join(" and ")} again`}
+            onClick={() => { for (const t of TRACKER_LIST) if (on[t]) void pulls[t].load(); }}>{busy ? "Asking…" : "Refresh"}</Button>}
+          <Button small variant="primary" icon="plus" onClick={() => newTicket(project && project !== "none" ? { project } : {})}>New ticket</Button>
         </div>
       </header>
 
       {shownTrackers.map((t) => (
         <div key={t} className="proj-about jira-using">
           <span><span className="section-label">{TRACKERS[t].name} shows</span> {filterShown[t]}</span>
-          <button type="button" className="linkish" aria-expanded={editFilter === t} aria-controls={`${t}-filter-box`} title={`Which ${TRACKERS[t].noun}s are pulled in is a setting for the whole ${w("camp")}, kept with the ${TRACKERS[t].name} account`}
-            onClick={() => setEditFilter((x) => (x === t ? null : t))}>{editFilter === t ? "Hide the filter" : "Change the filter"}</button>
+          <LinkButton aria-expanded={editFilter === t} aria-controls={`${t}-filter-box`} title={`Which ${TRACKERS[t].noun}s are pulled in is a setting for the whole ${w("camp")}, kept with the ${TRACKERS[t].name} account`}
+            onClick={() => setEditFilter((x) => (x === t ? null : t))}>{editFilter === t ? "Hide the filter" : "Change the filter"}</LinkButton>
         </div>
       ))}
       {editFilter && shownTrackers.includes(editFilter) && (
@@ -259,53 +262,53 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
           {editFilter === "jira" ? <JiraFilter kept={jqlFilter} refresh={refresh} /> : S.linear?.filter && <LinearFilter kept={S.linear.filter} refresh={refresh} />}
         </div>
       )}
-      {ownError && <div className="form-error" role="alert">{ownError}</div>}
+      {ownError && <Banner tone="bad" title={ownError} />}
       {shownTrackers.map((t) => pulls[t].error && (pulls[t].pull
         ? <KeptNote key={t} at={pulls[t].at} error={`${TRACKERS[t].name}: ${pulls[t].error}`} />
-        : <div key={t} className="form-error" role="alert">{TRACKERS[t].name}: {pulls[t].error}</div>))}
+        : <Banner key={t} tone="bad" title={`${TRACKERS[t].name}: ${pulls[t].error}`} />))}
 
       {all.length > 0 && (
         <div className="jira-narrow" role="group" aria-label="Narrow what's shown">
-          <input aria-label="Narrow by words" className="hist-search" placeholder={anyOn ? "Narrow by key, words, person or label…" : "Narrow by key, words or label…"} value={words} onChange={(ev) => setWords(ev.target.value)} />
+          <Input aria-label="Narrow by words" className="tickets-search" placeholder={anyOn ? "Narrow by key, words, person or label…" : "Narrow by key, words or label…"} value={words} onChange={(ev) => setWords(ev.target.value)} />
           {anyOn && (
             <span className="ticket-sources" role="group" aria-label="Whose tickets">
-              <button type="button" className={cx("jira-chip", src === "outpost" && "on")} aria-pressed={src === "outpost"} title="Only the Outpost's own tickets" onClick={() => setSource(src === "outpost" ? "" : "outpost")}><OutpostMark />Outpost <small>{ownCount}</small></button>
+              <Tag selected={src === "outpost"} title="Only the Outpost's own tickets" onClick={() => setSource(src === "outpost" ? "" : "outpost")}><OutpostMark />Outpost <Count>{ownCount}</Count></Tag>
               {TRACKER_LIST.filter((t) => on[t]).map((t) => (
-                <button key={t} type="button" className={cx("jira-chip", src === t && "on")} aria-pressed={src === t} title={`Only the ${TRACKERS[t].noun}s from ${TRACKERS[t].name}`} onClick={() => { setSource(src === t ? "" : t); setEpic(""); setType(""); }}>{TRACKERS[t].name} <small>{countOf(t)}</small></button>
+                <Tag key={t} selected={src === t} title={`Only the ${TRACKERS[t].noun}s from ${TRACKERS[t].name}`} onClick={() => { setSource(src === t ? "" : t); setEpic(""); setType(""); }}>{TRACKERS[t].name} <Count>{countOf(t)}</Count></Tag>
               ))}
             </span>
           )}
           {STATUS_ORDER.filter((g) => counts[g] > 0 || group === g).map((g) => (
-            <button key={g} type="button" className={cx("jira-chip", group === g && "on")} aria-pressed={group === g} onClick={() => setGroup(group === g ? "" : g)}>{STATUS_NAMES[g]} <small>{counts[g]}</small></button>
+            <Tag key={g} selected={group === g} onClick={() => setGroup(group === g ? "" : g)}>{STATUS_NAMES[g]} <Count>{counts[g]}</Count></Tag>
           ))}
           {/* The selects sit together and stay on one line: an epic's name can be long, and would otherwise push its dropdown down a row. */}
           {((shownTrackers.length > 0 && (types.length > 1 || epics.length > 0)) || ((!src || src === "outpost") && ownCount > 0 && projects.length > 0)) && (
             <span className="jira-selects">
               {shownTrackers.length > 0 && types.length > 1 && (
-                <select aria-label="Type" value={type} onChange={(ev) => setType(ev.target.value)}>
+                <Select aria-label="Type" value={type} onChange={(ev) => setType(ev.target.value)}>
                   <option value="">Every type</option>
                   {types.map((t) => <option key={t}>{t}</option>)}
-                </select>
+                </Select>
               )}
               {shownTrackers.length > 0 && epics.length > 0 && (
-                <select aria-label="Epic" value={epic} title={epics.find((e) => epicId(e) === epic)?.summary} onChange={(ev) => setEpic(ev.target.value)}>
+                <Select aria-label="Epic" value={epic} title={epics.find((e) => epicId(e) === epic)?.summary} onChange={(ev) => setEpic(ev.target.value)}>
                   <option value="">Every epic</option>
                   {epics.map((e) => <option key={epicId(e)} value={epicId(e)}>{e.key} · {e.summary} ({e.n}){both ? ` · ${TRACKERS[e.tracker].name}` : ""}</option>)}
                   <option value="none">In no epic</option>
-                </select>
+                </Select>
               )}
               {(!src || src === "outpost") && ownCount > 0 && projects.length > 0 && (
-                <select aria-label="Project" title={`The ${w("camp")} project an Outpost ticket is filed under`} value={project} onChange={(ev) => setProject(ev.target.value)}>
+                <Select aria-label="Project" title={`The ${w("camp")} project an Outpost ticket is filed under`} value={project} onChange={(ev) => setProject(ev.target.value)}>
                   <option value="">Every project</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   <option value="none">In no project</option>
-                </select>
+                </Select>
               )}
             </span>
           )}
           {shownTrackers.length > 0 && epics.length > 0 && (
-            <button type="button" className={cx("jira-chip", byEpic && "on")} aria-pressed={byEpic} title="Put the cards from Jira or Linear under the epic (or parent issue) each is in"
-              onClick={() => setByEpic((on) => { storeSet(EPIC_KEY, on ? "0" : "1"); return !on; })}>Group by epic</button>
+            <Tag selected={byEpic} title="Put the cards from Jira or Linear under the epic (or parent issue) each is in"
+              onClick={() => setByEpic((on) => { storeSet(EPIC_KEY, on ? "0" : "1"); return !on; })}>Group by epic</Tag>
           )}
           <span className="meta jira-count">{narrowed || src ? `${shown.length} of ${all.length}` : `${all.length} ${all.length === 1 ? "ticket" : "tickets"}`}
             {shownTrackers.filter((t) => pulls[t].pull?.more).map((t) => ` (${TRACKERS[t].name}'s first 60: narrow the filter for the rest)`).join("")}</span>
@@ -313,52 +316,57 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
       )}
 
       {(!loaded || waiting.length > 0) && (
-        <Skeleton label={!loaded ? "Loading the tickets…" : `Asking ${waiting.map((t) => TRACKERS[t].name).join(" and ")}…`} className="proj-grid jira-grid">
+        <Skeleton label={!loaded ? "Loading the tickets…" : `Asking ${waiting.map((t) => TRACKERS[t].name).join(" and ")}…`} className="plate-grid">
           {Array.from({ length: 6 }, (_, i) => (
-            <div key={i} className="proj-card jira-card skeleton-card"><Bone w="40%" /><Lines n={2} /><Bone w="30%" /></div>
+            <div key={i} className="skeleton-card"><Bone w="40%" /><Lines n={2} /><Bone w="30%" /></div>
           ))}
         </Skeleton>
       )}
       {nothing && (
-        <div className="hist-empty tickets-empty">
-          <b>No tickets yet.</b>
-          <span>Write one with New ticket, turn a note or a plan into tickets (Turn into tickets, on the note or the plan), or ask the {leadName()} to file them.{TRACKER_LIST.filter((t) => on[t]).map((t) => ` ${TRACKERS[t].name}'s filter matches nothing right now.`).join("")}</span>
-        </div>
+        <EmptyState no="TICKETS 00" title="No tickets yet">
+          Write one with New ticket, turn a note or a plan into tickets (Turn into tickets, on the note or the plan), or ask the {leadName()} to file them.{TRACKER_LIST.filter((t) => on[t]).map((t) => ` ${TRACKERS[t].name}'s filter matches nothing right now.`).join("")}
+        </EmptyState>
       )}
-      {all.length > 0 && !shown.length && <div className="hist-empty">Nothing on the page matches. <button type="button" className="linkish" onClick={clear}>Show them all</button></div>}
+      {all.length > 0 && !shown.length && <EmptyState quiet title="Nothing on the page matches."><LinkButton inherit onClick={clear}>Show them all</LinkButton></EmptyState>}
       {sections.map((sec) => (
         <section key={sec.epic ? epicId(sec.epic) : "none"} className="jira-section" aria-label={sec.titled ? (sec.epic ? `${sec.epic.key}: ${sec.epic.summary}` : "In no epic") : undefined}>
           {sec.titled && (sec.epic ? (
-            <button type="button" className="jira-epic-head" title="Open this epic" onClick={() => setOpen({ key: sec.epic!.key, tracker: sec.epic!.tracker })}>
-              <span className="jira-key">{sec.epic.key}</span><b>{sec.epic.summary || sec.epic.type || "Epic"}</b><span className="meta">{sec.list.length} {sec.list.length === 1 ? "ticket" : "tickets"} here</span>
-            </button>
+            <div className="jira-epic-head">
+              <LinkButton icon={false} title="Open this epic" onClick={() => setOpen({ key: sec.epic!.key, tracker: sec.epic!.tracker })}>
+                <span className="jira-key">{sec.epic.key}</span> <b>{sec.epic.summary || sec.epic.type || "Epic"}</b>
+              </LinkButton>
+              <span className="meta">{sec.list.length} {sec.list.length === 1 ? "ticket" : "tickets"} here</span>
+            </div>
           ) : <div className="jira-epic-head loose"><b>In no epic</b><span className="meta">{sec.list.length} {sec.list.length === 1 ? "ticket" : "tickets"}</span></div>)}
-          <div className="proj-grid jira-grid" onKeyDown={onBoardKey}>
+          <ul className="plate-grid" onKeyDown={onBoardKey}>
             {sec.list.map((c) => c.source === "outpost" ? (
-              // The bin sits beside the card's button, not in it (a button can't hold another), over its bottom corner.
-              <div key={c.id} className="ticket-card-wrap">
-              <button type="button" className="proj-card jira-card ticket-card" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>
-                <span className="jira-card-top"><OutpostMark title="Outpost ticket" /><span className="jira-key">{c.key}</span>{c.own.priority && <span className={cx("ticket-priority", c.own.priority)}>{c.own.priority}</span>}<span className={pillOf(c.group)}>{STATUS_NAMES[c.group]}</span></span>
-                <b>{c.title}</b>
-                <Labels list={c.labels} />
-                <span className="meta">{[nameOf(c.own.project), c.own.criteria.length ? `${c.own.criteria.length} ${c.own.criteria.length === 1 ? "criterion" : "criteria"}` : "", changed(c.own.updated, c.group === "done")].filter(Boolean).join(" · ")}</span>
-              </button>
-              <button type="button" className="hist-icon ticket-card-del" aria-label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)}><Icon name="trash" /></button>
-              </div>
+              <li key={c.id}>
+                <Plate className="plate-opens ticket-plate" title={<LinkButton icon={false} inherit className="opens-title" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>{c.title}</LinkButton>}
+                  no={<><OutpostMark title="Outpost ticket" />{c.key}{c.own.priority && <span className={cx("ticket-priority", c.own.priority)}>{c.own.priority}</span>}</>}
+                  stamp={<Stamp tone={stampTone(c.group)}>{STATUS_NAMES[c.group]}</Stamp>}
+                  foot={<>
+                    <span className="pc-meta">{[nameOf(c.own.project), c.own.criteria.length ? `${c.own.criteria.length} ${c.own.criteria.length === 1 ? "criterion" : "criteria"}` : "", changed(c.own.updated, c.group === "done")].filter(Boolean).join(" · ")}</span>
+                    <IconButton icon="trash" className="ticket-card-del" label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)} />
+                  </>}>
+                  <Labels list={c.labels} />
+                </Plate>
+              </li>
             ) : (
-              <button key={c.id} type="button" className={cx("proj-card jira-card", `from-${c.source}`)} data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>
-                <span className="jira-card-top"><span className="jira-key">{c.key}</span>{both && <span className="meta">{TRACKERS[c.source].name}</span>}{c.t.type && <span className="meta">{c.t.type}</span>}<span className={pillOf(c.group)}>{c.t.status ?? STATUS_NAMES[c.group]}</span></span>
-                <b>{c.title}</b>
-                {c.t.epic && !sec.titled && <span className="jira-epic" title={`In ${c.t.epic.type ?? "its parent"} ${c.t.epic.key}`}><Icon name="bookmark" />{c.t.epic.key}{c.t.epic.summary ? ` · ${c.t.epic.summary}` : ""}</span>}
-                <Labels list={c.labels} />
-                <span className="meta">{[c.t.priority, c.t.assignee ?? "Unassigned", c.t.updated ? changed(c.t.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>
-              </button>
+              <li key={c.id}>
+                <Plate className={cx("plate-opens ticket-plate", `from-${c.source}`)} title={<LinkButton icon={false} inherit className="opens-title" data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>{c.title}</LinkButton>}
+                  no={c.key}
+                  stamp={<Stamp tone={stampTone(c.group)}>{c.t.status ?? STATUS_NAMES[c.group]}</Stamp>}
+                  foot={<span className="pc-meta">{[both ? TRACKERS[c.source].name : "", c.t.type, c.t.priority, c.t.assignee ?? "Unassigned", c.t.updated ? changed(c.t.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>}>
+                  {c.t.epic && !sec.titled && <div className="pc-plate__body"><span className="jira-epic" title={`In ${c.t.epic.type ?? "its parent"} ${c.t.epic.key}`}><Icon name="bookmark" />{c.t.epic.key}{c.t.epic.summary ? ` · ${c.t.epic.summary}` : ""}</span></div>}
+                  <Labels list={c.labels} />
+                </Plate>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       ))}
       <div className="sr-only" role="status" aria-live="polite">{moved}</div>
-      {cut && <button type="button" className="linkish tickets-more" onClick={() => setAllDone(true)}>Show all {doneOwn.length} done Outpost tickets</button>}
+      {cut && <span className="tickets-more"><LinkButton onClick={() => setAllDone(true)}>Show all {doneOwn.length} done Outpost tickets</LinkButton></span>}
       <Presence>{open && <TrackerTicket key={`${open.tracker}:${open.key}`} id={open.key} tracker={open.tracker} summary={openSummary(open)}
         onClose={() => setOpen(null)} onOpen={(key) => setOpen({ key, tracker: open.tracker })} onAttach={(i, tracker) => { onAttach(i, tracker); setOpen(null); }} onStart={(st) => { setOpen(null); onStart(st); }} />}</Presence>
     </div>
@@ -369,6 +377,7 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
 // it's been quiet in plain words ("quiet for 5 months") instead of a date that looks like this week's.
 const changed = (updated: string, done: boolean, now?: Date) => quietFor(updated, done, now) ?? `changed ${when(updated)}`;
 
+// A card's labels, as a TagList in the plate's body: the first four, and how many more.
 const Labels = ({ list }: { list: string[] }) => (list.length > 0
-  ? <span className="jira-labels">{list.slice(0, 4).map((l) => <span key={l} className="jira-label">{l}</span>)}{list.length > 4 && <span className="meta">+{list.length - 4}</span>}</span>
+  ? <div className="pc-plate__body ticket-labels"><TagList label="Labels">{list.slice(0, 4).map((l) => <Tag key={l}>{l}</Tag>)}{list.length > 4 && <span className="pc-meta">+{list.length - 4}</span>}</TagList></div>
   : null);

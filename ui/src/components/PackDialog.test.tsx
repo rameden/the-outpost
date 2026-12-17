@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PACKS } from "../../../src/shared/packs.ts";
 import { ConfirmHost } from "./Confirm.tsx";
-import { PackDialog, type PackLine } from "./PackDialog.tsx";
+import { PackDialog, PHRASES, type PackLine } from "./PackDialog.tsx";
 
 const packs = PACKS as unknown as PackLine[];
 const PIRATES = {
@@ -31,6 +31,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const field = (d: HTMLElement, label: string | RegExp) => within(d).getByLabelText(label) as HTMLInputElement;
 const type = (d: HTMLElement, label: string | RegExp, value: string) => fireEvent.change(field(d, label), { target: { value } });
+// The rows of the dialog's NameGrids are named for what they rename: "Name for Scout", "Name for Quest",
+// "Name for Shut down" (the phrase a pack keys as close).
+const word = (key: string) => `Name for ${key[0].toUpperCase()}${key.slice(1)}`;
+const phrase = (key: string) => `Name for ${PHRASES.find(([k]) => k === key)![1]}`;
+// The colours are radio cards, each named by the palette and its line of help.
+const palette = (d: HTMLElement, name: string) => within(d).getByRole("radio", { name: new RegExp(`^${name}`) }) as HTMLInputElement;
 
 test("a new pack: a name for it and for each of the six, its words and colours, and what you fill in is sent", async () => {
   const onSaved = vi.fn();
@@ -39,40 +45,40 @@ test("a new pack: a name for it and for each of the six, its words and colours, 
   // Each of the six is labelled with their Guild name, in the order the crew is listed, with the
   // Guild's icon to start from and no name yet; the Wizard has a row like the others.
   const names = within(within(d).getByRole("group", { name: "What it calls the crew" }));
-  expect(names.getAllByLabelText(/^Name for the /).map((i) => [i.getAttribute("aria-label"), (i as HTMLInputElement).value]))
-    .toEqual([["Name for the Quartermaster", ""], ["Name for the Scout", ""], ["Name for the Artificer", ""], ["Name for the Scribe", ""], ["Name for the Warden", ""], ["Name for the Wizard", ""]]);
-  expect(field(d, "Icon for the Scout").value).toBe("🏹");
-  expect(WORDS.map((k) => field(d, `Word for ${k}`).value)).toEqual(["crew", "quest", "quests", "camp", "expedition"]);
-  expect(within(d).getByRole("button", { name: "Camp" }).getAttribute("aria-pressed")).toBe("true");
+  expect(names.getAllByLabelText(/^Name for /).map((i) => [i.getAttribute("aria-label"), (i as HTMLInputElement).value]))
+    .toEqual([["Name for Quartermaster", ""], ["Name for Scout", ""], ["Name for Artificer", ""], ["Name for Scribe", ""], ["Name for Warden", ""], ["Name for Wizard", ""]]);
+  expect(field(d, "Icon for Scout").value).toBe("🏹");
+  expect(WORDS.map((k) => field(d, word(k)).value)).toEqual(["crew", "quest", "quests", "camp", "expedition"]);
+  expect(palette(d, "Camp").checked).toBe(true);
 
   // Nothing is sent until the pack and all six have a name.
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
   expect(within(d).getByRole("alert").textContent).toBe("Give the pack a name.");
   type(d, "Pack name", "Pirates");
-  type(d, "Name for the Quartermaster", "Captain");
+  type(d, "Name for Quartermaster", "Captain");
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
   expect(within(d).getByRole("alert").textContent).toBe("The Scout needs a name in this pack.");
   expect(posts).toEqual([]);
 
   type(d, "About it", "A ship and her hands.");
-  type(d, "Name for the Scout", "Lookout"); type(d, "Icon for the Scout", "🔭");
-  type(d, "Name for the Scribe", "Chronicler"); type(d, "Name for the Artificer", "Shipwright"); type(d, "Name for the Warden", "Bosun");
+  type(d, "Name for Scout", "Lookout"); type(d, "Icon for Scout", "🔭");
+  type(d, "Name for Scribe", "Chronicler"); type(d, "Name for Artificer", "Shipwright"); type(d, "Name for Warden", "Bosun");
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
   expect(within(d).getByRole("alert").textContent).toBe("The Wizard needs a name in this pack.");
-  type(d, "Name for the Wizard", "Sea Witch");
+  type(d, "Name for Wizard", "Sea Witch");
   // More than one quest follows the word for one, until you say otherwise.
-  type(d, "Word for quest", "story");
-  expect(field(d, "Word for quests").value).toBe("stories");
-  type(d, "Word for quests", "tales");
-  type(d, "Word for quest", "errand");
-  expect(field(d, "Word for quests").value).toBe("tales");
-  type(d, "Word for camp", "ship");
+  type(d, word("quest"), "story");
+  expect(field(d, word("quests")).value).toBe("stories");
+  type(d, word("quests"), "tales");
+  type(d, word("quest"), "errand");
+  expect(field(d, word("quests")).value).toBe("tales");
+  type(d, word("camp"), "ship");
   // Where the crew works: the line they'll read is shown as it will be.
-  expect(d.textContent).toContain(`"You are the Lookout of the Mae ship."`);
+  expect(d.textContent).toContain("“You are the Lookout of the Mae ship.”");
   type(d, "Where the crew works", "the good ship Mae");
-  expect(d.textContent).toContain(`"You are the Lookout of the good ship Mae."`);
-  fireEvent.click(within(d).getByRole("button", { name: "Moss" }));
-  expect([within(d).getByRole("button", { name: "Moss" }).getAttribute("aria-pressed"), within(d).getByRole("button", { name: "Camp" }).getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+  expect(d.textContent).toContain("“You are the Lookout of the good ship Mae.”");
+  fireEvent.click(palette(d, "Moss"));
+  expect([palette(d, "Moss").checked, palette(d, "Camp").checked]).toEqual([true, false]);
   expect(d.textContent).toMatch(/a pack of your own doesn't recolour it/);
 
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
@@ -89,20 +95,20 @@ test("Start from another pack fills in its names, words, place and colours, the 
   render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={() => {}} />);
   const d = screen.getByRole("dialog", { name: "New theme pack" });
   type(d, "Pack name", "My Ship");
-  expect(field(d, "Name for the Wizard").value).toBe("");
+  expect(field(d, "Name for Wizard").value).toBe("");
   const from = field(d, "Start from") as unknown as HTMLSelectElement;
   expect([...from.options].map((o) => o.textContent).slice(1)).toEqual(["Guild", "Starship", "Newsroom", "Studio", "Lab", "Pirate", "Winter", "Halloween", "New Year", "Spring", "Autumn", "Retro Arcade"]);
   fireEvent.change(from, { target: { value: "starship" } });
-  expect(["Quartermaster", "Scout", "Artificer", "Scribe", "Warden", "Wizard"].map((who) => [field(d, `Name for the ${who}`).value, field(d, `Icon for the ${who}`).value]))
+  expect(["Quartermaster", "Scout", "Artificer", "Scribe", "Warden", "Wizard"].map((who) => [field(d, `Name for ${who}`).value, field(d, `Icon for ${who}`).value]))
     .toEqual([["Commander", "🚀"], ["Navigator", "🔭"], ["Engineer", "🔧"], ["Comms Officer", "📡"], ["Security Chief", "🛡️"], ["Test Pilot", "🛸"]]);
   const starship = PACKS.find((p) => p.id === "starship")!;
-  expect(WORDS.map((k) => field(d, `Word for ${k}`).value)).toEqual(WORDS.map((k) => (starship.words as Record<string, string>)[k]));
+  expect(WORDS.map((k) => field(d, word(k)).value)).toEqual(WORDS.map((k) => (starship.words as Record<string, string>)[k]));
   expect(field(d, "Where the crew works").value).toBe(starship.place);
-  expect(within(d).getByRole("button", { name: "Harbor" }).getAttribute("aria-pressed")).toBe("true");
+  expect(palette(d, "Harbor").checked).toBe(true);
   expect([field(d, "Pack name").value, field(d, "About it").value]).toEqual(["My Ship", ""]); // the pack's own name and line are yours
 
   // A name left as it was keeps the short handle it had (@nav); one you change loses its own (@comms).
-  type(d, "Name for the Scribe", "Herald");
+  type(d, "Name for Scribe", "Herald");
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
   await vi.waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0].body.pack.crew).toEqual({ ...starship.crew, scribe: { name: "Herald", emoji: "📡" } });
@@ -111,7 +117,7 @@ test("Start from another pack fills in its names, words, place and colours, the 
 
   // Back to nothing: names of your own again, with the Guild's icons and words.
   fireEvent.change(from, { target: { value: "" } });
-  expect([field(d, "Name for the Scout").value, field(d, "Icon for the Scout").value, field(d, "Word for quest").value, field(d, "Where the crew works").value]).toEqual(["", "🏹", "quest", ""]);
+  expect([field(d, "Name for Scout").value, field(d, "Icon for Scout").value, field(d, word("quest")).value, field(d, "Where the crew works").value]).toEqual(["", "🏹", "quest", ""]);
 });
 
 test("a pack of yours can be changed: it opens as it is, and what the camp says about a name is shown as it is", async () => {
@@ -119,20 +125,20 @@ test("a pack of yours can be changed: it opens as it is, and what the camp says 
   render(<PackDialog pack={PIRATES} packs={[...packs, PIRATES]} onClose={onClose} onSaved={onSaved} />);
   const d = screen.getByRole("dialog", { name: "Edit the Pirates pack" });
   expect(within(d).queryByLabelText("Start from")).toBeNull();
-  expect([field(d, "Pack name").value, field(d, "About it").value, field(d, "Name for the Scout").value, field(d, "Icon for the Scout").value, field(d, "Name for the Wizard").value, field(d, "Word for quests").value, field(d, "Where the crew works").value])
+  expect([field(d, "Pack name").value, field(d, "About it").value, field(d, "Name for Scout").value, field(d, "Icon for Scout").value, field(d, "Name for Wizard").value, field(d, word("quests")).value, field(d, "Where the crew works").value])
     .toEqual(["Pirates", "A ship and her hands.", "Lookout", "🔭", "Sea Witch", "errands", "the good ship Mae"]);
-  expect(within(d).getByRole("button", { name: "Harbor" }).getAttribute("aria-pressed")).toBe("true");
+  expect(palette(d, "Harbor").checked).toBe(true);
 
   reply = { status: 400, body: { error: `The Scribe can't be called "Navigator": the Starship pack calls the Scout Navigator.` } };
-  type(d, "Name for the Scribe", "Navigator");
+  type(d, "Name for Scribe", "Navigator");
   fireEvent.click(within(d).getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(within(d).getByRole("alert").textContent).toBe(`The Scribe can't be called "Navigator": the Starship pack calls the Scout Navigator.`));
   expect(onSaved).not.toHaveBeenCalled();
   expect((within(d).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false); // still open, to put right
 
   reply = { status: 200, body: { ok: true, id: "pirates" } };
-  type(d, "Name for the Scribe", "Purser");
-  type(d, "Word for quest", "job"); // the plural was the usual one, so it follows
+  type(d, "Name for Scribe", "Purser");
+  type(d, word("quest"), "job"); // the plural was the usual one, so it follows
   fireEvent.click(within(d).getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith("pirates"));
   const sent = posts.at(-1)!.body;
@@ -177,13 +183,13 @@ test("the phrases that go with the words are optional: blank ones show what woul
   render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={() => {}} />);
   const d = screen.getByRole("dialog", { name: "New theme pack" });
   expect(d.textContent).toContain("More phrases");
-  expect(field(d, "Phrase for close").value).toBe("");
-  expect(field(d, "Phrase for close").placeholder).toBe("close the camp");
-  type(d, "Word for camp", "ship"); type(d, "Word for crew", "hands"); type(d, "Word for quest", "errand");
-  expect([field(d, "Phrase for ready").placeholder, field(d, "Phrase for member").placeholder, field(d, "Phrase for log").placeholder]).toEqual(["The ship is set", "hands member", "errand log"]);
-  type(d, "Phrase for close", "drop anchor");
+  expect(field(d, phrase("close")).value).toBe("");
+  expect(field(d, phrase("close")).placeholder).toBe("close the camp");
+  type(d, word("camp"), "ship"); type(d, word("crew"), "hands"); type(d, word("quest"), "errand");
+  expect([field(d, phrase("ready")).placeholder, field(d, phrase("member")).placeholder, field(d, phrase("log")).placeholder]).toEqual(["The ship is set", "hands member", "errand log"]);
+  type(d, phrase("close"), "drop anchor");
   type(d, "Pack name", "Pirates");
-  for (const who of ["Quartermaster", "Scout", "Artificer", "Scribe", "Warden", "Wizard"]) type(d, `Name for the ${who}`, `${who} of the sea`);
+  for (const who of ["Quartermaster", "Scout", "Artificer", "Scribe", "Warden", "Wizard"]) type(d, `Name for ${who}`, `${who} of the sea`);
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
   await vi.waitFor(() => expect(posts.length).toBe(1));
   expect(posts[0].body.pack.words).toEqual({ crew: "hands", quest: "errand", quests: "errands", camp: "ship", expedition: "expedition", close: "drop anchor" });
@@ -193,14 +199,14 @@ test("starting from a pack copies the phrases it gave itself, and leaves those i
   render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={() => {}} />);
   const d = screen.getByRole("dialog", { name: "New theme pack" });
   fireEvent.change(field(d, "Start from") as unknown as HTMLSelectElement, { target: { value: "starship" } });
-  expect([field(d, "Phrase for member").value, field(d, "Phrase for hq").value, field(d, "Phrase for depart").value]).toEqual(["officer", "the bridge", "launches"]);
+  expect([field(d, phrase("member")).value, field(d, phrase("hq")).value, field(d, phrase("depart")).value]).toEqual(["officer", "the bridge", "launches"]);
 });
 
 test("renaming the place drops the phrases copied for the old one, and the new words make them", () => {
   render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={() => {}} />);
   const d = screen.getByRole("dialog", { name: "New theme pack" });
   fireEvent.change(field(d, "Start from") as unknown as HTMLSelectElement, { target: { value: "starship" } });
-  fireEvent.change(field(d, "Phrase for hq"), { target: { value: "the deck" } });
-  fireEvent.change(field(d, "Word for camp"), { target: { value: "base" } });
-  expect([field(d, "Phrase for back").value, field(d, "Phrase for back").placeholder, field(d, "Phrase for hq").value]).toEqual(["", "returns to the base", "the deck"]);
+  fireEvent.change(field(d, phrase("hq")), { target: { value: "the deck" } });
+  fireEvent.change(field(d, word("camp")), { target: { value: "base" } });
+  expect([field(d, phrase("back")).value, field(d, phrase("back")).placeholder, field(d, phrase("hq")).value]).toEqual(["", "returns to the base", "the deck"]);
 });

@@ -234,10 +234,10 @@ describe("the trail map", () => {
     expect((screen.getByLabelText("Which plan") as HTMLSelectElement).value).toBe("A");
     expect(stands(container)).toEqual(["1 todo"]);
     expect(container.querySelector(".trail-ask b")!.textContent).toBe("The first ask");
-    // Everything else is still a pick away: the other plans, the whole map, the replay.
+    // Everything else is still a pick away: the other plans, every plan at once (as a tree or as rings), the replay.
     fireEvent.change(screen.getByLabelText("Which plan"), { target: { value: "B" } });
     expect(stands(container)).toHaveLength(4);
-    expect(["Whole map", "Replay"].map((name) => !!screen.getByRole("button", { name }))).toEqual([true, true]);
+    expect(["Tree", "Rings", "Replay"].map((name) => !!screen.getByRole("button", { name }))).toEqual([true, true, true]);
     unmount();
     seq = 0;
     mount(two(), S, "gone");
@@ -264,10 +264,12 @@ describe("the trail map", () => {
     const { container, store, onOpenQuest } = mount([begin("A", "The first ask"), planned([{ n: 1, text: "Only step" }], "A")]);
     const sent = ev({ type: "dispatch", ...scout, questId: "q1", expeditionId: "A", brief: "Read", step: 1 });
     // With one plan there's nothing more to show, so it isn't offered.
-    expect(screen.queryByRole("button", { name: "Whole map" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "How to show the plans" })).toBeNull();
     send(store, sent, begin("B", "The second ask"), planned(diamond, "B"));
     expect(screen.queryByRole("group", { name: "How big the map is drawn" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Whole map" }));
+    expect(screen.getByRole("button", { name: "This plan" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Tree" }));
+    expect(screen.getByRole("button", { name: "This plan" }).getAttribute("aria-pressed")).toBe("false");
     const branches = () => [...container.querySelectorAll<HTMLElement>(".trail-branch")];
     expect(branches().map((b) => b.dataset.exp)).toEqual(["B", "A"]);
     expect(branches().map((b) => b.querySelectorAll(".trail-step").length)).toEqual([4, 1]);
@@ -291,7 +293,13 @@ describe("the trail map", () => {
     expect(branches()).toHaveLength(0);
     expect(container.querySelector(".trail-ask b")!.textContent).toBe("The first ask");
     expect((screen.getByLabelText("Which plan") as HTMLSelectElement).value).toBe("A");
-    expect(screen.getByRole("button", { name: "Whole map" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "This plan" }).getAttribute("aria-pressed")).toBe("true");
+    // And the switch's own way back: Tree again, then This plan.
+    fireEvent.click(screen.getByRole("button", { name: "Tree" }));
+    expect(branches()).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "This plan" }));
+    expect(branches()).toHaveLength(0);
+    expect((screen.getByLabelText("Which plan") as HTMLSelectElement).value).toBe("A");
   });
 
   test("the whole map can be drawn smaller and bigger, as far as it goes, and M goes in and out of it", () => {
@@ -365,7 +373,7 @@ describe("the whole map as rings", () => {
     const { container, store, onOpenQuest } = mount(two());
     const sent = ev({ type: "dispatch", ...scout, questId: "q1", expeditionId: "A", brief: "Read", step: 1 });
     send(store, sent);
-    fireEvent.click(screen.getByRole("button", { name: "Whole map" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "m" });
     // Rings unless you've chosen the tree.
     expect(screen.getByRole("button", { name: "Rings" }).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".trail-all")).toBeNull();
@@ -445,7 +453,8 @@ describe("the whole map as rings", () => {
     fireEvent.focus(way(container, "B", 2));
     expect(readout()).toContain("Ring 2 · Step 2");
     expect(readout()).toContain("Artificer builds the backend");
-    expect(readout()).toContain("🔨 Artificer");
+    expect(readout()).toContain("Artificer");
+    expect(readout()).not.toContain("🔨");
     expect(runs(container)[0].classList.contains("hot")).toBe(true);
     fireEvent.blur(way(container, "B", 2));
     fireEvent.mouseEnter(way(container, "B", 4));
@@ -455,21 +464,21 @@ describe("the whole map as rings", () => {
   test("Tree and Rings swap with the buttons or R, the choice is remembered, and the size buttons work on either", () => {
     const first = mount(two());
     const dialog = screen.getByRole("dialog");
-    // The switch belongs to the whole map: outside it there's none, and R does nothing.
-    expect(screen.queryByRole("group", { name: "How the whole map is drawn" })).toBeNull();
+    // One switch: this plan, or every plan as a tree or as rings. On one plan it's set to This plan, and R does nothing.
+    const group = screen.getByRole("group", { name: "How to show the plans" });
+    const pressed = () => [...group.querySelectorAll("button")].map((b) => `${b.textContent} ${b.getAttribute("aria-pressed")}`);
+    expect(pressed()).toEqual(["This plan true", "Tree false", "Rings false"]);
     fireEvent.keyDown(dialog, { key: "r" });
     expect(localStorage.getItem("camp-trail-whole")).toBeNull();
     fireEvent.keyDown(dialog, { key: "m" });
-    const group = screen.getByRole("group", { name: "How the whole map is drawn" });
-    const pressed = () => [...group.querySelectorAll("button")].map((b) => `${b.textContent} ${b.getAttribute("aria-pressed")}`);
-    expect(pressed()).toEqual(["Tree false", "Rings true"]);
+    expect(pressed()).toEqual(["This plan false", "Tree false", "Rings true"]);
     const scale = () => first.container.querySelector(".trail-zoom output")!.textContent;
     expect(scale()).toBe("100%");
     fireEvent.click(screen.getByRole("button", { name: "Draw the map smaller" }));
     expect(scale()).toBe("71%");
     expect(first.container.querySelector<HTMLElement>(".trail-sky")!.style.transform).toContain("scale(0.7143)");
     fireEvent.click(screen.getByRole("button", { name: "Tree" }));
-    expect(pressed()).toEqual(["Tree true", "Rings false"]);
+    expect(pressed()).toEqual(["This plan false", "Tree true", "Rings false"]);
     expect(first.container.querySelector(".trail-sky")).toBeNull();
     expect(first.container.querySelectorAll(".trail-branch")).toHaveLength(2);
     expect(first.container.querySelector(".trail-zoom output")!.textContent).toBe("100%"); // (fitted afresh)
@@ -486,6 +495,12 @@ describe("the whole map as rings", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "m" });
     expect(again.container.querySelectorAll(".trail-branch")).toHaveLength(2);
     expect(again.container.querySelector(".trail-sky")).toBeNull();
+    // Straight from one plan to the rings by the switch, which is remembered as R is.
+    fireEvent.click(screen.getByRole("button", { name: "This plan" }));
+    expect(again.container.querySelector(".trail-branch")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Rings" }));
+    expect(again.container.querySelectorAll(".trail-ring")).toHaveLength(2);
+    expect(localStorage.getItem("camp-trail-whole")).toBe("rings");
   });
 
   test("the rings are looked at as Orbit is: scroll to zoom about the pointer, drag to move, arrows to move, 0 for all of it", () => {

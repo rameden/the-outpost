@@ -2,12 +2,17 @@
 // agent, a web page, or a file puts in its text can only ever show up as text, a few kinds of
 // formatting, and http(s) links. The one exception is a code block's colours: highlight.js's
 // output, in which every character of the code is escaped text inside its own spans (see code.ts).
+//
+// What it makes is framed by the catalog's Prose (the spacing, lists, quotes and tables between the
+// lines), with each code block the catalog's CodeBlock and a checklist's box its Toggle. The table is
+// the renderer's own, which Prose styles: a column's alignment and a row cut short have no part.
 
 import { Fragment, memo, useMemo, type CSSProperties, type ReactNode } from "react";
 import { say } from "../services/bus.service.ts";
 import { Findings, parseFindings } from "../feed/Findings.tsx";
-import { CopyButton } from "./CopyButton.tsx";
+import { CodeBlock as CodeBlockPart, Prose, Toggle } from "../parts/parts.tsx";
 import { useHighlighter } from "../utils/code.ts";
+import { cx } from "../utils/format.ts";
 
 type Part = string | { node: ReactNode };
 type Stage = { re: RegExp; render: (m: RegExpExecArray, next: (text: string) => ReactNode[]) => Part[] };
@@ -149,7 +154,7 @@ function listAt(lines: string[], from: number, key: number): { node: ReactNode; 
     // A checklist item ("- [ ] …", "- [x] …"): its box, ticked or not. It's a record, so it can't be clicked.
     const box = text.match(/^\[([ xX])\]\s+(.*)$/);
     items.push(box
-      ? <li key={items.length} className="md-task"><input type="checkbox" checked={box[1] !== " "} readOnly disabled aria-label={box[1] !== " " ? "Done" : "Not done"} /> {inline(box[2])}{below}</li>
+      ? <li key={items.length} className="md-task"><Toggle label="" checked={box[1] !== " "} readOnly disabled aria-label={box[1] !== " " ? "Done" : "Not done"} /> {inline(box[2])}{below}</li>
       : <li key={items.length}>{inline(text)}{below}</li>);
     let j = i;
     while (j < lines.length && blank(lines[j])) j++;
@@ -158,20 +163,17 @@ function listAt(lines: string[], from: number, key: number): { node: ReactNode; 
   return { node: ordered ? <ol key={key} start={start !== 1 ? start : undefined}>{items}</ol> : <ul key={key}>{items}</ul>, next: i };
 }
 
-// A code block, with a copy button in its corner (shown on hover and when the keyboard reaches
-// it) that copies exactly the code: what's between the fences, nothing added. It's coloured by
-// the language its fence names once the closing fence has come in; while it's still arriving it
-// stays plain, so a reply typing out code isn't re-coloured at every word.
+// A code block: the catalog's, with its language and a Copy button in its head (shown on hover and
+// when the keyboard reaches it) that copies exactly the code: what's between the fences, nothing
+// added. It's coloured by the language its fence names once the closing fence has come in; while
+// it's still arriving it stays plain, so a reply typing out code isn't re-coloured at every word.
 const CodeBlock = memo(function CodeBlock({ code, lang, closed }: { code: string; lang: string; closed: boolean }) {
   const highlighter = useHighlighter(closed && !!lang.trim());
   const coloured = useMemo(() => (closed && highlighter ? highlighter.colourSnippet(code, lang) : null), [code, lang, closed, highlighter]);
   return (
-    <div className="code-block">
-      {coloured !== null
-        ? <pre><code className="hljs" data-lang={lang} dangerouslySetInnerHTML={{ __html: coloured }} /></pre>
-        : <pre><code>{code}</code></pre>}
-      <CopyButton className="icon-btn code-copy" text={code} label="Copy the code" />
-    </div>
+    <CodeBlockPart lang={lang || undefined} copyLabel="Copy the code" code={coloured !== null ? <code className="hljs" data-lang={lang} dangerouslySetInnerHTML={{ __html: coloured }} /> : undefined}>
+      {code}
+    </CodeBlockPart>
   );
 });
 
@@ -264,5 +266,5 @@ function blocks(lines: string[]): ReactNode[] {
 
 export const Markdown = memo(function Markdown({ text, className, style }: { text: string; className?: string; style?: CSSProperties }) {
   const body = useMemo(() => renderMarkdown(text), [text]);
-  return <div className={className ? `md ${className}` : "md"} style={style}>{body}</div>;
+  return <Prose className={cx("md", className)} style={style}>{body}</Prose>;
 });

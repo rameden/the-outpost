@@ -13,6 +13,7 @@ import type { CampState } from "../types/camp.ts";
 import { Confirm } from "./Confirm.tsx";
 
 import { w } from "../utils/words.ts";
+import { Banner, Breadcrumb, Button, Choices, EmptyState, Field, Input, LinkButton, Plate, PlateBody, TextArea } from "../parts/parts.tsx";
 const sections = () => [
   ["facts", "Facts", `What you told the ${w("crew")} or decided. Treated as true.`],
   ["notes", "Notes", `What the ${w("crew")} found, with sources. Treated as claims.`],
@@ -42,17 +43,17 @@ export function WikiHome({ S, open, onOpen: setOpen, refresh, embedded }: { S: C
   if (open && writing === "edit") return <WikiEditor page={pages.find((p) => p.path === open) ?? { path: open, section: open.includes("/facts/") ? "facts" : "notes", summary: "", updated: "" }} onCancel={() => setWriting(null)} onSaved={saved} />;
   if (open) return <WikiRead path={open} known={pages.find((p) => p.path === open)} onBack={() => setOpen(null)} onEdit={() => setWriting("edit")} onRemoved={() => { refresh?.(); setOpen(null); }} />;
   return (
-    <div className={embedded ? "wiki-page wiki-embedded" : "feed proj-page wiki-page"}>
+    <div className={embedded ? "wiki-page wiki-embedded" : "feed pc-dock-feed proj-page wiki-page"}>
       <header className="proj-head">
         <div>
           {!embedded && <h2>Wiki</h2>}
           <div className="meta">{pages.length} {plural(pages.length, "page")} · what the {w("camp")} knows between conversations. The {w("crew")} reads the list of these at the start of every run, and opens the ones that bear on the work.</div>
         </div>
-        <div className="proj-actions"><button type="button" className="btn small primary" title={`Write a page yourself: something the ${w("crew")} should know from now on`} onClick={() => setWriting("new")}><span aria-hidden="true">＋ </span>New page</button></div>
+        <div className="proj-actions"><Button small variant="primary" icon="plus" title={`Write a page yourself: something the ${w("crew")} should know from now on`} onClick={() => setWriting("new")}>New page</Button></div>
       </header>
-      {pages.length > 0 && <input aria-label="Narrow the wiki" className="hist-search" placeholder="Narrow by name or words…" value={words} onChange={(ev) => setWords(ev.target.value)} />}
-      {!pages.length && <div className="hist-empty">The wiki is empty. Facts you share and findings the {w("crew")} brings back are saved here, as Markdown files in camp/wiki/. <button type="button" className="linkish" onClick={() => setWriting("new")}>Write the first page</button></div>}
-      {pages.length > 0 && !shown.length && <div className="hist-empty">Nothing matches. <button type="button" className="linkish" onClick={() => setWords("")}>Show them all</button></div>}
+      {pages.length > 0 && <Input aria-label="Narrow the wiki" className="wiki-search" placeholder="Narrow by name or words…" value={words} onChange={(ev) => setWords(ev.target.value)} />}
+      {!pages.length && <EmptyState no="WIKI 00" title="The wiki is empty" action={<Button icon="plus" onClick={() => setWriting("new")}>Write the first page</Button>}>Facts you share and findings the {w("crew")} brings back are saved here, as Markdown files in camp/wiki/.</EmptyState>}
+      {pages.length > 0 && !shown.length && <EmptyState quiet title="Nothing matches."><LinkButton icon={false} inherit onClick={() => setWords("")}>Show them all</LinkButton></EmptyState>}
       {pages.length > 0 && sections().map(([section, title, blurb]) => {
         const list = shown.filter((p) => p.section === section);
         if (words.trim() && !list.length) return null;
@@ -61,15 +62,17 @@ export function WikiHome({ S, open, onOpen: setOpen, refresh, embedded }: { S: C
             <div className="section-label">{title} · {list.length}</div>
             <div className="meta wiki-blurb">{blurb}</div>
             {!list.length ? <div className="meta">Nothing yet.</div> : (
-              <div className="proj-grid">
+              <ul className="plate-grid">
                 {list.map((p) => (
-                  <button key={p.path} type="button" className="proj-card" aria-label={`${nameOf(p.path)}: ${p.summary}`} onClick={() => setOpen(p.path)}>
-                    <b>{nameOf(p.path)}</b>
-                    <span className="proj-card-desc">{p.summary || "No summary."}</span>
-                    <span className="meta">{p.updated ? `updated ${dayOrText(p.updated)}` : section}</span>
-                  </button>
+                  <li key={p.path}>
+                    <Plate className="plate-opens proj-plate"
+                      title={<LinkButton icon={false} inherit className="opens-title" aria-label={`${nameOf(p.path)}: ${p.summary}`} onClick={() => setOpen(p.path)}>{nameOf(p.path)}</LinkButton>}
+                      foot={<span className="pc-meta">{p.updated ? `updated ${dayOrText(p.updated)}` : section}</span>}>
+                      <PlateBody><span className="proj-card-desc">{p.summary || "No summary."}</span></PlateBody>
+                    </Plate>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </section>
         );
@@ -109,40 +112,35 @@ function WikiEditor({ page, onCancel, onSaved }: { page?: Page; onCancel: () => 
     catch (e) { setError(errorText(e)); setBusy(false); }
   }
   return (
-    <form className="feed proj-page wiki-page wiki-edit" aria-label={page ? `Edit ${name}` : "A new wiki page"} onSubmit={save}>
+    <form className="feed pc-dock-feed proj-page wiki-page wiki-edit" aria-label={page ? `Edit ${name}` : "A new wiki page"} onSubmit={save}>
       <header className="proj-head">
         <div>
           <h2>{page ? <>Edit {name}</> : "A new wiki page"}</h2>
           <div className="meta">{page ? <code>{page.path}</code> : name ? <>It'll be kept as <code>camp/wiki/{section}/{name}.md</code></> : `Something the ${w("crew")} should know from now on.`}</div>
         </div>
         <div className="proj-actions">
-          <button type="button" className="btn small" disabled={busy} onClick={onCancel}>Cancel</button>
-          <button type="submit" className="btn small primary" disabled={busy || !loaded || !text.trim() || !summary.trim() || !name}>{busy ? "Saving…" : page ? "Save" : "Add the page"}</button>
+          <Button small disabled={busy} onClick={onCancel}>Cancel</Button>
+          <Button small variant="primary" type="submit" disabled={busy || !loaded || !text.trim() || !summary.trim() || !name}>{busy ? "Saving…" : page ? "Save" : "Add the page"}</Button>
         </div>
       </header>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
       {!page && (
         <>
-          <label className="field">Title<input aria-label="Title" value={title} maxLength={90} autoFocus placeholder="Release process" onChange={(ev) => setTitle(ev.target.value)} /></label>
-          <div className="wiki-kinds" role="radiogroup" aria-label="What kind of page">
-            {sections().map(([id]) => (
-              <label key={id} className={section === id ? "wizard-pick on" : "wizard-pick"}>
-                <input type="radio" name="wiki-kind" checked={section === id} onChange={() => setSection(id)} />
-                <span><b>{id === "facts" ? "A fact" : "A note"}</b><small>{id === "facts" ? `Something you're telling the ${w("crew")} or have decided. They treat it as true.` : "Something found or read, worth keeping. They treat it as a claim to weigh: say where it came from."}</small></span>
-              </label>
-            ))}
-          </div>
+          <Field label="Title"><Input aria-label="Title" value={title} maxLength={90} autoFocus placeholder="Release process" onChange={(ev) => setTitle(ev.target.value)} /></Field>
+          <Choices name="What kind of page" value={section} onChange={setSection} options={[
+            { id: "facts", label: "A fact", help: `Something you're telling the ${w("crew")} or have decided. They treat it as true.` },
+            { id: "notes", label: "A note", help: "Something found or read, worth keeping. They treat it as a claim to weigh: say where it came from." },
+          ]} />
         </>
       )}
-      <label className="field">Summary
-        <input aria-label="Summary" value={summary} maxLength={140} placeholder="One line: what this page is about" onChange={(ev) => setSummary(ev.target.value)} />
-        <span className="field-hint">The {w("crew")} sees this line in the list at the start of every run. It's how they decide whether to open the page.</span>
-      </label>
-      <label className="field">The page
+      <Field label="Summary" hint={<>The {w("crew")} sees this line in the list at the start of every run. It's how they decide whether to open the page.</>}>
+        <Input aria-label="Summary" value={summary} maxLength={140} placeholder="One line: what this page is about" onChange={(ev) => setSummary(ev.target.value)} />
+      </Field>
+      <Field label="The page">
         {loaded
-          ? <textarea className="wiki-text" aria-label="The page" value={text} rows={16} spellCheck placeholder={"Markdown. Keep it to one topic.\n\n- What's true\n- What to do about it"} onChange={(ev) => setText(ev.target.value)} />
-          : <div className="meta">Opening…</div>}
-      </label>
+          ? <TextArea className="wiki-text" aria-label="The page" value={text} rows={16} spellCheck placeholder={"Markdown. Keep it to one topic.\n\n- What's true\n- What to do about it"} onChange={(ev) => setText(ev.target.value)} />
+          : <div className="pc-meta">Opening…</div>}
+      </Field>
     </form>
   );
 }
@@ -162,26 +160,27 @@ function WikiRead({ path, known, onBack, onEdit, onRemoved }: { path: string; kn
     return () => { gone = true; };
   }, [path]);
   return (
-    <div className="feed proj-page wiki-page">
+    <div className="feed pc-dock-feed proj-page wiki-page">
       <header className="proj-head">
         <div>
-          <h2><button type="button" className="linkish wiki-back" onClick={onBack}>Wiki</button> <span aria-hidden="true">›</span> {nameOf(path)}</h2>
+          <Breadcrumb label="Where this page is" items={[{ label: "Wiki", onClick: onBack }, { label: nameOf(path) }]} />
+          <h2>{nameOf(path)}</h2>
           <div className="meta">{known ? `${known.section === "facts" ? "A fact: treated as true" : "A note: treated as a claim"}${known.updated ? ` · updated ${dayOrText(known.updated)}` : ""} · ` : ""}<code>{path}</code></div>
         </div>
         <div className="proj-actions">
-          <button type="button" className="btn small" onClick={onBack}>← All pages</button>
-          <button type="button" className="btn small" disabled={page?.text == null} onClick={onEdit}>Edit</button>
-          <button type="button" className="btn small danger" onClick={() => setAsking(true)}>Delete</button>
+          <Button small icon="back" onClick={onBack}>All pages</Button>
+          <Button small disabled={page?.text == null} onClick={onEdit}>Edit</Button>
+          <Button small variant="danger" onClick={() => setAsking(true)}>Delete</Button>
         </div>
       </header>
-      {gone && <div className="form-error" role="alert">{gone}</div>}
+      {gone && <Banner tone="bad" title={gone} />}
       <Presence>{asking && (
         <Confirm title={`Delete ${nameOf(path)}?`} action="Delete the page" danger onConfirm={remove} onCancel={() => setAsking(false)}>
           <p>The file <code>{path}</code> is deleted, and the {w("crew")} stops seeing it from their next run. It can't be brought back from here.</p>
         </Confirm>
       )}</Presence>
       <section className="proj-about">
-        {page?.error ? <div className="form-error" role="alert">{page.error}</div> : page?.text != null ? <Markdown text={stripFrontmatter(page.text)} /> : <div className="meta">Opening…</div>}
+        {page?.error ? <Banner tone="bad" title={page.error} /> : page?.text != null ? <Markdown text={stripFrontmatter(page.text)} /> : <div className="meta">Opening…</div>}
       </section>
     </div>
   );
