@@ -8,11 +8,9 @@ import { Button, Chip, EmptyState, LinkButton, Pill } from "../parts/parts.tsx";
 import { OutpostSystem } from "../components/OutpostSystem.tsx";
 import { motionOK } from "../utils/motion.ts";
 import { MergedWork } from "./context/MergedWork.tsx";
-import { Detail } from "./context/Detail.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
 import { Resend, type ResendFrom } from "./context/Resend.tsx";
 import { cardsFor, type Past, type View } from "./conversation.ts";
-import type { FeedDetail } from "./condense.ts";
 import { worksInRepo, type FeedNode } from "./reducer.ts";
 import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { FindingsNow } from "./context/FindingsNow.tsx";
@@ -63,9 +61,8 @@ const NO_MERGED: ReadonlySet<string> = new Set();
 // plain: a blank page outside any project, where a message is a plain chat with a model.
 // stopInBox: the run whose Stop is the message box's button.
 // project: the conversation's project (a changed first message starts a new conversation there).
-export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_PAST, reading, waiting, plain, stopInBox, detail = "condensed", project, merged = NO_MERGED }: {
+export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_PAST, reading, waiting, plain, stopInBox, project, merged = NO_MERGED }: {
   store: FeedStore; onReply: OnReply; onExample: (text: string) => void; view?: View; past?: FeedNode[]; reading?: Omit<Past, "items">; waiting?: string; plain?: boolean; stopInBox?: string;
-  detail?: FeedDetail; // condensed (behind-the-scenes work folded) or detailed (every line)
   project?: string;
   merged?: ReadonlySet<string>; // worktrees (by path) whose pull request is merged
 }) {
@@ -191,7 +188,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
         </div>
       )}{view.kind === "all" && older.full && (
         <div className="meta feed-older" role="status">This page shows {OLDER_KEEP_RUNS} older runs at most. Earlier ones are in History, by conversation.</div>
-      )}<Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider></>}
+      )}<StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></>}
     </div>
     {away && items.length > 0 && (
       <div className="jump-latest">

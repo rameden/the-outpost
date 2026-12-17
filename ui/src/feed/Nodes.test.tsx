@@ -284,7 +284,7 @@ test("Copy under a finished answer copies the answer's Markdown source", async (
   expect(within(card("How do I rebase?")).getByRole("button", { name: "Copy" })).toBeTruthy();
 });
 
-test("a crew member on a page: a row under the stretch of calls while their latest call is the browser's, in either amount of detail", () => {
+test("a crew member on a page: a row under the stretch of calls while their latest call is the browser's", () => {
   URL.createObjectURL = () => "blob:shot";
   URL.revokeObjectURL = () => {};
   const store = createFeedStore();
@@ -305,9 +305,9 @@ test("a crew member on a page: a row under the stretch of calls while their late
   expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
   view.unmount();
 
-  render(<Feed store={store} detail="detailed" onReply={() => {}} onExample={() => {}} />);
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, { type: "tool", ...pilot, tool: "browser_click", input: "ref_2", tab: "T1", expeditionId: "b1" });
-  fireEvent.click(card("Check the page").querySelector<HTMLElement>("button.pc-qrow__row")!); // closed under Detailed too
+  fireEvent.click(card("Check the page").querySelector<HTMLElement>("button.pc-qrow__row")!);
   expect(card("Check the page").querySelectorAll(".lg-act")).toHaveLength(5);
   expect(card("Check the page").querySelector(".pc-qrow .browsing")).toBeTruthy(); // under the stretch's lines
   expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();

@@ -186,7 +186,7 @@ test("a command with no safe pattern to offer (or an emptied one) only offers th
   expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
 });
 
-test("condensed (the default) folds a stretch of tool calls into one row that opens to every call; detailed starts it closed as well", () => {
+test("condensed (the default) folds a stretch of tool calls into one row that opens to every call", () => {
   const calls = (store: ReturnType<typeof createFeedStore>) => send(store,
     { type: "expedition_start", id: "exp-c", task: "Dig in", source: "user" },
     { type: "tool", ...qm, tool: "read_file", input: '{"path":"a.ts"}', expeditionId: "exp-c" },
@@ -195,7 +195,7 @@ test("condensed (the default) folds a stretch of tool calls into one row that op
     { type: "tool", ...qm, tool: "bash", input: '{"command":"ls"}', expeditionId: "exp-c" },
   );
   const store = createFeedStore();
-  const { unmount } = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   calls(store);
   // The newest thing in a run that's going is closed all the same, and so it stays once the run moves on to its reply.
   const head = screen.getByRole("button", { name: /Read 2 files, 1 search, ran 1 command/ });
@@ -210,17 +210,6 @@ test("condensed (the default) folds a stretch of tool calls into one row that op
   expect(screen.queryByText('{"path":"a.ts"}')).toBeNull();
   fireEvent.click(head);
   expect(screen.getByText('{"path":"a.ts"}')).toBeTruthy();
-  unmount();
-
-  const shown = createFeedStore();
-  render(<Feed store={shown} onReply={() => {}} onExample={() => {}} detail="detailed" />);
-  calls(shown);
-  send(shown, { type: "text", ...qm, text: "Found it", expeditionId: "exp-c" });
-  // Detailed starts it closed too, and shows every call once it's opened.
-  expect(screen.getByRole("button", { name: /Read 2 files/ }).getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText('{"path":"b.ts"}')).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Read 2 files/ }));
-  expect(screen.getByText('{"path":"b.ts"}')).toBeTruthy();
 });
 
 test("what you said to a run shows in it, and Resume and a worktree's Commit each post to the right place", async () => {

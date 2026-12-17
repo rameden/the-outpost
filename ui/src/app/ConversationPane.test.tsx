@@ -26,9 +26,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function show(o: Partial<ConversationPaneProps> = {}) {
   const store = createFeedStore();
-  const fns = { setView: vi.fn(), patch: vi.fn(), setDetail: vi.fn(), onStatus: vi.fn(), onOpenTicket: vi.fn() };
+  const fns = { setView: vi.fn(), patch: vi.fn(), onStatus: vi.fn(), onOpenTicket: vi.fn() };
   const props: ConversationPaneProps = {
-    S: camp(), store, view: { kind: "conversation", id: "c1" }, project: undefined, conversation: conv(), past: { items: [], state: "loaded", retry: () => {} }, liveRun: undefined, detail: "condensed",
+    S: camp(), store, view: { kind: "conversation", id: "c1" }, project: undefined, conversation: conv(), past: { items: [], state: "loaded", retry: () => {} }, liveRun: undefined,
     showStatus: false, worktrees: [], mergedPaths: new Set(), running: false, stepLooks: 0, stepChanged: vi.fn(), onShowRepos: vi.fn(),
     onReply: vi.fn(), onExample: vi.fn(), ...fns, ...o,
   };
@@ -75,21 +75,22 @@ test("a Linear issue opens from Linear, when Linear is connected", () => {
   expect(screen.queryByRole("button", { name: "ENG-12" })).toBeNull();
 });
 
-test("the switch shows which of Condensed, Detailed and Status is on, and changes it", () => {
-  const { setDetail, onStatus } = show({ detail: "detailed" });
+test("the switch is the conversation's Log and its Status: it shows which is on, and changes it", () => {
+  const { onStatus } = show();
   const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
-  expect([pressed("Condensed"), pressed("Detailed"), pressed("Status")]).toEqual(["false", "true", "false"]);
-  fireEvent.click(screen.getByRole("button", { name: "Condensed" }));
-  expect(setDetail).toHaveBeenCalledWith("condensed");
+  expect([pressed("Log"), pressed("Status")]).toEqual(["true", "false"]);
+  expect(screen.queryByRole("button", { name: /Condensed|Detailed/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Status" }));
   expect(onStatus).toHaveBeenCalledWith("c1");
 });
 
-test("on Status, only Status is pressed and its figures take the place of the thread", () => {
-  show({ showStatus: true, detail: "detailed" });
-  expect(["Condensed", "Detailed", "Status"].map((n) => screen.getByRole("button", { name: n }).getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+test("on Status, only Status is pressed and its figures take the place of the thread; Log goes back", () => {
+  const { onStatus } = show({ showStatus: true });
+  expect(["Log", "Status"].map((n) => screen.getByRole("button", { name: n }).getAttribute("aria-pressed"))).toEqual(["false", "true"]);
   expect(screen.getByTestId("status").textContent).toBe("c1 1:done");
   expect(screen.queryByTestId("feed")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Log" }));
+  expect(onStatus).toHaveBeenCalledWith(null); // back to its log
 });
 
 test("there is no switch, strip or Status without a conversation", () => {

@@ -1,6 +1,6 @@
 // What a step that's still out is doing, on one line under its row while the row is closed (the
 // catalog's QuestRow `doing` line, drawn here so it can fold away when the step ends): the last
-// thing it said and the call it's on now, with how long it has been on it. Condensed keeps a
+// thing it said and the call it's on now, with how long it has been on it. The log keeps a
 // step that's out closed, and a closed row said only "working" and a clock, so a step that made
 // calls for twenty minutes looked like one that had hung. The line moves as the step works (a new
 // call, a new word from it) and counts up between them. It is one line however long the step

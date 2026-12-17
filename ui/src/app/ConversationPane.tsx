@@ -4,7 +4,6 @@
 import { useCallback } from "react";
 import { Button, Segmented, Tag } from "../parts/parts.tsx";
 import { complain } from "../components/StatusLine.tsx";
-import type { FeedDetail } from "../feed/condense.ts";
 import type { Past, View } from "../feed/conversation.ts";
 import { Feed } from "../feed/Feed.tsx";
 import { WorkStrip, type Place } from "../feed/NextStep.tsx";
@@ -27,10 +26,8 @@ export type ConversationPaneProps = {
   conversation: Conversation | undefined;
   past: Past; // its earlier runs, read back from history, and how that read is going
   liveRun: string | undefined;
-  detail: FeedDetail;
-  setDetail: (d: FeedDetail) => void;
   showStatus: boolean; // its figures in place of its thread
-  onStatus: (conversation: string) => void;
+  onStatus: (conversation: string | null) => void; // null: back to its log
   worktrees: Place[];
   mergedPaths: Set<string>;
   running: boolean; // the conversation has a run out right now
@@ -42,7 +39,7 @@ export type ConversationPaneProps = {
   onOpenTicket: (t: TicketAt) => void;
 };
 
-export function ConversationPane({ S, store, view, setView, patch, project, conversation, past, liveRun, detail, setDetail, showStatus, onStatus, worktrees, mergedPaths, running, stepLooks, stepChanged, onShowRepos, onReply, onExample, onOpenTicket }: ConversationPaneProps) {
+export function ConversationPane({ S, store, view, setView, patch, project, conversation, past, liveRun, showStatus, onStatus, worktrees, mergedPaths, running, stepLooks, stepChanged, onShowRepos, onReply, onExample, onOpenTicket }: ConversationPaneProps) {
   // The ticket it's working on in Jira or Linear, if it was started from one.
   const theirs: TicketAt | null = conversation?.jira ? { key: conversation.jira, tracker: "jira" } : conversation?.linear ? { key: conversation.linear, tracker: "linear" } : null;
   const heading = view.kind === "all" ? "All runs" : view.kind === "new" ? "New conversation" : conversation?.title ?? "Conversation";
@@ -80,11 +77,10 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
           </span>
         )}
         {conversation && (
-          <Segmented links label="How much of the work to show" value={showStatus ? "status" : detail}
-            onChange={(v: FeedDetail | "status") => { if (v === "status") onStatus(conversation.id); else setDetail(v); }}
+          <Segmented links label="What to show of this conversation" value={showStatus ? "status" : "log"}
+            onChange={(v: "log" | "status") => onStatus(v === "status" ? conversation.id : null)}
             options={[
-              { value: "condensed", label: <span title="Fold tool calls and answered commands into one line each">Condensed</span> },
-              { value: "detailed", label: <span title="Show every tool call, command and approval">Detailed</span> },
+              { value: "log", label: <span title="What was said and what the crew did">Log</span> },
               { value: "status", label: <span title="This conversation's cost, time, tokens and what fills its context">Status</span> },
             ]} />
         )}
@@ -97,7 +93,7 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
           refresh={stepLooks} onChanged={stepChanged} onShowRepos={onShowRepos} />
       )}
       {showStatus && conversation ? <ThreadStatus thread={conversation.id} version={`${conversation.expeditions.length}:${conversation.status}`} /> :
-      <Feed key={S?.pack /* its cards are memoised: a new pack draws them again in its words */} store={store} onReply={onReply} onExample={onExample} view={view} past={past.items} reading={past} waiting={waiting} plain={plainPage} stopInBox={view.kind === "conversation" ? liveRun : undefined} detail={detail}
+      <Feed key={S?.pack /* its cards are memoised: a new pack draws them again in its words */} store={store} onReply={onReply} onExample={onExample} view={view} past={past.items} reading={past} waiting={waiting} plain={plainPage} stopInBox={view.kind === "conversation" ? liveRun : undefined}
         project={project && project.id !== "general" ? project.id : undefined} merged={mergedPaths} />}
     </>
   );

@@ -1,13 +1,9 @@
 // The condensed feed: the behind-the-scenes work (tool calls, commands that were answered, the
 // model being picked) folds into one line per stretch, saying what it added up to ("Read 9 files,
 // ran 3 commands"). What you'd read or act on (messages, quests, the plan, files written, open
-// approvals, notices) stays where it was. Detailed shows every line, as it always did.
+// approvals, notices) stays where it was.
 
 import type { AskNode, FeedNode } from "./reducer.ts";
-
-export type FeedDetail = "condensed" | "detailed";
-export const DETAIL_KEY = "camp-feed-detail";
-export const parseDetail = (saved: string | null): FeedDetail => (saved === "detailed" ? "detailed" : "condensed");
 
 // A stretch of behind-the-scenes lines, drawn as one.
 export type StepsNode = { kind: "steps"; id: string; nodes: FeedNode[] };

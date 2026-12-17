@@ -1,4 +1,4 @@
-// A conversation's Status tab (beside Condensed and Detailed): what its runs cost and took, who did
+// A conversation's Status tab (beside its Log): what its runs cost and took, who did
 // the work and on which models, the tools they used, and what fills its latest run's context.
 // The figures come from the quest log and the saved transcripts (src/services/reports/threadstats.service.ts).
 
