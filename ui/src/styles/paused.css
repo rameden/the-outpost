@@ -15,5 +15,5 @@
 
 /* Inbox: keep all or dismiss all of the memory suggestions shown. */
 .inbox-all { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 8px; }
-.inbox-all .form-error { flex-basis: 100%; }
+.inbox-all .pc-banner { flex-basis: 100%; }
 
