@@ -40,7 +40,8 @@ test("a crew member's Markdown output opens laid out to read: headings, a checkl
   const onClose = vi.fn(), onMention = vi.fn();
   render(<FileViewer root={{ link: "@camp" }} rel="agents/scribe/outputs/MP-745-revised.md" onClose={onClose} onMention={onMention} />);
   const fly = await screen.findByRole("dialog", { name: "camp/agents/scribe/outputs/MP-745-revised.md" });
-  expect(fly.className).toBe("drawer file-view");
+  expect(fly.getAttribute("data-side")).toBe("right"); // a sheet from the right edge, held modal
+  expect(fly.getAttribute("aria-modal")).toBe("true");
   await waitFor(() => expect(within(fly).getByRole("heading", { level: 1 }).textContent).toBe("MP-745: Share entire thread"));
   expect(gets[0]).toBe("/api/tree/file?link=%40camp&path=agents%2Fscribe%2Foutputs%2FMP-745-revised.md");
   // Front matter is a small table of its own, not a rule and a run-on line.
@@ -59,7 +60,7 @@ test("a crew member's Markdown output opens laid out to read: headings, a checkl
   // Read / Source, and no Changes: the camp's own files aren't compared against a commit.
   expect(screen.getAllByRole("tab").map((t) => `${t.textContent}${t.getAttribute("aria-selected") === "true" ? " *" : ""}`)).toEqual(["Read *", "Source"]);
   fireEvent.click(screen.getByRole("tab", { name: "Source" }));
-  expect(fly.querySelector(".file-code")?.textContent).toContain("| Require password | on |");
+  expect((within(fly).getByRole("textbox") as HTMLTextAreaElement).value).toContain("| Require password | on |");
   expect(fly.querySelector(".file-page")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Mention in message" }));
@@ -72,12 +73,12 @@ test("sent to a line of a Markdown file, it opens on the source at that line; ot
   text = "# Notes\none\ntwo\n";
   const { unmount } = render(<FileViewer root={{ link: "demo" }} rel="docs/notes.md" line={2} onClose={() => {}} onMention={() => {}} />);
   const fly = await screen.findByRole("dialog");
-  await waitFor(() => expect(fly.querySelector(".file-mark")).not.toBeNull());
+  await waitFor(() => expect(fly.querySelector(".pc-editor__mark")).not.toBeNull());
   expect(screen.getAllByRole("tab").map((t) => `${t.textContent}${t.getAttribute("aria-selected") === "true" ? " *" : ""}`)).toEqual(["Read", "Source *", "Changes"]);
   unmount();
   text = "export const a = 1;\n";
   render(<FileViewer root={{ link: "demo" }} rel="src/a.ts" onClose={() => {}} onMention={() => {}} />);
-  await waitFor(() => expect(screen.getByRole("dialog").querySelector(".file-code")).not.toBeNull());
+  await waitFor(() => expect(screen.getByRole("dialog").querySelector(".pc-editor__text")).not.toBeNull());
   expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["File", "Changes"]);
 });
 
@@ -103,7 +104,7 @@ test("the page around it redrawing (a new onClose each time) doesn't read the fi
   text = "export const a = 1;\n";
   const viewer = (onClose = () => {}) => <FileViewer root={{ link: "demo" }} rel="src/a.ts" onClose={onClose} onMention={() => {}} />;
   const { rerender } = render(viewer());
-  await waitFor(() => expect(screen.getByRole("dialog").querySelector(".file-code")).not.toBeNull());
+  await waitFor(() => expect(screen.getByRole("dialog").querySelector(".pc-editor__text")).not.toBeNull());
   expect(gets.length).toBe(1);
   for (let i = 0; i < 5; i++) rerender(viewer());
   expect(gets.length).toBe(1);
@@ -222,15 +223,20 @@ test("the camp's own files are read, not edited", async () => {
   text = "plain\n";
   render(<FileViewer root={{ link: "@camp" }} rel="agents/scribe/outputs/notes.txt" onClose={() => {}} onMention={() => {}} />);
   const fly = await screen.findByRole("dialog");
-  await waitFor(() => expect(fly.querySelector(".file-code")?.textContent).toBe("plain"));
-  expect(screen.queryByRole("textbox")).toBeNull();
+  // Read only: the text is in a box that takes no typing, labelled with the file, not "Edit …".
+  const box = await within(fly).findByRole("textbox", { name: "agents/scribe/outputs/notes.txt" }) as HTMLTextAreaElement;
+  expect(box.value).toBe("plain\n");
+  expect(box.readOnly).toBe(true);
+  expect(screen.queryByRole("textbox", { name: /^Edit / })).toBeNull();
 });
 
 test("in a browser that isn't on the camp's own machine, a file is read and not edited", async () => {
   campWith("const a = 1;\n");
   render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" away onClose={() => {}} onMention={() => {}} />);
   const fly = await screen.findByRole("dialog");
-  await waitFor(() => expect(fly.querySelector(".file-code")?.textContent).toBe("const a = 1;"));
-  expect(screen.queryByRole("textbox")).toBeNull();
+  const box = await within(fly).findByRole("textbox", { name: "src/app.ts" }) as HTMLTextAreaElement;
+  expect(box.value).toBe("const a = 1;\n");
+  expect(box.readOnly).toBe(true);
+  expect(screen.queryByRole("textbox", { name: /^Edit / })).toBeNull();
   expect(fly.textContent).toContain("Files are edited on the camp's own machine.");
 });

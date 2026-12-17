@@ -9,13 +9,13 @@
 //
 // It starts at 30% of the drawer's height: drag the line above it to change that. Its header
 // folds it down to a rail along the bottom of the drawer, which says how many files changed and
-// how (a count beside each kind's square: the drawer is too narrow to spell it out, so the words
+// how (a count beside each kind's letter: the drawer is too narrow to spell it out, so the words
 // are in its tooltip), and opens it again. Both are remembered. The button at the rail's end (and
 // in the section's header) opens every change in a window of its own (FilesView.tsx).
 
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { cx } from "../utils/format.ts";
+import { ChangedFiles, IconButton, Input, Rail, type ChangedFile } from "../parts/parts.tsx";
 import { DrawerHead, Icon } from "./bits.tsx";
 import { refOf, type FileRoot } from "./Files.tsx";
 
@@ -41,17 +41,24 @@ function rememberedShare(): number {
   return n >= MIN_SHARE && n <= MAX_SHARE ? n : DEFAULT_SHARE;
 }
 
-// What happened to a file, as a small square: a plus (new), a dot (modified), a minus (deleted).
-// quiet: decoration beside a count that's already put in words elsewhere.
-export function Mark({ mark, quiet = false }: { mark: string; quiet?: boolean }) {
-  return (
-    <svg className={cx("ch-mark", `ch-${mark}`)} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-      {...(quiet ? { "aria-hidden": true } : { role: "img", "aria-label": WHAT[mark] ?? "Changed" })}>
-      {!quiet && <title>{WHAT[mark] ?? "Changed"}</title>}
-      <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="3" />
-      {mark === "M" ? <circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none" /> : <path d={mark === "D" ? "M5 8h6" : "M8 5v6M5 8h6"} />}
-    </svg>
-  );
+// What happened to a file, as ChangedFiles says it: added (a new file, or one git doesn't know yet),
+// removed, or changed.
+export const stateOf = (mark: string): ChangedFile["state"] => (mark === "D" ? "removed" : mark === "A" || mark === "U" ? "added" : "changed");
+// The same as its letter beside a count (A, D or M, in ChangedFiles' colours): decoration, since the
+// count's words are said elsewhere.
+export function Letter({ mark }: { mark: string }) {
+  const state = stateOf(mark);
+  return <span className="ch-letter" data-state={state} aria-hidden="true">{state === "added" ? "A" : state === "removed" ? "D" : "M"}</span>;
+}
+
+// A path as a row shows it: the folder it's in (dimmed, and the first thing to give way when there
+// isn't room), then its name.
+export function PathName({ path }: { path: string }) {
+  const folder = path.endsWith("/");
+  const clean = path.replace(/\/$/, "");
+  const cut = clean.lastIndexOf("/");
+  const dir = cut < 0 ? "" : clean.slice(0, cut), name = clean.slice(cut + 1) + (folder ? "/" : "");
+  return <>{dir && <span className="ch-dir">{dir}</span>}<span className="ch-name">{dir && <i>/</i>}{name}</span></>;
 }
 
 // onOpen: a file, at what changed in it. onReveal: a new folder, opened in the tree above.
@@ -102,25 +109,42 @@ export function Changes({ changes, onOpen, onReveal, onMention, onShowAll }: {
   }
 
   const all = onShowAll && (
-    <button type="button" className="icon-btn changes-all" aria-haspopup="dialog" aria-label="See every change" title="See every change, with its diff" onClick={onShowAll}>
-      <Icon name="expand" />
-    </button>
+    <IconButton icon="expand" className="changes-all" aria-haspopup="dialog" label="See every change" title="See every change, with its diff" onClick={onShowAll} />
   );
   if (!open) {
     return (
       <div className="changes-rail-row">
-        <button type="button" className="zone-rail changes-rail" aria-expanded="false" aria-label={`Show the changed files (${summary})`} title={`${summary}\n\nShow the changed files.`} onClick={toggle}>
-          <Icon name="diff" /><span>Changes</span>
-          <span className="rail-counts">
-            <b>{changes.length}</b>
-            {changeCounts(changes).map((k) => <i key={k.mark}><Mark mark={k.mark} quiet />{k.n}</i>)}
-          </span>
-        </button>
+        <Rail side="flat" icon="diff" className="changes-rail" aria-label={`Show the changed files (${summary})`} title={`${summary}\n\nShow the changed files.`} onClick={toggle}
+          count={changes.length} label={<>Changes<span className="rail-counts">{changeCounts(changes).map((k) => <i key={k.mark}><Letter mark={k.mark} />{k.n}</i>)}</span></>} />
         {all}
       </div>
     );
   }
-  let lastRoot = "";
+  // With more than one folder on show, each folder's changes are a list under its name.
+  const groups: { key: string; root: FileRoot; files: Change[] }[] = [];
+  for (const c of shown) {
+    const key = `${c.root.link}|${c.root.path ?? ""}`;
+    if (groups.at(-1)?.key !== key) groups.push({ key, root: c.root, files: [] });
+    groups.at(-1)!.files.push(c);
+  }
+  const byKey = new Map(shown.map((c) => [`${c.root.link}|${c.root.path ?? ""}\n${c.path}`, c]));
+  const pick = (key: string) => {
+    const c = byKey.get(key);
+    if (!c || c.mark === "D") return;
+    if (c.path.endsWith("/")) onReveal(c); else onOpen(c);
+  };
+  const row = (c: Change): ChangedFile => {
+    const folder = c.path.endsWith("/");
+    const clean = c.path.replace(/\/$/, "");
+    const ref = refOf(c.root, clean, folder);
+    const gone = c.mark === "D";
+    return {
+      path: `${c.root.link}|${c.root.path ?? ""}\n${c.path}`, state: stateOf(c.mark), name: <PathName path={c.path} />, disabled: gone,
+      label: `${clean}${folder ? "/" : ""}: ${(WHAT[c.mark] ?? "Changed").toLowerCase()}`,
+      title: gone ? `${ref}\nDeleted, so there's nothing to open.` : folder ? `${ref}\nA new folder: show it in the tree above.` : `${ref}\nShow what changed in it.`,
+      after: gone ? undefined : <IconButton icon="at" className="ch-at" label={`Mention the changed ${folder ? "folder" : "file"} ${clean} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)} />,
+    };
+  };
   return (
     <>
       <div className="changes-line" role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Resize the changed files" title="Drag to resize"
@@ -128,46 +152,20 @@ export function Changes({ changes, onOpen, onReveal, onMention, onShowAll }: {
         onPointerDown={startDrag} onKeyDown={onLineKey} />
       <section className="changes" aria-label="Changed files" ref={box} style={{ flexBasis: `${+(share * 100).toFixed(2)}%` }}>
         <DrawerHead icon="diff" label="Changes" hideLabel="Hide the changed files" hideTitle="Fold the changed files down to a rail" onHide={toggle}>{all}</DrawerHead>
-        <label className="hist-search-row changes-filter">
-          <Icon name="filter" />
-          <input className="hist-search" type="search" placeholder="Filter" aria-label="Filter the changed files" value={filter} onChange={(ev) => setFilter(ev.target.value)} />
-        </label>
+        <Input className="changes-filter" type="search" placeholder="Filter" aria-label="Filter the changed files" value={filter} onChange={(ev) => setFilter(ev.target.value)} />
         <div className="changes-sum" aria-live="polite">
           {words.length ? `${hits.length} of ${count(changes.length, "changed file")}` : count(changes.length, "changed file")}
         </div>
-        <ul className="changes-list">
-          {shown.map((c) => {
-            const rootKey = `${c.root.link}|${c.root.path ?? ""}`;
-            const head = several && rootKey !== lastRoot;
-            lastRoot = rootKey;
-            const folder = c.path.endsWith("/");
-            const clean = c.path.replace(/\/$/, "");
-            const cut = clean.lastIndexOf("/");
-            const dir = cut < 0 ? "" : clean.slice(0, cut), name = clean.slice(cut + 1) + (folder ? "/" : "");
-            const ref = refOf(c.root, clean, folder);
-            const gone = c.mark === "D";
-            return (
-              <li key={`${rootKey}\n${c.path}`}>
-                {head && <div className="ch-root"><Icon name="folder" />{c.root.link}{c.root.branch && <span className="ft-branch"><Icon name="branch" />{c.root.branch}</span>}</div>}
-                <div className="ch-row">
-                  <button type="button" className="ch-open" aria-disabled={gone || undefined}
-                    aria-label={`${clean}${folder ? "/" : ""}: ${(WHAT[c.mark] ?? "Changed").toLowerCase()}`}
-                    title={gone ? `${ref}\nDeleted, so there's nothing to open.` : folder ? `${ref}\nA new folder: show it in the tree above.` : `${ref}\nShow what changed in it.`}
-                    onClick={() => { if (gone) return; if (folder) onReveal(c); else onOpen(c); }}>
-                    <span className="ch-path">
-                      {dir && <span className="ch-dir">{dir}</span>}
-                      <span className="ch-name">{dir && <i>/</i>}{name}</span>
-                    </span>
-                    <Mark mark={c.mark} />
-                  </button>
-                  {!gone && <button type="button" className="ft-at" aria-label={`Mention the changed ${folder ? "folder" : "file"} ${clean} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)}>@</button>}
-                </div>
-              </li>
-            );
-          })}
-          {!hits.length && <li className="ft-note">Nothing matches “{filter.trim()}”.</li>}
-          {hits.length > shown.length && <li className="ft-note">…and {hits.length - shown.length} more: type in the filter to find them.</li>}
-        </ul>
+        <div className="changes-list">
+          {groups.map((g) => (
+            <div key={g.key} className="ch-group">
+              {several && <div className="ch-root"><Icon name="folder" />{g.root.link}{g.root.branch && <span className="ft-branch"><Icon name="branch" />{g.root.branch}</span>}</div>}
+              <ChangedFiles files={g.files.map(row)} onOpen={pick} />
+            </div>
+          ))}
+          {!hits.length && <p className="ft-note">Nothing matches “{filter.trim()}”.</p>}
+          {hits.length > shown.length && <p className="ft-note">…and {hits.length - shown.length} more: type in the filter to find them.</p>}
+        </div>
       </section>
     </>
   );
