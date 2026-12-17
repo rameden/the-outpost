@@ -15,30 +15,23 @@
 .prov { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 12px 14px; margin: 0 0 10px; }
 .prov-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .prov-head h4 { margin: 0 auto 0 0; font: 600 15px var(--display); }
-.prov .set-note { margin-bottom: 8px; }
-.prov .set-actions, .pc-provcard .set-actions { padding: 0; }
-/* A plan's or key's panel is the catalog's ProviderTiles and ProviderCard (parts.css); what's inside a card keeps the page's rows. */
+.prov .set-actions { padding: 0; }
+/* A plan's or key's panel is the catalog's ProviderTiles and ProviderCard (parts.css). */
 .pc-setlist__row--fold[open] > summary { margin-bottom: 10px; }
 .pc-settings__body > .pc-setsub, .pc-provgroup > .pc-setsub { margin-bottom: 8px; }
-.prov-approve { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: baseline; margin: 0 0 10px; font-size: 13px; }
-.prov-approve .field-hint { grid-column: 2; }
-.prov-key { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.prov-key input { flex: 1 1 260px; min-width: 0; font: 13px var(--mono); color: var(--text); padding: 7px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
+.prov-key .pc-input { flex: 1 1 260px; min-width: 0; }
 .prov-key a { font-size: 13px; }
 .prov-small { max-width: 460px; }
-.auto-models { display: grid; max-width: 620px; margin-bottom: 8px; border-top: 1px solid var(--border); }
-.auto-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 4px 12px; min-height: 38px; padding: 4px 0; border-bottom: 1px solid var(--border); }
-.auto-row .switch { margin-right: 0; color: var(--text); }
+/* A provider's "Choose…" list under its row of the catalog's switch list (pc-switchlist): one tick a model. */
 .auto-pick { grid-column: 1 / -1; display: grid; gap: 8px; padding: 4px 0 10px 36px; }
-.auto-search { max-width: 320px; font: 13px var(--sans); color: var(--text); padding: 6px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
-.auto-pick-item input { accent-color: var(--accent); margin: 0; }
+.auto-search { max-width: 320px; }
 .auto-pick-list { max-height: 260px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 16px; }
 .auto-pick-item { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; min-width: 0; }
 .auto-pick-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Settings → Memory */
 .mem-waiting { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 10px; }
 .mem-wait-note { color: var(--muted); font-size: 13px; margin: 0; }
-.outpost-about { display: grid; gap: 6px; width: 100%; }
+.pc-setrow__control .outpost-about { display: grid; gap: 6px; width: 100%; }
 .outpost-about textarea { width: 100%; font: 13px/1.5 var(--sans); color: var(--text); padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); resize: vertical; }
 .mem-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* A card waiting on you and Settings → Memory's plates: the body is a stack, the boxes fill it. */

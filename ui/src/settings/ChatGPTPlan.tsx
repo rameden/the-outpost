@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import type { PlanConnection, PlanModel, PlanResult, PlanSignOut, PlanStatus } from "../../../src/shared/chatgpt-plan.ts";
 import { astra, messages, planQuery, type PlanClient } from "../services/chatgpt-plan.service.ts";
-import { Banner, Button, Field, ProviderCard, Select } from "../parts/parts.tsx";
+import { Banner, Button, Field, ProviderCard, Select, SettingsActions, SettingsNote } from "../parts/parts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { ChatGPTPlanLabel, ManageUsage } from "./ChatGPTPlanRun.tsx";
 import "../styles/chatgpt-plan.css";
@@ -49,7 +49,7 @@ function TestModel({ panel, account, models }: { panel: Panel; account: Granted;
     });
   };
   return <>
-    <div className="set-actions">
+    <SettingsActions>
       <Field label="Plan model" className="plan-picker">
         <Select disabled={!!data.busy} value={selected?.slug ?? ""} onChange={e => choose(e.target.value)}>
           <option value="" disabled>Choose a listed model</option>
@@ -57,11 +57,11 @@ function TestModel({ panel, account, models }: { panel: Panel; account: Granted;
         </Select>
       </Field>
       <ChatGPTPlanLabel enabled selection={tested} />
-    </div>
-    <div className="set-actions">
+    </SettingsActions>
+    <SettingsActions>
       <Button small variant="primary" disabled={!selected || !!data.busy} onClick={() => confirmed() ? test() : ask(true)}>Test connection</Button>
       <span>Each test sends one request that counts toward your plan usage.</span>
-    </div>
+    </SettingsActions>
     {asking && selected ? <Confirm title="Use your ChatGPT plan?" action="Confirm and test" onConfirm={test} onCancel={() => ask(false)}>
       Test {selected.display_name} for {account.profile.label} and enable it if the test succeeds. Tests and runs share your ChatGPT allowance. ChatGPT may charge for credits depending on your settings. Outpost won’t switch to an API key.
     </Confirm> : null}
@@ -71,9 +71,9 @@ function TestModel({ panel, account, models }: { panel: Panel; account: Granted;
 function PlanLog({ panel }: { panel: Panel }) {
   const { data: { log, busy }, query } = panel;
   return <div className="plan-log">
-    <div className="set-actions"><strong>Plan usage log</strong>
+    <SettingsActions><strong>Plan usage log</strong>
       <Button small disabled={!!busy} onClick={() => void query.log()}>{log ? "Refresh log" : "View log"}</Button>
-    </div>
+    </SettingsActions>
     <span>Plan activity is separate from API dollar totals.</span>
     {log && !log.ok ? <div role="alert">{messages[log.issue]}</div> : null}
     {log?.ok && !log.value.length ? <p>No plan activity yet.</p> : null}
@@ -103,16 +103,15 @@ function SignOutOnly({ panel, signOut }: { panel: Panel; signOut: PlanSignOut })
     if (!last.ok || last.value.enabled || !last.value.signOut) return last;
     return { ok: true, value: { enabled: false, signOut: { ...last.value.signOut, revocationUnconfirmed: unconfirmed || last.value.signOut.revocationUnconfirmed } } };
   };
-  return <ProviderCard name="ChatGPT plan"><div className="plan-card">
-    <p className="set-note">The ChatGPT plan is turned off or not allowed on this setup, so nothing can use it. You can still sign out.</p>
+  return <ProviderCard name="ChatGPT plan" status="Off" note="The ChatGPT plan is turned off or not allowed on this setup, so nothing can use it. You can still sign out."><div className="plan-card">
     {refs.length ? <p>{refs.length === 1 ? "An account is" : `${refs.length} accounts are`} still signed in on this outpost. Sign out to delete {refs.length === 1 ? "its" : "their"} tokens from this machine and revoke Outpost’s access.</p>
       : <p role="status">Signed out. No ChatGPT plan account is signed in on this outpost.</p>}
     {signOut.revocationUnconfirmed ? <div role="alert">{unconfirmedWarning}</div> : null}
     {error ? <div role="alert">{messages[error]}</div> : null}
     {busy ? <div role="status">{busy}</div> : null}
-    {refs.length ? <div className="set-actions">
-      <Button small disabled={!!busy} onClick={() => void query.load("Signing out…", signOutAll)}>Sign out</Button>
-    </div> : null}
+    {refs.length ? <SettingsActions>
+      <Button small variant="danger" disabled={!!busy} onClick={() => void query.load("Signing out…", signOutAll)}>Sign out</Button>
+    </SettingsActions> : null}
   </div></ProviderCard>;
 }
 
@@ -129,7 +128,7 @@ export function ChatGPTPlan({ panel }: { panel: Panel }) {
   const change = (action: () => Promise<PlanResult<PlanStatus>>) => void query.load("Updating account…", action);
   const ref = c.signedIn ? c.profile.registrationRef : undefined;
   const problem = error ?? (attempt.state === "failed" ? attempt.issue : undefined);
-  return <ProviderCard name="ChatGPT plan"><div className="plan-card">
+  return <ProviderCard name="ChatGPT plan" status={c.signedIn ? "Signed in" : "Not signed in"} ok={c.signedIn}><div className="plan-card">
     <ManageUsage />
     {c.signedIn ? <strong>{c.profile.label}</strong> : null}
     <dl className="plan-states">
@@ -143,22 +142,22 @@ export function ChatGPTPlan({ panel }: { panel: Panel }) {
     {status.revocationUnconfirmed ? <div role="alert">{unconfirmedWarning}</div> : null}
     {problem && !(paused && problem === "usage_limit") ? <div role="alert">{messages[problem]}</div> : null}
     {busy ? <div role="status">{busy}</div> : null}
-    {pending ? <div className="set-actions"><span role="status">Finish signing in in your browser.</span>
-      <Button small disabled={!!busy} onClick={() => change(() => client.cancel())}>Cancel</Button></div> : <>
+    {pending ? <SettingsActions><span role="status">Finish signing in in your browser.</span>
+      <Button small disabled={!!busy} onClick={() => change(() => client.cancel())}>Cancel</Button></SettingsActions> : <>
       {granted && !paused && models?.length ? <TestModel key={c.profile.registrationRef} panel={panel} account={c} models={models} /> : null}
       {models?.length === 0 ? <span>No models listed. Refresh models to check again.</span> : null}
-      <div className="set-actions">
+      <SettingsActions>
         {granted && !paused ? <Button small disabled={!!busy} onClick={() => void query.load("Refreshing models…", undefined, true)}>Refresh models</Button> : null}
         {c.signedIn ? <>
           <Button small disabled={!!busy} onClick={() => change(() => client.connect({ registrationRef: c.profile.registrationRef }))}>{granted ? "Reconnect" : "Reauthorize"}</Button>
-          <Button small disabled={!!busy} onClick={() => change(() => client.signout({ registrationRef: c.profile.registrationRef }))}>Sign out</Button>
+          <Button small variant="danger" disabled={!!busy} onClick={() => change(() => client.signout({ registrationRef: c.profile.registrationRef }))}>Sign out</Button>
         </> : <Button small variant="primary" disabled={!!busy} onClick={() => change(() => client.connect({}))}>Continue with ChatGPT</Button>}
         {profiles.filter(p => p.registrationRef !== ref).map(p => <Button key={p.registrationRef} small disabled={!!busy}
           onClick={() => change(() => c.signedIn ? client.select({ registrationRef: p.registrationRef }) : client.connect({ registrationRef: p.registrationRef }))}>
           {c.signedIn ? "Select" : "Reconnect"} {p.label}</Button>)}
-      </div>
+      </SettingsActions>
     </>}
-    <p className="set-note">Tests and runs share your ChatGPT allowance. To avoid unexpected charges, turn off app credit use and automatic credit purchases in ChatGPT. Outpost can’t control those settings.</p>
+    <SettingsNote>Tests and runs share your ChatGPT allowance. To avoid unexpected charges, turn off app credit use and automatic credit purchases in ChatGPT. Outpost can’t control those settings.</SettingsNote>
     <PlanLog panel={panel} />
   </div></ProviderCard>;
 }

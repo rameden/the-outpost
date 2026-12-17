@@ -83,7 +83,7 @@ test("Automatic work holds the switches; its links to what was proposed lead to 
   const S = { ...camp(), history: { projects: [], conversations: [] }, triggers: [] } as unknown as CampState;
   const onOpenActivity = vi.fn();
   render(<Settings S={S} section="automatic" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} onOpenActivity={onOpenActivity} />);
-  const brief = (await screen.findByText("Morning brief")).closest(".set-row") as HTMLElement;
+  const brief = (await screen.findByText("Morning brief")).closest(".pc-setrow") as HTMLElement;
   await act(async () => { fireEvent.click(within(brief).getByRole("checkbox")); });
   expect(posts).toContainEqual({ path: "/api/drive", body: { brief: false } });
   fireEvent.click(screen.getByRole("button", { name: "Look them over" }));

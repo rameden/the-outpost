@@ -21,7 +21,7 @@ import type { PlanClient } from "../services/chatgpt-plan.service.ts";
 import { ask } from "../components/Confirm.tsx";
 import { switchRuntime } from "../services/runtime.service.ts";
 import { autoName, money } from "../utils/format.ts";
-import { Banner, Button, Disclosure, Figures, Input, ProviderCard, ProviderTiles, type ProviderTileItem, SettingsList, SettingsListRow, SettingsSub, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Figures, Input, ProviderCard, ProviderTiles, type ProviderTileItem, SettingsActions, SettingsList, SettingsListRow, SettingsNote, SettingsSub, Toggle } from "../parts/parts.tsx";
 import type { CampState, ModelList, ProviderState } from "../types/camp.ts";
 
 import { w, a as an, cap } from "../utils/words.ts";
@@ -56,28 +56,29 @@ function Provider({ p, refresh, away, label = p.name }: { p: ModelProvider; refr
     <ProviderCard name={label} ok={p.connected} note={p.privacy}
       status={p.connected ? `Connected${p.models ? ` · ${p.models} ${p.models === 1 ? "model" : "models"}${p.free ? `, ${p.free} free` : ""}` : ""}` : "Not connected"}>
       {p.connected && !anthropic && (
-        <Toggle className="prov-approve" checked={p.approved} disabled={busy}
-          onChange={(ev) => { setError(""); api("/api/providers/approve", { id: p.id, on: ev.target.checked }).then(refresh, (e) => setError(errorText(e))); }}
-          label={<span>{p.name} is approved for confidential projects
-          <span className="pc-hint">{p.approved
+        <>
+          <Toggle checked={p.approved} disabled={busy} label={`${p.name} is approved for confidential projects`}
+            onChange={(ev) => { setError(""); api("/api/providers/approve", { id: p.id, on: ev.target.checked }).then(refresh, (e) => setError(errorText(e))); }} />
+          <SettingsNote>{p.approved
             ? `Projects marked confidential (web: careful or off) may be sent to ${p.name}. This is your say-so: the ${w("camp")} can't check your agreement with them. While "Review with a different provider" is on (Limits & budget), ${p.name} may also stand in as the reviewer: it's sent the diff and bills you for that review.`
-            : `Until you tick this, a project marked confidential is never sent to ${p.name}, and it never stands in as the reviewer of the ${w("crew")}'s changes.`}</span></span>} />
+            : `Until you tick this, a project marked confidential is never sent to ${p.name}, and it never stands in as the reviewer of the ${w("crew")}'s changes.`}</SettingsNote>
+        </>
       )}
       {p.connected ? (
-        <div className="set-actions">
+        <SettingsActions>
           {p.from === "env"
             ? <>
-              <span className="meta">Its key comes from where the {w("camp")} was started, so it's changed there.</span>
+              <span className="pc-meta">Its key comes from where the {w("camp")} was started, so it's changed there.</span>
               {anthropic && !away && <Button small disabled={busy} onClick={() => connect(true)}>{busy ? "Checking…" : "Import environment key"}</Button>}
             </>
             : <Button small variant="danger" disabled={busy} onClick={disconnect}>Disconnect and forget the key</Button>}
-        </div>
+        </SettingsActions>
       ) : anthropic && away ? (
-        <p className="set-note" role="note">An Anthropic key is set only on the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>
+        <p className="pc-setnote" role="note">An Anthropic key is set only on the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>
       ) : (
-        <form className="prov-key" onSubmit={(ev) => { ev.preventDefault(); if (key.trim()) void connect(); }}>
+        <form className="pc-rowline prov-key" onSubmit={(ev) => { ev.preventDefault(); if (key.trim()) void connect(); }}>
           <Input type="password" value={key} autoComplete="off" spellCheck={false} aria-label={`${p.name} API key`} placeholder={`Paste your ${p.name} API key`} onChange={(ev) => { setKey(ev.target.value); setError(""); }} />
-          <Button small type="submit" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Connect"}</Button>
+          <Button small variant="primary" type="submit" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Connect"}</Button>
           <a href={p.keysAt} target="_blank" rel="noopener noreferrer">Get a key</a>
         </form>
       )}
@@ -105,16 +106,16 @@ function AutoInfo({ models, subscription, kept }: { models?: number; subscriptio
         <div aria-hidden="true"><Figures items={[{ label: "Tasks run", value: tasks }, { label: "Finished", value: finished }, { label: "Cost each", value: each == null ? "–" : money(each) }]} /></div>
       )}
       {routing && (
-        <p className="set-note" role="status" aria-label="How Auto has done">
+        <p className="pc-setnote" role="status" aria-label="How Auto has done">
           {ran.length
             ? <>So far: {ran.map((a) => `${autoName(a.arm)} has run ${a.tasks} ${a.tasks === 1 ? "task" : "tasks"} and finished ${a.completed}${a.usdPerSuccess != null ? ` (${money(a.usdPerSuccess)} each)` : ""}`).join("; ")}.</>
             : <>Nothing has run on Auto yet.</>}
-          {" "}<span className="meta">Policy {routing.policy}.</span>
+          {" "}<span className="pc-meta">Policy {routing.policy}.</span>
         </p>
       )}
       {kept}
       <Disclosure summary="How Auto chooses">
-        <p className="set-note">Instead of one fixed model, {an("crew")} member or a conversation can run on Auto. For each task it looks at how hard the work is, how much rides on it and how big the request is, then picks a model and an effort from the ones you can use{models ? ` (${models} right now)` : ""}. It moves to another when the one it chose keeps failing, is rate limited, or is too small for the conversation, waits out an outage rather than giving up, and says in the feed which model it used and why. On a close call it leans to Claude: another provider's model has to be clearly cheaper, or clearly likelier to finish, to be chosen over it.{subscription ? " On your Claude subscription it chooses at the start of a run; moving to another model part-way needs the API." : ""}</p>
+        <SettingsNote>Instead of one fixed model, {an("crew")} member or a conversation can run on Auto. For each task it looks at how hard the work is, how much rides on it and how big the request is, then picks a model and an effort from the ones you can use{models ? ` (${models} right now)` : ""}. It moves to another when the one it chose keeps failing, is rate limited, or is too small for the conversation, waits out an outage rather than giving up, and says in the feed which model it used and why. On a close call it leans to Claude: another provider's model has to be clearly cheaper, or clearly likelier to finish, to be chosen over it.{subscription ? " On your Claude subscription it chooses at the start of a run; moving to another model part-way needs the API." : ""}</SettingsNote>
         <ul className="pc-provnotes">
           {AUTO_CHOICES.map((a) => <li key={a.id}><b>{autoName(a.id)}{a.id === "auto:balanced" ? " (recommended)" : ""}.</b> {a.tip[0].toUpperCase()}{a.tip.slice(1)}.</li>)}
           <li><b>Where it's turned on.</b> Per {w("crew")} member under Settings → {w("Crew")} (Model), or for one conversation in the model picker beside the message box. Small jobs can use it too, below.</li>
@@ -146,9 +147,9 @@ function AutoModels({ models, excluded, refresh, onError }: { models: Models; ex
   return (
     <>
       <p className="pc-fieldlabel">Auto may use</p>
-      <div className="auto-models" role="list">
+      <div className="pc-switchlist" role="list">
         {claude.map((m) => (
-          <div key={m.id} className="auto-row" role="listitem">
+          <div key={m.id} role="listitem">
             <Toggle kind="switch" label={m.name} checked={!off(m.id)} aria-label={`Auto may use ${m.name}`} onChange={(ev) => set(m.id, ev.target.checked)} />
           </div>
         ))}
@@ -156,9 +157,9 @@ function AutoModels({ models, excluded, refresh, onError }: { models: Models; ex
           const whole = excluded.includes(`${p.id}:`);
           const allowed = whole ? 0 : p.list.filter((m) => !off(m.id)).length;
           return (
-            <div key={p.id} className="auto-row" role="listitem">
+            <div key={p.id} role="listitem">
               <Toggle kind="switch" label={p.name} checked={!whole} aria-label={`Auto may use ${p.name}`} onChange={(ev) => set(`${p.id}:`, ev.target.checked)} />
-              <span className="meta">{whole ? "Off" : allowed === p.list.length ? `All ${p.list.length} models` : `${allowed} of ${p.list.length} models`}</span>
+              <span className="pc-meta">{whole ? "Off" : allowed === p.list.length ? `All ${p.list.length} models` : `${allowed} of ${p.list.length} models`}</span>
               <Button small disabled={whole} aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? "" : p.id)}>{open === p.id ? "Done" : "Choose…"}</Button>
               {open === p.id && !whole && <ProviderModels name={p.name} list={p.list} off={off} set={set} />}
             </div>
@@ -178,9 +179,9 @@ function ProviderModels({ name, list, off, set }: { name: string; list: Models; 
       <div className="auto-pick-list">
         {shown.map((m) => (
           <Toggle key={m.id} className="auto-pick-item" checked={!off(m.id)} aria-label={`Auto may use ${m.name}${dupes.has(m.name) ? ` (${m.id})` : ""}`} onChange={(ev) => set(m.id, ev.target.checked)}
-            label={<span>{m.name}{m.free ? <span className="meta"> · free</span> : null}{dupes.has(m.name) && <span className="meta"> · {m.id.slice(m.id.indexOf(":") + 1)}</span>}</span>} />
+            label={<span>{m.name}{m.free ? <span className="pc-meta"> · free</span> : null}{dupes.has(m.name) && <span className="pc-meta"> · {m.id.slice(m.id.indexOf(":") + 1)}</span>}</span>} />
         ))}
-        {!shown.length && <p className="set-note">No {name} model matches “{q}”.</p>}
+        {!shown.length && <SettingsNote>No {name} model matches “{q}”.</SettingsNote>}
       </div>
     </div>
   );
@@ -190,13 +191,13 @@ function ProviderModels({ name, list, off, set }: { name: string; list: Models; 
 // (through Claude Code) or the Anthropic API. CAMP_RUNTIME set for the server keeps it where it is.
 function RunsTheCrew({ S, refresh, runtime }: { S: CampState; refresh: () => void; runtime: "claude-code" | "api" }) {
   const locked = S.settings.runtimeLocked;
-  if (S.runtime === runtime) return <p className="set-note" role="status">This runs the {w("crew")}. Applies from the next run; nothing running is interrupted.</p>;
-  if (locked) return <p className="set-note">CAMP_RUNTIME={locked} is set for this server, so what runs the {w("crew")} can't be changed here.</p>;
+  if (S.runtime === runtime) return <p className="pc-setnote" role="status">This runs the {w("crew")}. Applies from the next run; nothing running is interrupted.</p>;
+  if (locked) return <SettingsNote>CAMP_RUNTIME={locked} is set for this server, so what runs the {w("crew")} can't be changed here.</SettingsNote>;
   return (
-    <div className="set-actions">
+    <SettingsActions>
       <Button small onClick={() => void switchRuntime(runtime, refresh)}>{runtime === "api" ? `Run the ${w("crew")} on the API` : `Run the ${w("crew")} on your subscription`}</Button>
-      <span className="pc-hint">From the next run. Nothing running is interrupted.</span>
-    </div>
+      <span className="pc-meta">From the next run. Nothing running is interrupted.</span>
+    </SettingsActions>
   );
 }
 
@@ -284,7 +285,7 @@ export function ModelsPage({ S, refresh, plan, locked }: { S: CampState; refresh
         note={<>Billed per token. Keys are kept on this machine in <code>camp/providers.json</code>, which only you can read and no {w("crew")} member can open, and are never shown again.</>} />
 
       <AutoInfo models={list?.models.length} subscription={S.runtime === "claude-code"}
-        kept={gone.length > 0 && <p className="set-note">Also kept out of Auto: {gone.map((x, i) => <span key={x}>{i ? ", " : ""}<code>{x}</code> <Button small onClick={() => void set(x)}>Allow</Button></span>)}</p>} />
+        kept={gone.length > 0 && <SettingsNote>Also kept out of Auto: {gone.map((x, i) => <span key={x}>{i ? ", " : ""}<code>{x}</code> <Button small onClick={() => void set(x)}>Allow</Button></span>)}</SettingsNote>} />
 
       <SettingsSub>{cap(w("camp"))}</SettingsSub>
       <SettingsList>
@@ -293,7 +294,7 @@ export function ModelsPage({ S, refresh, plan, locked }: { S: CampState; refresh
             <ModelSelect label="Model for small jobs" value={small} models={list?.models} onChange={(v) => void setSmall(v)}
               extras={[{ value: "", label: "Claude Haiku (the default)" }, { value: "auto", label: "Auto (the cheapest model that's up to it)" }]} />
           </div>}>
-          {small === "auto" && <p className="set-note">Auto sends each small job to the cheapest model that's connected and up to it (a free one, if you've connected one), and to the next best when that one fails or is rate limited. It chooses among Claude Haiku and other providers' models, never a large one.</p>}
+          {small === "auto" && <SettingsNote>Auto sends each small job to the cheapest model that's connected and up to it (a free one, if you've connected one), and to the next best when that one fails or is rate limited. It chooses among Claude Haiku and other providers' models, never a large one.</SettingsNote>}
         </SettingsListRow>
         <SettingsListRow title="Models guide" note={<>A page in the wiki that lays out every model you can use, by cost, speed, and what each is good for. It's rewritten whenever you connect or disconnect a provider; the {w("crew")} can read it too.</>}
           control={<>

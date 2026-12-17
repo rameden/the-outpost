@@ -12,9 +12,8 @@ import type { CampState } from "../types/camp.ts";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Icon } from "../components/bits.tsx";
-import { Button, Segmented, Select, Slider, Toggle } from "../parts/parts.tsx";
+import { Button, Segmented, Select, SettingRow, Slider, Toggle } from "../parts/parts.tsx";
 import { CrewPicture } from "../components/CrewPicture.tsx";
-import { Row } from "./Row.tsx";
 import { LookCard, LookGroup, LookNow, LookSheet } from "./LookSheet.tsx";
 
 const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard"] as const; // in the order the crew is listed
@@ -144,17 +143,17 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
   const closePack = useCallback(() => setPackDialog(null), []);
   return (
     <>
-      <Row label="Theme" help="Light or dark. Remembered in this browser.">
+      <SettingRow label="Theme" help="Light or dark. Remembered in this browser.">
         <Select aria-label="Theme" value={theme} onChange={(ev) => { const t = ev.target.value as Mode; setTheme(t); setMode(t); }}>
           <option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option>
         </Select>
-      </Row>
-      <Row label="Theme pack" wide help={<>Renames the {w("camp")}'s own six, for you <b>and for the {w("crew")} too</b>: from the next run on they call themselves and each other by the pack's names in what they write. It also changes a few of the page's words and the orb's colours, and puts its colours on (choose others below whenever you like). Winter, Halloween and New Year put their decoration on as well. Old names still work after @, and history keeps the names it was written with. You can make a pack of your own: it's kept in <code>camp/packs.json</code>, and it leaves the orb's colours as they are.</>}>
+      </SettingRow>
+      <SettingRow label="Theme pack" wide help={<>Renames the {w("camp")}'s own six, for you <b>and for the {w("crew")} too</b>: from the next run on they call themselves and each other by the pack's names in what they write. It also changes a few of the page's words and the orb's colours, and puts its colours on (choose others below whenever you like). Winter, Halloween and New Year put their decoration on as well. Old names still work after @, and history keeps the names it was written with. You can make a pack of your own: it's kept in <code>camp/packs.json</code>, and it leaves the orb's colours as they are.</>}>
         <LookNow art={packNow && crewArt(packNow, look.side)} name={packNow?.name ?? "Guild"} about={packNow && crewNames(packNow)} change="Change theme pack" onChange={() => setSheet("pack")} />
         {(S.packsLeftOut ?? []).map((p) => (
           <p key={p.id} className="pc-hint pack-left-out" role="note">The pack "{p.id}" in <code>camp/packs.json</code> was left out. {p.why}</p>
         ))}
-      </Row>
+      </SettingRow>
       {sheet === "pack" && (
         <LookSheet title="Theme pack" onClose={closeSheet}>
           {packGroups.map((g) => (
@@ -179,12 +178,12 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
         <PackDialog pack={packDialog.pack} packs={packs} on={packDialog.pack?.id === S.pack}
           onClose={closePack} onSaved={() => { closePack(); refresh(); }} />
       )}
-      <Row label="Colours" help="Each has a light and a dark side. What you pick goes on the mode showing, so light and dark can each keep their own; the tour wears them too." wide>
+      <SettingRow label="Colours" help="Each has a light and a dark side. What you pick goes on the mode showing, so light and dark can each keep their own; the tour wears them too." wide>
         <LookNow art={swatch(palette, look.side)} name={paletteLine?.name ?? ""} change="Change colours" onChange={() => setSheet("colours")}
           about={look.light === look.dark ? paletteLine?.about : (
             <span className="look-sides">{SIDES.map((s) => <span key={s.side} className={s.side === look.side ? "look-showing" : undefined}><span className="look-side" role="img" aria-label={`${s.name} mode:`}><Icon name={s.icon} /></span>{paletteName(look[s.side])}</span>)}</span>
           )} />
-      </Row>
+      </SettingRow>
       {sheet === "colours" && (
         <LookSheet title="Colours" onClose={closeSheet}>
           <div className="look-for">
@@ -201,12 +200,12 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           </LookGroup>
         </LookSheet>
       )}
-      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, something hung under the top bar (the little pictures down each card choose what), a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. How much of it shows, whether anything piles up along the bottom, and its visitors are under Change. If your system asks for less motion, nothing moves.</>}>
+      <SettingRow label="Decorations" wide help={<>Only for looks: snow, bats or confetti, something hung under the top bar (the little pictures down each card choose what), a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. How much of it shows, whether anything piles up along the bottom, and its visitors are under Change. If your system asks for less motion, nothing moves.</>}>
         <LookNow art={decorNow.art} name={decorNow.name} about={decorAbout} change="Change decorations" onChange={() => setSheet("decor")} />
-      </Row>
-      <Row label="Show context and limits in the message box" help={`A small meter at the message box's edge: how full this conversation's context was at the end of its last run, and ${S.runtime === "claude-code" ? "how much of your plan's tightest limit is used, with when it resets" : "the latest run's spend against the budget, when one is set"}. It turns amber at 80% and red at 95%; hover it for both in full and a link to Usage. Remembered in this browser.`}>
+      </SettingRow>
+      <SettingRow label="Show context and limits in the message box" help={`A small meter at the message box's edge: how full this conversation's context was at the end of its last run, and ${S.runtime === "claude-code" ? "how much of your plan's tightest limit is used, with when it resets" : "the latest run's spend against the budget, when one is set"}. It turns amber at 80% and red at 95%; hover it for both in full and a link to Usage. Remembered in this browser.`}>
         <Toggle kind="switch" label={meterShown ? "Shown" : "Hidden"} checked={meterShown} aria-label="Show context and limits in the message box" onChange={(ev) => showMeter.set(ev.target.checked)} />
-      </Row>
+      </SettingRow>
       {sheet === "decor" && (
         <LookSheet title="Decorations" onClose={closeSheet}>
           <LookGroup label="Decorations">

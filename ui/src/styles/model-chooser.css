@@ -4,7 +4,7 @@
 .model-select-btn > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-select-btn > .pc-icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .model-select-btn:disabled { color: var(--muted); cursor: default; }
-.set-control > .model-select { width: min(340px, 100%); }
+.pc-setrow__control > .model-select { width: min(340px, 100%); }
 /* In the project dialog's model rows (the catalog's ModelRow), beside the effort select: its ground and size. */
 .pc-modelrow .model-select-btn { padding: 6px 9px; font-size: 13.5px; line-height: 1.45; background: var(--surface); }
 /* The picker is the catalog's ModelPicker in a Popover, under the field and at least as wide. */

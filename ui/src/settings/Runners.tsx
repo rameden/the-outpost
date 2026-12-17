@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import type { RunnerState } from "../../../src/providers/runners.provider.ts";
-import { Banner, Button, ProviderCard, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, ProviderCard, SettingsActions, SettingsNote, Toggle } from "../parts/parts.tsx";
 import { w } from "../utils/words.ts";
 
 export function runnerStatus(r: RunnerState): { text: string; ok: boolean } {
@@ -30,11 +30,11 @@ export function Runner({ r, away, changed }: { r: RunnerState; away: boolean; ch
   };
   const s = runnerStatus(r);
   return (
-    <ProviderCard name={r.name} ok={s.ok} status={`${s.text}${r.version ? ` · ${r.version}` : ""}`}>
-      <p className="set-note">A runner is another company's coding CLI, run on this machine as {w("crew")}. It uses the account you signed that CLI in with (your subscription there, so no dollar cost here), or, where the CLI allows it, an API key connected on this page, which is metered like any other key. Sign in to a CLI in the CLI itself: its credentials never pass through the {w("camp")}.</p>
-      <p className="set-note">{r.held} This hasn't been tried against every version of the CLI, so it stays off until you switch it on.</p>
+    <ProviderCard name={r.name} ok={s.ok} status={`${s.text}${r.version ? ` · ${r.version}` : ""}`}
+      note={<>A runner is another company's coding CLI, run on this machine as {w("crew")}. It uses the account you signed that CLI in with (your subscription there, so no dollar cost here), or, where the CLI allows it, an API key connected on this page, which is metered like any other key. Sign in to a CLI in the CLI itself: its credentials never pass through the {w("camp")}.</>}>
+      <SettingsNote>{r.held} This hasn't been tried against every version of the CLI, so it stays off until you switch it on.</SettingsNote>
       <Toggle kind="switch" label={r.on ? "On" : "Off"} checked={r.on} disabled={busy || away} aria-label={`Run ${r.name} as ${w("crew")}`} onChange={(ev) => void send("/api/runners/set", { id: r.id, on: ev.target.checked })} />
-      {away && <p className="set-note" role="note">A runner is switched on only from the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>}
+      {away && <p className="pc-setnote" role="note">A runner is switched on only from the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>}
       {r.on && (
         <>
           <fieldset className="runner-ways" disabled={busy || away}>
@@ -48,11 +48,11 @@ export function Runner({ r, away, changed }: { r: RunnerState; away: boolean; ch
             ))}
             {r.ways.length === 1 && <span className="pc-hint">{r.name} can only use its own account.</span>}
           </fieldset>
-          {!r.ready && (r.problem || r.hint) && <p className="set-note" role="status"><b>{r.problem}</b> {r.hint}</p>}
+          {!r.ready && (r.problem || r.hint) && <p className="pc-setnote" role="status"><b>{r.problem}</b> {r.hint}</p>}
           {r.selfTest && !r.selfTest.unsafe && (r.selfTest.ran || r.ready) && (
-            <p className="set-note" role="status">{r.selfTest.ran && !r.selfTest.ok ? "Not confirmed by the last check: " : "Last check: "}{r.selfTest.text}</p>
+            <p className="pc-setnote" role="status">{r.selfTest.ran && !r.selfTest.ok ? "Not confirmed by the last check: " : "Last check: "}{r.selfTest.text}</p>
           )}
-          {r.toldApart && <p className="set-note">{r.toldApart}</p>}
+          {r.toldApart && <SettingsNote>{r.toldApart}</SettingsNote>}
           {r.ready && (
             <div className="pc-field"><span className="pc-label">Its models</span>
               <span className="pc-hint">They're in every model picker under “{r.name} (CLI)”. Auto only picks the ones you tick{r.connect === "signin" ? ", and counts them as costing nothing" : ""}.</span>
@@ -63,10 +63,10 @@ export function Runner({ r, away, changed }: { r: RunnerState; away: boolean; ch
               </div>
             </div>
           )}
-          <div className="set-actions">
+          <SettingsActions>
             <Button small disabled={busy || away} onClick={() => void send("/api/runners/check", { id: r.id })}>{busy ? "Checking…" : "Check again"}</Button>
-            <span className="pc-hint">Checking starts the CLI and makes a real model request or two, {r.connect === "signin" ? `on your ${r.name} account` : "billed to that key"}.</span>
-          </div>
+            <span className="pc-meta">Checking starts the CLI and makes a real model request or two, {r.connect === "signin" ? `on your ${r.name} account` : "billed to that key"}.</span>
+          </SettingsActions>
         </>
       )}
       {error && <Banner tone="bad" title={error} />}

@@ -31,7 +31,7 @@ test("the notification sound row shows once notifications are on: a switch kept 
     createChannelMerger() { return node(); }
   });
   show("notifications");
-  const row = screen.getByText("Notification sound").closest(".set-row") as HTMLElement;
+  const row = screen.getByText("Notification sound").closest(".pc-setrow") as HTMLElement;
   const box = within(row).getByRole("checkbox");
   expect(box).toHaveProperty("checked", true); // on by default
 
