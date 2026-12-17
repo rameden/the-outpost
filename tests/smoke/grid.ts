@@ -10,11 +10,13 @@
 //   four things done to it there    Stop then Resume; the outpost restarted from the chart and the run
 //                                   picked up; the outpost killed outright and the run picked up; the
 //                                   page's connection dropped and brought back      (grid/cells.ts)
+//   and one more where a CLI runs   the Quartermaster's CLI killed mid tool call, with a quest out, and
+//                                   a plain reply carrying the failed run on
 //
 // One outpost per path, its cells one after another. No key, no network, nothing spent: on the
 // Claude Code path the CLI is the real one the Agent SDK ships, pointed at the stand-in.
 //
-//   npm run smoke:grid                             all 72 cells
+//   npm run smoke:grid                             all 74 cells
 //   npm run smoke:grid -- --path api,acp           only those paths (api, claude-code, acp)
 //   npm run smoke:grid -- --point tool --action restart    only those points and things done
 //   npm run smoke:grid -- --cell cc-stream-stop    only those cells, by id
@@ -26,7 +28,7 @@
 // It exits 0 when every cell walked passed, or failed only where the product is known to (grid/cells.ts, KNOWN), and 1 otherwise.
 
 import { writeFileSync } from "node:fs";
-import { ACTIONS, ACTION_NAMES, KNOWN, POINTS, POINT_NAMES, cellId, walkCell, type Action, type Cell, type CellOutcome, type Point } from "./grid/cells.ts";
+import { ACTIONS, ACTION_NAMES, KNOWN, POINTS, POINT_NAMES, cellId, inGrid, walkCell, type Action, type Cell, type CellOutcome, type Point } from "./grid/cells.ts";
 import { startGridModel } from "./grid/model.ts";
 import { PATHS, PATH_NAMES, setUpPath, type PathId, type PathSetup } from "./grid/paths.ts";
 import { makeThrowaway, type Throwaway } from "./throwaway.ts";
@@ -37,7 +39,7 @@ const list = (flag: string) => (has(flag) ? (args[args.indexOf(flag) + 1] ?? "")
 const verbose = has("--verbose");
 const say = (line: string) => console.log(`grid: ${line}`);
 
-const cells: Cell[] = PATHS.flatMap((path) => POINTS.flatMap((point) => ACTIONS.map((action) => ({ path, point, action, id: cellId(path, point, action) }))));
+const cells: Cell[] = PATHS.flatMap((path) => POINTS.flatMap((point) => ACTIONS.filter((action) => inGrid(path, point, action)).map((action) => ({ path, point, action, id: cellId(path, point, action) }))));
 function chosen(): Cell[] | string {
   const paths = list("--path"), points = list("--point"), actions = list("--action"), ids = list("--cell");
   const bad = [...paths.filter((p) => !PATHS.includes(p as PathId)), ...points.filter((p) => !POINTS.includes(p as Point)), ...actions.filter((a) => !ACTIONS.includes(a as Action)), ...ids.filter((i) => !cells.some((c) => c.id === i))];

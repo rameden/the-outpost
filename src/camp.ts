@@ -19,6 +19,7 @@ import { tightenStateFolder } from "./utils/atomic.js";
 import { QM_DEFAULTS } from "./services/run/quartermaster.service.js";
 import type { CrewId } from "./services/crew/crew.service.js";
 import { runExpedition, runDirect } from "./services/run/quartermaster.service.js";
+import { youStopped } from "./services/run/kept.service.js";
 import { pendingSkills, reviewPending } from "./services/skills/forge.service.js";
 import { formatQuests } from "./stores/questlog.store.js";
 import { describeJobs } from "./services/jobs/jobs.service.js";
@@ -392,6 +393,7 @@ async function chosenWorkspaces(task: string, id: string, replyTo?: string) {
 async function stoppable<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   onInterrupt(() => {
+    youStopped(controller.signal); // it is you stopping it, as Stop on the page is (kept.service.ts)
     controller.abort();
     return true;
   });
