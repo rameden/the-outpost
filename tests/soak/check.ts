@@ -40,6 +40,9 @@ const readLines = (p: string): any[] => (readText(p) ?? "").split("\n").filter(B
 const ms = (iso: unknown) => { const n = Date.parse(String(iso ?? "")); return Number.isFinite(n) ? n : NaN; };
 const iso = (n: number) => (Number.isFinite(n) ? new Date(n).toISOString().replace(".000Z", "Z") : "?");
 const MIN = 60_000;
+// The night shift's chores, in order (STEPS in nightshift.service.ts).
+const NIGHT_STEPS = ["tidies", "rules", "archive", "housekeeping", "checklists"];
+const TRIGGER_TRIES = 3; // MAX_TRIES in triggers.service.ts
 // A line in the outpost's log that says something didn't happen, as opposed to one that says it did.
 const SAYS_WHY = /💥|fail|couldn't|can't|error|refus|skipp|gave up|not run|didn't|cut off|ENOSPC|rate limit/i;
 
@@ -199,7 +202,9 @@ export function check(dir: string): Report {
     if (said.length) return said;
     return log.filter((l) => l.text.includes(`Scheduled job "${name}"`) && PART_WAY.test(l.text) && l.at >= a && l.at <= b + 5000).map((l) => `outpost.log ${iso(l.at)}: ${l.text.slice(0, 160)}`);
   };
-  const cutOffInInbox = (name: string) => inbox.split("\n").filter((l) => /^## /.test(l) && l.endsWith(` · ${name} (cut off)`)).length;
+  // The inbox's "(cut off)" entries for a job that were handed back (returnSlot's words in the body).
+  // Since #747 the same heading is also a run that reached the model's token limit, which isn't a rerun.
+  const cutOffInInbox = (name: string) => inbox.split(/\n(?=## )/).filter((e) => e.split("\n")[0].endsWith(` · ${name} (cut off)`) && PART_WAY.test(e)).length;
   const rerun = (name: string, said: string[]) => (said.length
     ? `: cut off when ${said.some((l) => /background watcher/.test(l)) ? "the background watcher running it stopped" : "the outpost went down"} and run again from the start, as returnSlot does and the inbox says (${cutOffInInbox(name)} "(cut off)" entr${cutOffInInbox(name) === 1 ? "y" : "ies"} for it there). Whatever the first run had done, it did again: accepted by the owner (F6, 12/16/2026)`
     : ", and no line between them says the first was cut off");
@@ -381,9 +386,25 @@ export function check(dir: string): Report {
     // only run (counted below, like any other).
     const tries: Record<string, number> = t.tries && typeof t.tries === "object" ? t.tries : {};
     const waitingTry = (id: string) => Object.keys(tries).find((k) => k === id || k.startsWith(`${id}@`) || k.startsWith(`${id}^`));
-    for (const [item, n] of Object.entries(tries)) row("triggers", name, "pending", `${item} couldn't be started (${n} of 3 tries so far): it's tried again on the next look`, t.lastError ? [String(t.lastError).slice(0, 200)] : []);
+    // A count of 3 or more kept in tries is a fourth try to come: it should have been given up on at 3.
+    for (const [item, n] of Object.entries(tries)) {
+      if (Number(n) >= TRIGGER_TRIES) row("triggers", name, "fail", `${item} has been tried ${n} times and is still kept to try again: an item is given up on after ${TRIGGER_TRIES}`);
+      else row("triggers", name, "pending", `${item} couldn't be started (${n} of ${TRIGGER_TRIES} tries so far): it's tried again on the next look`, t.lastError ? [String(t.lastError).slice(0, 200)] : []);
+    }
     const gaveUp = errors.filter((e) => String(e.what ?? "") === `trigger ${name}` && /gave up on/.test(String(e.message ?? e.error ?? "")));
-    for (const e of gaveUp) row("triggers", name, "explained", `${String(e.message ?? e.error).slice(0, 160)}: given up on, with this line in camp/errors.jsonl`, [`errors.jsonl ${e.at ?? e.time}`]);
+    for (const e of gaveUp) {
+      const text = String(e.message ?? e.error);
+      const item = /gave up on (\S+) after/.exec(text)?.[1] ?? "";
+      const at = toReal(ms(e.time ?? e.at));
+      // Given up on: in seen from then on (or gone from it once the source stops showing it), never tried or started again.
+      const still = item && tries[item] !== undefined;
+      const n = /^#(\d+)/.exec(item)?.[1];
+      const startedAfter = n ? starts.filter((c) => c.about.trigger === name && !c.restored && String(c.about.item).endsWith(`#${n}`) && ms(c.at) > at + 5000) : [];
+      const evidence = [`errors.jsonl ${e.time ?? e.at}`, ...startedAfter.map((c) => `started again ${c.at}`)];
+      if (still) row("triggers", name, "fail", `${text.slice(0, 160)}: yet it's still in tries, to be tried again`, evidence);
+      else if (startedAfter.length) row("twice", name, "fail", `${text.slice(0, 160)}: yet a run for #${n} started after`, evidence);
+      else row("triggers", name, "explained", `${text.slice(0, 160)}: given up on, with this line in camp/errors.jsonl${item && !seen.includes(item) ? " (not in seen now: the source no longer shows it)" : ", and in seen"}`, evidence);
+    }
     if (!records) {
       // What the outpost's own record of its conversations says (threads.jsonl: each turn with who started it and how it stands).
       const turns = threads.filter((x) => x.by === `trigger:${name}`);
@@ -500,9 +521,13 @@ export function check(dir: string): Report {
   // camp/night/<day>.json: written as a night starts and after each chore (steps), with how often
   // that night was started (tries; NIGHT_TRIES is 3). A night cut off part-way carries on from the
   // chore after the last one recorded, so no chore is in steps twice; a chore cut off part-way runs
-  // again from its start, like a job's slot (F6). After its third try a night is given up on, and the
-  // morning card says so (readNight). An unfinished night with tries to spare once its hours are
-  // over is one nobody hears of.
+  // again from its start, like a job's slot (F6). A night that didn't finish is reported as over by
+  // readNight (nightshift.service.ts, #745), on the morning card and the Settings line, with a note
+  // naming the chores not done: after its third try, or once its hours have ended with tries to
+  // spare. Until then it's under way. Read here the way readNight reads it, not by calling it: that
+  // takes the camp from the working folder, the hours from the settings, and the zone from the
+  // process, where this has the soak's records, the outpost's clock and its zone. So the only night
+  // nobody would hear of is one whose record can't be read (readRecord gives nothing).
   const nightDir = join(camp, "night");
   const settings = readJson<any>(join(camp, "settings.json"), {});
   const nightTo = /^\d{1,2}:\d{2}$/.test(String(settings?.drive?.nightTo ?? "")) ? String(settings.drive.nightTo).padStart(5, "0") : "05:00";
@@ -513,19 +538,21 @@ export function check(dir: string): Report {
   for (const f of nightFiles) {
     const r = readJson<any>(join(nightDir, f), null);
     const day = f.slice(0, 10);
-    if (!r) { row("night", day, "fail", `camp/night/${f} can't be read`); continue; }
+    if (!r || typeof r !== "object") { row("night", day, "fail", `camp/night/${f} can't be read: readNight gives nothing for it, so no card or line says how that night went`); continue; }
     const steps: string[] = Array.isArray(r.steps) ? r.steps : [];
     const tries = Number(r.tries ?? 1);
     const twice = [...new Set(steps.filter((x, i) => steps.indexOf(x) !== i))];
     if (twice.length) row("twice", `night ${day}`, "fail", `chore${twice.length === 1 ? "" : "s"} ${twice.join(", ")} recorded twice in one night`, [`steps: ${steps.join(", ")}`]);
     const again = tries > 1 ? ` It was started ${tries} times: each carried on from the chore after the last one recorded (a chore cut off part-way ran again from its start, like a job's slot: F6).` : "";
     if (r.finished) { row("night", day, tries > 1 ? "explained" : "ok", `finished, ${steps.length} chore${steps.length === 1 ? "" : "s"} (${steps.join(", ") || "none recorded"}).${again}`); continue; }
-    if (tries >= 3) { row("night", day, "explained", `started ${tries} times and not finished (${steps.join(", ") || "no chore"} done): given up on for the night, and the morning card says so (readNight).${again}`); continue; }
-    // Its hours: from nightFrom on `day` to nightTo, the next day if they cross midnight.
-    const over = (slotsOn(nightFrom > nightTo ? nextDate(day) : day, nightTo, zone).at[0] ?? Infinity) < endOutpost;
-    row("night", day, over ? "fail" : "pending", over
-      ? `cut short: started ${tries} time${tries === 1 ? "" : "s"}, ${steps.join(", ") || "no chore"} done, not finished, and its hours (to ${nightTo}) were over by the end: nothing says so (the morning card shows only a night that finished or was given up on)`
-      : `under way at the end: ${steps.join(", ") || "no chore"} done so far, ${tries} tr${tries === 1 ? "y" : "ies"}`, Array.isArray(r.notes) ? r.notes.slice(0, 4) : []);
+    const left = NIGHT_STEPS.filter((x) => !steps.includes(x));
+    const leftSaid = `${left.join(", ")} ${left.length === 1 ? "wasn't" : "weren't"} done`;
+    if (tries >= 3) { row("night", day, "explained", `started ${tries} times and not finished: the morning card and Settings say "The night shift was started 3 times and didn't finish: ${leftSaid}" (readNight).${again}`); continue; }
+    // Its hours end at nightTo on `day`, or the next day if they cross midnight (hoursPast in nightshift.service.ts).
+    const over = (slotsOn(nightFrom > nightTo ? nextDate(day) : day, nightTo, zone).at[0] ?? Infinity) <= endOutpost;
+    row("night", day, over ? "explained" : "pending", over
+      ? `cut short: started ${tries} time${tries === 1 ? "" : "s"}, not finished, and its hours (to ${nightTo}) were over by the end: the morning card and Settings say "The night shift was cut off and its hours ended before it was started again: ${leftSaid}" (readNight).${again}`
+      : `under way at the end: ${steps.join(", ") || "no chore"} done so far, ${tries} tr${tries === 1 ? "y" : "ies"}; inside its hours (to ${nightTo}) it can still be carried on`, Array.isArray(r.notes) ? r.notes.slice(0, 4) : []);
   }
 
   // ---------- Side effects ----------
