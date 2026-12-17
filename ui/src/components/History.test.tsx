@@ -286,7 +286,7 @@ test("the project dialog: name, description, folders, pinned references, and def
   render(<ProjectDialog S={S} project={null} onClose={() => {}} onSaved={onSaved} />);
   const dialog = screen.getByRole("dialog", { name: "New project" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
-  expect(within(dialog).getByRole("alert").textContent).toBe("Give the project a name.");
+  expect(within(dialog).getByRole("alert").querySelector("b")!.textContent).toBe("Give the project a name.");
   fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: "Home network" } });
   fireEvent.change(within(dialog).getByLabelText(/^Description/), { target: { value: "UniFi gear. Never reboot the gateway." } });
   // Folders: one that's already linked, and one to link when the project is saved.
@@ -298,6 +298,7 @@ test("the project dialog: name, description, folders, pinned references, and def
   fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
   expect(within(dialog).getByText(/linked when you save/)).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText(/^Pinned references/), { target: { value: "links/notes/topology.md\nhttps://ui.com/docs" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Defaults for this project" })); // folded away until asked for
   fireEvent.change(within(dialog).getByLabelText(/^Web access/), { target: { value: "off" } });
   fireEvent.change(within(dialog).getByLabelText(/^Budget/), { target: { value: "1.5" } });
   const modelButton = () => within(dialog).getByRole("button", { name: /^Scout's model in this project:/ }) as HTMLButtonElement;

@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import type { History as HistoryData } from "../types/camp.ts";
 import { Confirm } from "./Confirm.tsx";
+import { Toggle } from "../parts/parts.tsx";
 
 type Choice = { id: string; name: string; running: boolean };
 type Choices = { outposts: Choice[]; refusal?: string };
@@ -53,10 +54,8 @@ export function MoveOutpost({ id, title, onMoved, onClose }: {
             <fieldset className="move-outposts">
               <legend>Move it to</legend>
               {choices.outposts.map((o) => (
-                <label key={o.id}>
-                  <input type="radio" name="move-outpost" checked={to === o.id} onChange={() => setTo(o.id)} />
-                  {" "}{o.name} <span className="meta">{o.running ? "running" : "not running"}</span>
-                </label>
+                <Toggle key={o.id} kind="radio" name="move-outpost" checked={to === o.id} onChange={() => setTo(o.id)}
+                  label={<>{o.name} <span className="pc-meta">{o.running ? "running" : "not running"}</span></>} />
               ))}
             </fieldset>
             {picked && (
