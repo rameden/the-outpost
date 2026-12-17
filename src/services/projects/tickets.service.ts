@@ -21,7 +21,10 @@ import { linkSections } from "../../utils/linearlinks.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { askSmall } from "../../providers/small.provider.js";
-import { notDone, type Tool } from "../../tools/tools.tool.js";
+import type { Tool } from "../../tools/tools.tool.js";
+// tools.tool.ts's notDone, said here without loading that module (and the terminal's prompt with it)
+// into everything that reads tickets.
+const notDone = (ctx: { outcome?: (o: "not_done") => void } | undefined, text: string) => (ctx?.outcome?.("not_done"), text);
 import { flatTrim as flat, jsonIn } from "../../utils/helpers.js";
 import { say } from "../crew/words.service.js";
 import { fixable } from "../../utils/errors.js";
