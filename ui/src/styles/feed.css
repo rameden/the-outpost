@@ -117,6 +117,10 @@
 .browsing-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
 .browsing-says { font-size: 13px; color: var(--muted); }
 .browsing-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A tool call in a crew member's drawer (components/AgentDrawer.tsx), until the drawer draws the catalog's ToolLine as a run does. */
+.tool { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); padding-left: 40px; min-width: 0; }
+.tool b { font-family: var(--mono); font-weight: 600; color: var(--muted); flex: none; }
+.tool code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--faint); font-size: 12px; }
 /* A line that couldn't be drawn (components/ErrorBoundary.tsx). The run's own notices are the catalog's Notice. */
 .notice { font-size: 13px; color: var(--muted); padding-left: 40px; font-style: italic; }
 
