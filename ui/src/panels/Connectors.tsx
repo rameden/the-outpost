@@ -272,7 +272,7 @@ export function Connectors({ S, refresh }: Panel) {
             const remote = c.kind === "remote";
             const oauth = remote && c.auth === "oauth";
             const wantsSignIn = c.state === "signin";
-            const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => `${x.emoji} ${x.name}`).join(", ") || "nobody yet";
+            const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => x.name).join(", ") || "nobody yet";
             return (
               <li key={c.name}>
                 <Plate className="rec" no={plateNo("MCP", i)} title={c.name}

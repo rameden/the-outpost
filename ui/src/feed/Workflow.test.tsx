@@ -102,7 +102,7 @@ test("a second opinion: pick who, and they step into the conversation for that t
   fireEvent.click(screen.getByRole("button", { name: "Second opinion…" }));
   const menu = screen.getByRole("menu", { name: "Second opinion from" });
   // Not the Quartermaster (it sends others), and not whoever gave the answer.
-  expect(within(menu).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["🔭 ScoutResearches"]);
+  expect(within(menu).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["ScoutResearches"]);
   fireEvent.click(within(menu).getByRole("menuitem"));
   await waitFor(() => expect(calls.length).toBe(1));
   expect(calls[0]).toEqual({ url: "/api/send", body: { text: "@scout", replyTo: "run1", aside: true, brief: "opinion" } }); // the camp has the brief

@@ -17,7 +17,7 @@ export function ReviewSpend({ S }: { S: CampState }) {
           const who = S.characters.find((c) => c.id === e.agent);
           return (
             <li key={`${e.time}-${i}`}>
-              <Plate className="rec" no={when(e.time)} title={`${who?.emoji ?? "🔎"} Review of ${who?.name ?? e.agent}'s run`}
+              <Plate className="rec" no={when(e.time)} title={`Review of ${who?.name ?? e.agent}'s run`}
                 stamp={<Pill tone={e.error ? "bad" : "plain"}>{e.error ? "failed" : put ? `${put} proposed` : "nothing to save"}</Pill>}>
                 <PlateBody>
                   <div className="meta"><b>{money(e.costUsd)}{e.runtime === "claude-code" ? " est." : ""}</b> · {e.turns} {plural(e.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(e.usage.output)} out · {shortModel(e.model)}</div>

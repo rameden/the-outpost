@@ -9,7 +9,7 @@ import type { BrowserState } from "../../../src/shared/browser.ts";
 import { giveBack, takeOver } from "../services/browser.service.ts";
 import { Button } from "../parts/parts.tsx";
 
-const named = (who: { name: string; emoji?: string }) => (who.emoji ? `${who.emoji} ${who.name}` : who.name);
+const named = (who: { name: string; emoji?: string }) => who.name;
 
 // front: the tab showing. onState: the answer, which carries the whole state. onShow: bring a tab to the front.
 export function DriverBar({ state, front, onState, onShow, onError }: {

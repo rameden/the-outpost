@@ -106,7 +106,7 @@ describe("runs, memory and outputs", () => {
     const [first, older] = [...container.querySelectorAll<HTMLElement>(".agent-runs > .agent-run")];
     expect([first.querySelector(".pc-pill")!.className, first.querySelector(".pc-pill")!.textContent]).toEqual(["pc-pill pc-pill--done", "done"]);
     expect([older.querySelector(".pc-pill")!.className, older.querySelector(".pc-pill")!.textContent]).toEqual(["pc-pill pc-pill--bad", "max turns"]);
-    expect(older.querySelector(".agent-run__top")!.textContent).toContain("⏰ digest");
+    expect(older.querySelector(".agent-run__top")!.textContent).toContain("Job: digest");
     // A run whose steps were kept shows them, one row each; an older one says they weren't.
     expect(older.textContent).toContain("Steps weren't recorded for this older run.");
     expect(older.querySelector("button")).toBeNull();

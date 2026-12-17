@@ -95,7 +95,8 @@
 .browser-dialog-buttons { display: inline-flex; gap: 6px; margin-left: auto; }
 .browser-view.stopped .browser-frame { opacity: .6; }
 .browser-tab-flag { margin-right: 4px; font-weight: 700; color: var(--bad); }
-.browser-tab-crew { margin-right: 4px; }
+.browser-tab-crew { display: inline-flex; align-items: center; margin-right: 4px; }
+.browser-tab-crew .avatar-mark { width: 14px; height: 14px; }
 .browser-keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden; pointer-events: none; }
 /* The stream is down: the picture is the last one, not live. */
 .browser-dropped { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font-size: 12px; box-shadow: var(--shadow-menu); pointer-events: none; }

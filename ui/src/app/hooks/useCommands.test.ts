@@ -175,14 +175,14 @@ test("memory opens a member's tab when one is named; tickets and wiki leave Sett
 test("good rates the conversation's last finished run, and says so", async () => {
   const { command, store } = setup({ conversation: conv({ expeditions: ["e1", "e2"] }) });
   command("good", "nice");
-  await waitFor(() => expect(said(store)).toEqual(["Rated 👍: nice"]));
+  await waitFor(() => expect(said(store)).toEqual(["Rated good: nice"]));
   expect(calls).toEqual([{ path: "/api/feedback", body: { id: "e2", rating: "up", note: "nice" } }]);
 });
 
 test("bad, while a run is going, rates the one before it", async () => {
   const { command, store } = setup({ conversation: conv({ expeditions: ["e1", "e2"], status: "running" }) });
   command("bad");
-  await waitFor(() => expect(said(store)).toEqual(["Rated 👎"]));
+  await waitFor(() => expect(said(store)).toEqual(["Rated bad"]));
   expect(calls[0].body).toEqual({ id: "e1", rating: "down" });
 });
 

@@ -39,9 +39,9 @@ test("the crew flies out from its row, and Enter picks the lit one", () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "Crew" }));
   const search = screen.getByRole("combobox", { name: "Find a crew member" });
   expect(screen.getAllByRole("option").map((o) => o.querySelector(".pc-combo__label")?.textContent)).toEqual(["Quartermaster", "Scout", "Scribe"]);
-  // Each row leads with the member's picture, and says only their @name after it (the lead says what it does).
+  // Each row leads with the member's picture, and says only their @name after it (the lead's row says nothing more).
   expect(screen.getAllByRole("option").map((o) => o.firstElementChild?.getAttribute("data-crew"))).toEqual(["quartermaster", "scout", "scribe"]);
-  expect(screen.getAllByRole("option").map((o) => o.querySelector(".pc-meta")?.textContent)).toEqual(["Plans and sends the others (default)", "@scout", "@scribe"]);
+  expect(screen.getAllByRole("option").map((o) => o.querySelector(".pc-meta")?.textContent)).toEqual([undefined, "@scout", "@scribe"]);
   fireEvent.keyDown(search, { key: "ArrowDown" });
   fireEvent.keyDown(search, { key: "Enter" });
   expect(onTalkTo).toHaveBeenCalledWith("scout");

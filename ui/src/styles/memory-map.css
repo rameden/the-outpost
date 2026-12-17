@@ -111,7 +111,6 @@
 .constellation.isolating .con-star.dim { opacity: .14; }
 .constellation.isolating .con-edge.dim { opacity: .18; }
 .constellation.isolating .con-place.dim { opacity: .45; }
-.con-emoji { margin-right: 7px; }
 .con-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--c-other)); }
 .con-panel-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 12px; align-content: start; margin: -2px; padding: 2px; }
 .con-text { margin: 0; font: 15px/1.55 var(--font-sans); overflow-wrap: anywhere; }

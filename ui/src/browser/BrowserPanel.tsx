@@ -53,7 +53,8 @@ import { Button, Icon, IconButton } from "../parts/parts.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
 import { closeTab, emulate, frontTab, goHistory, moveBookmark, openTab, removeBookmark, renameBookmark } from "../services/browser.service.ts";
 import { modKey, onMac, typingIn } from "../config/shortcuts.ts";
-import { cx } from "../utils/format.ts";
+import { cClass, cx } from "../utils/format.ts";
+import { CrewPicture } from "../components/CrewPicture.tsx";
 import { BookmarksBar } from "./BookmarksBar.tsx";
 import { BrowserEmpty } from "./BrowserEmpty.tsx";
 import { DevTools } from "./DevTools.tsx";
@@ -160,7 +161,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onPopOut, alone
                 <span key={t.id} className={cx("browser-tab", t.id === front?.id && "selected")}>
                   <Button variant="quiet" small role="tab" aria-selected={t.id === front?.id} title={t.crew ? `${t.crew.name}'s tab: ${shownUrl(t.url) || label}` : shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
                     {t.loading && <span className="browser-tab-busy" aria-hidden="true" />}
-                    {t.crew && <span className="browser-tab-crew" aria-label={`${t.crew.name}'s tab:`}>{t.crew.emoji ?? "✦"}</span>}
+                    {t.crew && <span className={cx("browser-tab-crew", cClass(t.crew.name))} role="img" aria-label={`${t.crew.name}'s tab:`}><CrewPicture id={t.crew.id} emoji={<Icon name="users" />} /></span>}
                     {t.crashed ? <span className="browser-tab-flag" aria-label="Crashed:" title="This page crashed">!</span>
                       : t.dialog && <span className="browser-tab-flag" aria-label="Waiting for your answer:" title="This page is showing a dialog">?</span>}<span className="browser-tab-label">{label}</span>
                   </Button>

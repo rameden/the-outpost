@@ -26,7 +26,7 @@ export function AlwaysOn({ S, skill, refresh }: { S: CampState; skill: Pick<Camp
       <span className="meta">Always on for</span>
       {who.map((c) => (
         <Toggle key={c.id} className={cx("skill-always-who", on.includes(c.id) && "on")} checked={on.includes(c.id)} disabled={busy}
-          onChange={(ev) => set(c.id, ev.target.checked)} label={<>{c.emoji} {c.name}</>} />
+          onChange={(ev) => set(c.id, ev.target.checked)} label={c.name} />
       ))}
     </div>
   );

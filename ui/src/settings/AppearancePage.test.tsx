@@ -32,9 +32,9 @@ test("Appearance has a Decorations row right under the colours: only for looks, 
   expect(pressed()).toEqual(["Off:true", "Follow the calendar:false", "Spring:false", "Autumn:false", "Halloween:false", "Winter:false", "New Year:false", "Retro Arcade:false"]);
   // Each card has its falling thing and says when it's in season; the whole story is its title.
   const winter = within(group).getByRole("button", { name: /Winter/ });
-  expect(winter.textContent).toMatch(/^❄️Winter.+ to .+$/);
+  expect(winter.textContent).toMatch(/^Winter.+ to .+$/);
   expect(winter.title).toMatch(/Snow, a string of lights/);
-  expect(within(group).getByRole("button", { name: /Retro Arcade/ }).textContent).toBe("👾Retro ArcadeAny time");
+  expect(within(group).getByRole("button", { name: /Retro Arcade/ }).textContent).toBe("Retro ArcadeAny time");
   expect(document.documentElement.dataset.season).toBeUndefined();
   fireEvent.click(winter);
   expect(pressed()).toEqual(["Off:false", "Follow the calendar:false", "Spring:false", "Autumn:false", "Halloween:false", "Winter:true", "New Year:false", "Retro Arcade:false"]);
@@ -42,7 +42,7 @@ test("Appearance has a Decorations row right under the colours: only for looks, 
   // The sheet stays open while you try them; Done closes it, and the line says what's on.
   done();
   expect(screen.queryByRole("dialog", { name: "Decorations" })).toBeNull();
-  expect(row.querySelector(".look-now")?.textContent).toMatch(/^❄️WinterSnow, a string of lights/);
+  expect(row.querySelector(".look-now")?.textContent).toMatch(/^WinterSnow, a string of lights/);
   // Following the calendar says what that means today.
   fireEvent.click(within(open("decorations")).getByRole("button", { name: /Follow the calendar/ }));
   done();

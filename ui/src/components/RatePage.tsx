@@ -18,7 +18,7 @@ type AutoResult = { rated: AutoRated[]; left: number };
 // What Auto-rate would do, or did, in one line: "4 👍, 1 👎, 2 skipped; 3 left for you."
 export function autoSummary(r: AutoResult): string {
   const n = (k: AutoRated["rating"]) => r.rated.filter((x) => x.rating === k).length;
-  const parts = [n("up") && `${n("up")} 👍`, n("down") && `${n("down")} 👎`, n("skip") && `${n("skip")} skipped`].filter(Boolean);
+  const parts = [n("up") && `${n("up")} good`, n("down") && `${n("down")} bad`, n("skip") && `${n("skip")} skipped`].filter(Boolean);
   return `${parts.length ? parts.join(", ") : "Nothing it can call"}; ${r.left} left for you.`;
 }
 
@@ -77,7 +77,7 @@ export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConver
                 <li key={x.expedition}>
                   <Toggle checked={!unticked.has(x.expedition)} disabled={autoBusy}
                     onChange={(e) => setUnticked((u) => { const n = new Set(u); if (e.target.checked) n.delete(x.expedition); else n.add(x.expedition); return n; })}
-                    label={<>{x.rating === "down" ? "👎" : "Skip"} <b>{x.title || x.task}</b>: {x.why}</>} />
+                    label={<>{x.rating === "down" ? "Bad" : "Skip"} <b>{x.title || x.task}</b>: {x.why}</>} />
                 </li>
               ))}
             </ul>

@@ -9,7 +9,7 @@
 .hist-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); } /* one column that can shrink below the search box's own width, so a skinny drawer never pushes it past its edge */
 :is(.hist-find, .hist-new, .hist-project-head, .hist-empty, .hist-field) { margin-right: var(--space-2); }
 /* Search: the icon, the box, and × while there's something in it. */
-.hist-find { display: flex; align-items: center; gap: 6px; min-height: 34px; padding-left: 6px; color: var(--muted); }
+.hist-find { display: flex; align-items: center; gap: 6px; min-height: 34px; color: var(--muted); }
 .hist-find > .pc-input { flex: 1; min-width: 0; }
 .hist-new { justify-content: flex-start; }
 .hist-field { width: calc(100% - var(--space-2)); box-sizing: border-box; } /* renaming a conversation or naming a folder, in the row */

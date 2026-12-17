@@ -37,7 +37,7 @@ export function InstalledSkills({ S, refresh }: { S: CampState; refresh: () => v
     refresh();
   };
   const owners = [...new Set(S.installedSkills.map((s) => s.owner))];
-  const label = (o: string) => { const c = S.characters.find((x) => x.id === o); return c ? `${c.emoji} ${c.name}` : o === "shared" ? "Shared by everyone" : o; };
+  const label = (o: string) => { const c = S.characters.find((x) => x.id === o); return c ? c.name : o === "shared" ? "Shared by everyone" : o; };
   return (
     <div className="skills-installed">
       <SettingsSub>Installed</SettingsSub>
