@@ -140,8 +140,8 @@ code, pre { font-family: var(--mono); font-size: .86em; }
 ::selection { background: color-mix(in srgb, var(--accent) 38%, transparent); color: var(--text); }
 .icon { width: 16px; height: 16px; flex: none; vertical-align: -.18em; }
 /* An icon sitting in a line of text takes its size from the text. */
-:is(b, strong, h2, .who, .badge, .proj-folder, .dialog-chip, .ws, .reply-bar) > .icon { width: 1.05em; height: 1.05em; }
-:is(.proj-folder, .dialog-chip, .ws, .reply-bar, .who) > .icon { color: var(--muted); }
+:is(b, strong, h2, .who, .badge, .proj-folder, .pc-tag, .ws, .reply-bar) > .icon { width: 1.05em; height: 1.05em; }
+:is(.proj-folder, .pc-tag, .ws, .reply-bar, .who) > .icon { color: var(--muted); }
 input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .xterm textarea:focus-visible { outline: none; }
 

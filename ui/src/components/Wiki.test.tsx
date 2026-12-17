@@ -40,7 +40,7 @@ test("a page is read in place, without its front matter, and Back returns to the
   expect(screen.getByText(/A fact: treated as true · updated 11\/02\/2026/)).toBeTruthy();
   expect(screen.queryByText(/summary: How releases/)).toBeNull();
   expect(document.querySelector("script")).toBeNull(); // what a page holds is only ever shown as text
-  fireEvent.click(screen.getByRole("button", { name: "← All pages" }));
+  fireEvent.click(screen.getByRole("button", { name: "All pages" }));
   expect(onOpen).toHaveBeenCalledWith(null);
 });
 
@@ -49,7 +49,7 @@ test("an empty wiki says what it's for; a page that can't be read says why", asy
   expect(screen.getByText(/The wiki is empty/)).toBeTruthy();
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "No such page" }), { status: 404 })));
   rerender(<WikiHome S={S} open="camp/wiki/notes/gone.md" onOpen={() => {}} />);
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("No such page"));
+  await waitFor(() => expect(screen.getByRole("alert").querySelector("b")!.textContent).toBe("No such page"));
 });
 
 test("Memory and Activity are somewhere you can be, and come back to after a reload; the old wiki page lands in Memory", () => {

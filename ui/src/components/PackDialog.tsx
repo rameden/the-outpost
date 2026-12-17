@@ -5,15 +5,17 @@
 // it suggests. The camp keeps yours in camp/packs.json, beside the ones it comes with, and checks
 // that no name in it is already someone else's; what it says when one is, is shown here as it is.
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { cx } from "../utils/format.ts";
 import { PALETTES } from "../stores/themes.store.ts";
 import { many, phrasesFor, w } from "../utils/words.ts";
 export { phrasesFor };
 import type { CampState } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
 import { Dialog } from "./Dialog.tsx";
+import { FieldGroup } from "./FieldGroup.tsx";
+import { LookCard } from "../settings/LookSheet.tsx";
+import { Banner, Button, Disclosure, Field, Input, Select } from "../parts/parts.tsx";
 import { outpostName } from "../config/outpost.ts";
 
 export type PackLine = NonNullable<CampState["packs"]>[number];
@@ -69,6 +71,7 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
+  const form = useId();
 
   useEffect(() => {
     nameInput.current?.focus();
@@ -129,81 +132,79 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
   }
 
   return (
-    <Dialog as="form" className="dialog" labelledBy="pack-dialog-title" onClose={onClose} onSubmit={save}>
-        <h2 id="pack-dialog-title">{pack ? `Edit the ${pack.name} pack` : "New theme pack"}</h2>
+    <Dialog title={pack ? `Edit the ${pack.name} pack` : "New theme pack"} onClose={onClose} foot={<>
+      {pack && <Button variant="danger" disabled={saving} onClick={remove}>Delete this pack</Button>}
+      <Button variant="quiet" onClick={onClose}>Cancel</Button>
+      <Button variant="primary" type="submit" form={form} disabled={saving}>{saving ? "Saving…" : pack ? "Save" : "Add pack"}</Button>
+    </>}>
+      <form id={form} className="dialog-form" onSubmit={save}>
         {!pack && (
-          <label className="field">Start from
-            <select value={from} onChange={(ev) => startFrom(ev.target.value)}>
+          <Field label="Start from">
+            <Select value={from} onChange={(ev) => startFrom(ev.target.value)}>
               <option value="">The Guild's icons and words, and names of your own</option>
               {packs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
+            </Select>
+          </Field>
         )}
-        <label className="field">Pack name
-          <input ref={nameInput} value={name} maxLength={24} placeholder="e.g. Pirate Ship, Kitchen, Orchestra" onChange={(ev) => setName(ev.target.value)} />
-        </label>
-        <label className="field">About it
-          <input value={about} maxLength={80} placeholder="One line, shown when you point at the pack in Settings." onChange={(ev) => setAbout(ev.target.value)} />
-        </label>
+        <Field label="Pack name">
+          <Input ref={nameInput} value={name} maxLength={24} placeholder="e.g. Pirate Ship, Kitchen, Orchestra" onChange={(ev) => setName(ev.target.value)} />
+        </Field>
+        <Field label="About it">
+          <Input value={about} maxLength={80} placeholder="One line, shown when you point at the pack in Settings." onChange={(ev) => setAbout(ev.target.value)} />
+        </Field>
 
-        <div className="field" role="group" aria-label={`What it calls the ${w("crew")}`}>What it calls the crew
-          <span className="field-hint">An icon and a name for each. A name can't be one another {w("crew")} member has, in this pack or any other: every pack's names keep working after @.</span>
+        <FieldGroup label="What it calls the crew" name={`What it calls the ${w("crew")}`}
+          hint={<>An icon and a name for each. A name can't be one another {w("crew")} member has, in this pack or any other: every pack's names keep working after @.</>}>
           <div className="pack-names">
             {everyone.map((who) => (
               <div key={who} className="pack-name">
                 <span>{guildName(who)}</span>
-                <input className="pack-emoji" value={names[who]?.emoji ?? ""} maxLength={8} aria-label={`Icon for the ${guildName(who)}`} onChange={(ev) => setNamed(who, { emoji: ev.target.value })} />
-                <input value={names[who]?.name ?? ""} maxLength={24} aria-label={`Name for the ${guildName(who)}`} placeholder={guildName(who)} onChange={(ev) => setNamed(who, { name: ev.target.value })} />
+                <Input className="pack-emoji" value={names[who]?.emoji ?? ""} maxLength={8} aria-label={`Icon for the ${guildName(who)}`} onChange={(ev) => setNamed(who, { emoji: ev.target.value })} />
+                <Input value={names[who]?.name ?? ""} maxLength={24} aria-label={`Name for the ${guildName(who)}`} placeholder={guildName(who)} onChange={(ev) => setNamed(who, { name: ev.target.value })} />
               </div>
             ))}
           </div>
-        </div>
+        </FieldGroup>
 
-        <div className="field" role="group" aria-label="Its words">Its words
-          <span className="field-hint">What the page says where the Guild says these. Lowercase; the page capitalises them where it needs to.</span>
+        <FieldGroup label="Its words" hint="What the page says where the Guild says these. Lowercase; the page capitalises them where it needs to.">
           <div className="pack-names pack-words">
             {WORDS.map((key) => (
               <div key={key} className="pack-name">
                 <span>{cap(key)}</span>
-                <input value={words[key]} maxLength={24} aria-label={`Word for ${key}`} placeholder={GUILD_WORDS[key]} onChange={(ev) => setWord(key, ev.target.value)} />
+                <Input value={words[key]} maxLength={24} aria-label={`Word for ${key}`} placeholder={GUILD_WORDS[key]} onChange={(ev) => setWord(key, ev.target.value)} />
               </div>
             ))}
           </div>
-        </div>
+        </FieldGroup>
 
-        <details className="field pack-more">
-          <summary>More phrases</summary>
-          <span className="field-hint">Where a word alone won't read ("break camp" isn't "break ship"). Leave any blank and it's made from the words above, as shown.</span>
+        <Disclosure summary="More phrases">
+          <span className="pc-hint">Where a word alone won't read ("break camp" isn't "break ship"). Leave any blank and it's made from the words above, as shown.</span>
           <div className="pack-names pack-words">
             {PHRASES.map(([key, what]) => (
               <div key={key} className="pack-name">
                 <span>{what}</span>
-                <input value={phrases[key]} maxLength={40} aria-label={`Phrase for ${key}`} placeholder={phrasesFor(words)[key]} onChange={(ev) => setPhrases((all) => ({ ...all, [key]: ev.target.value }))} />
+                <Input value={phrases[key]} maxLength={40} aria-label={`Phrase for ${key}`} placeholder={phrasesFor(words)[key]} onChange={(ev) => setPhrases((all) => ({ ...all, [key]: ev.target.value }))} />
               </div>
             ))}
           </div>
-        </details>
+        </Disclosure>
 
-        <label className="field">Where the {w("crew")} works
-          <input value={place} maxLength={60} placeholder={`the ${outpostName()} ${words.camp.trim() || "camp"}`} onChange={(ev) => setPlace(ev.target.value)} />
-        </label>
-        <div className="field-hint dialog-under">The {w("crew")} reads this: "You are the {names.scout?.name.trim() || "Scout"} of {place.trim() || `the ${outpostName()} ${words.camp.trim() || "camp"}`}."</div>
+        <Field label={<>Where the {w("crew")} works</>}
+          hint={<>The {w("crew")} reads this: "You are the {names.scout?.name.trim() || "Scout"} of {place.trim() || `the ${outpostName()} ${words.camp.trim() || "camp"}`}."</>}>
+          <Input value={place} maxLength={60} placeholder={`the ${outpostName()} ${words.camp.trim() || "camp"}`} onChange={(ev) => setPlace(ev.target.value)} />
+        </Field>
 
-        <div className="field" role="group" aria-label="Colours it suggests">Colours it suggests
-          <div className="looks">
+        <FieldGroup label="Colours it suggests">
+          <div className="look-cards">
             {PALETTES.map((p) => (
-              <button key={p.id} type="button" className={cx("look", `p-${p.id}`)} aria-pressed={palette === p.id} title={p.about} onClick={() => setPalette(p.id)}><i aria-hidden="true" />{p.name}</button>
+              <LookCard key={p.id} name={p.name} title={p.about} on={palette === p.id} onPick={() => setPalette(p.id)} />
             ))}
           </div>
-          <span className="field-hint">Your own choice under Colours still wins. The orb keeps those colours too: a pack of your own doesn't recolour it.</span>
-        </div>
+          <span className="pc-hint">Your own choice under Colours still wins. The orb keeps those colours too: a pack of your own doesn't recolour it.</span>
+        </FieldGroup>
 
-        {error && <div className="form-error" role="alert">{error}</div>}
-        <div className="dialog-actions">
-          {pack && <button type="button" className="btn danger dialog-remove" disabled={saving} onClick={remove}>Delete this pack</button>}
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={saving}>{saving ? "Saving…" : pack ? "Save" : "Add pack"}</button>
-        </div>
+        {error && <Banner tone="bad" title={error} />}
+      </form>
     </Dialog>
   );
 }

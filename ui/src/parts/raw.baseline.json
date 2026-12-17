@@ -68,10 +68,6 @@
  "browser/ViewportMenu.tsx": {
   "button": 3
  },
- "components/AgentDrawer.tsx": {
-  "button": 10,
-  "textarea": 2
- },
  "components/AttachMenu.tsx": {
   "button": 16,
   "input": 2
@@ -82,9 +78,6 @@
  "components/BranchPicker.tsx": {
   "button": 2,
   "input": 1
- },
- "components/BriefMemory.tsx": {
-  "button": 3
  },
  "components/Changes.tsx": {
   "button": 4,
@@ -99,13 +92,6 @@
  },
  "components/ComposerMeter.tsx": {
   "button": 2
- },
- "components/CrewDialog.tsx": {
-  "button": 4,
-  "input": 16,
-  "select": 1,
-  "textarea": 1,
-  "details": 1
  },
  "components/DefaultProjectHint.tsx": {
   "button": 2
@@ -136,9 +122,6 @@
  "components/Markdown.tsx": {
   "table": 1
  },
- "components/MemoryHome.tsx": {
-  "button": 1
- },
  "components/MessageInput.tsx": {
   "textarea": 1
  },
@@ -146,52 +129,11 @@
   "button": 3,
   "select": 1
  },
- "components/MoveOutpost.tsx": {
-  "input": 1
- },
- "components/NoteChecklist.tsx": {
-  "button": 3,
-  "input": 3
- },
- "components/NoteEditor.tsx": {
-  "button": 20,
-  "input": 1,
-  "textarea": 1
- },
- "components/Notes.tsx": {
-  "button": 6,
-  "input": 1
- },
- "components/PackDialog.tsx": {
-  "button": 4,
-  "input": 7,
-  "select": 1,
-  "details": 1
- },
  "components/PickToNote.tsx": {
   "button": 3
  },
- "components/ProjectDialog.tsx": {
-  "button": 7,
-  "input": 5,
-  "select": 7,
-  "textarea": 2,
-  "details": 1
- },
- "components/ProjectPage.tsx": {
-  "button": 12,
-  "input": 1,
-  "textarea": 1
- },
  "components/ProjectPick.tsx": {
   "button": 5
- },
- "components/ProjectsOverview.tsx": {
-  "button": 2
- },
- "components/RatePage.tsx": {
-  "button": 8,
-  "input": 2
  },
  "components/ReadAloud.tsx": {
   "button": 11
@@ -204,11 +146,6 @@
  },
  "components/TicketsPage.tsx": {
   "button": 2
- },
- "components/Wiki.tsx": {
-  "button": 10,
-  "input": 4,
-  "textarea": 1
  },
  "components/WorkIn.tsx": {
   "button": 6

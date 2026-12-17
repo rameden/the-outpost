@@ -124,7 +124,7 @@ test("switching to By member keeps the member you had open; Settings is a click 
 test("a wiki page being read takes the page, and Back returns to the Wiki tab", () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text: "---\nsummary: x\n---\nBody" }))));
   const { setView } = show("wiki", { page: "camp/wiki/facts/release-process.md" });
-  fireEvent.click(screen.getByRole("button", { name: "← All pages" }));
+  fireEvent.click(screen.getByRole("button", { name: "All pages" }));
   expect(setView).toHaveBeenCalledWith({ kind: "memory", tab: "wiki" });
   vi.unstubAllGlobals();
 });

@@ -188,8 +188,6 @@
 .confirm-body p.meta { margin-top: 0; }
 .move-outposts { border: 0; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; } /* "Move to another outpost…" (MoveOutpost.tsx) */
 .move-outposts legend { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
-.move-outposts input { accent-color: var(--accent); }
-.move-outposts .meta { font-size: 12px; color: var(--faint); }
 .conv-suggest { margin-left: auto; display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); white-space: nowrap; }
 
 .footprint ul { margin: 0 0 10px; padding-left: 18px; }

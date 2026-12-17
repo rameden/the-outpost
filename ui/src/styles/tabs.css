@@ -169,8 +169,6 @@
 .pack-names { display: grid; gap: 6px; }
 .pack-name { display: grid; grid-template-columns: 112px 52px minmax(0, 1fr); gap: 8px; align-items: center; }
 .pack-words .pack-name { grid-template-columns: 112px minmax(0, 1fr); }
-.pack-more > summary { cursor: pointer; }
-.pack-more[open] > summary { margin-bottom: 6px; }
 .pack-name > span { font-size: 14px; font-weight: 400; color: var(--text); }
 .pack-name .pack-emoji { text-align: center; font-size: 18px; padding: 4px; }
 .signin-link { width: min(420px, 100%); font: 13px var(--mono); padding: 5px 8px; border: 1px solid var(--field); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); }
@@ -264,10 +262,6 @@
 .wiki-group h4 { margin: 4px 0 8px; font: 600 14px var(--display); }
 .wiki-group + .wiki-group { margin-top: 18px; }
 .wiki-group p { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
-.page-link { display: block; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--bg); border-radius: var(--radius-md); padding: 8px 11px; margin-bottom: 6px; }
-.page-link:hover { border-color: var(--border-strong); }
-.page-link strong { display: block; font-size: 14px; font-family: var(--mono); font-weight: 600; }
-.page-link span { font-size: 13px; color: var(--muted); }
 .viewer-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
 .viewer-head code { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; margin: 8px 0 0; font-size: 13px; max-height: 320px; overflow: auto; }
@@ -282,14 +276,15 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 .c-artificer { --c: var(--c-artificer); }
 .c-warden { --c: var(--c-warden); }
 .c-wizard { --c: var(--c-wizard); }
-/* Crew members you added pick one of these. */
-.c-x-teal { --c: #3c8f9f; }
-.c-x-rose { --c: #c2577a; }
-.c-x-blue { --c: #4a7fd6; }
-.c-x-gold { --c: #b8902a; }
-.c-x-green { --c: #4f9a6a; }
-.c-x-violet { --c: #8a6fd6; }
-.c-x-slate { --c: #7d8794; }
+/* Crew members you added pick one of these (each a token too, for the swatches in the crew dialog). */
+:root { --c-x-teal: #3c8f9f; --c-x-rose: #c2577a; --c-x-blue: #4a7fd6; --c-x-gold: #b8902a; --c-x-green: #4f9a6a; --c-x-violet: #8a6fd6; --c-x-slate: #7d8794; }
+.c-x-teal { --c: var(--c-x-teal); }
+.c-x-rose { --c: var(--c-x-rose); }
+.c-x-blue { --c: var(--c-x-blue); }
+.c-x-gold { --c: var(--c-x-gold); }
+.c-x-green { --c: var(--c-x-green); }
+.c-x-violet { --c: var(--c-x-violet); }
+.c-x-slate { --c: var(--c-x-slate); }
 
 /* On a screen you touch, nothing can hover: what a pointer would uncover is simply there. */
 @media (hover: none) {
