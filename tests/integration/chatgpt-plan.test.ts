@@ -3,12 +3,14 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fixture } from "../helpers/plan-issuer.js";
 import { planRuntime } from "../../src/services/chatgpt/runtime.service.js";
 import type { PlanHttp } from "../../src/services/chatgpt/contracts.js";
 import { planJournal } from "../../src/services/run/oplog.service.js";
 import { preflight, reconcilePlanCall } from "../../src/services/run/plan-agent.service.js";
+import { rl } from "../../src/services/run/terminal.service.js";
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 const model = "gpt-6.3-astra";
 const completed = (...output: unknown[]) => ({ type: "response.completed", response: { status: "completed", output } });

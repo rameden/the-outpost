@@ -1,6 +1,6 @@
 // Done conversations: marked by you or by their ticket closing, taken off again by a reply, and
 // never put back by the ticket once you've taken the mark off yourself.
-import { test, beforeEach } from "node:test";
+import { after, test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -9,6 +9,8 @@ enterSandbox("donechats");
 const { recordTurn } = await import("../../stores/threads.store.ts");
 const c = await import("./conversations.service.ts");
 const { markClosedTickets, forgetAskedForTests, ASK_PER_ROUND } = await import("./donechats.service.ts");
+const { rl } = await import("../run/terminal.service.ts");
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 const turn = (thread: string, expedition: string, more: object = {}) =>
   recordTurn({ thread, expedition, agent: "quartermaster", direct: false, task: `Work on ${thread}`, reply: "Done.", status: "done", ...more });

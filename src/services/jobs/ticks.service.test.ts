@@ -1,6 +1,6 @@
 // The night part of the clock: a night shift that couldn't finish says so on the page, and after its
 // last try for the night in the inbox too, not only in errors.jsonl.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -11,6 +11,8 @@ const N = await import("./nightshift.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { INBOX_PATH } = await import("./scheduler.service.ts");
 const { setDrive } = await import("../outposts/settings.service.ts");
+const { rl } = await import("../run/terminal.service.ts");
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 test("a night shift that couldn't finish says so on the page, and in the inbox once it stops trying", async () => {
   setDrive({ night: true, nightFrom: "00:00", nightTo: "23:59" });   // whatever the time the test runs at, it's tonight

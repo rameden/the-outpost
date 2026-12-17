@@ -1,7 +1,7 @@
 // What of a run crosses to the run that takes it up: the Expedition kept on the board, read back
 // (boardLeftBy) and picked up (pickUp), field by field, on each of the three ways a run is left.
 // And the plan revised under it: what a revision keeps, and where a step that was out lands.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import type { Expedition } from "./expedition.service.ts";
@@ -13,6 +13,8 @@ const { boardLeftBy } = await import("../../stores/planboard.store.ts");
 const { LEFT_BY_FAILURE, cardLapsed, closeRun, leftBy, replyingTo, youStopped } = await import("./kept.service.ts");
 const { recordSession } = await import("../memory/memory.service.ts");
 const { ROSTER } = await import("../../config/roster.ts");
+const { rl } = await import("./terminal.service.ts");
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 const STEPS = [{ n: 1, text: "Scout: read the code" }, { n: 2, text: "Engineer: fix it", after: [1] }, { n: 3, text: "Warden: review it", after: [2] }];
 const TRANSCRIPT = [{ role: "user", content: "Read the code." }, { role: "assistant", content: "Read it: the bug is in parse()." }];

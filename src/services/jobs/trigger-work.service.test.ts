@@ -1,13 +1,15 @@
 // The trigger poll: once a minute (decision 42, 12/10/2026), one pass at a time, and a call that
 // comes in while a pass is going runs it once more when it ends: never dropped, never two at once.
 // A pass that throws doesn't stop the next.
-import { test, mock } from "node:test";
+import { after, test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("trigger-work");
 const { oneAtATime, startTriggerPolls } = await import("./trigger-work.service.ts");
 const { POLL_MS } = await import("./triggers.service.ts");
+const { rl } = await import("../run/terminal.service.ts");
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 // A pass that waits until it's let go, counting how many have started.
 function heldPasses() {

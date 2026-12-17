@@ -1,6 +1,6 @@
 // The page's event stream as a reconnecting page meets it: the hello says when the replay can't
 // cover what the page missed, judged by how far the page had got (Last-Event-ID or ?since=).
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
@@ -10,6 +10,8 @@ enterSandbox("live-routes");
 const { emit } = await import("../services/run/events.service.ts");
 const { startLiveFeed, recentEvents, dropStream } = await import("../services/run/livefeed.service.ts");
 const { liveRoutes } = await import("./live.routes.ts");
+const { rl } = await import("../services/run/terminal.service.ts");
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
 startLiveFeed();
 const events = liveRoutes.find((r) => r.path === "/events")!;

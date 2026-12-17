@@ -90,9 +90,11 @@ jobs:
       - name: Build the terminal's pseudo-terminal
         run: npm run pty:build
 
-      # Each backend test fails after two minutes unless it sets a timeout of its own, and a file's
-      # process ends once its tests have, so a hung test fails by name instead of running into the
-      # job's limit. (On Node 22 the runner puts that limit on each file instead of each test.)
+      # Each backend test fails after two minutes unless it sets a timeout of its own, and a file
+      # whose process is still running a minute after its tests are done fails by name, with what it
+      # left open (tests/helpers/exit-watch.ts), so neither runs into the job's limit. There's no
+      # --test-force-exit: it ends a file before the tests it registers after a top-level await.
+      # (On Node 22 the runner puts that limit on each file instead of each test.)
       - name: Tests
         run: npm test
         env:
@@ -107,7 +109,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
           sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
-          OUTPOST_EXPECT_BWRAP=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit tests/integration/bg-sandbox.test.ts tests/integration/sandbox-reach.test.ts
+          OUTPOST_EXPECT_BWRAP=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --import ./tests/helpers/exit-watch.ts tests/integration/bg-sandbox.test.ts tests/integration/sandbox-reach.test.ts
 
   # What only a Mac can prove: the tests of macOS's sandbox (Seatbelt) and of what goes its own way
   # there, picked as the test files that mention the sandbox or darwin, so a new one is picked up
@@ -142,7 +144,7 @@ jobs:
       - name: Tests in the macOS sandbox
         run: |
           files=$(git grep -lE 'sandboxAvailable|sandboxKind|seatbelt|sandbox-exec|darwin' -- 'src/*.test.ts' 'tests/*.test.ts' 'desktop/*.test.ts')
-          OUTPOST_EXPECT_SEATBELT=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit $files src/services/outposts/term.service.test.ts
+          OUTPOST_EXPECT_SEATBELT=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --import ./tests/helpers/exit-watch.ts $files src/services/outposts/term.service.test.ts
 
       - name: Build Outpost.app
         run: npm run app:build
@@ -185,7 +187,7 @@ jobs:
           command -v pyright-langserver gopls
 
       - name: Tests of the real servers
-        run: npx tsx --test --test-reporter=spec --test-timeout=120000 --test-force-exit tests/integration/lsp-nav.test.ts src/services/code/lsp.service.test.ts
+        run: npx tsx --test --test-reporter=spec --test-timeout=120000 --import ./tests/helpers/exit-watch.ts tests/integration/lsp-nav.test.ts src/services/code/lsp.service.test.ts
 
   # The check main's ruleset requires, by this name: it passes only when every job above did, so
   # the builds, both halves, macOS and the language servers all stand behind it. It runs even when
