@@ -269,3 +269,119 @@ test("F4-r5: a run that replies to another after a run you stopped doesn't take 
   assert.deepEqual(boardLeftBy("t-boards", "x1")?.steps.map((s) => s.text), ["Something else"], "x1's, which nothing carried, is still there");
   assert.equal(files("t-boards").filter((f) => f.includes("plan-board")).length, 1);
 });
+
+// ---------- What the gap review of 12/16/2026 found ----------
+
+// Another run in the conversation sends the Scribe for the same step, makes a save and ends on its
+// own terms. beside: it wasn't a message of yours (a job, a trigger, a goal's round, someone stepping in).
+async function ranAfter(thread: string, run: string, carries: string[], beside: boolean) {
+  const id = `${run}:q1:scribe:1`;
+  const journal = new OpJournal(`${thread}:scribe`, id, carries, run, { key: "step:1" }, beside);
+  const store = new RunStore(thread, "scribe", id, carries, { key: "step:1" }, beside);
+  journal.begin();
+  store.save({ model: "m", turn: 1, messages: [{ role: "user", content: "The nightly check" }], authorOf: () => undefined, ops: journal.callCounts() });
+  await runsSettled();
+  journal.end(); store.finish();
+  closeRun(thread, run, false);
+}
+
+test("a job, a trigger or a goal's round that sends the same crew member after a run you stopped leaves its journal and transcript: Resume still carries on from them", async () => {
+  for (const by of ["job:nightly", "trigger:pr-feedback", "goal"]) {
+    const thread = `t-after-${by.replace(/\W/g, "")}`;
+    await cutOff(thread, "s1", "stopped");
+    assert.deepEqual(replyingTo(thread, "s1", { by }), { picksUp: false, resumed: false }, by);
+    await ranAfter(thread, "j1", carryOn(thread, "j1", "s1", true), true);
+    assert.deepEqual(openIn(thread), ["s1:q1:scribe:1"], `${by}: the stopped run is still open in the journal`);
+    assert.deepEqual(replyingTo(thread, "s1", { resume: true }), { picksUp: true, resumed: true }, by);
+    assert.deepEqual(found(thread, "s1", pickUpFrom(thread, "s1")), { transcript: true, call: true, board: true }, `${by}: Resume gets the transcript and the push that was made`);
+  }
+});
+
+test("a message of yours that replies to another run leaves a run you stopped for Resume too: only a reply to it lets it go", async () => {
+  await cutOff("t-around", "s1", "stopped");
+  await ranAfter("t-around", "j1", carryOn("t-around", "j1", "s1", true), true); // a job fires after it
+  await ranAfter("t-around", "m1", carryOn("t-around", "m1", "j1"), false);      // and you reply to the job's run
+  assert.deepEqual(found("t-around", "s1", pickUpFrom("t-around", "s1")), { transcript: true, call: true, board: true });
+  assert.deepEqual(replyingTo("t-around", "s1"), { picksUp: false, resumed: false });
+  assert.deepEqual(found("t-around", "s1", ["s1"]), { transcript: false, call: false, board: false }, "a reply to the stopped run itself lets it go, as before");
+  assert.deepEqual(openIn("t-around"), []);
+});
+
+test("someone stepping in after a run that broke off, the same crew member as its quest, leaves the journal and transcript for the reply", async () => {
+  await cutOff("t-stepin", "b1", "broke-off");
+  assert.deepEqual(replyingTo("t-stepin", "b1", { aside: true }), { picksUp: true, resumed: false });
+  await ranAfter("t-stepin", "a1", [], true); // (it carries nothing: it isn't written into the chain either)
+  assert.deepEqual(replyingTo("t-stepin", "b1"), { picksUp: true, resumed: false });
+  assert.deepEqual(found("t-stepin", "b1", pickUpFrom("t-stepin", "b1")), { transcript: true, call: true, board: true });
+});
+
+// A quest a CLI's run sent (Claude Code, an ACP runner) stops with the call that asked for it as
+// well as with the run: its signal is one made of both (context.service.ts, stopsWithCall).
+async function questSignal(run: AbortSignal, call: AbortSignal): Promise<AbortSignal> {
+  const { withExpedition, askingFor, stopsWithCall, currentSignal } = await import("./context.service.ts");
+  return withExpedition({ id: "x", signal: run }, async () => askingFor(call, () => stopsWithCall(async () => currentSignal()!)));
+}
+
+test("a quest a CLI's run sent is stopped by you only when you pressed Stop: a CLI that crashed, or a card that lapsed, leaves a break", async () => {
+  // The CLI crashed with the quest out: the call is gone, and nobody stopped the run.
+  const crashed = new AbortController(), gone = new AbortController();
+  const q1 = await questSignal(crashed.signal, gone.signal);
+  gone.abort();
+  assert.equal(q1.aborted, true);
+  assert.equal(leftBy("stopped", q1), "broke-off");
+  // A card of the run lapsed.
+  const waited = new AbortController();
+  const q2 = await questSignal(waited.signal, new AbortController().signal);
+  cardLapsed(waited.signal); waited.abort();
+  assert.equal(lapsedRun(q2), true, "the quest's own cards come down as lapsed");
+  assert.equal(leftBy("stopped", q2), "broke-off");
+  // You pressed Stop, and the outpost closed while the quest wound down.
+  const pressed = new AbortController();
+  const q3 = await questSignal(pressed.signal, new AbortController().signal);
+  youStopped(pressed.signal); pressed.abort();
+  markCampClosing();
+  assert.equal(leftBy("stopped", q3), "stopped");
+  markCampClosing(false);
+  // Stop where nothing marks it (the terminal, a headless run): as before.
+  const plain = new AbortController();
+  const q4 = await questSignal(plain.signal, new AbortController().signal);
+  plain.abort();
+  assert.equal(leftBy("stopped", q4), "stopped");
+});
+
+test("a conversation's first run, on a CLI with a quest out, that fails or whose card lapses is carried on by a plain reply", async () => {
+  for (const [thread, how] of [["t-cli-crash", "crash"], ["t-cli-lapse", "lapse"]] as const) {
+    const run = new AbortController(), call = new AbortController();
+    const quest = await questSignal(run.signal, call.signal);
+    if (how === "crash") call.abort(); else { cardLapsed(run.signal); run.abort(); }
+    // The quest closes by its own signal (agent.service.ts, close), then the run (the first of its conversation: on no chain).
+    const id = "c1:q1:scribe:1";
+    const journal = new OpJournal(`${thread}:scribe`, id, undefined, "c1", { key: "step:1" });
+    const store = new RunStore(thread, "scribe", id, undefined, { key: "step:1" });
+    journal.begin();
+    const op = journal.opId("bash", { command: "git push" });
+    journal.started(op, "bash"); journal.done(op, "bash", "pushed");
+    store.save({ model: "m", turn: 1, messages: [{ role: "user", content: "Draft it" }], authorOf: () => undefined, ops: journal.callCounts() });
+    saveBoard(thread, "c1", { steps, done: [], approved: true });
+    journal.abandon(leftBy("stopped", quest) === "stopped"); store.abandon();
+    closeRun(thread, "c1", how === "crash" ? LEFT_BY_FAILURE : leftBy("stopped", run.signal));
+    await runsSettled();
+    assert.deepEqual(replyingTo(thread, "c1"), { picksUp: true, resumed: false }, how);
+    assert.deepEqual(found(thread, "c1", pickUpFrom(thread, "c1")), { transcript: true, call: true, board: true }, how);
+  }
+});
+
+test("F4-r3 for a conversation's first run: a message that arrives while it winds down after Stop lets what it leaves go once it has closed", async () => {
+  // It replied to nothing, so nothing wrote it into the chain before Stop did.
+  saveBoard("t-first", "f1", { steps, done: [] });
+  const stop = new AbortController();
+  youStopped(stop.signal, "t-first", "f1");
+  stop.abort();
+  assert.deepEqual(replyingTo("t-first", "f1"), { picksUp: false, resumed: false }, "a reply sent meanwhile starts clean");
+  assert.equal(stoppedByYou("t-first", "f1"), true, "and the run, still going, keeps its mark: a second message starts clean too");
+  assert.deepEqual(replyingTo("t-first", "f1"), { picksUp: false, resumed: false });
+  closeRun("t-first", "f1", leftBy("stopped", stop.signal));
+  assert.equal(stoppedByYou("t-first", "f1"), false, "no mark is left for Resume to find");
+  assert.equal(boardLeftBy("t-first", "f1"), null, "and its board went");
+  assert.deepEqual(files("t-first"), []);
+});

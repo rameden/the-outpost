@@ -17,7 +17,7 @@ let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before agent.service.ts loads
 
-const { runExpedition, runChat, quartermasterSpec } = await import("./quartermaster.service.ts");
+const { runExpedition, runChat, runDirect, quartermasterSpec } = await import("./quartermaster.service.ts");
 const { withExpedition } = await import("./context.service.ts");
 const { setAsker } = await import("./ask.service.ts");
 const { onEvent } = await import("./events.service.ts");
@@ -497,4 +497,90 @@ test("a plain chat you stopped: Resume gets its transcript back, a new message d
   assert.doesNotMatch(JSON.stringify(api.seen[0].body.messages), RESTORED);
   await runsSettled();
   assert.deepEqual([...keptFor("chat-a"), ...keptFor("chat-c")], []);
+});
+
+// ---------- Beside a kept run, not after it (the gap review of 12/16/2026) ----------
+
+test("a job that fires in the conversation after a run you stopped works beside it: Resume still gets the Quartermaster's transcript and the plan, and the finished step isn't sent again", async () => {
+  await stoppedAfterStep1("beside-a");
+  const before = keptFor("beside-a");
+  // The job's run: the same Quartermaster, in the same conversation, started by nobody typing.
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: nothing new." } : { text: "Nightly check: nothing to do." });
+  assert.equal((await runExpedition("The nightly check", { id: "beside-job", replyTo: "beside-a", by: "job:nightly", unattended: true })).status, "done");
+  assert.doesNotMatch(firstSent("Quartermaster"), RESTORED, "it takes nothing up");
+  await runsSettled();
+  assert.deepEqual(keptFor("beside-a"), before, "and leaves what the stopped run kept as it was");
+  events.length = 0; api.seen.length = 0; asked.length = 0;
+
+  const again = quartermaster([
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up", step: 1 } }, { name: "dispatch", input: { adventurer: "scribe", brief: "write it up", step: 2 } }] }),
+  ]);
+  script = (b) => {
+    const who = whoAsks(b);
+    if (who === "Scout") return { text: "Scout: found it again." };
+    if (who === "Scribe") return { text: "Scribe: written." };
+    return again.reply(b);
+  };
+  assert.equal((await runExpedition("Pick up where this left off and finish the job.", { id: "beside-b", replyTo: "beside-a", resume: true })).status, "done");
+  assert.match(firstSent("Quartermaster"), /approved the plan[\s\S]*Scout: found it\.[\s\S]*Outpost note: this task broke off part-way/, "the Quartermaster carries on from the stopped run's transcript, not the job's");
+  assert.doesNotMatch(firstSent("Quartermaster"), /nightly check/i);
+  assert.equal(asked.filter((q) => q.kind === "plan").length, 0, "under the plan you approved");
+  assert.equal(went("Scout"), 0, "step 1 isn't sent a second time");
+  await runsSettled();
+  assert.deepEqual(keptFor("beside-a"), [], "over now: nothing is kept");
+});
+
+test("a goal's round in a plain chat after a run you stopped lets nothing go: Resume still gets the chat's transcript back", async () => {
+  const c = new AbortController();
+  script = () => { c.abort(); return { delayMs: 40, text: "never heard" }; };
+  assert.equal((await runChat("What's the tallest mountain?", { id: "goal-a", signal: c.signal })).status, "stopped");
+  await runsSettled();
+  const before = keptFor("goal-a");
+  api.seen.length = 0;
+  script = () => ({ text: "Still working on it." });
+  assert.equal((await runChat("Keep going towards the goal.", { id: "goal-round", replyTo: "goal-a", by: "goal" })).status, "done");
+  assert.doesNotMatch(JSON.stringify(api.seen[0].body.messages), RESTORED, "the round starts clean");
+  await runsSettled();
+  assert.deepEqual(keptFor("goal-a"), before, "and what the stopped chat kept is as it was");
+  api.seen.length = 0;
+  script = () => ({ text: "Everest." });
+  assert.equal((await runChat("Pick up where this left off and finish the job.", { id: "goal-b", replyTo: "goal-a", resume: true })).status, "done");
+  assert.match(JSON.stringify(api.seen[0].body.messages), /tallest mountain[\s\S]*Outpost note: this task broke off part-way/);
+  assert.doesNotMatch(JSON.stringify(api.seen[0].body.messages), /Keep going towards the goal/);
+});
+
+test("someone stepping in after a run that broke off takes nothing up: the same crew member's quest is still the reply's to carry on, transcript and all", async () => {
+  const { markCampClosing } = await import("./oplog.service.ts");
+  const c = new AbortController();
+  const qm = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up" } }] }),
+  ]);
+  // The outpost closes while the Scout is out on a quest sent without a plan step: the same kind
+  // of work as a turn of the Scout's own, so it is what someone stepping in could be handed.
+  script = (b) => { if (whoAsks(b) !== "Scout") return qm.reply(b); markCampClosing(); c.abort(); return { delayMs: 40, text: "never heard" }; };
+  try {
+    assert.equal((await runExpedition("Have the scout look it up", { id: "step-a", signal: c.signal })).status, "stopped");
+  } finally { markCampClosing(false); }
+  await runsSettled();
+  assert.ok(keptFor("step-a").includes("step-a_scout.json"), "the Scout's transcript is kept for whatever replies");
+  events.length = 0; api.seen.length = 0;
+
+  // You ask the Scout for a second opinion in that conversation: one turn, beside the run that broke off.
+  script = () => ({ text: "Scout: looks fine to me." });
+  const said = await runDirect("scout", "A second opinion on this?", "direct", undefined, undefined, "step-in", "step-a", { aside: true });
+  assert.equal(said?.status, "done");
+  assert.doesNotMatch(firstSent("Scout"), RESTORED, "the quest's transcript isn't handed to it");
+  await runsSettled();
+  assert.ok(keptFor("step-a").includes("step-a_scout.json"), "and is still there when it has finished");
+  events.length = 0; api.seen.length = 0;
+
+  // The reply carries the run on: the Scout's quest gets its own transcript back.
+  const again = quartermaster([
+    () => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }),
+    () => ({ tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "look it up" } }] }),
+  ]);
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it." } : again.reply(b));
+  assert.equal((await runExpedition("Carry on", { id: "step-b", replyTo: "step-a" })).status, "done");
+  assert.match(firstSent("Scout"), RESTORED, "the quest carries on from where it broke off");
 });

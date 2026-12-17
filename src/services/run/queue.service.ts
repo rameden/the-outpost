@@ -426,7 +426,7 @@ function sendGoalRound(goal: Goal, lastRun: string): string | null {
   const label = "goal", task = shown.replace(/\s+/g, " ").slice(0, 90);
   const w = found.agent === CHAT
     ? enqueue({ label, task, thread: found.thread, run: (signal, id, steering) =>
-        runChat(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, links: where.links, without: where.without, model: where.model }) })
+        runChat(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, links: where.links, without: where.without, model: where.model, by: "goal" }) })
     : found.direct
     ? enqueue({ label, task, thread: found.thread, run: async (signal, id, steering) => {
         const r = await runDirect(found.agent, brief, "direct", undefined, signal, id, lastRun, { steering, stillRunning: isRunning, ...where, by: "goal" });

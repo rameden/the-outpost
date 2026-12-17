@@ -27,6 +27,7 @@ type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; sig
   replyTo?: string;     // the run this one replies to, if any
   carries?: string[];   // the runs whose unfinished work it may pick up (oplog.service.ts): the one it replies to, then the ones that one carried on when it broke off (runchain.store.ts)
   side?: boolean;       // a side question's run (side.service.ts): it reads the conversation and says nothing in the feed
+  beside?: boolean;     // it wasn't a message of yours that started this run (a job, a trigger, a goal's round, someone stepping in for a turn): what its crew does is beside what earlier runs left to be carried on, not after it (oplog.service.ts, openRuns)
   outside?: string[];   // files and folders outside the outpost that you attached to this run by their own path: it may read exactly those (tools.tool.ts)
   depth?: number;       // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
   work?: Work };        // what this quest is for, in words that still hold after a restart (see Work)
@@ -61,11 +62,20 @@ export const currentCallGone = () => forCall.getStore();
 // CLI sent through dispatch. Under the camp's own loop a run can't end while a quest of its is out
 // (dispatch is awaited); a CLI's run can (it crashed, or gave up and finished), and the quest
 // then stops as Stop would stop it, rather than working on for a run that is gone.
+// The signal such work gets is a new one, made of the run's and the call's. Which run it is of is
+// kept here (runSignal): Stop is pressed, and a lapsed card is said, on the run's own signal, and
+// what the work leaves is decided by that (kept.service.ts), not by the call having gone.
 export function stopsWithCall<T>(fn: () => Promise<T>): Promise<T> {
   const gone = forCall.getStore(), ctx = store.getStore();
   if (!gone || !ctx) return fn();
-  return store.run({ ...ctx, signal: ctx.signal ? AbortSignal.any([ctx.signal, gone]) : gone }, fn);
+  const signal = AbortSignal.any(ctx.signal ? [ctx.signal, gone] : [gone]);
+  runOf.set(signal, ctx.signal ? runSignal(ctx.signal) : NOBODYS);
+  return store.run({ ...ctx, signal }, fn);
 }
+const runOf = new WeakMap<AbortSignal, AbortSignal>();
+const NOBODYS = new AbortController().signal; // of a run nobody can stop: never aborted
+// The run's own signal behind one made for work a CLI's call asked for; any other signal is its own.
+export const runSignal = (signal: AbortSignal): AbortSignal => runOf.get(signal) ?? signal;
 export const isUnattended = () => store.getStore()?.unattended ?? false;
 // One key per running agent: its quest, else its expedition. Used to tell quests apart when they touch the same file.
 export const currentRunKey = () => store.getStore()?.questId ?? store.getStore()?.expeditionId ?? "solo";
@@ -97,9 +107,11 @@ export const currentThread = () => store.getStore()?.thread;
 export const currentCarries = (): string[] => { const c = store.getStore(); return c?.carries ?? (c?.replyTo ? [c.replyTo] : []); };
 // A side question's run: what it does stays out of the feed (events.service.ts).
 export const inSideRun = () => store.getStore()?.side ?? false;
+// A run that wasn't a message of yours: its crew's runs overtake nothing in the journal (oplog.service.ts).
+export const runsBeside = () => store.getStore()?.beside ?? false;
 
 export type ExpeditionOpts = { id?: string; budget?: number; signal?: AbortSignal; unattended?: boolean;
-  workspaces?: Record<string, Workspace>; steering?: Steering; project?: string; scope?: string[]; without?: string[]; model?: string; thread?: string; replyTo?: string; carries?: string[]; outside?: string[]; side?: boolean };
+  workspaces?: Record<string, Workspace>; steering?: Steering; project?: string; scope?: string[]; without?: string[]; model?: string; thread?: string; replyTo?: string; carries?: string[]; outside?: string[]; side?: boolean; beside?: boolean };
 
 export const newSteering = (): Steering => ({ messages: [], waiters: new Set() });
 export function steer(s: Steering, text: string, to?: string) {
@@ -133,7 +145,7 @@ export function steerChanges(s: Steering, signal?: AbortSignal): Promise<void> {
 // A new expedition: fresh tally, optional budget in dollars, stop signal, and unattended mode.
 export function withExpedition<T>(opts: ExpeditionOpts, fn: () => Promise<T>): Promise<T> {
   return store.run({ ledger: { spent: 0, budget: opts.budget }, expeditionId: opts.id, signal: opts.signal, unattended: opts.unattended,
-    workspaces: opts.workspaces, steering: opts.steering, project: opts.project, scope: opts.scope, without: opts.without, model: opts.model, thread: opts.thread, replyTo: opts.replyTo, ...(opts.carries ? { carries: opts.carries } : {}), outside: opts.outside, ...(opts.side ? { side: true } : {}) }, fn);
+    workspaces: opts.workspaces, steering: opts.steering, project: opts.project, scope: opts.scope, without: opts.without, model: opts.model, thread: opts.thread, replyTo: opts.replyTo, ...(opts.carries ? { carries: opts.carries } : {}), outside: opts.outside, ...(opts.side ? { side: true } : {}), ...(opts.beside ? { beside: true } : {}) }, fn);
 }
 
 // A quest inside the current expedition (same tally, stop signal, and mode; its own id).

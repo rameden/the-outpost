@@ -55,7 +55,7 @@ import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER,
 import { boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn } from "./planboard.service.js";
 import { boardLeftBy } from "../../stores/planboard.store.js";
 import { backWith, boardsFor, keepBoard, pickUp, planEvent, standPlan, type Expedition, type QuestHome } from "./expedition.service.js";
-import { carryOn, pickUpFrom } from "../../stores/runchain.store.js";
+import { carryOn } from "../../stores/runchain.store.js";
 import { LEFT_BY_FAILURE, closeRun, leftBy, replyingTo } from "./kept.service.js";
 import { sha256 } from "../../utils/hash.js";
 import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping } from "./questslots.service.js";
@@ -961,7 +961,7 @@ export async function runExpedition(
   const carries = follows ? carryOn(turn.thread, id, opts.replyTo!, !follows.picksUp) : undefined;
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached) }, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, async () => {
       // The way back into this run for a step the user sends again from the page (retryStep).
       exp.reentry = { enter: AsyncLocalStorage.snapshot(), steering: opts.steering, sent: new Map(), again: new Set() };
       liveRuns.set(id, exp);
@@ -1189,6 +1189,7 @@ export async function runChat(
   task: RequestContent,
   opts: { attached?: Attachment[]; signal?: AbortSignal; id?: string; replyTo?: string; steering?: Steering; stillRunning?: (expedition: string) => boolean;
     resume?: boolean; // a Resume of the run it replies to (see runExpedition)
+    by?: string;      // what started it, when it wasn't you typing ("goal": a goal's round in a plain chat)
     links?: string[]; without?: string[]; model?: string; extraSystem?: string } = {}
 ): Promise<AgentResult> {
   const spec = chatSpec();
@@ -1201,10 +1202,10 @@ export async function runChat(
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: CHAT, direct: false, task: shown, ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.model ? { model: opts.model } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: "user", chat: true, attachments: opts.attached, ...(thread ? { replyTo: opts.replyTo } : {}), thread: turn.thread });
   recordTurn({ ...turn, reply: "", status: "running" });
-  const follows = thread && opts.replyTo ? replyingTo(turn.thread, opts.replyTo, { resume: opts.resume }) : null;
+  const follows = thread && opts.replyTo ? replyingTo(turn.thread, opts.replyTo, { resume: opts.resume, by: opts.by }) : null;
   const carries = follows ? carryOn(turn.thread, id, opts.replyTo!, !follows.picksUp) : undefined;
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached) }, () =>
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, () =>
       sessionStart(!thread, spec).then((opening) =>
         runAgent(spec, task, { plain: true, source: "direct", extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined })));
     logQuest("expedition", spec.name, shown, started, result, undefined, where.project, id);
@@ -1259,11 +1260,13 @@ export async function runDirect(
   const content: RequestContent = typeof task === "string"
     ? note + task
     : task.map((b, i) => (b.type === "text" && i === task.length - 1 ? { ...b, text: note + b.text } : b));
-  // (Stepping in for one turn carries nothing on for the run after it: it only reads what there is.)
+  // (Stepping in for one turn takes nothing up, whatever the run before it left: a quest of theirs
+  // that broke off there is still the reply's to carry on, with its transcript and journal as they
+  // were. Nor is it written into the chain, so it carries nothing on for the run after it.)
   const follows = thread && replyTo ? replyingTo(turn.thread, replyTo, { resume: more.resume, aside: more.aside, by: more.by }) : null;
-  const carries = !follows ? undefined : !follows.picksUp ? (more.aside ? [] : carryOn(turn.thread, id, replyTo!, true)) : more.aside ? pickUpFrom(turn.thread, replyTo!) : carryOn(turn.thread, id, replyTo!);
+  const carries = !follows ? undefined : more.aside ? [] : carryOn(turn.thread, id, replyTo!, !follows.picksUp);
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached) }, () => withQuest(questId, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {
       // One writer at a time in a linked folder, here too: another conversation may be working in it.
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
       const folders = foldersToLock(spec);
