@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, Proposal } from "../types/camp.ts";
-import { Banner, Button } from "../parts/parts.tsx";
+import { Banner, Button, SettingsNote, SettingsSub } from "../parts/parts.tsx";
 import { dateTime, timeOfDay } from "../utils/format.ts";
 
 type Auto = NonNullable<CampState["memoryAuto"]>;
@@ -32,8 +32,8 @@ export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => voi
   const live = auto.changes.filter((c) => !c.undone).length;
   return (
     <section className="upkeep-strip" aria-label="Changed on its own">
-      <h4 className="set-sub">Changed on its own <span className="meta">last 7 days{live ? ` · ${live}` : ""}</span></h4>
-      {auto.setting === "off" && <p className="set-note">Changes on their own are off in Settings → Memory: everything asks you.</p>}
+      <SettingsSub>Changed on its own <span className="meta">last 7 days{live ? ` · ${live}` : ""}</span></SettingsSub>
+      {auto.setting === "off" && <SettingsNote>Changes on their own are off in Settings → Memory: everything asks you.</SettingsNote>}
       {auto.breakers.length > 0 && (
         <ul className="upkeep-list" aria-label="Asking again">
           {auto.breakers.map((b) => (

@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import { Drawer, Icon } from "../components/bits.tsx";
-import { Button, IconButton, LinkButton, Rail } from "../parts/parts.tsx";
+import { Button, IconButton, LinkButton, Pill, Rail } from "../parts/parts.tsx";
 import { date, plural } from "../utils/format.ts";
 import type { Release, Note } from "../../../src/services/outposts/releases.service.ts";
 import { useReleases, type Ask, type Notes } from "./hooks/useReleases.ts";
@@ -110,7 +110,7 @@ function NoteLine({ n, url, fresh }: { n: Note; url: Map<number, string>; fresh:
   return (
     <li className={n.major ? "release-note major" : "release-note"}>
       <div>
-        {n.major && fresh && <span className="pill release-major">New</span>}
+        {n.major && fresh && <Pill tone="live">New</Pill>}
         <b>{n.title}</b>
         {n.prs.map((x) => <a key={x} className="release-pr" href={url.get(x)} target="_blank" rel="noreferrer">#{x}</a>)}
       </div>

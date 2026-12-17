@@ -3,6 +3,7 @@
 // When team groups are in use, each group's contiguous run is shaded in a soft palette tint
 // with a small text label above its stops.
 
+import type { CSSProperties } from "react";
 import { Icon } from "../components/bits.tsx";
 import type { StandupGroupsState } from "../stores/standup.store.ts";
 import type { StandupPerson, StandupTicket } from "../types/camp.ts";
@@ -228,7 +229,7 @@ export function Route({
         <button
           type="button"
           className={cx("su-stop", "su-lot-stop", !viewAll && at === lotIndex && "su-on")}
-          style={{ left: `${(lotX / VIEW_W) * 100}%`, top: `${waveY(lotX)}px` }}
+          style={{ "--su-lot": `${(lotX / VIEW_W) * 100}%`, top: `${waveY(lotX)}px` } as CSSProperties}
           aria-current={!viewAll && at === lotIndex ? "step" : undefined}
           aria-label={lotAria}
           onClick={() => onGo(lotIndex)}

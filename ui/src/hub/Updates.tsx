@@ -28,8 +28,8 @@ export function UpdatesButton({ u, pressed, onClick }: { u: Updates; pressed: bo
 function RestartSays({ u }: { u: Updates }) {
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
   return <>
-    <p className="con-quiet">Restarting stops the star chart and the outposts it started, then starts them all again{u.stops.length ? `: ${u.stops.map((x) => x.name).join(", ")}` : ""}. It takes a minute or so.</p>
-    {runs > 0 && <p className="con-error" role="alert">{runs} {plural(runs, "run")} {runs === 1 ? "is" : "are"} going, and restarting now would cut {runs === 1 ? "it" : "them"} off.</p>}
+    <p className="hub-quiet">Restarting stops the star chart and the outposts it started, then starts them all again{u.stops.length ? `: ${u.stops.map((x) => x.name).join(", ")}` : ""}. It takes a minute or so.</p>
+    {runs > 0 && <p className="hub-error" role="alert">{runs} {plural(runs, "run")} {runs === 1 ? "is" : "are"} going, and restarting now would cut {runs === 1 ? "it" : "them"} off.</p>}
   </>;
 }
 
@@ -38,38 +38,38 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
   const canUpdate = !!s && !s.blocked && !s.error && s.behind > 0 && !s.restart;
   return (
-    <aside className="con-panel hub-updates" aria-label="Updates">
+    <aside className="hub-panel hub-updates" aria-label="Updates">
       <header>
         <h3>Updates</h3>
         <IconButton icon="x" label="Close" title="Close (Esc)" onClick={onClose} />
       </header>
-      <div className="con-panel-body" aria-live="polite">
-        {!s ? <p className="con-text" role="status">Looking for updates…</p> : <>
+      <div className="hub-panel-body" aria-live="polite">
+        {!s ? <p className="hub-text" role="status">Looking for updates…</p> : <>
           {u.result && <ul className="hub-update-did">{u.result.did.map((d) => <li key={d}>{d}</li>)}</ul>}
           {s.restart ? <>
-            <p className="con-text"><b>Restart Outpost to use the update.</b> What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.</p>
+            <p className="hub-text"><b>Restart Outpost to use the update.</b> What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.</p>
             {s.canRestart
               ? <RestartSays u={u} />
-              : <p className="con-quiet">The star chart was started in a terminal: stop it there (Ctrl-C) and run <code>npm start</code> again. Outposts started elsewhere need starting again too.</p>}
-            {u.result?.appAgain && <p className="con-quiet">{u.result.appAgain}</p>}
+              : <p className="hub-quiet">The star chart was started in a terminal: stop it there (Ctrl-C) and run <code>npm start</code> again. Outposts started elsewhere need starting again too.</p>}
+            {u.result?.appAgain && <p className="hub-quiet">{u.result.appAgain}</p>}
           </> : s.blocked ? (
-            <p className="con-text">{s.blocked}</p>
+            <p className="hub-text">{s.blocked}</p>
           ) : s.error ? null : s.behind ? (
-            <p className="con-text">{s.behind} {plural(s.behind, "update")} on {s.upstream} that this checkout doesn't have yet.</p>
+            <p className="hub-text">{s.behind} {plural(s.behind, "update")} on {s.upstream} that this checkout doesn't have yet.</p>
           ) : (
-            <p className="con-text">Outpost is up to date with {s.upstream}.</p>
+            <p className="hub-text">Outpost is up to date with {s.upstream}.</p>
           )}
-          {s.error && <p className="con-error" role="alert">Couldn't reach {s.upstream || "the repository"}: {s.error}</p>}
+          {s.error && <p className="hub-error" role="alert">Couldn't reach {s.upstream || "the repository"}: {s.error}</p>}
           {s.commits.length > 0 && !s.restart && (
             <ul className="hub-update-list" aria-label="What an update brings">
-              {s.commits.map((c) => <li key={c.sha}><span>{c.subject}</span><span className="con-quiet hub-mono">{c.sha} · {ago(Date.parse(c.when))}</span></li>)}
-              {s.behind > s.commits.length && <li className="con-quiet">and {s.behind - s.commits.length} more</li>}
+              {s.commits.map((c) => <li key={c.sha}><span>{c.subject}</span><span className="hub-quiet hub-mono">{c.sha} · {ago(Date.parse(c.when))}</span></li>)}
+              {s.behind > s.commits.length && <li className="hub-quiet">and {s.behind - s.commits.length} more</li>}
             </ul>
           )}
-          <p className="con-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
+          <p className="hub-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
           {!s.restart && s.canRestart && <RestartSays u={u} />}
         </>}
-        {u.error && <p className="con-error" role="alert">{u.error}</p>}
+        {u.error && <p className="hub-error" role="alert">{u.error}</p>}
       </div>
       <footer>
         {s?.restart && s.canRestart ? (

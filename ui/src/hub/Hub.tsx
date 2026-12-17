@@ -21,8 +21,8 @@
 // open beside the chart or folded to a rail, like the workspace in an outpost. Updates, in the
 // header, brings this checkout up to date and restarts it (Updates.tsx).
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
-import { Button, Field, IconButton, Input, TextArea } from "../parts/parts.tsx";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { Button, Facts, Field, IconButton, Input, TextArea } from "../parts/parts.tsx";
 import { contour } from "../components/OutpostSystem.tsx";
 import { cx, date, plural } from "../utils/format.ts";
 import { PLANET_R, STARS, SUN_R } from "../orbit/scene.ts";
@@ -76,6 +76,18 @@ async function ask<T>(path: string, body?: object): Promise<T> {
 }
 
 const day = (t: number) => date(t);
+// What an outpost's panel says of it, a label and a value a row.
+function factsOf(o: HubOutpost): Array<[ReactNode, ReactNode]> {
+  const mono = (text: string) => <span className="hub-mono">{text}</span>;
+  return [
+    ["Status", o.running ? "Running" : o.starting ? "Starting…" : "Stopped"],
+    ...(o.crew !== null ? [["Team", `${o.crew} ${plural(o.crew, "member")}`] satisfies [ReactNode, ReactNode]] : []),
+    ["Last active", o.lastActive ? ago(o.lastActive) : "Not yet"],
+    ...(o.since ? [["Made", day(o.since)] satisfies [ReactNode, ReactNode]] : []),
+    ["Address", mono(addressOf(o))],
+    ["Folder", mono(o.dir)],
+  ];
+}
 const tone = (line: number) => ({ "--c": `var(--c-${toneOf(line)})` }) as CSSProperties;
 const lap = (line: number) => ({ "--lap": `${lapOf(line)}s` }) as CSSProperties;
 const PANEL = 400, NARROW = 760; // the panel's room beside the chart, and the width under which it sits below instead (as the stylesheet has it)
@@ -323,19 +335,19 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
         </g>
       </svg>
 
-      <header className="con-top">
-        <div className="con-title">
+      <header className="hub-top">
+        <div className="hub-title">
           <h1><OutpostMark />Outposts</h1>
           {outposts && <p>{outposts.length} {plural(outposts.length, "outpost")} · {up} running</p>}
         </div>
-        <div className="con-tools">
+        <div className="hub-tools">
           <UpdatesButton u={updates} pressed={updating} onClick={showUpdates} />
           <Button small aria-pressed={naming} onClick={() => { setNaming(!naming); setPicked(null); setUpdating(false); setError(""); }}>New outpost</Button>
         </div>
       </header>
 
       {locked ? (
-        <div className="con-empty hub-signin">
+        <div className="hub-empty hub-signin">
           <div role="alert">
             <b>Sign in to the star chart</b>
             {/* (The command in what the server says is kept on one line.) */}
@@ -345,16 +357,16 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
             <Field label="Or paste the link it prints here">
               <Input id="hub-signin-link" className="hub-link" value={pasted} onChange={(e) => { setPasted(e.target.value); setRefused(""); }} placeholder="http://localhost:4700/#k=…" autoComplete="off" autoCapitalize="off" spellCheck={false} />
             </Field>
-            {refused && <p className="con-error" role="alert">{refused}</p>}
+            {refused && <p className="hub-error" role="alert">{refused}</p>}
             <Button small variant="primary" type="submit" disabled={!pasted.trim() || signingIn}>{signingIn ? "Signing in…" : "Sign in"}</Button>
           </form>
         </div>
       ) : lost ? (
-        <div className="con-empty" role="alert">
+        <div className="hub-empty" role="alert">
           <b>The chart's server isn't answering</b>
           <p>Start it again with <code>npm start</code>.</p>
         </div>
-      ) : !outposts ? <p className="con-empty" role="status">Reading the chart…</p> : null}
+      ) : !outposts ? <p className="hub-empty" role="status">Reading the chart…</p> : null}
 
       {!lost && !locked && (
         <section className="hub-about" aria-label="About The Outpost">
@@ -376,18 +388,18 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               </>}
             </div>
           )}
-          {error && !open && <p className="con-error" role="alert">{error}</p>}
+          {error && !open && <p className="hub-error" role="alert">{error}</p>}
         </section>
       )}
 
       {outposts && (
-        <footer className="con-foot">
-          <ul className="con-key" aria-label="How to read the chart">
+        <footer className="hub-foot">
+          <ul className="hub-key" aria-label="How to read the chart">
             <li><svg viewBox="-13 -8 26 16" aria-hidden="true"><g className="orb-planet st-active" style={tone(4)}><circle className="hub-key-halo" r="8" /><circle className="orb-disc" r="4.5" /></g></svg>running</li>
             <li><svg viewBox="-8 -8 16 16" aria-hidden="true"><g className="orb-planet" style={tone(4)}><circle className="orb-disc" r="4.5" /></g></svg>stopped</li>
           </ul>
           <p>Each planet is an outpost: a workspace of its own, with its own team and records.</p>
-          <p className="con-hint" aria-hidden="true">Click an outpost to read about it · double-click to launch it · Esc to step back</p>
+          <p className="hub-hint" aria-hidden="true">Click an outpost to read about it · double-click to launch it · Esc to step back</p>
         </footer>
       )}
 
@@ -396,23 +408,23 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
       {updating ? (
         <UpdatesPanel u={updates} onClose={shut} />
       ) : naming ? (
-        <aside className="con-panel" aria-label="A new outpost">
+        <aside className="hub-panel" aria-label="A new outpost">
           <header>
             <h3>A new outpost</h3>
             <IconButton icon="x" label="Close" title="Close (Esc)" onClick={shut} />
           </header>
-          <div className="con-panel-body">
+          <div className="hub-panel-body">
             <form id="hub-new" className="hub-new" onSubmit={(ev) => void make(ev)}>
               <Field label="Name the new outpost">
                 <Input id="hub-new-name" ref={nameField} value={newName} maxLength={24} placeholder="Work" autoComplete="off" onChange={(ev) => setNewName(ev.target.value)} />
               </Field>
-              <Field label={<>What it's for <span className="con-quiet">(optional)</span></>}>
+              <Field label={<>What it's for <span className="hub-quiet">(optional)</span></>}>
                 <TextArea id="hub-new-about" rows={3} maxLength={400} value={newAbout} placeholder="The payments team at Acme. Jira project PAY."
                   onChange={(ev) => setNewAbout(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) ev.currentTarget.form?.requestSubmit(); }} />
               </Field>
             </form>
-            <p className="con-quiet">It starts empty, with a team, memory, settings and keys of its own, and takes the next line out on the chart. Its team reads what it's for before every request; change it later in the outpost's Settings, General.</p>
-            {error && <p className="con-error" role="alert">{error}</p>}
+            <p className="hub-quiet">It starts empty, with a team, memory, settings and keys of its own, and takes the next line out on the chart. Its team reads what it's for before every request; change it later in the outpost's Settings, General.</p>
+            {error && <p className="hub-error" role="alert">{error}</p>}
           </div>
           <footer>
             <Button variant="primary" type="submit" form="hub-new" disabled={busy !== null || !newName.trim()}>{busy === "new" ? "Making…" : "Make"}</Button>
@@ -420,27 +432,20 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
           </footer>
         </aside>
       ) : sel ? (
-        <aside className="con-panel" aria-label="The outpost you picked" style={tone(map.bodies.find((b) => b.id === sel.id)?.line ?? 0)}>
+        <aside className="hub-panel" aria-label="The outpost you picked" style={tone(map.bodies.find((b) => b.id === sel.id)?.line ?? 0)}>
           <header>
-            <span className="con-dot" aria-hidden="true" />
+            <span className="hub-dot" aria-hidden="true" />
             <h3>Outpost {sel.name}</h3>
             <IconButton icon="x" label="Close this outpost" title="Close (Esc)" onClick={shut} />
           </header>
-          <div className="con-panel-body" aria-live="polite">
-            {sel.description && <p className="con-text hub-purpose">{sel.description}</p>}
-            <p className="con-text">{sel.crew === null && !sel.lastActive
+          <div className="hub-panel-body" aria-live="polite">
+            {sel.description && <p className="hub-text hub-purpose">{sel.description}</p>}
+            <p className="hub-text">{sel.crew === null && !sel.lastActive
               ? "A new outpost: it starts empty, with its own team, memory and settings."
               : "Its team, memory, settings and keys are its own. No other outpost can read them."}</p>
-            <dl className="con-facts">
-              <dt>Status</dt><dd>{sel.running ? "Running" : sel.starting ? "Starting…" : "Stopped"}</dd>
-              {sel.crew !== null && <><dt>Team</dt><dd>{sel.crew} {plural(sel.crew, "member")}</dd></>}
-              <dt>Last active</dt><dd>{sel.lastActive ? ago(sel.lastActive) : "Not yet"}</dd>
-              {sel.since && <><dt>Made</dt><dd>{day(sel.since)}</dd></>}
-              <dt>Address</dt><dd className="hub-mono">{addressOf(sel)}</dd>
-              <dt>Folder</dt><dd className="hub-mono">{sel.dir}</dd>
-            </dl>
-            {sel.running && !sel.ours && <p className="con-quiet">Started outside the chart, so it's stopped where it was started.</p>}
-            {error && <p className="con-error" role="alert">{error}</p>}
+            <Facts items={factsOf(sel)} />
+            {sel.running && !sel.ours && <p className="hub-quiet">Started outside the chart, so it's stopped where it was started.</p>}
+            {error && <p className="hub-error" role="alert">{error}</p>}
           </div>
           <footer>
             <Button variant="primary" disabled={busy !== null} onClick={() => void launch(sel)}>

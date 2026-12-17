@@ -15,7 +15,7 @@ import { say } from "../services/bus.service.ts";
 import { cClass, crewName, cx, dayOrText } from "../utils/format.ts";
 import type { CampState, FindReport, MemoryLine, MemoryPlace } from "../types/camp.ts";
 import { findLine } from "./findLine.ts";
-import { Banner, Button, TextArea } from "../parts/parts.tsx";
+import { Banner, Button, TextArea, Count, SettingsActions, SettingsNote, SettingsSub } from "../parts/parts.tsx";
 import { PrSource } from "../components/PrSource.tsx";
 import { MemoryRules } from "./MemoryRules.tsx";
 import { AutoChanges } from "./AutoChanges.tsx";
@@ -192,13 +192,13 @@ function AboutYou({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; re
       {m.unloaded > 0 && <div className="mem-warn" role="status">The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</div>}
       <MemoryRules m={m} S={S} refresh={refresh} />
       <div className="mem-sub-head"><h5>Notes</h5></div>
-      <p className="set-note">One short note that every {w("crew")} member starts with: how you like answers, what you call things, what never to do. Write it here, one line each; the {w("crew")} can add to it too, and you can take any line out.</p>
+      <SettingsNote>One short note that every {w("crew")} member starts with: how you like answers, what you call things, what never to do. Write it here, one line each; the {w("crew")} can add to it too, and you can take any line out.</SettingsNote>
       <TextArea className="mem-about" rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} value={text} aria-label="About you" placeholder={"- Keep answers short, and lead with the answer.\n- I work in Eastern time."}
         onChange={(ev) => { setText(ev.target.value); setSaved(false); }} />
-      <div className="set-actions">
+      <SettingsActions>
         <Button small variant="primary" disabled={text === seen} onClick={save}>Save</Button>
         {saved && text === seen && <span className="work-done" role="status">Saved. The {w("crew")} starts with it from their next run.</span>}
-      </div>
+      </SettingsActions>
       {m.lines.length > 0 && <NoteList m={m} busy={busy} setBusy={setBusy} setError={setError} refresh={refresh} />}
       <MemoryArchive where={m.where} count={archivedCount(m)} refresh={refresh} />
       {error && <Banner tone="bad" title={error} />}
@@ -221,11 +221,11 @@ export function MemoryLines({ S, refresh, where, onOpenInbox }: { S: CampState; 
       {!where && <AutoChanges auto={S.memoryAuto} refresh={refresh} />}
       {waiting.length > 0 && (
         <section aria-label="Waiting for you">
-          <h4 className="set-sub">Waiting for you <span className="count needs">{waiting.length}</span></h4>
-          <p className="set-note">
+          <SettingsSub>Waiting for you <Count needs>{waiting.length}</Count></SettingsSub>
+          <SettingsNote>
             {waiting.length === 1 ? "1 suggestion about this memory is" : `${waiting.length} suggestions about this memory are`} waiting for your say. Nothing is kept or changed until you approve it.{" "}
             {onOpenInbox && <Button variant="quiet" small onClick={onOpenInbox}>Answer {waiting.length === 1 ? "it" : "them"} in the Inbox</Button>}
-          </p>
+          </SettingsNote>
         </section>
       )}
       {about && <AboutYou m={about} S={S} refresh={refresh} waiting={(S.memoryProposals ?? []).some((p) => p.kind === "tidy" && p.where === about.where)} />}
