@@ -74,6 +74,17 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
   const [trouble, setTrouble] = useState<{ error: string; now?: FilePreview } | null>(null);
   // What was asked for (closing, a mention) while changes were unsaved, held until you say.
   const [held, setHeld] = useState<{ then: () => void } | null>(null);
+  // A picture's size, for the viewer's foot as the card has it ("1280 × 720"), read once the picture loads.
+  const imageSrc = file && "image" in file ? treeImageUrl(root.link, root.path, rel) : null;
+  const [imageSize, setImageSize] = useState("");
+  useEffect(() => {
+    setImageSize("");
+    if (!imageSrc) return;
+    const img = new Image();
+    img.onload = () => setImageSize(`${img.naturalWidth} \u00d7 ${img.naturalHeight}`);
+    img.src = imageSrc;
+    return () => { img.onload = null; };
+  }, [imageSrc]);
 
   const lines = useMemo(() => (current !== null ? current.replace(/\n$/, "").split("\n") : null), [current]);
   // The code, coloured by its language (told from the file's name), where it's one we know.
@@ -202,7 +213,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
             : "image" in file || "video" in file ? (
               // A picture or a film in the catalog's viewer: zoom and fit for a picture, its name at the foot.
               <ImageViewer label={rel} index={0} items={["image" in file
-                ? { src: treeImageUrl(root.link, root.path, rel), alt: rel, caption: rel.split("/").pop() }
+                ? { src: treeImageUrl(root.link, root.path, rel), alt: rel, caption: rel.split("/").pop(), meta: imageSize || undefined }
                 : { src: treeVideoUrl(root.link, root.path, rel), alt: rel, kind: "video", caption: rel.split("/").pop() }]} />
             )
             : <p className="ft-note">{"tooLarge" in file ? `This file is ${sizeText(file.size)}, too large to show here.` : "This isn't a text file, so there's nothing to show."} The {w("crew")} can still read it.</p>}

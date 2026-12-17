@@ -1,9 +1,9 @@
 /* ---------- The trail map's own (trail/Trail.tsx imports this, so it comes with the view) ----------
    The full-screen map: its top, the whole tree, the rings and their camera. A plan's trail in the
    conversation (trail/Ground.tsx) is styled by trail.css, in the page's first stylesheet. */
-.trail-top { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: var(--stroke-hair) solid var(--border); background: var(--surface); }
+.trail-top { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-bottom: var(--stroke-hair) solid var(--border); background: var(--surface); }
 .trail.replaying .trail-top { border-bottom: 2px solid var(--accent); padding-bottom: 11px; }
-.trail-title { flex: 1; min-width: 0; }
+.trail-title { flex: 1 1 160px; min-width: 0; }
 .trail-title h2 { margin: 0; font: 600 18px/1.3 var(--font-display); white-space: nowrap; }
 .trail-title span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px/1.4 var(--font-sans); color: var(--muted); }
 .trail-title .trail-note { color: var(--accent-deep); font-weight: 600; }
