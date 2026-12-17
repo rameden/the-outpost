@@ -143,9 +143,19 @@ test("importing a skill: the file is opened and described first; installing says
 test("a file that isn't a skill is turned away with the reason", async () => {
   answer = () => ({ status: 400, json: { error: "That isn't a .skill file (a .skill is a zip of a skill's folder)." } });
   render(<SkillImport S={S} refresh={() => {}} />);
-  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["hello"], "notes.txt")] } });
+  // A zip is let through to be opened, and it's the server that says it isn't a skill.
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["hello"], "notes.zip")] } });
   expect((await screen.findByRole("alert")).textContent).toMatch(/isn't a \.skill file/);
   expect(screen.queryByRole("form")).toBeNull();
+});
+
+test("a file that's neither a .skill nor a zip is left out before anything is sent", () => {
+  let asked = 0;
+  answer = () => { asked++; return { json: {} }; };
+  render(<SkillImport S={S} refresh={() => {}} />);
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["hello"], "notes.txt")] } });
+  expect(screen.getByRole("alert").textContent).toMatch(/notes\.txt isn't a \.skill file/);
+  expect(asked).toBe(0);
 });
 
 // ---------- Writing back to Jira ----------

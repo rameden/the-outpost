@@ -26,7 +26,7 @@ const state = (jira: Partial<JiraStatus>) => ({
   settings: { jiraWrite: { on: false, startStatus: "", prStatus: "" } },
 }) as unknown as CampState;
 const LINKED = { connected: true, siteUrl: "https://team.atlassian.net", email: "me@team.com", displayName: "Ryley A", source: "saved" } as const;
-const hint = () => screen.getByLabelText("API token").closest("label")!.textContent ?? "";
+const hint = () => screen.getByLabelText("API token").closest(".pc-field")!.textContent ?? "";
 
 test("not linked: the form says where the token will be kept, and no longer names camp/jira.json", () => {
   const { rerender } = render(<JiraConnection S={state(KEYCHAIN)} refresh={() => {}} />);

@@ -27,7 +27,7 @@ test("not linked: a password field for the token, the scopes it needs, and Link 
   render(<FigmaConnection S={state({})} refresh={refresh} />);
   const input = screen.getByLabelText("Figma access token") as HTMLInputElement;
   expect(input.type).toBe("password");
-  expect(input.closest("label")!.textContent).toMatch(/File content: read.*Comments: write.*kept in the macOS keychain/);
+  expect(input.closest(".pc-field")!.textContent).toMatch(/File content: read.*Comments: write.*kept in the macOS keychain/);
   fireEvent.change(input, { target: { value: "figd_abc" } });
   fireEvent.click(screen.getByRole("button", { name: "Link Figma" }));
   await waitFor(() => expect(refresh).toHaveBeenCalled());

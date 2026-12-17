@@ -149,7 +149,8 @@ test("the cards have a line over them with the tally, the + as a card after the 
   expect(onAdd).toHaveBeenCalledTimes(1);
   // A card is the crew member's tag (picture, name and what they're doing), then their model and level.
   const scout = screen.getByRole("button", { name: "Open Scout's page" });
-  expect([...scout.children].map((c) => c.className)).toEqual(["pc-crew__mark", "member-who", "pc-meta"]);
+  expect([...scout.children].map((c) => c.className)).toEqual(["pc-avatar pc-avatar--22", "pc-crew__name", "pc-meta pc-crew__meta"]);
+  expect(scout.querySelector(".pc-crew__name > .member-who")).toBeTruthy();
   expect(scout.nextElementSibling!.className).toBe("member-kit");
   fireEvent.click(screen.getByRole("button", { name: "Show less about the crew" }));
   expect(bar().classList.contains("slim")).toBe(true);

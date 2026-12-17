@@ -31,7 +31,7 @@ test("not linked: a password field for the key, where it's kept, and Link sends 
   render(<LinearConnection S={state({})} refresh={refresh} />);
   const input = screen.getByLabelText("API key") as HTMLInputElement;
   expect(input.type).toBe("password");
-  expect(input.closest("label")!.textContent).toMatch(/Personal API keys.*kept in the macOS keychain\. It's never sent back to this page/);
+  expect(input.closest(".pc-field")!.textContent).toMatch(/Personal API keys.*kept in the macOS keychain\. It's never sent back to this page/);
   const link = screen.getByRole("button", { name: "Link Linear" }) as HTMLButtonElement;
   expect(link.disabled).toBe(true);
   fireEvent.change(input, { target: { value: "lin_api_abc" } });
