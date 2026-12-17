@@ -50,7 +50,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { contour, contourPoints, LAP, stretch, TAIL } from "../components/OutpostSystem.tsx";
 import { markFor } from "../components/CrewPicture.tsx";
-import { Icon } from "../components/bits.tsx";
+import { Button } from "../parts/parts.tsx";
 import { CostumeArt } from "../components/Costume.tsx";
 import { useSeason } from "../stores/themes.store.ts";
 import { costumeFor } from "../utils/costumes.ts";
@@ -151,12 +151,12 @@ function Holding({ ships, open, live, onOpen }: { ships: Ship[]; open: string | 
           const on = open === s.id;
           return (
             <li key={s.id} className={cx(`ship-${s.kind}`, s.bad && "bad", s.held && "held", on && "on")}>
-              <button type="button" aria-expanded={on} onClick={() => onOpen(on ? null : s.id)}><i aria-hidden="true" /><span>{s.name}</span><em>{SHIP_KIND[s.kind]}</em></button>
+              <Button variant="quiet" className="orb-row" aria-expanded={on} onClick={() => onOpen(on ? null : s.id)}><i aria-hidden="true" /><span>{s.name}</span><em>{SHIP_KIND[s.kind]}</em></Button>
               {on && (
                 <div className="orb-holding-about">
                   <p>{s.detail}</p>
-                  {live && s.kind === "queued" && s.ref && <button type="button" className="orb-btn" disabled={busy === s.id} onClick={() => release(s)}>{busy === s.id ? "Starting…" : "Start it without waiting"}</button>}
-                  {s.url && <a className="orb-btn" href={s.url} target="_blank" rel="noreferrer">Open the pull request</a>}
+                  {live && s.kind === "queued" && s.ref && <Button small disabled={busy === s.id} onClick={() => release(s)}>{busy === s.id ? "Starting…" : "Start it without waiting"}</Button>}
+                  {s.url && <a className="pc-btn pc-btn--small" href={s.url} target="_blank" rel="noreferrer">Open the pull request</a>}
                   {failed && <p className="orb-say-note bad" role="alert">{failed}</p>}
                 </div>
               )}
@@ -895,28 +895,28 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
           <div><dt>{replay ? "Then" : "Local"}</dt><dd><Clock clock={clock} /></dd></div>
         </dl>
         {/* A decision is answered here: this takes you to whoever is asking, and their panel has it. */}
-        {need > 0 && !ambient && <button type="button" className="orb-alert" title="Go to whoever is asking, and answer it there" onClick={() => lookAt(asker)}>{need === 1 ? "1 decision needs you" : `${need} decisions need you`}</button>}
+        {need > 0 && !ambient && <Button small variant="primary" className="orb-alert" title="Go to whoever is asking, and answer it there" onClick={() => lookAt(asker)}>{need === 1 ? "1 decision needs you" : `${need} decisions need you`}</Button>}
         {ambient ? (
           <div className="orb-tools" role="group" aria-label="The view">
-            <button type="button" className="orb-tool worded" aria-pressed="true" title="Take the controls back (A, or Esc)" onClick={() => setAmbient(false)}>Ambient</button>
-            <button type="button" className="orb-tool" aria-label="Leave Orbit" title="Back to the page" onClick={onClose}><Icon name="x" /></button>
+            <Button small aria-pressed="true" title="Take the controls back (A, or Esc)" onClick={() => setAmbient(false)}>Ambient</Button>
+            <Button small icon="x" aria-label="Leave Orbit" title="Back to the page" onClick={onClose} />
           </div>
         ) : (
         <div className="orb-tools" role="group" aria-label="The view">
-          <button type="button" className="orb-tool" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoomBy(1 / 1.4)}>−</button>
-          <button type="button" className="orb-tool" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoomBy(1.4)}>+</button>
-          <button type="button" className="orb-tool" aria-label="Show the whole system" title="Show the whole system (0)" onClick={() => lookAt(null)}><Icon name="focus" /></button>
-          {canFill && <button type="button" className="orb-tool" aria-pressed={full} aria-label={full ? "Leave full screen" : "Fill the screen"} title={`${full ? "Leave full screen" : "Fill the screen"} (F)`} onClick={toggleFull}>{full ? "⤡" : "⤢"}</button>}
-          <button type="button" className="orb-tool worded" aria-pressed={hd} disabled={noHd} onClick={toggleHd}
-            title={noHd ? "HD needs WebGL 2, which this browser isn't offering" : hd ? "Back to the flat view (H)" : "HD: the same system in three dimensions, as lit worlds round a sun (H). A proof of concept."}>HD</button>
-          {hd && <button type="button" className="orb-tool worded" onClick={(ev) => roll(ev.shiftKey ? 0 : newSeed())}
-            title={`Reroll: make up other worlds for the ${w("crew")} (R). Each keeps its ${w("crew")} member's colour, the ${nameNow("Artificer")} keeps a station, and a world you've made your own stays as you made it.${seed ? ` Shift-click (or Shift+R) for the ${w("camp")}'s own.` : ""}`}>Reroll</button>}
-          {hd && <button type="button" className="orb-tool worded" aria-pressed={spiral} onClick={toggleSpiral}
-            title={spiral ? "Back to flat rings (S)" : "Spiral: the sun carries the system through space, so each world really travels a corkscrew round its path. Shows the wake each one leaves (S)"}>Spiral</button>}
-          <button type="button" className="orb-tool worded" aria-pressed={demo} title={demo ? `End the demo and show the real ${w("camp")} (D)` : `Play a demo: a pretend ${w("camp")} at work, with nobody really sent anywhere (D)`} onClick={toggleDemo}>Demo</button>
-          <button type="button" className="orb-tool worded" aria-pressed={!!replay} title={replay ? `End the replay and show the ${w("camp")} as it is now (P)` : `Replay: watch the last day's ${w("expeditions")} back, in about half a minute (P)`} onClick={toggleReplay}>Replay</button>
-          <button type="button" className="orb-tool worded" aria-pressed={false} title="Ambient: hands off. The camera goes to whoever just did something, and tells you quietly when a decision needs you (A)" onClick={() => setAmbient(true)}>Ambient</button>
-          <button type="button" className="orb-tool" aria-label="Leave Orbit" title="Back to the page (Esc)" onClick={onClose}><Icon name="x" /></button>
+          <Button small aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoomBy(1 / 1.4)}>−</Button>
+          <Button small aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoomBy(1.4)}>+</Button>
+          <Button small icon="focus" aria-label="Show the whole system" title="Show the whole system (0)" onClick={() => lookAt(null)} />
+          {canFill && <Button small icon="expand" aria-pressed={full} aria-label={full ? "Leave full screen" : "Fill the screen"} title={`${full ? "Leave full screen" : "Fill the screen"} (F)`} onClick={toggleFull} />}
+          <Button small aria-pressed={hd} disabled={noHd} onClick={toggleHd}
+            title={noHd ? "HD needs WebGL 2, which this browser isn't offering" : hd ? "Back to the flat view (H)" : "HD: the same system in three dimensions, as lit worlds round a sun (H). A proof of concept."}>HD</Button>
+          {hd && <Button small onClick={(ev) => roll(ev.shiftKey ? 0 : newSeed())}
+            title={`Reroll: make up other worlds for the ${w("crew")} (R). Each keeps its ${w("crew")} member's colour, the ${nameNow("Artificer")} keeps a station, and a world you've made your own stays as you made it.${seed ? ` Shift-click (or Shift+R) for the ${w("camp")}'s own.` : ""}`}>Reroll</Button>}
+          {hd && <Button small aria-pressed={spiral} onClick={toggleSpiral}
+            title={spiral ? "Back to flat rings (S)" : "Spiral: the sun carries the system through space, so each world really travels a corkscrew round its path. Shows the wake each one leaves (S)"}>Spiral</Button>}
+          <Button small aria-pressed={demo} title={demo ? `End the demo and show the real ${w("camp")} (D)` : `Play a demo: a pretend ${w("camp")} at work, with nobody really sent anywhere (D)`} onClick={toggleDemo}>Demo</Button>
+          <Button small aria-pressed={!!replay} title={replay ? `End the replay and show the ${w("camp")} as it is now (P)` : `Replay: watch the last day's ${w("expeditions")} back, in about half a minute (P)`} onClick={toggleReplay}>Replay</Button>
+          <Button small aria-pressed={false} title="Ambient: hands off. The camera goes to whoever just did something, and tells you quietly when a decision needs you (A)" onClick={() => setAmbient(true)}>Ambient</Button>
+          <Button small icon="x" aria-label="Leave Orbit" title="Back to the page (Esc)" onClick={onClose} />
         </div>
         )}
       </header>
@@ -942,7 +942,7 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
       {ambient && (
         <div className="orb-caption">
           <p>{looking ? <><b>{looking.name}</b>{says.get(looking.id)?.text}</> : <><b>The {w("camp")}</b>{running ? `${running} ${running === 1 ? w("expedition") : w("expeditions")} under way, ${quests.length} ${quests.length === 1 ? w("quest") : w("quests")} out` : "At rest"}</>}</p>
-          {need > 0 && <button type="button" className="orb-need" onClick={() => { setAmbient(false); lookAt(asker); }}>{need === 1 ? "A decision needs you" : `${need} decisions need you`}</button>}
+          {need > 0 && <Button variant="primary" onClick={() => { setAmbient(false); lookAt(asker); }}>{need === 1 ? "A decision needs you" : `${need} decisions need you`}</Button>}
           <small>Ambient: the camera follows the work. Esc, or a click, takes the controls back.</small>
         </div>
       )}
@@ -952,12 +952,12 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
         {bodies.map((b, n) => {
           const st = statusOf(b), out = outOf(b), say = says.get(b.id), text = say?.text ?? "";
           return (
-            <button key={b.id} type="button" className={cx("orb-cell", cClass(b.name), `st-${st.status}`, say?.quiet && "st-stalled", focus === b.id && "on")} aria-pressed={focus === b.id}
+            <Button key={b.id} className={cx("orb-cell", cClass(b.name), `st-${st.status}`, say?.quiet && "st-stalled", focus === b.id && "on")} aria-pressed={focus === b.id}
               aria-label={`${b.name}: ${text}`} title={`${focus === b.id ? "Back to the whole system" : `Look at ${b.name}`}${n < 9 ? ` (${n + 1})` : ""}`}
               onClick={() => lookAt(focus === b.id ? null : b.id)}>
               <span className="orb-cell-who"><i className="orb-dot" />{b.name}{out.length > 1 && <em>×{out.length}</em>}<kbd>{n < 9 ? n + 1 : ""}</kbd></span>
               <span className="orb-cell-doing">{text}</span>
-            </button>
+            </Button>
           );
         })}
       </nav>

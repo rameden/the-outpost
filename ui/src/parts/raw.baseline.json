@@ -109,50 +109,11 @@
  "components/modal.fixtures.tsx": {
   "button": 1
  },
- "constellation/Constellation.tsx": {
-  "button": 7
- },
- "constellation/LinePanel.tsx": {
-  "button": 13
- },
- "constellation/RunsPanel.tsx": {
-  "button": 3
- },
  "egg/Sortie.tsx": {
   "button": 1
  },
  "finds/Finds.tsx": {
   "button": 1
- },
- "hub/Hub.tsx": {
-  "button": 11,
-  "input": 2,
-  "textarea": 1
- },
- "hub/ReleaseNotes.tsx": {
-  "button": 4
- },
- "hub/Updates.tsx": {
-  "button": 6
- },
- "orbit/Act.tsx": {
-  "button": 4,
-  "input": 1
- },
- "orbit/Orbit.tsx": {
-  "button": 18
- },
- "orbit/Panel.tsx": {
-  "button": 5
- },
- "orbit/Timeline.tsx": {
-  "button": 3,
-  "input": 1
- },
- "orbit/hd/Maker.tsx": {
-  "button": 7,
-  "input": 1,
-  "details": 1
  },
  "panels/Connectors.tsx": {
   "details": 1
@@ -173,8 +134,7 @@
   "button": 1
  },
  "trail/Trail.tsx": {
-  "button": 10,
-  "select": 1
+  "button": 1
  },
  "trickortreat/TrickOrTreat.tsx": {
   "button": 1
