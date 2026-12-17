@@ -40,8 +40,6 @@
 @media (max-width: 760px) { .fly { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: var(--room, none); overflow-y: auto; } }
 .menu-tip { font-size: 13px; color: var(--faint); padding: 6px 10px 6px; }
 kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); padding: 0 5px; background: var(--surface-2); color: var(--muted); }
-.link-access { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
-.link-access input { accent-color: var(--accent); }
 .att-x { border: 0; background: none; color: var(--faint); font-size: 16px; line-height: 1; padding: 3px 6px; border-radius: var(--radius-xs); flex: none; }
 .att-x:hover { color: var(--text); background: var(--surface-2); }
 .mention-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--radius-sm); font-family: var(--mono); font-size: 13px; min-width: 0; }

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { toBase64 } from "../services/upload.service.ts";
 import type { CampState, PackPreview } from "../types/camp.ts";
-import { Banner, Button, Disclosure, Field, FileDrop, Plate, Select, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Field, FileDrop, Plate, Select, SettingsNote, SettingsSub, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
 
 import { w, a as an } from "../utils/words.ts";
 const MAX = 8 * 1024 * 1024;
@@ -47,8 +47,8 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
 
   return (
     <div className="wiki-group skill-import">
-      <h4>Import a packaged skill</h4>
-      <p>A <code>.skill</code> file is a zip of a skill's folder: its SKILL.md, with any scripts and reference pages beside it. Choosing one only opens it for you to look at.</p>
+      <SettingsSub>Import a packaged skill</SettingsSub>
+      <SettingsNote>A <code>.skill</code> file is a zip of a skill's folder: its SKILL.md, with any scripts and reference pages beside it. Choosing one only opens it for you to look at.</SettingsNote>
       {!pack && <div className="card-actions"><FileDrop compact multiple={false} accept=".skill,.zip,application/zip" buttonLabel={busy ? "Opening…" : "Choose a .skill file…"} disabled={busy} onFiles={(f) => void open(f[0])}
         onRejected={(f) => { setDone(""); setError(`${f[0].name} isn't a .skill file (a .skill is a zip of a skill's folder).`); }} />{done && <span className="meta" role="status">{done}</span>}</div>}
       {pack && (

@@ -5,7 +5,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, LinearPull, LinearStatus } from "../types/camp.ts";
-import { Banner, Button, Field, Input, Plate, PlateBody, Select, Stamp } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, Plate, PlateBody, Select, SettingsNote, SettingsSub, Stamp } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import { JiraWriteBack } from "./JiraWriteBack.tsx";
 
@@ -117,8 +117,8 @@ export function LinearConnection({ S, refresh }: { S: CampState; refresh: () => 
 
   return (
     <div className="wiki-group">
-      <h4>Linear</h4>
-      <p>Link your Linear account to attach issues to a message, and to let the {word("crew")} read an issue or search. The {word("crew")} can only read, and only what your account can see. Nothing is written to Linear unless you turn on writing back below.</p>
+      <SettingsSub>Linear</SettingsSub>
+      <SettingsNote>Link your Linear account to attach issues to a message, and to let the {word("crew")} read an issue or search. The {word("crew")} can only read, and only what your account can see. Nothing is written to Linear unless you turn on writing back below.</SettingsNote>
       {l?.connected ? (
         <Plate className="rec" no="LINEAR" title={l.who?.organization ?? "Linear"} stamp={<Stamp tone="done">Linked</Stamp>}
           foot={<>

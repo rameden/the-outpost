@@ -215,9 +215,6 @@
 .switch input[type="checkbox"]:checked { background: radial-gradient(circle 7px at calc(100% - 9px) 50%, var(--accent-ink) 98%, transparent) var(--accent); }
 .switch input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .switch input[type="checkbox"]:focus-visible { border-radius: var(--radius-pill); }
-.wiki-group h4 { margin: 4px 0 8px; font: 600 14px var(--display); }
-.wiki-group + .wiki-group { margin-top: 18px; }
-.wiki-group p { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
 pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; margin: 8px 0 0; font-size: 13px; max-height: 320px; overflow: auto; }
 details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 8px; }
 .ledger li { font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--border); list-style: none; }

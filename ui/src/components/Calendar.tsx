@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
-import { Banner, Button, Field, Input, LinkButton, Plate, PlateBody, Stamp, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, LinkButton, Plate, PlateBody, SettingsNote, SettingsSub, Stamp, Toggle } from "../parts/parts.tsx";
 import { w as word } from "../utils/words.ts";
 
 const WAIT_MS = 10 * 60_000; // as long as the camp keeps a sign-in open
@@ -48,8 +48,8 @@ export function CalendarConnection({ S, refresh }: { S: CampState; refresh: () =
 
   return (
     <div className="wiki-group">
-      <h4>Google Calendar</h4>
-      <p>Link your Google account so the {word("crew")} can see your calendars, what's on between two times, and when you're busy. Reading is all it does unless you let it add events, and then each one asks you first. It never invites anyone, edits or deletes.</p>
+      <SettingsSub>Google Calendar</SettingsSub>
+      <SettingsNote>Link your Google account so the {word("crew")} can see your calendars, what's on between two times, and when you're busy. Reading is all it does unless you let it add events, and then each one asks you first. It never invites anyone, edits or deletes.</SettingsNote>
       {g?.connected ? (
         <Plate className="rec" no="CALENDAR" title={g.email ?? "Google Calendar"} stamp={<Stamp tone={g.broken ? "fail" : "done"}>{g.broken ? "Needs linking again" : "Linked"}</Stamp>}
           foot={<Button small variant="danger" onClick={disconnect}>Unlink</Button>}>

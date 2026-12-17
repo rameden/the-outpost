@@ -6,7 +6,7 @@
 import { useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, FigmaStatus } from "../types/camp.ts";
-import { Banner, Button, Field, Input, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, Plate, PlateBody, SettingsNote, SettingsSub, Stamp } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 
 import { w as word } from "../utils/words.ts";
@@ -44,8 +44,8 @@ export function FigmaConnection({ S, refresh }: { S: CampState; refresh: () => v
 
   return (
     <div className="wiki-group">
-      <h4>Figma</h4>
-      <p>Link your Figma account so a Figma link in a message or on a ticket opens as a design: the {word("crew")} reads its frames (layout, text, colours, components), sees them rendered, and reads the comments. Posting a comment asks you first, with its exact words. The Artificer has these tools, and so does anyone you add with “Open designs in Figma” ticked.</p>
+      <SettingsSub>Figma</SettingsSub>
+      <SettingsNote>Link your Figma account so a Figma link in a message or on a ticket opens as a design: the {word("crew")} reads its frames (layout, text, colours, components), sees them rendered, and reads the comments. Posting a comment asks you first, with its exact words. The Artificer has these tools, and so does anyone you add with “Open designs in Figma” ticked.</SettingsNote>
       {f?.connected ? (
         <Plate className="rec" no="FIGMA" title={f.who?.handle ?? "Figma"} stamp={<Stamp tone="done">Linked</Stamp>}
           foot={<>

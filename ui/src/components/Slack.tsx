@@ -5,7 +5,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState } from "../types/camp.ts";
-import { Banner, Button, Disclosure, Field, Input, Plate, PlateBody, Select, Stamp } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Field, Input, Plate, PlateBody, Select, SettingsNote, SettingsSub, Stamp } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import { w as word } from "../utils/words.ts";
 
@@ -60,8 +60,8 @@ export function SlackConnection({ S, refresh }: { S: CampState; refresh: () => v
 
   return (
     <div className="wiki-group">
-      <h4>Slack</h4>
-      <p>Talk to the {word("camp")} from Slack: a direct message to your Slack app, or a mention in one channel, starts a conversation here, and the answer is posted back in the thread. Only the people you list are heard; anyone else is ignored, without a reply. Off until you turn it on.</p>
+      <SettingsSub>Slack</SettingsSub>
+      <SettingsNote>Talk to the {word("camp")} from Slack: a direct message to your Slack app, or a mention in one channel, starts a conversation here, and the answer is posted back in the thread. Only the people you list are heard; anyone else is ignored, without a reply. Off until you turn it on.</SettingsNote>
       <form className="rec-form" onSubmit={submit} aria-label="Slack">
         <Plate className="rec" no="SLACK" title={s.team ? `${s.team}${s.bot ? ` · @${s.bot}` : ""}` : "Your Slack app"} stamp={<StateStamp s={s} />}
           foot={<>
