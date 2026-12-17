@@ -1552,6 +1552,14 @@ button.pc-week__ev:hover .pc-week__ev-title { text-decoration: underline; }
 .pc-ask .pc-btn--danger { background: var(--surface); }
 .pc-ask--resolved { border: var(--stroke-hair) solid var(--border); background: var(--surface-2); box-shadow: none; }
 .pc-ask--resolved .pc-ask__row { display: none; }
+.pc-ask .pc-disc { border-top: 0; }
+.pc-ask .pc-disc__head { padding: 0; }
+.pc-ask .pc-disc__body { padding: 8px 0 0; }
+.pc-ask--folded { padding: 7px 12px; gap: 0; }
+.pc-ask--folded .pc-disc__sum { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; color: var(--text); }
+.pc-ask--folded .pc-disc__sum > code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/1.5 var(--font-mono); color: var(--muted); }
+.pc-ask--folded .pc-disc[data-open] .pc-disc__sum > code { visibility: hidden; }
+.pc-ask--folded .pc-disc__body:not([hidden]) { display: flex; flex-direction: column; gap: 10px; padding-bottom: 3px; }
 .pc-ask--resolved.pc-ask--held { border: var(--stroke-mark) solid var(--accent); background: var(--accent-soft); }
 
 /* PC-88 Process chips: a background process's command in mono, its port in accent, Output and Stop; a 2px edge underneath says how it stands. */
@@ -1620,6 +1628,15 @@ button.pc-qrow__row:focus-visible { outline: var(--stroke-mark) solid var(--acce
 .pc-qrow__item--said::after { content: ""; position: absolute; left: -26px; top: var(--knee); width: 20px; border-top: var(--stroke-hair) solid var(--border-strong); }
 .pc-qrow__body :is(.pc-notice, .pc-toolline) { padding-left: 0; }
 .pc-qrow__body .pc-notice__icon { margin-left: 0; }
+.pc-qrow__line { display: flex; align-items: center; gap: var(--space-1); }
+.pc-qrow__line > .pc-qrow__row { flex: 1; min-width: 0; }
+.pc-qrow--total { border-bottom: 0; }
+.pc-qrow--total > .pc-qrow__row { min-height: 36px; }
+.pc-qrow--total > .pc-qrow__row > .pc-qrow__what { font-size: 12px; color: var(--faint); }
+.pc-qrow--total > .pc-qrow__row > .pc-qrow__took { color: var(--text); }
+.pc-qrow__tag--bad { color: var(--bad); }
+.pc-plan--trail > .pc-plan-card { margin-bottom: var(--space-2); }
+:is(.pc-msg, .pc-qrow__who)[class*="c-x-"] { --ci: var(--c); }
 .pc-qrow__brief { margin: 0; font: 400 12px/1.5 var(--font-sans); color: var(--faint); overflow-wrap: anywhere; }
 
 /* PC-90 Send button: Send at the box's right end, 32px; while a run works a red Stop with a chevron for Queue or Steer; the round Stop under a run. */

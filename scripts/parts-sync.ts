@@ -219,6 +219,277 @@ tsx = swap(tsx, "      {(onSave || onReset || onCancel) && (\n        <div class
 // (else on its first field, which here would be a box on the open section): Close, as Settings always has.
 tsx = swap(tsx, '<button type="button" className="pc-settings__close" aria-label="Close settings" onClick={onClose}>',
   '<button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}>', "SettingsFrame's close button");
+
+// The conversation (the feed, its cards and what waits over the message box): what each part lacked.
+// -- what waits over the message box, the approval card, the log's rows --
+// The pack's words. StatusStack, FindingsDock, CutOff and AskCard said the Guild's ("quests out", "the crew",
+// "the camp was restarted") and take `words` now, as Composer and SendButton do. PackWords gains the word for
+// more than one quest, which StatusStack counts.
+const capOf = (word: string) => `\${${word}[0].toUpperCase()}\${${word}.slice(1)}`;
+tsx = swap(tsx, "export interface PackWords { crew?: string; expedition?: string; quest?: string; camp?: string; }",
+  "export interface PackWords { crew?: string; expedition?: string; quest?: string; /** App patch (parts-sync.ts): more than one quest. */ quests?: string; camp?: string; }", "PackWords");
+tsx = swap(tsx, 'const packWords = (w?: PackWords) => ({ crew: "crew", expedition: "expedition", quest: "quest", camp: "camp", ...w });',
+  'const packWords = (w?: PackWords) => ({ crew: "crew", expedition: "expedition", quest: "quest", quests: `${w?.quest ?? "quest"}s`, camp: "camp", ...w });', "packWords");
+
+// StatusStack: the pack's words; a queued row that's busy (a request is out for it) and says why the last
+// press failed; a save that can be refused, which leaves the editor open; its own key, so an open editor stays
+// with its message as the queue moves.
+tsx = swap(tsx, "  /** A queued request with no text of its own (a ticket, a job) can't be edited or steered. */\n  fixed?: boolean;\n}",
+  "  /** A queued request with no text of its own (a ticket, a job) can't be edited or steered. */\n  fixed?: boolean;\n  /** App patch (parts-sync.ts). Its own id: the row (and an open editor) stays with its message as the queue moves. */\n  id?: string;\n  /** App patch (parts-sync.ts). Something is being done with it now: its buttons wait. */\n  busy?: boolean;\n  /** App patch (parts-sync.ts). Why the last press didn't work, under the row. */\n  error?: React.ReactNode;\n}", "StackQueued");
+tsx = swap(tsx, "  live?: boolean;\n  onEdit?: (index: number, text: string) => void;\n",
+  "  live?: boolean;\n  /** App patch (parts-sync.ts): answering false (or a promise of it) says the change wasn't kept, and the editor stays open. */\n  onEdit?: (index: number, text: string) => void | boolean | Promise<void | boolean>;\n  /** App patch (parts-sync.ts). The editor was left without saving. */\n  onCancel?: (index: number) => void;\n  /** App patch (parts-sync.ts). The pack's words: { crew: \"staff\", expedition: \"assignment\", quest: \"story\", quests: \"stories\" }. */\n  words?: PackWords;\n", "StatusStack's props");
+tsx = swap(tsx, `function StackQueuedRow({ q, n, live, onEdit, onSteer, onRemove, onRelease }: {
+  q: StackQueued; n: number; live?: boolean; onEdit?: (t: string) => void; onSteer?: () => void; onRemove?: () => void; onRelease?: () => void;
+}) {
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const save = () => { if (editing === null || !editing.trim()) return; onEdit?.(editing); setEditing(null); };
+  const onKey = (ev: React.KeyboardEvent) => {
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); setEditing(null); }`, `function StackQueuedRow({ q, n, live, onEdit, onSteer, onRemove, onRelease, onCancel, pw }: {
+  q: StackQueued; n: number; live?: boolean; onEdit?: (t: string) => void | boolean | Promise<void | boolean>; onSteer?: () => void; onRemove?: () => void; onRelease?: () => void;
+  onCancel?: () => void; pw: ReturnType<typeof packWords>;
+}) {
+  const [editing, setEditing] = React.useState<string | null>(null);
+  // App patch (parts-sync.ts): a save that answers false wasn't kept, so the editor stays open; a busy row waits.
+  const save = async () => { if (editing === null || !editing.trim() || q.busy) return; if ((await onEdit?.(editing)) !== false) setEditing(null); };
+  const cancel = () => { setEditing(null); onCancel?.(); };
+  const onKey = (ev: React.KeyboardEvent) => {
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); }`, "StatusStack's queued row");
+tsx = swap(tsx, `{ ev.preventDefault(); save(); }
+  };
+  return (
+    <li className={cx("pc-status-stack__queued"`, `{ ev.preventDefault(); void save(); }
+  };
+  return (
+    <li className={cx("pc-status-stack__queued"`, "StatusStack's ⌘Enter");
+tsx = swap(tsx, `<Button small variant="primary" disabled={!editing.trim()} onClick={save} title="Keep the change (⌘Enter)">Save</Button>
+            <Button small onClick={() => setEditing(null)} title="Leave it as it was (Esc)">Cancel</Button>`,
+  `<Button small variant="primary" disabled={q.busy || !editing.trim()} onClick={() => void save()} title="Keep the change (⌘Enter)">Save</Button>
+            <Button small disabled={q.busy} onClick={cancel} title="Leave it as it was (Esc)">Cancel</Button>`, "StatusStack's editor buttons");
+tsx = swap(tsx, `{q.held != null && onRelease && <Button small onClick={onRelease} title="Send it without waiting any longer">Send it anyway</Button>}
+            {!q.fixed && onEdit && <Button small onClick={() => setEditing(q.text)} title="Change what it says before it goes">Edit</Button>}
+            {live && !q.fixed && onSteer && <Button small onClick={onSteer} title="Say it to the crew now: they read it on their next step, without waiting for the expedition to finish">Steer now</Button>}
+            {onRemove && <Button small onClick={onRemove} title="Take it off the queue: it won't be sent" aria-label={\`Take off queued message \${n}\`}>Remove</Button>}
+          </span>
+        </>
+      )}
+    </li>`, `{q.held != null && onRelease && <Button small disabled={q.busy} onClick={onRelease} title="Send it without waiting any longer">Send it anyway</Button>}
+            {!q.fixed && onEdit && <Button small disabled={q.busy} onClick={() => setEditing(q.text)} title="Change what it says before it goes">Edit</Button>}
+            {live && !q.fixed && onSteer && <Button small disabled={q.busy} onClick={onSteer} title={\`Say it to the \${pw.crew} now: they read it on their next step, without waiting for the \${pw.expedition} to finish\`}>Steer now</Button>}
+            {onRemove && <Button small disabled={q.busy} onClick={onRemove} title="Take it off the queue: it won't be sent" aria-label={\`Take off queued message \${n}\`}>Remove</Button>}
+          </span>
+        </>
+      )}
+      {q.error != null && q.error !== "" && <div className="pc-form-error" role="alert">{q.error}</div>}
+    </li>`, "StatusStack's row buttons");
+tsx = swap(tsx, "export function StatusStack({ steps = [], quests = [], queued = [], live, onEdit, onSteer, onRemove, onRelease, defaultFolded = false, onFold }: StatusStackProps) {\n  const [folded, setFolded] = React.useState(defaultFolded);",
+  "export function StatusStack({ steps = [], quests = [], queued = [], live, onEdit, onSteer, onRemove, onRelease, onCancel, defaultFolded = false, onFold, words }: StatusStackProps) {\n  const pw = packWords(words);\n  const [folded, setFolded] = React.useState(defaultFolded);", "StatusStack's signature");
+tsx = swap(tsx, 'quests.length ? `${quests.length} ${quests.length === 1 ? "quest" : "quests"} out` : "",\n    queued.length ? `${queued.length} queued` : "",\n  ].filter(Boolean).join(" · ");\n  const fold =',
+  'quests.length ? `${quests.length} ${quests.length === 1 ? pw.quest : pw.quests} out` : "",\n    queued.length ? `${queued.length} queued` : "",\n  ].filter(Boolean).join(" · ");\n  const fold =', "StatusStack's summary");
+tsx = swap(tsx, '<ul className="pc-status-stack__quests" aria-label="Quests out">', `<ul className="pc-status-stack__quests" aria-label={\`${capOf("pw.quests")} out\`}>`, "StatusStack's quests list");
+tsx = swap(tsx, `<StackQueuedRow key={i} q={q} n={i + 1} live={live}
+                  onEdit={onEdit && (t => onEdit(i, t))} onSteer={onSteer && (() => onSteer(i))}`, `<StackQueuedRow key={q.id ?? i} q={q} n={i + 1} live={live} pw={pw} onCancel={onCancel && (() => onCancel(i))}
+                  onEdit={onEdit && (t => onEdit(i, t))} onSteer={onSteer && (() => onSteer(i))}`, "StatusStack's queue");
+
+// FindingsDock: the pack's word in "the crew"; the fold told to its caller (kept per conversation); Send
+// waiting while a request goes; a tick told to its caller (which drops the line it had said); each review
+// named for who wrote it, and each box for its finding.
+tsx = swap(tsx, "  /** A line after the buttons, say what the last press came to. */\n  hint?: React.ReactNode;\n  defaultFolded?: boolean;\n}",
+  "  /** A line after the buttons, say what the last press came to. */\n  hint?: React.ReactNode;\n  defaultFolded?: boolean;\n  /** App patch (parts-sync.ts). */\n  onFold?: (folded: boolean) => void;\n  /** App patch (parts-sync.ts). The ticked findings are on their way: Send waits. */\n  sending?: boolean;\n  /** App patch (parts-sync.ts). A box was ticked or unticked. */\n  onTick?: (id: string, ticked: boolean) => void;\n  /** App patch (parts-sync.ts). The pack's words, for who a request goes to when `to` is left out: { crew: \"staff\" }. */\n  words?: PackWords;\n}", "FindingsDock's props");
+tsx = swap(tsx, 'export function FindingsDock({ groups, to = "the crew", onSend, onDismiss, onPost, onClear, hint, defaultFolded = false }: FindingsDockProps) {',
+  "export function FindingsDock({ groups, to: toWhom, onSend, onDismiss, onPost, onClear, hint, defaultFolded = false, onFold, sending, onTick, words }: FindingsDockProps) {\n  const to = toWhom ?? `the ${packWords(words).crew}`;", "FindingsDock's signature");
+tsx = swap(tsx, 'aria-controls={id} onClick={() => setFolded(!folded)} title={folded ? "Show the findings" : "Fold them to this line"}>',
+  'aria-controls={id} onClick={() => { setFolded(!folded); onFold?.(!folded); }} title={folded ? "Show the findings" : "Fold them to this line"}>', "FindingsDock's fold");
+tsx = swap(tsx, `role="group" aria-label="A review's findings">`, "role=\"group\" aria-label={typeof g.who === \"string\" ? `${g.who}'s review` : \"A review's findings\"}>", "FindingsDock's group");
+tsx = swap(tsx, `disabled={f.taken != null}
+                        onChange={ev => { setSaid(null); setTicks(t => ({ ...t, [f.id]: ev.target.checked })); }} />`, `disabled={f.taken != null}
+                        aria-label={typeof f.title === "string" ? \`\${f.fixed ? "Fixed" : "Include"}: \${f.title}\` : undefined}
+                        onChange={ev => { setSaid(null); setTicks(t => ({ ...t, [f.id]: ev.target.checked })); onTick?.(f.id, ev.target.checked); }} />`, "FindingsDock's box");
+tsx = swap(tsx, '<Button small variant="primary" onClick={send} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">',
+  '<Button small variant="primary" onClick={send} disabled={sending} title="Send the ticked findings to be fixed: to whoever is working now, else as a reply">', "FindingsDock's Send");
+
+// CutOff: the pack's words.
+tsx = swap(tsx, "  /** A line under the rows when the last press failed. */\n  error?: React.ReactNode;\n}",
+  "  /** A line under the rows when the last press failed. */\n  error?: React.ReactNode;\n  /** App patch (parts-sync.ts). The pack's words: { expedition: \"assignment\", camp: \"newsroom\" }. */\n  words?: PackWords;\n}", "CutOff's props");
+tsx = swap(tsx, "export function CutOff({ items, onPickUp, onLeave, busy, error }: CutOffProps) {", "export function CutOff({ items, onPickUp, onLeave, busy, error, words }: CutOffProps) {\n  const pw = packWords(words);", "CutOff's signature");
+tsx = swap(tsx, 'title={c.task ?? "Expedition cut off"}', `title={c.task ?? \`${capOf("pw.expedition")} cut off\`}`, "CutOff's title");
+tsx = swap(tsx, `? "Cut off again within minutes of being picked up, so it's left for you. Pick it up when whatever keeps restarting the camp is sorted out."
+            : "The camp was restarted while this was running. It can carry on from what it had done."}`, `? \`Cut off again within minutes of being picked up, so it's left for you. Pick it up when whatever keeps restarting the \${pw.camp} is sorted out.\`
+            : \`The \${pw.camp} was restarted while this was running. It can carry on from what it had done.\`}`, "CutOff's notes");
+
+// AskCard: the pack's words; an id (a notification scrolls to its card); a question asked in place of the
+// buttons before the answer goes (does this plan replace the one already waiting?); a plan drawn elsewhere
+// folded behind "The plan as it was written"; an answered command folded to one line; and the two answers
+// that replace a waiting plan can't be typed as a request for changes either.
+tsx = swap(tsx, '  tool: "This connector tool makes changes outside the camp.",\n', '  tool: "", // App patch (parts-sync.ts): AskCard says it, with the pack\'s word for the camp\n', "AskCard's connector note");
+tsx = swap(tsx, "const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*)$/i;", "const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*|(y|later)\\+replace)$/i; // App patch (parts-sync.ts): and the two that replace a waiting plan", "AskCard's reserved words");
+tsx = swap(tsx, "  onTickets?: () => void;\n  sending?: boolean;\n}",
+  `  onTickets?: () => void;
+  sending?: boolean;
+  /** App patch (parts-sync.ts). The pack's words: { camp: "ship" }. */
+  words?: PackWords;
+  /** App patch (parts-sync.ts). The card's id, so a notification or a link can scroll to it. */
+  id?: string;
+  /** App patch (parts-sync.ts). Asked in place of the buttons before the answer goes: a sentence, and its own Buttons. */
+  question?: { text: React.ReactNode; actions: React.ReactNode };
+  /** App patch (parts-sync.ts). The plan is drawn elsewhere (the log under the card): its wording folds behind "The plan as it was written". */
+  written?: boolean;
+  /** App patch (parts-sync.ts). An answered command as a record: one line (how it ended, and the command's first line) that opens to the whole card. */
+  folded?: boolean;
+}`, "AskCard's props");
+tsx = swap(tsx, "export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending }: AskCardProps) {",
+  "export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {\n  const pw = packWords(words);", "AskCard's signature");
+tsx = swap(tsx, `  return (
+    <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} data-kind={kind}>`, `  // App patch (parts-sync.ts): an answered command is a record, and a run can have dozens.
+  if (resolved && folded) {
+    return (
+      <div className="pc-ask pc-ask--resolved pc-ask--folded" id={id} data-kind={kind}>
+        <Disclosure summary={<><span className="pc-ask__outcome">{outcome}</span><code>{body.split("\\n").find(l => l.trim()) ?? ""}</code></>}>
+          <div className="pc-ask__title">{title}</div>
+          {plain && (
+            <div className="pc-ask__plain" role="note" aria-label="In plain words">
+              <div className="pc-ask__plain-head">In plain words</div>
+              <dl>{plain.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+            </div>
+          )}
+          <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>
+        </Disclosure>
+      </div>
+    );
+  }
+  return (
+    <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} id={id} data-kind={kind}>`, "AskCard's card");
+tsx = swap(tsx, `{kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}`,
+  `{written ? <Disclosure summary="The plan as it was written"><div className="pc-ask__body">{body}</div></Disclosure>
+        : kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}`, "AskCard's body");
+tsx = swap(tsx, '<span className="pc-ask__note">It carries on this conversation. Nobody has left camp yet.</span>', '<span className="pc-ask__note">It carries on this conversation. Nobody has left {pw.camp} yet.</span>', "AskCard's start note");
+tsx = swap(tsx, '<div className="pc-ask__note">{note ?? ASK_NOTE[kind]}</div>', '<div className="pc-ask__note">{note ?? (kind === "tool" ? `This connector tool makes changes outside the ${pw.camp}.` : ASK_NOTE[kind])}</div>', "AskCard's note");
+tsx = swap(tsx, `<div className="pc-ask__row">
+            {kind === "plan" ? (`, `<div className="pc-ask__row">
+            {question ? (
+              <><span className="pc-ask__question">{question.text}</span>{question.actions}</>
+            ) : kind === "plan" ? (`, "AskCard's question");
+
+// QuestRow: the app's log keeps whether a row is open itself (it differs under Condensed and Detailed, and a
+// row waiting on you is open whatever was picked), a failed step has its retry beside the row, a link from the
+// trail scrolls to a row by its id, and what a closed row's step is doing now is the app's own folding line
+// (feed/log/NowLines.tsx: the call it's on, how long, and a count that opens what it has said), richer than
+// `doing`. The run's total is a row at the foot. Someone added to the crew has a colour of their own, which
+// the app sets as --c with a class: QuestRow and Message take that class.
+tsx = swap(tsx, "  children?: React.ReactNode;\n  defaultOpen?: boolean;\n}\n\n/** One quest as a row of the log:",
+  "  children?: React.ReactNode;\n  defaultOpen?: boolean;\n  /** App patch (parts-sync.ts). Whether it's open, when the caller keeps that itself: with onToggle the row is a button that calls it. */\n  open?: boolean;\n  onToggle?: () => void;\n  /** App patch (parts-sync.ts). The row's own tooltip, in place of \"Show what this step did\". */\n  title?: string;\n  /** App patch (parts-sync.ts). The row's id, so a link elsewhere can scroll to it. */\n  id?: string;\n  /** App patch (parts-sync.ts). A control of the row's own beside it, outside the button: a failed step's retry. */\n  aside?: React.ReactNode;\n  /** App patch (parts-sync.ts). The caller's own lines under the row, open or not: what it's doing now, the page it's on. */\n  under?: React.ReactNode;\n  /** App patch (parts-sync.ts). The run's total, at the foot of the log: quieter, with no line under it. */\n  total?: boolean;\n  /** App patch (parts-sync.ts). The app's colour class for someone added to the crew (c-x-teal): it sets --c, and the name is drawn in it. */\n  crewClass?: string;\n}\n\n/** One quest as a row of the log:", "QuestRow's props");
+tsx = swap(tsx, "export function QuestRow({ state, time, who, crew, what, tags, says, seconds, doing, brief, procs, children, defaultOpen = false }: QuestRowProps) {\n  const [mine, setMine] = React.useState(defaultOpen);\n  const opens = children != null;\n  const open = opens && (state === \"waiting\" || mine);",
+  "export function QuestRow({ state, time, who, crew, what, tags, says, seconds, doing, brief, procs, children, defaultOpen = false, open: held, onToggle, title, id, aside, under, total, crewClass }: QuestRowProps) {\n  const [mine, setMine] = React.useState(defaultOpen);\n  // App patch (parts-sync.ts): the caller may keep whether it's open.\n  const opens = onToggle != null || children != null;\n  const open = onToggle ? !!held : opens && (state === \"waiting\" || mine);", "QuestRow's signature");
+tsx = swap(tsx, "      <span className=\"pc-qrow__who\" data-crew={crew}>{who}</span>\n      <span className=\"pc-qrow__what\">",
+  "      <span className={cx(\"pc-qrow__who\", crewClass)} data-crew={crew}>{who}</span>\n      <span className=\"pc-qrow__what\">", "QuestRow's who cell");
+tsx = swap(tsx, "    <div className={cx(\"pc-qrow\", open && \"pc-qrow--open\")}>\n      {opens\n        ? <button type=\"button\" className=\"pc-qrow__row\" data-state={state} aria-expanded={open} title={open ? \"Hide what this step did\" : \"Show what this step did\"} onClick={() => setMine(!open)}>{cells}</button>\n        : <div className=\"pc-qrow__row\" data-state={state}>{cells}</div>}",
+  "    <div className={cx(\"pc-qrow\", open && \"pc-qrow--open\", total && \"pc-qrow--total\")} id={id}>\n      {(() => {\n        const row = opens\n          ? <button type=\"button\" className=\"pc-qrow__row\" data-state={state} aria-expanded={open} title={title ?? (open ? \"Hide what this step did\" : \"Show what this step did\")} onClick={onToggle ?? (() => setMine(!open))}>{cells}</button>\n          : <div className=\"pc-qrow__row\" data-state={state} title={title}>{cells}</div>;\n        return aside ? <div className=\"pc-qrow__line\">{row}{aside}</div> : row;\n      })()}", "QuestRow's row");
+tsx = swap(tsx, "      })()}\n    </div>\n  );\n}\n\n/** A small chip on a quest's row",
+  "      })()}\n      {under}\n    </div>\n  );\n}\n\n/** A small chip on a quest's row", "QuestRow's lines under");
+// QuestTag: a count that went against you (2 declined) is said in red.
+tsx = swap(tsx, "export function QuestTag({ children, going, title }: { children: React.ReactNode; going?: boolean; title?: string }) {\n  return <span className={cx(\"pc-qrow__tag\", going && \"pc-qrow__tag--going\")} title={title}>{children}</span>;",
+  "export function QuestTag({ children, going, bad, title }: { children: React.ReactNode; going?: boolean; /** App patch (parts-sync.ts). */ bad?: boolean; title?: string }) {\n  return <span className={cx(\"pc-qrow__tag\", going && \"pc-qrow__tag--going\", bad && \"pc-qrow__tag--bad\")} title={title}>{children}</span>;", "QuestTag");
+// PlanList: the app's log is this list with or without a plan. With none, the head is the log's name alone
+// (no "0 of 0 done"), and only the first stretch of rows in a run has a head at all. The list is a named
+// group, its who column is as wide as the longest name in it, the rows still follow the plan drawn as a
+// trail, and the trail's card ends with the quests sent on no step.
+tsx = swap(tsx, "  /** Where each step stands, in the plan's order: counted in the head and drawn as its bar. */\n  states: StepState[];",
+  "  /** Where each step stands, in the plan's order: counted in the head and drawn as its bar. App patch (parts-sync.ts): left out for a log with no plan, whose head is its name alone. */\n  states?: StepState[];", "PlanList's states");
+tsx = swap(tsx, "  /** The plan's rows: QuestRows for the quests sent, plain QuestRows for the steps nobody is on yet. */\n  children?: React.ReactNode;\n}",
+  "  /** The plan's rows: QuestRows for the quests sent, plain QuestRows for the steps nobody is on yet. */\n  children?: React.ReactNode;\n  /** App patch (parts-sync.ts). The list's name, as a group: \"Log\". */\n  label?: string;\n  /** App patch (parts-sync.ts). How wide the rows' who column is: \"9ch\". */\n  whoWidth?: string;\n  /** App patch (parts-sync.ts). false: rows with no head over them (a later stretch of a run's rows). */\n  head?: boolean;\n  /** App patch (parts-sync.ts). Under the trail, in its card: the quests sent on no step. */\n  under?: React.ReactNode;\n}", "PlanList's props");
+tsx = swap(tsx, "export function PlanList({ states, view = \"list\", onView, onFull, trail, cap = \"Log\", children }: PlanListProps) {\n  const count = (st: StepState) => states.filter(x => x === st).length;",
+  "export function PlanList({ states: given, view = \"list\", onView, onFull, trail, cap = \"Log\", children, label, whoWidth, head = true, under }: PlanListProps) {\n  // App patch (parts-sync.ts): a log with no plan, and the list's own name and who column.\n  const states = given ?? [];\n  const frame = { role: label ? \"group\" : undefined, \"aria-label\": label, style: whoWidth ? { \"--lg-who\": whoWidth } as React.CSSProperties : undefined };\n  const count = (st: StepState) => states.filter(x => x === st).length;", "PlanList's signature");
+tsx = swap(tsx, "  if (view === \"trail\") {\n    return (\n      <div className=\"pc-plan-card\" role=\"group\" aria-label=\"The plan, step by step\">\n        <div className=\"pc-plan-card__head\"><b>Plan</b><span>{stands}</span>{views}</div>\n        <div className=\"pc-plan-card__trail\" role=\"group\" aria-label=\"The plan as a trail\" tabIndex={0}>{trail}</div>\n      </div>\n    );\n  }",
+  "  if (view === \"trail\" && given) {\n    const card = (\n      <div className=\"pc-plan-card\" role=\"group\" aria-label=\"The plan, step by step\">\n        <div className=\"pc-plan-card__head\"><b>Plan</b><span>{stands}</span>{views}</div>\n        <div className=\"pc-plan-card__trail\" role=\"group\" aria-label=\"The plan as a trail\" tabIndex={0}>{trail}</div>\n        {under}\n      </div>\n    );\n    // App patch (parts-sync.ts): the plan's rows still follow its card.\n    return children == null && !label ? card : <div className=\"pc-plan pc-plan--trail\" {...frame}>{card}{children}</div>;\n  }", "PlanList's trail");
+tsx = swap(tsx, "    <div className=\"pc-plan\">\n      <div className=\"pc-plan__head\" role=\"group\" aria-label=\"The plan, step by step\">\n        <span className=\"pc-plan__cap\">{cap}</span>\n        <span className=\"pc-plan__meta\">{stands}</span>",
+  "    <div className=\"pc-plan\" {...frame}>\n      {head && <div className=\"pc-plan__head\" role={given ? \"group\" : undefined} aria-label={given ? \"The plan, step by step\" : undefined}>\n        <span className=\"pc-plan__cap\">{cap}</span>\n        {given && <span className=\"pc-plan__meta\">{stands}</span>}", "PlanList's head");
+tsx = swap(tsx, "        {views}\n      </div>\n      {children}\n    </div>\n  );\n}",
+  "        {given && views}\n      </div>}\n      {children}\n    </div>\n  );\n}", "PlanList's head's end");
+// Message: the colour class of someone added to the crew. Notice: Auto's pick says why on hover.
+tsx = swap(tsx, "export function Message({ crew = \"other\", who, mark, avatar, aside, streaming, children }: MessageProps) {",
+  "export function Message({ crew = \"other\", who, mark, avatar, aside, streaming, children, crewClass }: MessageProps) {", "Message's signature");
+tsx = swap(tsx, "  /** What they said: Prose, or plain text. */\n  children: React.ReactNode;\n}",
+  "  /** What they said: Prose, or plain text. */\n  children: React.ReactNode;\n  /** App patch (parts-sync.ts). The app's colour class for someone added to the crew (c-x-teal): it sets --c. */\n  crewClass?: string;\n}", "Message's props");
+tsx = swap(tsx, "    <div className=\"pc-msg\" data-crew={crew}>",
+  "    <div className={cx(\"pc-msg\", crewClass)} data-crew={crew}>", "Message's frame");
+tsx = swap(tsx, "  icon?: IconName | \"none\";\n  children: React.ReactNode;\n}\n\n/** A quiet line in a run",
+  "  icon?: IconName | \"none\";\n  /** App patch (parts-sync.ts). More about it, on hover: why Auto picked the model. */\n  title?: string;\n  children: React.ReactNode;\n}\n\n/** A quiet line in a run", "Notice's props");
+tsx = swap(tsx, "export function Notice({ kind = \"notice\", icon, children }: NoticeProps) {",
+  "export function Notice({ kind = \"notice\", icon, title, children }: NoticeProps) {", "Notice's signature");
+tsx = swap(tsx, "    <div className={cx(\"pc-notice\", kind === \"route\" && \"pc-notice--route\", kind === \"sys\" && \"pc-notice--sys\")}>",
+  "    <div className={cx(\"pc-notice\", kind === \"route\" && \"pc-notice--route\", kind === \"sys\" && \"pc-notice--sys\")} title={title}>", "Notice's frame");
+// -- the run's footer and the small pieces under it --
+// Pill: what the word means, on hover (the badge beside an answer that's ADHD'ed says how it came to be).
+if (!tsx.includes("export function Pill({ tone = \"plain\", title, children }")) {
+  tsx = swap(tsx, "  tone?: \"plain\" | \"live\" | \"done\" | \"bad\";\n  children: React.ReactNode;\n}",
+    "  tone?: \"plain\" | \"live\" | \"done\" | \"bad\";\n  /** App patch (parts-sync.ts). What the word means, on hover. */\n  title?: string;\n  children: React.ReactNode;\n}", "Pill's props");
+  tsx = swap(tsx, "export function Pill({ tone = \"plain\", children }: PillProps) {\n  return <span className={cx(\"pc-pill\", tone !== \"plain\" && \"pc-pill--\" + tone)}>",
+    "export function Pill({ tone = \"plain\", title, children }: PillProps) {\n  return <span className={cx(\"pc-pill\", tone !== \"plain\" && \"pc-pill--\" + tone)} title={title}>", "Pill");
+}
+// ImageGrid: a run's pictures (feed/PictureGrid.tsx) say where each is on hover, one that can't be
+// fetched (deleted since, or moved) is told to the caller, who drops it, and past the first few the
+// grid's last cell is the caller's button for the rest.
+tsx = swap(tsx, "  /** Quiet sans facts: size, when. */\n  meta?: React.ReactNode;\n}",
+  "  /** Quiet sans facts: size, when. */\n  meta?: React.ReactNode;\n  /** App patch (parts-sync.ts). On hover over its tile in a grid: where the picture is. */\n  title?: string;\n}", "MediaItem");
+tsx = swap(tsx, "  /** Smallest tile width, px. Default 132. */\n  min?: number;\n}",
+  "  /** Smallest tile width, px. Default 132. */\n  min?: number;\n  /** App patch (parts-sync.ts). A picture couldn't be fetched: the caller takes it out of the items. */\n  onGone?: (index: number) => void;\n  /** App patch (parts-sync.ts). The grid's last cell: a Button that shows the rest. */\n  more?: React.ReactNode;\n}", "ImageGrid's props");
+tsx = swap(tsx, "export function ImageGrid({ items, onOpen, label, min = 132 }: ImageGridProps) {", "export function ImageGrid({ items, onOpen, label, min = 132, onGone, more }: ImageGridProps) {", "ImageGrid's signature");
+tsx = swap(tsx, "<button type=\"button\" className=\"pc-imagegrid__tile\" onClick={() => onOpen?.(i)} aria-label={\"Open \" + it.alt}>\n            <img src={it.poster ?? it.src} alt=\"\" loading=\"lazy\" />",
+  "<button type=\"button\" className=\"pc-imagegrid__tile\" onClick={() => onOpen?.(i)} aria-label={\"Open \" + it.alt} title={it.title}>\n            <img src={it.poster ?? it.src} alt=\"\" loading=\"lazy\" onError={onGone && (() => onGone(i))} />", "ImageGrid's tile");
+tsx = swap(tsx, "          {it.caption && <span className=\"pc-imagegrid__cap\">{it.caption}</span>}\n        </li>\n      ))}\n    </ul>",
+  "          {it.caption && <span className=\"pc-imagegrid__cap\">{it.caption}</span>}\n        </li>\n      ))}\n      {more && <li>{more}</li>}\n    </ul>", "ImageGrid's last cell");
+// -- the dialogs, the branch strip and the standalone cards --
+// Dialog: the commit and pull request dialogs (feed/CommitDialog.tsx, feed/PrDialog.tsx) are forms, so Enter
+// in the title sends them and the button at the foot is their submit; and a pull request's description
+// needs more than 520px to be read over.
+tsx = swap(tsx, "  /** Close on a click on the scrim. Default true. */\n  closeOnScrim?: boolean;\n}",
+  "  /** Close on a click on the scrim. Default true. */\n  closeOnScrim?: boolean;\n  /** App patch (parts-sync.ts). The dialog is a form: Enter in a one-line field sends it, and so does a submit button at the foot. */\n  onSubmit?: (ev: React.FormEvent) => void;\n  /** App patch (parts-sync.ts). Its width in px where 520 is too narrow: a long text to read over. Never wider than the window. */\n  width?: number;\n}", "Dialog's props");
+tsx = swap(tsx, "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true }: DialogProps) {\n  const box = React.useRef<HTMLElement>(null);",
+  "export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, onSubmit, width }: DialogProps) {\n  const box = React.useRef<HTMLElement>(null);\n  const Box = (onSubmit ? \"form\" : \"section\") as \"section\"; // App patch (parts-sync.ts): a form when it's given onSubmit", "Dialog's signature");
+tsx = swap(tsx, "<section ref={box} className=\"pc-dialog\" data-depth={depth || undefined} style={{ zIndex: modalZ(depth) }} role=\"dialog\" aria-modal=\"true\" aria-labelledby={id} tabIndex={-1}>",
+  "<Box ref={box} className=\"pc-dialog\" data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined }} role=\"dialog\" aria-modal=\"true\" aria-labelledby={id} tabIndex={-1} onSubmit={onSubmit}>", "Dialog's box");
+tsx = swap(tsx, "        {foot && <footer className=\"pc-dialog__foot\">{foot}</footer>}\n      </section>\n    </>", "        {foot && <footer className=\"pc-dialog__foot\">{foot}</footer>}\n      </Box>\n    </>", "Dialog's box's end");
+// NextStep: with work in several repositories the strip is named for the one it's about; a conversation
+// with no branch of its own (a failed run in your checkout) has no stages to show; and the branch says
+// which folder it's checked out in, on hover.
+tsx = swap(tsx, "  /** One repository's row in Files: no stages and no branch. */\n  compact?: boolean;\n  busy?: boolean;\n}",
+  "  /** One repository's row in Files: no stages and no branch. */\n  compact?: boolean;\n  busy?: boolean;\n  /** App patch (parts-sync.ts). The strip's name. Default \"Where this work stands\". */\n  label?: string;\n  /** App patch (parts-sync.ts). False: no stages, for work with no branch of its own. Default true. */\n  stages?: boolean;\n  /** App patch (parts-sync.ts). The folder the branch is checked out in, on hover over it. */\n  path?: string;\n}", "NextStep's props");
+tsx = swap(tsx, "export function NextStep({ stage, says, repo, branch, prUrl, next, more = [], others, compact, busy }: NextStepProps) {",
+  "export function NextStep({ stage, says, repo, branch, prUrl, next, more = [], others, compact, busy, label, stages = true, path }: NextStepProps) {", "NextStep's signature");
+tsx = swap(tsx, "data-stage={stage} role=\"group\" aria-label=\"Where this work stands\">\n      {!compact && (\n        <ol className=\"pc-next__steps\"",
+  "data-stage={stage} role=\"group\" aria-label={label ?? \"Where this work stands\"}>\n      {!compact && stages && (\n        <ol className=\"pc-next__steps\"", "NextStep's name and stages");
+tsx = swap(tsx, "{branch && !compact && <code><Icon name=\"branch\" /> {branch}</code>}", "{branch && !compact && <code title={path}><Icon name=\"branch\" /> {branch}</code>}", "NextStep's branch");
+// Prose and CodeBlock: the app's Markdown renderer (components/Markdown.tsx) is what Prose frames. A caller
+// sets its own size on it (a job's report), and a code block is drawn coloured by the app's highlighter:
+// the same characters, so Copy still copies the plain text.
+tsx = swap(tsx, "  children: React.ReactNode;\n  className?: string;\n}\n\n/** A message as rich text",
+  "  children: React.ReactNode;\n  className?: string;\n  /** App patch (parts-sync.ts). The caller's own size for it: a report read in a narrow panel. */\n  style?: React.CSSProperties;\n}\n\n/** A message as rich text", "Prose's props");
+tsx = swap(tsx, "export function Prose({ children, className }: ProseProps) {\n  return <div className={cx(\"pc-prose\", className)}>{children}</div>;",
+  "export function Prose({ children, className, style }: ProseProps) {\n  return <div className={cx(\"pc-prose\", className)} style={style}>{children}</div>;", "Prose");
+tsx = swap(tsx, "  /** The code as plain text, so Copy copies exactly what is shown. */\n  children: string;\n}",
+  "  /** The code as plain text, so Copy copies exactly what is shown. */\n  children: string;\n  /** App patch (parts-sync.ts). The same code, coloured: drawn in place of the plain text. Copy still copies `children`. */\n  code?: React.ReactNode;\n  /** App patch (parts-sync.ts). Copy's name to a screen reader, where another Copy stands near it (the one under an answer): Copy the code. */\n  copyLabel?: string;\n}", "CodeBlock's props");
+tsx = swap(tsx, "export function CodeBlock({ lang, children }: CodeBlockProps) {", "export function CodeBlock({ lang, children, code, copyLabel }: CodeBlockProps) {", "CodeBlock's signature");
+tsx = swap(tsx, "<Button variant=\"quiet\" small icon={copied ? \"check\" : \"copy\"} onClick={copy}>{copied ? \"Copied\" : \"Copy\"}</Button>\n      </figcaption>",
+  "<Button variant=\"quiet\" small icon={copied ? \"check\" : \"copy\"} aria-label={copyLabel && (copied ? \"Copied\" : copyLabel)} onClick={copy}>{copied ? \"Copied\" : \"Copy\"}</Button>\n      </figcaption>", "CodeBlock's Copy");
+tsx = swap(tsx, "      <pre><code>{children}</code></pre>\n    </figure>", "      <pre>{code ?? <code>{children}</code>}</pre>\n    </figure>", "CodeBlock's code");
+// SpecTable: a column that names its row (what a project's checking was for, in components/Payoff.tsx) is
+// that row's header.
+tsx = swap(tsx, "  /** Right-aligned, tabular figures. */\n  num?: boolean;\n  /** The column head becomes a button that sorts by it. */",
+  "  /** Right-aligned, tabular figures. */\n  num?: boolean;\n  /** App patch (parts-sync.ts). The column names its row: its cells are row headers. */\n  rowHead?: boolean;\n  /** The column head becomes a button that sorts by it. */", "SpecTable's column");
+tsx = swap(tsx, "<tr key={i}>{columns.map(c => <td key={c.key} className={c.num ? \"num\" : undefined}>{r[c.key]}</td>)}</tr>",
+  "<tr key={i}>{columns.map(c => c.rowHead ? <th key={c.key} scope=\"row\">{r[c.key]}</th> : <td key={c.key} className={c.num ? \"num\" : undefined}>{r[c.key]}</td>)}</tr>", "SpecTable's cells");
+// StackedBar: each piece of the bar says what it is on hover, and a part can say what it counts on its row
+// in the key (what fills a run's context, in feed/ThreadStatus.tsx).
+tsx = swap(tsx, "  /** Any CSS colour or token, if neither of the above. */\n  color?: string;\n}",
+  "  /** Any CSS colour or token, if neither of the above. */\n  color?: string;\n  /** App patch (parts-sync.ts). What the part counts, on hover over its row in a StackedBar's key. */\n  hint?: string;\n}", "ChartPart");
+tsx = swap(tsx, "{parts.map((p, i) => p.value > 0 && <span key={p.label} style={{ flexGrow: p.value, background: partColour(p, i) }} />)}",
+  "{parts.map((p, i) => p.value > 0 && <span key={p.label} title={`${p.label}: ${format(p.value)}` /* App patch (parts-sync.ts) */} style={{ flexGrow: p.value, background: partColour(p, i) }} />)}", "StackedBar's pieces");
+tsx = swap(tsx, "            <li key={p.label}><span className=\"pc-legend__key\"", "            <li key={p.label} title={p.hint}><span className=\"pc-legend__key\"", "StackedBar's key");
+// Dot: a state the three tones don't cover takes a token's colour, as Tag and a chart's part do: the accent
+// for a worktree with uncommitted files (feed/Workspaces.tsx).
+tsx = swap(tsx, "  /** idle (faint, the default), live (green) or warn (red). */\n  tone?: \"idle\" | \"live\" | \"warn\";\n}\n\n/** A 7px round mark",
+  "  /** idle (faint, the default), live (green) or warn (red). */\n  tone?: \"idle\" | \"live\" | \"warn\";\n  /** App patch (parts-sync.ts). Any CSS colour or token, for a state the tones don't cover. */\n  color?: string;\n}\n\n/** A 7px round mark", "Dot's props");
+tsx = swap(tsx, "export function Dot({ tone = \"idle\" }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} aria-hidden=\"true\" />;",
+  "export function Dot({ tone = \"idle\", color }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} style={color ? { background: color } : undefined} aria-hidden=\"true\" />;", "Dot");
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.
@@ -239,6 +510,20 @@ css = swap(css, "/* The Parts Catalog parts. Every value comes from a token in t
    comes from a token in tokens.css, so palettes and theme packs carry through. Only pc-* classes live here. */`, "the stylesheet's opening comment");
 // NavItem's row with buttons after it, and a group's own list under it (see the NavItem patch above).
 if (!css.includes(".pc-nav__row")) css = swap(css, ".pc-nav__name {", ".pc-nav__row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }\n.pc-nav__row > .pc-nav__item { flex: 1; min-width: 0; }\n.pc-nav__row > .pc-nav { flex-basis: 100%; padding-left: var(--space-4); }\n.pc-nav__name {", "NavItem's row");
+// AskCard's folds (see its patch above): the plan as it was written, inside the card, and an answered command as one line.
+if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask--held {", `.pc-ask .pc-disc { border-top: 0; }
+.pc-ask .pc-disc__head { padding: 0; }
+.pc-ask .pc-disc__body { padding: 8px 0 0; }
+.pc-ask--folded { padding: 7px 12px; gap: 0; }
+.pc-ask--folded .pc-disc__sum { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; color: var(--text); }
+.pc-ask--folded .pc-disc__sum > code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/1.5 var(--font-mono); color: var(--muted); }
+.pc-ask--folded .pc-disc[data-open] .pc-disc__sum > code { visibility: hidden; }
+.pc-ask--folded .pc-disc__body:not([hidden]) { display: flex; flex-direction: column; gap: 10px; padding-bottom: 3px; }
+.pc-ask--resolved.pc-ask--held {`, "AskCard's resolved rule");
 if (/^(body|html|:root|\*)\b/m.test(css)) throw new Error("The catalog's stylesheet styles the page itself now: take that rule out by hand.");
+// The log's rows in the app (QuestRow, QuestTag, PlanList and Message above): a row with a control beside it,
+// the run's total, a count in red, the rows under a plan drawn as a trail, and the colour of someone added
+// to the crew (the app's class sets --c; the ink follows it).
+if (!css.includes(".pc-qrow__line")) css = swap(css, ".pc-qrow__brief {", ".pc-qrow__line { display: flex; align-items: center; gap: var(--space-1); }\n.pc-qrow__line > .pc-qrow__row { flex: 1; min-width: 0; }\n.pc-qrow--total { border-bottom: 0; }\n.pc-qrow--total > .pc-qrow__row { min-height: 36px; }\n.pc-qrow--total > .pc-qrow__row > .pc-qrow__what { font-size: 12px; color: var(--faint); }\n.pc-qrow--total > .pc-qrow__row > .pc-qrow__took { color: var(--text); }\n.pc-qrow__tag--bad { color: var(--bad); }\n.pc-plan--trail > .pc-plan-card { margin-bottom: var(--space-2); }\n:is(.pc-msg, .pc-qrow__who)[class*=\"c-x-\"] { --ci: var(--c); }\n" + ".pc-qrow__brief {", "the log's rows");
 writeFileSync(cssAt, css);
 console.log(`parts.tsx: ${tsx.split("\n").length} lines; parts.css: ${css.split("\n").length} lines.`);
