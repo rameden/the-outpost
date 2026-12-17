@@ -281,7 +281,7 @@ async function main(): Promise<number> {
 
   // In long mode the outpost keeps the real time to begin with; in short mode it's put a little before midnight.
   setClock(long ? Date.now() : nextMidnight(new Date()).getTime() - 120_000);
-  const github = await startGithub(records, { log: verbose ? (l) => console.log(`  ‹ ${l}`) : undefined });
+  const github = await startGithub(records, { now: outpostNow, log: verbose ? (l) => console.log(`  ‹ ${l}`) : undefined });
   const model = await startStandIn(records, { log: verbose ? (l) => console.log(`  ‹ ${l}`) : undefined });
   const made = has("--no-disk") ? { why: "--no-disk" } : smallDisk(records, 256);
   const disk = "why" in made ? null : made;
