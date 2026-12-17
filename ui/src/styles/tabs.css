@@ -1,7 +1,4 @@
 /* ---------- Tabs (the agent drawer) and record panels (in Settings) ---------- */
-/* A count beside a name. Quiet by default: the filled accent is kept for what's waiting on you (.count.needs). */
-.count { font-size: 11px; font-weight: 600; background: var(--surface-2); color: var(--muted); border-radius: var(--radius-pill); padding: 0 6px; line-height: 17px; }
-.count.needs { background: var(--accent); color: var(--accent-ink); }
 /* The model for a conversation, beside the message box. */
 .model-pick { position: relative; display: inline-flex; min-width: 0; }
 /* The suggestion over the message box (DefaultProjectHint.tsx): a waiting row, as wide as the box is. */
@@ -11,7 +8,6 @@
 .prov { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 12px 14px; margin: 0 0 10px; }
 .prov-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .prov-head h4 { margin: 0 auto 0 0; font: 600 15px var(--display); }
-.prov .set-actions { padding: 0; }
 /* A plan's or key's panel is the catalog's ProviderTiles and ProviderCard (parts.css). */
 .pc-setlist__row--fold[open] > summary { margin-bottom: 10px; }
 .pc-settings__body > .pc-setsub, .pc-provgroup > .pc-setsub { margin-bottom: 8px; }
@@ -172,7 +168,7 @@
 .rule-count.over { color: var(--bad); }
 /* What memory's upkeep did on its own (AutoChanges.tsx): one row a change, its undo at the end. */
 .upkeep-strip { margin-bottom: 14px; }
-.upkeep-strip .set-sub .meta { font-weight: 400; margin-left: 4px; }
+.upkeep-strip .pc-setsub .meta { font-weight: 400; margin-left: 4px; }
 .upkeep-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 2px; }
 .upkeep-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .upkeep-list li:last-child { border-bottom: none; }

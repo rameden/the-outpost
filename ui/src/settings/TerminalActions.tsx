@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, TermAction } from "../types/camp.ts";
-import { Banner, Button, Field, Input, Select, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, Select, TextArea, Toggle, SettingsActions, SettingsNote } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 export const TERM_ACTIONS_MAX = 5;
@@ -50,7 +50,7 @@ export function TerminalActions({ S, refresh }: { S: CampState; refresh: () => v
   const full = list.length >= TERM_ACTIONS_MAX;
   return (
     <>
-      <p className="set-note">Quick actions are chips at the top of the terminal: one click runs a command of yours, in the terminal you're looking at or in a new one. Up to {TERM_ACTIONS_MAX}, shown in this order. They're kept in <code>camp/settings.json</code>, which no {w("crew")} member can read or change.</p>
+      <SettingsNote>Quick actions are chips at the top of the terminal: one click runs a command of yours, in the terminal you're looking at or in a new one. Up to {TERM_ACTIONS_MAX}, shown in this order. They're kept in <code>camp/settings.json</code>, which no {w("crew")} member can read or change.</SettingsNote>
       {list.map((a, i) => {
         const n = `Quick action ${i + 1}`;
         const chain = asTyped(a.commands);
@@ -98,14 +98,14 @@ export function TerminalActions({ S, refresh }: { S: CampState; refresh: () => v
           </fieldset>
         );
       })}
-      {!list.length && <p className="set-note">None yet. Start from one of these, or add your own:</p>}
-      <div className="set-actions">
+      {!list.length && <SettingsNote>None yet. Start from one of these, or add your own:</SettingsNote>}
+      <SettingsActions>
         <Button small disabled={full} title={full ? `That's all ${TERM_ACTIONS_MAX}. Remove one to add another.` : undefined} onClick={() => add(blank())}>Add a quick action</Button>
         {!list.length && STARTERS.map((s) => <Button key={s.say} small onClick={() => add({ ...s.make })}>{s.say}</Button>)}
         <span className="ta-count">{list.length} of {TERM_ACTIONS_MAX}</span>
         <Button small variant="primary" disabled={busy || !dirty} onClick={save}>Save</Button>
         {done && !dirty && <span className="work-done" role="status">Saved. They're in the terminal now.</span>}
-      </div>
+      </SettingsActions>
       {error && <Banner tone="bad" title={error} />}
     </>
   );

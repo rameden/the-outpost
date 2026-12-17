@@ -29,7 +29,7 @@ import { ApproveRules } from "../settings/RuleCard.tsx";
 import type { BriefLine, CampState, Proposal, RuleProposal } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { Empty, Icon } from "./bits.tsx";
-import { Button, Count, LinkButton } from "../parts/parts.tsx";
+import { Button, Count, LinkButton, SettingsNote } from "../parts/parts.tsx";
 import { Chained, chainedOf } from "./Waiting.tsx";
 
 // Keep all, or dismiss all, of the memory suggestions shown, one after another through the same
@@ -135,7 +135,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {decisions.length > 0 && (
         <section aria-label="Decisions">
           <h3 className="inbox-head">Decisions <Count needs>{decisions.length}</Count></h3>
-          <p className="set-note">The {w("crew")} has stopped and is waiting for your answer. Answer here, or open the conversation to see what led to it.</p>
+          <SettingsNote>The {w("crew")} has stopped and is waiting for your answer. Answer here, or open the conversation to see what led to it.</SettingsNote>
           <ul className="list inbox-asks">
             {decisions.map(({ ask, card, conversation }) => (
               <li key={ask.id}>
@@ -153,7 +153,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {chained.length > 0 && (
         <section aria-label="Chained requests">
           <h3 className="inbox-head">Chained requests {held > 0 && <Count needs>{held}</Count>}</h3>
-          <p className="set-note">Requests you queued behind other work. One is held when the work before it didn't finish cleanly: start it anyway, or take it off.</p>
+          <SettingsNote>Requests you queued behind other work. One is held when the work before it didn't finish cleanly: start it anyway, or take it off.</SettingsNote>
           <Chained S={S} refresh={refresh} onOpen={go} />
         </section>
       )}
@@ -175,7 +175,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {proposals.length > 0 && (
         <section aria-label="Memory">
           <h3 className="inbox-head">Memory <Count needs>{proposals.length}</Count></h3>
-          <p className="set-note">What the {w("crew")} suggests remembering, tidying, merging or archiving, and changes to the rules. Nothing is kept or changed until you approve it; you can edit each one first. <LinkButton icon={false} inherit onClick={() => setView({ kind: "memory" })}>Open Memory</LinkButton></p>
+          <SettingsNote>What the {w("crew")} suggests remembering, tidying, merging or archiving, and changes to the rules. Nothing is kept or changed until you approve it; you can edit each one first. <LinkButton icon={false} inherit onClick={() => setView({ kind: "memory" })}>Open Memory</LinkButton></SettingsNote>
           <AllAtOnce proposals={proposals} refresh={refresh} />
           <ul className="mem-waiting">{proposals.map((p) => <ProposalCard key={p.id} p={p} refresh={refresh} />)}</ul>
         </section>
@@ -200,7 +200,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {fromBrief.length > 0 && (
         <section aria-label="From the brief">
           <h3 className="inbox-head">From the brief</h3>
-          <p className="set-note">What the brief found waiting on you when it was written{home?.brief ? ` (${when(home.brief.written)})` : ""}, beyond what's above. It isn't counted, since it may have moved on: write the brief again on Today to bring it up to date.</p>
+          <SettingsNote>What the brief found waiting on you when it was written{home?.brief ? ` (${when(home.brief.written)})` : ""}, beyond what's above. It isn't counted, since it may have moved on: write the brief again on Today to bring it up to date.</SettingsNote>
           <ul className="list home-lines inbox-lines" aria-label="From the brief">
             {fromBrief.map((l) => (
               <li className="home-line" key={`${l.kind}:${l.title}`}>
@@ -221,7 +221,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {S.inbox.length > 0 && (
         <section aria-label="Reports">
           <h3 className="inbox-head">Reports</h3>
-          <p className="set-note">What scheduled jobs and the {leadName()} wrote for you, newest first. Runs that find nothing new stay quiet.</p>
+          <SettingsNote>What scheduled jobs and the {leadName()} wrote for you, newest first. Runs that find nothing new stay quiet.</SettingsNote>
           <Reports S={S} refresh={refresh} />
         </section>
       )}

@@ -10,10 +10,6 @@
 /* Settings → Appearance: how often a decoration's visitors come, and how many at once. */
 .visitor-sliders { display: grid; gap: 6px; width: min(420px, 100%); }
 .visitor-sliders > div { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: var(--space-3); }
-.set-actions { display: flex; align-items: center; gap: 8px; padding: 14px 0; flex-wrap: wrap; }
-.set-note { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
-/* A heading inside a page: the catalog's mono capitals over a hairline. */
-.set-sub { margin: var(--space-6) 0 var(--space-1); padding-bottom: var(--space-2); border-bottom: var(--stroke-hair) solid var(--border); font: 600 11px/1.6 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 /* Settings → Crew (CrewRosterScreen): the crew down a rail, the one picked on the right. A rail item is the
    catalog's NavItem drawn as the Memory page's rail item: a 34px ring, the name and two quiet lines, and a
    2px border in the member's colour round the one picked. */
@@ -61,11 +57,9 @@
 .exact-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .exact-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .exact-list code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.inline-form { display: flex; align-items: center; gap: 6px; width: 100%; }
-.inline-form .pc-input[type="number"] { width: 110px; }
 .checks { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
 .skill-owner + .skill-owner { margin-top: 12px; }
-.skill-owner .set-sub { margin-top: 10px; margin-bottom: 8px; font-size: 14px; }
+.skill-owner .pc-setsub { margin-top: 10px; margin-bottom: 8px; }
 
 /* The GitHub account chip in the header */
 .gh-mark { width: 14px; height: 14px; flex: none; }

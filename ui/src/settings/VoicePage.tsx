@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
-import { Banner, Button, Field, Input, Plate, PlateBody, Select, Stamp } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, Plate, PlateBody, Select, Stamp, SettingsActions, SettingsNote, SettingsSub } from "../parts/parts.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import type { CampState } from "../types/camp.ts";
 
@@ -40,20 +40,20 @@ export function VoicePage({ S, refresh }: { S: CampState; refresh: () => void })
     void run("/api/voice/disconnect", {});
   };
   const listed = voices?.voices ?? [];
-  if ("stale" in v) return <p className="set-note">Restart the {w("camp")} to turn on reading aloud: the one that's running started before it was added.</p>;
+  if ("stale" in v) return <SettingsNote>Restart the {w("camp")} to turn on reading aloud: the one that's running started before it was added.</SettingsNote>;
 
   return (
     <div>
-      <p className="set-note">{outpostName()} can read to you. Press <b>Read aloud</b> under an answer, a job's report, an inbox item or a ticket's debrief, or select some text in a conversation and choose <b>Read aloud</b>. A small player appears while it reads.</p>
+      <SettingsNote>{outpostName()} can read to you. Press <b>Read aloud</b> under an answer, a job's report, an inbox item or a ticket's debrief, or select some text in a conversation and choose <b>Read aloud</b>. A small player appears while it reads.</SettingsNote>
       <Plate title="ElevenLabs" stamp={v.connected ? <Stamp tone="done">Connected</Stamp> : <Stamp>Not connected</Stamp>}>
         <PlateBody>
-          <p className="set-note">What you play is sent to ElevenLabs to be turned into speech, and counts against your plan's characters. Nothing is sent until you press Read aloud. Each piece of speech is kept on this machine, so hearing it again is instant and free.</p>
+          <SettingsNote>What you play is sent to ElevenLabs to be turned into speech, and counts against your plan's characters. Nothing is sent until you press Read aloud. Each piece of speech is kept on this machine, so hearing it again is instant and free.</SettingsNote>
           {v.connected ? (
-            <div className="set-actions">
+            <SettingsActions>
               {v.from === "env"
                 ? <span className="meta">Its key comes from where the {w("camp")} was started (ELEVENLABS_API_KEY), so it's changed there.</span>
                 : <Button small variant="danger" disabled={busy} onClick={disconnect}>Disconnect and forget the key</Button>}
-            </div>
+            </SettingsActions>
           ) : (
             <form className="prov-key" onSubmit={(ev) => { ev.preventDefault(); if (key.trim()) void run("/api/voice/connect", { key }, () => setKey("")); }}>
               <Input type="password" value={key} autoComplete="off" spellCheck={false} aria-label="ElevenLabs API key" placeholder="Paste your ElevenLabs API key" onChange={(ev) => { setKey(ev.target.value); setError(""); }} />
@@ -67,7 +67,7 @@ export function VoicePage({ S, refresh }: { S: CampState; refresh: () => void })
 
       {v.connected && (
         <>
-          <h4 className="set-sub">Voice</h4>
+          <SettingsSub>Voice</SettingsSub>
           <Field label="Voice" className="prov-small">
             <Select value={v.voice} disabled={busy || !voices} aria-label="Voice"
               onChange={(ev) => void run("/api/voice/set", { voice: ev.target.value, voiceName: listed.find((x) => x.id === ev.target.value)?.name })}>
@@ -75,15 +75,15 @@ export function VoicePage({ S, refresh }: { S: CampState; refresh: () => void })
               {listed.map((x) => <option key={x.id} value={x.id}>{x.name}{x.about ? ` (${x.about})` : ""}</option>)}
             </Select>
           </Field>
-          {voices?.limited && <p className="set-note">These are ElevenLabs' library voices. To choose from your own, clones included, give the key the “Voices: Read” permission on elevenlabs.io and connect it again.</p>}
+          {voices?.limited && <SettingsNote>These are ElevenLabs' library voices. To choose from your own, clones included, give the key the “Voices: Read” permission on elevenlabs.io and connect it again.</SettingsNote>}
           <Field label="Model" className="prov-small">
             <Select value={v.model} disabled={busy} aria-label="Voice model" onChange={(ev) => void run("/api/voice/set", { model: ev.target.value })}>
               {v.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Select>
           </Field>
-          <div className="set-actions">
+          <SettingsActions>
             <ReadAloud text={sample()} what="Voice test" label="Test voice" />
-          </div>
+          </SettingsActions>
         </>
       )}
     </div>

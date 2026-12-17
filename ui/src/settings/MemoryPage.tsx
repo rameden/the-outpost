@@ -3,7 +3,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import type { CampState, RecallMisses } from "../types/camp.ts";
 import { Confirm } from "../components/Confirm.tsx";
-import { Banner, Button, Disclosure, Field, Plate, PlateBody, Select, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Field, Plate, PlateBody, Select, Toggle, SettingsNote } from "../parts/parts.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { crewName, date, dayOrText } from "../utils/format.ts";
@@ -74,7 +74,7 @@ export function MemoryPage({ S, refresh }: { S: CampState; refresh: () => void }
 
   return (
     <>
-      <p className="set-note">What the {w("crew")} remembers, and what's in it, is on the <Button variant="quiet" small onClick={() => say({ do: "command", name: "memory" })}>Memory page</Button>. These say how it's looked after.</p>
+      <SettingsNote>What the {w("crew")} remembers, and what's in it, is on the <Button variant="quiet" small onClick={() => say({ do: "command", name: "memory" })}>Memory page</Button>. These say how it's looked after.</SettingsNote>
       <Plate title="Looking after memory" tone="quiet">
         <PlateBody>
           <div className="mem-switches">

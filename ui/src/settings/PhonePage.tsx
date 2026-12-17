@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
-import { Button, Input, SettingRow, Stamp, Toggle } from "../parts/parts.tsx";
+import { Button, Input, SettingRow, Stamp, Toggle, SettingsActions, SettingsNote } from "../parts/parts.tsx";
 
 type PhoneNow = { topic: string; server: string; approve: string[] | null; on: boolean };
 const PHONE_KINDS: [string, string][] = [["plan", "Plans"], ["job", "New jobs"], ["shell", "Shell commands"], ["tool", "Connector writes"]];
@@ -42,14 +42,14 @@ export function Phone({ S, refresh }: { S: CampState; refresh: () => void }) {
   const locked = away || !loaded;
   return (
     <form onSubmit={save}>
-      <p className="set-note">
+      <SettingsNote>
         Get a notification through <a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy</a> when the {w("camp")} needs a decision, with Approve / Decline buttons.
         The text of each approval goes to the ntfy server, and anyone who knows the topic can read it and press the buttons, so make the topic long and random.
-      </p>
-      {away && <p className="set-note" role="note">You're on another machine. Phone approvals are set up and changed only on the {w("camp")}'s own machine, in a browser there, and the topic is shown only there. From here you can turn them off.</p>}
+      </SettingsNote>
+      {away && <p className="pc-setnote" role="note">You're on another machine. Phone approvals are set up and changed only on the {w("camp")}'s own machine, in a browser there, and the topic is shown only there. From here you can turn them off.</p>}
       <SettingRow label="Status"><Stamp tone={p.on ? "done" : "idle"}>{p.on ? "On" : "Off"}</Stamp></SettingRow>
       <SettingRow label="Topic" help="Subscribe to this topic in the ntfy app. Leave it empty to turn phone approvals off." wide>
-        <div className="inline-form">
+        <div className="pc-setrow__form">
           <Input aria-label="ntfy topic" className="grow" value={topic} spellCheck={false} disabled={locked} placeholder={away && p.topicSet ? "Set (shown on its own machine)" : "camp-…"} onChange={(ev) => setTopic(ev.target.value)} />
           <Button small disabled={locked} onClick={randomTopic}>Generate</Button>
         </div>
@@ -65,10 +65,10 @@ export function Phone({ S, refresh }: { S: CampState; refresh: () => void }) {
           ))}
         </div>
       </SettingRow>
-      <div className="set-actions">
+      <SettingsActions>
         {away ? p.topicSet && <Button small onClick={turnOff}>Turn off</Button> : <Button small variant="primary" type="submit" disabled={!loaded}>Save</Button>}
         <span className="meta">{note}</span>
-      </div>
+      </SettingsActions>
     </form>
   );
 }

@@ -2,7 +2,7 @@
 .inbox-page { display: grid; gap: 22px; }
 .inbox-page > .panel-note { margin: 0; }
 .inbox-page section { display: grid; gap: 8px; min-width: 0; }
-.inbox-page section > .set-note, .inbox-page section > .panel-note { margin: 0; }
+.inbox-page section > .pc-setnote, .inbox-page section > .panel-note { margin: 0; }
 .inbox-head { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 14px/1.4 var(--sans); color: var(--text); }
 .inbox-head .pc-btn { margin-left: auto; }
 .inbox-asks { display: grid; gap: 14px; }
