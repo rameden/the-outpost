@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { errorText } from "../services/api.service.ts";
-import { cx } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, OutpostTicket, TicketDraft } from "../types/camp.ts";
 import { closeDrafting, createTickets, draftTickets, type DraftAsk } from "../stores/tickets.store.ts";
-import { Dialog } from "./Dialog.tsx";
-import { Banner, Button, Field, Input, LinkButton, Select, Toggle } from "../parts/parts.tsx";
+import { Layer } from "./Dialog.tsx";
+import { Banner, Button, Dialog, DraftList, Select, Spinner } from "../parts/parts.tsx";
 
 // Turn a note or a plan into tickets: the small model splits it into pieces of work, you choose
 // which to keep (and can retitle them), and they're filed together.
@@ -13,7 +12,6 @@ export function DraftTicketsDialog({ S, ask, onFiled }: { S: CampState; ask: Dra
   const [drafts, setDrafts] = useState<(TicketDraft & { keep: boolean })[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<number | null>(null);
   const projects = S.history.projects.filter((p) => p.id !== "general");
   const [project, setProject] = useState(ask.project && ask.project !== "general" ? ask.project : "");
   const [tries, setTries] = useState(0);
@@ -37,54 +35,34 @@ export function DraftTicketsDialog({ S, ask, onFiled }: { S: CampState; ask: Dra
   }
   const change = (i: number, d: Partial<TicketDraft & { keep: boolean }>) => setDrafts((all) => all && all.map((x, j) => (j === i ? { ...x, ...d } : x)));
   const what = ask.kind === "plan" ? "the plan" : "the note";
-  const foot = (
-    <>
-      {projects.length > 0 && (
-        <span className="draft-project">
-          <Field label="File under">
-            <Select value={project} onChange={(ev) => setProject(ev.target.value)}>
-              <option value="">No project</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
-          </Field>
-        </span>
-      )}
-      <Button variant="quiet" onClick={closeDrafting}>Cancel</Button>
-      <Button variant="primary" disabled={busy || !kept.length} onClick={file}>
-        {busy ? "Filing…" : kept.length ? `File ${kept.length} ${kept.length === 1 ? "ticket" : "tickets"}` : "File tickets"}
-      </Button>
-    </>
-  );
+  const go = () => { if (!busy && kept.length) void file(); };
   return (
-    <Dialog title={<>Turn {ask.title ? <>“{ask.title}”</> : what} into tickets</>} onClose={closeDrafting} foot={foot}>
-      <div className="draft-tickets">
-        {error && <Banner tone="bad" title={error} actions={<Button small onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
-        {!drafts && !error && <div className="meta">Reading {what} and splitting it into pieces of work…</div>}
+    <Layer>
+      <Dialog wide title={<>Turn {ask.title ? <>“{ask.title}”</> : what} into tickets</>} onClose={closeDrafting} onSubmit={go}
+        foot={<>
+          {projects.length > 0 && (
+            <span className="pc-filefoot">File under
+              <Select aria-label="File under" value={project} onChange={(ev) => setProject(ev.target.value)}>
+                <option value="">No project</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </Select>
+            </span>
+          )}
+          <Button variant="quiet" onClick={closeDrafting}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={busy || !kept.length}>
+            {busy ? "Filing…" : kept.length ? `File ${kept.length} ${kept.length === 1 ? "ticket" : "tickets"}` : "File tickets"}
+          </Button>
+        </>}>
+        {error && <Banner tone="bad" title={error} actions={drafts ? undefined : <Button small onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
+        {!drafts && !error && <Spinner label={`Reading ${what} and splitting it into pieces of work…`} />}
         {drafts && (
           <>
-            <div className="meta">Untick any you don't want, and change a title if it's off. Nothing is filed until you say.</div>
-            <ul className="draft-list">
-              {drafts.map((d, i) => (
-                <li key={i} className={cx("draft", !d.keep && "off")}>
-                  <Toggle label={<span className="sr-only">File “{d.title}”</span>} aria-label={`File “${d.title}”`} checked={d.keep} onChange={(ev) => change(i, { keep: ev.target.checked })} />
-                  <div className="draft-main">
-                    <Input className="draft-title" aria-label="Title" value={d.title} maxLength={200} onChange={(ev) => change(i, { title: ev.target.value })} />
-                    <LinkButton icon={false} aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
-                      {d.criteria.length ? `${d.criteria.length} ${d.criteria.length === 1 ? "criterion" : "criteria"}` : "No criteria"}{d.description ? " · description" : ""}
-                    </LinkButton>
-                    {open === i && (
-                      <div className="draft-more">
-                        {d.criteria.length > 0 && <ul className="jira-criteria">{d.criteria.map((c, j) => <li key={j}>{c}</li>)}</ul>}
-                        {d.description && <Markdown text={d.description} />}
-                      </div>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <p className="pc-ticket__from">Untick any you don't want, and change a title if it's off. Nothing is filed until you say.</p>
+            <DraftList drafts={drafts.map((d) => ({ ...d, description: d.description ? <Markdown text={d.description} /> : undefined }))}
+              onChange={(i, patch) => change(i, { ...("keep" in patch ? { keep: patch.keep } : {}), ...("title" in patch ? { title: patch.title } : {}) })} />
           </>
         )}
-      </div>
-    </Dialog>
+      </Dialog>
+    </Layer>
   );
 }

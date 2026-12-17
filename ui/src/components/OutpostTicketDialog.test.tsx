@@ -1,13 +1,76 @@
 // One Outpost ticket over the page: a new one started from a note or a plan, and a done one's debrief.
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { loadTickets, newTicket, roughTicket, showTicket, ticketsNow } from "../stores/tickets.store.ts";
+import { act } from "react";
 import { OutpostTicketDialog } from "./OutpostTicketDialog.tsx";
+import { ConfirmHost } from "./Confirm.tsx";
 import { MAE, S, mae, setUp, tearDown } from "./tickets.fixtures.ts";
 
 beforeEach(setUp);
 afterEach(tearDown);
+
+test("a ticket open: its facts, its status moved in one press, edited and saved, and deleted only after saying yes", async () => {
+  const sent: any[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (body) sent.push(body);
+    const t = { ...MAE[0], ...(body?.action === "update" ? body.patch ?? body : {}) };
+    return new Response(JSON.stringify({ tickets: body?.action === "remove" ? MAE.slice(1) : [t, MAE[1]] }));
+  }));
+  const onStart = vi.fn();
+  render(<><OutpostTicketDialog S={S(false)} onStart={onStart} onOpenConversation={() => {}} /><ConfirmHost /></>);
+  act(() => showTicket("MAE-2"));
+  const dialog = screen.getByRole("dialog", { name: "Tidy the settings page" });
+  expect(dialog.querySelector(".pc-no")!.textContent).toBe("MAE-2"); // the key, quiet, before the title
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Start work…" }));
+  const facts = [...dialog.querySelectorAll(".pc-facts dt")].map((d) => `${d.textContent}: ${d.nextElementSibling!.textContent}`);
+  expect(facts.slice(0, 3)).toEqual(["Status: To do", "Priority: High", "Project: Web app"]);
+  expect([...dialog.querySelectorAll(".pc-crit li")].map((l) => l.textContent)).toEqual(["Every page has a heading"]);
+  // The status, one press under the head.
+  fireEvent.click(within(within(dialog).getByRole("group", { name: "Status" })).getByRole("button", { name: "In progress" }));
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ key: "MAE-2", status: "doing" }));
+  // Edit: the same dialog as a form. Filing it with no title says so in the foot, and nothing is sent.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Edit" }));
+  const form = screen.getByRole("dialog", { name: "Edit MAE-2" });
+  expect((within(form).getByLabelText("Criterion 1") as HTMLInputElement).value).toBe("Every page has a heading");
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: " " } });
+  const before = sent.length;
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(within(form).getByRole("alert").textContent).toBe("Give the ticket a title.");
+  expect(sent.length).toBe(before);
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Tidy every settings page" } });
+  expect(within(form).queryByRole("alert")).toBeNull();
+  fireEvent.click(within(form).getByLabelText("Include: Every page has a heading")); // unticked: kept in the form, not filed
+  fireEvent.click(within(form).getByRole("button", { name: "Add one" }));
+  fireEvent.change(within(form).getByLabelText("Criterion 2"), { target: { value: "Every page has a search" } });
+  fireEvent.submit(form);
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ key: "MAE-2", title: "Tidy every settings page", criteria: ["Every page has a search"] }));
+  // Delete asks first; No keeps it.
+  const open = await screen.findByRole("dialog", { name: /^Tidy/ });
+  fireEvent.click(within(open).getByRole("button", { name: "Delete this ticket" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByText("Delete MAE-2?")).toBeNull());
+  expect(sent.some((b) => b.action === "remove")).toBe(false);
+  fireEvent.click(within(open).getByRole("button", { name: "Delete this ticket" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Delete ticket" }));
+  await waitFor(() => expect(sent.some((b) => b.action === "remove" && b.key === "MAE-2")).toBe(true));
+  await waitFor(() => expect(ticketsNow().showing).toBeNull());
+});
+
+test("New ticket: filed with no title, the foot says so; with one, it's filed and opens", async () => {
+  const sent = startFrom(new Promise(() => {}));
+  const form = await screen.findByRole("dialog", { name: "New ticket" });
+  expect(document.activeElement).toBe(within(form).getByLabelText("Title"));
+  fireEvent.click(within(form).getByRole("button", { name: "File the ticket" }));
+  expect(within(form).getByRole("alert").textContent).toBe("Give the ticket a title.");
+  expect(sent.some((c) => c.body?.action === "create")).toBe(false);
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Dark mode" } });
+  fireEvent.click(within(form).getByRole("button", { name: "File the ticket" }));
+  await waitFor(() => expect(sent.find((c) => c.body?.action === "create")!.body).toMatchObject({ title: "Dark mode", criteria: [] }));
+  await waitFor(() => expect(ticketsNow().showing).toEqual({ key: "MAE-3" })); // the made one, open
+});
 
 // New ticket, started from a note or a plan.
 const NOTE = { id: "n1", title: "Dark mode", text: "People keep asking for it.\n- [ ] Follows the system\n- [ ] Can be forced on in Settings", created: "2026-11-10T09:00:00.000Z", updated: "2026-11-12T09:00:00.000Z" };
@@ -28,6 +91,8 @@ function startFrom(draft: Promise<object>) {
   return sent;
 }
 const value = (label: string) => (screen.getByLabelText(new RegExp(`^${label}`)) as HTMLInputElement).value;
+// The acceptance criteria, a row each, as one line apiece.
+const criteria = () => screen.getAllByLabelText(/^Criterion \d/).map((i) => (i as HTMLInputElement).value).join("\n");
 
 test("a note fills the new ticket at once, and Mae's write-up then changes only what you haven't", async () => {
   let done!: (d: object) => void;
@@ -36,11 +101,11 @@ test("a note fills the new ticket at once, and Mae's write-up then changes only 
   await waitFor(() => expect(pick.querySelectorAll("option").length).toBe(3)); // nothing, the note, the plan
   fireEvent.change(pick, { target: { value: "note:n1" } });
   expect(value("Title")).toBe("Dark mode");
-  expect(value("Acceptance criteria")).toBe("Follows the system\nCan be forced on in Settings");
+  expect(criteria()).toBe("Follows the system\nCan be forced on in Settings");
   expect(screen.getByRole("status").textContent).toMatch(/writing the rest/);
   fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Dark theme" } }); // yours now
   done({ title: "Add dark mode", criteria: ["Follows the system setting", "Can be forced on"], description: "Asked for often.", priority: "medium", labels: ["ui"] });
-  await waitFor(() => expect(value("Acceptance criteria")).toBe("Follows the system setting\nCan be forced on"));
+  await waitFor(() => expect(criteria()).toBe("Follows the system setting\nCan be forced on"));
   expect(value("Title")).toBe("Dark theme");
   expect(value("Priority")).toBe("medium");
   expect(value("Labels")).toBe("ui");
@@ -60,7 +125,7 @@ test("a plan fills it from its conversation, in its project, and can be split in
   fireEvent.change(pick, { target: { value: "plan:a3" } });
   expect(value("Title")).toBe("Fix the nav");
   expect(value("Project")).toBe("p1");
-  expect(value("Acceptance criteria")).toBe("Move the nav into its own file\nAdd a test");
+  expect(criteria()).toBe("Move the nav into its own file\nAdd a test");
   await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/text only/)); // the model failed: what's there stays
   expect(value("Title")).toBe("Fix the nav");
   fireEvent.click(screen.getByRole("button", { name: "Make several tickets of it instead" }));

@@ -50,12 +50,8 @@
 .jira-form { display: grid; gap: 2px; }
 .jira-off { display: grid; gap: 8px; justify-items: start; padding: 10px 12px 12px; }
 /* The row you're on is marked by a solid line all the way round it (inside its edge, so the list doesn't clip it), not a strip down one side. */
-.jira-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; align-items: baseline; width: 100%; padding: 7px 8px 7px 10px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--text); text-align: left; }
-.jira-item:hover, .jira-item:focus-visible { background: var(--surface-2); }
-.jira-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .jira-key { font: 600 12px var(--mono); color: var(--accent); white-space: nowrap; }
 .jira-summary { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jira-item small { grid-column: 2; font-size: 12px; color: var(--muted); }
 /* The Jira page: the filter, narrowing what's shown, ticket cards, and one ticket in full */
 .jira-filter { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .jira-using { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 14px; }
@@ -90,7 +86,31 @@
 .jira-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; justify-self: stretch; } /* (the card is a Button, whose lines start at the left: this one runs the whole width, so the state sits at its end) */
 .jira-card-top .pc-pill { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
 .jira-card b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.jira-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+/* A Jira or Linear ticket over the page (JiraPage.tsx, TrackerTicket): the key in mono accent before the summary,
+   the facts in two columns, the tickets under it a ruled list. */
+.tracker-ticket .pc-dialog__head .pc-no { font: 600 13px/1.5 var(--font-mono); color: var(--accent-deep); }
+.tracker-ticket .pc-foot__left > a.pc-btn { text-decoration: none; } /* Open in Jira: a link, drawn as the quiet button */
+.tracker-ticket .pc-facts { grid-template-columns: 96px minmax(0, 1fr) 96px minmax(0, 1fr); }
+.tracker-ticket .pc-facts dd { padding-right: 16px; overflow-wrap: anywhere; }
+.tracker-epic { margin: 0; font: 14px/1.5 var(--font-sans); color: var(--muted); }
+.tracker-epic code { font: 600 12.5px/1.5 var(--font-mono); color: var(--accent-deep); }
+.jira-children { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); }
+.jira-children li + li { border-top: var(--stroke-hair) solid var(--border); }
+.jira-children .pc-btn { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; height: auto; padding: 7px 10px; border-radius: 0; font: 14px/1.4 var(--font-sans); color: var(--text); text-align: left; }
+.jira-children code { font: 12.5px/1.4 var(--font-mono); color: var(--accent-deep); }
+.jira-children .pc-btn > span:not(.pc-pill) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jira-comment { display: flex; flex-direction: column; gap: 2px; }
+.jira-comment__by { font: 12.5px/1.4 var(--font-sans); color: var(--muted); }
+.jira-comment__by b { color: var(--text); font-weight: 600; }
+/* How the crew did on a ticket (TicketDebrief.tsx): a panel, its actions in its head. */
+.ticket-debrief { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.ticket-debrief__head { display: flex; align-items: center; gap: 8px; }
+.ticket-debrief__head h3 { flex: 1; margin: 0; }
+.ticket-debrief dl { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 14px; margin: 0; font: 14px/1.5 var(--font-sans); }
+.ticket-debrief dt { color: var(--muted); }
+.ticket-debrief dd { margin: 0; color: var(--text); }
+.ticket-debrief dd ul { margin: 0; padding-left: 18px; }
+@media (max-width: 640px) { .tracker-ticket .pc-facts, .ticket-debrief dl { grid-template-columns: 96px minmax(0, 1fr); } }
 /* Epics: on a card, as a section's heading, and in a ticket */
 .jira-epic { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jira-epic > .icon { width: 13px; height: 13px; flex: none; color: #8a6fd6; }
@@ -100,19 +120,7 @@
 .jira-epic-head b { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jira-epic-head .meta { margin-left: auto; flex: none; }
 .jira-epic-head.loose b { color: var(--muted); }
-.jira-epic-link { margin: 8px 0 0; font-size: 13px; font-weight: 400; white-space: normal; }
-.jira-children { list-style: none; margin: 0; padding: 0; display: grid; }
-.jira-children button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%; padding: 6px 4px; border-radius: 0; font-weight: 400; text-align: left; }
-.jira-children li:first-child button { border-top: 0; }
-/* A ticket over the page (Jira, Linear or the Outpost's own) and its drafts: the part's Dialog, made wider. */
-.pc-dialog:has(> .pc-dialog__body > :is(.jira-body, .outpost-ticket, .draft-tickets)) { width: min(820px, calc(100vw - 32px)); }
-.jira-criteria { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
 .conv-head .jira-key { font-family: var(--mono); font-size: 12px; }
-.pc-dialog__foot .jira-out { margin-right: auto; text-decoration: none; }
-.jira-out .icon { width: 14px; height: 14px; }
-.jira-body h3 { margin: 18px 0 6px; font-family: var(--sans); }
-.ticket-debrief h4 { margin: 12px 0 4px; font: 600 13px var(--sans); }
-.ticket-debrief .debrief-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 /* The player: what's being read aloud, in the top bar beside the status chip. */
 .player { display: inline-flex; align-items: center; gap: 1px; flex: none; min-width: 0; height: 30px; margin-right: 6px; padding: 0 2px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; }
 .player-what { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 300px; margin-right: 6px; white-space: nowrap; }
@@ -123,17 +131,12 @@
 .player > .pc-btn:not(.pc-btn--icon) { min-width: 40px; } /* the speed */
 @media (max-width: 1100px) { .player-what > b { display: none; } }
 @media (max-width: 720px) { .player-what { display: none; } .player { padding-left: 2px; } }
-.jira-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 0 0 10px; }
-.jira-facts dt { font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
-.jira-facts dd { margin: 1px 0 0; font-size: 14px; overflow-wrap: anywhere; }
-.jira-comment { padding: 9px 0; border-top: 1px solid var(--border); }
 /* A ticket's images, where its text has them; the ones it doesn't name, in a row after the description. */
 .jira-image { margin: 8px 0; }
 .jira-image img { display: block; max-width: 100%; max-height: 480px; height: auto; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); }
 .jira-images { display: flex; flex-wrap: wrap; gap: 10px; }
 .jira-images .jira-image { margin: 0; }
 .jira-images .jira-image img { max-height: 180px; max-width: 280px; }
-.jira-comment .meta { margin: 0 0 3px; }
 /* The Outpost's own tickets (TicketsPage.tsx), on the same cards and dialogs as Jira's. The Outpost's mark says whose a card is. */
 .outpost-mark { width: 14px; height: 14px; flex: none; color: var(--wordmark); }
 .jira-card-top .outpost-mark { margin-right: -2px; }
@@ -142,35 +145,9 @@
 .ticket-priority.high { color: var(--bad); }
 .tickets-empty { display: grid; gap: 4px; padding: 18px 2px; font-size: 14px; }
 .tickets-empty b { color: var(--text); font-weight: 600; }
-/* One Outpost ticket: its status moves above what it says, and the form that writes it. */
-.outpost-ticket { display: grid; gap: 12px; }
-.ticket-read { display: grid; gap: 8px; }
-.ticket-read h3 { margin: 10px 0 0; font: 600 12px var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
-.ticket-worked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.ticket-worked li { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
-.ticket-foot-gap { flex: 1; }
-.ticket-form { display: grid; gap: 12px; }
-.ticket-form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 2fr); gap: 10px; }
-.ticket-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
-/* Start from a note or a plan: above the fields it fills, set off by a rule. */
-.ticket-start { display: grid; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-.ticket-fill { line-height: 1.5; }
-@media (max-width: 560px) { .ticket-form-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ticket-form-row .ticket-labels { grid-column: 1 / -1; } }
-/* Turning a note or a plan into tickets: the drafts, each kept or left out. */
-.draft-tickets { display: grid; gap: 10px; align-content: start; }
-.draft-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.draft { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
-.draft > .pc-toggle { margin-top: 8px; flex: none; }
-.draft.off { opacity: .55; }
-.draft.off .draft-title { text-decoration: line-through; }
-.draft-main { flex: 1; min-width: 0; display: grid; gap: 2px; justify-items: start; }
-.draft-title { width: 100%; font-weight: 600; }
-.draft-more { display: grid; gap: 6px; padding: 4px 0 2px; font-size: 14px; }
-.draft-project { margin-right: auto; }
 /* Where a note or a plan offers to become tickets, and says it already has. */
 .note-filed { display: inline-flex; gap: 4px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
 .note-filed .jira-key { font-size: 11px; }
-.wizard-whose { padding: 6px 2px 2px; }
 /* A question before something that costs something */
 .move-outposts { border: 0; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; } /* "Move to another outpost…" (MoveOutpost.tsx) */
 .move-outposts legend { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }

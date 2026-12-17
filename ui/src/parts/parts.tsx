@@ -3495,12 +3495,10 @@ export interface StepperProps {
   onStep?: (index: number) => void;
   /** The furthest step they've been to, from 0. With onStep, any step up to it can be gone back to, even one after the current. */
   reached?: number;
-  /** App patch (parts-sync.ts): no step can be pressed just now. Given at all, every step is a button, and those past reached are disabled. */
-  disabled?: boolean;
 }
 
 /** Numbered steps on a ruled track: done ones filled amber with a tick and the track drawn in, the current one ringed, the rest in field lines, a blocked one hatched. */
-export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached, disabled }: StepperProps) {
+export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached }: StepperProps) {
   return (
     <ol className="pc-stepper" data-orient={orientation} aria-label={label}>
       {steps.map((s, i) => {
@@ -3510,8 +3508,8 @@ export function Stepper({ steps, current, orientation = "horizontal", label = "P
         const said = state === "done" ? "done" : state === "current" ? "current" : state === "blocked" ? "blocked" : "not started";
         return (
           <li key={i} className="pc-stepper__item" data-state={state} aria-current={state === "current" ? "step" : undefined}>
-            {onStep && (disabled !== undefined || (i !== current && (state === "done" || (reached !== undefined && i <= reached))))
-              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (disabled !== undefined && reached !== undefined && i > reached)} onClick={() => onStep(i)}>{mark}{words}<span className="pc-sr">, {said}</span></button>
+            {onStep && i !== current && (state === "done" || (reached !== undefined && i <= reached))
+              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>{mark}{words}<span className="pc-sr">, {said}</span></button>
               : <>{mark}{words}<span className="pc-sr">, {said}</span></>}
           </li>
         );
@@ -4893,20 +4891,24 @@ export interface WorkCardProps {
   lead?: boolean;
   /** Usually WorkPick rows in a radiogroup. */
   children?: React.ReactNode;
+  /** App patch (parts-sync.ts). A tooltip on the head: what the card is, and what pressing it does. */
+  title?: string;
+  /** App patch (parts-sync.ts). A tooltip on the switch: what turning it off leaves out. */
+  useTitle?: string;
 }
 
 /** Where the work happens, as a card: an icon, the name and what it's on; a switch to use it or not; and under it the choices, such as your checkout or a new worktree. */
-export function WorkCard({ icon, name, now, changed, tag, on = true, onUse, open, onFold, note, lead, children }: WorkCardProps) {
+export function WorkCard({ icon, name, now, changed, tag, on = true, onUse, open, onFold, note, lead, children, title, useTitle }: WorkCardProps) {
   const label = typeof name === "string" ? name : undefined;
   const inner = <><Icon name={icon} /><span className="pc-workcard__name">{name}</span>{now && <span className={cx("pc-workcard__now", changed && "pc-workcard__now--changed")}>{now}</span>}</>;
   return (
     <section className={cx("pc-workcard", !on && "pc-workcard--off", lead && "pc-workcard--lead")} role="group" aria-label={label}>
       <div className="pc-workcard__head">
         {onFold
-          ? <button type="button" className="pc-workcard__fold" aria-expanded={!!open} onClick={onFold}>{inner}<Icon name={open ? "chevronUp" : "chevron"} /></button>
-          : <div className="pc-workcard__fold">{inner}</div>}
+          ? <button type="button" className="pc-workcard__fold" aria-expanded={!!open} title={title} onClick={onFold}>{inner}<Icon name={open ? "chevronUp" : "chevron"} /></button>
+          : <div className="pc-workcard__fold" title={title}>{inner}</div>}
         {tag && <small className="pc-workcard__tag">{tag}</small>}
-        {onUse && <Toggle kind="switch" className="pc-workcard__use" checked={on} role="switch" onChange={e => onUse(e.target.checked)} label={<span className="pc-sr">Use {label ?? "this"}</span>} />}
+        {onUse && <Toggle kind="switch" className="pc-workcard__use" checked={on} role="switch" title={useTitle} onChange={e => onUse(e.target.checked)} label={<span className="pc-sr">Use {label ?? "this"}</span>} />}
       </div>
       {note && <p className="pc-workcard__note">{note}</p>}
       {children}
