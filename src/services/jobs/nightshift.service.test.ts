@@ -403,10 +403,52 @@ test("a night started its last time and cut off again is over: it isn't due, and
   assert.deepEqual(N.nightPage().night!.notes, N.readNight("2026-11-23")!.notes, "the morning card has it");
   // One still under way isn't a night on record yet.
   writeFileSync(`${N.NIGHT_DIR}/2026-11-23.json`, JSON.stringify({ day: "2026-11-23", started, finished: "", tidied: [], stale: [], housekeeping: null, notes: [], calls: 0, steps: [], tries: 1 }));
-  assert.equal(N.readNight("2026-11-23"), null);
+  assert.equal(N.readNight("2026-11-23", at(23, 2)), null);
   assert.equal(N.nightDue(at(23, 2), { ...quiet(at(23, 2)), drive: on, ran: undefined }), true);
   const failure = N.nightFailure(new Error("ENOSPC: no space left on device"), at(23, 2));
   assert.deepEqual(failure, { last: false, text: "The night shift couldn't finish: ENOSPC: no space left on device. It tries again when the camp is next idle (1 of 3 tries so far)." });
+});
+
+test("a night cut off and not started again before its hours ended is over: the morning card has it, and its tries count", async () => {
+  empty();
+  logBegun();
+  writeMemory("scout", notes("scout", 3500));
+  writeMemory("warden", "- 2026-01-09 Review checklist lives in the wiki");
+  let asks = 0;
+  const ask = async (s: string, p: string) => { asks++; return tenthOff()(s, p); };
+  // One try, cut off in housekeeping (its fourth chore) by the outpost going down. A copy of the
+  // module of its own, so the shift left hanging is in that copy only.
+  const first = await import(`./nightshift.service.ts?first=${Date.now()}`) as typeof N;
+  void first.runNight({ now: at(24, 2), ask, report: () => new Promise<never>(() => {}), paused: null, engine: false });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(asks, 1, "the tidy was drafted");
+  assert.equal(fullMemory("warden"), "", "and the unused note archived");
+
+  // Started again later, after a restart: inside its hours it's still under way, and not reported.
+  const again = await import(`./nightshift.service.ts?abandoned=${Date.now()}`) as typeof N;
+  assert.equal(again.readNight("2026-11-24", at(24, 4, 59)), null);
+  assert.deepEqual(again.nights(30, at(24, 4, 59)), []);
+  // Once its hours are over nothing will carry it on: it reads as over, saying what wasn't done.
+  const over = again.readNight("2026-11-24", at(24, 5))!;
+  assert.ok(over.finished);
+  assert.deepEqual(over.notes, ["The night shift was cut off and its hours ended before it was started again: housekeeping, checklists weren't done."]);
+  const page = again.nightPage();
+  assert.equal(page.night!.day, "2026-11-24");
+  assert.deepEqual(page.night!.stale.map((s) => [s.name, s.text]), [["Warden's memory", "Review checklist lives in the wiki"]], "the card lists what it archived");
+  assert.deepEqual(page.night!.notes, over.notes);
+  assert.match(page.lastNight!.line, /^Drafted a shorter version of 1 memory, archived 1 unused note\. 1 thing couldn't be done\.$/);
+
+  // What it tried is remembered: the same memory, at the same size, isn't sent to the model again.
+  for (const p of k.proposals()) k.settleProposal(p.id, "dismiss");
+  const next = await again.runNight({ now: at(25, 2), ask, report: async () => [], paused: null, engine: false });
+  assert.equal(asks, 1, "scout's memory isn't sent again");
+  assert.deepEqual(next.tidied, []);
+
+  // Seen: it's written back finished, and the note isn't added a second time.
+  assert.equal(again.markNightSeen(), 2);
+  const onFile = JSON.parse(readFileSync(`${N.NIGHT_DIR}/2026-11-24.json`, "utf8"));
+  assert.ok(onFile.finished && onFile.seen);
+  assert.deepEqual(again.readNight("2026-11-24")!.notes, over.notes);
 });
 
 test("hours inside the hour the clocks skip in spring still come round, starting when the clock jumps", () => {

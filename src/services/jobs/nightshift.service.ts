@@ -170,20 +170,36 @@ function readRecord(day: string): NightRecord | null {
     return { ...r, tidied: Array.isArray(r.tidied) ? r.tidied : [], stale: Array.isArray(r.stale) ? r.stale : [], housekeeping: Array.isArray(r.housekeeping) ? r.housekeeping : null, notes: Array.isArray(r.notes) ? r.notes : [] };
   } catch { return null; }
 }
-// A night that's over: finished, or stopped part-way after its last try (which says so in its notes).
-// One still under way isn't a night to report yet.
-export function readNight(day: string): NightRecord | null {
+// A night that's over: finished, or stopped part-way and never to be carried on, because it used its
+// last try or because its hours are past (cut off by a restart or the outpost going down, and not
+// started again before morning). Either says so in its notes, naming the chores that weren't done.
+// One still under way (inside its hours with tries left, or running in this process now) isn't a
+// night to report yet. Once you've seen it, markNightSeen writes it back finished, note and all,
+// so the note is on file once and isn't added again.
+export function readNight(day: string, now = new Date()): NightRecord | null {
   const r = readRecord(day);
   if (!r || r.finished) return r;
-  if ((r.tries ?? 0) < NIGHT_TRIES) return null;
+  const outOfTries = (r.tries ?? 0) >= NIGHT_TRIES;
+  if (!outOfTries && !hoursPast(day, now)) return null;
   const left = STEPS.filter((s) => !r.steps?.includes(s));
-  return { ...r, finished: r.started, notes: [...r.notes, `The night shift was started ${NIGHT_TRIES} times and didn't finish: ${left.join(", ")} ${left.length === 1 ? "wasn't" : "weren't"} done.`] };
+  const why = outOfTries ? `was started ${NIGHT_TRIES} times and didn't finish` : "was cut off and its hours ended before it was started again";
+  return { ...r, finished: r.started, notes: [...r.notes, `The night shift ${why}: ${left.join(", ")} ${left.length === 1 ? "wasn't" : "weren't"} done.`] };
+}
+// Are a night's hours over, so nothing will carry it on? Not while its shift runs here, nor while
+// its hours last (the spring-forward rule in inWindow included); after that, once the clock is past
+// where they end: the next day if they cross midnight. Read with the hours as they're set now.
+function hoursPast(day: string, now: Date): boolean {
+  if (working && workingDay === day) return false;
+  const { from, to } = hours(drive());
+  if (inWindow(now, from, to) && nightOf(now, from, to) === day) return false;
+  const [y, m, d] = day.split("-").map(Number), f = minutes(from), t = minutes(to);
+  return now.getTime() >= new Date(y, m - 1, d + (f > t ? 1 : 0), Math.floor(t / 60), t % 60).getTime();
 }
 // The latest nights on record, newest first.
-export function nights(limit = LOOK_BACK): NightRecord[] {
+export function nights(limit = LOOK_BACK, now = new Date()): NightRecord[] {
   let days: string[] = [];
   try { days = readdirSync(NIGHT_DIR).filter((f) => f.endsWith(".json") && DAY.test(f.slice(0, -5))).map((f) => f.slice(0, -5)).sort().reverse().slice(0, limit); } catch { /* no night yet */ }
-  return days.flatMap((d) => readNight(d) ?? []);
+  return days.flatMap((d) => readNight(d, now) ?? []);
 }
 
 const lineKey = (s: { where: string; text: string }) => `${s.where}|${norm(s.text)}`;
@@ -201,15 +217,16 @@ export type NightOptions = {
 
 // Do the night's chores and write its record. Only one runs at a time: a second ask while one is
 // under way gets the same night back.
-let working: Promise<NightRecord> | null = null;
+let working: Promise<NightRecord> | null = null, workingDay = "";
 export function runNight(o: NightOptions = {}): Promise<NightRecord> {
-  return (working ??= shift(o).finally(() => { working = null; }));
+  return (working ??= shift(o).finally(() => { working = null; workingDay = ""; }));
 }
 
 async function shift(o: NightOptions): Promise<NightRecord> {
   const now = o.now ?? new Date();
   const h = hours(drive());
   const day = nightOf(now, h.from, h.to);
+  workingDay = day;
   try { return await chores(o, now, day); } catch (e) { failedTries.set(day, (failedTries.get(day) ?? 0) + 1); throw e; }
 }
 
@@ -219,7 +236,7 @@ async function chores(o: NightOptions, now: Date, day: string): Promise<NightRec
   const earlier = readRecord(day);
   const going = earlier && !earlier.finished ? earlier : null;
   const done = new Set(going?.steps ?? []);
-  const before = nights().filter((r) => r.day !== day);
+  const before = nights(LOOK_BACK, now).filter((r) => r.day !== day);
   let record: NightRecord = going ? { ...going, tries: (going.tries ?? 0) + 1 }
     : { day, started: new Date().toISOString(), finished: "", tidied: earlier?.tidied ?? [], stale: [], housekeeping: null, notes: [], calls: 0, steps: [], tries: 1 };
   const notes = [...record.notes];
