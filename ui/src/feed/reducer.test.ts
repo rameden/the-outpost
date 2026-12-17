@@ -233,6 +233,7 @@ describe("the rest of the feed", () => {
       start("R", "Fix the duplicate notification", "direct"),
       { type: "route", ...art, model: "claude-sonnet-5-5", effort: "medium", choice: "auto:balanced", trigger: "new_task", reason: "claude-sonnet-5-5 (medium effort) for a debugging task.", switched: false, expeditionId: "R" },
       { type: "text_delta", ...art, delta: "Trying a patch", expeditionId: "R" },
+      { type: "text", ...art, text: "Trying a patch.", expeditionId: "R" }, // a finished reply is whole before the next turn's switch (a broken one: below)
       { type: "route", ...art, model: "claude-opus-5-5", effort: "high", choice: "auto:balanced", trigger: "repeated_failure", reason: "Switched: after two distinct patches reproduced the same failure.", switched: true, expeditionId: "R" },
     ]);
     const nodes = exp(s, "R").nodes;
@@ -499,6 +500,16 @@ describe("a reply cut off and asked again", () => {
     const [q1, q2] = findNodes(exp(s, "P").nodes, "quest") as QuestNode[];
     expect(q1.nodes).toMatchObject([{ kind: "notice" }, { kind: "msg", text: "A whole sentence.", streaming: true }]);
     expect(q2.nodes).toMatchObject([{ kind: "msg", text: "Drafting", streaming: true }]);
+  });
+
+  test("under Auto, a cut-off reply that switches model leaves no broken words above the new model's", () => {
+    const route = { type: "route", ...qm, model: "gpt-5", choice: "auto", trigger: "provider_unavailable", reason: "Claude's reply was cut off", switched: true, expeditionId: "A" } as Body;
+    const s = feedOf([broken[0], broken[1], route, { type: "text_delta", ...qm, delta: "Freezes start on Monday.", expeditionId: "A" }]);
+    expect(exp(s, "A").nodes).toMatchObject([{ kind: "route" }, { kind: "msg", text: "Freezes start on Monday.", streaming: true }]);
+    expect(findNodes(s.items, "msg")).toHaveLength(1);
+    const tools = feedOf([broken[0], broken[1], route, { type: "tool", ...qm, tool: "read_file", input: "policy.md", expeditionId: "A" }]);
+    expect(kinds(exp(tools, "A").nodes)).toEqual(["route", "tool"]);
+    expect(tools.live).toEqual({});
   });
 
   test("any other notice leaves a streaming reply as it is", () => {
