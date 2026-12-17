@@ -1001,7 +1001,10 @@ export async function runAgent(
           if (!(await pause(wait, signal))) return finish("stopped", stoppedWithHandoff());
         }
       }
-      if (router) resp.content = transcript.fixIds(resp.content, turn);
+      // Whatever wrote the reply, its tool-call ids are kept in the form every provider takes, each
+      // its own (transcript.service.ts): the transcript may go to another model later, on a switch
+      // under Auto, a pinned model changed before a pick-up, or the work sent back.
+      resp.content = transcript.fixIds(resp.content, turn);
       // Another model carried on after this one declined: say so, and keep only what carries over.
       const { content: kept, live } = afterFallback(resp.content);
       for (const b of resp.content) {
