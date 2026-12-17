@@ -1,8 +1,14 @@
-// Settings → Models → Runners: a runner's state, switching it on, how it connects, and its models for Auto.
+// Settings → Models → a runner's panel: its state, switching it on, how it connects, and its models for Auto.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { RunnerState } from "../../../src/providers/runners.provider.ts";
-import { Runners } from "./Runners.tsx";
+import { Runner, useRunners } from "./Runners.tsx";
+
+// Each runner's panel, as the Models page opens it, fed by the same list.
+function Runners({ stamp, away, refresh }: { stamp: string; away: boolean; refresh: () => void }) {
+  const { list, changed } = useRunners(stamp, refresh);
+  return <>{list?.map((r) => <Runner key={r.id} r={r} away={away} changed={changed} />)}</>;
+}
 
 const WAYS: RunnerState["ways"] = [
   { id: "signin", label: "Your GitHub Copilot sign-in", available: true, note: "Uses your GitHub Copilot subscription: no dollar cost here." },
