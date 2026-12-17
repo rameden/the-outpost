@@ -420,12 +420,16 @@ export const studyJobTask = (projectName: string) =>
 export async function weeklyStudy(projectId: string, on: boolean): Promise<string> {
   const p = getProject(projectId);
   if (on) await projectRepo(projectId); // no GitHub remote: say so now, not every Monday
-  const { loadJobs, saveJobs, saveJobByHand } = await import("../jobs/jobs.service.js");
+  const { changingJobs, loadJobs, saveJobs, saveJobByHand } = await import("../jobs/jobs.service.js");
   const name = studyJobName(projectId);
   if (!on) {
-    const jobs = loadJobs();
-    if (!jobs.some((j) => j.name === name)) return `${p?.name ?? "That project"} has no weekly PR study.`;
-    saveJobs(jobs.filter((j) => j.name !== name));
+    const had = changingJobs(() => {
+      const jobs = loadJobs();
+      if (!jobs.some((j) => j.name === name)) return false;
+      saveJobs(jobs.filter((j) => j.name !== name));
+      return true;
+    });
+    if (!had) return `${p?.name ?? "That project"} has no weekly PR study.`;
     return `The weekly PR study of ${p?.name ?? "the project"} is off.`;
   }
   const saved = saveJobByHand({ name, schedule: STUDY_SCHEDULE, task: studyJobTask(p!.name), project: projectId });
