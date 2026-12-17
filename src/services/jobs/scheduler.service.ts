@@ -340,11 +340,14 @@ const UNFINISHED: Record<Exclude<AgentResult["status"], "done" | "stopped" | "er
   out_of_turns: { heading: "ran out of turns", why: "The run used all its turns before it finished." },
   over_budget: { heading: "over budget", why: "The run reached its budget before it finished." },
   refused: { heading: "refused", why: "The model declined the request." },
-  cut_off: { heading: "cut off", why: "The model reached its token limit before it finished." },
+  // Not "(cut off)": that heading is returnSlot's, for a run the outpost or the watcher went down
+  // under, which runs again now. This one waits for its next slot.
+  cut_off: { heading: "reached the model's limit", why: "The model reached its token limit, or filled its context window, before it finished." },
 };
 
-// What runJob runs a job's task with. A seam for the tests, which stand in a result for it.
-export const jobRunner = { runExpedition };
+// What runJob runs a job's task with, and how it tells you of a report. A seam for the tests,
+// which stand in a result and see what would have been notified.
+export const jobRunner = { runExpedition, notify };
 
 // asked: you started this run yourself ("Run now", or by name from the terminal). A run you asked
 // for always happens; only a run that came due on its own can be skipped as having nothing to see.
@@ -382,7 +385,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
   const report = (text: string) => {
     toInbox(`${dateTime(started)} · ${job.name}`, text);
     updateJob(job.name, { lastReport: text.slice(0, 3000), lastReportAt: started.toISOString(), ...seen });
-    notify(`${OUTPOST.name}: ${job.name}`, text);
+    jobRunner.notify(`${OUTPOST.name}: ${job.name}`, text);
     emit({ type: "job", name: job.name, outcome: "reported", text });
   };
   try {

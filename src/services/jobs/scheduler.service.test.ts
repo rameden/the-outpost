@@ -15,6 +15,7 @@ const { onEvent } = await import("../run/events.service.ts");
 const { markCampClosing } = await import("../run/oplog.service.ts");
 const { processStart } = await import("../../utils/procstart.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
+const { recordTurn } = await import("../../stores/threads.store.ts");
 
 const children: ChildProcess[] = [];
 after(() => { rl.close(); for (const c of children) c.kill("SIGKILL"); });
@@ -207,7 +208,7 @@ const endings = [
   ["out_of_turns", "ran out of turns"],
   ["over_budget", "over budget"],
   ["refused", "refused"],
-  ["cut_off", "cut off"],
+  ["cut_off", "reached the model's limit"],
 ] as const;
 for (const [status, heading] of endings) {
   test(`a watch job whose run ended ${status} isn't a report, and sees the same change next slot`, async () => {
@@ -244,5 +245,78 @@ test("a run that ended in error is a failed run, not a report", async () => {
     assert.match(readFileSync(INBOX_PATH, "utf8"), /· w-error \(failed\)\n\nThe API answered 500\.\n/);
     assert.equal(jobNow("w-error").lastReport, "what it said last time");
     assert.equal(jobNow("w-error").seenUpTo, undefined);
+  } finally { jobRunner.runExpedition = real; }
+});
+
+// The model's limit isn't the outpost going down: "(cut off)" is returnSlot's alone (a run that is
+// run again now), so the soak's count of restarts explained isn't thrown by a run that hit a limit.
+test("a run that reached the model's limit isn't filed as cut off", async () => {
+  watchJob("w-limit", { noAgent: false });
+  const real = jobRunner.runExpedition;
+  try {
+    jobRunner.runExpedition = (async () => ({ text: "[Stopped: responses kept hitting the output token limit.]", status: "cut_off", turns: 2 })) as any;
+    assert.equal(await pass("w-limit"), "failed");
+    const headings = readFileSync(INBOX_PATH, "utf8").split("\n").filter((l) => l.startsWith("## ") && l.includes("· w-limit"));
+    assert.equal(headings.length, 1);
+    assert.match(headings[0]!, /· w-limit \(reached the model's limit\)$/);
+  } finally { jobRunner.runExpedition = real; }
+});
+
+// A run that didn't finish tells nobody it reported: no system notification, no "reported" event
+// (which is what sends the phone one), and the job's report and its time stay as they were.
+test("a run that didn't finish notifies nothing and leaves lastReportAt alone", async () => {
+  watchJob("w-quiet-fail", { noAgent: false });
+  const before = jobNow("w-quiet-fail").lastReportAt;
+  const real = { ...jobRunner };
+  const notified: string[] = [];
+  const outcomes: string[] = [];
+  const off = onEvent((e: any) => { if (e.type === "job" && e.name === "w-quiet-fail") outcomes.push(e.outcome); });
+  try {
+    jobRunner.notify = (title: string) => { notified.push(title); };
+    for (const status of ["out_of_turns", "over_budget", "refused", "cut_off", "error"]) {
+      jobRunner.runExpedition = (async () => ({ text: "half of a report", status, turns: 3 })) as any;
+      await pass("w-quiet-fail");
+    }
+    assert.deepEqual(notified, []);
+    assert.ok(!outcomes.includes("reported"), outcomes.join(","));
+    assert.equal(jobNow("w-quiet-fail").lastReportAt, before);
+    assert.equal(jobNow("w-quiet-fail").lastReport, "what it said last time");
+    // The seam does see a report, so the empty list above means something.
+    jobRunner.runExpedition = (async () => ({ text: "the whole report", status: "done", turns: 3 })) as any;
+    await pass("w-quiet-fail");
+    assert.equal(notified.length, 1);
+  } finally { Object.assign(jobRunner, real); off(); }
+});
+
+// A job that keeps one conversation: a run that ran out of turns is a turn of it, but not its
+// report. The next run carries on the conversation and is still given the last real report.
+test("a job that keeps one conversation isn't handed an unfinished run as its last report", async () => {
+  const name = "conv-unfinished";
+  const at = new Date(Date.now() - 2 * HOUR).toISOString();
+  saveJobs([...loadJobs().filter((j) => j.name !== name), {
+    name, schedule: "every 30m", task: "Carry the research on.", created: at, enabled: true,
+    lastRun: at, lastReport: "what it said last time", lastReportAt: at, conversation: "same",
+  }]);
+  const real = jobRunner.runExpedition;
+  const runs: { brief: string; opts: any }[] = [];
+  const answer = (text: string, status: string) => (async (brief: string, opts: any) => {
+    runs.push({ brief, opts });
+    recordTurn({ thread: jobNow(name).thread!, expedition: opts.id, agent: "quartermaster", direct: false, task: "Carry the research on.", reply: text, status, by: opts.by });
+    return { text, status, turns: 3 };
+  }) as any;
+  try {
+    jobRunner.runExpedition = answer("half of a report", "out_of_turns");
+    assert.equal(await pass(name), "failed");
+    assert.match(readFileSync(INBOX_PATH, "utf8"), new RegExp(`· ${name} \\(ran out of turns\\)\n`));
+    assert.equal(jobNow(name).lastReport, "what it said last time");
+    const thread = jobNow(name).thread;
+    assert.ok(thread, "the run started the job's conversation");
+    jobRunner.runExpedition = answer("the whole report", "done");
+    assert.equal(await pass(name), "reported");
+    const second = runs[1]!;
+    assert.equal(second.opts.replyTo, runs[0]!.opts.id, "it carries on the same conversation");
+    assert.equal(jobNow(name).thread, thread);
+    assert.match(second.brief, /What you reported last time [^\n]*:\nwhat it said last time/, "given the last real report, not the unfinished run's text");
+    assert.equal(jobNow(name).lastReport, "the whole report");
   } finally { jobRunner.runExpedition = real; }
 });
