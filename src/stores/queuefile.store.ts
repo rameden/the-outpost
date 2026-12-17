@@ -17,6 +17,7 @@
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import type { Attachment } from "../services/run/attachments.service.js";
 import type { Workspace } from "../services/run/context.service.js";
+import type { Trigger, TriggerItem } from "../services/jobs/triggers.service.js";
 import { campFile } from "../config/paths.js";
 
 export const QUEUE_PATH = campFile("queue.json");
@@ -55,16 +56,22 @@ export type SentRequest = {
   hookContext?: string; // what the camp's UserPromptSubmit hooks gave for this message (hooks.service.ts), for its run's system prompt
 };
 
-// One piece of work as kept on disk. request: only a message sent from the page has one; other
-// work (a scheduled job, a goal's next round, a trigger) is kept by its own means, and is listed
-// here only so a run of it that was going counts as cut off. job: a scheduled job's run, with the
+// A trigger's run (trigger-work.service.ts), as asked for: the trigger as it was (without what it
+// has seen), the item, the worktrees made for it and who started it. The trigger has already
+// counted the item as seen, so this is what starts it after a restart.
+export type SavedTrigger = { trigger: Pick<Trigger, "name" | "kind" | "task"> & Partial<Pick<Trigger, "link" | "describe" | "project" | "worktree">>;
+  item: TriggerItem; workspaces?: Record<string, Workspace>; by: string };
+
+// One piece of work as kept on disk. request: a message sent from the page; trigger: a trigger's
+// run (above). Other work (a scheduled job, a goal's next round) is kept by its own means, and is
+// listed here only so a run of it that was going counts as cut off. job: a scheduled job's run, with the
 // slot it was handed (jobs.service.ts), which is handed back if the run never finished.
 // stopped: you had stopped this run, and it was still winding down when this was written.
 // resumedFrom: this is a run the outpost picked up by itself after a restart cut one off, and how
 // many times in a row that work has now been picked up. resumedAt: when it last started (or, until
 // it has, when it was put in the queue). restored: how many messages of the cut-off run's
 // transcript were kept, for the feed to say.
-export type SavedWork = { id: string; label: string; task?: string; after?: string; held?: string; thread?: string; request?: SentRequest;
+export type SavedWork = { id: string; label: string; task?: string; after?: string; held?: string; thread?: string; request?: SentRequest; trigger?: SavedTrigger;
   job?: { name: string; stamp: string; before?: string };
   stopped?: boolean; resumedFrom?: number; resumedAt?: number; restored?: number };
 export type SavedQueue = { queued: SavedWork[]; running: SavedWork[] };
@@ -99,7 +106,7 @@ export type PickUp = { id: string; task?: string; times: number; again: boolean 
 export const PICKUP_LOOP_MS = 10 * 60_000;
 
 // What to put back on the queue after a restart, in the order it goes. dropped: what can't be
-// brought back (it has no request kept, or its run is already on record), for the terminal to say.
+// brought back (it has no request or trigger kept, or its run is already on record), for the terminal to say.
 // cutOff: the runs the restart cut off, which what's queued behind them waits for. pickUp: the
 // ones of those the restart itself cut off part-way, which can be resumed without asking: not a
 // scheduled job's (the scheduler runs it again), not one you had stopped, and not one that ended
@@ -121,7 +128,7 @@ export function planRestore(saved: SavedQueue, record: RunRecord, now = Date.now
         pickUp.push({ id: r.id, ...(r.task ? { task: r.task } : {}), times: (r.resumedFrom ?? 0) + 1,
           again: !!r.resumedFrom && typeof r.resumedAt === "number" && now - r.resumedAt < PICKUP_LOOP_MS });
       }
-    } else if (r.request) back.push({ ...r }); // taken off the queue, but it never started: it goes again
+    } else if (r.request || r.trigger) back.push({ ...r }); // taken off the queue, but it never started: it goes again
     else dropped.push(r);
   }
   const seen = new Set<string>();
@@ -130,7 +137,7 @@ export function planRestore(saved: SavedQueue, record: RunRecord, now = Date.now
     if (seen.has(w.id)) continue;
     seen.add(w.id);
     // Never twice: a request whose run is on record has started already, and Resume is the way on.
-    if (!w.request || record.began(w.id)) { dropped.push(w); continue; }
+    if ((!w.request && !w.trigger) || record.began(w.id)) { dropped.push(w); continue; }
     out.push(w);
   }
   const queuedIds = new Set(out.map((w) => w.id));
