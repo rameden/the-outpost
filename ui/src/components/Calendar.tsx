@@ -8,6 +8,7 @@ import { api, errorText } from "../services/api.service.ts";
 import type { CampState } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { ask } from "./Confirm.tsx";
+import { Button, Field, Input, LinkButton, Pill, Toggle } from "../parts/parts.tsx";
 import { w as word } from "../utils/words.ts";
 
 const WAIT_MS = 10 * 60_000; // as long as the camp keeps a sign-in open
@@ -52,11 +53,11 @@ export function CalendarConnection({ S, refresh }: { S: CampState; refresh: () =
       <p>Link your Google account so the {word("crew")} can see your calendars, what's on between two times, and when you're busy. Reading is all it does unless you let it add events, and then each one asks you first. It never invites anyone, edits or deletes.</p>
       {g?.connected ? (
         <div className="card">
-          <div className="card-top"><span className="who"><Icon name="calendar" /> {g.email ?? "Google Calendar"}</span><span className={g.broken ? "pill bad" : "pill done"}>{g.broken ? "Needs linking again" : "Linked"}</span></div>
+          <div className="card-top"><span className="who"><Icon name="calendar" /> {g.email ?? "Google Calendar"}</span><Pill tone={g.broken ? "bad" : "done"}>{g.broken ? "Needs linking again" : "Linked"}</Pill></div>
           <div className="meta">{g.write ? "Can add events (asks you first each time)" : "Read-only"}{g.timeZone ? ` · ${g.timeZone}` : ""}</div>
           {g.broken && <div className="form-error" role="alert">{g.broken}</div>}
           {g.problem && <div className="form-error" role="status">{g.problem}</div>}
-          <div className="card-actions"><button type="button" className="btn small danger" onClick={disconnect}>Unlink</button></div>
+          <div className="card-actions"><Button small variant="danger" onClick={disconnect}>Unlink</Button></div>
           {!g.write && <div className="meta">To let the {word("crew")} add events, unlink and link again with that box ticked.</div>}
           {error && <div className="form-error" role="alert">{error}</div>}
         </div>
@@ -70,17 +71,16 @@ export function CalendarConnection({ S, refresh }: { S: CampState; refresh: () =
               <li>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Clients</a>, make a client of type Desktop app, and paste its ID and secret here.</li>
             </ol>
           </div>
-          <label className="field">Client ID
-            <input aria-label="Client ID" placeholder="1234…apps.googleusercontent.com" value={clientId} autoComplete="off" spellCheck={false} onChange={(ev) => setClientId(ev.target.value)} />
-          </label>
-          <label className="field">Client secret
-            <input aria-label="Client secret" type="password" value={clientSecret} autoComplete="off" spellCheck={false} onChange={(ev) => setClientSecret(ev.target.value)} />
-            <span className="field-hint">Kept with the sign-in on this machine, in its keychain where it has one; no {word("crew")} member can read it.</span>
-          </label>
-          <label className="switch"><input type="checkbox" checked={write} onChange={(ev) => setWrite(ev.target.checked)} /> Let the {word("crew")} add events (each one asks you first)</label>
-          {waiting && <div className="meta" role="status">Waiting for Google: finish signing in on the tab that opened. <button type="button" className="linkish" onClick={stopWaiting}>Stop waiting</button></div>}
+          <Field label="Client ID">
+            <Input placeholder="1234…apps.googleusercontent.com" value={clientId} autoComplete="off" spellCheck={false} onChange={(ev) => setClientId(ev.target.value)} />
+          </Field>
+          <Field label="Client secret" hint={<>Kept with the sign-in on this machine, in its keychain where it has one; no {word("crew")} member can read it.</>}>
+            <Input type="password" value={clientSecret} autoComplete="off" spellCheck={false} onChange={(ev) => setClientSecret(ev.target.value)} />
+          </Field>
+          <Toggle kind="switch" checked={write} onChange={(ev) => setWrite(ev.target.checked)} label={<>Let the {word("crew")} add events (each one asks you first)</>} />
+          {waiting && <div className="meta" role="status">Waiting for Google: finish signing in on the tab that opened. <LinkButton icon={false} inherit onClick={stopWaiting}>Stop waiting</LinkButton></div>}
           {error && <div className="form-error" role="alert">{error}</div>}
-          <div className="card-actions"><button type="submit" className="btn small primary" disabled={!clientId.trim() || !clientSecret.trim()}>{waiting ? "Sign in again" : "Sign in with Google"}</button></div>
+          <div className="card-actions"><Button type="submit" small variant="primary" disabled={!clientId.trim() || !clientSecret.trim()}>{waiting ? "Sign in again" : "Sign in with Google"}</Button></div>
         </form>
       )}
     </div>
