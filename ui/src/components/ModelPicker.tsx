@@ -8,8 +8,8 @@ import type { Character } from "../types/camp.ts";
 import { isAuto } from "../utils/format.ts";
 import { useDismiss } from "../hooks/usePopover.ts";
 import { useModelList } from "../hooks/useModelList.ts";
-import { AUTO_CHOICES, modelGroups } from "./ModelSelect.tsx";
-import { ModelPicker as PickerPart, type ModelOption } from "../parts/parts.tsx";
+import { AUTO_CHOICES, modelGroups, modelOptions } from "./ModelSelect.tsx";
+import { ModelPicker as PickerPart } from "../parts/parts.tsx";
 
 // Auto's three choices, and the one model chooser, live in ModelSelect.tsx.
 export { AUTO_CHOICES } from "./ModelSelect.tsx";
@@ -31,9 +31,7 @@ export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
   useEffect(() => { box.current?.querySelector<HTMLElement>('.pc-picker__list [tabindex="0"]')?.focus({ preventScroll: true }); }, [listed]);
 
   // The same groups every model chooser lists (ModelSelect.tsx): Auto, Claude, then each connected provider.
-  const options = useMemo((): ModelOption[] => modelGroups({ models: list?.models ?? [], auto: true, defaultModel: c.defaultModel, value: model })
-    .flatMap((g) => g.options.map((o) => ({ id: o.value, name: g.name && o.label.startsWith(`${g.name} · `) ? o.label.slice(g.name.length + 3) : o.label, provider: g.name || undefined, hint: o.hint }))),
-  [list, c.defaultModel, model]);
+  const options = useMemo(() => modelOptions(modelGroups({ models: list?.models ?? [], auto: true, defaultModel: c.defaultModel, value: model })), [list, c.defaultModel, model]);
 
   const m = list?.models.find((x) => x.id === model);
   const efforts: string[] = m?.efforts ?? [];

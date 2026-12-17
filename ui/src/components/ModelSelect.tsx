@@ -5,11 +5,13 @@
 // Left to open and fold a provider, Enter to pick, Esc to shut. What it stores is the option's
 // value, exactly as the <select> it replaces did.
 //
-// ModelSelect is a field's button that opens the menu under it; the conversation's model label
-// (ChatModel.tsx) opens the same menu, ModelMenu, above the message box.
+// ModelSelect is a field's button that opens the menu, ModelMenu, under it. The conversation's model
+// label (ChatModel.tsx) and a crew member's picker (ModelPicker.tsx) list the same groups in the Parts
+// Catalog's ModelPicker: modelOptions turns the groups into its rows.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { ModelList } from "../types/camp.ts";
+import type { ModelOption } from "../parts/parts.tsx";
 import { Icon } from "./bits.tsx";
 import { friendlyModel } from "../utils/modelNames.ts";
 import { cx, isAuto } from "../utils/format.ts";
@@ -48,6 +50,13 @@ export function modelGroups({ models, auto, extras = [], defaultModel, value }: 
   }
   return groups;
 }
+
+// The groups as the catalog's ModelPicker takes them: a row per choice, under its group's name (the caller's
+// own choices, in the unnamed first group, are listed over the groups). A name is said without its
+// provider, which the group it's under already says.
+export const modelOptions = (groups: readonly Group[]): ModelOption[] => groups.flatMap((g) => g.options.map((o) => ({
+  id: o.value, name: g.name && o.label.startsWith(`${g.name} · `) ? o.label.slice(g.name.length + 3) : o.label, provider: g.name || undefined, hint: o.hint,
+})));
 
 // The menu itself. label names it for a screen reader; className places it (it opens above or below its button).
 export function ModelMenu({ label, groups, value, loading = false, className, onPick, onEscape, onTab }: {
