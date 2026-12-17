@@ -8,7 +8,8 @@
 
 import { useContext, useState, type ReactNode } from "react";
 import { cap, w } from "../../utils/words.ts";
-import { clock, cx, spaced } from "../../utils/format.ts";
+import { clock, spaced } from "../../utils/format.ts";
+import { QuestTag } from "../../parts/parts.tsx";
 import { Detail } from "../context/Detail.tsx";
 import { PlanSteps } from "../context/PlanSteps.tsx";
 import type { FeedDetail } from "../condense.ts";
@@ -38,36 +39,31 @@ export function LogRow({ quest, trees, procs, view, children }: { quest: QuestNo
   // quest was sent with (its brief, written for the crew) and when it left are inside the open row.
   const step = useContext(PlanSteps)?.steps.find((x) => x.n === quest.step);
   return (
-    <div className={cx("lg-step", open && "open")} id={`quest-${quest.id}`}>
-      <Row
-        state={state}
-        time={step ? String(step.n) : quest.started ? clock(quest.started) : undefined}
-        who={quest.who}
-        what={<>
-          {step?.text ?? quest.brief ?? cap(w("quest"))}
-          {quest.step && !step && <span className="quest-step" title={`Step ${quest.step} of the plan`}>Step {quest.step}</span>}
-          {quest.helper && <span className="quest-step" title={`Sent by another ${w("quest")} as its helper`}>Helper</span>}
-          {trees}
-        </>}
-        says={quest.status && quest.status !== "done" ? spaced(quest.status) : SAYS[state]}
-        seconds={secondsBetween(quest.started, quest.ended ?? (out ? now : undefined))}
-        open={open}
-        onToggle={() => setMine({ under: detail, open: !open })}
-        title={open ? "Hide what this step did" : "Show what this step did"}
-        aside={(state === "failed" || state === "stopped") && quest.step ? <RetryStep quest={quest} /> : undefined}
-      />
-      {!open && (
+    <Row
+      id={`quest-${quest.id}`}
+      state={state}
+      time={step ? String(step.n) : quest.started ? clock(quest.started) : undefined}
+      who={quest.who}
+      what={step?.text ?? quest.brief ?? cap(w("quest"))}
+      tags={<>
+        {quest.step && !step && <QuestTag title={`Step ${quest.step} of the plan`}>Step {quest.step}</QuestTag>}
+        {quest.helper && <QuestTag title={`Sent by another ${w("quest")} as its helper`}>Helper</QuestTag>}
+        {trees}
+      </>}
+      says={quest.status && quest.status !== "done" ? spaced(quest.status) : SAYS[state]}
+      seconds={secondsBetween(quest.started, quest.ended ?? (out ? now : undefined))}
+      open={open}
+      onToggle={() => setMine({ under: detail, open: !open })}
+      title={open ? "Hide what this step did" : "Show what this step did"}
+      aside={(state === "failed" || state === "stopped") && quest.step ? <RetryStep quest={quest} /> : undefined}
+      procs={procs || undefined}
+      brief={step && quest.brief ? <span title={`What this ${w("quest")} was sent with`}>{quest.started ? `${clock(quest.started)} · ` : ""}{quest.brief}</span> : undefined}
+      under={!open && (
         <Fold shown={state === "working"}>
           <NowLines nodes={quest.nodes} view={view} />
         </Fold>
-      )}
-      {open && procs}
-      {open && (
-        <div className="lg-body">
-          {step && quest.brief && <p className="lg-brief" title={`What this ${w("quest")} was sent with`}>{quest.started ? `${clock(quest.started)} · ` : ""}{quest.brief}</p>}
-          <PlanSteps.Provider value={null}><InStep.Provider value={true}>{children}</InStep.Provider></PlanSteps.Provider>
-        </div>
-      )}
-    </div>
+      )}>
+      <PlanSteps.Provider value={null}><InStep.Provider value={true}><div className="lg-body">{children}</div></InStep.Provider></PlanSteps.Provider>
+    </Row>
   );
 }

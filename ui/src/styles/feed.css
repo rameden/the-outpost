@@ -10,15 +10,16 @@
    thread. Only its own pieces take clicks: the thread shows, and can be clicked, around them. */
 .dock { position: absolute; inset: auto 0 0 0; z-index: 5; display: flex; flex-direction: column; pointer-events: none; }
 .dock > * { flex: none; }
-.dock .waiting-row, .dock .status-line > *, .dock .findings-dock, .dock .composer > *, .dock .zone-broken { pointer-events: auto; }
+.dock .waiting-row, .dock .pc-waiting, .dock .status-line > *, .dock .pc-findings, .dock .composer > *, .dock .zone-broken { pointer-events: auto; }
 /* A card that's scrolled out of view isn't laid out until it comes near: a long conversation
    costs what's on screen, not everything in it, when the page changes width. (The browser keeps
    each card's last real height, so the scrollbar holds its place.) */
 /* Scrolled up from the end of a thread: a way back down, floating just above the message box. */
-.jump-latest { position: absolute; left: 50%; bottom: calc(var(--dock-h, 0px) + 12px); transform: translateX(-50%); z-index: 4; background: var(--surface); border-color: var(--border); color: var(--text); box-shadow: var(--shadow); }
-button.jump-latest:hover { background: var(--surface-2); }
-.jump-latest.fresh { border-color: var(--accent); }
-.jump-latest > .icon { width: 14px; height: 14px; }
+.jump-latest { position: absolute; left: 50%; bottom: calc(var(--dock-h, 0px) + 12px); transform: translateX(-50%); z-index: 4; }
+/* It is the catalog's Chip, which has no ground of its own in the top bar: over the feed it needs one. */
+.jump-latest > .pc-topchip { background: var(--surface); border-color: var(--border); color: var(--text); box-shadow: var(--shadow); }
+.jump-latest > button.pc-topchip:hover { background: var(--surface-2); }
+.jump-latest > .pc-topchip--news { border-color: var(--accent); }
 .jump-latest .arrived, .jump-latest .arrival { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .jump-latest .arrived { gap: 8px; }
 .jump-latest .arrival-sep { color: var(--muted); }
@@ -27,53 +28,38 @@ button.jump-latest:hover { background: var(--surface-2); }
 .empty-feed { margin: auto; text-align: center; max-width: 440px; color: var(--muted); padding: 40px 0; }
 .empty-feed h2 { font: 600 22px/1.3 var(--display); color: var(--text); margin: 8px 0 6px; }
 .examples { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
-.example { text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font-size: 14px; transition: border-color .12s, color .12s, box-shadow .12s; }
-.example:hover { border-color: var(--border-strong); color: var(--text); box-shadow: var(--shadow); }
+.example { justify-content: flex-start; text-align: left; font-weight: 400; color: var(--muted); padding: 10px 14px; }
+.example:hover:not(:disabled) { color: var(--text); }
 
 /* A run is one exchange: what you asked, as a message on the right, and the crew's answer under it
    on the left. (No shadow on the answer: a run that's off screen is skipped by the browser, which
    clips whatever its children paint outside it.) */
 .exp { display: flex; flex-direction: column; gap: 10px; }
 .exp-ask { align-self: flex-end; max-width: min(78%, 720px); min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
-.ask-bubble { max-width: 100%; min-width: 0; padding: 10px 15px; border-radius: 18px 18px 6px 18px; background: var(--accent-soft); font-size: 15px; overflow-wrap: anywhere; }
+/* What you asked is the catalog's Bubble; this frame is its heading and folds a long one. Formatted, so it doesn't keep line breaks as typed. */
+.ask-bubble { max-width: 100%; min-width: 0; }
+.ask-bubble > .pc-bubble { max-width: 100%; font-size: 15px; white-space: normal; }
 .ask-bubble .md { line-height: 1.5; }
-.ask-bubble .md code, .ask-bubble .md pre { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.ask-bubble .md :not(pre) > code, .ask-bubble .md .pc-code { background: color-mix(in srgb, var(--text) 9%, transparent); }
 .ask-bubble .md pre { white-space: pre-wrap; } /* what you pasted wraps in the bubble: it's never scrolled sideways */
 .ask-bubble.folded { max-height: 240px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
 .ask-meta { display: flex; gap: 6px 10px; flex-wrap: wrap; justify-content: flex-end; align-items: center; padding-right: 4px; font-size: 12px; color: var(--faint); }
 .ask-meta span { display: inline-flex; align-items: center; gap: 4px; }
 .ask-meta .icon { width: 12px; height: 12px; }
-.ask-meta .ask-edit { font-size: 12px; color: var(--muted); }
 /* Changing an earlier message to send it again (EditAsk.tsx). */
 .ask-editor { display: grid; gap: 8px; width: min(100%, 640px); padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); font-size: 13px; }
-.ask-editor textarea { width: 100%; resize: vertical; padding: 8px 10px; border: 2px solid var(--field); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: 15px/1.5 var(--sans); }
-.ask-editor textarea:focus { outline: none; border-color: var(--accent); }
+.ask-editor .pc-input { resize: vertical; }
 .ask-editor-note { margin: 0; color: var(--muted); }
 .ask-editor-files { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
 .ask-editor-files legend { padding: 0; margin-bottom: 2px; font-weight: 600; color: var(--text); }
-.ask-editor-files label { display: flex; gap: 6px; align-items: center; color: var(--text); }
 .ask-editor-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .exp-ask .exp-atts { padding: 0; border: 0; justify-content: flex-end; }
 .exp-reply { border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); overflow: hidden; }
-/* The approved plan as a trail, in a card (as a list it is the log's own head and rows: log.css). */
-.plan-list { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); padding: 8px 6px 6px; }
-.plan-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 0 8px 4px; font-size: 13px; color: var(--muted); }
-.plan-head b { color: var(--text); font: 600 14px var(--display); }
-/* The plan is a list or a trail (the trail map's own ground, drawn in the card), and the map opens full screen from here. */
-.plan-views { display: inline-flex; gap: 4px; margin-left: auto; }
-.plan-view { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: 600 12px var(--sans); cursor: pointer; }
-.plan-view:hover { background: var(--surface-2); }
-.plan-view[aria-pressed="true"] { padding: 2px 9px; border: 2px solid var(--accent); color: var(--accent-deep); }
-.plan-view .icon { width: 13px; height: 13px; }
+/* The approved plan as a trail: the catalog's PlanList draws the card, and the trail map's own ground goes in it. */
 /* A trail bigger than the card scrolls inside it, both ways; a smaller one sits in the middle. */
-.plan-trail { max-height: min(62vh, 540px); overflow: auto; margin-top: 2px; border-top: 1px solid var(--border); }
-.plan-trail .trail-ground { margin: 0 auto; }
-.plan-list i { font-style: normal; }
-.plan-list > .trail-loose { position: static; padding: 8px 10px 2px; background: none; }
-.ask-written > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
-.ask-written > .ask-body { margin-top: 8px; }
-/* Which step of the plan a quest is on (or that it's a helper): a chip on its row of the log. */
-.quest-step { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); }
+.pc-plan-card__trail .trail-ground { margin: 0 auto; }
+.pc-plan-card i { font-style: normal; }
+.pc-plan-card > .trail-loose { position: static; padding: 8px 10px 2px; background: none; }
 /* A quest's own worktree: its branch and what became of it. A plain square-cornered box, so the state colour is a straight edge. */
 .quest-tree { flex: none; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/1.2 var(--sans); padding: 2px 6px; border: 1px solid var(--border); border-radius: 0; color: var(--muted); }
 .quest-tree code { font: 600 11px/1 var(--mono); color: inherit; background: none; padding: 0; }
@@ -89,10 +75,6 @@ button.jump-latest:hover { background: var(--surface-2); }
 /* Stop, while a run works: a small round button under the answer's corner, not a row of its own. */
 .run-stop { align-self: flex-end; display: flex; align-items: center; gap: 8px; margin: -4px 10px 0 0; }
 .run-stop .steer-note { font-size: 12px; color: var(--muted); }
-.stop-btn { flex: none; width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface); color: var(--bad); box-shadow: var(--shadow); transition: background .12s, border-color .12s; }
-.stop-btn:hover:not(:disabled) { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--surface)); }
-.stop-btn:disabled { opacity: .55; }
-.stop-btn svg { width: 14px; height: 14px; fill: currentColor; }
 .exp-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
 .exp-foot { padding: 6px 12px; background: var(--surface-2); border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
 
@@ -100,41 +82,23 @@ button.jump-latest:hover { background: var(--surface-2); }
 .badge.direct { background: var(--info-soft); color: var(--info); }
 .badge.job { background: var(--good-soft); color: var(--good); }
 
-.msg { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; }
-.msg .avatar { width: 30px; height: 30px; font-size: 15px; }
-.msg-who { font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--c) 60%, var(--text)); margin-bottom: 1px; }
-/* An answer that's ADHD'ed (feed/AdhdVersion.tsx): a small badge beside who wrote it. */
-.adhd-badge { margin-left: 8px; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; vertical-align: 1px;
-  color: var(--accent); background: var(--accent-soft); }
-.md { overflow-wrap: anywhere; line-height: 1.6; }
-.md > :first-child { margin-top: 0; }
-.md > :last-child { margin-bottom: 0; }
-.md p, .md ul, .md ol, .md pre, .md .code-block { margin: 0 0 .7em; }
-.md li + li { margin-top: .25em; }
-.md li > :is(p, ul, ol, pre, .code-block, blockquote, .md-table) { margin: .3em 0 0; } /* what's set in under an item sits close to it */
-.md ul, .md ol { padding-left: 1.3em; }
-.md h1, .md h2, .md h3, .md h4 { font-family: var(--display); margin: .8em 0 .35em; line-height: 1.3; }
-.md h1 { font-size: 1.3em; } .md h2 { font-size: 1.15em; } .md h3, .md h4 { font-size: 1.02em; }
-.md code { background: var(--surface-2); padding: 1px 5px; border-radius: var(--radius-xs); }
-.md pre { background: var(--surface-2); padding: 10px 12px; border-radius: var(--radius-sm); overflow: auto; }
-.md pre code { background: none; padding: 0; }
-/* A code block's copy button sits in its top corner: shown on hover, and when Tab reaches it. */
-.md .code-block { position: relative; }
-.md .code-block > pre { margin: 0; }
-.md .code-copy { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: var(--radius-xs); background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity .12s, background .12s, color .12s; }
-.code-copy > .pc-icon { width: 14px; height: 14px; }
-.md .code-block:hover > .code-copy, .md .code-copy:focus-visible, .md .code-copy[aria-label="Copied"] { opacity: 1; }
-.md .code-copy:hover { background: var(--surface-2); color: var(--text); }
-@media (hover: none) { .md .code-copy { opacity: 1; } } /* a phone has no hover: the button is always there */
-.md hr { border: 0; border-top: 1px solid var(--border); margin: .8em 0; }
-.md blockquote { margin: 0 0 .6em; padding-left: 12px; border-left: 3px solid var(--border-strong); color: var(--muted); }
+/* An answer that's ADHD'ed (feed/AdhdVersion.tsx): a Pill beside who wrote it, set off from the name. */
+.pc-msg__who .pc-pill { margin-left: 8px; }
+/* What the Markdown renderer makes (components/Markdown.tsx) is framed by the catalog's Prose (pc-prose), which draws
+   the spacing, lists, code, quotes and tables. Here, only what Prose leaves to the page: it reads at the size and in
+   the colour of where it's put (a bubble's 14px, a side answer's 13px), not always at 15px. */
+.md { overflow-wrap: anywhere; line-height: 1.6; font-size: inherit; color: inherit; }
+.md li > :is(p, ul, ol, .pc-code, blockquote, .md-table) { margin: .3em 0 0; } /* what's set in under an item sits close to it */
+/* Prose has h3 and h4; a file or a chronicle has h1 and h2 too. */
+.md :is(h1, h2) { font: 700 1.3em/1.3 var(--display); }
+.md h2 { font-size: 1.15em; }
+.md * + :is(h1, h2) { margin-top: .8em; }
+.md > :is(h1, h2) + * { margin-top: .35em; }
 
-.md.streaming { white-space: pre-wrap; }
-.md.streaming::after { content: "▍"; color: var(--faint); animation: caret 1s steps(1) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
 /* A reply drawn as it comes in (the crew drawer): the same as a finished one, with the caret after its last block. */
 .md.live > :last-child::after, .md.live:empty::after { content: "▍"; color: var(--faint); animation: caret 1s steps(1) infinite; }
-@media (prefers-reduced-motion: reduce) { .md.streaming::after, .md.live > :last-child::after, .md.live:empty::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .md.live > :last-child::after, .md.live:empty::after { animation: none; } }
 .spend-plate { margin-bottom: var(--space-4); }
 .tool-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .tool-chips code { font-size: 12px; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--muted); }
@@ -142,15 +106,10 @@ button.jump-latest:hover { background: var(--surface-2); }
 .tool-chips code.held { background: var(--bad-soft); color: var(--bad); } /* an MCP tool held back until you accept it */
 .mcp-changes { margin-top: 8px; }
 /* What a stretch of behind-the-scenes work says of the calls you answered, on its row of the log (feed/log/OwnRow.tsx). */
-.steps-tag { flex: none; font-size: 12px; color: var(--good); }
-.steps-tag.bad { color: var(--bad); }
 .detail-switch { margin-left: auto; display: inline-flex; gap: 2px; flex: none; }
 .detail-switch button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 2px 6px; font: 500 12px/1.4 var(--sans); color: var(--muted); cursor: pointer; }
 .detail-switch button[aria-pressed="true"] { color: var(--accent-deep); border-bottom-color: var(--accent); }
 .detail-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.tool { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); padding-left: 40px; min-width: 0; }
-.tool b { font-family: var(--mono); font-weight: 600; color: var(--muted); flex: none; }
-.tool code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--faint); font-size: 12px; }
 /* A crew member on a page: a small picture of their tab under the step, and the ways to it. */
 .browsing { display: flex; align-items: flex-start; gap: 12px; margin: 6px 0 2px 40px; width: min(520px, calc(100% - 40px)); padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
 .browsing-shot { display: block; flex: none; width: 200px; max-width: 45%; height: auto; max-height: 200px; object-fit: cover; object-position: top left; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); }
@@ -158,11 +117,8 @@ button.jump-latest:hover { background: var(--surface-2); }
 .browsing-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
 .browsing-says { font-size: 13px; color: var(--muted); }
 .browsing-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.browsing-actions .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A line that couldn't be drawn (components/ErrorBoundary.tsx). The run's own notices are the catalog's Notice. */
 .notice { font-size: 13px; color: var(--muted); padding-left: 40px; font-style: italic; }
-/* Auto's choice of model: plain text, so the model's name reads as a fact rather than an aside. */
-.notice.route { font-style: normal; }
-.notice.route b { color: var(--text); font-weight: 600; }
 
 /* A file the crew wrote: a card under the message, set in from the avatars like the tool lines. */
 .artifact {
@@ -172,26 +128,10 @@ button.jump-latest:hover { background: var(--surface-2); }
   transition: border-color .12s ease, background-color .12s ease;
 }
 .artifact:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
-.artifact:focus-visible { border-radius: var(--radius-md); }
 /* A picture the crew made (a screenshot): shown in the card, over its name. */
 .artifact.art-shot { flex-direction: column; align-items: stretch; gap: 8px; width: min(560px, calc(100% - 40px)); padding: 8px; }
 .art-shot img { display: block; align-self: flex-start; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: var(--radius-xs); border: 1px solid var(--border); background: var(--surface-2); }
-.art-shot .art-text { padding: 0 4px 2px; }
-/* A run's pictures, as a strip of small tiles in its Result box (feed/PictureGrid.tsx): small, so
-   they never push the log off the screen. One picture keeps its own shape; several are squares. */
-.pic-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-.pic-tile { display: flex; flex-direction: column; gap: 4px; width: 112px; min-width: 0; padding: 4px; text-align: left; color: inherit; font: inherit; cursor: pointer;
-  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
-.pic-tile:hover { border-color: var(--border-strong); }
-.pic-tile:focus-visible { outline: none; border: 2px solid var(--accent); padding: 3px; }
-.pic-tile img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-xs); background: var(--surface); }
-.pic-grid.one .pic-tile { width: auto; max-width: min(280px, 100%); }
-.pic-grid.one .pic-tile img { width: auto; max-width: 100%; height: auto; max-height: 160px; aspect-ratio: auto; object-fit: contain; }
-.pic-more { width: 112px; aspect-ratio: 1; align-self: flex-start; display: grid; place-items: center; padding: 0; cursor: pointer;
-  font: inherit; font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; }
-.pic-more:hover { color: var(--text); border-color: var(--border-strong); }
-.pic-more:focus-visible { outline: none; border: 2px solid var(--accent); }
-.pic-name { font-size: 12px; font-family: var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.art-foot { display: flex; align-items: center; gap: 12px; padding: 0 4px 2px; }
 .art-icon {
   flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm);
   color: var(--fk, var(--muted)); background: color-mix(in srgb, var(--fk, var(--muted)) 14%, var(--surface));
@@ -201,25 +141,14 @@ button.jump-latest:hover { background: var(--surface-2); }
 .art-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-where { font-family: var(--mono); font-size: 12px; color: var(--faint); }
-.art-open { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.artifact:hover .art-open { color: var(--text); border-color: var(--border-strong); }
 
 .pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .pill.live { background: var(--accent-soft); color: var(--accent-deep); }
 .pill.done { background: var(--good-soft); color: var(--good); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 
-.sys { align-self: center; font-size: 13px; color: var(--muted); padding: 4px 12px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface); }
 
 /* A crew member's background processes under its quest (ProcChips.tsx): command, :port, Output, Stop. */
-.proc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
-.proc-chip { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 2px 8px; border: 1px solid var(--border); border-bottom: 2px solid var(--accent); font: 500 11px/1.4 var(--sans); color: var(--muted); }
-.proc-chip.ready { border-bottom-color: var(--good); }
-.proc-chip.exited { border-bottom-color: var(--border); }
-.proc-chip code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 11px var(--mono); color: var(--text); background: none; padding: 0; }
-.proc-chip.exited code { color: var(--muted); }
-.proc-chip .proc-port { font: 600 11px var(--mono); color: var(--accent); }
-.proc-chip .linkish { flex: none; font-size: 11px; }
 /* The look before you accept an MCP server's changed tools (panels/ToolChanges.tsx). */
 .dialog.mcp-review { width: min(920px, calc(100vw - 32px)); }
 .mcp-review > .file-body { padding: 14px 18px; background: var(--surface); display: grid; gap: 14px; align-content: start; }

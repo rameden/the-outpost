@@ -66,6 +66,10 @@ export function a(noun: Noun | Capitalize<Noun>): string {
   return `${noun[0] === noun[0].toUpperCase() ? cap(an) : an} ${word}`;
 }
 
+// The pack's nouns for a part that says them itself (the catalog's StatusStack, FindingsDock, CutOff and
+// AskCard take them as `words`).
+export const wordsNow = () => ({ crew: now.crew, quest: now.quest, quests: now.quests, camp: now.camp, expedition: now.expedition });
+
 // Where an idle crew member is: "At camp" for the Guild, "At the ship", "At the newsroom" for the rest
 // (a pack's camp word is a place with an article; only "camp" reads without one).
 export const atCamp = (): string => (now.camp.toLowerCase() === "camp" ? `At ${now.camp}` : `At the ${now.camp}`);

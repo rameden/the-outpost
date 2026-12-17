@@ -41,7 +41,7 @@
   .feed { padding: 16px 16px 12px; }
   .exp-ask { max-width: 92%; }
   .composer { padding: 10px 16px 12px; }
-  .findings-dock { width: calc(100% - 32px); }
+  .pc-findings { width: calc(100% - 32px); }
   .default-hint { width: calc(100% - 32px); }
   .tool, .notice { padding-left: 0; }
   .browsing { margin-left: 0; width: 100%; }
@@ -62,16 +62,16 @@
 .exp-foot .icon-btn { width: 30px; height: 28px; }
 .exp-foot .icon-btn .icon { width: 16px; height: 16px; }
 .exp-foot .icon-btn:hover { background: var(--surface); }
-.exp-foot .foot-changes { width: auto; padding: 0 7px; display: inline-flex; gap: 4px; font-size: 12px; font-weight: 600; }
+/* The catalog's IconButton in the footer: as tall as the others there, and its hover shows on the footer's own ground. */
+.exp-foot .pc-iconbtn { height: 28px; }
+.exp-foot .pc-iconbtn:hover:not(:disabled) { background: var(--surface); }
 .fb-saved, .fb-form { border-top: 1px solid var(--border); padding: 8px 16px; font-size: 13px; color: var(--muted); }
 .fb-saved { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .fb-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.fb-kept { flex: none; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--good-soft); color: var(--good); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .fb-form { display: grid; gap: 6px; }
-.fb-form textarea { width: 100%; padding: 7px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); resize: vertical; }
+.fb-form .pc-input { resize: vertical; }
 .fb-form-row { display: flex; align-items: center; gap: 12px; }
-.fb-keep { display: flex; align-items: center; gap: 6px; margin-right: auto; }
-.fb-keep input { accent-color: var(--accent); }
+.fb-keep { margin-right: auto; }
 .fb-error { color: var(--bad); font-size: 13px; }
 .fb-eval-done { flex-direction: column; align-items: flex-start; gap: 2px; }
 .exp-foot .foot-actions { margin-left: auto; display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
@@ -98,13 +98,10 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 /* Working in linked repositories: where the next request works, steering a running expedition,
    the worktrees a finished one worked in, and per-link checks. */
 .work-in { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; color: var(--muted); }
-.steer-msg { align-self: flex-end; max-width: 80%; margin: 4px 0 4px auto; padding: 7px 12px; border-radius: var(--radius-xl) var(--radius-xl) var(--radius-xs) var(--radius-xl); background: var(--accent-soft); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; width: fit-content; }
-.steer-msg small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
 .exp-work { border-top: 1px solid var(--border); padding: 6px 16px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
 .exp-work code { color: var(--text); font-size: 12px; }
 .exp-work .ws-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
-.exp-work .ws-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 2px; margin-left: -4px; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.exp-work .ws-fold:hover { background: var(--surface-2); color: var(--text); }
+.exp-work .ws-fold { flex: 1; min-width: 0; justify-content: flex-start; margin-left: -4px; } /* the catalog's quiet Button, the width of the line */
 .exp-work .ws-fold > .icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
 .exp-work .ws-fold code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
 .exp-work .ws-sum { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -122,12 +119,8 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .exp-work .ws-branch > .icon { flex: none; width: 14px; height: 14px; }
 .exp-work .ws-standing { min-width: 0; }
 .exp-work .ws.gone .ws-standing { grid-column: span 2; }
-.exp-work .ws-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; background: var(--border-strong); }
-.exp-work .ws-dot.changed { background: var(--accent); }
-.exp-work .ws-dot.ahead { background: var(--good); }
+.exp-work .ws-standing > .pc-dot { margin-right: 7px; vertical-align: 1px; }
 .exp-work .ws-actions { display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
-.exp-work .ws-actions .icon-btn { width: 26px; height: 26px; }
-.exp-work .ws-actions .icon-btn .icon { width: 15px; height: 15px; }
 .exp-work .ws-note { grid-column: 1 / -1; padding-bottom: 6px; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .exp-work .ws-rows, .exp-work .ws-rows.branched { grid-template-columns: minmax(0, 1fr) auto; }

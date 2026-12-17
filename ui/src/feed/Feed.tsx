@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { crewNow, cx, handleFor, leadName, nameNow } from "../utils/format.ts";
-import { Icon } from "../components/bits.tsx";
+import { Button, Chip, LinkButton, Pill } from "../parts/parts.tsx";
 import { OutpostSystem } from "../components/OutpostSystem.tsx";
 import { motionOK } from "../utils/motion.ts";
 import { MergedWork } from "./context/MergedWork.tsx";
@@ -177,27 +177,27 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
           <h2>{plain ? "Ask anything" : view.kind === "new" ? "A new conversation" : `The ${w("camp")} is quiet`}</h2>
           <div>{waiting ?? `Send the ${leadName()} on ${an("expedition")}. You'll approve the plan before anyone leaves ${w("camp")}, then watch the ${w("crew")} work here.`}</div>
           <div className="examples">
-            {(plain ? plainExamples() : examples()).map((text) => <button key={text} type="button" className="example" onClick={() => onExample(text)}>{text}</button>)}
+            {(plain ? plainExamples() : examples()).map((text) => <Button key={text} className="example" onClick={() => onExample(text)}>{text}</Button>)}
           </div>
         </div>
       ) : <>{view.kind === "all" && older.more && (
         <div className="meta feed-older" role="status">
           {older.state === "failed" ? "Older runs couldn't be loaded. " : "Older runs were cleared from this page to save memory. "}
-          <button type="button" className="linkish" disabled={older.state === "loading"} onClick={older.load}>
+          <LinkButton inherit icon={false} disabled={older.state === "loading"} onClick={older.load}>
             {older.state === "loading" ? "Loading…" : older.state === "failed" ? "Try again" : "Load older"}
-          </button>
+          </LinkButton>
         </div>
       )}{view.kind === "all" && older.full && (
         <div className="meta feed-older" role="status">This page shows {OLDER_KEEP_RUNS} older runs at most. Earlier ones are in History, by conversation.</div>
       )}<Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider></>}
     </div>
     {away && items.length > 0 && (
-      <button type="button" className={cx("chip", "jump-latest", fresh && "fresh")} onClick={jump}
-        title={fresh ? "Something new came in: go to the newest message" : "Go to the newest message"}>
-        {fresh && <span className="dot live" aria-hidden="true" />}
-        {since.length ? <Arrived list={since} /> : <span>{fresh ? "New messages" : "Jump to latest"}</span>}
-        <Icon name="chevron" />
-      </button>
+      <div className="jump-latest">
+        <Chip icon="chevron" tone={fresh ? "news" : "plain"} dot={fresh ? "live" : undefined} onClick={jump}
+          title={fresh ? "Something new came in: go to the newest message" : "Go to the newest message"}>
+          {since.length ? <Arrived list={since} /> : fresh ? "New messages" : "Jump to latest"}
+        </Chip>
+      </div>
     )}
     </>
   );
@@ -208,7 +208,7 @@ function PastNote({ reading }: { reading?: Omit<Past, "items"> }) {
   if (reading?.state === "gone") return <div>There's no conversation at this address. It may have been removed from your history.</div>;
   if (reading?.state === "failed") return (
     <div role="alert" title={reading.error}>This conversation couldn't be loaded.{" "}
-      <button type="button" className="linkish" onClick={reading.retry}>Try again</button></div>
+      <LinkButton inherit icon={false} onClick={reading.retry}>Try again</LinkButton></div>
   );
   if (reading?.state === "loaded") return <div>Nothing has been said in this conversation yet.</div>;
   return <div>Loading this conversation…</div>;
@@ -225,7 +225,7 @@ function Arrived({ list }: { list: Arrival[] }) {
         <span key={a.who} className="arrival">
           {i > 0 && <span className="arrival-sep" aria-hidden="true">·</span>}
           <span>{a.who}: {a.findings ? `${a.findings} ${a.findings === 1 ? "finding" : "findings"}` : "new message"}</span>
-          {a.blockers > 0 && <span className="pill bad">{a.blockers} must fix</span>}
+          {a.blockers > 0 && <Pill tone="bad">{a.blockers} must fix</Pill>}
         </span>
       ))}
       {more > 0 && <span className="arrival-sep">+{more} more</span>}

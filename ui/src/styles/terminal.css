@@ -69,11 +69,8 @@
 .term-tab.proc.ended > button[role="tab"] { color: var(--faint); }
 .proc-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .proc-bar { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 14px; border-bottom: 1px solid var(--border); font-size: 12px; }
-.proc-bar > code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
-.proc-port { flex: none; font: 600 12px var(--mono); color: var(--accent); }
+.proc-bar > .pc-procs { flex: 0 1 auto; min-width: 0; margin: 0; } /* the catalog's chip: the command, its port, how it ended, Stop */
 .proc-state { flex: none; color: var(--muted); }
-.proc-state.on { border-bottom: 2px solid var(--good); }
-.proc-bar .btn { margin-left: auto; flex: none; }
 .proc-out { flex: 1; min-height: 0; margin: 0; padding: 8px 14px; overflow: auto; font: 12.5px/1.45 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .proc-out:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .proc-lost { color: var(--faint); }

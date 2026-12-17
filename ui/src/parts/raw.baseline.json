@@ -72,16 +72,6 @@
   "button": 4,
   "input": 1
  },
- "components/Chronicle.tsx": {
-  "button": 2,
-  "select": 1
- },
- "components/CrewProcs.tsx": {
-  "button": 1
- },
- "components/CutOff.tsx": {
-  "button": 2
- },
  "components/DiffTable.tsx": {
   "button": 2
  },
@@ -101,26 +91,8 @@
  "components/GameBar.tsx": {
   "button": 6
  },
- "components/GoalBar.tsx": {
-  "button": 2
- },
  "components/Markdown.tsx": {
-  "input": 1,
   "table": 1
- },
- "components/NightCard.tsx": {
-  "button": 4,
-  "details": 2
- },
- "components/Payoff.tsx": {
-  "table": 1
- },
- "components/ReviewSpend.tsx": {
-  "details": 1
- },
- "components/StatusStack.tsx": {
-  "button": 7,
-  "textarea": 1
  },
  "components/Terminal.tsx": {
   "button": 14
@@ -130,9 +102,6 @@
  },
  "components/TicketsPage.tsx": {
   "button": 2
- },
- "components/Waiting.tsx": {
-  "button": 4
  },
  "components/bits.tsx": {
   "button": 2
@@ -150,109 +119,6 @@
   "button": 3
  },
  "egg/Sortie.tsx": {
-  "button": 1
- },
- "feed/AdhdVersion.tsx": {
-  "button": 1
- },
- "feed/Aside.tsx": {
-  "button": 2
- },
- "feed/AskCard.tsx": {
-  "button": 20,
-  "input": 4,
-  "details": 2
- },
- "feed/BrowsingRow.tsx": {
-  "button": 2
- },
- "feed/Changes.tsx": {
-  "button": 1
- },
- "feed/CommitDialog.tsx": {
-  "button": 2,
-  "textarea": 1
- },
- "feed/Feed.tsx": {
-  "button": 4
- },
- "feed/FileCard.tsx": {
-  "button": 2
- },
- "feed/Findings.tsx": {
-  "button": 2,
-  "input": 1
- },
- "feed/FindingsDock.tsx": {
-  "button": 5,
-  "input": 1
- },
- "feed/Fork.tsx": {
-  "button": 3
- },
- "feed/NextStep.tsx": {
-  "button": 4
- },
- "feed/Nodes.tsx": {
-  "button": 7
- },
- "feed/PictureGrid.tsx": {
-  "button": 2
- },
- "feed/PlanList.tsx": {
-  "button": 3
- },
- "feed/PrDialog.tsx": {
-  "button": 2,
-  "input": 1,
-  "textarea": 1
- },
- "feed/ProcChips.tsx": {
-  "button": 2
- },
- "feed/Side.tsx": {
-  "button": 6,
-  "textarea": 1
- },
- "feed/ThreadStatus.tsx": {
-  "table": 3
- },
- "feed/Workspaces.tsx": {
-  "button": 5
- },
- "feed/hooks/useEditAsk.tsx": {
-  "button": 3,
-  "input": 2,
-  "textarea": 1
- },
- "feed/hooks/useEvalForm.tsx": {
-  "button": 3,
-  "textarea": 1
- },
- "feed/hooks/useFeedback.tsx": {
-  "button": 5,
-  "input": 1,
-  "textarea": 1
- },
- "feed/hooks/useScribeDraft.tsx": {
-  "button": 1
- },
- "feed/log/ActionLines.tsx": {
-  "button": 1
- },
- "feed/log/FileLine.tsx": {
-  "button": 1
- },
- "feed/log/FileRow.tsx": {
-  "button": 1
- },
- "feed/log/NowLines.tsx": {
-  "button": 1
- },
- "feed/log/ResultBox.tsx": {
-  "button": 1
- },
- "feed/log/Row.tsx": {
   "button": 1
  },
  "finds/Finds.tsx": {

@@ -1,6 +1,6 @@
 // The card above the message box: the working run's plan, its quests out, and the messages queued
 // behind it, which can be changed, said now, or taken off. Folded per conversation; gone when empty.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { emptyFeed, type FeedState } from "../feed/reducer.ts";
 import type { FeedStore } from "../feed/store.ts";
@@ -58,9 +58,11 @@ test("it shows the working run's plan, its quests out (not other runs'), and the
   render(<StatusStack S={S(lined)} store={planned} anchor="run-1" live="run-1" draftKey="c:a" refresh={() => {}} />);
   expect(screen.getByRole("button", { expanded: true }).textContent).toContain("Plan: 1 of 3 done · 1 quest out · 2 queued");
   const plan = screen.getByRole("list", { name: "Plan" });
-  expect(plan.textContent).toContain("✓Read the code");
-  expect(plan.textContent).toContain("●Write the fix");
-  expect(screen.getByRole("list", { name: "quests out" }).textContent).toContain("Editing server.ts");
+  // Each step says how it stands with its mark: a tick for done, a ring with a dot while it's out.
+  const steps = within(plan).getAllByRole("listitem");
+  expect(steps.map((li) => li.textContent)).toEqual(["Read the code", "Write the fix", "Check it"]);
+  expect(steps.map((li) => within(li).getByRole("img").getAttribute("aria-label"))).toEqual(["Done", "Out", "Not started"]);
+  expect(screen.getByRole("list", { name: "Quests out" }).textContent).toContain("Editing server.ts");
   expect(screen.queryByText("Reading")).toBeNull();
   const queue = screen.getByRole("list", { name: "Queued" });
   expect(queue.textContent).toContain("Then the docs, in full");

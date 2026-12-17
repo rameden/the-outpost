@@ -6,15 +6,14 @@
 // rewritten back to ordinary prose (the original stays the ADHD one: there was never another).
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { Icon } from "../components/bits.tsx";
 import { complain } from "../components/StatusLine.tsx";
-import { cx } from "../utils/format.ts";
+import { IconButton, Pill } from "../parts/parts.tsx";
 
 type Reply = { id: string; text: string };
 
 // The badge beside who wrote an answer that's ADHD'ed: written that way, or shown in its ADHD version.
 export const AdhdBadge = ({ rewritten }: { rewritten: boolean }) => (
-  <span className="adhd-badge" title={rewritten ? "Shown in its ADHD version, rewritten from the answer as written" : "Written with ADHD-style replies on"}>ADHD'ed</span>
+  <Pill tone="live" title={rewritten ? "Shown in its ADHD version, rewritten from the answer as written" : "Written with ADHD-style replies on"}>ADHD'ed</Pill>
 );
 
 // `written`: the reply was written ADHD-style, so the other version is the regular one.
@@ -43,10 +42,7 @@ export function useAdhdVersion(reply: Reply | undefined, written = false) {
     : written ? "Show this answer as a regular reply, rewritten from the ADHD-style one: the same facts in ordinary prose"
     : "Show this answer ADHD-style: next step first, numbered steps, no filler";
   const button = reply && (
-    <button type="button" className={cx("icon-btn", on && "on")} aria-pressed={on} disabled={busy}
-      aria-label={label} title={title} onClick={() => void press()}>
-      <Icon name="checklist" />
-    </button>
+    <IconButton icon="checklist" label={label} title={title} on={on} aria-pressed={on} disabled={busy} onClick={() => void press()} />
   );
   return { button, shown };
 }

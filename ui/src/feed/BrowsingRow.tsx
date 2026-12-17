@@ -11,6 +11,7 @@ import { browserThumbUrl, errorText } from "../services/api.service.ts";
 import { frontTab, takeOver } from "../services/browser.service.ts";
 import { CREW_BROWSING, OPEN_BROWSER, say } from "../services/bus.service.ts";
 import { nameNow } from "../utils/format.ts";
+import { Button, Pill } from "../parts/parts.tsx";
 import type { FeedNode } from "./reducer.ts";
 
 export const THUMB_EVERY_MS = 2000;
@@ -92,13 +93,13 @@ export function BrowsingRow({ tab, who, running }: { tab: string; who: string; r
       {shot ? <img className="browsing-shot" src={shot} alt={`${name}'s page`} /> : <div className="browsing-shot waiting" aria-hidden="true" />}
       <div className="browsing-side">
         <div className="browsing-says">
-          {live ? <><span className="pill live">Live</span> {name} is on a page in the browser.</>
+          {live ? <><Pill tone="live">Live</Pill> {name} is on a page in the browser.</>
             : gone ? `${name}'s tab has closed. This is the last picture of it.`
             : `${name} was on this page when the step ended.`}
         </div>
         <div className="browsing-actions">
-          <button type="button" className="btn small" onClick={open}>Open the browser</button>
-          {live && <button type="button" className="btn small" disabled={taking} title={`Take the page from ${name}: they wait until you give it back`} onClick={take}>Take over</button>}
+          <Button small onClick={open}>Open the browser</Button>
+          {live && <Button small disabled={taking} title={`Take the page from ${name}: they wait until you give it back`} onClick={take}>Take over</Button>}
         </div>
       </div>
     </div>

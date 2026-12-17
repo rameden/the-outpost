@@ -3,10 +3,12 @@
 
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { GoalBar as GoalBarPart } from "../parts/parts.tsx";
 import { goalStanding, type Goal } from "../utils/goal.ts";
-import { cx } from "../utils/format.ts";
 import { complain } from "./StatusLine.tsx";
 
+// The bar is the catalog's GoalBar: this says where the goal stands in the page's own words, and does
+// what Resume and Clear ask.
 export function GoalBar({ goal, paused, refresh }: { goal?: Goal; paused?: boolean; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
   if (!goal) return null;
@@ -15,17 +17,10 @@ export function GoalBar({ goal, paused, refresh }: { goal?: Goal; paused?: boole
     try { await api("/api/goal", { thread: goal.thread, action }); refresh(); } catch (e) { complain(errorText(e)); }
     setBusy(false);
   };
-  const active = goal.status === "active";
   return (
-    <div className={cx("goal-bar", goal.status)} role="status" aria-label="This conversation's goal">
-      <div className="goal-line">
-        <span className="goal-what" title={goal.goal}><b>🎯 Goal</b> {goal.goal}</span>
-        <span className="goal-standing">{goalStanding(goal, paused)}</span>
-        {active && goal.maxRounds > 0 && <progress className="goal-rounds" max={goal.maxRounds} value={goal.rounds} aria-label={`Round ${goal.rounds} of ${goal.maxRounds}`} />}
-        {!active && <button type="button" className="btn small" disabled={busy} title="Take it up again, with the rounds counted from the start" onClick={() => void act("resume")}>Resume</button>}
-        <button type="button" className="btn small" disabled={busy} title={active ? "Stop working towards it: a run that's going finishes, and nothing follows" : "Take the goal off this conversation"} onClick={() => void act("clear")}>Clear</button>
-      </div>
-      {goal.lastReason && <div className="goal-reason">{goal.lastReason}</div>}
-    </div>
+    // The goal is one line however long it is: the whole of it is on hover.
+    <GoalBarPart goal={<span title={goal.goal}>{goal.goal}</span>} status={goal.status} rounds={goal.rounds} maxRounds={goal.maxRounds} paused={paused}
+      standing={goalStanding(goal, paused)} reason={goal.lastReason || undefined} busy={busy}
+      onResume={() => void act("resume")} onClear={() => void act("clear")} />
   );
 }

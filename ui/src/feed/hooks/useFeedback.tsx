@@ -5,9 +5,8 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../../services/api.service.ts";
-import { cx } from "../../utils/format.ts";
-import { Icon } from "../../components/bits.tsx";
 import { complain } from "../../components/StatusLine.tsx";
+import { Button, IconButton, LinkButton, Pill, TextArea, Toggle } from "../../parts/parts.tsx";
 import type { ExpNode } from "../reducer.ts";
 
 export type Given = NonNullable<ExpNode["feedback"]>;
@@ -34,26 +33,26 @@ export function useFeedback(expId: string, given?: Given) {
 
   const thumbs = (
     <span className="fb-row" role="group" aria-label={mine ? "Your feedback" : "How was this?"}>
-      <button type="button" className={cx("icon-btn", mine?.rating === "up" && "on")} aria-pressed={mine?.rating === "up"} aria-label="Good answer" title="Good: more like this" disabled={busy} onClick={() => rate("up")}><Icon name="up" /></button>
-      <button type="button" className={cx("icon-btn", mine?.rating === "down" && "on")} aria-pressed={mine?.rating === "down"} aria-label="Not what I wanted" title="Not what I wanted" disabled={busy} onClick={() => rate("down")}><Icon name="down" /></button>
+      <IconButton icon="up" label="Good answer" title="Good: more like this" on={mine?.rating === "up"} aria-pressed={mine?.rating === "up"} disabled={busy} onClick={() => rate("up")} />
+      <IconButton icon="down" label="Not what I wanted" on={mine?.rating === "down"} aria-pressed={mine?.rating === "down"} disabled={busy} onClick={() => rate("down")} />
     </span>
   );
   const below = open && mine ? (
     <form className="fb-form" onSubmit={(ev) => { ev.preventDefault(); void send(mine.rating, true); }}>
-      <textarea value={note} rows={2} autoFocus aria-label="Feedback note"
+      <TextArea value={note} rows={2} autoFocus aria-label="Feedback note"
         placeholder={mine.rating === "up" ? "What worked? (optional)" : "What should it do differently next time? (optional)"}
         onChange={(ev) => setNote(ev.target.value)} />
       <div className="fb-form-row">
-        <label className="fb-keep"><input type="checkbox" checked={keep} onChange={(ev) => setKeep(ev.target.checked)} /> Keep this as a standing note for future work</label>
-        <button type="button" className="linkish" onClick={() => setOpen(false)}>Close</button>
-        <button type="submit" className="btn small primary" disabled={busy || !note.trim()}>Save note</button>
+        <Toggle className="fb-keep" checked={keep} onChange={(ev) => setKeep(ev.target.checked)} label="Keep this as a standing note for future work" />
+        <Button small variant="quiet" onClick={() => setOpen(false)}>Close</Button>
+        <Button type="submit" small variant="primary" disabled={busy || !note.trim()}>Save note</Button>
       </div>
     </form>
   ) : mine && (mine.note || mine.kept) ? (
     <div className="fb-saved">
       {mine.note && <span className="fb-note" title={mine.note}>“{mine.note}”</span>}
-      {mine.kept && <span className="fb-kept">Kept in {mine.kept}</span>}
-      <button type="button" className="linkish" onClick={() => setOpen(true)}>Edit note</button>
+      {mine.kept && <Pill tone="done">Kept in {mine.kept}</Pill>}
+      <LinkButton onClick={() => setOpen(true)}>Edit note</LinkButton>
     </div>
   ) : null;
   return { thumbs, below, given: mine };

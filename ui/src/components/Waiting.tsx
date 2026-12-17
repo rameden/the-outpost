@@ -10,7 +10,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { plural } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
-import { Icon } from "./bits.tsx";
+import { Button, WaitingList, WaitingRow } from "../parts/parts.tsx";
 import { heldNote, RESTARTED } from "../utils/held.ts";
 import { w } from "../utils/words.ts";
 import { queueBehind } from "./StatusStack.tsx";
@@ -29,23 +29,20 @@ export function Chained({ S, onOpen, refresh }: { S: CampState; onOpen: (id: str
     setBusy("");
   };
   return (
-    <div className="waiting-list" role="group" aria-label="Waiting to start">
+    <WaitingList>
       {chained.map((q) => {
         const before = all.find((w) => w.id === q.after);
         return (
-          <div key={q.id} className={q.held ? "waiting-row held" : "waiting-row"}>
-            <Icon name="clock" />
-            <span className="waiting-what">
-              <button type="button" className="linkish" title="Open it" onClick={() => onOpen(q.id)}>{q.task || q.label}</button>
-              <small>{q.held ? heldNote(q.held) : `Starts when ${before?.task ? `"${before.task}"` : "the work before it"} has finished.`}</small>
-            </span>
-            <button type="button" className="btn small" disabled={busy === q.id} title="Start it without waiting any longer" onClick={() => act("/api/queue/release", q.id)}>{q.held ? "Start it anyway" : "Start now"}</button>
-            <button type="button" className="btn small" disabled={busy === q.id} title="Take it off the queue: it won't run" onClick={() => act("/api/stop", q.id)}>Take it off</button>
-          </div>
+          <WaitingRow key={q.id} held={!!q.held} title={q.task || q.label} onOpen={() => onOpen(q.id)}
+            note={q.held ? heldNote(q.held) : `Starts when ${before?.task ? `"${before.task}"` : "the work before it"} has finished.`}
+            actions={<>
+              <Button small disabled={busy === q.id} title="Start it without waiting any longer" onClick={() => act("/api/queue/release", q.id)}>{q.held ? "Start it anyway" : "Start now"}</Button>
+              <Button small disabled={busy === q.id} title="Take it off the queue: it won't run" onClick={() => act("/api/stop", q.id)}>Take it off</Button>
+            </>} />
         );
       })}
       {error && <div className="form-error" role="alert">{error}</div>}
-    </div>
+    </WaitingList>
   );
 }
 
@@ -59,19 +56,14 @@ export function Waiting({ S, onOpenInbox, here }: { S: CampState; onOpenInbox: (
   const held = chained.filter((q) => q.held).length;
   const one = chained.length === 1 ? chained[0] : null;
   return (
-    <div className="waiting-list" role="group" aria-label="Waiting to start">
-      <div className={held ? "waiting-row held" : "waiting-row"}>
-        <Icon name="clock" />
-        <span className="waiting-what">
-          <span>{one ? one.task || one.label : `${chained.length} chained requests are waiting to start`}</span>
-          <small>{held && chained.every((q) => !q.held || q.held === RESTARTED)
-            ? `Waiting: the ${w("camp")} was restarted while ${held === 1 ? "the request before this was" : "the requests before them were"} running. ${held === 1 ? "It goes" : "They go"} once you resume that run, or start ${held === 1 ? "it" : "them"} anyway in the Inbox.`
-            : held
-            ? `${one ? "Held" : `${held} held`}: the work ${held === 1 ? "it was" : "they were"} waiting on didn't finish cleanly. Start ${held === 1 ? "it" : "them"} anyway or take ${held === 1 ? "it" : "them"} off in the Inbox.`
-            : `${one ? "Starts" : "Each starts"} when the work before it has finished. Start ${plural(chained.length, "it", "one")} now or take ${plural(chained.length, "it", "one")} off in the Inbox.`}</small>
-        </span>
-        <button type="button" className="btn small" title="Activity, Inbox: everything waiting on you" onClick={onOpenInbox}>Open the inbox</button>
-      </div>
-    </div>
+    <WaitingList>
+      <WaitingRow held={held > 0} title={one ? one.task || one.label : `${chained.length} chained requests are waiting to start`}
+        note={held && chained.every((q) => !q.held || q.held === RESTARTED)
+          ? `Waiting: the ${w("camp")} was restarted while ${held === 1 ? "the request before this was" : "the requests before them were"} running. ${held === 1 ? "It goes" : "They go"} once you resume that run, or start ${held === 1 ? "it" : "them"} anyway in the Inbox.`
+          : held
+          ? `${one ? "Held" : `${held} held`}: the work ${held === 1 ? "it was" : "they were"} waiting on didn't finish cleanly. Start ${held === 1 ? "it" : "them"} anyway or take ${held === 1 ? "it" : "them"} off in the Inbox.`
+          : `${one ? "Starts" : "Each starts"} when the work before it has finished. Start ${plural(chained.length, "it", "one")} now or take ${plural(chained.length, "it", "one")} off in the Inbox.`}
+        actions={<Button small title="Activity, Inbox: everything waiting on you" onClick={onOpenInbox}>Open the inbox</Button>} />
+    </WaitingList>
   );
 }
