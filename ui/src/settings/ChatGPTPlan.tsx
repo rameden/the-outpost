@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import type { PlanConnection, PlanModel, PlanResult, PlanSignOut, PlanStatus } from "../../../src/shared/chatgpt-plan.ts";
 import { astra, messages, planQuery, type PlanClient } from "../services/chatgpt-plan.service.ts";
-import { Banner, Button, Field, ProviderCard, Select, SettingsActions, SettingsNote } from "../parts/parts.tsx";
+import { Banner, Button, Facts, Field, ProviderCard, Select, SettingsActions, SettingsNote } from "../parts/parts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { ChatGPTPlanLabel, ManageUsage } from "./ChatGPTPlanRun.tsx";
 import "../styles/chatgpt-plan.css";
@@ -16,8 +16,9 @@ const empty = () => undefined;
 type Panel = NonNullable<ReturnType<typeof usePlanSettings>>;
 type Granted = Extract<PlanConnection, { planPermission: "granted" }>;
 
-function State({ name, value, done }: { name: string; value: string; done: boolean }) {
-  return <div><dt>{name}</dt><dd className={done ? "plan-yes" : undefined}>{done ? "✓ " : ""}{value}</dd></div>;
+// A state's value in the card's Facts: a tick and the good colour once it's done.
+function state(value: string, done: boolean) {
+  return <span className={done ? "plan-yes" : undefined}>{done ? "✓ " : ""}{value}</span>;
 }
 
 // Only a first-use acknowledgement, not authorization. Store no account or credential data.
@@ -131,11 +132,11 @@ export function ChatGPTPlan({ panel }: { panel: Panel }) {
   return <ProviderCard name="ChatGPT plan" status={c.signedIn ? "Signed in" : "Not signed in"} ok={c.signedIn}><div className="plan-card">
     <ManageUsage />
     {c.signedIn ? <strong>{c.profile.label}</strong> : null}
-    <dl className="plan-states">
-      <State name="Signed in" value={c.signedIn ? "Yes" : "No"} done={c.signedIn} />
-      <State name="Plan permission" value={granted ? "Granted" : c.signedIn ? "Disabled" : "Unknown"} done={granted} />
-      <State name="Astra verified" value={verified ? "Yes" : missing ? "Unavailable" : "Not verified"} done={verified} />
-    </dl>
+    <Facts items={[
+      ["Signed in", state(c.signedIn ? "Yes" : "No", c.signedIn)],
+      ["Plan permission", state(granted ? "Granted" : c.signedIn ? "Disabled" : "Unknown", granted)],
+      ["Astra verified", state(verified ? "Yes" : missing ? "Unavailable" : "Not verified", verified)],
+    ]} />
     {c.planPermission === "disabled" ? <strong>Plan access disabled</strong> : null}
     {missing ? <strong>Astra unavailable for this account</strong> : null}
     {paused ? <div role="status">{messages.usage_limit}</div> : null}

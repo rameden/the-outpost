@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { Banner, Button, Disclosure, EmptyState, Plate, PlateBody, Stamp, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, CodeBlock, Disclosure, EmptyState, Plate, PlateBody, Stamp, Toggle } from "../parts/parts.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { leadName, when } from "../utils/format.ts";
 import { Markdown } from "../components/Markdown.tsx";
@@ -50,7 +50,7 @@ export function Jobs({ S, refresh, onOpenConversation }: Panel & { onOpenConvers
                   <div className="meta">{j.schedule}{j.timezone ? ` · ${j.timezone}` : ""} · {j.lastRun ? `last ran ${when(j.lastRun)}` : "hasn't run yet"}{j.next ? ` · next ${Date.parse(j.next) <= Date.now() ? "run is due" : when(j.next)}` : ""}
                     {j.contextFrom?.length ? ` · starts from ${j.contextFrom.join(", ")}` : ""}{j.noAgent ? " · no model" : ""}{j.conversation === "same" && !j.noAgent ? " · same conversation each run" : ""}</div>
                   <p className="rec-text">{j.task}</p>
-                  {j.script && <Disclosure summary="Script" meta={j.skipExit ? `exit ${j.skipExit}: nothing to do` : undefined}><pre className="job-script-shown">{j.script}</pre></Disclosure>}
+                  {j.script && <Disclosure summary="Script" meta={j.skipExit ? `exit ${j.skipExit}: nothing to do` : undefined}><div className="raw-code"><CodeBlock lang="Shell">{j.script}</CodeBlock></div></Disclosure>}
                   {j.script && j.scriptApproved === false && (
                     <Banner tone="bad" title="This script won't run." actions={<Button small onClick={() => act(j.name, "approve")}>Approve the script</Button>}>
                       It was added or changed outside this page, so neither it nor the job runs until you approve it as it reads above.

@@ -9,13 +9,13 @@
 // make it a rule, and ways to ask for a tidy or to find duplicates now (the rule engine's finder on that
 // place, as the night shift runs it: what it finds goes to the Inbox, or is made on its own where the levels allow).
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { cClass, crewName, cx, dayOrText } from "../utils/format.ts";
 import type { CampState, FindReport, MemoryLine, MemoryPlace } from "../types/camp.ts";
 import { findLine } from "./findLine.ts";
-import { Banner, Button, TextArea, Count, SettingsActions, SettingsNote, SettingsSub } from "../parts/parts.tsx";
+import { Banner, Button, TextArea, Count, Gauge, SettingsActions, SettingsNote, SettingsSub, WarnNote } from "../parts/parts.tsx";
 import { PrSource } from "../components/PrSource.tsx";
 import { MemoryRules } from "./MemoryRules.tsx";
 import { AutoChanges } from "./AutoChanges.tsx";
@@ -107,10 +107,24 @@ function NoteList({ m, busy, setBusy, setError, refresh }: { m: MemoryPlace; bus
   );
 }
 
+// How much of a place a prompt loads: the catalog's small Gauge, with the characters as its figure. It turns
+// amber at 80% (filling), and says full once lines no longer fit (unloaded) and only then.
+function MemMeter({ m, title }: { m: MemoryPlace; title: string }) {
+  return (
+    <div className="mem-meter" title={title}>
+      <Gauge small label="Characters a prompt loads" value={m.size / m.limit} full={m.unloaded > 0 ? 0 : 2}
+        figure={`${m.size.toLocaleString()} of ${m.limit.toLocaleString()} characters`} />
+    </div>
+  );
+}
+
+// A caution about memory (it has outgrown what a prompt loads, a draft leaves something out): a WarnNote,
+// said as it appears. ProposalCard.tsx's cards use it too.
+export const MemWarn = ({ children }: { children: ReactNode }) => <div className="mem-warn" role="status"><WarnNote>{children}</WarnNote></div>;
+
 function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refresh: () => void; waiting: boolean }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const full = Math.min(100, Math.round((m.size / m.limit) * 100));
   const lists = m.kind !== "about";
   // A crew member's memory goes by the name and colour they have now (the pack that's on). No emoji leads
   // the name: their picture is in the rail beside this.
@@ -131,17 +145,14 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
     <section className={cx("mem-place", m.kind === "agent" && cClass(c?.name ?? m.name.replace(/'s memory$/, "")))} aria-label={name}>
       <div className="mem-place-head">
         <h4>{name}</h4>
-        <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={lists ? `A prompt loads up to ${m.limit.toLocaleString()} characters of notes: the newest, and older ones that bear on the request.` : `A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
-          <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
-          {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters
-        </span>
+        <MemMeter m={m} title={lists ? `A prompt loads up to ${m.limit.toLocaleString()} characters of notes: the newest, and older ones that bear on the request.` : `A prompt loads the newest ${m.limit.toLocaleString()} characters.`} />
         {m.lines.length >= 4 && <Button small disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</Button>}
         {m.lines.length >= 2 && <Button small disabled={!!busy} title="Look for notes here that say the same thing, or that a rule already says, and propose a merge or a rule" onClick={find}>{busy === "find" ? "Looking…" : "Find duplicates"}</Button>}
       </div>
       {found && <div className="meta mem-found" role="status" aria-label="What Find duplicates found">{found}</div>}
       {m.unloaded > 0 && (lists
-        ? <div className="mem-warn" role="status">This no longer all fits in a prompt. {m.unloaded} older {m.unloaded === 1 ? "line is" : "lines are"} loaded only when a request is about {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). Make a line a rule to load it every time; a shorter version makes room.</div>
-        : <div className="mem-warn" role="status">The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</div>)}
+        ? <MemWarn>This no longer all fits in a prompt. {m.unloaded} older {m.unloaded === 1 ? "line is" : "lines are"} loaded only when a request is about {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). Make a line a rule to load it every time; a shorter version makes room.</MemWarn>
+        : <MemWarn>The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</MemWarn>)}
       <MemoryRules m={m} S={S} refresh={refresh} />
       <div className="mem-sub-head"><h5>Notes</h5></div>
       {!m.lines.length && <div className="meta">{m.kind === "about" ? `Nothing yet. Write what's true of you whoever you're working with, or let the ${w("crew")} note it as they learn.` : "Nothing remembered yet."}</div>}
@@ -160,7 +171,6 @@ function AboutYou({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; re
   const [busy, setBusy] = useState("");
   const [found, setFound] = useState("");
   const [error, setError] = useState("");
-  const full = Math.min(100, Math.round((m.size / m.limit) * 100));
   // The crew added to it (or a suggestion was approved) while you weren't editing: show that.
   useEffect(() => { if (current !== seen && text === seen) { setText(current); setSeen(current); } }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
@@ -181,15 +191,12 @@ function AboutYou({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; re
     <section className="mem-place" aria-label="About you">
       <div className="mem-place-head">
         <h4>About you</h4>
-        <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={`A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
-          <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
-          {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters
-        </span>
+        <MemMeter m={m} title={`A prompt loads the newest ${m.limit.toLocaleString()} characters.`} />
         {m.lines.length >= 4 && <Button small disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</Button>}
         {m.lines.length >= 2 && <Button small disabled={!!busy} title="Look for notes here that say the same thing, or that a rule already says, and propose a merge or a rule" onClick={find}>{busy === "find" ? "Looking…" : "Find duplicates"}</Button>}
       </div>
       {found && <div className="meta mem-found" role="status" aria-label="What Find duplicates found">{found}</div>}
-      {m.unloaded > 0 && <div className="mem-warn" role="status">The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</div>}
+      {m.unloaded > 0 && <MemWarn>The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</MemWarn>}
       <MemoryRules m={m} S={S} refresh={refresh} />
       <div className="mem-sub-head"><h5>Notes</h5></div>
       <SettingsNote>One short note that every {w("crew")} member starts with: how you like answers, what you call things, what never to do. Write it here, one line each; the {w("crew")} can add to it too, and you can take any line out.</SettingsNote>

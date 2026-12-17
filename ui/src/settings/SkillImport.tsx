@@ -7,7 +7,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { toBase64 } from "../services/upload.service.ts";
 import type { CampState, PackPreview } from "../types/camp.ts";
-import { Banner, Button, Disclosure, Field, FileDrop, Plate, Select, SettingsNote, SettingsSub, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, CodeBlock, Disclosure, Field, FileDrop, Plate, Select, SettingsNote, SettingsSub, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
 
 import { w, a as an } from "../utils/words.ts";
 const MAX = 8 * 1024 * 1024;
@@ -89,7 +89,7 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
             </>}>
             <div className="skill-import-body">
               <div className="meta">{pack.description}</div>
-              <Disclosure summary="SKILL.md"><pre className="raw">{pack.body}</pre></Disclosure>
+              <Disclosure summary="SKILL.md"><div className="raw-code"><CodeBlock lang="Markdown">{pack.body}</CodeBlock></div></Disclosure>
               <Disclosure summary={`${pack.files.length} ${pack.files.length === 1 ? "file" : "files"}`}>
                 <ul className="skill-files">{pack.files.map((f) => <li key={f.path}><code>{f.path}</code><span className="meta">{kb(f.size)}</span></li>)}</ul>
                 {pack.skipped.length > 0 && <div className="meta">Left out (hidden, or not a name a skill's file can have): {pack.skipped.join(", ")}</div>}
@@ -107,7 +107,7 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
                   {pack.scripts.map((s) => (
                     <div key={s.file} className="skill-script">
                       <Toggle label={<code>{s.runner} skills/{owner}/{pack.name}/{s.file}</code>} checked={scripts.includes(s.file)} onChange={(ev) => setScripts((l) => (ev.target.checked ? [...l, s.file] : l.filter((x) => x !== s.file)))} />
-                      <Disclosure summary="Read it"><pre className="raw">{s.text}</pre></Disclosure>
+                      <Disclosure summary="Read it"><div className="raw-code"><CodeBlock lang={s.runner}>{s.text}</CodeBlock></div></Disclosure>
                     </div>
                   ))}
                 </fieldset>

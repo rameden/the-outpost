@@ -9,13 +9,14 @@ import { ArchiveCard } from "./ArchiveCard.tsx";
 import { HoldNote } from "./AutoChanges.tsx";
 import { a } from "../utils/words.ts";
 import { DraftDiff } from "./DraftDiff.tsx";
+import { MemWarn } from "./MemoryLines.tsx";
 
 // What a draft left out of the lines it replaces (lossless.service.ts), when it left anything out; a
 // piece put back while editing the draft drops off the list.
 function Lost({ missing: all, draft }: { missing?: string[]; draft: string }) {
   const missing = all?.filter((m) => !draft.includes(m));
   if (!missing?.length) return null;
-  return <div className="mem-warn" role="status">The draft leaves out {missing.length === 1 ? "something" : `${missing.length} things`} the lines say: {missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Put {missing.length === 1 ? "it" : "them"} back before you approve, or keep the lines as they are.</div>;
+  return <MemWarn>The draft leaves out {missing.length === 1 ? "something" : `${missing.length} things`} the lines say: {missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Put {missing.length === 1 ? "it" : "them"} back before you approve, or keep the lines as they are.</MemWarn>;
 }
 
 // Specifics as the card shows them: each in code, with commas.
@@ -105,7 +106,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
           <span className="pc-label">A rule says {n === 1 ? "it" : "them"}</span>
           <ul className="rule-before"><li>{p.rule.text}</li></ul>
         </div>
-        {!!p.lossless?.missing?.length && <div className="mem-warn" role="status">The rule leaves out {p.lossless.missing.length === 1 ? "something" : `${p.lossless.missing.length} things`} the notes say: {p.lossless.missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Keep the notes, or reword the rule first.</div>}
+        {!!p.lossless?.missing?.length && <MemWarn>The rule leaves out {p.lossless.missing.length === 1 ? "something" : `${p.lossless.missing.length} things`} the notes say: {p.lossless.missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Keep the notes, or reword the rule first.</MemWarn>}
         <HoldNote p={p} />
       </Card>
     );
@@ -138,12 +139,12 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
         : "Duplicates merged and superseded lines dropped, drafted by the smallest model. Read it before you approve: you can edit it here, and anything added since it was drafted is kept."}</p>
       {p.flag && <p className="mem-wait-note" role="note">This draft was flagged{FLAGGED[p.flag]}, so it was held for you. Check the diff before you approve.</p>}
       {leftOut.length > 0 && (
-        <div className="mem-warn" role="status">
+        <MemWarn>
           The draft was still too long, so {leftOut.length === 1 ? "the oldest line was" : `the ${leftOut.length} oldest lines were`} left out to make it fit. Put back what you'd rather keep:
           <ul className="mem-left">{leftOut.map((l, i) => <li key={i}>{l.replace(/^-\s*/, "")}</li>)}</ul>
-        </div>
+        </MemWarn>
       )}
-      {over > 0 && <div className="mem-warn" role="status">As edited, this is {over.toLocaleString()} characters over what a prompt loads: the oldest lines would be loaded only when a request is about them.</div>}
+      {over > 0 && <MemWarn>As edited, this is {over.toLocaleString()} characters over what a prompt loads: the oldest lines would be loaded only when a request is about them.</MemWarn>}
       <DraftDiff before={p.before} text={text} onText={setText} name={p.name} field={`The tidied ${p.name}`} rows={Math.min(12, Math.max(4, now.length + 1))} open={leftOut.length > 0} />
     </Card>
   );

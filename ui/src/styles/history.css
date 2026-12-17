@@ -65,7 +65,6 @@
 /* Not History's any more: the wiki, notes, Jira and the browser still use these, until their own phases move them onto parts. */
 /* Switching your checkout's branch, in the "where to work" panel: a box right under "Linked checkout" */
 /* Jira: the link form in Settings, and the ticket picker in the + menu */
-.jira-form { display: grid; gap: 2px; }
 .jira-off { display: grid; gap: 8px; justify-items: start; padding: 10px 12px 12px; }
 /* The row you're on is marked by a solid line all the way round it (inside its edge, so the list doesn't clip it), not a strip down one side. */
 .jira-key { font: 600 12px var(--mono); color: var(--accent); white-space: nowrap; }

@@ -6,9 +6,7 @@
 .plan-card p { margin: 0; }
 /* The card's rows are spaced by its grid, so its button rows (SettingsActions) take no padding of their own. */
 .plan-card .pc-setactions { padding: 0; }
-.plan-states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); gap: 10px; background: var(--bg); border-radius: var(--radius-sm); padding: 12px; margin: 0; }
-.plan-states dt, .plan-log > span { color: var(--muted); }
-.plan-states dd { margin: 2px 0 0; font-weight: 600; }
+.plan-log > span { color: var(--muted); }
 .plan-yes { color: var(--good); }
 .plan-picker { min-width: 0; max-width: 100%; }
 .plan-log { border-top: 1px solid var(--border); padding-top: 12px; }

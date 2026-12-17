@@ -21,9 +21,6 @@
 .slack-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 
 /* A job's editor, and its script */
-.job-form .job-script, .job-script-shown { font: 12.5px/1.5 var(--font-mono); }
-.job-script-shown { margin: 0; padding: var(--space-2) var(--space-3); border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-form .job-script { font: 12.5px/1.5 var(--font-mono); }
 .job-form .pc-input:disabled { opacity: .6; }
-.job-from { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; padding: var(--space-2) var(--space-3); border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); }
-.job-from legend { padding: 0 4px; font: 600 11px/1.6 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 

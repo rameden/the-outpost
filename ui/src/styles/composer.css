@@ -52,7 +52,5 @@
 .pc-composer__foot .pc-menu__item > .pc-meta { margin-right: 0; }
 .pc-composer__foot > .pc-btn--icon { flex: none; }
 .pc-composer__foot > .pc-composer__meter:not(:empty) { min-width: 32px; }
-.hint { border: 0; background: none; border-radius: var(--radius-xs); padding: 4px 7px; color: var(--muted); font-size: 13px; }
-.hint:hover { color: var(--text); background: var(--surface-2); }
 .form-error { color: var(--bad); font-size: 13px; margin-top: 6px; }
 .paste-note { color: var(--muted); font-size: 13px; margin-top: 6px; }

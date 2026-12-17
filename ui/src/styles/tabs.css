@@ -21,7 +21,7 @@
 .mem-waiting { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 10px; }
 .mem-wait-note { color: var(--muted); font-size: 13px; margin: 0; }
 .pc-setrow__control .outpost-about { display: grid; gap: 6px; width: 100%; }
-.outpost-about textarea { width: 100%; font: 13px/1.5 var(--sans); color: var(--text); padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--surface); resize: vertical; }
+.outpost-about .pc-input { width: 100%; }
 .mem-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* A card waiting on you and Settings → Memory's plates: the body is a stack, the boxes fill it. */
 .mem-card, .mem-switches { display: grid; gap: var(--space-2); }
@@ -46,13 +46,7 @@
 .mem-place-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 6px; }
 .mem-found { margin: 0 0 6px; }
 .mem-place-head h4 { margin: 0 auto 0 0; font: 600 15px var(--display); color: color-mix(in srgb, var(--c) 60%, var(--text)); }
-.mem-meter { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.mem-bar { width: 72px; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
-.mem-bar > span { display: block; height: 100%; background: var(--good); }
-.mem-meter.near .mem-bar > span { background: var(--accent); }
-.mem-meter.over { color: var(--bad); }
-.mem-meter.over .mem-bar > span { background: var(--bad); }
-.mem-warn { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bad-soft); color: var(--text); font-size: 13px; }
+.mem-warn { margin: 4px 0 8px; }
 .mem-left { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
 .mem-lines { list-style: none; margin: 0; padding: 0; }
 .mem-lines li { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
@@ -130,7 +124,6 @@
 .sign-in p { margin: 0; }
 .sign-in-ways { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
 .sign-in code { font: 12px var(--mono); overflow-wrap: anywhere; }
-.sign-in kbd { font: 600 12px var(--mono); padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; }
 .mem-out { color: var(--bad); }
 /* Make a rule: faint until you point at the line, so a list of notes isn't a column of buttons. */
 .mem-make { font-size: 12px; white-space: nowrap; padding-top: 2px; opacity: .45; }
@@ -155,7 +148,7 @@
 .rule-why-text { color: var(--muted); }
 .rule-health { font-variant-numeric: tabular-nums; }
 .rule-broke-count { color: var(--bad); }
-.rule-broke { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--bad); vertical-align: middle; }
+.rule-broke { display: inline-flex; margin: 0 7px 1px 0; vertical-align: middle; }
 .rule-acts { display: flex; gap: 10px; flex: none; padding-top: 2px; font-size: 12px; }
 .rule-edit { display: grid; gap: 6px; margin-top: 6px; }
 /* A rule change waiting (RuleCard.tsx): the rule as it is, then as it would be. */
@@ -180,11 +173,7 @@
 .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 28px 10px; }
 .empty b { display: block; color: var(--text); font-family: var(--display); font-size: 16px; margin-bottom: 4px; }
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.card { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; background: var(--bg); min-width: 0; }
-.card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.card-top .who { font-weight: 600; font-size: 14px; color: color-mix(in srgb, var(--c, var(--text)) 60%, var(--text)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-top time, .meta { color: var(--faint); font-size: 12px; }
-.card-top time { margin-left: auto; white-space: nowrap; }
+.meta { color: var(--faint); font-size: 12px; }
 .meta { margin-top: 3px; }
 .lazy-wait { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; pointer-events: none; }
 .lazy-wait.inline { position: static; padding: 16px; place-items: start; }
@@ -195,17 +184,8 @@
 .inbox-note { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .inbox-read { opacity: .72; }
 .inbox-read:hover, .inbox-read:focus-within { opacity: 1; }
-.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: auto; }
-/* On or off: a switch, not a tick box (a tick box is for picking among things). The knob is painted
-   on the track, so there's nothing for a browser to leave out. Its edge fades over a pixel: a gradient's
-   colour stops aren't anti-aliased, so a hard stop draws the circle in stair steps. */
-.switch input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: var(--radius-pill); cursor: pointer;
-  background: radial-gradient(circle 8px at 9px 50%, var(--surface) 6.5px, transparent 7.5px) var(--field); transition: background-color .12s; }
-.switch input[type="checkbox"]:checked { background: radial-gradient(circle 8px at calc(100% - 9px) 50%, var(--accent-ink) 6.5px, transparent 7.5px) var(--accent); }
-.switch input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
-.switch input[type="checkbox"]:focus-visible { border-radius: var(--radius-pill); }
-pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; margin: 8px 0 0; font-size: 13px; max-height: 320px; overflow: auto; }
-details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 8px; }
+/* A whole file shown as it reads (a SKILL.md, a script): the catalog's CodeBlock, wrapped and held to a height so a long one scrolls in place. */
+.raw-code .pc-code pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .c-quartermaster { --c: var(--c-quartermaster); }
 .c-scout { --c: var(--c-scout); }
