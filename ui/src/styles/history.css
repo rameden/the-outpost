@@ -87,7 +87,7 @@
 .ticket-card-wrap:hover > .ticket-card-del, .ticket-card-wrap:focus-within > .ticket-card-del { visibility: visible; }
 @media (hover: none) { .ticket-card-del { visibility: visible; } }
 @media (prefers-reduced-motion: reduce) { .ticket-card-wrap:hover > .ticket-card, .ticket-card-wrap:hover > .ticket-card-del { transform: none; } }
-.jira-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.jira-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; justify-self: stretch; } /* (the card is a Button, whose lines start at the left: this one runs the whole width, so the state sits at its end) */
 .jira-card-top .pc-pill { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
 .jira-card b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .jira-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }

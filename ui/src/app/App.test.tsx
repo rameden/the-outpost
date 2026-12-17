@@ -175,6 +175,26 @@ test("an address for a conversation that isn't there says so, and Go to Today go
   expect(screen.queryByRole("heading", { name: "No such conversation" })).toBeNull();
 });
 
+test("the message box is in the dock at the foot of the pane, under what waits over it; where there's no message box it's put away, still on the page", async () => {
+  answering([]);
+  history.replaceState(null, "", "/c/nowhere");
+  render(<App store={createFeedStore()} />);
+  await screen.findByRole("heading", { name: "No such conversation" });
+  const box = document.querySelector<HTMLElement>(".mission > .pc-dock > .pc-dock__box")!;
+  const input = document.querySelector<HTMLElement>('[aria-label="Request for the camp"]')!;
+  expect(box.contains(input)).toBe(true); // kept, so what was being written is still there on the way back
+  expect(box.hidden).toBe(true);
+  expect(screen.queryByRole("textbox", { name: "Request for the camp" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Go to Today" }));
+  expect(box.hidden).toBe(false);
+  expect(screen.getByRole("textbox", { name: "Request for the camp" })).toBe(input);
+  // What waits (here, what the page says back) is over the box, and the page's scroller is the one the dock keeps clear of itself.
+  const dock = box.parentElement!;
+  expect(dock.lastElementChild).toBe(box);
+  expect(dock.querySelector(".status-line")!.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(dock.parentElement!.querySelector(".pc-dock-feed")).toBeTruthy();
+});
+
 test("a conversation's address opens that conversation", async () => {
   answering([{ id: "c7", title: "Tidy the docs", project: "general", created: "2026-11-10T09:00:00Z", updated: "2026-11-10T09:05:00Z", agent: "quartermaster", direct: false, expeditions: ["c7"], status: "done" }]);
   history.replaceState(null, "", "/c/c7");
