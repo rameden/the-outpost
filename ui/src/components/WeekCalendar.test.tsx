@@ -1,6 +1,6 @@
 // Your week on Home: Monday to Sunday from the linked Google Calendar, events on the days they
 // cover, today marked, and a link only when it's Google Calendar's own.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { CalendarWeek } from "../types/camp.ts";
 import { WeekCalendar, daysOf, weekStart } from "./WeekCalendar.tsx";
@@ -32,7 +32,9 @@ test("shows the seven days with today marked, and steps to the next week", async
   // Today stands out; the days before it sit back, and the ones after it don't.
   const cells = [...document.querySelectorAll("li.home-week-day")];
   expect(cells.map((c) => (c.classList.contains("today") ? "today" : c.classList.contains("past") ? "past" : "-"))).toEqual(["past", "past", "past", "today", "-", "-", "-"]);
-  expect(screen.getByText("This week · 11/23 – 11/29")).toBeTruthy();
+  // The top bar names the week; the pager between its two arrows says its dates.
+  expect(screen.getByRole("heading", { name: "This week" })).toBeTruthy();
+  expect(within(screen.getByRole("navigation", { name: "Weeks" })).getByText("11/23 – 11/29")).toBeTruthy();
   expect(today.closest("a")!.getAttribute("href")).toBe("https://calendar.google.com/event?eid=a");
   expect(screen.getAllByText("Offsite")).toHaveLength(2);
   expect(document.querySelectorAll("li.home-week-day")).toHaveLength(7);
@@ -40,7 +42,10 @@ test("shows the seven days with today marked, and steps to the next week", async
   fireEvent.click(screen.getByRole("button", { name: "The week after" }));
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   expect(String((fetch.mock.calls[1] as unknown[])[0])).toContain(encodeURIComponent(new Date(2026, 10, 30).toISOString()));
-  expect(screen.getByText(/Next week/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Next week" })).toBeTruthy();
+  expect(screen.getByRole("navigation", { name: "Weeks" }).textContent).toBe("11/30 – 12/06");
+  fireEvent.click(screen.getByRole("button", { name: "The week before" }));
+  expect(screen.getByRole("heading", { name: "This week" })).toBeTruthy();
 });
 
 test("the Calendars menu ticks which calendars the week shows, saves each tick, and fetches the week again", async () => {

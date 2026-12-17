@@ -12,7 +12,7 @@ import { invalidate, setCached, useCached } from "../services/cache.service.ts";
 import { cx, date, shortDate, timeOfDay, weekday } from "../utils/format.ts";
 import type { CalendarWeek, WeekCalendars, WeekEvent } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { Button, IconButton, LinkButton, Popover, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, LinkButton, Pager, Popover, Toggle } from "../parts/parts.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 
@@ -60,7 +60,7 @@ function CalendarPicker() {
       <Button ref={button} small aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}
         onKeyDown={(ev) => { if (open && ev.key === "Escape") { ev.stopPropagation(); setOpen(false); } }}>Calendars</Button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={button} placement="bottom-end" plate role="group" label="Calendars the week shows" className="home-week-cals-menu">
-          {error && <div className="meta bad" role="alert">{error}</div>}
+          {error && <Banner tone="bad" title={error} />}
           {!list ? !error && <Skeleton label="Reading your calendars"><Bone w="80%" /><Bone w="65%" /><Bone w="72%" /></Skeleton> : <>
             {list.calendars.map((c) => (
               <Toggle key={c.id} className="home-week-cal" checked={c.shown}
@@ -100,17 +100,15 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
   const span = start.getFullYear() === last.getFullYear() ? `${shortDate(start)} – ${shortDate(last)}` : `${date(start)} – ${date(last)}`;
 
   return (
-    <section aria-label="Your week">
-      <div className="home-week-head">
-        <div className="section-label">{offset === 0 ? "This week" : offset === 1 ? "Next week" : offset === -1 ? "Last week" : "Week"} · {span}</div>
-        <div className="home-week-nav">
-          <CalendarPicker />
-          <IconButton icon="chevronLeft" label="The week before" onClick={() => setOffset((o) => o - 1)} />
-          {offset !== 0 && <Button small onClick={() => setOffset(0)}>This week</Button>}
-          <IconButton icon="chevronRight" label="The week after" onClick={() => setOffset((o) => o + 1)} />
-        </div>
-      </div>
-      {error && !week ? <div className="meta bad" role="alert">{error}</div> : (
+    <section aria-label="Your week" className="home-week-frame">
+      <header className="home-week-top">
+        <h3 className="home-week-name">{offset === 0 ? "This week" : offset === 1 ? "Next week" : offset === -1 ? "Last week" : "Week"}</h3>
+        <CalendarPicker />
+        {offset !== 0 && <Button small variant="quiet" onClick={() => setOffset(0)}>This week</Button>}
+        {/* (the weeks run on either way, so the pager is always between two: page 2 of 3) */}
+        <Pager page={2} pages={3} of={span} label="Weeks" prevLabel="The week before" nextLabel="The week after" onPage={(p) => setOffset((o) => o + p - 2)} />
+      </header>
+      {error && !week ? <div className="home-week-error"><Banner tone="bad" title={error} /></div> : (
         <>
         <KeptNote at={at} error={error} />
         <ol className="home-week">
@@ -142,7 +140,7 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
         </ol>
         </>
       )}
-      {week?.more && <div className="meta">There's more this week than fits here: open Google Calendar for the rest.</div>}
+      {week?.more && <div className="meta home-week-more">There's more this week than fits here: open Google Calendar for the rest.</div>}
       {opened && <DayDialog day={days.find((d) => dayKey(d) === opened) ?? new Date(`${opened}T00:00:00`)} today={today}
         events={week ? byDay.get(opened) ?? [] : null} onClose={() => setOpened(null)} />}
     </section>
