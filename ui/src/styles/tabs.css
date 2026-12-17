@@ -257,7 +257,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 
 /* On a screen you touch, nothing can hover: what a pointer would uncover is simply there. */
 @media (hover: none) {
-  .ft-at { visibility: visible; }
+  .ft-at, .ch-at { visibility: visible; }
   .term-lock { opacity: 1; }
   .mem-make { opacity: 1; }
 }

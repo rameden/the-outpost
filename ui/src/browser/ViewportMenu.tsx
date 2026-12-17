@@ -3,7 +3,7 @@
 // prefers-color-scheme. Each tab keeps its own, on the server, until it closes.
 
 import { BROWSER_SIZES, type BrowserEmulation, type BrowserScheme, type BrowserSize } from "../../../src/shared/browser.ts";
-import { Icon } from "../components/bits.tsx";
+import { IconButton, Menu, MenuItem, MenuLabel } from "../parts/parts.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
 
 const SIZES: { size: BrowserSize; label: string; note?: string }[] = [
@@ -29,26 +29,20 @@ export function ViewportMenu({ emulation = NO_EMULATION, disabled, onChange }: {
   const pick = (change: Partial<BrowserEmulation>) => { menu.setOpen(false); onChange(change); };
   const now = emulationLabel(emulation);
   return (
-    <span className="browser-look" ref={menu.box}>
-      <button type="button" className={now ? "hist-icon on" : "hist-icon"} aria-label="Size and colour scheme" aria-haspopup="menu" aria-expanded={menu.open}
-        title={now ? `Size and colour scheme: ${now}` : "Size and colour scheme"} disabled={disabled} onClick={() => menu.setOpen((o) => !o)}>
-        <Icon name="phone" />
-      </button>
+    <span className="browser-menu-at" ref={menu.box}>
+      <IconButton icon="phone" on={!!now} label="Size and colour scheme" aria-haspopup="menu" aria-expanded={menu.open}
+        title={now ? `Size and colour scheme: ${now}` : "Size and colour scheme"} disabled={disabled} onClick={() => menu.setOpen((o) => !o)} />
       {menu.open && (
-        <div className="popover browser-look-menu" role="menu" aria-label="Size and colour scheme">
-          <div className="browser-look-head" role="presentation">Size</div>
+        <Menu className="browser-menu" label="Size and colour scheme">
+          <MenuLabel>Size</MenuLabel>
           {SIZES.map((s) => (
-            <button key={s.size} type="button" role="menuitemradio" aria-checked={emulation.size === s.size} className="mention-item" onClick={() => pick({ size: s.size })}>
-              <span>{s.label}</span>{s.note && <small>{s.note}</small>}
-            </button>
+            <MenuItem key={s.size} checked={emulation.size === s.size} meta={s.note} onClick={() => pick({ size: s.size })}>{s.label}</MenuItem>
           ))}
-          <div className="browser-look-head" role="presentation">Colour scheme</div>
+          <MenuLabel>Colour scheme</MenuLabel>
           {SCHEMES.map((s) => (
-            <button key={s.scheme} type="button" role="menuitemradio" aria-checked={emulation.scheme === s.scheme} className="mention-item" onClick={() => pick({ scheme: s.scheme })}>
-              <span>{s.label}</span>
-            </button>
+            <MenuItem key={s.scheme} checked={emulation.scheme === s.scheme} onClick={() => pick({ scheme: s.scheme })}>{s.label}</MenuItem>
           ))}
-        </div>
+        </Menu>
       )}
     </span>
   );

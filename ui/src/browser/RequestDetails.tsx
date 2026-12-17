@@ -6,10 +6,9 @@
 
 import { useEffect, useState } from "react";
 import type { BrowserRequest, BrowserRequestDetails, BrowserResponseBody } from "../../../src/shared/browser.ts";
-import { Icon } from "../components/bits.tsx";
+import { Button, IconButton, LinkButton, Tabs } from "../parts/parts.tsx";
 import { errorText } from "../services/api.service.ts";
 import { requestDetails, responseBody } from "../services/browser.service.ts";
-import { cx } from "../utils/format.ts";
 import { copyText } from "./copying.ts";
 import { BODY_LEFT_OUT, curlOf, signsIn, TAKEN_OUT } from "./requestExport.ts";
 import { bytes, headerList, isSecretHeader, millis, readableBody, statusText, typeLabel } from "./devtools.ts";
@@ -44,18 +43,14 @@ export function RequestDetails({ tab, request, onClose, say }: { tab: string; re
   return (
     <section className="devtools-details" aria-label={`Request ${request.url}`}>
       <div className="devtools-details-head">
-        <button type="button" className="hist-icon" aria-label="Close the details" title="Close the details" onClick={onClose}><Icon name="x" /></button>
-        <div role="tablist" aria-label="Request details" className="devtools-parts">
-          {PARTS.map((p) => (
-            <button key={p.part} type="button" role="tab" aria-selected={part === p.part} className={cx("devtools-part", part === p.part && "selected")} onClick={() => setPart(p.part)}>{p.label}</button>
-          ))}
-        </div>
+        <IconButton icon="x" label="Close the details" onClick={onClose} />
+        <Tabs label="Request details" value={part} onChange={(p) => setPart(p as Part)} tabs={PARTS.map((p) => ({ id: p.part, label: p.label }))} />
       </div>
       <div className="devtools-copy">
-        <button type="button" className="btn small" disabled={!details} title={`Copy this request as a cURL command, with ${signsIn("you")}: whoever runs it is signed in as you`}
-          onClick={() => void copyCurl(true)}>Copy as cURL</button>
-        <button type="button" className="btn small" disabled={!details} title={`Copy this request as a cURL command, without ${TAKEN_OUT}. Its body may still hold personal data.`}
-          onClick={() => void copyCurl(false)}>Copy as cURL (without cookies)</button>
+        <Button small disabled={!details} title={`Copy this request as a cURL command, with ${signsIn("you")}: whoever runs it is signed in as you`}
+          onClick={() => void copyCurl(true)}>Copy as cURL</Button>
+        <Button small disabled={!details} title={`Copy this request as a cURL command, without ${TAKEN_OUT}. Its body may still hold personal data.`}
+          onClick={() => void copyCurl(false)}>Copy as cURL (without cookies)</Button>
       </div>
       <div className="devtools-details-body" role="tabpanel" aria-label={PARTS.find((p) => p.part === part)!.label}>
         {problem && <div className="devtools-empty" role="status">{problem}</div>}
@@ -103,8 +98,8 @@ function Header({ name, value, plain }: { name: string; value: string; plain?: b
       <dd>
         {secret && !shown
           ? <><span className="devtools-secret" aria-label="hidden">••••••••</span>
-              <button type="button" className="devtools-reveal" aria-label={`Show the ${name.toLowerCase()} header`} onClick={() => setShown(true)}>Show</button></>
-          : <>{value}{secret && <button type="button" className="devtools-reveal" aria-label={`Hide the ${name.toLowerCase()} header`} onClick={() => setShown(false)}>Hide</button>}</>}
+              <LinkButton icon={false} className="devtools-reveal" aria-label={`Show the ${name.toLowerCase()} header`} onClick={() => setShown(true)}>Show</LinkButton></>
+          : <>{value}{secret && <LinkButton icon={false} className="devtools-reveal" aria-label={`Hide the ${name.toLowerCase()} header`} onClick={() => setShown(false)}>Hide</LinkButton>}</>}
       </dd>
     </div>
   );

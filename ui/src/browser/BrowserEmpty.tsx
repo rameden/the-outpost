@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BrowserDevServer } from "../../../src/shared/browser.ts";
+import { Button } from "../parts/parts.tsx";
 import { devServers } from "../services/browser.service.ts";
 import { drawDrift, driftStars } from "./drift.ts";
 import { lastAddress, recentAddresses, suggestionsFor } from "./suggestions.ts";
@@ -31,7 +32,7 @@ export function BrowserEmpty({ project, onGo }: { project?: string; onGo: (url: 
         {places.length > 0 && (
           <div className="browser-empty-places" role="group" aria-label="Go back to">
             {places.map((p) => (
-              <button key={p.url} type="button" className="browser-empty-place" title={p.detail ? `${p.url} · ${p.detail}` : p.url} onClick={() => onGo(p.url)}>{p.label}</button>
+              <Button key={p.url} small className="browser-empty-place" title={p.detail ? `${p.url} · ${p.detail}` : p.url} onClick={() => onGo(p.url)}>{p.label}</Button>
             ))}
           </div>
         )}

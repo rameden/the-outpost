@@ -13,12 +13,12 @@ import { diffLayout } from "../stores/prefs.store.ts";
 import { useHighlighter } from "../utils/code.ts";
 import { diffCounts, sideBySide } from "../utils/diff.ts";
 import { changeKey, changeTree, kindOf, matches, rootKeyOf, splitPath, treeOrder, type Kind } from "../utils/changetree.ts";
-import { cx } from "../utils/format.ts";
 import { CommitDialog } from "../feed/CommitDialog.tsx";
+import { Button, ChangedFiles, DiffCounts, EmptyState, IconButton, Input, Segmented, Toggle, type ChangedFile } from "../parts/parts.tsx";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
-import { DiffCounts as Counts, DiffLayoutTabs, DiffTable } from "./DiffTable.tsx";
-import { Mark, type Change } from "./Changes.tsx";
+import { DiffLayoutTabs, DiffTable } from "./DiffTable.tsx";
+import { Letter, stateOf, type Change } from "./Changes.tsx";
 import { refOf } from "./Files.tsx";
 
 type Diff = { diff: string; untracked: boolean } | { error: string };
@@ -38,9 +38,23 @@ function Code({ text, html }: { text: string; html: string | null | undefined })
   return html ? <span dangerouslySetInnerHTML={{ __html: html }} /> : <>{text}</>;
 }
 
+// Lines added and taken out, once there are any to count.
+function Counts({ add, del }: { add: number; del: number }) {
+  return add || del ? <DiffCounts add={add} del={del} /> : null;
+}
+
+// A box to tick, whose words are for screen readers only.
+function Tick({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return <Toggle className="fv-check" label={<span className="pc-sr">{label}</span>} checked={checked} onChange={(ev) => onChange(ev.target.checked)} />;
+}
 // A box for a folder: ticked when every file in it is, a dash when only some are.
 function GroupBox({ label, all, some, onChange }: { label: string; all: boolean; some: boolean; onChange: (on: boolean) => void }) {
-  return <input type="checkbox" className="fv-check" aria-label={label} checked={all} ref={(el) => { if (el) el.indeterminate = some && !all; }} onChange={(ev) => onChange(ev.target.checked)} />;
+  const mixed = some && !all;
+  return (
+    <span className="fv-box" ref={(el) => { const box = el?.querySelector("input"); if (box) box.indeterminate = mixed; }}>
+      <Tick label={label} checked={all} onChange={onChange} />
+    </span>
+  );
 }
 
 export function FilesView({ changes, onClose, onMention, onCommitted }: {
@@ -98,8 +112,10 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
   useEffect(() => {
     const row = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
     row?.scrollIntoView?.({ block: "nearest" });
-    if (row && list.current?.contains(document.activeElement) && document.activeElement?.matches(".fv-file .fv-open")) row.focus({ preventScroll: true });
+    if (row && list.current?.contains(document.activeElement) && document.activeElement?.matches('.pc-files__row')) row.focus({ preventScroll: true });
   }, [selKey]);
+  // Opened, the keyboard starts on the picked file, so j and k step through them at once.
+  useEffect(() => { list.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true }); }, []);
 
   function onKeyDown(ev: KeyboardEvent<HTMLElement>) {
     if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.defaultPrevented) return;
@@ -122,6 +138,16 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
   const total = sum(changes);
   const branch = tree.length === 1 && tree[0].root.branch ? `${tree[0].root.link} · ${tree[0].root.branch}` : null;
 
+  // A file's row in the list: its box to tick, what happened to it, its name, and its counts once read.
+  const fileRow = (c: Change, indent: boolean): ChangedFile => {
+    const k = changeKey(c), n = countsOf(c);
+    return {
+      path: k, state: stateOf(c.mark), title: c.path, add: n.add || n.del ? n.add : undefined, del: n.add || n.del ? n.del : undefined,
+      name: <span className={c.mark === "D" ? "fv-gone" : undefined}>{splitPath(c.path).name}</span>,
+      before: <span className={indent ? "fv-in" : undefined}><Tick label={`Commit ${c.path}`} checked={!unticked.has(k)} onChange={(v) => tick([k], v)} /></span>,
+    };
+  };
+
   return (
     <Dialog className="dialog fv" labelledBy="fv-title" onClose={onClose} onKeyDown={onKeyDown}>
       <header className="fv-head">
@@ -135,37 +161,30 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
         <span className="fv-tools">
           {order.length > 0 && (
             <span className="fv-pager">
-              <button type="button" className="icon-btn" aria-label="Previous file" title="Previous file (k)" disabled={at <= 0} onClick={() => step(-1)}><Icon name="chevronLeft" /></button>
+              <IconButton icon="chevronLeft" label="Previous file" title="Previous file (k)" disabled={at <= 0} onClick={() => step(-1)} />
               <span aria-live="polite">File {at + 1} of {order.length}</span>
-              <button type="button" className="icon-btn" aria-label="Next file" title="Next file (j)" disabled={at >= order.length - 1} onClick={() => step(1)}><Icon name="chevronRight" /></button>
+              <IconButton icon="chevronRight" label="Next file" title="Next file (j)" disabled={at >= order.length - 1} onClick={() => step(1)} />
             </span>
           )}
-          <DiffLayoutTabs layout={layout} />
-          <button type="button" className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={onClose}><Icon name="x" /></button>
+          <IconButton icon="x" label="Close" title="Close (Esc)" onClick={onClose} />
         </span>
       </header>
       {!changes.length ? (
-        <div className="fv-empty"><Icon name="check" /><p>Nothing has changed: every file matches its last commit.</p></div>
+        <div className="fv-empty"><EmptyState title="Nothing has changed">Every file matches its last commit.</EmptyState></div>
       ) : (
         <div className="fv-cols">
           <section className="fv-list-pane" aria-label="Changed files">
-            <label className="hist-search-row changes-filter fv-filter">
-              <Icon name="search" />
-              <input ref={filterBox} className="hist-search" type="search" placeholder="Filter files" aria-label="Filter the changed files" aria-keyshortcuts="/" value={filter} onChange={(ev) => setFilter(ev.target.value)} />
-            </label>
-            <div className="fv-kinds" role="group" aria-label="Show only">
-              {KINDS.map((k) => {
-                const n = k.kind === "all" ? changes.length : changes.filter((c) => kindOf(c.mark) === k.kind).length;
-                if (k.kind !== "all" && !n) return null;
-                return (
-                  <button key={k.kind} type="button" className="fv-chip" aria-pressed={kind === k.kind} aria-label={`${k.what} (${n})`} onClick={() => setKind(k.kind)}>
-                    {k.kind === "all" ? <span>All</span> : <Mark mark={k.kind} quiet />}{n}
-                  </button>
-                );
-              })}
+            <Input ref={filterBox} className="fv-filter" type="search" placeholder="Filter files" aria-label="Filter the changed files" aria-keyshortcuts="/" value={filter} onChange={(ev) => setFilter(ev.target.value)} />
+            <div className="fv-kinds">
+              <Segmented<Kind> label="Show only" value={kind} onChange={setKind}
+                options={KINDS.flatMap((k) => {
+                  const n = k.kind === "all" ? changes.length : changes.filter((c) => kindOf(c.mark) === k.kind).length;
+                  if (k.kind !== "all" && !n) return [];
+                  return [{ value: k.kind, label: <><span className="pc-sr">{`${k.what} (${n})`}</span><span aria-hidden="true">{k.kind === "all" ? "All " : <Letter mark={k.kind} />}{n}</span></> }];
+                })} />
             </div>
             <div className="fv-tree" ref={list}>
-              {!order.length && <div className="ft-note">Nothing matches{filter.trim() ? ` “${filter.trim()}”` : ""}.</div>}
+              {!order.length && <p className="ft-note">Nothing matches{filter.trim() ? ` “${filter.trim()}”` : ""}.</p>}
               {tree.map((r) => (
                 <div key={r.key} className="fv-root">
                   {several && <div className="ch-root"><Icon name="folder" />{r.root.link}{r.root.branch && <span className="ft-branch"><Icon name="branch" />{r.root.branch}</span>}</div>}
@@ -175,30 +194,18 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
                     return (
                       <div key={g.key} role="group" aria-label={g.dir || r.root.link}>
                         {g.dir && (
-                          <div className="fv-row fv-dir">
+                          <div className="fv-dir">
                             <GroupBox label={`Commit everything in ${g.dir}`} all={on === keys.length} some={on > 0} onChange={(v) => tick(keys, v)} />
-                            <button type="button" className="fv-open" aria-expanded={!folded} onClick={() => setShut((s) => { const n = new Set(s); if (!n.delete(g.key)) n.add(g.key); return n; })}>
-                              <span className="ft-twist"><Icon name={folded ? "chevronRight" : "chevron"} /></span>
+                            <Button variant="quiet" small className="fv-open" aria-expanded={!folded} onClick={() => setShut((s) => { const n = new Set(s); if (!n.delete(g.key)) n.add(g.key); return n; })}>
+                              <Icon name={folded ? "chevronRight" : "chevron"} />
                               <Icon name="folder" />
                               <span className="fv-name">{g.dir}</span>
                               <span className="fv-badge">{g.files.length}</span>
                               {folded && <Counts {...sum(g.files)} />}
-                            </button>
+                            </Button>
                           </div>
                         )}
-                        {!folded && g.files.map((c) => {
-                          const k = changeKey(c), { name } = splitPath(c.path), here = k === selKey;
-                          return (
-                            <div key={k} className={cx("fv-row fv-file", g.dir && "fv-in", here && "sel")}>
-                              <input type="checkbox" className="fv-check" aria-label={`Commit ${c.path}`} checked={!unticked.has(k)} onChange={(ev) => tick([k], ev.target.checked)} />
-                              <button type="button" className="fv-open" aria-current={here || undefined} data-autofocus={here || undefined} title={c.path} onClick={() => setPicked(k)}>
-                                <Mark mark={c.mark} />
-                                <span className={cx("fv-name", c.mark === "D" && "fv-gone")}>{name}</span>
-                                <Counts {...countsOf(c)} />
-                              </button>
-                            </div>
-                          );
-                        })}
+                        {!folded && <ChangedFiles files={g.files.map((c) => fileRow(c, !!g.dir))} current={selKey} onOpen={setPicked} />}
                       </div>
                     );
                   })}
@@ -208,9 +215,9 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
             <footer className="fv-foot">
               <GroupBox label="Commit every changed file" all={ticked.length === changes.length} some={ticked.length > 0} onChange={(v) => tick(changes.map(changeKey), v)} />
               <span className="fv-picked">{`${ticked.length} of ${plural(changes.length, "file")}`}</span>
-              <button type="button" className="btn small primary" disabled={!!why} title={why || `Commit ${everything ? "every changed file" : plural(ticked.length, "ticked file")} to ${target?.branch}`} onClick={() => setCommitting(true)}>
+              <Button variant="primary" small disabled={!!why} title={why || `Commit ${everything ? "every changed file" : plural(ticked.length, "ticked file")} to ${target?.branch}`} onClick={() => setCommitting(true)}>
                 Commit {ticked.length ? plural(ticked.length, "file") : ""}…
-              </button>
+              </Button>
             </footer>
           </section>
           {sel ? <DiffPane key={selKey} change={sel} diff={diffs[selKey]} layout={layout} onMention={(p) => { onMention(p); onClose(); }} /> : <section className="fv-diff-pane" aria-label="What changed" />}
@@ -227,7 +234,7 @@ export function FilesView({ changes, onClose, onMention, onCommitted }: {
 
 // The picked file: its name, what changed in it, and the diff.
 function DiffPane({ change: c, diff, layout, onMention }: { change: Change; diff: Diff | undefined; layout: "split" | "unified"; onMention: (path: string) => void }) {
-  const { dir, name } = splitPath(c.path);
+  const { name } = splitPath(c.path);
   const rows = useMemo(() => (diff && "diff" in diff && diff.diff ? sideBySide(diff.diff) : []), [diff]);
   const highlighter: Highlight = useHighlighter(rows.length > 0);
   // Each line coloured on its own: a diff is pieces of the file, not the whole of it.
@@ -241,25 +248,23 @@ function DiffPane({ change: c, diff, layout, onMention }: { change: Change; diff
     };
   }, [highlighter, rows, c.path]);
   const ref = refOf(c.root, c.path.replace(/\/$/, ""), c.path.endsWith("/"));
-  const counts = diff && "diff" in diff ? diffCounts(diff.diff) : { add: 0, del: 0 };
+  const note = c.mark === "D" ? "This file was deleted. Its last committed copy is still in git."
+    : c.path.endsWith("/") ? "A new folder git doesn't know yet. Its files show here once git does."
+    : !diff ? "Loading…"
+    : "error" in diff ? null
+    : !rows.length ? (diff.untracked ? "This file is new and too large to lay out here." : "Nothing has changed in this file since the last commit.")
+    : undefined;
 
   return (
     <section className="fv-diff-pane" aria-label={`What changed in ${c.path}`}>
-      <div className="file-head fv-file-head">
-        <Mark mark={c.mark} />
-        <b title={ref}>{dir && <span className="fv-dim">{dir}/</span>}{name}</b>
-        <Counts {...counts} />
-        <small />
-        {c.mark !== "D" && <button type="button" className="ft-at fv-at" aria-label={`Mention ${c.path} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)}>@</button>}
-      </div>
-      <div className="file-body">
-        {c.mark === "D" ? <div className="ft-note">This file was deleted. Its last committed copy is still in git.</div>
-          : c.path.endsWith("/") ? <div className="ft-note">A new folder git doesn't know yet. Its files show here once git does.</div>
-          : !diff ? <div className="ft-note">Loading…</div>
-          : "error" in diff ? <div className="form-error" role="alert">{diff.error}</div>
-          : !rows.length ? <div className="ft-note">{diff.untracked ? "This file is new and too large to lay out here." : "Nothing has changed in this file since the last commit."}</div>
-          : <DiffTable rows={rows} layout={layout} label={`Changes in ${name}, ${layout === "split" ? "old beside new" : "in one column"}`} show={(text) => <Code text={text} html={colour(text)} />} />}
-      </div>
+      <DiffTable path={c.path} rows={rows} layout={layout} label={`Changes in ${name}, ${layout === "split" ? "old beside new" : "in one column"}`}
+        show={(text) => <Code text={text} html={colour(text)} />}
+        actions={<>
+          <DiffLayoutTabs layout={layout} />
+          {c.mark !== "D" && <IconButton icon="at" label={`Mention ${c.path} in your message`} title={`Put ${ref} in your message`} onClick={() => onMention(ref)} />}
+        </>}>
+        {note === null && diff && "error" in diff ? <span className="form-error" role="alert">{diff.error}</span> : note}
+      </DiffTable>
     </section>
   );
 }

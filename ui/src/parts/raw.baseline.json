@@ -1,101 +1,18 @@
 {
- "browser/AskReport.tsx": {
-  "button": 4,
-  "input": 3
- },
- "browser/BookmarksBar.tsx": {
-  "button": 7,
-  "input": 1
- },
- "browser/BrowserEmpty.tsx": {
-  "button": 1
- },
- "browser/BrowserPanel.tsx": {
-  "button": 6
- },
  "browser/BrowserView.tsx": {
   "textarea": 1
  },
- "browser/ConsolePane.tsx": {
-  "button": 3,
-  "input": 1,
-  "textarea": 1
- },
- "browser/DevTools.tsx": {
-  "button": 2
- },
- "browser/DriverBar.tsx": {
-  "button": 5
- },
- "browser/LookbackMenu.tsx": {
-  "button": 6
- },
  "browser/NetworkPane.tsx": {
-  "button": 4,
-  "input": 2,
   "table": 1
- },
- "browser/PageDialog.tsx": {
-  "button": 2,
-  "input": 1
- },
- "browser/RecordBar.tsx": {
-  "button": 4,
-  "input": 1
- },
- "browser/ReportForm.tsx": {
-  "button": 3,
-  "input": 2,
-  "textarea": 2
- },
- "browser/ReportLeaving.tsx": {
-  "button": 4,
-  "input": 2,
-  "details": 2
- },
- "browser/ReportView.tsx": {
-  "button": 7,
-  "details": 1
  },
  "browser/RequestDetails.tsx": {
-  "button": 6,
   "table": 1
- },
- "browser/Toolbar.tsx": {
-  "button": 18,
-  "input": 2
- },
- "browser/ViewportMenu.tsx": {
-  "button": 3
- },
- "components/Changes.tsx": {
-  "button": 4,
-  "input": 1
- },
- "components/DiffTable.tsx": {
-  "button": 2
- },
- "components/FileEditor.tsx": {
-  "textarea": 1
- },
- "components/FileViewer.tsx": {
-  "button": 13
- },
- "components/Files.tsx": {
-  "button": 3
- },
- "components/FilesView.tsx": {
-  "button": 8,
-  "input": 3
  },
  "components/GameBar.tsx": {
   "button": 6
  },
  "components/Markdown.tsx": {
   "table": 1
- },
- "components/Terminal.tsx": {
-  "button": 14
  },
  "components/TicketWizard.tsx": {
   "button": 4

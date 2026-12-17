@@ -7,6 +7,7 @@
 import { useState } from "react";
 import type { BrowserState } from "../../../src/shared/browser.ts";
 import { giveBack, takeOver } from "../services/browser.service.ts";
+import { Button } from "../parts/parts.tsx";
 
 const named = (who: { name: string; emoji?: string }) => (who.emoji ? `${who.emoji} ${who.name}` : who.name);
 
@@ -27,8 +28,8 @@ export function DriverBar({ state, front, onState, onShow, onError }: {
     return (
       <div className="browser-driver held" role="status">
         <span>You have the page. {named(h)} can't use it until you give it back.</span>
-        {h.tab !== front && <button type="button" className="btn small quiet" onClick={() => onShow(h.tab)}>Show</button>}
-        <button type="button" className="btn small primary" disabled={busy} title={`Let ${h.name} use the browser again`} onClick={() => void act(giveBack)}>Give back</button>
+        {h.tab !== front && <Button variant="quiet" small onClick={() => onShow(h.tab)}>Show</Button>}
+        <Button variant="primary" small disabled={busy} title={`Let ${h.name} use the browser again`} onClick={() => void act(giveBack)}>Give back</Button>
       </div>
     );
   }
@@ -39,7 +40,7 @@ export function DriverBar({ state, front, onState, onShow, onError }: {
     return (
       <div className="browser-driver idle" role="status">
         <span>{named(theirs)}'s tab.</span>
-        <button type="button" className="btn small quiet" disabled={busy} title={`Use this page yourself; ${theirs.name}'s browser tools wait until you give it back`} onClick={() => void act(() => takeOver(front))}>Take over</button>
+        <Button variant="quiet" small disabled={busy} title={`Use this page yourself; ${theirs.name}'s browser tools wait until you give it back`} onClick={() => void act(() => takeOver(front))}>Take over</Button>
       </div>
     );
   }
@@ -47,8 +48,8 @@ export function DriverBar({ state, front, onState, onShow, onError }: {
   return (
     <div className="browser-driver" role="status">
       <span>{named(d)} is using {here ? "this page" : "their own tab"}.</span>
-      {!here && <button type="button" className="btn small quiet" onClick={() => onShow(d.tab)}>Show</button>}
-      <button type="button" className="btn small primary" disabled={busy} title={`Pause ${d.name}'s browsing and use the page yourself`} onClick={() => void act(() => takeOver(d.tab))}>Take over</button>
+      {!here && <Button variant="quiet" small onClick={() => onShow(d.tab)}>Show</Button>}
+      <Button variant="primary" small disabled={busy} title={`Pause ${d.name}'s browsing and use the page yourself`} onClick={() => void act(() => takeOver(d.tab))}>Take over</Button>
     </div>
   );
 }

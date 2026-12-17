@@ -225,6 +225,12 @@ tsx = swap(tsx, "<Avatar crew={crew} size={56} mark={mark} picture={picture} emo
 tsx = swap(tsx, "  /** Shows an × to take the tag off. */\n  onRemove?: () => void;\n", "  /** Shows an × to take the tag off. */\n  onRemove?: () => void;\n  /** App patch (parts-sync.ts). The ×'s name, in place of \"Remove\" and the tag's words. */\n  removeLabel?: string;\n", "Tag's props");
 tsx = swap(tsx, "export function Tag({ children, color, crew, onRemove, onClick, selected, title }: TagProps) {", "export function Tag({ children, color, crew, onRemove, removeLabel, onClick, selected, title }: TagProps) {", "Tag's signature");
 tsx = swap(tsx, "aria-label={\"Remove \" + words} onClick={onRemove}>", "aria-label={removeLabel ?? \"Remove \" + words} onClick={onRemove}>", "Tag's remove button");
+// Tabs: the browser's developer tools name each tab and its panel by id (aria-controls, aria-labelledby).
+tsx = swap(tsx, "  onChange: (id: string) => void;\n  label?: string;\n}\n\n/** Words on the page's colour",
+  "  onChange: (id: string) => void;\n  label?: string;\n  /** App patch (parts-sync.ts). Gives each tab the id `${ids}-${tab}`, controlling the panel `${ids}-${tab}-pane`. */\n  ids?: string;\n}\n\n/** Words on the page's colour", "Tabs' props");
+tsx = swap(tsx, "export function Tabs({ tabs, value, onChange, label }: TabsProps) {", "export function Tabs({ tabs, value, onChange, label, ids }: TabsProps) {", "Tabs' signature");
+tsx = swap(tsx, "<button key={t.id} type=\"button\" className=\"pc-tab\" role=\"tab\" data-tab={t.id}\n",
+  "<button key={t.id} type=\"button\" className=\"pc-tab\" role=\"tab\" data-tab={t.id} id={ids && `${ids}-${t.id}`} aria-controls={ids && `${ids}-${t.id}-pane`}\n", "Tabs' tab");
 // ModelPicker: a crew member's picker (components/ModelPicker.tsx) says whose it is, and says under the rows
 // what the pick costs or why a save was refused. The part has neither a name of its own nor a line for that.
 tsx = swap(tsx, "  /** Closes without keeping the picks. */\n  onCancel?: () => void;\n}",
@@ -635,6 +641,114 @@ tsx = swap(tsx, 'export function Stepper({ steps, current, orientation = "horizo
   'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached, disabled }: StepperProps) {', "Stepper's signature");
 tsx = swap(tsx, '{onStep && state === "done"\n              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>',
   '{onStep && (reached !== undefined || state === "done")\n              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (reached !== undefined && i > reached)} onClick={() => onStep(i)}>', "Stepper's buttons");
+// Files, diffs and the terminal (components/Files.tsx, Changes.tsx, FilesView.tsx, FileViewer.tsx, FileEditor.tsx,
+// DiffTable.tsx, Terminal.tsx). The parts are the frame and the controls; the app keeps what each one does.
+// Tree: a row's tooltip and class (what kind of file it is, git's mark, a secret that's listed but not opened),
+// one that can't be opened, and something under a row (where a worktree's branch stands), whose keys stay its own.
+tsx = swap(tsx, "  /** Quiet sans words at the right: a count, a size, a status. */\n  meta?: React.ReactNode;\n  children?: TreeNode[];\n}",
+  "  /** Quiet sans words at the right: a count, a size, a status. */\n  meta?: React.ReactNode;\n  children?: TreeNode[];\n  /** App patch (parts-sync.ts). The row's tooltip. */\n  title?: string;\n  /** App patch (parts-sync.ts). A class for the row. */\n  className?: string;\n  /** App patch (parts-sync.ts). Listed, but it can't be opened. */\n  disabled?: boolean;\n  /** App patch (parts-sync.ts). Drawn under the row, above what's inside it. Its keys are its own. */\n  under?: React.ReactNode;\n}", "TreeNode");
+tsx = swap(tsx, "aria-expanded={has ? isOpen : undefined} aria-selected={n.id === selected}\n", "aria-expanded={has ? isOpen : undefined} aria-selected={n.id === selected} aria-disabled={n.disabled || undefined}\n", "Tree's items");
+tsx = swap(tsx, '<span className="pc-tree__row" style={{ paddingLeft: 4 + (level - 1) * 16 }}', '<span className={cx("pc-tree__row", n.className)} title={n.title} style={{ paddingLeft: 4 + (level - 1) * 16 }}', "Tree's rows");
+tsx = swap(tsx, '          {n.meta !== undefined && <span className="pc-meta">{n.meta}</span>}\n        </span>\n',
+  '          {n.meta !== undefined && <span className="pc-meta">{n.meta}</span>}\n        </span>\n        {n.under !== undefined && <div className="pc-tree__under" onKeyDown={e => e.stopPropagation()}>{n.under}</div>}\n', "what's under a Tree's row");
+// ChangedFiles: a list of changes whose counts aren't known (the Files drawer's, which reads no diffs), a row's
+// own words (the folder dimmed before the name), name and tooltip, a deleted file that can't be opened, and a
+// control on either side of a row (a box to tick for a commit, the @ that mentions it).
+tsx = swap(tsx, '  state?: "added" | "removed" | "changed";\n  add: number;\n  del: number;\n}',
+  '  state?: "added" | "removed" | "changed";\n  /** App patch (parts-sync.ts): optional. Without both, no counts. */\n  add?: number;\n  del?: number;\n  /** App patch (parts-sync.ts). Drawn in place of the path. */\n  name?: React.ReactNode;\n  /** App patch (parts-sync.ts). The row\'s name for screen readers, and its tooltip. */\n  label?: string;\n  title?: string;\n  /** App patch (parts-sync.ts). Listed, but there\'s nothing to open. */\n  disabled?: boolean;\n  /** App patch (parts-sync.ts). A control before the row and after it. */\n  before?: React.ReactNode;\n  after?: React.ReactNode;\n}', "ChangedFile");
+tsx = swap(tsx, `        <li key={f.path}>
+          <button type="button" className="pc-files__row" aria-current={f.path === current || undefined} onClick={() => onOpen?.(f.path)}>
+            <span className="pc-files__letter" data-state={f.state ?? "changed"} title={f.state ?? "changed"}>{letter[f.state ?? "changed"]}</span>
+            <span className="pc-files__path">{f.path}</span>
+            <DiffCounts add={f.add} del={f.del} />
+          </button>
+        </li>`, `        <li key={f.path} className={f.before !== undefined || f.after !== undefined ? "pc-files__item" : undefined}>
+          {f.before}
+          <button type="button" className="pc-files__row" aria-current={f.path === current || undefined} aria-disabled={f.disabled || undefined} aria-label={f.label} title={f.title} onClick={() => onOpen?.(f.path)}>
+            <span className="pc-files__letter" data-state={f.state ?? "changed"} title={f.state ?? "changed"}>{letter[f.state ?? "changed"]}</span>
+            <span className={cx("pc-files__path", f.name !== undefined && "pc-files__path--own")}>{f.name ?? f.path}</span>
+            {f.add !== undefined && f.del !== undefined && <DiffCounts add={f.add} del={f.del} />}
+          </button>
+          {f.after}
+        </li>`, "ChangedFiles' rows");
+// Diff: the table's name, and words in place of the lines when there are none to show (a deleted file, one
+// still loading); no counts then.
+tsx = swap(tsx, '  /** Buttons at the right of the head. */\n  actions?: React.ReactNode;\n}',
+  '  /** Buttons at the right of the head. */\n  actions?: React.ReactNode;\n  /** App patch (parts-sync.ts). The table\'s name for screen readers. */\n  label?: string;\n  /** App patch (parts-sync.ts). Shown under the head in place of the lines: why there are none. */\n  children?: React.ReactNode;\n}', "Diff's props");
+tsx = swap(tsx, 'export function Diff({ path, lines, view = "unified", actions }: DiffProps) {', 'export function Diff({ path, lines, view = "unified", actions, label, children }: DiffProps) {', "Diff's signature");
+tsx = swap(tsx, '<span className="pc-diff__path">{path}</span><DiffCounts add={add} del={del} />{actions}</header>\n      <div className="pc-diff__scroll">\n        <table className={cx("pc-diff__table", view === "split" && "pc-diff__table--split")}>',
+  '<span className="pc-diff__path">{path}</span>{lines.length > 0 && <DiffCounts add={add} del={del} />}{actions}</header>\n      {children !== undefined ? <div className="pc-diff__none">{children}</div> : <div className="pc-diff__scroll">\n        <table className={cx("pc-diff__table", view === "split" && "pc-diff__table--split")} aria-label={label}>', "Diff's table");
+tsx = swap(tsx, "            ) : <tr key={i}>{cell(r.left, \"old\")}{cell(r.right, \"new\")}</tr>)}\n          </tbody>\n        </table>\n      </div>\n    </section>",
+  "            ) : <tr key={i}>{cell(r.left, \"old\")}{cell(r.right, \"new\")}</tr>)}\n          </tbody>\n        </table>\n      </div>}\n    </section>", "Diff's end");
+// CodeEditor: the file viewer's head is the editor's, its text coloured by language under the box's clear
+// letters (and then the editor grows to its text, and the page around it scrolls), the app's own Tab and Enter
+// (which indent by the file's own step, and which undo takes back), and the line an answer pointed at, marked.
+// Read only, Escape is the page's: there's no Tab to let go of.
+tsx = swap(tsx, "  /** Lines tall at the least. Default 10. */\n  rows?: number;\n}",
+  "  /** Lines tall at the least. Default 10. */\n  rows?: number;\n  /** App patch (parts-sync.ts). No head: the page around it says the file. */\n  bare?: boolean;\n  /** App patch (parts-sync.ts). The text coloured as code (HTML), drawn under the box's clear letters. The editor then grows to its text, and the page around it scrolls. null: grows, letters plain. */\n  colour?: string | null;\n  /** App patch (parts-sync.ts). The caller's own Tab and Enter, in place of the part's. */\n  keys?: (ev: React.KeyboardEvent<HTMLTextAreaElement>) => void;\n  /** App patch (parts-sync.ts). A line to mark (from 1), brought into view. */\n  mark?: number;\n}", "CodeEditor's props");
+tsx = swap(tsx, 'export function CodeEditor({ value, onChange, filename, language, dirty, readOnly, onSave, label = "Code", tabSize = 2, rows = 10 }: CodeEditorProps) {',
+  'export function CodeEditor({ value, onChange, filename, language, dirty, readOnly, onSave, label = "Code", tabSize = 2, rows = 10, bare, colour, keys, mark }: CodeEditorProps) {\n  const marked = React.useRef<HTMLDivElement>(null);\n  React.useEffect(() => { if (mark) marked.current?.scrollIntoView?.({ block: "center" }); }, [mark]);', "CodeEditor's signature");
+tsx = swap(tsx, 'if (ev.key === "Escape") { if (!free.current && !ev.defaultPrevented) {', 'if (ev.key === "Escape") { if (!readOnly && !free.current && !ev.defaultPrevented) {', "CodeEditor's Escape");
+tsx = swap(tsx, "    if (readOnly) return;\n    if (ev.key === \"Tab\" && !free.current) {", "    if (readOnly) return;\n    if (keys) { if (!(ev.key === \"Tab\" && free.current)) keys(ev); return; }\n    if (ev.key === \"Tab\" && !free.current) {", "CodeEditor's keys");
+tsx = swap(tsx, '    <section className="pc-editor" aria-label={label}>\n      <header className="pc-editor__head">', '    <section className={cx("pc-editor", colour !== undefined && "pc-editor--grow")} aria-label={label}>\n      {!bare && <header className="pc-editor__head">', "CodeEditor's head");
+tsx = swap(tsx, '        <span className="pc-meta pc-editor__pos">Ln {caret.ln}, Col {caret.col}</span>\n      </header>\n      <div className="pc-editor__body" style={{ minHeight: rows * 20 + 16 }}>',
+  '        <span className="pc-meta pc-editor__pos">Ln {caret.ln}, Col {caret.col}</span>\n      </header>}\n      <div className="pc-editor__body" style={{ minHeight: rows * 20 + 16 }}>\n        {mark ? <div ref={marked} className="pc-editor__mark" style={{ top: 10 + (mark - 1) * 20 }} aria-hidden="true" /> : null}', "CodeEditor's body");
+{
+  const box = tsx.match(/\n        (<textarea ref=\{ta\} className="pc-editor__text"[^]*?\/>)\n      <\/div>\n    <\/section>/)?.[1];
+  if (!box) throw new Error("Can't find CodeEditor's textarea: check its app patch.");
+  tsx = swap(tsx, box, `{colour === undefined ? ${box} : (
+          <div className={cx("pc-editor__pane", colour === null && "pc-editor__pane--plain")}>
+            {colour !== null ? <pre className="pc-editor__colour" aria-hidden="true" dangerouslySetInnerHTML={{ __html: colour }} /> : <pre className="pc-editor__colour" aria-hidden="true">{value}</pre>}
+            ${box}
+          </div>
+        )}`, "CodeEditor's textarea");
+}
+// Sheet: Close's name and tooltip (the file viewer's "Close the file", "Close (Esc)").
+tsx = swap(tsx, "  /** Fade the page and hold focus inside, like a Dialog. Default false: the page stays usable beside it. */\n  modal?: boolean;\n",
+  "  /** Fade the page and hold focus inside, like a Dialog. Default false: the page stays usable beside it. */\n  modal?: boolean;\n  /** App patch (parts-sync.ts). Close's name and its tooltip. */\n  closeLabel?: string;\n  closeTitle?: string;\n", "Sheet's props");
+tsx = swap(tsx, 'export function Sheet({ title, no, meta, onClose, side = "right", width = 480, actions, tabs, foot, modal, children }: SheetProps) {',
+  'export function Sheet({ title, no, meta, onClose, side = "right", width = 480, actions, tabs, foot, modal, closeLabel, closeTitle, children }: SheetProps) {', "Sheet's signature");
+tsx = swap(tsx, '          {actions}\n          <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />\n        </header>\n        {tabs}\n        <div className="pc-sheet__body">',
+  '          {actions}\n          <Button variant="quiet" icon="x" aria-label={closeLabel ?? "Close"} title={closeTitle} onClick={onClose} />\n        </header>\n        {tabs}\n        <div className="pc-sheet__body">', "Sheet's Close");
+// Terminal: the app's xterm in place of the lines, each tab's tooltip, icon and buttons beside it (lock, close),
+// more in the head after the tabs (the crew's processes, quick actions), New's name, the app's own button in
+// place of Close (it hides the panel, and the shells go on), and no tab picked.
+tsx = swap(tsx, "export interface TerminalProps {\n  /** Shell names, one tab each. */\n  tabs?: string[];",
+  "/** App patch (parts-sync.ts). A tab with more than its name. */\nexport interface TerminalTab {\n  label: React.ReactNode;\n  title?: string;\n  /** Default terminal. */\n  icon?: IconName;\n  /** Buttons after it: lock, close. */\n  tools?: React.ReactNode;\n}\n\nexport interface TerminalProps {\n  /** Shell names, one tab each. App patch (parts-sync.ts): or a TerminalTab. */\n  tabs?: Array<string | TerminalTab>;", "Terminal's tabs");
+tsx = swap(tsx, "  /** Mono path at the right of the head. */\n  cwd?: string;\n  lines: TerminalLine[];\n}",
+  "  /** Mono path at the right of the head. */\n  cwd?: string;\n  /** App patch (parts-sync.ts): optional with children. */\n  lines?: TerminalLine[];\n  /** App patch (parts-sync.ts). In the head after the tabs. */\n  tools?: React.ReactNode;\n  /** App patch (parts-sync.ts). The + button's name. Default New shell. */\n  newLabel?: string;\n  /** App patch (parts-sync.ts). In place of Close. */\n  close?: React.ReactNode;\n  /** App patch (parts-sync.ts). The shell itself (xterm), in place of the lines. */\n  children?: React.ReactNode;\n}", "Terminal's props");
+tsx = swap(tsx, 'export function Terminal({ tabs = ["zsh"], tab = 0, onTab, onNew, onClose, cwd, lines }: TerminalProps) {',
+  'export function Terminal({ tabs = ["zsh"], tab = 0, onTab, onNew, onClose, cwd, lines = [], tools, newLabel = "New shell", close, children }: TerminalProps) {', "Terminal's signature");
+tsx = swap(tsx, `          {tabs.map((t, i) => (
+            <button key={i} type="button" role="tab" aria-selected={i === tab} className="pc-term__tab" onClick={() => onTab?.(i)}>
+              <Icon name="terminal" />{t}
+            </button>
+          ))}
+          {onNew && <Button variant="quiet" small icon="plus" aria-label="New shell" onClick={onNew} />}
+        </div>
+        {cwd && <span className="pc-meta pc-term__cwd">{cwd}</span>}
+        {onClose && <Button variant="quiet" small icon="x" aria-label="Close the terminal" onClick={onClose} />}
+      </header>
+      <pre className="pc-term__body" role="log">
+        {lines.map((l, i) => <div key={i} className="pc-term__line" data-kind={l.kind ?? "out"}>{l.kind === "in" && <span className="pc-term__prompt">$ </span>}{l.text}</div>)}
+      </pre>`, `          {tabs.map((t, i) => {
+            const own = typeof t === "string" ? { label: t } : t;
+            const button = (
+              <button key={i} type="button" role="tab" aria-selected={i === tab} className="pc-term__tab" title={own.title} onClick={() => onTab?.(i)}>
+                <Icon name={own.icon ?? "terminal"} />{own.label}
+              </button>
+            );
+            return own.tools === undefined ? button : <span key={i} className="pc-term__tabwrap" data-on={i === tab || undefined}>{button}{own.tools}</span>;
+          })}
+          {onNew && <Button variant="quiet" small icon="plus" aria-label={newLabel} title={newLabel} onClick={onNew} />}
+        </div>
+        {tools}
+        {cwd && <span className="pc-meta pc-term__cwd">{cwd}</span>}
+        {close ?? (onClose && <Button variant="quiet" small icon="x" aria-label="Close the terminal" onClick={onClose} />)}
+      </header>
+      {children !== undefined ? <div className="pc-term__screen">{children}</div> : <pre className="pc-term__body" role="log">
+        {lines.map((l, i) => <div key={i} className="pc-term__line" data-kind={l.kind ?? "out"}>{l.kind === "in" && <span className="pc-term__prompt">$ </span>}{l.text}</div>)}
+      </pre>}`, "Terminal's head and body");
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.
@@ -685,5 +799,38 @@ if (/^(body|html|:root|\*)\b/m.test(css)) throw new Error("The catalog's stylesh
 // the run's total, a count in red, the rows under a plan drawn as a trail, and the colour of someone added
 // to the crew (the app's class sets --c; the ink follows it).
 if (!css.includes(".pc-qrow__line")) css = swap(css, ".pc-qrow__brief {", ".pc-qrow__line { display: flex; align-items: center; gap: var(--space-1); }\n.pc-qrow__line > .pc-qrow__row { flex: 1; min-width: 0; }\n.pc-qrow--total { border-bottom: 0; }\n.pc-qrow--total > .pc-qrow__row { min-height: 36px; }\n.pc-qrow--total > .pc-qrow__row > .pc-qrow__what { font-size: 12px; color: var(--faint); }\n.pc-qrow--total > .pc-qrow__row > .pc-qrow__took { color: var(--text); }\n.pc-qrow__tag--bad { color: var(--bad); }\n.pc-plan--trail > .pc-plan-card { margin-bottom: var(--space-2); }\n:is(.pc-msg, .pc-qrow__who)[class*=\"c-x-\"] { --ci: var(--c); }\n" + ".pc-qrow__brief {", "the log's rows");
+// Files, diffs and the terminal (see their patches above): what's under a Tree's row, a ChangedFiles row with
+// controls beside it and words of its own, a Diff with no lines, a CodeEditor that grows to its coloured text
+// with a line marked, and the Terminal's tabs with buttons and the app's shell in its body.
+if (!css.includes(".pc-tree__under")) css = swap(css, ".pc-tree__group { position: relative; }", `.pc-tree__under { padding: 2px 4px 4px 24px; }
+.pc-tree__item[aria-disabled="true"] > .pc-tree__row { cursor: default; color: var(--faint); }
+.pc-tree__group { position: relative; }`, "Tree's group");
+// The file on show is marked with a solid 2px edge all round, not a strip down its left that the list's
+// rounded corner bends.
+css = swap(css, ".pc-files__row[aria-current] { background: var(--accent-soft); border-left-color: var(--accent); }",
+  ".pc-files__row[aria-current] { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--stroke-mark) var(--accent); }", "ChangedFiles' current row");
+if (!css.includes(".pc-files__item")) css = swap(css, ".pc-files__letter {", `.pc-files__item { display: flex; align-items: center; gap: 2px; padding-left: 8px; }
+.pc-files__item > .pc-files__row { flex: 1; min-width: 0; }
+.pc-files__row[aria-disabled="true"] { cursor: default; color: var(--faint); }
+.pc-files__path.pc-files__path--own { display: flex; direction: ltr; }
+.pc-files__letter {`, "ChangedFiles' letter");
+if (!css.includes(".pc-diff__none")) css = swap(css, ".pc-diff__word {", ".pc-diff__none { padding: 12px; background: var(--bg); color: var(--muted); font: 13px/1.5 var(--font-sans); }\n.pc-diff__word {", "Diff's words");
+if (!css.includes(".pc-editor--grow")) css = swap(css, ".pc-editor__text {", `.pc-editor--grow { overflow: visible; min-width: max(100%, max-content); }
+.pc-editor--grow .pc-editor__gutter { position: sticky; left: 0; z-index: 1; }
+.pc-editor__pane { position: relative; min-width: 0; }
+.pc-editor__colour { margin: 0; padding: 10px var(--space-4) 10px 12px; font: 13px/20px var(--font-mono); white-space: pre; tab-size: 2; color: var(--text); }
+.pc-editor__colour::after { content: " "; }
+.pc-editor__pane > .pc-editor__text { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; color: transparent; caret-color: var(--text); }
+.pc-editor__pane--plain > .pc-editor__text { color: var(--text); }
+.pc-editor__pane--plain > .pc-editor__colour { visibility: hidden; }
+.pc-editor__mark { position: absolute; left: 0; right: 0; height: 20px; background: var(--accent-soft); border-left: var(--stroke-mark) solid var(--accent); pointer-events: none; }
+.pc-editor__mark ~ .pc-editor__gutter { background: none; }
+.pc-editor__mark ~ * { position: relative; }
+.pc-editor__text {`, "CodeEditor's text");
+if (!css.includes(".pc-term__tabwrap")) css = swap(css, ".pc-term__cwd {", `.pc-term__tabwrap { display: inline-flex; align-items: center; flex: none; border-bottom: var(--stroke-mark) solid transparent; }
+.pc-term__tabwrap[data-on] { background: var(--surface-2); border-bottom-color: var(--accent); }
+.pc-term__tabwrap > .pc-term__tab { border-bottom: 0; background: none; }
+.pc-term__screen { position: relative; flex: 1; min-height: 120px; display: flex; flex-direction: column; }
+.pc-term__cwd {`, "Terminal's cwd");
 writeFileSync(cssAt, css);
 console.log(`parts.tsx: ${tsx.split("\n").length} lines; parts.css: ${css.split("\n").length} lines.`);
