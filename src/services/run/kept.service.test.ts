@@ -7,7 +7,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("kept");
 const { leftBy, LEFT_BY_FAILURE, closeRun, replyingTo, letGoOf, youStopped, stoppedBeforeItClosed, cardLapsed, lapsedRun } = await import("./kept.service.ts");
-const { OpJournal, OPS_DIR, JOURNAL_KEEP_DAYS, markCampClosing, pruneJournals } = await import("./oplog.service.ts");
+const { OpJournal, OPS_DIR, JOURNAL_KEEP_DAYS, markCampClosing, pruneJournals, upTime } = await import("./oplog.service.ts");
 const { RunStore, RUNS_DIR, runsSettled } = await import("../../stores/runstore.store.ts");
 const { saveBoard, boardLeftBy } = await import("../../stores/planboard.store.ts");
 const { carryOn, pickUpFrom, stoppedByYou } = await import("../../stores/runchain.store.ts");
@@ -100,6 +100,8 @@ test("a run you had stopped that the outpost went down under before it closed is
   assert.deepEqual(found("t-kill", "k1", pickUpFrom("t-kill", "k1")), { transcript: true, call: true, board: true });
   utimesSync(journal, old, old);
   pruneJournals();
+  assert.equal(existsSync(journal), true, "the keeping time is counted on the outpost's own clock, which a file's date doesn't move");
+  pruneJournals(Date.now(), upTime() + (JOURNAL_KEEP_DAYS + 1) * 24 * 3600_000);
   assert.equal(existsSync(journal), false, "left alone, the journal goes after the keeping time, as a stopped run's does");
 
   await cutOff("t-kill2", "k2", "broke-off");

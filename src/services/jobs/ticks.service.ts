@@ -5,7 +5,7 @@ import { emit } from "../run/events.service.js";
 import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
 import { campClosing } from "../run/oplog.service.js";
 import { claimSlot } from "./jobs.service.js";
-import { dueJobs, runJob, claimScheduler, holderText, returnSlot, schedulerOwner, toInbox } from "./scheduler.service.js";
+import { dueJobs, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, schedulerOwner, toInbox } from "./scheduler.service.js";
 import { IDLE_FOR, lastAsked, nightDue, nightFailure, runNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
@@ -61,6 +61,7 @@ function jobTick() {
     if (campClosing()) return; // nothing is handed out to a queue that won't start it
     if (!claimScheduler("ui")) { standingBy(); return; } // `npm run watch` already has the jobs
     standingFor = null;
+    handBackLeftSlot(); // a background watcher died part-way through a job: it runs once more here
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) continue;
       const claim = claimSlot(due.name);

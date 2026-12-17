@@ -326,3 +326,115 @@ test("a trigger whose source fails backs off, up to half an hour, and a good rea
   assert.equal(kept().lastError, undefined);
   assert.equal(pollDue(kept(), Date.parse(kept().lastPoll!) + SLOW_POLL_MS), true);
 });
+
+// ---------- GitHub and Jira triggers: an item counts as seen once its run has started ----------
+// (hardening area 2: U5, UW1, F2, F4.) A Jira board as a stand-in, each ticket with when it last changed.
+const { cleanTrigger, pullItems, MAX_TRIES } = await import("./triggers.service.ts");
+const { addLink } = await import("../projects/links.service.ts");
+type Ticket = { id: string; updated?: string };
+let tickets: Ticket[] = [];
+let jiraDown = false;
+let pulls: any[] = [];
+const board2 = {
+  ...sources,
+  jiraTickets: async () => { if (jiraDown) throw new Error("Jira didn't answer"); return tickets.map((k) => ({ id: k.id, title: k.id, url: `https://x.atlassian.net/browse/${k.id}`, body: "", jira: k.id, ...(k.updated ? { updated: k.updated } : {}) })); },
+  githubPulls: async (_link: string, describe: boolean, since?: (n: number) => string | undefined) => pullItems(pulls, describe, since),
+};
+const jira = (more: Record<string, unknown> = {}) => { tickets = []; jiraDown = false; saveTriggers([{ name: "tickets", kind: "jira", task: "Fix it.", enabled: true, created: day(1), primed: true, seen: [], ...more } as any]); };
+const look = async (hand?: (i: { id: string }) => Promise<unknown>) => (await pollTrigger(kept(), board2, hand)).map((i) => i.id);
+
+test("U5: an item whose start throws isn't seen: the card says so, and a later look tries it again", async () => {
+  jira();
+  tickets = [{ id: "APP-1" }];
+  let calls = 0;
+  await look(async () => { calls++; throw new Error("the queue is full"); });
+  assert.equal(calls, 1);
+  assert.deepEqual(kept().seen ?? [], [], "not seen: it never started");
+  assert.match(kept().lastError ?? "", /Couldn't start APP-1 \(try 1 of 3\): the queue is full/);
+  assert.deepEqual(await look(async () => { calls++; }), ["APP-1"], "tried again, and started");
+  assert.equal(calls, 2);
+  assert.deepEqual(kept().seen, ["APP-1"]);
+  assert.equal(kept().lastError, undefined);
+  assert.equal(kept().tries, undefined);
+  assert.deepEqual(await look(async () => { calls++; }), [], "and never twice");
+  assert.equal(calls, 2);
+});
+
+test("U5: an item that never starts is given up on after a few tries, and said", async () => {
+  jira();
+  tickets = [{ id: "APP-2" }, { id: "APP-3" }];
+  const handed: string[] = [];
+  const hand = async (i: { id: string }) => { handed.push(i.id); if (i.id === "APP-2") throw new Error("no"); };
+  for (let n = 0; n < MAX_TRIES; n++) await look(hand);
+  assert.deepEqual(handed, ["APP-2", "APP-3", "APP-2", "APP-2"], "the one that starts isn't held up by the one that doesn't");
+  assert.match(kept().lastError ?? "", /Gave up on APP-2 after 3 tries: no/);
+  assert.ok(kept().seen?.includes("APP-2"), "given up on: it isn't tried every minute for ever");
+  await look(hand);
+  assert.equal(handed.length, 4);
+});
+
+test("UW1: an item still there isn't forgotten, however many newer ones have come and gone", async () => {
+  jira({ seen: ["APP-0", ...Array.from({ length: 499 }, (_, n) => `OLD-${n}`)] });
+  tickets = [{ id: "APP-0" }];
+  for (let n = 0; n < 5; n++) {
+    tickets = [{ id: "APP-0" }, { id: `NEW-${n}` }];
+    assert.deepEqual(await look(async () => {}), [`NEW-${n}`]);
+  }
+  assert.ok(kept().seen!.length <= 500, "still kept to its size");
+  assert.ok(kept().seen!.includes("APP-0"), "the one still open is kept");
+  assert.deepEqual(await look(async () => {}), [], "so it isn't started a second time");
+});
+
+test("F2: what arrives after a trigger is made but before its first good look starts work; what was there before doesn't", async () => {
+  const made = cleanTrigger({ name: "tickets", kind: "jira", task: "Fix it." });
+  assert.ok(!("error" in made));
+  if ("error" in made) return;
+  const before = new Date(Date.parse(made.created) - 60_000).toISOString(), after = new Date(Date.parse(made.created) + 8_000).toISOString();
+  saveTriggers([made]);
+  jiraDown = true;
+  tickets = [{ id: "APP-1", updated: before }, { id: "APP-2", updated: after }, { id: "APP-3" }];
+  assert.deepEqual(await look(async () => {}), []);
+  assert.ok(kept().lastError);
+  jiraDown = false;
+  assert.deepEqual(await look(async () => {}), ["APP-2"], "the first look that works starts what came since the trigger was made");
+  assert.deepEqual((kept().seen ?? []).sort(), ["APP-1", "APP-2", "APP-3"]);
+  assert.deepEqual(await look(async () => {}), []);
+
+  // Turned back on: what came while it was off is noted, what comes after is started.
+  setTriggerEnabled("tickets", false);
+  setTriggerEnabled("tickets", true);
+  const on = kept().since!;
+  tickets = [...tickets, { id: "APP-4", updated: new Date(Date.parse(on) - 1000).toISOString() }, { id: "APP-5", updated: new Date(Date.parse(on) + 1000).toISOString() }];
+  assert.deepEqual(await look(async () => {}), ["APP-5"]);
+});
+
+// A pull request as pulls.service.ts reads it: what's waiting (said), and the latest of what others said (heard).
+const said = (who: string, when: string, text: string, kind: "review" | "comment" | "line" = "comment") => ({ who, when, kind, text });
+const pull = (more: Record<string, unknown> = {}) => ({ url: "https://github.com/acme/web/pull/7", number: 7, repo: "acme/web", link: "web", title: "Open button", branch: "mp-544", head: "aaa111aaa111aaa",
+  state: "OPEN", draft: false, created: day(1), review: null, conflicts: false, failing: [], pending: 0, said: [], unresolved: 0, earlier: 0, heard: [], rounds: 1, mark: "", ...more });
+
+test("F4: feedback followed by a push before the outpost reads it still starts a run, once", async () => {
+  const repo = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "outpost-f4-"));
+  const link = addLink(repo, "read");
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString(); // GitHub's times, around now
+  const c1 = said("ben", at(-3_600_000), "Rename the button.");
+  saveTriggers([{ name: "my-prs", kind: "github-pr", task: "Address it.", enabled: true, created: day(1), link: link.name, primed: true, seen: [] } as any]);
+  // Looked at once with nothing new waiting: what it has read so far is kept.
+  pulls = [pull({ heard: [c1], earlier: 1 })];
+  assert.deepEqual(await look(async () => {}), []);
+  // A comment, then a push, both between two looks: it isn't in `said` (made before the push), so there's no mark.
+  const c3 = said("ben", at(1000), "Also the colour.");
+  pulls = [pull({ heard: [c1, c3], earlier: 2 })];
+  const [item] = await pollTrigger(kept(), board2, async () => {});
+  assert.ok(item, "it starts a run");
+  assert.match(item.body, /Also the colour\./);
+  assert.doesNotMatch(item.body, /Rename the button\./, "what it had read before isn't brought again");
+  assert.deepEqual(await look(async () => {}), [], "and once");
+  // New feedback after that starts work as before (by its mark), and isn't brought twice either.
+  const c4 = said("ben", at(2000), "Thanks, one more.");
+  pulls = [pull({ heard: [c1, c3, c4], said: [c4], earlier: 2, mark: "m4" })];
+  assert.deepEqual(await look(async () => {}), ["#7@m4"]);
+  pulls = [pull({ heard: [c1, c3, c4], earlier: 3 })];
+  assert.deepEqual(await look(async () => {}), [], "pushed after: nothing new");
+  saveTriggers([]);
+});

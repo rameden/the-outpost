@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -364,4 +364,56 @@ test("a digest cut between two merged in the same second: the one not shown is r
   assert.deepEqual(shown.slice().sort((a, b) => a - b), prs.map((p) => p.number), "each shown once, none skipped");
   assert.equal(s.studyMark(project.id)?.since, T);
   assert.equal(s.studyMark(project.id)?.shownAtMark, undefined);
+});
+
+// ---------- What else happens while a study is out asking ----------
+// A study waits on GitHub and a model for a while. What lands on the record meanwhile is kept.
+const gate = () => { let open!: () => void; const shut = new Promise<void>((r) => { open = r; }); return { shut, open }; };
+const twoSay = (a: number, b: number, at: (n: number) => string) => [
+  pr(a, at(0), { comments: [say(user("ines"), "Name each migration by the date it was written.")] }),
+  pr(b, at(1), { comments: [say(user("omar"), "Migrations are named by date here, like the others.")] }),
+];
+
+test("a second study of the same project while one is under way waits for it and says so, and nothing is read or asked twice", async () => {
+  const project = c.addProject({ name: "Twice at once", links: [addLink(repoDir).name] });
+  let fetched = 0, asked = 0;
+  const g = gate();
+  const fetch = async () => { fetched++; return answer(twoSay(40, 41, (n) => `2026-12-0${n + 1}T10:00:00Z`)); };
+  const ask = async () => { asked++; await g.shut; return JSON.stringify([{ rule: "Name each migration by its date", comments: ["c1", "c2"] }]); };
+  const first = s.studyPullRequests(project.id, { fetch, ask });
+  while (!asked) await new Promise((r) => setImmediate(r));
+  const second = s.studyPullRequests(project.id, { fetch, ask });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetched, 1, "the second hasn't gone to GitHub");
+  g.open();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(asked, 1, "the model was asked once");
+  assert.equal(a.proposed.length, 1);
+  assert.match(b.says, /already under way/);
+  assert.match(b.says, /1 rule put forward/, "and it tells what that study found");
+  assert.equal(s.studyMark(project.id)?.prs, 2, "the pull requests were counted once");
+});
+
+test("a study that lands on the record while this one is asking (another outpost process) isn't written over", async () => {
+  const project = c.addProject({ name: "Two writers", links: [addLink(repoDir).name] });
+  const ask = async () => {
+    // Meanwhile another process finished a study of this project, further along, and put a rule forward.
+    const all = JSON.parse(readFileSync(s.PR_STUDY_PATH, "utf8") || "{}");
+    all[project.id] = { repo: "acme/widgets", since: "2026-12-12T10:00:00Z", studied: "2026-12-12T11:00:00Z", prs: 5, proposed: ["Keep the changelog newest first"], backing: [] };
+    writeFileSync(s.PR_STUDY_PATH, JSON.stringify(all));
+    return JSON.stringify([{ rule: "Name each migration by its date", comments: ["c1", "c2"] }]);
+  };
+  const r = await s.studyPullRequests(project.id, { fetch: async () => answer(twoSay(50, 51, (n) => `2026-12-0${n + 1}T10:00:00Z`)), ask });
+  assert.equal(r.proposed.length, 1);
+  const m = s.studyMark(project.id)!;
+  assert.deepEqual(m.proposed.sort(), ["Keep the changelog newest first", "Name each migration by its date"], "what both put forward is remembered, so neither comes back");
+  assert.equal(m.since, "2026-12-12T10:00:00Z", "the mark doesn't go back");
+});
+
+test("a study that fails says it's a failure, and the weekly job's brief doesn't let it pass as nothing new", async () => {
+  const said = String(await s.studyPullRequestsTool.run!({}));
+  assert.match(said, /^PR study didn't run: /);
+  assert.match(said, /failed/i);
+  assert.match(said, /not .*NOTHING_NEW|NOTHING_NEW.*not/);
+  assert.match(s.studyJobTask("Widgets"), /didn't run[\s\S]*not NOTHING_NEW|only when the study ran/);
 });

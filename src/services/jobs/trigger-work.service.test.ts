@@ -130,3 +130,28 @@ test("a forced call (Check now) during an ordinary pass makes the rerun forced",
   await Promise.all([first, a, b]);
   assert.deepEqual(seen, [false, true]);
 });
+
+// ---------- U6: a trigger set to work in a new worktree never works in your checkout ----------
+test("U6: when the worktree can't be made, the item fails (to be tried again) and nothing runs in the linked folder", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { addLink } = await import("../projects/links.service.ts");
+  const { pause, resume } = await import("../../stores/pause.store.ts");
+  const { queuedWork } = await import("../run/queue.service.ts");
+  const { startFromTrigger } = await import("./trigger-work.service.ts");
+  const notGit = mkdtempSync(join(tmpdir(), "outpost-u6-"));
+  const link = addLink(notGit, "write");
+  pause("test: nothing starts");
+  try {
+    const t = { name: "issues", kind: "github-issue" as const, task: "Fix it.", enabled: true, created: new Date().toISOString(), link: link.name, label: "crew", worktree: true };
+    await assert.rejects(() => startFromTrigger(t, { id: "#1", title: "Broken", url: "u", body: "" }), /no worktree could be made/, "not a repository it can make one of");
+    // A repository where making the worktree itself fails (nothing committed: there's no HEAD to start it from).
+    const { execFileSync } = await import("node:child_process");
+    const empty = mkdtempSync(join(tmpdir(), "outpost-u6-git-"));
+    execFileSync("git", ["init", "-q"], { cwd: empty });
+    const repo = addLink(empty, "write");
+    await assert.rejects(() => startFromTrigger({ ...t, link: repo.name }, { id: "#2", title: "Broken", url: "u", body: "" }));
+    assert.equal(queuedWork().length, 0, "nothing was put on the queue to run in the linked folder");
+  } finally { resume(); }
+});

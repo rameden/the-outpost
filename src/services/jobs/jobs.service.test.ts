@@ -2,11 +2,14 @@
 // otherwise, so every job written before the setting) or the same conversation each run.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { existsSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("jobs-service");
-const { saveJobs, loadJobs, jobExtras, saveJobByHand, scheduleJob, describeJobs, sameConversation, JOBS_PATH } = await import("./jobs.service.ts");
+const { saveJobs, loadJobs, jobExtras, saveJobByHand, scheduleJob, describeJobs, sameConversation, JOBS_PATH, JOBS_LOCK } = await import("./jobs.service.ts");
 const { setAsker } = await import("../run/ask.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
@@ -61,4 +64,68 @@ test("schedule_job takes the setting, and the card says so", async () => {
   assert.equal(cards.length, 2, "turned down before you're asked");
   const def = scheduleJob.def as { input_schema: { properties: Record<string, { enum?: string[] }> } };
   assert.deepEqual(def.input_schema.properties.conversation?.enum, ["each", "same"]);
+});
+
+// ---------- Two processes writing camp/jobs.json (D2-g) ----------
+// Mission control and the watcher are separate processes: each read-change-write of the file
+// must see the other's last change, or one of them puts back what the other just changed.
+const writer = `
+import { existsSync, writeFileSync } from "node:fs";
+const { saveJobByHand } = await import(process.env.JOBS_MODULE);
+const [tag, n] = [process.argv[2], Number(process.argv[3])];
+writeFileSync("ready-" + tag, "");
+while (!existsSync("go")) await new Promise((r) => setTimeout(r, 2));
+for (let i = 0; i < n; i++) {
+  const saved = saveJobByHand({ name: tag + "-" + i, schedule: "every 1h", task: "Count." });
+  if ("error" in saved) throw new Error(saved.error);
+}
+`;
+function runWriter(tag: string, n: number) {
+  const child = spawn(process.execPath, ["--import", "tsx", "writer.mjs", tag, String(n)], {
+    cwd: process.cwd(), env: { ...process.env, JOBS_MODULE: pathToFileURL(resolve(import.meta.dirname, "jobs.service.ts")).href }, stdio: ["ignore", "ignore", "pipe"],
+  });
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  return { done: new Promise<void>((ok, fail) => child.on("exit", (code) => (code === 0 ? ok() : fail(new Error(`writer ${tag} exited ${code}: ${err.slice(-2000)}`))))) };
+}
+
+test("two processes saving jobs at once both keep every change", async () => {
+  writeFileSync("writer.mjs", writer);
+  rmSync("go", { force: true });
+  const n = 60;
+  const a = runWriter("a", n), b = runWriter("b", n);
+  while (!existsSync("ready-a") || !existsSync("ready-b")) await new Promise((r) => setTimeout(r, 10));
+  writeFileSync("go", "");
+  await Promise.all([a.done, b.done]);
+  const names = new Set(loadJobs().map((j) => j.name));
+  const lost = [...Array(n).keys()].flatMap((i) => [`a-${i}`, `b-${i}`]).filter((x) => !names.has(x));
+  assert.deepEqual(lost, [], "no job one process saved was put back by the other");
+});
+
+test("a lock left behind by a process that has ended is taken over", () => {
+  const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+  writeFileSync(JOBS_LOCK, `${gone.stdout} left-behind\n`);
+  const t = performance.now();
+  assert.ok(!("error" in saveJobByHand({ name: "after-crash", schedule: "every 1h", task: "x" })));
+  assert.ok(performance.now() - t < 1_000, "not waited out");
+  assert.ok(held("after-crash"));
+  assert.ok(!existsSync(JOBS_LOCK), "let go once the write is done");
+});
+
+test("a lock held far longer than any write is taken over, even if its pid is alive", () => {
+  writeFileSync(JOBS_LOCK, `${process.ppid} stuck\n`);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(JOBS_LOCK, old, old);
+  assert.ok(!("error" in saveJobByHand({ name: "after-stuck", schedule: "every 1h", task: "x" })));
+  assert.ok(held("after-stuck"));
+});
+
+// ---------- D2-f: an edit keeps what a watch job has looked at ----------
+test("saving a watch job by hand keeps how far it has looked, unless what it watches changed", () => {
+  saveJobByHand({ name: "w", schedule: "every 1h", task: "Read the notes.", watch: ["notes"] });
+  saveJobs(loadJobs().map((j) => ({ ...j, lastRun: "2026-12-01T00:00:00.000Z", seenUpTo: "2026-12-01T00:00:00.000Z" })));
+  saveJobByHand({ name: "w", schedule: "every 2h", task: "Read the notes, briefly.", watch: ["notes"] });
+  assert.equal(held("w").seenUpTo, "2026-12-01T00:00:00.000Z");
+  saveJobByHand({ name: "w", schedule: "every 2h", task: "Read the notes, briefly.", watch: ["notes", "docs"] });
+  assert.equal(held("w").seenUpTo, undefined, "something new to watch is looked at from the start");
 });

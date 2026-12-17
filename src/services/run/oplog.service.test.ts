@@ -6,7 +6,7 @@ import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("oplog");
-const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, endRunsOf, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
+const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, endRunsOf, OPS_DIR, JOURNAL_KEEP_DAYS, upTime } = await import("./oplog.service.ts");
 const { runShell, rl } = await import("../../tools/tools.tool.ts");
 after(() => { markCampClosing(false); rl.close(); });
 // The outpost-closing flag is put back after every test: left set by one that failed part-way, every
@@ -107,7 +107,7 @@ test("two quests that both broke off are both picked up, and both are closed whe
   assert.equal(existsSync(journalOf("t2:scribe")), false);
 });
 
-test("a run you stopped stays open for its Resume, but its journal isn't kept for ever: it goes once it has sat untouched for the keeping time", () => {
+test("a run you stopped stays open for its Resume, but its journal isn't kept for ever: it goes once it has sat untouched for the keeping time, on the outpost's clock", () => {
   const old = new Date(Date.now() - (JOURNAL_KEEP_DAYS + 1) * 86_400_000);
   // One that broke off part-way through its changes is what a reply picks up from, however long after.
   ran("t-brk:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon();
@@ -118,7 +118,8 @@ test("a run you stopped stays open for its Resume, but its journal isn't kept fo
   assert.equal(pruneJournals().files, 0);
   utimesSync(journalOf("t-brk:scribe"), old, old);
   utimesSync(journalOf("t-stp:scribe"), old, old);
-  assert.equal(pruneJournals().files, 1);
+  assert.equal(pruneJournals().files, 0, "a file's date alone doesn't say the keeping time has passed");
+  assert.equal(pruneJournals(Date.now(), upTime() + (JOURNAL_KEEP_DAYS + 1) * 86_400_000).files, 1);
   assert.equal(existsSync(journalOf("t-brk:scribe")), true, "the one that broke off is never removed");
   assert.equal(existsSync(journalOf("t-stp:scribe")), false, "the one you stopped and never resumed is");
   // A journal holding both keeps both: the run that broke off still has something to hand on.
