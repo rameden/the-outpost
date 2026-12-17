@@ -7,6 +7,7 @@
 // jump, so a thousand events applied at once don't send a thousand comets.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Segmented, Slider } from "../parts/parts.tsx";
 import type { FeedStore } from "../feed/store.ts";
 import { countAt, paceOf, realAt, type Reel } from "./replay.ts";
 
@@ -57,21 +58,19 @@ export function Timeline({ reel, store, time, onLeave }: { reel: Reel; store: Fe
   const marks = reel.marks.length > MARKS ? reel.marks.filter((m) => m.kind === "start").slice(-MARKS) : reel.marks;
   return (
     <section className="orb-reel" aria-label="Replay of the last day">
-      <button type="button" className="orb-tool" aria-label={playing ? "Pause the replay" : "Play the replay"} title={playing ? "Pause" : "Play"} onClick={() => play(!playing)}>{playing ? "❚❚" : "▶"}</button>
+      <Button small icon={playing ? "pause" : "play"} aria-label={playing ? "Pause the replay" : "Play the replay"} title={playing ? "Pause" : "Play"} onClick={() => play(!playing)} />
       <div className="orb-reel-line">
-        <input type="range" min={0} max={reel.span} step={100} value={pos} aria-label="Where in the day" aria-valuetext={shown}
-          onChange={(ev) => seek(Number(ev.target.value), true)} />
+        <Slider min={0} max={reel.span} step={100} value={pos} label="Where in the day" format={() => shown} hideValue onChange={(to) => seek(to, true)} />
         <div className="orb-reel-marks" aria-hidden="true">
           {marks.map((m, i) => <i key={i} className={`m-${m.kind}`} title={m.label} style={{ left: `${((m.at / reel.span) * 100).toFixed(2)}%` }} />)}
         </div>
       </div>
       <time>{shown}</time>
-      <div className="orb-reel-speed" role="group" aria-label="How fast it plays">
-        {SPEEDS.map((x) => (
-          <button key={x} type="button" className="orb-tool worded" aria-pressed={speed === x} onClick={() => { at.speed = x; setSpeed(x); }}>{x === 0.5 ? "½×" : `${x}×`}</button>
-        ))}
-      </div>
-      <button type="button" className="orb-btn" onClick={onLeave}>Back to now</button>
+      <span className="orb-reel-speed">
+        <Segmented label="How fast it plays" value={String(speed)} options={SPEEDS.map((x) => ({ value: String(x), label: x === 0.5 ? "½×" : `${x}×` }))}
+          onChange={(v) => { at.speed = Number(v); setSpeed(Number(v)); }} />
+      </span>
+      <Button small onClick={onLeave}>Back to now</Button>
     </section>
   );
 }

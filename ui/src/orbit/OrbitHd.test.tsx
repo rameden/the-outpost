@@ -166,7 +166,7 @@ test("one world can be made your own from its panel, and stays yours through a r
   fireEvent.click(screen.getByRole("button", { name: "HD" }));
   pass(4000);
   const panel = within(screen.getByRole("complementary", { name: "What Scout is doing" }));
-  expect(panel.getByText("Make Scout's world")).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: /Make Scout's world/ })); // (folded away until it's wanted)
   const scouts = () => drawn.at(-1)!.planets[0], scribes = () => drawn.at(-1)!.planets[1];
   const look = (p: HdFrame["planets"][number]) => [p.seed, p.radius, p.tilt, p.scale, ...p.p, JSON.stringify(p.ring), p.moons.filter((m) => m.own).length].join();
   // (The Scout's satellites: the specks within a couple of its radii.)
@@ -208,6 +208,7 @@ test("one world can be made your own from its panel, and stays yours through a r
   fireEvent.keyDown(again.view, { key: "2" });
   pass(60);
   expect(look(scouts())).toBe(kept); // (still yours)
+  fireEvent.click(screen.getByRole("button", { name: /Make Scout's world/ }));
   fireEvent.click(screen.getByRole("button", { name: "Put it back" }));
   pass(60);
   expect(look(scouts())).toBe(asMade);
@@ -222,6 +223,7 @@ test("anyone's can be made a station or a cluster of asteroids from their panel,
   const scouts = () => drawn.at(-1)!.planets[0];
   expect(scouts().kind).toBe(0);
   expect(scouts().rocks).toBeUndefined();
+  fireEvent.click(screen.getByRole("button", { name: /Make Scout's world/ })); // (folded away until it's wanted)
   const kinds = () => within(within(screen.getByRole("complementary", { name: "What Scout is doing" })).getByRole("group", { name: "What it is" }));
   fireEvent.click(kinds().getByRole("button", { name: "Asteroids" }));
   pass(60);

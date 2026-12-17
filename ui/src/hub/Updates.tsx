@@ -6,7 +6,7 @@
 // Where it can, the panel offers a restart at any time too: on an always-on machine reached
 // from another one, it's the way to start Outpost again without going to that machine.
 
-import { Icon } from "../components/bits.tsx";
+import { Button, Count, IconButton, Pill } from "../parts/parts.tsx";
 import { plural } from "../utils/format.ts";
 import { ago } from "./ago.ts";
 import type { Updates } from "./hooks/useUpdates.ts";
@@ -16,11 +16,11 @@ export function UpdatesButton({ u, pressed, onClick }: { u: Updates; pressed: bo
   const s = u.status;
   const waiting = s && !s.blocked && !s.restart ? s.behind : 0;
   return (
-    <button type="button" className="con-tool worded" aria-pressed={pressed} onClick={onClick}
+    <Button small aria-pressed={pressed} onClick={onClick}
       title={s?.restart ? "Outpost was updated: restart it to use the new code" : waiting ? `${waiting} ${plural(waiting, "update")} to Outpost` : "Look for updates to Outpost"}>
       Updates
-      {s?.restart ? <span className="pill live">restart</span> : waiting ? <span className="pill live">{waiting}</span> : null}
-    </button>
+      {s?.restart ? <Pill tone="live">restart</Pill> : waiting ? <Count needs>{waiting}</Count> : null}
+    </Button>
   );
 }
 
@@ -41,7 +41,7 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
     <aside className="con-panel hub-updates" aria-label="Updates">
       <header>
         <h3>Updates</h3>
-        <button type="button" className="con-tool" title="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+        <IconButton icon="x" label="Close" title="Close (Esc)" onClick={onClose} />
       </header>
       <div className="con-panel-body" aria-live="polite">
         {!s ? <p className="con-text" role="status">Looking for updates…</p> : <>
@@ -73,12 +73,12 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
       </div>
       <footer>
         {s?.restart && s.canRestart ? (
-          <button type="button" className="btn primary" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</button>
+          <Button variant="primary" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>
         ) : (<>
-          <button type="button" className="btn primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" ? "Updating…" : "Update"}</button>
-          {s?.canRestart && <button type="button" className="btn" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</button>}
+          <Button variant="primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" ? "Updating…" : "Update"}</Button>
+          {s?.canRestart && <Button disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>}
         </>)}
-        <button type="button" className="btn" disabled={u.busy !== null} onClick={() => void u.check(true)}>{u.busy === "checking" ? "Looking…" : "Look again"}</button>
+        <Button disabled={u.busy !== null} onClick={() => void u.check(true)}>{u.busy === "checking" ? "Looking…" : "Look again"}</Button>
       </footer>
     </aside>
   );

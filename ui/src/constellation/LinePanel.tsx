@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
 import { Icon } from "../components/bits.tsx";
+import { Button, IconButton, LinkButton } from "../parts/parts.tsx";
 import { cx, date, dayOrText, plural, when } from "../utils/format.ts";
 import type { GraphEdge, GraphNode, Why } from "../types/camp.ts";
 import { PrSource } from "../components/PrSource.tsx";
@@ -64,17 +65,17 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
       <header>
         <span className="con-dot" aria-hidden="true" />
         <h3>{node.emoji && <span className="con-emoji" aria-hidden="true">{node.emoji}</span>}{node.place}</h3>
-        <button type="button" className="con-tool" title="Close (Esc)" aria-label="Close this line" onClick={onClose}><Icon name="x" /></button>
+        <IconButton icon="x" label="Close this line" title="Close (Esc)" onClick={onClose} />
       </header>
       <div className="con-panel-body">
         <p className="con-text">{node.pinned && <span className="con-pinned" title="Pinned: it's in every prompt"><Icon name="pin" /> Pinned</span>}{node.text}</p>
         <dl className="con-facts">
           {node.date && <><dt>Kept</dt><dd>{dayOrText(node.date)}</dd></>}
           <dt>From</dt>
-          <dd>{o ? <>{HOW[o.how] ?? o.how}{o.source && <>, from <PrSource source={o.source} /></>}{o.thread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => onOpenConversation(o.thread!)}>{o.title || "a conversation"}</button></>}</> : "not on record (written before origins were kept, or by hand)"}</dd>
+          <dd>{o ? <>{HOW[o.how] ?? o.how}{o.source && <>, from <PrSource source={o.source} /></>}{o.thread && <>, in <LinkButton icon={false} inherit title="Open that conversation" onClick={() => onOpenConversation(o.thread!)}>{o.title || "a conversation"}</LinkButton></>}</> : "not on record (written before origins were kept, or by hand)"}</dd>
           <dt>Used</dt>
           <dd>{node.recalls
-            ? <>Recalled {node.recalls} {plural(node.recalls, "time")}, last on {day(node.lastRecalled!)}{node.lastThread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => onOpenConversation(node.lastThread!.id)}>{node.lastThread.title || "a conversation"}</button></>}</>
+            ? <>Recalled {node.recalls} {plural(node.recalls, "time")}, last on {day(node.lastRecalled!)}{node.lastThread && <>, in <LinkButton icon={false} inherit title="Open that conversation" onClick={() => onOpenConversation(node.lastThread!.id)}>{node.lastThread.title || "a conversation"}</LinkButton></>}</>
             : "Not recalled yet"}</dd>
         </dl>
 
@@ -82,9 +83,9 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
           <section className="con-merge" aria-label="Merge with another line">
             <p><b>Merge with which line?</b> Pick another star in {node.place}, or one from this list. A draft of the one line is written for you to approve: nothing changes until you do.</p>
             {others.length
-              ? <ul className="con-list">{others.map((n) => <li key={n.id}><button type="button" onClick={() => onPick(n)}>{n.text}</button></li>)}</ul>
+              ? <ul className="con-list">{others.map((n) => <li key={n.id}><Button className="con-row" onClick={() => onPick(n)}>{n.text}</Button></li>)}</ul>
               : <p className="con-quiet">There's no other line in {node.place} to merge it with.</p>}
-            <button type="button" className="btn" onClick={() => onMerge(null)}>Cancel</button>
+            <Button onClick={() => onMerge(null)}>Cancel</Button>
           </section>
         )}
         {merge?.step === "drafting" && <p className="con-merge" role="status">Drafting the one line…</p>}
@@ -92,7 +93,7 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
           <section className="con-merge" role="status">
             <p><b>Drafted, and waiting for you.</b> Nothing has changed yet: approve it on the Memory page and it takes both lines' place.</p>
             <p className="con-draft">{merge.text}</p>
-            <button type="button" className="btn primary" onClick={onOpenMemory}>Review it</button>
+            <Button variant="primary" onClick={onOpenMemory}>Review it</Button>
           </section>
         )}
         {merge?.step === "failed" && <p className="con-error" role="alert">{merge.error}</p>}
@@ -106,19 +107,19 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
                 <li key={`${h.time}${i}`}>
                   <time dateTime={h.time}>{when(h.time)}</time>
                   <span>{USED[h.how] ?? h.how}{h.score !== undefined && <small title="How strongly it matched"> · {h.score}</small>}</span>
-                  {h.thread && <button type="button" className="linkish" title="Open that conversation" onClick={() => onOpenConversation(h.thread!)}>{h.title || "a conversation"}</button>}
+                  {h.thread && <LinkButton icon={false} inherit title="Open that conversation" onClick={() => onOpenConversation(h.thread!)}>{h.title || "a conversation"}</LinkButton>}
                 </li>
               ))}</ol>}
-          {alike.length > 0 && <><h4>Lines like it</h4><ul className="con-list">{alike.map((n) => <li key={n.id}><button type="button" onClick={() => onSelect(n.id)}>{n.text}<small>{n.where === node.where ? "" : n.place}</small></button></li>)}</ul></>}
-          {together.length > 0 && <><h4>Used with it</h4><ul className="con-list">{together.map((n) => <li key={n.id}><button type="button" onClick={() => onSelect(n.id)}>{n.text}<small>{n.where === node.where ? "" : n.place}</small></button></li>)}</ul></>}
+          {alike.length > 0 && <><h4>Lines like it</h4><ul className="con-list">{alike.map((n) => <li key={n.id}><Button className="con-row" onClick={() => onSelect(n.id)}>{n.text}<small>{n.where === node.where ? "" : n.place}</small></Button></li>)}</ul></>}
+          {together.length > 0 && <><h4>Used with it</h4><ul className="con-list">{together.map((n) => <li key={n.id}><Button className="con-row" onClick={() => onSelect(n.id)}>{n.text}<small>{n.where === node.where ? "" : n.place}</small></Button></li>)}</ul></>}
         </>}
       </div>
       <footer>
         {/* The note about you is edited as written: a camp-wide rule is made from another place's line. */}
-        {drafted ? <span className="con-drafted" role="status">A rule is drafted. <button type="button" className="linkish" onClick={onOpenMemory}>Approve it on the Memory page</button></span>
-          : node.kind !== "about" && <button type="button" className="btn" disabled={!!busy} title="Draft a rule from this line, to edit and approve. A rule is loaded in every prompt." onClick={makeRule}>{busy === "rule" ? "Drafting…" : "Make a rule"}</button>}
-        <button type="button" className="btn" disabled={!!busy || merge?.step === "drafting"} aria-pressed={picking} onClick={() => onMerge(picking ? null : { step: "pick" })}>Merge with…</button>
-        <button type="button" className="btn danger" disabled={!!busy} onClick={forget}>Forget</button>
+        {drafted ? <span className="con-drafted" role="status">A rule is drafted. <LinkButton icon={false} inherit onClick={onOpenMemory}>Approve it on the Memory page</LinkButton></span>
+          : node.kind !== "about" && <Button disabled={!!busy} title="Draft a rule from this line, to edit and approve. A rule is loaded in every prompt." onClick={makeRule}>{busy === "rule" ? "Drafting…" : "Make a rule"}</Button>}
+        <Button disabled={!!busy || merge?.step === "drafting"} aria-pressed={picking} onClick={() => onMerge(picking ? null : { step: "pick" })}>Merge with…</Button>
+        <Button variant="danger" disabled={!!busy} onClick={forget}>Forget</Button>
       </footer>
     </aside>
   );

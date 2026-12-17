@@ -7,20 +7,28 @@ import { MINE, RING_USUAL, STATION, WORLD, anotherMoon, asKind, middle, worldsFo
 afterEach(cleanup);
 const [scoutsWorld, station] = worldsFor(0, [{ id: "scout", color: [0.5, 0.7, 0.4] }, { id: "artificer", color: [0.9, 0.6, 0.4] }]);
 
-function show(world = scoutsWorld, changed = false) {
+// It's folded away to begin with (the catalog's Disclosure, which hides what's in it): unfold opens it, as a click on its line does.
+const unfold = () => fireEvent.click(screen.getByRole("button", { expanded: false }));
+function show(world = scoutsWorld, changed = false, folded = false) {
   const on = { onChange: vi.fn<(c: Custom) => void>(), onRoll: vi.fn(), onReset: vi.fn() };
   const r = render(<WorldMaker name={world === station ? "Artificer" : "Scout"} world={world} changed={changed} {...on} />);
+  if (!folded) unfold();
   return { ...r, ...on, last: () => on.onChange.mock.calls.at(-1)![0] };
 }
 const slide = (name: string, to: number) => fireEvent.change(screen.getByRole("slider", { name }), { target: { value: String(to) } });
 
 test("it's folded away until it's wanted, and says which sort of world this is", () => {
-  const { container } = show();
-  const fold = container.querySelector("details.orb-make")!;
-  expect(fold.hasAttribute("open")).toBe(false);
-  expect(fold.querySelector("summary")!.textContent).toBe("Make Scout's worldtemperate");
+  show(scoutsWorld, false, true);
+  const fold = screen.getByRole("button", { name: /Make Scout's world/ });
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("slider", { name: "Sea" })).toBe(null);
+  expect(fold.textContent).toBe("\u25B8Make Scout's worldtemperate");
+  fireEvent.click(fold);
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("slider", { name: "Sea" })).toBeTruthy();
   cleanup();
-  expect(show(scoutsWorld, true).container.querySelector("summary")!.textContent).toContain("temperate, made your own");
+  show(scoutsWorld, true, true);
+  expect(screen.getByRole("button", { name: /Make Scout's world/ }).textContent).toContain("temperate, made your own");
 });
 
 test("rings are switched on and off, and widened; moons and satellites are added and taken away one at a time", () => {
@@ -94,7 +102,7 @@ test("rolling this one again and putting it back are theirs to ask for; there's 
 
 test("the Artificer's is a station, and is built: spokes, a second ring, how big the ring, how long the wings; no seas, rings or moons", () => {
   const { container, last } = show(station);
-  expect(container.querySelector("summary")!.textContent).toBe("Build Artificer's stationa station");
+  expect(container.querySelector(".pc-disc__head")!.textContent).toBe("\u25B8Build Artificer's stationa station");
   expect(screen.queryByRole("slider", { name: "Sea" })).toBe(null);
   expect(screen.queryByRole("group", { name: "Moons" })).toBe(null);
   expect(screen.queryByRole("switch", { name: "Rings" })).toBe(null);
@@ -129,7 +137,7 @@ test("what it is can be changed: anyone's can be a planet, a station or asteroid
 test("a cluster of asteroids is set up: how many rocks, how far spread, how big the main one, how rough; no seas, rings or moons", () => {
   const cluster = { ...asKind(scoutsWorld, MINE), p: [6, 1.2, 0.58, 0.26] as [number, number, number, number] };
   const { container, last } = show(cluster, true);
-  expect(container.querySelector("summary")!.textContent).toBe("Set up Scout's mining clusterasteroids");
+  expect(container.querySelector(".pc-disc__head")!.textContent).toBe("\u25B8Set up Scout's mining clusterasteroids");
   expect(within(screen.getByRole("group", { name: "What it is" })).getByRole("button", { name: "Asteroids" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.queryByRole("slider", { name: "Sea" })).toBe(null);
   expect(screen.queryByRole("switch", { name: "Rings" })).toBe(null);
@@ -153,6 +161,7 @@ test("satellites are a number to choose, unless the camp knows what the crew mem
   unmount();
   const on = { onChange: vi.fn<(c: Custom) => void>(), onRoll: vi.fn(), onReset: vi.fn() };
   const { rerender } = render(<WorldMaker name="Scout" world={scoutsWorld} changed={false} kit={3} {...on} />);
+  unfold();
   expect(screen.getByText("Satellites: 3, one for each skill and connector it has.")).toBeTruthy();
   expect(screen.queryByRole("group", { name: "Satellites" })).toBeNull();
   rerender(<WorldMaker name="Scout" world={scoutsWorld} changed={false} kit={0} {...on} />);
