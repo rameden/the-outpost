@@ -5,7 +5,7 @@ import { leadName, money, nameNow } from "../utils/format.ts";
 import { w, a as an } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { tryIt } from "../components/StatusLine.tsx";
-import { Button, Input, Select, SettingRow, SettingsNote, Toggle } from "../parts/parts.tsx";
+import { Button, Input, LinkButton, Select, SettingRow, SettingsNote, Toggle } from "../parts/parts.tsx";
 
 export function Limits({ S, refresh, onOpenModels }: { S: CampState; refresh: () => void; onOpenModels?: () => void }) {
   const sub = S.runtime === "claude-code";
@@ -58,7 +58,7 @@ export function Limits({ S, refresh, onOpenModels }: { S: CampState; refresh: ()
         const all = S.settings.reviewers ?? [];
         const can = all.filter((r) => r.approved);
         const not = all.filter((r) => !r.approved);
-        const models = onOpenModels ? <Button variant="quiet" small onClick={onOpenModels}>Settings → Models</Button> : "Settings → Models";
+        const models = onOpenModels ? <LinkButton inherit icon={false} onClick={onOpenModels}>Settings → Models</LinkButton> : "Settings → Models";
         return (
           <SettingRow label="Who may stand in as the reviewer" wide>
             {!all.length ? <SettingsNote>No other provider is connected. Connect one, or switch on a runner, under {models}.</SettingsNote> : <>

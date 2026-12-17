@@ -32,14 +32,16 @@ export function Uploads({ S, refresh }: { S: CampState; refresh: () => void }) {
   return (
     <>
       <SettingRow label="Uploads" wide help={<>Files you attach are kept in <code>camp/uploads</code>{u ? <>: {u.files} {u.files === 1 ? "file" : "files"}, {mb(u.bytes)}</> : null}. One is only ever deleted when it's at least a day old and nothing uses it any more: no conversation in your history, no project's pinned reference, no wiki page. Deleting is for good.</>}>
+        <div className="pc-setrow__form">
         <Select aria-label="Delete unused uploads automatically" value={keep ?? ""} onChange={(ev) => tryIt(() => api("/api/uploads/keep", { days: ev.target.value ? Number(ev.target.value) : null }), refresh)}>
           <option value="">Keep them all</option>
           <option value="30">Delete unused ones after 30 days</option>
           <option value="90">Delete unused ones after 90 days</option>
           <option value="365">Delete unused ones after a year</option>
           {keep && ![30, 90, 365].includes(keep) && <option value={keep}>Delete unused ones after {keep} days</option>}
-        </Select>{" "}
+        </Select>
         <Button small disabled={!n || busy} onClick={() => { setSaid(""); setAsking(true); }}>{n ? `Delete ${n} unused now…` : "Nothing unused to delete"}</Button>
+        </div>
         {said && <span className="meta" role="status"> {said}</span>}
       </SettingRow>
       <SettingRow label="Bug reports" wide help={<>Reports recorded in the browser, or sent in to it, are kept in <code>camp/bugreports</code>. {REPORT_KEEPING}</>}>

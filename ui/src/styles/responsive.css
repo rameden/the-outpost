@@ -30,6 +30,7 @@
   /* The message box is 15px, and iOS zooms the page in when a field under 16px is focused. */
   .mi { font-size: 16px; }
   .top-chips { flex: 1; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .top-chips > .pc-btn { flex: none; white-space: nowrap; }
   /* The crew wraps onto as many lines as it needs and never scrolls sideways: a chip is as wide as
      what it says (a name, and a status while there is one), up to the whole line. */
   .pc-crewbar__list--slim { padding: 8px 12px; }
@@ -42,11 +43,17 @@
   .exp-ask { max-width: 92%; }
   .browsing { margin-left: 0; width: 100%; }
 }
+/* A strip of tabs wider than a phone scrolls sideways in place, as the page's old tabs did, where it
+   would otherwise widen the whole page (Activity's six). */
+@media (max-width: 640px) { .pc-tabs { overflow-x: auto; scrollbar-width: none; } .pc-tabs > * { flex: none; } }
 /* Narrow: the history (New conversation, Projects, Tickets, the list) is a drawer behind one Menu
    bar, shut until asked (History.tsx), instead of a strip that takes half the screen. */
 .hist-narrow-toggle, .hist-scrim { display: none; }
 @media (max-width: 860px) {
-  .app .side-drawer { display: block; }
+  /* (a drawer that slides in over the page, Notes or Files, fills its zone top to bottom; the history's
+     wrapper is in the stack, where a height of 100% means its own) */
+  .app .side-drawer { display: block; height: 100%; }
+  .app .side-drawer > :not(.zone-rail) { height: 100%; }
   .side-drawer > .zone-rail.open { display: none; }
   /* Drawn like the other zones' bars on the stack (.zone.collapsed > .zone-rail). */
   .hist-narrow-toggle { display: flex; justify-content: flex-start; width: 100%; padding: 6px 16px; border-radius: 0; background: var(--surface); font: 600 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; }

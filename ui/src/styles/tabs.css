@@ -28,7 +28,9 @@
 .mem-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* A card waiting on you and Settings → Memory's plates: the body is a stack, the boxes fill it. */
 .mem-card, .mem-switches { display: grid; gap: var(--space-2); }
-.mem-switches .pc-hint { margin: calc(-1 * var(--space-1)) 0 var(--space-2) var(--space-6); }
+/* Settings → Memory: its plates stand apart, one under another. */
+.pc-settings__body > .pc-plate + :is(.pc-plate, [role="group"]) { margin-top: var(--space-3); }
+.mem-switches > .pc-toggle + .pc-hint { margin: calc(-1 * var(--space-1)) 0 var(--space-2) var(--space-6); }
 .mem-switches .pc-field { margin-top: var(--space-2); }
 .mem-card .pc-input, .mem-draft, .mem-about, .rule-edit .pc-input { width: 100%; box-sizing: border-box; resize: vertical; }
 .mem-care { display: grid; gap: 4px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
@@ -241,7 +243,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 .mem-rail { display: grid; gap: 4px; position: sticky; top: 8px; }
 .mem-rail-you { font-size: 11px; font-weight: 600; color: var(--muted); }
 /* The Memory page's rail (MemoryRail.tsx) is a NavList: a place's picture, its name, and how full it is. */
-.mem-rail .pc-nav .avatar { width: 22px; height: 22px; font-size: 13px; flex: none; }
+.mem-rail .pc-nav .avatar { display: inline-grid; vertical-align: middle; margin-right: 8px; width: 22px; height: 22px; font-size: 13px; }
 .mem-rail .pc-nav .avatar .icon { width: 13px; height: 13px; color: var(--muted); }
 .mem-near { color: var(--accent); }
 .mem-over { color: var(--bad); font-weight: 600; }
@@ -260,6 +262,9 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 /* A narrow window: the crew is a row of avatars across the top. */
 @media (max-width: 760px) {
   .mem-crew { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .mem-rail { position: static; grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding-bottom: 4px; }
+  .mem-rail { position: static; display: flex; align-items: center; gap: 4px 10px; overflow-x: auto; padding-bottom: 4px; }
+  .mem-rail > * { flex: none; margin: 0; }
+  .mem-rail .pc-nav { display: flex; flex-direction: row; gap: 2px; }
+  .mem-rail .pc-nav > li { flex: none; }
 }
 

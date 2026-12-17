@@ -84,6 +84,11 @@ a.su-key:hover { text-decoration: underline; }
   gap: 14px;
 }
 .su-park { width: 260px; }
+/* A phone: the tools take a row of their own and wrap, where they ran off the right edge. */
+@media (max-width: 640px) {
+  .su-top-tools { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; justify-content: flex-end; gap: 8px 14px; }
+  .su-park { flex: 1 1 140px; width: auto; min-width: 0; }
+}
 .su-top-tools .pc-btn[aria-pressed="true"] { padding: 3px 9px; border: 2px solid var(--accent); }
 
 /* ---------- People manager popover ---------- */
@@ -526,7 +531,12 @@ a.su-key:hover { text-decoration: underline; }
 }
 .su-stop em.su-need { color: var(--accent-deep); }
 .su-stop em.su-flag { color: var(--bad); }
+/* The parking lot is placed by its right edge: where the route has room, centred on its point of the
+   line (about 56px is half of it); in a narrow window, held inside the route in place of running off it. */
 .su-stop.su-lot-stop {
+  left: auto;
+  right: max(8px, calc(100% - var(--su-lot, 92.8%) - 56px));
+  transform: translateY(-50%);
   width: auto;
   height: 34px;
   padding: 0 11px;

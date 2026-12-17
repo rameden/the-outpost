@@ -55,7 +55,10 @@ function CalendarPicker() {
   const shown = list?.calendars.filter((c) => c.shown).map((c) => c.id) ?? [];
   return (
     <>
-      <Button ref={button} small aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>Calendars</Button>
+      {/* (the first time, the list is still being read as the panel opens, so the keyboard stays on the
+          button: Escape there shuts the panel too, as it does from inside it) */}
+      <Button ref={button} small aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}
+        onKeyDown={(ev) => { if (open && ev.key === "Escape") { ev.stopPropagation(); setOpen(false); } }}>Calendars</Button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={button} placement="bottom-end" plate role="group" label="Calendars the week shows" className="home-week-cals-menu">
           {error && <div className="meta bad" role="alert">{error}</div>}
           {!list ? !error && <Skeleton label="Reading your calendars"><Bone w="80%" /><Bone w="65%" /><Bone w="72%" /></Skeleton> : <>

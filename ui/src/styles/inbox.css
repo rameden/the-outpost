@@ -33,6 +33,6 @@
 .auto-on { color: var(--text); font-size: 13px; }
 .hist-mark { margin-left: auto; flex: none; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--accent); }
 .hist-mark + .hist-mark { margin-left: 6px; }
-.hist-mark.finished { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.hist-mark.finished { display: inline-block; vertical-align: middle; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .hist-mark.failed { color: var(--bad); }
 

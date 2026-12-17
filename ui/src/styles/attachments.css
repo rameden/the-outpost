@@ -17,6 +17,7 @@
 .fly-search { display: flex; align-items: center; gap: 10px; padding: 10px 12px 9px; border-bottom: 2px solid var(--border); color: var(--muted); }
 .fly-search:focus-within { border-bottom-color: var(--accent); }
 .fly-search input { flex: 1; min-width: 0; border: 0; background: none; font-size: 14px; }
+.pc-picklist__search input:not([type="checkbox"]):not([type="radio"]):focus-visible { outline: none; } /* its box draws the ring; outranks the general input rule */
 .fly-search input:not([type="checkbox"]):not([type="radio"]):focus-visible { outline: none; box-shadow: none; } /* the amber line under the search row is its focus mark; outranks the general input rule */
 .fly > .menu-label { padding: 10px 12px 4px; }
 .fly-list { max-height: 264px; overflow: auto; display: grid; padding: 0 6px 6px 0; }
