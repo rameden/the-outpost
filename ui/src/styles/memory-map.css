@@ -85,7 +85,7 @@
 .con-foot { position: absolute; left: 20px; right: 20px; bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; pointer-events: none; font: 12.5px/1.4 var(--font-sans); color: var(--muted); }
 .con-foot p { margin: 0; }
 .con-since { order: -1; flex-basis: 100%; }
-.con-hint { margin-left: auto; }
+.con-foot .con-hint { margin-left: auto; }
 .con-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0; list-style: none; }
 .con-key li { display: inline-flex; align-items: center; gap: 6px; }
 .con-key svg { flex: none; height: 16px; width: auto; overflow: visible; }

@@ -4,6 +4,30 @@
    sun and planets, the top bar, the panel and the key. Only what those don't cover is here.
    --k is how far the chart is scaled, so names stay the same size on the page. */
 .hub-sky { position: absolute; inset: 0; display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
+/* The memory map follows its catalog screen now (memory-map.css): floating panels, a key in one row,
+   warmer greys. The chart isn't one of the catalog's screens, so what it had of the map's top bar,
+   key and panel is kept here as it was. */
+.constellation.hub { --surface: #0a0d15; --surface-2: #141a28; --border: #262e3e; --border-strong: #3d485e; --muted: #98a0b2; --faint: #7f889b; --accent-ink: #1b1308; --bad: #e88468; }
+.hub .con-top { align-items: flex-start; padding: 14px 16px; }
+.hub .con-title p { margin: 2px 0 0; }
+.hub .con-tools .pc-btn { flex: none; min-width: 32px; height: 32px; justify-content: center; white-space: nowrap; }
+.hub .con-foot { right: 16px; bottom: 12px; display: grid; gap: 5px; justify-items: start; font-size: 12px; line-height: inherit; }
+.hub .con-foot p { max-width: 560px; }
+.hub .con-foot .con-hint { margin-left: 0; color: var(--faint); }
+.hub .con-key { gap: 4px 16px; }
+.hub .con-panel { gap: 0; padding: 0; background: var(--surface); border-color: var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
+@media (min-width: 761px) { .hub .con-panel { right: 14px; bottom: 14px; max-width: calc(100% - 28px); } }
+.hub .con-panel > header { padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
+.hub .con-panel > header h3 { font-family: inherit; font-size: 14px; line-height: inherit; }
+.hub .con-panel-body { margin: 0; padding: 14px 16px; }
+.hub .con-text { line-height: 1.5; }
+.hub .con-quiet { color: var(--faint); }
+.con-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.con-facts dt { color: var(--faint); }
+.con-facts dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.hub .con-panel > footer { align-items: stretch; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.hub .con-panel > footer .pc-btn--danger { margin-left: auto; }
+.hub .con-panel > footer .pc-btn[aria-pressed="true"] { padding: 6px 13px; }
 .hub .con-title h1 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 20px/1.2 var(--sans); }
 .hub .con-title h1 .outpost-mark { width: 24px; height: 24px; } /* the logo's mark (OutpostLogo.tsx), before the name */
 .hub-far { opacity: .4; }

@@ -57,7 +57,9 @@ a.su-key:hover { text-decoration: underline; }
   flex: none;
   display: flex;
   align-items: center;
-  gap: 14px;
+  /* Too narrow for one row, the tools go under the title. */
+  flex-wrap: wrap;
+  gap: 8px 14px;
   padding: 12px 22px;
   border-bottom: var(--stroke-hair) solid var(--border);
   background: var(--surface);
