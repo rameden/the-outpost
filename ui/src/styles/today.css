@@ -135,7 +135,7 @@ button.home-card-title::after { content: ""; position: absolute; inset: 0; borde
 .home-held-actions { display: flex; gap: 6px; flex: none; margin-top: 2px; }
 .home-held .home-last-title { text-align: left; }
 .home-held .home-last-title:hover { color: var(--accent); }
-.home-held .ask-body { margin-top: 6px; font-size: 13px; }
+.home-held-plan { margin-top: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .home-line-title { color: var(--text); font-size: 14px; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.home-line-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .home-line-out { flex: none; display: inline-flex; color: var(--muted); padding: 4px; border-radius: var(--radius-xs); }

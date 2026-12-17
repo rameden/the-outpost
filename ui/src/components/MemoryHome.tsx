@@ -38,7 +38,7 @@ export function MemoryHome({ S, tab, member, page, setView, refresh, mapFull = f
   if (page) return <WikiHome S={S} open={page} onOpen={open} refresh={refresh} />; // a page being read or written takes the whole page
   const lines = (S.memory ?? []).reduce((n, p) => n + p.lines.length, 0);
   return (
-    <div className={cx("feed proj-page memory-page", tab === "map" && "on-map")}>
+    <div className={cx("feed pc-dock-feed proj-page memory-page", tab === "map" && "on-map")}>
       <header className="proj-head">
         <div>
           <h2>Memory</h2>

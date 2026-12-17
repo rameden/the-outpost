@@ -1,16 +1,11 @@
 /* ---------- Mission feed ---------- */
 .mission { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; isolation: isolate; } /* (isolate: Today's sky sits behind the page, inside it) */
-/* The thread runs to the bottom of the pane and scrolls under the message box, which floats over
-   it (.dock). Its bottom padding is the dock's height (--dock-h, kept by Dock.tsx) plus a gap, so
-   the last lines can always be scrolled clear of the box.
-   scrollbar-gutter: the scrollbar's width is kept free on both sides, so the cards sit exactly
-   in the middle, in line with the box, whether or not there's anything to scroll. */
-.feed { flex: 1; min-height: 0; overflow: auto; padding: 20px clamp(16px, 3vw, 32px) calc(var(--dock-h, 0px) + 12px); display: flex; flex-direction: column; gap: 26px; scrollbar-gutter: stable both-edges; }
-/* The foot of the pane: work that's waiting, a line of status, the message box. It floats over the
-   thread. Only its own pieces take clicks: the thread shows, and can be clicked, around them. */
-.dock { position: absolute; inset: auto 0 0 0; z-index: 5; display: flex; flex-direction: column; pointer-events: none; }
-.dock > * { flex: none; }
-.dock .waiting-row, .dock .pc-waiting, .dock .status-line > *, .dock .pc-findings, .dock .composer > *, .dock .zone-broken { pointer-events: auto; }
+/* The thread runs to the bottom of the pane and scrolls under the message box, which floats over it:
+   the catalog's Dock (styles/parts.css), which keeps its height in --dock-h on the pane. Every page's
+   scroller is the catalog's pc-dock-feed, whose bottom padding reads it, so the last lines can always
+   be scrolled clear of the box; .feed is the app's own name for the same element. */
+/* A piece of the dock that broke (ErrorBoundary.tsx) still takes its Try again. */
+.pc-dock .zone-broken { pointer-events: auto; }
 /* A card that's scrolled out of view isn't laid out until it comes near: a long conversation
    costs what's on screen, not everything in it, when the page changes width. (The browser keeps
    each card's last real height, so the scrollbar holds its place.) */
@@ -117,9 +112,6 @@
 .browsing-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
 .browsing-says { font-size: 13px; color: var(--muted); }
 .browsing-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-/* A line that couldn't be drawn (components/ErrorBoundary.tsx). The run's own notices are the catalog's Notice. */
-.notice { font-size: 13px; color: var(--muted); padding-left: 40px; font-style: italic; }
-
 /* A file the crew wrote: a card under the message, set in from the avatars like the tool lines. */
 .artifact {
   display: flex; align-items: center; gap: 12px; margin-left: 40px; width: min(440px, calc(100% - 40px));

@@ -65,7 +65,25 @@ test("it opens with the chosen model's provider unfolded; the default takes you 
   expect(label().getAttribute("aria-label")).toBe("Model for this conversation: groq:gone");
   await openMenu();
   expect(screen.getByRole("radio", { checked: true }).textContent).toBe("groq:gone (not available right now)");
-  fireEvent.keyDown(document, { key: "Escape" });
+  // Escape, from where the keyboard is (the chosen line), shuts it and puts the keyboard back on the label.
+  expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(label());
+  // From the label too, while the list is open.
+  await openMenu();
+  label().focus();
+  fireEvent.keyDown(label(), { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a press outside shuts the menu; a press on the label shuts it too", async () => {
+  render(<><ChatModel S={S} picked={undefined} onPick={() => {}} /><p>elsewhere</p></>);
+  await openMenu();
+  fireEvent.pointerDown(screen.getByText("elsewhere"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await openMenu();
+  fireEvent.click(label());
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 

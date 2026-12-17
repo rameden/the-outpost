@@ -1,7 +1,7 @@
 /* The Side panel: questions asked on the side of a conversation (feed/Side.tsx). It sits beside
    the conversation, which gives up the room for it; on a narrow page it lies over it instead. */
 .mission.side-open { padding-right: min(380px, 42%); }
-.mission.side-open > .dock { right: min(380px, 42%); } /* (the message box floats over the thread: it gives up the same room) */
+.mission.side-open > .pc-dock { right: min(380px, 42%); } /* (the message box floats over the thread: it gives up the same room) */
 .side-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 42%); z-index: 6; display: flex; flex-direction: column; min-height: 0;
   background: var(--surface); border-left: 1px solid var(--border); }
 .side-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 12px 10px 16px; border-bottom: 1px solid var(--border); }
@@ -30,6 +30,6 @@
 .side-ask { align-self: flex-start; margin-top: 6px; }
 @media (max-width: 900px) {
   .mission.side-open { padding-right: 0; }
-  .mission.side-open > .dock { right: 0; }
+  .mission.side-open > .pc-dock { right: 0; }
   .side-panel { width: 100%; border-left: 0; }
 }

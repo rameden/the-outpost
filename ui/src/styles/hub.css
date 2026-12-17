@@ -44,7 +44,7 @@
 .hub-purpose { font-size: 14px; color: var(--muted); white-space: pre-line; }
 .hub-next { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface) 86%, transparent); }
 .hub-next b { color: var(--text); font-weight: 600; }
-.hub-next .btn { margin-top: 4px; }
+.hub-next .pc-btn { margin-top: 4px; }
 @media (max-width: 760px) { .hub.has-panel .hub-about > p:first-child { display: none; } }
 @media (min-width: 761px) { .hub.has-panel .con-foot { right: 400px; } }
 @media (max-width: 760px) { .hub .con-panel { height: 50%; } .hub.has-panel .con-foot { display: none; } }

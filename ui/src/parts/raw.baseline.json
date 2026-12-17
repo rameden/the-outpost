@@ -17,31 +17,16 @@
  "components/TicketWizard.tsx": {
   "button": 4
  },
- "components/TicketsPage.tsx": {
-  "button": 2
- },
- "components/bits.tsx": {
-  "button": 2
- },
- "components/modal.fixtures.tsx": {
-  "button": 1
- },
  "egg/Sortie.tsx": {
   "button": 1
  },
  "finds/Finds.tsx": {
   "button": 1
  },
- "panels/Connectors.tsx": {
-  "details": 1
- },
  "scenes/GroundControls.tsx": {
   "button": 1
  },
  "standup/OpenWork.tsx": {
-  "button": 1
- },
- "standup/ParkingLot.tsx": {
   "button": 1
  },
  "standup/Route.tsx": {

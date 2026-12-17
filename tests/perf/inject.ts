@@ -15,7 +15,7 @@
 
 import { LAST_ROW } from "./seed.ts";
 
-export const COMPOSER = ".composer-box [contenteditable]:not([contenteditable='false'])";
+export const COMPOSER = ".pc-composer [contenteditable]:not([contenteditable='false'])";
 
 export const INJECT = String.raw`(() => {
   if (window.__perf) return;

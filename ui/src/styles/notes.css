@@ -87,9 +87,8 @@
 .zone[data-in="col"] > .side-drawer > .zone-rail.open { flex-direction: row; width: auto; padding: 5px 14px; border: 0; border-bottom: 1px solid var(--border); }
 .split.col > .zone:first-child:not(:last-child) > .side-drawer { flex-direction: column-reverse; }
 .split.col > .zone:first-child:not(:last-child) > .side-drawer > .zone-rail.open { border-bottom: 0; border-top: 1px solid var(--border); }
-.rail-main { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; cursor: inherit; }
-.rail-main > span { writing-mode: vertical-rl; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
-.rail-main > .icon { width: 15px; height: 15px; }
+/* Its name is the catalog's Rail, without a strip of its own: the rail around it is the strip. */
+.rail-main, .pc-rail.rail-main:hover { width: auto; padding: 0; border: 0; background: none; color: inherit; cursor: inherit; }
 .rail-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .zone[data-in="col"] > .side-drawer .rail-main { flex-direction: row; }
 .zone[data-in="col"] > .side-drawer .rail-main > span { writing-mode: horizontal-tb; }

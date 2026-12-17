@@ -37,7 +37,7 @@ export function Runner({ r, away, changed }: { r: RunnerState; away: boolean; ch
       {away && <p className="set-note" role="note">A runner is switched on only from the {w("camp")}'s own machine: open Settings → Models in a browser there.</p>}
       {r.on && (
         <>
-          <fieldset className="field" disabled={busy || away}>
+          <fieldset className="runner-ways" disabled={busy || away}>
             <legend>How it connects</legend>
             {r.ways.map((way) => (
               <Toggle key={way.id} kind="radio" name={`runner-${r.id}`} checked={r.connect === way.id} disabled={!way.available} onChange={() => void send("/api/runners/set", { id: r.id, connect: way.id })}

@@ -51,7 +51,7 @@ export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConver
   };
 
   return (
-    <div className="feed proj-page rate-page">
+    <div className="feed pc-dock-feed proj-page rate-page">
       <header className="proj-head">
         <div>
           <h2>To rate</h2>

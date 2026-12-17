@@ -452,6 +452,13 @@ tsx = swap(tsx, `? "Cut off again within minutes of being picked up, so it's lef
             : "The camp was restarted while this was running. It can carry on from what it had done."}`, `? \`Cut off again within minutes of being picked up, so it's left for you. Pick it up when whatever keeps restarting the \${pw.camp} is sorted out.\`
             : \`The \${pw.camp} was restarted while this was running. It can carry on from what it had done.\`}`, "CutOff's notes");
 
+// Dock: the box can be put away with what's in it still mounted (a page that isn't a conversation has no
+// message box, but what was being written in it is kept for when you come back).
+tsx = swap(tsx, "  composer?: React.ReactNode;\n  className?: string;\n}\n\n/** The pieces at the foot of a conversation",
+  "  composer?: React.ReactNode;\n  /** App patch (parts-sync.ts). The box is put away, and what's in it stays mounted. */\n  boxHidden?: boolean;\n  className?: string;\n}\n\n/** The pieces at the foot of a conversation", "Dock's props");
+tsx = swap(tsx, "export function Dock({ children, composer, className }: DockProps) {", "export function Dock({ children, composer, boxHidden, className }: DockProps) {", "Dock's signature");
+tsx = swap(tsx, '{composer && <div className="pc-dock__box">{composer}</div>}', '{composer && <div className="pc-dock__box" hidden={boxHidden}>{composer}</div>}', "Dock's box");
+
 // AskCard: the pack's words; an id (a notification scrolls to its card); a question asked in place of the
 // buttons before the answer goes (does this plan replace the one already waiting?); a plan drawn elsewhere
 // folded behind "The plan as it was written"; an answered command folded to one line; and the two answers

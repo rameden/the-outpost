@@ -35,7 +35,6 @@
 .lg-fold-in { min-height: 0; min-width: 0; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .lg-fold { transition: none; } }
 /* The feed's own cards, drawn inside a step, start where the step's lines do. */
-.lg-body .notice { padding-left: 0; }
 .lg-body .artifact { margin-left: 0; }
 /* A step that's on a page in the browser: the feed's own browsing row, under its lines. */
 .lg-body .browsing { margin-left: 0; width: min(520px, 100%); }

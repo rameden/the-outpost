@@ -25,7 +25,6 @@
 .wiki-embedded .wiki-search { width: 100%; max-width: 420px; margin: 0; box-sizing: border-box; }
 .wiki-embedded section + section { margin-top: 10px; }
 
-.composer[hidden] { display: none; } /* pages that aren't conversations have no message box */
 
 .wiki-edit { display: grid; gap: 14px; align-content: start; }
 .wiki-edit .wiki-text.pc-input { min-height: 320px; resize: vertical; }

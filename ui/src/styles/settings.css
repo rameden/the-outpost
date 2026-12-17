@@ -1,9 +1,9 @@
 /* ---------- Settings ---------- */
-.icon-btn { position: relative; }
-.icon-btn .badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
 /* Settings is the catalog's SettingsFrame (parts.css): a modal with its sections down the left. What a
    button in it couldn't do is said in a line that stays at the foot of the section as it scrolls. */
 .pc-settings__body > .status-line { position: sticky; bottom: 0; background: var(--bg); }
+/* How a runner connects (settings/Runners.tsx): a fieldset, so the whole set is off while a change is saved. */
+.runner-ways { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
 /* A setting is a row between hairlines, as the catalog's SettingsScreen draws it: its name in mono
    on the left, its control on the right with what it does under it. Where the two don't fit beside
    each other (a narrow window) the control goes under the name. */

@@ -43,7 +43,7 @@ export function WikiHome({ S, open, onOpen: setOpen, refresh, embedded }: { S: C
   if (open && writing === "edit") return <WikiEditor page={pages.find((p) => p.path === open) ?? { path: open, section: open.includes("/facts/") ? "facts" : "notes", summary: "", updated: "" }} onCancel={() => setWriting(null)} onSaved={saved} />;
   if (open) return <WikiRead path={open} known={pages.find((p) => p.path === open)} onBack={() => setOpen(null)} onEdit={() => setWriting("edit")} onRemoved={() => { refresh?.(); setOpen(null); }} />;
   return (
-    <div className={embedded ? "wiki-page wiki-embedded" : "feed proj-page wiki-page"}>
+    <div className={embedded ? "wiki-page wiki-embedded" : "feed pc-dock-feed proj-page wiki-page"}>
       <header className="proj-head">
         <div>
           {!embedded && <h2>Wiki</h2>}
@@ -110,7 +110,7 @@ function WikiEditor({ page, onCancel, onSaved }: { page?: Page; onCancel: () => 
     catch (e) { setError(errorText(e)); setBusy(false); }
   }
   return (
-    <form className="feed proj-page wiki-page wiki-edit" aria-label={page ? `Edit ${name}` : "A new wiki page"} onSubmit={save}>
+    <form className="feed pc-dock-feed proj-page wiki-page wiki-edit" aria-label={page ? `Edit ${name}` : "A new wiki page"} onSubmit={save}>
       <header className="proj-head">
         <div>
           <h2>{page ? <>Edit {name}</> : "A new wiki page"}</h2>
@@ -158,7 +158,7 @@ function WikiRead({ path, known, onBack, onEdit, onRemoved }: { path: string; kn
     return () => { gone = true; };
   }, [path]);
   return (
-    <div className="feed proj-page wiki-page">
+    <div className="feed pc-dock-feed proj-page wiki-page">
       <header className="proj-head">
         <div>
           <Breadcrumb label="Where this page is" items={[{ label: "Wiki", onClick: onBack }, { label: nameOf(path) }]} />

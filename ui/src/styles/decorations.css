@@ -228,9 +228,6 @@ button.chip:hover { background: var(--surface-2); color: var(--text); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
 .dot.live { background: var(--good); }
 .dot.warn { background: var(--bad); }
-.icon-btn { width: 30px; height: 30px; display: inline-grid; place-items: center; padding: 0; border: 0; background: none; border-radius: 8px; color: var(--muted); transition: background .12s, color .12s; }
-.icon-btn:hover { color: var(--text); background: var(--surface-2); }
-.icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 
 /* A decoration's drift (scenes/Ground.tsx): along the bottom of the window, and for some (Winter's
    snow) a cap along the top of the top bar, deeper each day of the season. Flat, square pixels, its

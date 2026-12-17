@@ -21,14 +21,6 @@
 .composer-after > .pc-menu__item > span:not(.pc-meta) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-after > .pc-menu__item > .pc-meta { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The queue of decisions waiting to start (its own name: .waiting alone also marks crew rows and members). */
-.waiting-list { display: grid; gap: 6px; padding: 8px clamp(16px, 3vw, 32px) 0; }
-.waiting-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: 13px; }
-.waiting-row.held { border: 2px solid var(--bad); padding: 7px 9px; }
-.waiting-row > .icon { width: 15px; height: 15px; color: var(--muted); flex: none; }
-.waiting-what { display: grid; min-width: 0; flex: 1; }
-.waiting-what .linkish { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.waiting-what small { color: var(--muted); }
 
 /* Queue | Steer: what Enter does while a run works. */
 

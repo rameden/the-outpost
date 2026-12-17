@@ -262,7 +262,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
 
   return (<>
     <HomeSky ref={sky} />
-    <div className="feed proj-page home" onScroll={(ev) => sky.current?.scrolled(ev.currentTarget.scrollTop)}>
+    <div className="feed pc-dock-feed proj-page home" onScroll={(ev) => sky.current?.scrolled(ev.currentTarget.scrollTop)}>
       <header className="home-hero">
         <div className="home-date">{weekday(now)}, {date(now)}<TrickOrTreat /></div>
         <h2>{greeting(now, home?.name)}</h2>
@@ -326,7 +326,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
                 <span className="home-line-text">
                   <LinkButton icon={false} inherit className="home-last-title" title="Open its conversation" onClick={() => setView({ kind: "conversation", id: h.conversation })}>{h.title}</LinkButton>
                   <span className="meta">{[h.steps ? `${h.steps} ${plural(h.steps, "step")}` : "", nameOf(h.project), `approved ${when(h.held)}`].filter(Boolean).join(" · ")}</span>
-                  <Disclosure summary="The plan"><div className="ask-body">{h.plan}</div></Disclosure>
+                  <Disclosure summary="The plan"><div className="home-held-plan">{h.plan}</div></Disclosure>
                 </span>
                 <span className="home-held-actions">
                   <Button small disabled={busy === `aside:${h.ask}`} aria-label={`Remove ${h.title}`} onClick={() => setRemoving(h)}>Remove</Button>
