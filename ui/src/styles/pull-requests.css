@@ -74,3 +74,6 @@ p.skilled-note--ok { color: var(--good); }
 .pulls-head { margin: 16px 0 8px; font-size: 14px; font-weight: 600; }
 .pulls-head .meta { font-weight: 400; }
 .pulls-page > .pulls-head:first-of-type { margin-top: 4px; }
+/* Commit and Open a pull request (feed/CommitDialog.tsx, PrDialog.tsx): the catalog's wide Dialog as its card draws them,
+   as tall as what's in them, not the wide kind's fixed 680px (its scroll and the page's edge still hold it). */
+.git-layer .pc-dialog--wide { height: auto; }

@@ -151,7 +151,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
 
   return (
     <Layer className="file-layer">
-      <Sheet modal width={1120} onClose={close} closeLabel="Close the file" closeTitle="Close (Esc)"
+      <Sheet modal width={1120} no="File" onClose={close} closeLabel="Close the file" closeTitle="Close (Esc)"
         title={<span title={file?.abs}>{ref}</span>}
         meta={file ? [language && highlighter ? language.name : null, sizeText(file.size), lines ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}` : null].filter((m): m is string => !!m) : undefined}
         actions={dirty ? <span className="file-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes" /> : undefined}
