@@ -8,7 +8,7 @@
 import { useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
-import { Banner, Button, Disclosure, Plate, PlateBody, SettingRow, Stamp, TimeInput, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, LinkButton, Plate, PlateBody, SettingRow, Stamp, TimeInput, Toggle } from "../parts/parts.tsx";
 import { leadName, nameNow, plural, weekRange, when } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 
@@ -70,8 +70,8 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
           <div className="unasked-more">
             {home.retros.map((r) => (
               <p className="pc-hint" key={`${r.project}:${r.week}`}>{r.name}, {weekRange(r.week)}: read {r.requests} {plural(r.requests, "request")} and {r.heard} reviewer {plural(r.heard, "comment")}, and proposed {r.proposed.length} {plural(r.proposed.length, "thing")} to keep.
-                {r.proposed.length > 0 && <> <Button variant="quiet" small onClick={() => onOpenSection("memory")}>Look them over</Button></>}
-                {r.skill && <> It drafted a how-to, <code>{r.skill}</code>, for work you kept asking for. <Button variant="quiet" small onClick={() => onOpenSection("skills")}>Review the draft</Button></>}</p>
+                {r.proposed.length > 0 && <> <LinkButton inherit icon={false} onClick={() => onOpenSection("memory")}>Look them over</LinkButton></>}
+                {r.skill && <> It drafted a how-to, <code>{r.skill}</code>, for work you kept asking for. <LinkButton inherit icon={false} onClick={() => onOpenSection("skills")}>Review the draft</LinkButton></>}</p>
             ))}
           </div>
         )}
@@ -114,7 +114,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
         )}
         {home.offers.map((o) => <OfferCard key={o.key} offer={o} onDone={() => { void load(); refresh(); }} />)}
         {!watching.length && !home.offers.length && <p className="pc-hint">No repository has one yet. The {w("camp")} offers it here once it sees you bringing review comments in by hand.</p>}
-        <p className="pc-hint">Change what a trigger says, or add one for issues, Jira tickets or Linear issues, under <Button variant="quiet" small onClick={() => onOpenSection("jobs")}>Scheduled jobs</Button>.</p>
+        <p className="pc-hint">Change what a trigger says, or add one for issues, Jira tickets or Linear issues, under <LinkButton inherit icon={false} onClick={() => onOpenSection("jobs")}>Scheduled jobs</LinkButton>.</p>
         <More>New review comments or a failed check carry on the conversation that did the work. Nobody is at the page when it fires, so it runs as a scheduled job does: its plan goes ahead, and nothing that would need your yes is done (no push, no reply or post on GitHub): it's said in the report. It can also have the {nameNow("Scribe")} redraft the description after each push, put in its report for you to post.</More>
       </SettingRow>
     </div>
@@ -137,7 +137,7 @@ export function AutomaticSummary({ S, onOpen }: { S: CampState; onOpen: () => vo
   const triggers = (S.triggers ?? []).filter((t) => t.kind === "github-pr" && t.enabled).length;
   return (
     <div className="unasked-page auto-summary">
-      <p className="panel-note">What the {w("camp")} does before you ask. The switches are in Settings. <Button variant="quiet" small onClick={onOpen}>Open Settings, Automatic work</Button></p>
+      <p className="panel-note">What the {w("camp")} does before you ask. The switches are in Settings. <LinkButton inherit icon={false} onClick={onOpen}>Open Settings, Automatic work</LinkButton></p>
       <ul className="auto-list" aria-label="Automatic work">
         {rows.map(([name, state, on]) => <li key={name}><b>{name}</b><span className={on ? "auto-on" : "meta"}>{state}</span></li>)}
         <li><b>Feedback on a pull request starts work</b><span className={triggers ? "auto-on" : "meta"}>{triggers ? `On for ${triggers} ${plural(triggers, "repository", "repositories")}` : "Off"}</span></li>

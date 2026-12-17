@@ -215,6 +215,23 @@ test("one world can be made your own from its panel, and stays yours through a r
   expect(localStorage.getItem("camp-orbit-custom")).toBe("{}");
 });
 
+test("turning HD off with the keyboard in the world maker leaves the keys with the view", () => {
+  const { view } = show();
+  fireEvent.keyDown(view, { key: "2" });
+  fireEvent.click(screen.getByRole("button", { name: "HD" }));
+  pass(4000);
+  const panel = within(screen.getByRole("complementary", { name: "What Scout is doing" }));
+  fireEvent.click(panel.getByRole("button", { name: /Make Scout's world/ }));
+  const more = panel.getByRole("button", { name: "One more: moons" });
+  more.focus();
+  expect(document.activeElement).toBe(more);
+  fireEvent.keyDown(more, { key: "h" }); // HD off: the maker, and the button in it, are gone
+  expect(screen.queryByRole("button", { name: "One more: moons" })).toBe(null);
+  expect(document.activeElement).toBe(view);
+  fireEvent.keyDown(document.activeElement!, { key: "h" }); // so the next key still reaches the view
+  expect(screen.getByRole("button", { name: "HD" }).getAttribute("aria-pressed")).toBe("true");
+});
+
 test("anyone's can be made a station or a cluster of asteroids from their panel, and stays that through a roll of its own", () => {
   const { view } = show();
   fireEvent.click(screen.getByRole("button", { name: "HD" }));
