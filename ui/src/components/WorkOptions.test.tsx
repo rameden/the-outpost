@@ -14,12 +14,12 @@ const repo = { link: "web", branch: "main", access: "write", worktrees: [wt("cam
 
 // The panel, read as text: each card's name and switch, then its rows (the chosen one ticked), or the line it shows instead.
 function panel() {
-  return [...document.querySelectorAll(".work-card")].map((c) => {
+  return [...document.querySelectorAll(".pc-workcard")].map((c) => {
     const sw = c.querySelector<HTMLInputElement>('[role="switch"]');
-    const rows = [...c.querySelectorAll(".work-choices > .work-row > label, .work-fixed, .work-card-note")].map((r) =>
+    const rows = [...c.querySelectorAll('[role="radiogroup"] > div > [role="radio"], .work-fixed, .pc-workcard__note')].map((r) =>
       r.matches(".work-fixed") ? [...r.children].map((e) => e.textContent).join(" ")
-        : r.matches(".work-card-note") ? r.textContent
-        : r.textContent!.trim() + (r.querySelector<HTMLInputElement>('input[type="radio"]')!.checked ? " ✓" : ""));
+        : r.matches(".pc-workcard__note") ? r.textContent
+        : r.textContent!.trim() + (r.getAttribute("aria-checked") === "true" ? " ✓" : ""));
     return [`${c.getAttribute("aria-label")}${sw ? (sw.checked ? " (on)" : " (off)") : ""}`, ...rows].join(" | ");
   });
 }

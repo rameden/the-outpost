@@ -2,7 +2,7 @@ import { useContext, useId } from "react";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { useReading } from "../hooks/useReading.ts";
 import { SPEEDS, player, readAloud, spoken } from "../services/readaloud.service.ts";
-import { Button, IconButton } from "../parts/parts.tsx";
+import { Banner, Button, IconButton } from "../parts/parts.tsx";
 
 
 // A button that reads some text aloud in your ElevenLabs voice. The reading itself is run from the
@@ -33,8 +33,7 @@ export function ReadingPlayer() {
   if (r.state === "idle") {
     return (
       <div className="player" role="region" aria-label="Reading aloud">
-        <span className="form-error" role="alert" title={r.error}>{r.error}</span>
-        <Button variant="quiet" small icon="x" aria-label="Dismiss" title="Dismiss" onClick={player.dismiss} />
+        <Banner tone="bad" title={<span title={r.error}>{r.error}</span>} onClose={player.dismiss} />
       </div>
     );
   }

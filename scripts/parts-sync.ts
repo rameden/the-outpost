@@ -667,6 +667,13 @@ tsx = swap(tsx, '<button type="button" className="pc-workcard__fold" aria-expand
   '<button type="button" className="pc-workcard__fold" aria-expanded={!!open} title={title} onClick={onFold}>{inner}', "WorkCard's fold");
 tsx = swap(tsx, ': <div className="pc-workcard__fold">{inner}</div>}', ': <div className="pc-workcard__fold" title={title}>{inner}</div>}', "WorkCard's head");
 tsx = swap(tsx, 'checked={on} role="switch" onChange={e => onUse(e.target.checked)}', 'checked={on} role="switch" title={useTitle} onChange={e => onUse(e.target.checked)}', "WorkCard's switch");
+// Pager (PC-63): the Changes view's two buttons say on hover which key does the same (k and j).
+tsx = swap(tsx, "  /** Names for the two buttons. Default Previous and Next. */\n  prevLabel?: string;\n  nextLabel?: string;\n}",
+  "  /** Names for the two buttons. Default Previous and Next. */\n  prevLabel?: string;\n  nextLabel?: string;\n  /** App patch (parts-sync.ts). A tooltip on each button, when it says more than the name: the key that does the same. */\n  prevTitle?: string;\n  nextTitle?: string;\n}", "Pager's props");
+tsx = swap(tsx, 'export function Pager({ page, pages, onPage, of, label = "Pages", prevLabel = "Previous", nextLabel = "Next" }: PagerProps) {',
+  'export function Pager({ page, pages, onPage, of, label = "Pages", prevLabel = "Previous", nextLabel = "Next", prevTitle, nextTitle }: PagerProps) {', "Pager's signature");
+tsx = swap(tsx, 'icon="chevronLeft" aria-label={prevLabel} disabled', 'icon="chevronLeft" aria-label={prevLabel} title={prevTitle} disabled', "Pager's previous button");
+tsx = swap(tsx, 'icon="chevronRight" aria-label={nextLabel} disabled', 'icon="chevronRight" aria-label={nextLabel} title={nextTitle} disabled', "Pager's next button");
 // FolderAdd (PC-106, for the project dialog): the pack's word in "What the crew can do in it".
 tsx = swap(tsx, "  choosing?: boolean;\n  onCancel?: () => void;\n}",
   "  choosing?: boolean;\n  onCancel?: () => void;\n  /** App patch (parts-sync.ts). The pack's words: { crew: \"staff\" }. */\n  words?: PackWords;\n}", "FolderAdd's props");

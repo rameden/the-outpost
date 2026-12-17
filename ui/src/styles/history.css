@@ -135,7 +135,10 @@
 .player-what { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 300px; margin-right: 6px; white-space: nowrap; }
 .player-what > b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .player-what > span { flex: none; color: var(--muted); font-size: 12px; }
-.player .form-error { margin: 0 6px 0 0; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A read that failed: the catalog's Banner in the player's place, at the bar's height, its words on one line. */
+.player:has(> .pc-banner) { padding: 0; border: 0; background: none; }
+.player > .pc-banner { height: 30px; max-width: 400px; padding-block: 0; border-radius: var(--radius-sm); }
+.player .pc-banner__body { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player > .pc-btn { flex: none; justify-content: center; min-width: 26px; height: 24px; padding: 0 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .player > .pc-btn:not(.pc-btn--icon) { min-width: 40px; margin-left: 3px; font-weight: 600; border-radius: var(--radius-xs); } /* the speed, as MediaControls has it */
 .player > .pc-btn--primary { margin: 0 2px; }
@@ -156,8 +159,7 @@
 .note-filed { display: inline-flex; gap: 4px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
 .note-filed .jira-key { font-size: 11px; }
 /* A question before something that costs something */
-.move-outposts { border: 0; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; } /* "Move to another outpost…" (MoveOutpost.tsx) */
-.move-outposts legend { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+.move-outposts { margin: 0 0 12px; } /* "Move to another outpost…" (MoveOutpost.tsx) */
 .conv-suggest { margin-left: auto; display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); white-space: nowrap; }
 
 .footprint ul { margin: 0 0 10px; padding-left: 18px; }

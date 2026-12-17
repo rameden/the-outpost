@@ -45,7 +45,7 @@ test("a crew member's Markdown output opens laid out to read: headings, a checkl
   await waitFor(() => expect(within(fly).getByRole("heading", { level: 1 }).textContent).toBe("MP-745: Share entire thread"));
   expect(gets[0]).toBe("/api/tree/file?link=%40camp&path=agents%2Fscribe%2Foutputs%2FMP-745-revised.md");
   // Front matter is a small table of its own, not a rule and a run-on line.
-  expect([...fly.querySelectorAll(".file-meta > div")].map((d) => d.textContent)).toEqual(["summaryShare the whole thread", "statusdraft"]);
+  expect([...fly.querySelectorAll(".file-page > dl > dt")].map((d) => `${d.textContent}${d.nextElementSibling!.textContent}`)).toEqual(["summaryShare the whole thread", "statusdraft"]);
   expect(within(fly).getByText("Web Link").tagName).toBe("STRONG");
   const boxes = within(fly).getAllByRole("checkbox") as HTMLInputElement[];
   expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([[true, true], [false, true]]);

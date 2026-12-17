@@ -12,7 +12,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api, errorText, storeGet, storeSet, termStreamUrl } from "../services/api.service.ts";
 import { cx, youActed } from "../utils/format.ts";
-import { Banner, Button, Chip, Confirm, EmptyState, Icon, IconButton, Terminal as TerminalFrame, type TerminalTab } from "../parts/parts.tsx";
+import { Banner, Button, Chip, CodeBlock, Confirm, EmptyState, Icon, IconButton, Terminal as TerminalFrame, type TerminalTab } from "../parts/parts.tsx";
 import { Layer } from "./Dialog.tsx";
 import type { TerminalInfo, TermAction } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
@@ -429,7 +429,7 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
             onNew={() => { const a = stopped.action; setStopped(null); void run(a, "new"); }}
             onHere={() => { const { action, tab } = stopped; setStopped(null); void lock(tab.id, false).then(() => run(action, "here")); }}>
             <p><b>{stopped.action.label}</b> wasn't run. You locked this terminal so quick actions don't type into it.</p>
-            <pre className="term-would"><code>{actionLine(stopped.action)}</code></pre>
+            <CodeBlock lang="Command" copyLabel="Copy the command">{actionLine(stopped.action)}</CodeBlock>
           </LockedWarning>
         )}
         {procShown

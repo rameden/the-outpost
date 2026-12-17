@@ -19,7 +19,7 @@ import { exportConversation } from "../feed/exportMarkdown.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, crewName, cx, when } from "../utils/format.ts";
 import { Drawer } from "./bits.tsx";
-import { Button, Count, EmptyState, Icon as PartIcon, Input, LinkButton, Menu, MenuItem, MenuLabel, MenuSeparator, NavItem, NavList, NavSection, Popover, Rail } from "../parts/parts.tsx";
+import { Button, Count, Dot, EmptyState, Icon as PartIcon, Input, LinkButton, Menu, MenuItem, MenuLabel, MenuSeparator, NavItem, NavList, NavSection, Popover, Rail } from "../parts/parts.tsx";
 import type { RailSide } from "./Zones.tsx";
 import type { CampState, Conversation, Footprint, History as HistoryData, Project } from "../types/camp.ts";
 import { FootprintList, footprintEmpty } from "./Footprint.tsx";
@@ -286,7 +286,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           onDragEnd: () => { setCarrying(null); setDropInto(null); } }}
         {...marks({ running: a?.running, needs: a?.needs, children: (c.via === "slack" || (!a?.needs && waits.get(c.id)?.length) || !a?.running) && <>
           {c.via === "slack" && <span className="hist-via" title="Started from Slack: answers are posted back in its Slack thread">Slack</span>}
-          {!a?.needs && waits.get(c.id)?.map((n) => <span key={n.key} className={cx("hist-mark", n.kind)} title={n.says}>{n.kind === "pr" ? "PR" : n.kind === "failed" ? "!" : "·"}</span>)}
+          {!a?.needs && waits.get(c.id)?.map((n) => <span key={n.key} className={cx("hist-mark", n.kind)} title={n.says}>{n.kind === "pr" ? "PR" : n.kind === "failed" ? "!" : <Dot color="var(--accent)" />}</span>)}
           {!a?.running && <span className="hist-age" aria-hidden="true">{age(c.updated)}</span>}
         </> })}
         after={<RowMenu label={`Options for ${c.title}`}>
