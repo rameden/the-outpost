@@ -60,21 +60,8 @@ export function refuse(ctx: Parameters<Handler>[1], text: string): string {
   ctx?.refused?.();
   return text;
 }
-// A journaled tool's answer for a call that failed and took no effect (the other end said no, or it
-// stopped before it sent anything). The journal has it as failed, so a run that picks the task up
-// runs it again rather than handing back this text.
-export function notDone(ctx: Parameters<Handler>[1], text: string): string {
-  ctx?.outcome?.("not_done");
-  return text;
-}
-// A journaled tool's answer for a call whose effect can't be told: the request went out and no
-// answer came back (a timeout, a connection dropped). The journal leaves it as started with no
-// outcome, so no run makes it again under its id without the crew checking first. The text should
-// say so: look before asking again.
-export function outcomeUnknown(ctx: Parameters<Handler>[1], text: string): string {
-  ctx?.outcome?.("unknown");
-  return text;
-}
+// A journaled tool's answer for a call that failed in words: did nothing (notDone) or can't tell (outcomeUnknown).
+export { notDone, outcomeUnknown } from "./outcome.js";
 // outputsOnly: a write_file that is kept to the agent's own outputs folder (it can't change a linked folder).
 // offered: whether a run that starts now is sent this tool at all (Figma only once it's linked, the
 // browser only where there's a Chrome). Asked once as a run starts, so its list never changes mid-run
