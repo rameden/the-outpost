@@ -252,7 +252,19 @@ export type StudyMark = { repo: string; since?: string; shownAtMark?: number[]; 
 type Marks = Record<string, StudyMark>;
 const marks = (): Marks => { const m = readJsonFile(PR_STUDY_PATH, {}); return m && typeof m === "object" && !Array.isArray(m) ? (m as Marks) : {}; };
 export const studyMark = (projectId: string): StudyMark | undefined => marks()[projectId];
-function mark(projectId: string, m: StudyMark) { writeJsonAtomic(PR_STUDY_PATH, { ...marks(), [projectId]: m }); }
+// Written against what's on file now, not what the study started from (was): it waited on GitHub
+// and a model, and another study of the project may have landed meanwhile (one in another outpost
+// process: this one's are taken in turn, below). What either put forward is remembered, so neither
+// comes back, and the mark doesn't go back: the one that read further keeps its place.
+function mark(projectId: string, m: StudyMark, was: StudyMark | undefined) {
+  const all = marks(), on = all[projectId];
+  let next = m;
+  if (on && on.studied !== was?.studied && on.repo?.toLowerCase() === m.repo.toLowerCase()) {
+    const proposed = [...new Set([...(Array.isArray(on.proposed) ? on.proposed : []), ...m.proposed])].slice(-REMEMBERED);
+    next = (on.since ?? "") > (m.since ?? "") ? { ...on, proposed, studied: m.studied > on.studied ? m.studied : on.studied } : { ...m, proposed };
+  }
+  writeJsonAtomic(PR_STUDY_PATH, { ...all, [projectId]: next });
+}
 // What was kept, as pull requests to show again: their comments numbered e1, e2, …
 const earlierOf = (kept: KeptPull[] | undefined): MergedPull[] => {
   let n = 0;
@@ -337,7 +349,22 @@ async function readSince(fetch: Fetcher, repo: string, since: string | undefined
   return { nodes, until: best.until, left: Math.max(0, total - best.count), ...(crowded ? { crowded } : {}) };
 }
 
+// One study of a project at a time here: a second asked for while one is under way (the weekly job
+// and one started by hand) waits for it and gives its answer, rather than reading and proposing the
+// same pull requests again.
+const underWay = new Map<string, Promise<StudyResult>>();
 export async function studyPullRequests(projectId: string, deps: StudyDeps = {}): Promise<StudyResult> {
+  const going = underWay.get(projectId);
+  if (going) {
+    const r = await going;
+    return { ...r, says: `A study of this project was already under way; this is what it found. ${r.says}` };
+  }
+  const run = studyOnce(projectId, deps).finally(() => underWay.delete(projectId));
+  underWay.set(projectId, run);
+  return run;
+}
+
+async function studyOnce(projectId: string, deps: StudyDeps): Promise<StudyResult> {
   const { repo } = await projectRepo(projectId);
   const fetch = deps.fetch ?? ghFetcher;
   const ask: Ask = deps.ask ?? ((s, p) => askSmall(s, p, 1500, { project: projectId }));
@@ -378,7 +405,7 @@ export async function studyPullRequests(projectId: string, deps: StudyDeps = {})
   const done = (proposed: Proposal[], says: string): StudyResult => {
     mark(projectId, { repo, ...(newest ? { since: newest } : {}), ...(shownAtMark.length ? { shownAtMark: [...new Set(shownAtMark)] } : {}), studied: now.toISOString(), prs: (since ? was?.prs ?? 0 : 0) + pulls.length,
       proposed: [...proposedBefore, ...proposed.map((p) => (p.kind === "keep" ? p.text : ""))].filter(Boolean).slice(-REMEMBERED),
-      backing: keepBacking(earlier, pulls) });
+      backing: keepBacking(earlier, pulls) }, was);
     const rest = (crowded ? ` ${plural(crowded + READ_MAX, "pull request")} were merged within one second of ${since}, more than one study reads (${READ_MAX}): ${plural(passedOver, "of them is", "of them are")} passed over.` : "")
       + (left ? ` ${plural(left, "more merged pull request")} didn't fit in one study and ${left === 1 ? "is" : "are"} left for the next.` : "");
     return { repo, read: pulls.length, comments, proposed, ...(since ? { since } : {}), says: says + rest, ...(left ? { left } : {}) };
@@ -415,7 +442,8 @@ export const studyJobName = (projectId: string) => `pr-study-${projectId}`;
 export const STUDY_SCHEDULE = "0 9 * * 1";
 export const studyJobTask = (projectName: string) =>
   `Send the Scout to study the review comments on ${projectName}'s newly merged pull requests: the Scout calls study_pull_requests once and reports what it says, word for word. ` +
-  `Nothing else is to be done: no other research, no files written. If it put nothing forward, reply NOTHING_NEW.`;
+  `Nothing else is to be done: no other research, no files written. If it says the study didn't run, report that as it is: it's a failure, not NOTHING_NEW. ` +
+  `Reply NOTHING_NEW only when the study ran and put nothing forward.`;
 
 export async function weeklyStudy(projectId: string, on: boolean): Promise<string> {
   const p = getProject(projectId);
@@ -451,6 +479,8 @@ export const studyPullRequestsTool: Tool = {
   run: async () => {
     const project = currentProjectId();
     try { return (await studyPullRequests(project ?? "")).says; }
-    catch (e: any) { return `PR study didn't run: ${String(e?.message ?? e)}`; }
+    // A failure says so in words a job's brief can't read as "nothing new" (the weekly job saved
+    // before its brief said so too still has the old one).
+    catch (e: any) { return `PR study didn't run: ${String(e?.message ?? e).replace(/\.?$/, ".")} The study failed: report this as it is; it is not NOTHING_NEW.`; }
   },
 };
