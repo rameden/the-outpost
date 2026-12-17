@@ -66,11 +66,12 @@
 .note-criteria > ul { margin: 4px 0 0; padding-left: 18px; }
 .note-actions > .pc-link { font-size: 13px; }
 /* The slim tab a closed panel leaves behind (Files, the terminal): click it to bring the panel back. */
-.zone-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 30px; padding: 12px 0; border: 0; background: var(--surface); color: var(--muted); }
+.zone-rail { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: 30px; padding: var(--space-3) 0; border: 0; background: var(--surface); color: var(--muted); }
 .zone[data-in="col"] > .zone-rail { flex-direction: row; width: auto; padding: 5px 14px; }
 .zone[data-in="col"] > .zone-rail > span { writing-mode: horizontal-tb; }
-/* A panel's tab turns the accent colour when it's open or pointed at, so it reads as something to click */
-.zone-rail:hover, .zone-rail.open { color: var(--accent); }
+/* As the catalog's Rail: muted on the surface, and under the pointer the well with its words in the accent. An open
+   panel's rail is drawn the same as a folded one's. */
+.zone-rail:hover { color: var(--accent); }
 .zone-rail:hover { background: var(--surface-2); }
 .zone-rail > span { writing-mode: vertical-rl; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .zone-rail > .icon { width: 15px; height: 15px; }
@@ -225,7 +226,7 @@ code.path-link:hover, code.path-link:focus-visible { color: var(--accent); text-
   .app .zone[data-part="files"] > .files-scrim, .app .zone[data-part="notes"] > .notes-scrim { display: block; position: fixed; inset: 0 min(340px, 92vw) 0 0; flex: none; border: 0; padding: 0; background: var(--scrim); cursor: default; }
   .app .zone.collapsed > .zone-rail { flex-direction: row; width: 100%; padding: 6px 16px; }
   .app .zone.collapsed > .zone-rail > span { writing-mode: horizontal-tb; }
-  .app .zone.collapsed > .pc-rail { flex-direction: row; width: 100%; height: 32px; padding: 0 16px; border: 0; border-top: 1px solid var(--border); }
+  .app .zone.collapsed > .pc-rail { flex-direction: row; width: 100%; min-height: 32px; padding: 5px 14px; border: 0; border-top: var(--stroke-hair) solid var(--border); } /* the Rail lying flat, a little taller for a thumb */
   .app .zone.collapsed > .pc-rail > span { writing-mode: horizontal-tb; }
 }
 

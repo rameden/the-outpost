@@ -140,11 +140,13 @@ export interface CountProps {
   children: React.ReactNode;
   /** It waits on the person: filled in accent with accent-ink figures. */
   needs?: boolean;
+  /** App patch (parts-sync.ts). What it counts, on hover. */
+  title?: string;
 }
 
 /** A small sans number in even figures after a name: tabs, nav rows, rails. */
-export function Count({ children, needs }: CountProps) {
-  return <span className={cx("pc-count", needs && "pc-count--needs")}>{children}</span>;
+export function Count({ children, needs, title }: CountProps) {
+  return <span className={cx("pc-count", needs && "pc-count--needs")} title={title}>{children}</span>;
 }
 
 /** A key or chord, in mono, inside a button or a menu row. */
@@ -825,18 +827,20 @@ export interface NavItemProps extends React.ButtonHTMLAttributes<HTMLButtonEleme
   after?: React.ReactNode;
   /** Props for the li itself: a class, draggable and its drag handlers. */
   row?: React.LiHTMLAttributes<HTMLLIElement>;
+  /** What the count counts, on hover over it: 2 waiting for your decision. */
+  countTitle?: string;
   children: React.ReactNode;
 }
 
 /** One row of the side list: icon and name, then a count or a quiet aside. Long names cut with an ellipsis. */
-export function NavItem({ icon, current, count, needs, aside, running, thread, after, row, className, children, ...rest }: NavItemProps) {
+export function NavItem({ icon, current, count, needs, aside, running, thread, after, row, countTitle, className, children, ...rest }: NavItemProps) {
   return (
     <li {...row} className={cx(after !== undefined && "pc-nav__row", row?.className)}>
       <button type="button" {...rest} aria-current={current || undefined} data-state={thread === "idle" ? "idle" : undefined}
         className={cx("pc-nav__item", thread && "pc-nav__item--thread", className)}>
         {icon && !thread && <Icon name={icon} />}
         <span className="pc-nav__name">{children}</span>
-        {count !== undefined && <Count needs={needs}>{count}</Count>}
+        {count !== undefined && <Count needs={needs} title={countTitle}>{count}</Count>}
         {aside && <span className={cx("pc-nav__aside", running && "pc-nav__aside--run")}>{aside}</span>}
       </button>
       {after}
@@ -844,18 +848,21 @@ export function NavItem({ icon, current, count, needs, aside, running, thread, a
   );
 }
 
-export interface NavSectionProps {
+export interface NavSectionProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "children"> {
   label: React.ReactNode;
+  /** App patch (parts-sync.ts). Quiet buttons after the label, before the +: a fold, a ⋯ menu. The div takes the rest (a class, draggable and its handlers). */
+  actions?: React.ReactNode;
   /** Shows a quiet + button. */
   onAdd?: () => void;
   addLabel?: string;
 }
 
 /** A section heading in the side list: a sans capitals label and a quiet + over a hairline. */
-export function NavSection({ label, onAdd, addLabel = "Add" }: NavSectionProps) {
+export function NavSection({ label, onAdd, addLabel = "Add", actions, className, ...rest }: NavSectionProps) {
   return (
-    <div className="pc-nav__sec">
+    <div {...rest} className={cx("pc-nav__sec", className)}>
       <span className="pc-label">{label}</span>
+      {actions}
       {onAdd && <Button variant="quiet" small icon="plus" aria-label={addLabel} onClick={onAdd} />}
     </div>
   );

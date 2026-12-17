@@ -18,11 +18,14 @@
 .zone-line.drag::before { content: ""; position: absolute; }
 .split.row > .zone-line.drag::before { inset: 0 -4px; }
 .split.col > .zone-line.drag::before { inset: -4px 0; }
-/* Hovered, focused or dragged: a 2px line in the accent, as the catalog's split pane draws its handle. */
-.zone-line.drag::after { content: ""; position: absolute; background: none; }
-.split.row > .zone-line.drag::after { top: 0; bottom: 0; left: -1px; width: 2px; }
-.split.col > .zone-line.drag::after { left: 0; right: 0; top: -1px; height: 2px; }
-.zone-line.drag:is(:hover, :focus-visible, .dragging)::after { background: var(--accent-deep); }
+/* As the catalog's split pane draws its handle: a small grip in the middle; hovered, a band of the accent's tint
+   round the line; hovered, focused or dragged, the line itself in the accent. */
+.zone-line.drag:hover::before { background: var(--accent-soft); }
+.zone-line.drag::after { content: ""; position: absolute; inset: 0; background: none; }
+.zone-line.drag:is(:hover, :focus-visible, .dragging)::after { background: var(--accent); }
+.zone-line > .pc-pane__grip { z-index: 1; }
+.split.row > .zone-line > .pc-pane__grip { left: -3px; }
+.split.col > .zone-line > .pc-pane__grip { top: -3px; left: 50%; width: 24px; height: 7px; transform: translateX(-50%); }
 .zone-line.drag:focus-visible { outline: none; }
 /* While a line is being dragged (Zones.tsx): the pointer is the line's wherever it goes, and
    nothing under it selects text or swallows the drag (a terminal, a frame). */
@@ -47,10 +50,7 @@
   .pc-crewbar__list > .pc-crewbar__member { flex: none; width: auto; min-width: 0; }
 }
 /* The header (Header.tsx) is the catalog's TopBar: the logo and machine in its brand, what needs you as chips, the status, the tools. */
-.pc-top { padding: 9px 16px 9px 20px; background: var(--surface); }
-.pc-top__brand { gap: 12px; min-width: 0; }
-.top-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
-.top-conn { display: inline-flex; align-items: center; gap: 4px; }
+.top-chips { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 /* The status menu and the tool menus: a name over what clicking does. */
 .top-menu { width: 280px; max-height: 70dvh; overflow-y: auto; }
 .top-menu a.pc-menu__item { text-decoration: none; color: inherit; } /* a link among the menu's rows (the Tour, the Promo, Outposts) reads as a row */
@@ -59,9 +59,6 @@
 .top-row small { color: var(--muted); font-size: 12px; }
 .top-menu-foot { margin: 4px 0 0; padding: 8px 9px 4px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
 .top-menu-foot .beta-tag { margin-right: 4px; }
-/* A view that's open (Orbit, the Trail…): a straight underline, never a fill that bends round the corners. */
-.pc-top__tools .pc-btn.on { position: relative; color: var(--accent); }
-.pc-top__tools .pc-btn.on::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 1px; height: 2px; background: var(--accent); }
 .pc-top__tools .pc-btn.egg-paused { color: var(--accent); } /* Barnstorm paused: there's a game to come back to */
 h1.brand { margin: 0; display: flex; align-items: center; color: var(--wordmark); }
 .outpost-logo { display: flex; align-items: center; gap: 9px; min-width: 0; } /* the logo (OutpostLogo.tsx): the mark, then "Outpost" over this outpost's name */

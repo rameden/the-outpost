@@ -19,7 +19,7 @@ import { exportConversation } from "../feed/exportMarkdown.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, crewName, cx, when } from "../utils/format.ts";
 import { Drawer } from "./bits.tsx";
-import { Button, Count, EmptyState, Icon as PartIcon, Input, Menu, MenuItem, MenuLabel, MenuSeparator, NavItem, NavList, Popover, Rail } from "../parts/parts.tsx";
+import { Button, Count, EmptyState, Icon as PartIcon, Input, LinkButton, Menu, MenuItem, MenuLabel, MenuSeparator, NavItem, NavList, NavSection, Popover, Rail } from "../parts/parts.tsx";
 import type { RailSide } from "./Zones.tsx";
 import type { CampState, Conversation, Footprint, History as HistoryData, Project } from "../types/camp.ts";
 import { FootprintList, footprintEmpty } from "./Footprint.tsx";
@@ -59,16 +59,25 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-// What a row says at its right, in mono: something running, decisions waiting (a count), and the rest.
-function Marks({ running, needs, children }: { running?: boolean; needs?: number; children?: ReactNode }) {
-  if (!running && !needs && !children) return null;
-  return (
-    <>
-      {running && <span title="Something is running here">running</span>}
-      {children}
-      {!!needs && <span title={`${needs} waiting for your decision`}><Count needs>{needs}</Count></span>}
-    </>
-  );
+// How long ago, as the row's quiet word: now, 12m, 5h, 2d, 3w, 1y. The whole date is in the row's tooltip.
+export function age(iso: string, now = Date.now()): string {
+  const min = Math.floor((now - new Date(iso).getTime()) / 60_000);
+  if (!Number.isFinite(min)) return "";
+  if (min < 1) return "now";
+  if (min < 60) return `${min}m`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h`;
+  const days = Math.floor(min / (24 * 60));
+  return days < 7 ? `${days}d` : days < 365 ? `${Math.floor(days / 7)}w` : `${Math.floor(days / 365)}y`;
+}
+
+// What a row says at its right, as NavItem draws it: the decisions waiting as the square count at the row's end,
+// and before it the quiet words (something running, in green; otherwise what the caller gives: a mark, how long ago).
+function marks({ running, needs, children }: { running?: boolean; needs?: number; children?: ReactNode }) {
+  return {
+    ...(needs ? { count: needs, needs: true, countTitle: `${needs} waiting for your decision` } : {}),
+    running,
+    aside: running || children ? <>{children}{running && <span title="Something is running here">running</span>}</> : undefined,
+  };
 }
 
 // The slim tab History leaves behind while it's closed.
@@ -234,8 +243,8 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   }
 
   // What needs you in each conversation, other than a decision (which has its own count).
-  const marks = new Map<string, Need[]>();
-  for (const n of needs ?? []) if (n.kind !== "decision" && n.kind !== "held") marks.set(n.conversation, [...(marks.get(n.conversation) ?? []), n]);
+  const waits = new Map<string, Need[]>();
+  for (const n of needs ?? []) if (n.kind !== "decision" && n.kind !== "held") waits.set(n.conversation, [...(waits.get(n.conversation) ?? []), n]);
 
   // Renaming happens in the row itself: Enter keeps it, Escape leaves it as it was.
   const [renaming, setRenamingNow] = useState<{ id: string; title: string } | null>(null);
@@ -275,10 +284,11 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         row={{ className: li, draggable: true,
           onDragStart: (ev) => { ev.stopPropagation(); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData(CHAT_DRAG, c.id); setCarrying(c); },
           onDragEnd: () => { setCarrying(null); setDropInto(null); } }}
-        aside={<Marks running={a?.running} needs={a?.needs}>
-          {c.via === "slack" && <span title="Started from Slack: answers are posted back in its Slack thread">Slack</span>}
-          {!a?.needs && marks.get(c.id)?.map((n) => <span key={n.key} className={cx("hist-mark", n.kind)} title={n.says}>{n.kind === "pr" ? "PR" : n.kind === "failed" ? "!" : "·"}</span>)}
-        </Marks>}
+        {...marks({ running: a?.running, needs: a?.needs, children: (c.via === "slack" || (!a?.needs && waits.get(c.id)?.length) || !a?.running) && <>
+          {c.via === "slack" && <span className="hist-via" title="Started from Slack: answers are posted back in its Slack thread">Slack</span>}
+          {!a?.needs && waits.get(c.id)?.map((n) => <span key={n.key} className={cx("hist-mark", n.kind)} title={n.says}>{n.kind === "pr" ? "PR" : n.kind === "failed" ? "!" : "·"}</span>)}
+          {!a?.running && <span className="hist-age" aria-hidden="true">{age(c.updated)}</span>}
+        </> })}
         after={<RowMenu label={`Options for ${c.title}`}>
           <MenuItem onClick={() => setRenaming({ id: c.id, title: c.title })}>Rename…</MenuItem>
           {c.done
@@ -335,7 +345,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       const needs = chats.reduce((n, c) => n + (activity[c.id]?.needs ?? 0), 0);
       return (
         <NavItem key={key} icon={isOpen ? "chevron" : "chevronRight"} row={{ className: cx("hist-group", who && cClass(who.name)) }}
-          aria-expanded={isOpen} disabled={here && !agentsOpen.includes(key)} count={chats.length} aside={<Marks running={running} needs={needs} />}
+          aria-expanded={isOpen} disabled={here && !agentsOpen.includes(key)} count={chats.length} {...marks({ running, needs })}
           title={`${chats.length} ${chats.length === 1 ? "chat" : "chats"} with ${name} in ${p.name}${here && !agentsOpen.includes(key) ? " (open because you're in one)" : ""}`}
           onClick={() => toggleAgent(key)}
           after={isOpen ? <NavList>{chats.map((c) => row(c, true))}</NavList> : null}>
@@ -373,7 +383,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       if (naming?.category === f.id) return <li key={key} className="hist-group hist-folder" {...drop}>{nameField(`Rename the folder ${f.name}`)}{inside}</li>;
       return (
         <NavItem key={key} icon={isOpen ? "chevron" : "chevronRight"} row={{ className: cx("hist-group", "hist-folder", dropFolder === key && "drop-into"), ...drop }}
-          aria-expanded={isOpen} disabled={here && foldersClosed.includes(key)} count={chats.length} aside={<Marks running={running} needs={needs} />}
+          aria-expanded={isOpen} disabled={here && foldersClosed.includes(key)} count={chats.length} {...marks({ running, needs })}
           title={`${chats.length} ${chats.length === 1 ? "conversation" : "conversations"} in ${f.name}${here && foldersClosed.includes(key) ? " (open because you're in one)" : ""}`}
           onClick={() => toggleFolder(key)}
           after={<>
@@ -430,32 +440,33 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           reorder(dragging, p.id, dropAt?.id === p.id ? dropAt.after : true);
           setDragging(null); setDropAt(null);
         }}>
-        <header className="hist-project-head" draggable title="Drag to reorder"
+        <NavSection className="hist-project-head" draggable title="Drag to reorder"
           onDragStart={(ev) => { ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", p.id); setDragging(p.id); }}
-          onDragEnd={() => { setDragging(null); setDropAt(null); }}>
-          <Button variant="quiet" small className="hist-project-name" aria-current={onPage ? "page" : undefined} onClick={() => setView({ kind: "project", id: p.id })}
+          onDragEnd={() => { setDragging(null); setDropAt(null); }}
+          label={<LinkButton icon={false} className="hist-project-name" aria-current={onPage ? "page" : undefined} onClick={() => setView({ kind: "project", id: p.id })}
             title={`Open ${p.name}${p.links?.length ? ` (${p.links.map((l) => `links/${l}/`).join(", ")})` : ""}`}>
             {p.pinned && <PartIcon name="pin" />}<span>{p.name}</span>
-          </Button>
-          {!open && list.length > 0 && <span title={`${list.length} ${list.length === 1 ? "conversation" : "conversations"} folded away`} aria-hidden="true"><Count>{list.length}</Count></span>}
-          <Button variant="quiet" small icon={open ? "chevron" : "chevronRight"} aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} ${p.name}'s conversations${open || !list.length ? "" : ` (${list.length})`}`}
-            title={open ? "Hide its conversations" : "Show its conversations"} onClick={() => toggle(p.id)} />
-          <RowMenu label={`Options for ${p.name}`}>
-            <MenuItem onClick={() => onEditProject(p)}>Edit…</MenuItem>
-            <MenuItem onClick={() => newFolder(p.id)}>New folder…</MenuItem>
-            {up && <MenuItem onClick={() => reorder(p.id, up.id, false)}>Move up</MenuItem>}
-            {down && <MenuItem onClick={() => reorder(p.id, down.id, true)}>Move down</MenuItem>}
-            {p.id !== GENERAL && <MenuItem onClick={() => void change({ action: "project.pin", id: p.id, pinned: !p.pinned })}>{p.pinned ? "Unpin" : "Pin to the top"}</MenuItem>}
-            {p.id !== GENERAL && <MenuSeparator />}
-            {p.id !== GENERAL && (
-              <MenuItem danger onClick={async () => {
-                if (await ask({ title: `Delete the project "${p.name}"?`, body: "Its conversations move to General. The folder itself isn't touched.", action: "Delete project", danger: true }) && await change({ action: "project.remove", id: p.id }) && onPage) setView({ kind: "projects" });
-              }}>Delete project</MenuItem>
-            )}
-          </RowMenu>
-          <Button variant="quiet" small icon="plus" aria-label={`New conversation in ${p.name}`} title={`New conversation in ${p.name}`}
-            onClick={() => setView({ kind: "new", project: p.id })} />
-        </header>
+          </LinkButton>}
+          actions={<span className="hist-head-tools">
+            {!open && list.length > 0 && <span title={`${list.length} ${list.length === 1 ? "conversation" : "conversations"} folded away`} aria-hidden="true"><Count>{list.length}</Count></span>}
+            <Button variant="quiet" small icon={open ? "chevron" : "chevronRight"} aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} ${p.name}'s conversations${open || !list.length ? "" : ` (${list.length})`}`}
+              title={open ? "Hide its conversations" : "Show its conversations"} onClick={() => toggle(p.id)} />
+            <RowMenu label={`Options for ${p.name}`}>
+              <MenuItem onClick={() => onEditProject(p)}>Edit…</MenuItem>
+              <MenuItem onClick={() => newFolder(p.id)}>New folder…</MenuItem>
+              {up && <MenuItem onClick={() => reorder(p.id, up.id, false)}>Move up</MenuItem>}
+              {down && <MenuItem onClick={() => reorder(p.id, down.id, true)}>Move down</MenuItem>}
+              {p.id !== GENERAL && <MenuItem onClick={() => void change({ action: "project.pin", id: p.id, pinned: !p.pinned })}>{p.pinned ? "Unpin" : "Pin to the top"}</MenuItem>}
+              {p.id !== GENERAL && <MenuSeparator />}
+              {p.id !== GENERAL && (
+                <MenuItem danger onClick={async () => {
+                  if (await ask({ title: `Delete the project "${p.name}"?`, body: "Its conversations move to General. The folder itself isn't touched.", action: "Delete project", danger: true }) && await change({ action: "project.remove", id: p.id }) && onPage) setView({ kind: "projects" });
+                }}>Delete project</MenuItem>
+              )}
+            </RowMenu>
+            <Button variant="quiet" small icon="plus" aria-label={`New conversation in ${p.name}`} title={`New conversation in ${p.name}`}
+              onClick={() => setView({ kind: "new", project: p.id })} />
+          </span>} />
         {open && (list.length || cats.length || adding
           ? <NavList label={p.name}>
               {/* Chats in no folder first, then the folders under them. */}
@@ -482,10 +493,11 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             onChange={(ev) => setQuery(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Escape") setQuery(""); }} />
           {query && <Button variant="quiet" small icon="x" aria-label="Clear the search" title="Clear the search (Esc)" onClick={() => setQuery("")} />}
         </div>
+        {/* As the NavList card has it: a bordered button over the list, not one of its rows. */}
+        <Button icon="plus" className="hist-new" aria-current={here(view.kind === "new" && (!view.project || view.project === S?.history.defaultProject))} onClick={() => setView({ kind: "new", project: S?.history.defaultProject })}>
+          New conversation
+        </Button>
         <NavList label="Places">
-          <NavItem icon="plus" current={here(view.kind === "new" && (!view.project || view.project === S?.history.defaultProject))} onClick={() => setView({ kind: "new", project: S?.history.defaultProject })}>
-            New conversation
-          </NavItem>
           {onStartTicket && (
             <NavItem icon="flag" title="Pick up a ticket: choose it, check its details, say where and who, and start" onClick={onStartTicket}>Start a ticket</NavItem>
           )}
@@ -493,13 +505,13 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             after={<Button variant="quiet" small icon="plus" aria-label="Create project" title="Create project" onClick={onNewProject} />}>
             Projects
           </NavItem>
-          <NavItem icon="check" current={here(view.kind === "tickets")} onClick={() => setView({ kind: "tickets" })}
+          <NavItem icon="checklist" current={here(view.kind === "tickets")} onClick={() => setView({ kind: "tickets" })}
             title={S?.jira?.connected || S?.linear?.connected ? `Your own tickets, and ${[S.jira?.connected && "Jira", S.linear?.connected && "Linear"].filter(Boolean).join(" and ")}'s` : "Your own tickets: work to do, being done, and done"}>
             Tickets
           </NavItem>
           <NavItem icon="activity" current={here(view.kind === "activity")}
             title={inbox.total ? `${inboxLabel(inbox)}: open the Inbox` : `What the ${w("camp")} has spent and been doing: usage, stats, automatic work, scheduled jobs and the inbox`}
-            aside={inbox.total > 0 && <span aria-label={`${inbox.total} in the inbox`}><Count needs>{inbox.total}</Count></span>}
+            {...(inbox.total > 0 ? { count: inbox.total, needs: inbox.waiting > 0, countTitle: `${inbox.total} in the inbox` } : {})}
             onClick={() => setView(inbox.total ? { kind: "activity", tab: "inbox" } : { kind: "activity" })}>
             Activity
           </NavItem>
@@ -535,7 +547,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   );
   const body = (
     <>
-      <Button variant="quiet" small icon="list" className="hist-narrow-toggle" aria-expanded={navOpen} aria-controls="history-panel" onClick={() => setNavOpen((o) => !o)}>Menu</Button>
+      <Rail side="flat" icon="list" label="Menu" className="hist-narrow-toggle" aria-expanded={navOpen} aria-controls="history-panel" onClick={() => setNavOpen((o) => !o)} />
       {/* Behind the open menu on a narrow window: a press there closes it (so does Esc). */}
       {navOpen && <div className="hist-scrim" aria-hidden="true" onClick={() => setNavOpen(false)} />}
       {panel}

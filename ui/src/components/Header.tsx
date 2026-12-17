@@ -12,7 +12,7 @@ import { runningCount } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cash, cx, money, resetIn } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
-import { Button, Icon as PartIcon, Menu, MenuItem, MenuSeparator, Popover, Stamp, Status, TopBar, type IconName } from "../parts/parts.tsx";
+import { Button, Chip, Icon as PartIcon, LinkButton, Menu, MenuItem, MenuSeparator, Popover, Stamp, Status, TopBar, type IconName } from "../parts/parts.tsx";
 import { ReadingPlayer } from "./ReadAloud.tsx";
 import { GroundControls } from "../scenes/GroundControls.tsx";
 import { OutpostLogo } from "./OutpostLogo.tsx";
@@ -85,7 +85,8 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, chart, ru
   return (
     <>
       {/* Status takes no ref: the click says which button the menu hangs from. */}
-      <Status state={running > 0 ? "busy" : "camp"} aria-expanded={open} onClick={(ev) => { btn.current = ev.currentTarget; setOpen((o) => !o); }}
+      {/* As the TopBar card: in camp (a quiet dot), out (green) while something runs, and busy (tinted) once more waits than can run. */}
+      <Status state={running === 0 ? "camp" : queued ? "busy" : "out"} aria-expanded={open} onClick={(ev) => { btn.current = ev.currentTarget; setOpen((o) => !o); }}
         title={`How busy the ${w("camp")} is. Click for what runs the ${w("crew")}, this outpost's GitHub account and today's spend.`}>
         {says}
       </Status>
@@ -227,51 +228,50 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   const chips = (
     <div className="top-chips">
       {inbox.total > 0 && (
-        <Button small icon="inbox" variant={inbox.waiting ? "primary" : "outline"} title="Open the Inbox: everything waiting on you, and where you answer it" onClick={() => onOpenActivity?.("inbox")}>
+        <Chip icon="inbox" tone={inbox.waiting ? "needs" : "news"} title="Open the Inbox: everything waiting on you, and where you answer it" onClick={() => onOpenActivity?.("inbox")}>
           {inboxLabel(inbox)}
-        </Button>
+        </Chip>
       )}
       {S?.paused && (
-        <Button small icon="pause" title={`Nothing new starts: jobs, triggers and queued work wait until you resume${S.paused.reason ? ` (${S.paused.reason})` : ""}. What's running finishes. Click to resume.`}
+        <Chip tone="paused" icon="pause" title={`Nothing new starts: jobs, triggers and queued work wait until you resume${S.paused.reason ? ` (${S.paused.reason})` : ""}. What's running finishes. Click to resume.`}
           onClick={() => void api("/api/pause", { on: false }).then(refresh, (e) => complain(errorText(e)))}>
           Paused · Resume
-        </Button>
+        </Chip>
       )}
       {S?.pausedUntil && (
-        <Button small icon="pause" title={`${S.pauseMessage} Click for details.`} onClick={() => onOpenActivity?.("usage")}>
+        <Chip tone="paused" icon="pause" title={`${S.pauseMessage} Click for details.`} onClick={() => onOpenActivity?.("usage")}>
           Plan limit · resets in {resetIn(S.pausedUntil)}
-        </Button>
+        </Chip>
       )}
       {S?.credit?.inUse && !S.pausedUntil && (
-        <Button small icon="gauge" title={`Your plan's usage limit is used up, so the ${w("crew")} is running on extra-usage credit, which is charged. Click for details.`} onClick={() => onOpenActivity?.("usage")}>
+        <Chip tone="credit" icon="gauge" title={`Your plan's usage limit is used up, so the ${w("crew")} is running on extra-usage credit, which is charged. Click for details.`} onClick={() => onOpenActivity?.("usage")}>
           On credit{S.credit.left != null ? ` · ${cash(S.credit.left, S.credit.currency)} left` : ""}
-        </Button>
+        </Chip>
       )}
       {/* Only a problem with what runs the crew or with GitHub is out here; otherwise they're in the status menu. */}
-      {rt.problem && <Button small variant="danger" icon="shield" title={rt.title} onClick={() => void rt.switchRuntime()}>Claude Code sign-in</Button>}
+      {rt.problem && <Chip tone="paused" icon="shield" title={rt.title} onClick={() => void rt.switchRuntime()}>Claude Code sign-in</Chip>}
       {gh.available && gh.problem && <GithubButton gh={gh} />}
       {/* The camp serves a newer build than this page is running. Not reloaded for you: a message may be half written. */}
       {newVersion && (
-        <Button small icon="refresh" title={`The ${w("camp")} has been updated since this page was opened. Reload to use the new version; a message you've started is kept.`} onClick={() => location.reload()}>
+        <Chip tone="news" icon="refresh" title={`The ${w("camp")} has been updated since this page was opened. Reload to use the new version; a message you've started is kept.`} onClick={() => location.reload()}>
           New version · reload
-        </Button>
+        </Chip>
       )}
       {/* Connected is the normal state and says nothing; only a lost or not-yet-made connection shows. */}
       {conn === "offline" ? (
         // Down for a while: most likely the camp was stopped. The page keeps trying by itself.
-        <span className="top-conn" role="status" title={`The page keeps trying, and picks up by itself once the ${w("camp")} is running again. If it doesn't, open the link the ${w("camp")} prints in the terminal when it starts.`}>
-          <Stamp tone="fail">The {w("camp")} isn't running. Start it again, or reopen the link it prints in the terminal.</Stamp>
-          <Button small variant="quiet" onClick={() => location.reload()}>Reload</Button>
-        </span>
+        <Chip tone="offline" dot="warn" title={`The page keeps trying, and picks up by itself once the ${w("camp")} is running again. If it doesn't, open the link the ${w("camp")} prints in the terminal when it starts.`}>
+          The {w("camp")} isn't running. Start it again, or reopen the link it prints in the terminal. <LinkButton icon={false} inherit onClick={() => location.reload()}>Reload</LinkButton>
+        </Chip>
       ) : conn !== "live" ? (
-        <span className="top-conn" title={`Connection to the ${w("camp")}: the page isn't getting updates until it's back`} role="status">
-          <Stamp tone={conn === "reconnecting" ? "run" : "idle"}>{conn === "reconnecting" ? "Reconnecting…" : "Connecting…"}</Stamp>
-        </span>
+        <Chip dot={conn === "reconnecting" ? "warn" : "idle"} title={`Connection to the ${w("camp")}: the page isn't getting updates until it's back`}>
+          {conn === "reconnecting" ? "Reconnecting…" : "Connecting…"}
+        </Chip>
       ) : stale && (
         // Connected, but the last reload of the panels failed: say so, and offer another go.
-        <Button small icon="refresh" title={`The last reload of the page's panels (${w("crew")}, history, spend) failed, so they may be behind. Click to try again.`} onClick={refresh}>
+        <Chip tone="news" icon="refresh" title={`The last reload of the page's panels (${w("crew")}, history, spend) failed, so they may be behind. Click to try again.`} onClick={refresh}>
           Out of date · retry
-        </Button>
+        </Chip>
       )}
     </div>
   );
