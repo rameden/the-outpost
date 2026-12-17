@@ -73,6 +73,8 @@ test("the public routes answer without a key, each for itself", async () => {
   assert.equal((await s.get("/assets/nothing-like-this.js", null)).status, 404);
   const tour = await s.get("/splash", null);
   assert.ok([200, 404].includes(tour.status), `/splash: ${tour.status}`);
+  const parts = await s.get("/parts", null);
+  assert.ok([200, 404].includes(parts.status), `/parts: ${parts.status}`);
   // Google's way back, with no sign-in of the camp's to finish: a page that says it wasn't linked.
   const back = await s.get("/oauth/google", null);
   assert.equal(back.status, 200);

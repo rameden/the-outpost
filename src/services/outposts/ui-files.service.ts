@@ -54,6 +54,23 @@ export function splashPage(file = SPLASH_FILE): string | null {
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 }
 
+// The Parts Catalog's site (docs/parts.html, written by scripts/parts-site.ts): the design system,
+// with every card of it running. Like the tour it's the repo's own static page, with nothing of
+// the camp in it and no token. It carries its fonts and pictures as data and runs each card in a
+// frame it writes itself, so its policy allows inline style and script and data: fonts and
+// pictures, and no request to anywhere. Served at /parts.
+export const PARTS_FILE = join(CODE_ROOT, "docs", "parts.html");
+
+export const PARTS_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+// Its links to the tour and the landing page name the files beside it in docs/. From an outpost
+// the tour is /splash and the landing page is the public one.
+export function partsPage(file = PARTS_FILE): string | null {
+  if (!existsSync(file)) return null;
+  return readFileSync(file, "utf8").replaceAll('href="index.html"', 'href="/splash"').replaceAll('href="landing.html"', 'href="https://outpostmae.app/"');
+}
+
 const ASSET_TYPES: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -76,7 +93,7 @@ export function uiPage(dist = UI_DIST, styleNonce = "", outpost?: string): strin
 
 // The page's own addresses (ui/src/utils/address.ts): each page and conversation has one, and all of
 // them are this same page, which reads the address to know what to show. Only these first parts:
-// /api, /assets, /events, /splash and anything else keep their own answers.
+// /api, /assets, /events, /splash, /parts and anything else keep their own answers.
 export const APP_PATHS = ["home", "all", "new", "c", "p", "projects", "tickets", "rate", "activity", "memory", "settings", "browser", "standup"];
 export function isAppPath(pathname: string): boolean {
   return APP_PATHS.includes(pathname.split("/")[1] ?? "") && !pathname.includes("..");

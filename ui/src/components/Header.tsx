@@ -321,11 +321,12 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
               title: Notification.permission === "denied" ? "Notifications are blocked for this page in your browser's settings"
                 : notificationsOn() ? `On: you're pinged when the ${w("camp")} needs a decision. Click to turn off.` : `Get pinged when the ${w("camp")} needs a decision` },
           ],
-          // The ways out of this page (the star chart is in the status menu): About, the tour (docs/index.html, served at /splash); and Promo, the public landing page
-          // (docs/landing.html, at outpostmae.app). Both in their own tab so nothing here is interrupted.
+          // The ways out of this page (the star chart is in the status menu): About, the tour (docs/index.html, served at /splash); Promo, the public landing page
+          // (docs/landing.html, at outpostmae.app); and Parts, the design system's own site (docs/parts.html, served at /parts). Each in its own tab so nothing here is interrupted.
           [
             { label: "About", icon: "book", href: "/splash", newTab: true, says: "A one-page tour, in a new tab", title: "About Outpost: a one-page tour (opens in a new tab)" },
             { label: "Promo", icon: "spark", href: PROMO, newTab: true, says: "The landing page, in a new tab", title: "Promo: Outpost's landing page at outpostmae.app (opens in a new tab)" },
+            { label: "Parts", icon: "layers", href: "/parts", newTab: true, says: "The design system, in a new tab", title: "The Parts Catalog: every part of this page, running, with its notes (opens in a new tab)" },
           ],
           [
             onBarnstorm && { label: barnstorm === "on" ? "Pause Barnstorm" : barnstorm === "paused" ? "Resume Barnstorm" : "Barnstorm", icon: "plane", checked: barnstorm === "on", wide: true, onClick: onBarnstorm,

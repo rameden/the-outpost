@@ -11,6 +11,7 @@
 //   - cx comes from utils/format.ts; the icons keep the app's comments on what each is for;
 //   - two React 19 typings the catalog writes for React 18 (Tooltip's timer and cloneElement);
 //   - the app patches at the end: one modal stack, and what Confirm, ShortcutSheet and Palette lack.
+// The catalog's own site (docs/parts.html) is written from the same folder: npm run parts:site -- <the folder>.
 // Tokens are not synced here: tokens.css and palettes.css carry the catalog's values by hand, since the
 // app's are keyed on :root and the system's light/dark. Compare them when the catalog's tokens.json changes.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

@@ -306,6 +306,7 @@
   {"method":"GET","path":"/oauth/google","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"GET","path":"/oauth/mcp","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"GET","path":"/p","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/parts","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/projects","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/rate","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/settings","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},

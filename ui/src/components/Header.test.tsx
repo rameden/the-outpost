@@ -287,7 +287,7 @@ test("the connection only shows when it's lost or not made yet", () => {
   expect(screen.getByText("Connecting…")).toBeTruthy();
 });
 
-test("About, in the ··· menu, opens the splash page in a new tab, and Promo the landing page under it", () => {
+test("About, in the ··· menu, opens the splash page in a new tab, with Promo the landing page and Parts the catalog under it", () => {
   render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} />);
   expect(screen.queryByRole("link")).toBeNull(); // nothing beside the name
   fireEvent.click(screen.getByRole("button", { name: "More" }));
@@ -298,6 +298,9 @@ test("About, in the ··· menu, opens the splash page in a new tab, and Promo t
   expect(screen.queryByRole("menuitem", { name: "Tour" })).toBeNull();
   const promo = screen.getByRole("menuitem", { name: "Promo" });
   expect(promo.getAttribute("href")).toBe("https://outpostmae.app/");
+  const parts = screen.getByRole("menuitem", { name: "Parts" }); // the design system's own site, served by this outpost
+  expect(parts.getAttribute("href")).toBe("/parts");
+  expect(parts.getAttribute("target")).toBe("_blank");
   expect(promo.getAttribute("target")).toBe("_blank");
   const items = screen.getAllByRole("menuitem");
   expect(items.indexOf(promo)).toBe(items.indexOf(link) + 1);

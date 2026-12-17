@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withOutpost } from "../../config/outpost.ts";
-import { uiPage, uiAsset, isAppPath, uiCsp, UI_CSP, splashPage, SPLASH_CSP, SPLASH_FILE, ASSET_CACHE } from "./ui-files.service.ts";
+import { uiPage, uiAsset, isAppPath, uiCsp, UI_CSP, splashPage, SPLASH_CSP, SPLASH_FILE, partsPage, PARTS_CSP, PARTS_FILE, ASSET_CACHE } from "./ui-files.service.ts";
 import { withFilms } from "../../../scripts/tour-films.ts";
 
 const dist = mkdtempSync(join(tmpdir(), "outpost-ui-"));
@@ -131,6 +131,27 @@ test("the tour is the repo's docs page, under a policy that reaches nothing of t
   assert.match(SPLASH_CSP, /frame-ancestors 'none'/);
 });
 
+test("the Parts Catalog's site is one file that asks for nothing, with its links pointed at this outpost's tour and the public landing page", () => {
+  const page = partsPage()!;
+  assert.ok(page, `${PARTS_FILE} exists`);
+  // (The page is 1.6 MB, so these say what they looked for instead of printing it.)
+  const has = (text: string, what: RegExp) => what.test(text);
+  assert.ok(has(page, /<title>The Parts Catalog<\/title>/), "its title");
+  // Its links to the pages beside it in docs/ are plain links in the page, so they can be pointed elsewhere.
+  const raw = readFileSync(PARTS_FILE, "utf8");
+  assert.ok(has(raw, /<a data-to="tour" href="index\.html">/) && has(raw, /<a data-to="promo" href="landing\.html">/), "the file links to the pages beside it");
+  assert.ok(has(page, /<a data-to="tour" href="\/splash">/) && has(page, /<a data-to="promo" href="https:\/\/outpostmae\.app\/">/), "served, it links to /splash and the public page");
+  // Everything it shows is in the file, which is all its policy allows: no stylesheet or script of
+  // its own fetched from anywhere, and every font written in.
+  assert.ok(!has(raw, /^<link[^>]+rel="stylesheet"|^<script[^>]*\ssrc=/m), "no stylesheet or script to fetch");
+  assert.ok(!has(raw, /url\("?fonts\//), "every font is in the file");
+  assert.equal(partsPage(join(tmpdir(), "no-such-parts.html")), null);
+  assert.doesNotMatch(PARTS_CSP, /connect-src|'self'|https?:/, "no requests back to the camp, or to anywhere");
+  assert.match(PARTS_CSP, /default-src 'none'/);
+  assert.match(PARTS_CSP, /form-action 'none'/);
+  assert.match(PARTS_CSP, /frame-ancestors 'none'/);
+});
+
 test("the tour's films are drawn by the page itself, so its policy needs nothing new", () => {
   const page = splashPage()!;
   // One films section, with a tab each for six films, and its own link in the top bar.
@@ -173,5 +194,5 @@ test("the tour's films are drawn by the page itself, so its policy needs nothing
 
 test("the page's own addresses are the page; the camp's paths and the tour keep theirs", () => {
   for (const at of ["/home", "/all", "/new", "/c/abc", "/p/site", "/p/site/new", "/projects", "/tickets", "/activity", "/activity/jobs", "/memory/member/scout", "/settings/models", "/browser"]) assert.ok(isAppPath(at), at);
-  for (const at of ["/", "/api/state", "/api/c", "/assets/index.js", "/events", "/splash", "/hub.html", "/oauth2/start", "/cats", "/c/../api/state"]) assert.ok(!isAppPath(at), at);
+  for (const at of ["/", "/api/state", "/api/c", "/assets/index.js", "/events", "/splash", "/parts", "/hub.html", "/oauth2/start", "/cats", "/c/../api/state"]) assert.ok(!isAppPath(at), at);
 });
