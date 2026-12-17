@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../services/api.service.ts";
-import { cx, when } from "../utils/format.ts";
+import { when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import type { CampState, TicketRef, OutpostTicket, TicketFrom, TicketStatus } from "../types/camp.ts";
@@ -8,7 +8,7 @@ import {
   STATUS_NAMES, STATUS_ORDER, closeTicket, createTicket, draftTicket, loadPlans, removeTicket, roughTicket, showTicket, turnIntoTickets, updateTicket, useTickets,
   type PlanSource, type TicketInput,
 } from "../stores/tickets.store.ts";
-import { Icon } from "./bits.tsx";
+import { Banner, Button, Facts, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, TagList, TextArea } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import type { TicketStart } from "./JiraPage.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
@@ -63,66 +63,57 @@ export function OutpostTicketDialog({ S, onAttach, onStart, onOpenConversation }
     setBusy(false);
   }
   const worked = t ? S.history.conversations.filter((c) => c.ticket === t.key) : [];
-  const title = t ? `${t.key}: ${t.title}` : "New ticket";
+  const reading = t && !editing;
+  const foot = reading ? (
+    <>
+      <IconButton icon="trash" label="Delete this ticket" onClick={remove} />
+      <IconButton icon={copied ? "check" : "copy"} label={copied ? "Copied" : "Copy the ticket"} title="Copy the ticket, as Markdown" onClick={copy} />
+      <span className="ticket-foot-gap" />
+      <Button onClick={() => setEditing(true)}>Edit</Button>
+      {onAttach && <Button title="Attach this ticket to the message you're writing" onClick={() => { onAttach({ key: t.key, summary: t.title }); closeTicket(); }}>Attach to message</Button>}
+      {onStart && <Button variant="primary" title="Pick this ticket up: check what done means, say where and who, and start" onClick={() => { closeTicket(); onStart({ key: t.key, summary: t.title }); }}>Start work…</Button>}
+    </>
+  ) : undefined;
   return (
-    <Dialog className="dialog file-view jira-ticket outpost-ticket" label={title} onClose={closeTicket}>
-        <header className="file-head">
-          {t ? <><span className="jira-key">{t.key}</span><b>{t.title}</b></> : <b>{gone ? "That ticket isn't there any more" : "New ticket"}</b>}
-          {t && !editing && (
-            <span className="ticket-moves" role="group" aria-label="Status">
-              {STATUS_ORDER.map((s) => <button key={s} type="button" className={cx("jira-chip", t.status === s && "on")} aria-pressed={t.status === s} onClick={() => void move(s)}>{STATUS_NAMES[s]}</button>)}
-            </span>
-          )}
-          <button type="button" className="hist-icon" aria-label="Close the ticket" title="Close (Esc)" onClick={closeTicket}>×</button>
-        </header>
-        {error && <div className="form-error" role="alert">{error}</div>}
-        {gone ? <div className="file-body"><div className="meta">It was deleted, maybe in another tab.</div></div>
+    <Dialog no={t?.key} title={t ? t.title : gone ? "That ticket isn't there any more" : "New ticket"} onClose={closeTicket} foot={foot}>
+      <div className="outpost-ticket">
+        {reading && <div className="ticket-moves"><Segmented label="Status" value={t.status} onChange={(s) => void move(s)} options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} /></div>}
+        {error && <Banner tone="bad" title={error} />}
+        {gone ? <p className="meta">It was deleted, maybe in another tab.</p>
           : editing || !t ? (
             <TicketForm key={t?.key ?? "new"} start={t ?? fresh ?? {}} projects={projects} busy={busy} onSave={save}
               onCancel={() => (t ? setEditing(false) : closeTicket())} saveLabel={t ? "Save" : "File the ticket"} />
           ) : (
-            <>
-              <div className="file-body jira-body">
-                <dl className="jira-facts">
-                  {([["Status", STATUS_NAMES[t.status]], ["Priority", t.priority], ["Project", nameOf(t.project) ?? "None"], ["Filed", when(t.created)],
-                    ["Started", t.started && when(t.started)], ["Done", t.done && when(t.done)]] as [string, string | undefined][])
-                    .filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-                </dl>
-                {t.labels.length > 0 && <div className="jira-labels">{t.labels.map((l) => <span key={l} className="jira-label">{l}</span>)}</div>}
-                {t.from && (
-                  <div className="meta ticket-from">
-                    {t.from.kind === "note" ? <>Made from your note <b>{t.from.title || "Untitled"}</b></>
-                      : t.from.kind === "report" ? <>Made from the bug report <b>{t.from.title || "Untitled"}</b> (<code>{t.from.id}</code>, in the browser's reports)</>
-                      : <>Made from {t.from.kind === "plan" ? "a plan in" : "the conversation"} <button type="button" className="linkish" onClick={() => { closeTicket(); onOpenConversation(t.from!.id); }}>{t.from.title || "a conversation"}</button></>}
-                  </div>
-                )}
-                <h3>Acceptance criteria{t.criteria.length ? ` (${t.criteria.length})` : ""}</h3>
-                {t.criteria.length ? <ul className="jira-criteria">{t.criteria.map((c, i) => <li key={i}>{c}</li>)}</ul> : <div className="meta">None yet: say what done means, so the {w("crew")} can check its work against it.</div>}
-                <h3>Description</h3>
-                {t.description ? <Markdown text={t.description} /> : <div className="meta">No description.</div>}
-                {worked.length > 0 && (
-                  <>
-                    <h3>Worked on in</h3>
-                    <ul className="jira-children">
-                      {worked.map((c) => (
-                        <li key={c.id}><button type="button" onClick={() => { closeTicket(); onOpenConversation(c.id); }}>
-                          <span className="jira-summary">{c.title}</span><span className="meta">{when(c.updated)}</span>
-                        </button></li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {t.status === "done" && worked.length > 0 && <TicketDebrief ticketKey={t.key} stamp={tickets} />}
-              </div>
-              <div className="dialog-actions">
-                <button type="button" className="hist-icon" aria-label="Delete this ticket" title="Delete this ticket" onClick={remove}><Icon name="trash" /></button>
-                <button type="button" className="hist-icon" aria-label={copied ? "Copied" : "Copy the ticket"} title="Copy the ticket, as Markdown" onClick={copy}><Icon name={copied ? "check" : "copy"} /></button>
-                <button type="button" className="btn ticket-edit" onClick={() => setEditing(true)}>Edit</button>
-                {onAttach && <button type="button" className="btn" title="Attach this ticket to the message you're writing" onClick={() => { onAttach({ key: t.key, summary: t.title }); closeTicket(); }}>Attach to message</button>}
-                {onStart && <button type="button" className="btn primary" title="Pick this ticket up: check what done means, say where and who, and start" onClick={() => { closeTicket(); onStart({ key: t.key, summary: t.title }); }}>Start work…</button>}
-              </div>
-            </>
+            <div className="ticket-read">
+              <Facts items={([["Status", STATUS_NAMES[t.status]], ["Priority", t.priority], ["Project", nameOf(t.project) ?? "None"], ["Filed", when(t.created)],
+                ["Started", t.started && when(t.started)], ["Done", t.done && when(t.done)]] as [string, string | undefined][])
+                .filter(([, v]) => v) as [string, string][]} />
+              {t.labels.length > 0 && <TagList label="Labels">{t.labels.map((l) => <Tag key={l}>{l}</Tag>)}</TagList>}
+              {t.from && (
+                <div className="meta">
+                  {t.from.kind === "note" ? <>Made from your note <b>{t.from.title || "Untitled"}</b></>
+                    : t.from.kind === "report" ? <>Made from the bug report <b>{t.from.title || "Untitled"}</b> (<code>{t.from.id}</code>, in the browser's reports)</>
+                    : <>Made from {t.from.kind === "plan" ? "a plan in" : "the conversation"} <LinkButton inherit onClick={() => { closeTicket(); onOpenConversation(t.from!.id); }}>{t.from.title || "a conversation"}</LinkButton></>}
+                </div>
+              )}
+              <h3>Acceptance criteria{t.criteria.length ? ` (${t.criteria.length})` : ""}</h3>
+              {t.criteria.length ? <ul className="jira-criteria">{t.criteria.map((c, i) => <li key={i}>{c}</li>)}</ul> : <div className="meta">None yet: say what done means, so the {w("crew")} can check its work against it.</div>}
+              <h3>Description</h3>
+              {t.description ? <Markdown text={t.description} /> : <div className="meta">No description.</div>}
+              {worked.length > 0 && (
+                <>
+                  <h3>Worked on in</h3>
+                  <ul className="ticket-worked">
+                    {worked.map((c) => (
+                      <li key={c.id}><LinkButton icon={false} onClick={() => { closeTicket(); onOpenConversation(c.id); }}>{c.title}</LinkButton><span className="meta">{when(c.updated)}</span></li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {t.status === "done" && worked.length > 0 && <TicketDebrief ticketKey={t.key} stamp={tickets} />}
+            </div>
           )}
+      </div>
     </Dialog>
   );
 }
@@ -217,56 +208,54 @@ function TicketForm({ start, projects, busy, onSave, onCancel, saveLabel }: {
 
   return (
     <form className="ticket-form" onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
-      <div className="file-body">
-        {offer && (
-          <div className="ticket-start">
-            <label className="field"><span>Start from <small>one of your notes or a plan ready to start: {outpostName()} fills in what it can</small></span>
-              <select value={picked} onChange={(ev) => choose(ev.target.value)}>
-                <option value="">Nothing: write it from scratch</option>
-                {shownNotes.length > 0 && <optgroup label="Your notes">{shownNotes.map((n) => <option key={n.id} value={`note:${n.id}`}>{titleOf(n)} · {when(n.updated)}</option>)}</optgroup>}
-                {!!plans?.length && <optgroup label="Plans ready to start">{plans.map((p) => <option key={p.id} value={`plan:${p.id}`}>{p.conversationTitle} · approved {when(p.time)}</option>)}</optgroup>}
-              </select>
-            </label>
-            {fill && (
-              <div className="meta ticket-fill" role="status">
-                {fill.state === "writing" ? <>Filled in from the {what}’s text; {outpostName()} is writing the rest…</>
-                  : fill.state === "written" ? <>Written up from the {what}. Check it over: anything you change is yours.</>
-                  : fill.state === "kept" ? <>From the ticket written up on this note.</>
-                  : <span title={fill.error}>Filled in from the {what}’s text only: {outpostName()} couldn’t write the rest just now. <button type="button" className="linkish" onClick={() => source && void write(source)}>Try again</button></span>}
-                {source && <> <button type="button" className="linkish" title={`Split the ${what} into several tickets, and choose which to file`} onClick={split}>Make several tickets of it instead</button></>}
-              </div>
-            )}
-          </div>
-        )}
-        <label className="field"><span>Title</span>
-          <input ref={first} required maxLength={200} placeholder="The thing to build, in a few words" value={f.title} onChange={field("title")} />
-        </label>
-        <div className="ticket-form-row">
-          <label className="field"><span>Priority</span>
-            <select value={f.priority} onChange={field("priority")}>
-              <option value="">None</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
-            </select>
-          </label>
-          <label className="field"><span>Project</span>
-            <select value={f.project} onChange={field("project")}>
-              <option value="">None</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-          <label className="field ticket-labels"><span>Labels</span>
-            <input placeholder="ui, onboarding" value={f.labels} onChange={field("labels")} />
-          </label>
+      {offer && (
+        <div className="ticket-start">
+          <Field label="Start from" hint={<>One of your notes or a plan ready to start: {outpostName()} fills in what it can.</>}>
+            <Select value={picked} onChange={(ev) => choose(ev.target.value)}>
+              <option value="">Nothing: write it from scratch</option>
+              {shownNotes.length > 0 && <optgroup label="Your notes">{shownNotes.map((n) => <option key={n.id} value={`note:${n.id}`}>{titleOf(n)} · {when(n.updated)}</option>)}</optgroup>}
+              {!!plans?.length && <optgroup label="Plans ready to start">{plans.map((p) => <option key={p.id} value={`plan:${p.id}`}>{p.conversationTitle} · approved {when(p.time)}</option>)}</optgroup>}
+            </Select>
+          </Field>
+          {fill && (
+            <div className="meta ticket-fill" role="status">
+              {fill.state === "writing" ? <>Filled in from the {what}’s text; {outpostName()} is writing the rest…</>
+                : fill.state === "written" ? <>Written up from the {what}. Check it over: anything you change is yours.</>
+                : fill.state === "kept" ? <>From the ticket written up on this note.</>
+                : <span title={fill.error}>Filled in from the {what}’s text only: {outpostName()} couldn’t write the rest just now. <LinkButton inherit onClick={() => source && void write(source)}>Try again</LinkButton></span>}
+              {source && <> <LinkButton inherit title={`Split the ${what} into several tickets, and choose which to file`} onClick={split}>Make several tickets of it instead</LinkButton></>}
+            </div>
+          )}
         </div>
-        <label className="field"><span>Acceptance criteria <small>one per line</small></span>
-          <textarea rows={4} placeholder={"It follows the system's light or dark setting\nIt can be forced on in Settings"} value={f.criteria} onChange={field("criteria")} />
-        </label>
-        <label className="field"><span>Description <small>Markdown</small></span>
-          <textarea rows={7} placeholder="Why it's wanted, what's known, links…" value={f.description} onChange={field("description")} />
-        </label>
+      )}
+      <Field label="Title">
+        <Input ref={first} required maxLength={200} placeholder="The thing to build, in a few words" value={f.title} onChange={field("title")} />
+      </Field>
+      <div className="ticket-form-row">
+        <Field label="Priority">
+          <Select value={f.priority} onChange={field("priority")}>
+            <option value="">None</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+          </Select>
+        </Field>
+        <Field label="Project">
+          <Select value={f.project} onChange={field("project")}>
+            <option value="">None</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </Select>
+        </Field>
+        <Field label="Labels" className="ticket-labels">
+          <Input placeholder="ui, onboarding" value={f.labels} onChange={field("labels")} />
+        </Field>
       </div>
-      <div className="dialog-actions">
-        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="btn primary" disabled={busy || !f.title.trim()}>{busy ? "Saving…" : saveLabel}</button>
+      <Field label="Acceptance criteria" hint="One per line.">
+        <TextArea rows={4} placeholder={"It follows the system's light or dark setting\nIt can be forced on in Settings"} value={f.criteria} onChange={field("criteria")} />
+      </Field>
+      <Field label="Description" hint="Markdown.">
+        <TextArea rows={7} placeholder="Why it's wanted, what's known, links…" value={f.description} onChange={field("description")} />
+      </Field>
+      <div className="ticket-form-actions">
+        <Button variant="quiet" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={busy || !f.title.trim()}>{busy ? "Saving…" : saveLabel}</Button>
       </div>
     </form>
   );

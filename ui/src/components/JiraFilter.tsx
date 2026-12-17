@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { JiraPull } from "../types/camp.ts";
+import { Button, Input, Select } from "../parts/parts.tsx";
 
 // The usual filters. The first is where the camp starts.
 export const JIRA_PRESETS: { name: string; jql: string }[] = [
@@ -38,16 +39,16 @@ export function JiraFilter({ kept, refresh }: { kept: string; refresh: () => voi
     <form className="jira-filter" onSubmit={run} aria-label="Which tickets are pulled in">
       <div className="section-label">Which tickets are pulled in</div>
       <div className="jira-filter-row">
-        <select aria-label="A usual filter" value={filterName(jql) ? jql.trim() : ""} onChange={(ev) => { if (ev.target.value) { setJql(ev.target.value); setTried(null); setError(""); } }}>
+        <Select aria-label="A usual filter" value={filterName(jql) ? jql.trim() : ""} onChange={(ev) => { if (ev.target.value) { setJql(ev.target.value); setTried(null); setError(""); } }}>
           {!filterName(jql) && <option value="">Your own filter</option>}
           {JIRA_PRESETS.map((p) => <option key={p.name} value={p.jql}>{p.name}</option>)}
-        </select>
-        <input aria-label="Filter (JQL)" className="jira-jql" value={jql} spellCheck={false} autoComplete="off" placeholder='project = APP AND status = "In Progress"'
+        </Select>
+        <Input aria-label="Filter (JQL)" className="jira-jql" value={jql} spellCheck={false} autoComplete="off" placeholder='project = APP AND status = "In Progress"'
           onChange={(ev) => { setJql(ev.target.value); setTried(null); setError(""); }} />
       </div>
       <div className="jira-filter-row">
-        <button type="submit" className="btn small" disabled={busy || !jql.trim()} title="See what this filter matches, without keeping it">{busy ? "Asking Jira…" : "Try it"}</button>
-        <button type="button" className="btn small primary" disabled={busy || !changed || !jql.trim()} title="Make this the filter from now on, everywhere tickets are pulled in" onClick={() => ask(jql.trim(), true)}>Keep this filter</button>
+        <Button type="submit" small disabled={busy || !jql.trim()} title="See what this filter matches, without keeping it">{busy ? "Asking Jira…" : "Try it"}</Button>
+        <Button small variant="primary" disabled={busy || !changed || !jql.trim()} title="Make this the filter from now on, everywhere tickets are pulled in" onClick={() => ask(jql.trim(), true)}>Keep this filter</Button>
         {tried && !error && (
           <span className="meta" role="status">
             {tried.tickets.length ? `Matches ${tried.tickets.length}${tried.more ? "+" : ""} ${tried.tickets.length === 1 ? "ticket" : "tickets"}: ${tried.tickets.slice(0, 4).map((t) => t.key).join(", ")}${tried.tickets.length > 4 ? "…" : ""}` : "Matches no tickets right now."}
