@@ -5,7 +5,7 @@
 import { money, took, when } from "../utils/format.ts";
 import type { AgentDetail } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Facts, Stat, StatRow } from "../parts/parts.tsx";
+import { Facts, Pill, Stat, StatRow } from "../parts/parts.tsx";
 
 export function About({ a }: { a: AgentDetail }) {
   const s = a.stats;
@@ -25,7 +25,7 @@ export function About({ a }: { a: AgentDetail }) {
         ["Also called", a.aliases.map((x) => `@${x}`).join(", ") || "–"],
         ["Last active", s.lastActive ? when(s.lastActive) : "Not yet"],
         ["Tools", <span className="tool-chips">{a.tools.map((t, i) => <code key={i} className={t.startsWith("mcp__") ? "write" : ""}>{t}</code>)}</span>],
-        ["Skills", a.skills.length ? a.skills.map((k) => <div key={`${k.owner}/${k.name}`}><b>{k.owner === "shared" ? "shared/" : ""}{k.name}</b>{k.always && <span className="pill live" title={`Its instructions are in every one of this ${w("crew")} member's prompts (set under Settings → Skills)`}>Always on</span>} <span className="meta">{k.description}</span></div>) : "None yet"],
+        ["Skills", a.skills.length ? a.skills.map((k) => <div key={`${k.owner}/${k.name}`}><b>{k.owner === "shared" ? "shared/" : ""}{k.name}</b>{k.always && <Pill tone="live" title={`Its instructions are in every one of this ${w("crew")} member's prompts (set under Settings → Skills)`}>Always on</Pill>} <span className="meta">{k.description}</span></div>) : "None yet"],
         ["Workspace", <code>camp/agents/{a.id}/</code>],
       ]} />
     </>

@@ -8,8 +8,6 @@
 .count.needs { background: var(--accent); color: var(--accent-ink); }
 /* The model for a conversation, beside the message box. */
 .model-pick { position: relative; display: inline-flex; min-width: 0; }
-/* The conversation's model, over its label by the message box: the box is the catalog's ModelPicker. */
-.chat-model-menu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 30; }
 /* The suggestion over the message box (DefaultProjectHint.tsx): a waiting row, as wide as the box is. */
 .default-hint { box-sizing: border-box; width: min(1100px, calc(100% - 2 * clamp(16px, 3vw, 32px))); margin: 0 auto 4px; }
 .default-hint > .pc-waiting-list { padding: 0; }
@@ -31,7 +29,6 @@
 .auto-models { display: grid; max-width: 620px; margin-bottom: 8px; border-top: 1px solid var(--border); }
 .auto-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 4px 12px; min-height: 38px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .auto-row .switch { margin-right: 0; color: var(--text); }
-.auto-row > .btn { justify-self: end; }
 .auto-pick { grid-column: 1 / -1; display: grid; gap: 8px; padding: 4px 0 10px 36px; }
 .auto-search { max-width: 320px; font: 13px var(--sans); color: var(--text); padding: 6px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
 .auto-pick-item input { accent-color: var(--accent); margin: 0; }
@@ -49,12 +46,6 @@
 .mem-switches .pc-hint { margin: calc(-1 * var(--space-1)) 0 var(--space-2) var(--space-6); }
 .mem-switches .pc-field { margin-top: var(--space-2); }
 .mem-card .pc-input, .mem-draft, .mem-about, .rule-edit .pc-input { width: 100%; box-sizing: border-box; resize: vertical; }
-/* A tidy's draft against what's there now, drawn as the Files view draws a diff (DiffTable). The
-   table's bottom padding keeps a tinted line off the box's rounded corners. */
-.mem-diff { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; }
-.mem-diff .file-head { padding: 6px 10px 6px 14px; }
-.mem-diff .file-head .linkish { font-size: 13px; }
-.mem-diff .file-body { max-height: 420px; overflow: auto; }
 .mem-care { display: grid; gap: 4px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .mem-care .field-hint { margin: -2px 0 8px 24px; }
 /* The setting for changes made on their own: a select, drawn as Settings draws its others. */
@@ -67,7 +58,6 @@
 .learn-last .meta { margin-right: auto; }
 /* An installed skill's use and standing: one line of small facts, then Pin. */
 .skill-standing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; }
-.skill-standing .linkish[aria-pressed="true"] { text-decoration: underline; text-decoration-thickness: 2px; }
 .mem-place { --c: var(--c-other); padding: 16px 0 8px; border-top: 1px solid var(--border); }
 .mem-place-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 6px; }
 .mem-found { margin: 0 0 6px; }
@@ -230,7 +220,6 @@
 .inbox-note { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .inbox-read { opacity: .72; }
 .inbox-read:hover, .inbox-read:focus-within { opacity: 1; }
-.card-top .who .pill { margin-left: 8px; }
 .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: auto; }
 /* On or off: a switch, not a tick box (a tick box is for picking among things). The knob is painted
    on the track, so there's nothing for a browser to leave out. */

@@ -14,12 +14,11 @@
 .dialog { position: fixed; z-index: 50; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; padding: 20px 22px 18px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog); }
 .dialog:focus { outline: none; }
 .dialog h2 { margin: 0 0 14px; font: 600 20px/1.3 var(--display); }
-.dialog .field textarea { font: 14px/1.5 var(--sans); color: var(--text); padding: 8px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); font-weight: 400; resize: vertical; min-height: 96px; }
 .field-hint { font-size: 12px; font-weight: 400; color: var(--faint); line-height: 1.4; }
 .dialog-folder { display: grid; gap: 8px; margin: -2px 0 12px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); }
 .dialog-folder-row { display: flex; gap: 8px; }
 .dialog-folder-row input { flex: 1; min-width: 0; font: 13px var(--mono); color: var(--text); padding: 6px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); }
-.dialog .dialog-folder { margin: 0; }
+.pc-dialog .dialog-folder { margin: 0; }
 .dialog-folder-row select { flex: 1; min-width: 0; }
 .dialog-folder-row > .pc-btn { flex: none; }
 .dialog-model { display: grid; grid-template-columns: 128px minmax(0, 1fr) 110px; gap: 6px; align-items: center; font-weight: 400; color: var(--text); font-size: 13px; }
@@ -34,8 +33,6 @@
 /* The crew dialog's first row: an icon, a name and a handle. */
 .crew-who { display: grid; grid-template-columns: 64px minmax(0, 1.3fr) minmax(0, 1fr); gap: 10px; }
 .crew-emoji .pc-input { text-align: center; font-size: 18px; padding: 4px; }
-.dialog-check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 400; color: var(--text); }
-.dialog-check input { accent-color: var(--accent); width: 15px; height: 15px; flex: none; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .conv-head { display: flex; align-items: center; gap: 10px; padding: 10px clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--border); min-width: 0; }
 .conv-head h2 { margin: 0; font: 600 15px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -64,8 +61,6 @@
 .model-picker { position: fixed; z-index: 48; } /* over a member's page (46) and its backdrop, under a dialog (50); the box is the catalog's ModelPicker */
 .model-picker > .pc-picker { width: min(320px, calc(100vw - 32px)); }
 .model-picker .pc-picker__list { max-height: min(300px, 40vh); }
-.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
-.field select, .field input { font: 14px var(--sans); color: var(--text); padding: 7px 9px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); font-weight: 400; }
 .pick-note { font-size: 13px; color: var(--muted); line-height: 1.45; margin: 6px 10px 4px; }
 .pick-note.warn { color: var(--bad); }
 

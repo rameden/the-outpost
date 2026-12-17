@@ -48,7 +48,6 @@
 /* Switching your checkout's branch, in the "where to work" panel: a box right under "Linked checkout" */
 /* Jira: the link form in Settings, and the ticket picker in the + menu */
 .jira-form { display: grid; gap: 2px; }
-.jira-form .field { margin-bottom: 8px; }
 .jira-off { display: grid; gap: 8px; justify-items: start; padding: 10px 12px 12px; }
 /* The row you're on is marked by a solid line all the way round it (inside its edge, so the list doesn't clip it), not a strip down one side. */
 .jira-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; align-items: baseline; width: 100%; padding: 7px 8px 7px 10px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--text); text-align: left; }
@@ -62,9 +61,9 @@
 .jira-using { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 14px; }
 .jira-using .section-label { display: inline; margin: 0 6px 0 0; }
 .jira-using code { overflow-wrap: anywhere; }
-.jira-using .linkish { margin-left: auto; }
+.jira-using .pc-link { margin-left: auto; }
 .jira-filter-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.jira-filter-row select { font: 13px var(--sans); color: var(--text); padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field); background: var(--bg); max-width: 100%; }
+.jira-filter-row .pc-input { max-width: 100%; }
 .jira-jql { flex: 1 1 280px; min-width: 0; font: 13px var(--mono); }
 .jira-narrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .jira-narrow .tickets-search { flex: 1 1 220px; width: auto; }
@@ -89,7 +88,7 @@
 @media (hover: none) { .ticket-card-del { visibility: visible; } }
 @media (prefers-reduced-motion: reduce) { .ticket-card-wrap:hover > .ticket-card, .ticket-card-wrap:hover > .ticket-card-del { transform: none; } }
 .jira-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.jira-card-top .pill { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.jira-card-top .pc-pill { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
 .jira-card b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .jira-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 /* Epics: on a card, as a section's heading, and in a ticket */
@@ -111,7 +110,6 @@
 .jira-criteria { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
 .conv-head .jira-key { font-family: var(--mono); font-size: 12px; }
 .jira-ticket .file-head b { font: 600 15px var(--sans); }
-.jira-ticket .file-head .pill { margin-left: auto; flex: none; }
 .pc-dialog__foot .jira-out { margin-right: auto; text-decoration: none; }
 .jira-out .icon { width: 14px; height: 14px; }
 .jira-body h3 { margin: 18px 0 6px; font-family: var(--sans); }
@@ -159,7 +157,6 @@
 /* Start from a note or a plan: above the fields it fills, set off by a rule. */
 .ticket-start { display: grid; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .ticket-fill { line-height: 1.5; }
-.field span small { font-weight: 400; color: var(--faint); margin-left: 4px; }
 @media (max-width: 560px) { .ticket-form-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ticket-form-row .ticket-labels { grid-column: 1 / -1; } }
 /* Turning a note or a plan into tickets: the drafts, each kept or left out. */
 .draft-tickets { display: grid; gap: 10px; align-content: start; }

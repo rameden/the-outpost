@@ -9,7 +9,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { storeGet, storeRemove } from "../services/api.service.ts";
 import { reportError } from "../services/report-error.service.ts";
 import { page } from "../services/build.service.ts";
-import { Banner, Button, EmptyState } from "../parts/parts.tsx";
+import { Banner, Button, EmptyState, Notice } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 type Props = {
@@ -64,7 +64,7 @@ export function OverlayBoundary({ name, onClose, children }: { name: string; onC
 
 // One item in the feed: a line where it would have been, and the rest of the conversation as it was.
 export function ItemBoundary({ children }: { children: ReactNode }) {
-  return <ErrorBoundary fallback={(error) => <div className="notice" title={error.message}>This item couldn't be shown.</div>}>{children}</ErrorBoundary>;
+  return <ErrorBoundary fallback={(error) => <Notice title={error.message}>This item couldn't be shown.</Notice>}>{children}</ErrorBoundary>;
 }
 
 // What this browser remembers about where you were and how the page is arranged. If one of those

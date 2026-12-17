@@ -112,9 +112,6 @@
 .browsing-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
 .browsing-says { font-size: 13px; color: var(--muted); }
 .browsing-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-/* A line that couldn't be drawn (components/ErrorBoundary.tsx). The run's own notices are the catalog's Notice. */
-.notice { font-size: 13px; color: var(--muted); padding-left: 40px; font-style: italic; }
-
 /* A file the crew wrote: a card under the message, set in from the avatars like the tool lines. */
 .artifact {
   display: flex; align-items: center; gap: 12px; margin-left: 40px; width: min(440px, calc(100% - 40px));
