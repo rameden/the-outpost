@@ -11,7 +11,11 @@ import { basename, join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("gitlook");
-const { asideName, gitLook, gitMarks, movedAsideNote, plantedGit } = await import("./sandbox.service.ts");
+// (Every import before the first test: a test file that awaits an import after a test is
+// registered can be ended by --test-force-exit, as CI runs it, before its later tests finish.)
+const { GIT_LOOKS_DIR, GIT_WATCH_MS, asideName, bwrapArgs, gitLook, gitMarks, movedAsideNote, plantedGit, resetGitLooksForTests, sandboxKind, sweepGitLooks, touchGitLooks, watchGitLook } = await import("./sandbox.service.ts");
+const { CAMP_ROOT, rl, runShell, sandboxPlanFor } = await import("../../tools/tools.tool.ts");
+after(() => rl.close());
 
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-gitlook-")));
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -92,9 +96,6 @@ test("asideName: never takes a name that is there", () => {
 
 // ---------- What the outpost reads as settings when it next starts ----------
 // (The rules themselves, every way round, are tried in tests/integration/sandbox-reach.test.ts.)
-const { CAMP_ROOT, rl, runShell, sandboxPlanFor } = await import("../../tools/tools.tool.ts");
-const { sandboxKind } = await import("./sandbox.service.ts");
-after(() => rl.close());
 
 test("the plan for a command in the outpost's folder names its .env and tsconfig.json as start files; one for a folder outside it doesn't", () => {
   assert.deepEqual(sandboxPlanFor(CAMP_ROOT).startFiles, [join(CAMP_ROOT, ".env"), join(CAMP_ROOT, "tsconfig.json")]);
@@ -131,7 +132,6 @@ test("a command run in the outpost's camp/, skills/ or plugins/ can't write ther
 });
 
 // ---------- Linux: looking while a background process runs, and after an outpost that was killed ----------
-const { GIT_LOOKS_DIR, GIT_WATCH_MS, bwrapArgs, resetGitLooksForTests, sweepGitLooks, touchGitLooks, watchGitLook } = await import("./sandbox.service.ts");
 const looksDir = join(CAMP_ROOT, GIT_LOOKS_DIR);
 const keptNow = () => { try { return readdirSync(looksDir).filter((n) => n.endsWith(".json")); } catch { return []; } };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
