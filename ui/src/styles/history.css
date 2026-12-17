@@ -190,7 +190,6 @@ button.jira-epic-head:hover b { text-decoration: underline; text-underline-offse
 /* Where a note or a plan offers to become tickets, and says it already has. */
 .note-filed { display: inline-flex; gap: 4px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
 .note-filed .jira-key { font-size: 11px; }
-.ask-tickets { margin-top: 8px; font-size: 13px; }
 .wizard-whose { padding: 6px 2px 2px; }
 /* A question before something that costs something */
 .dialog.confirm { width: min(460px, calc(100vw - 32px)); } /* the terminal's and a broken panel's own questions (Terminal.tsx, ErrorBoundary.tsx) */
