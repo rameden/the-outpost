@@ -34,8 +34,9 @@ export type CliRun = {
 };
 
 export type CliResult = {
-  // cut_off: the CLI ended the turn because the model reached its token limit, not because it was done (a runner's only).
-  status: "done" | "cut_off" | "out_of_turns" | "over_budget" | "stopped";
+  // cut_off: the CLI ended the turn because the model reached its token limit (or filled its context window), not because it was done.
+  // refused: the model declined the request (Claude Code's only: a runner fails the run on one).
+  status: "done" | "refused" | "cut_off" | "out_of_turns" | "over_budget" | "stopped";
   text: string;
   turns: number;
   usage: CliUsage;
