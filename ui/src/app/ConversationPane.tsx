@@ -80,7 +80,7 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
           <Segmented links label="What to show of this conversation" value={showStatus ? "status" : "log"}
             onChange={(v: "log" | "status") => onStatus(v === "status" ? conversation.id : null)}
             options={[
-              { value: "log", label: <span title="What was said and what the crew did">Log</span> },
+              { value: "log", label: <span title={`What was said and what the ${w("crew")} did`}>Log</span> },
               { value: "status", label: <span title="This conversation's cost, time, tokens and what fills its context">Status</span> },
             ]} />
         )}
