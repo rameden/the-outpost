@@ -883,6 +883,8 @@ if (!css.includes(".pc-files__item")) css = swap(css, ".pc-files__letter {", `.p
 if (!css.includes(".pc-diff__none")) css = swap(css, "\n.pc-diff__word {", "\n.pc-diff__none { padding: 12px; background: var(--bg); color: var(--muted); font: 13px/1.5 var(--font-sans); }\n.pc-diff__word {", "Diff's words");
 // App patch (parts-sync.ts): in split view a long line wraps on its own side; the fixed columns let it run over the other side.
 css = swap(css, ".pc-diff__table--split td:nth-child(4) {", ".pc-diff__table--split .pc-diff__code { white-space: pre-wrap; overflow-wrap: anywhere; } /* App patch (parts-sync.ts) */\n.pc-diff__table--split td:nth-child(4) {", "Diff's split lines");
+// App patch (parts-sync.ts): on a phone a banner's actions go under its words; four columns left the words a word a line.
+css = swap(css, ".pc-banner__actions { display: flex; gap: 6px; }", ".pc-banner__actions { display: flex; gap: 6px; }\n@media (max-width: 640px) { .pc-banner { grid-template-columns: 14px 1fr auto; } .pc-banner__actions { grid-row: 2; grid-column: 2 / -1; flex-wrap: wrap; } } /* App patch (parts-sync.ts) */", "Banner on a phone");
 if (!css.includes(".pc-editor--grow")) css = swap(css, ".pc-editor__text {", `.pc-editor--grow { overflow: visible; min-width: max(100%, max-content); }
 .pc-editor--grow .pc-editor__gutter { position: sticky; left: 0; z-index: 1; }
 .pc-editor__pane { position: relative; min-width: 0; }
