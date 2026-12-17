@@ -44,7 +44,7 @@ import { execFile, execFileSync } from "node:child_process";
 export type GitSafe = {
   hooks?: boolean;    // the repository's hooks run: for a commit, a push or a switch you asked for yourself
   signing?: boolean;  // commits are signed as your config says (commit.gpgSign is otherwise off)
-  network?: boolean;  // your own GIT_SSH, GIT_SSH_COMMAND and GIT_ASKPASS are kept, for a fetch or a push
+  network?: boolean;  // your own GIT_SSH, GIT_SSH_COMMAND, GIT_ASKPASS and core.gitproxy are kept, for a fetch or a push
 };
 export type GitSetting = [key: string, value: string];
 
@@ -62,6 +62,7 @@ export class GitRefused extends Error {
 // These would name a program to run, or point git at another repository or config.
 const UNSET = ["GIT_EXTERNAL_DIFF", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND"];
 const UNSET_OFFLINE = ["GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS"];
+const PROXY = /^core\.gitproxy$/i;
 
 // `env` with git made safe to run in a folder whose git config it can't trust. `more` adds
 // settings for one call (gitRepoOverrides); when that lookup had no answer this throws GitRefused,
@@ -71,6 +72,11 @@ export function gitSafe(env: NodeJS.ProcessEnv, more: GitSetting[] = [], o: GitS
   if (why !== null) throw new GitRefused(why);
   const out: NodeJS.ProcessEnv = { ...env, GIT_PAGER: "cat", PAGER: "cat", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_EDITOR: ":", GIT_SEQUENCE_EDITOR: ":" };
   for (const name of [...UNSET, ...(o.network ? [] : UNSET_OFFLINE)]) delete out[name];
+  // A proxy command (core.gitproxy, run to reach a git:// remote) is the one setting no override
+  // undoes: git takes the first it reads, and the repository's own is read before these. This
+  // variable is asked before any of them, and empty means no proxy. So none where the command
+  // isn't yours to connect with, and none in a repository that names one (your own is off there too).
+  if (!o.network || more.some(([key]) => PROXY.test(key))) out.GIT_PROXY_COMMAND = "";
   const pairs: GitSetting[] = [
     ["core.fsmonitor", "false"],               // a program run on every status and diff
     ...(o.hooks ? [] : [["core.hooksPath", "/dev/null"] as GitSetting]), // no hooks (post-index-change runs when the index is refreshed)
@@ -114,7 +120,7 @@ const NAMED: { key: RegExp; off: string }[] = [
   { key: /^merge\..+\.driver$/i, off: "git merge-file --marker-size=%L %A %O %B" }, // git's own text merge
   { key: /^core\.sshcommand$/i, off: "ssh" },
   { key: /^core\.askpass$/i, off: "" },
-  { key: /^core\.gitproxy$/i, off: "" },
+  { key: PROXY, off: "" },                                     // (what switches it off is gitSafe's GIT_PROXY_COMMAND, on seeing this)
   { key: /^core\.alternaterefscommand$/i, off: "" },
   { key: /^gpg\.program$/i, off: "gpg" },
   { key: /^gpg\.openpgp\.program$/i, off: "gpg" },

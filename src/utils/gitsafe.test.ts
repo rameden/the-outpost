@@ -355,3 +355,31 @@ test("ordinary repositories, and folders that aren't one, still work", async () 
   assert.deepEqual(gitRepoOverridesSync(join(top, "nowhere"), gitSafe(yours)), []);
   assert.equal((await guarded(join(top, "nowhere"), ["status"])).refused, undefined);
 });
+
+test("a proxy command the repository names for a git:// remote doesn't run", async () => {
+  // Git takes the first core.gitproxy it reads, and the repository's own is read before any setting
+  // given in the environment, so no override undoes it: only GIT_PROXY_COMMAND, asked before both.
+  const proxy = join(top, "proxy.sh");
+  writeFileSync(proxy, `#!/bin/sh\ntouch "${join(marks, "proxy")}"\nexit 1\n`);
+  chmodSync(proxy, 0o755);
+  const dir = join(top, "proxied");
+  mkdirSync(dir);
+  plain(dir, "init", "-q");
+  plain(dir, "config", "core.gitProxy", proxy);
+  plain(dir, "remote", "add", "origin", "git://127.0.0.1:1/x.git");   // (nothing listens there: no proxy, no answer, at once)
+  forget();
+  raw(dir, ["ls-remote", "origin"], yours);
+  assert.deepEqual(ran(), ["proxy"], "plain git runs the proxy");
+  forget();
+  for (const o of [{}, { network: true }]) {
+    const r = raw(dir, ["ls-remote", "origin"], await gitSafeFor(dir, ["ls-remote", "origin"], yours, o));
+    assert.deepEqual(ran(), [], `ls-remote ${JSON.stringify(o)} ran no proxy (${r.out.trim().split("\n")[0]})`);
+    assert.match(r.out, /unable to connect|Connection refused/, "git went to the address itself");
+  }
+  // Without the lookup there's no telling whether the repository names one, so a command that
+  // isn't yours to connect with gets none; one that is keeps your own (and your own variable is
+  // never the camp's to pass on).
+  assert.equal(gitSafe({ GIT_PROXY_COMMAND: "yours" }).GIT_PROXY_COMMAND, "");
+  assert.ok(!("GIT_PROXY_COMMAND" in gitSafe({ GIT_PROXY_COMMAND: "yours" }, [], { network: true })));
+  assert.equal(gitSafe({}, [["core.gitProxy", ""]], { network: true }).GIT_PROXY_COMMAND, "");
+});
