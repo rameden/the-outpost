@@ -21,20 +21,20 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 function show(store = createFeedStore()) {
   const onOpenAgent = vi.fn(), onOpenPicker = vi.fn(), onAdd = vi.fn();
   const r = render(<Crew S={S} store={store} pickerFor={null} onOpenAgent={onOpenAgent} onOpenPicker={onOpenPicker} onAdd={onAdd} />);
-  return { ...r, store, onOpenAgent, onOpenPicker, onAdd, bar: () => r.container.querySelector(".crew")! };
+  return { ...r, store, onOpenAgent, onOpenPicker, onAdd, bar: () => r.container.querySelector(".pc-crewbar__list")! };
 }
 
 test("it starts as a slim strip, and the Crew rail opens it up into cards", () => {
   const { bar } = show();
-  expect(bar().classList.contains("slim")).toBe(true);
+  expect(bar().classList.contains("pc-crewbar__list--slim")).toBe(true);
   const more = screen.getByRole("button", { name: "Show more about the crew" });
   expect(more.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(more);
-  expect(bar().classList.contains("slim")).toBe(false);
+  expect(bar().classList.contains("pc-crewbar__list--slim")).toBe(false);
   const less = screen.getByRole("button", { name: "Show less about the crew" });
   expect(less.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(less);
-  expect(bar().classList.contains("slim")).toBe(true);
+  expect(bar().classList.contains("pc-crewbar__list--slim")).toBe(true);
 });
 
 test("which one you chose is remembered", () => {
@@ -43,7 +43,7 @@ test("which one you chose is remembered", () => {
   expect(localStorage.getItem("camp-crew")).toBe("cards");
   first.unmount();
   const again = show();
-  expect(again.bar().classList.contains("slim")).toBe(false);
+  expect(again.bar().classList.contains("pc-crewbar__list--slim")).toBe(false);
 });
 
 test("slim or not, a crew member opens their page, and the + adds one", () => {
@@ -62,14 +62,15 @@ test("the slim strip still says what each is doing: on hover always, and in the 
   const scout = screen.getByRole("button", { name: "Open Scout's page" });
   expect(scout.title).toContain("Scout: At camp");
   expect(scout.title).toContain("sonnet-5-5 · medium · Lv 3");
-  expect(scout.closest(".member")!.classList.contains("active")).toBe(false);
+  expect(scout.closest(".pc-crewbar__member")!.getAttribute("data-status")).toBe("idle");
   act(() => {
     store.apply({ type: "expedition_start", id: "e1", task: "Look into it", source: "user", thread: "e1", expeditionId: "e1", seq: 1, time: "2026-11-10T09:00:00Z" } as CampEvent);
     vi.advanceTimersByTime(50);
   });
   const qm = screen.getByRole("button", { name: "Open Quartermaster's page" });
-  expect(qm.closest(".member")!.classList.contains("active")).toBe(true);
-  expect(qm.querySelector(".member-status")?.textContent).toBe("Planning the expedition");
+  const qmRow = qm.closest(".pc-crewbar__member")!;
+  expect(qmRow.getAttribute("data-status")).toBe("active");
+  expect(qmRow.querySelector(".pc-crewbar__status")?.textContent).toBe("Planning the expedition");
   expect(qm.title).toContain("Quartermaster: Planning the expedition");
 });
 
@@ -81,15 +82,17 @@ test("a crew member with two quests out says so: a count by their name, and each
   const scout = { who: "Scout", emoji: "🏹", depth: 1 };
   send({ type: "expedition_start", id: "A", task: "Two things", source: "user" },
     { type: "dispatch", ...scout, questId: "q1", expeditionId: "A", brief: "Backend: thread links" });
-  const card = () => screen.getByRole("button", { name: "Open Scout's page" });
+  const btn = () => screen.getByRole("button", { name: "Open Scout's page" });
+  const card = () => btn().closest(".pc-crewbar__member")!;
   expect(card().querySelector(".pc-count")).toBeNull(); // one quest out reads as it always has
   send({ type: "dispatch", ...scout, questId: "q2", expeditionId: "A", brief: "Studio UI: Share in the menu" },
     { type: "tool", ...scout, tool: "grep", input: "{}", questId: "q1", expeditionId: "A" });
   expect(card().querySelector(".pc-count")!.textContent).toBe("×2");
-  expect(card().querySelector(".member-status")!.textContent).toBe("2 quests out");
-  expect(card().title).toContain("• Backend: thread links: Using grep\n• Studio UI: Share in the menu: Setting out");
+  expect(card().querySelector(".pc-crewbar__status")!.textContent).toBe("2 quests out");
+  expect(card().querySelector("[aria-label=\"2 quests out\"]")).not.toBeNull();
+  expect(btn().title).toContain("• Backend: thread links: Using grep\n• Studio UI: Share in the menu: Setting out");
   send({ type: "ask", id: "k", kind: "shell", title: "Run?", body: "", questId: "q2", expeditionId: "A" });
-  expect(card().querySelector(".member-status")!.textContent).toBe("2 quests out · one needs your OK");
+  expect(card().querySelector(".pc-crewbar__status")!.textContent).toBe("2 quests out · one needs your OK");
   send({ type: "return", ...scout, status: "done", questId: "q1", expeditionId: "A" });
   expect(card().querySelector(".pc-count")).toBeNull();
   expect(screen.queryByRole("group", { name: "Quests out now" })).toBeNull();
@@ -100,7 +103,7 @@ test("with a decoration on, each crew member wears its costume over their icon, 
   document.documentElement.dataset.season = "winter";
   try {
     const { container } = show();
-    const avatars = container.querySelectorAll(".member .avatar");
+    const avatars = container.querySelectorAll(".pc-crewbar__member .pc-avatar");
     expect(avatars.length).toBe(2);
     for (const a of avatars) {
       expect(a.closest("[aria-hidden=\"true\"]")).not.toBeNull(); // the tag's mark hides it from screen readers
@@ -117,88 +120,94 @@ test("with no decoration on, nobody wears a costume", () => {
 
 test("the slim row is opened up by the rail under the roster", () => {
   const { container, bar } = show();
-  expect(container.querySelector(".crew-head, .crew-add-card")).toBeNull();
-  expect(container.querySelector(".crew-half")!.firstElementChild).toBe(bar()); // nothing beside the row before the crew
-  expect(screen.getByRole("button", { name: "Add a crew member" }).classList.contains("crew-add")).toBe(true);
+  expect(container.querySelector(".pc-crewbar__head, .pc-crewbar__addcard")).toBeNull();
+  expect(container.querySelector(".pc-crewbar__half")!.firstElementChild).toBe(bar()); // nothing beside the row before the crew
+  const add = screen.getByRole("button", { name: "Add a crew member" });
+  expect(add.classList.contains("pc-crewbar__add")).toBe(true);
+  expect(add.parentElement).toBe(container.querySelector(".pc-crewbar__half"));
   const more = screen.getByRole("button", { name: "Show more about the crew" });
-  expect(more.classList.contains("crew-rail")).toBe(true);
+  expect(more.classList.contains("pc-crewbar__rail")).toBe(true);
   expect(more.getAttribute("aria-expanded")).toBe("false");
-  expect(more.parentElement!.className).toBe("crew-zone"); // under the roster, not in the row
+  expect(more.parentElement!.className).toBe("pc-crewbar"); // under the roster, not in the row
   fireEvent.click(more);
-  expect(bar().classList.contains("slim")).toBe(false);
+  expect(bar().classList.contains("pc-crewbar__list--slim")).toBe(false);
   expect(localStorage.getItem("camp-crew")).toBe("cards");
 });
 
 test("the cards have a line over them with the tally, the + as a card after the last one, and the rail under them", () => {
   localStorage.setItem("camp-crew", "cards");
   const { container, bar, store, onAdd } = show();
-  expect(container.querySelector(".crew-half")!.className).toBe("crew-half opened");
-  const head = container.querySelector(".crew-head")!;
+  expect(container.querySelector(".pc-crewbar__half")!.className).toBe("pc-crewbar__half pc-crewbar__half--opened");
+  const head = container.querySelector(".pc-crewbar__head")!;
   expect([...head.children].map((c) => c.textContent)).toEqual(["Crew", "2"]);
   expect(head.nextElementSibling).toBe(bar());
   act(() => {
     store.apply({ type: "expedition_start", id: "e1", task: "Look into it", source: "user", thread: "e1", expeditionId: "e1", seq: 1, time: "2026-11-10T09:00:00Z" } as CampEvent);
     vi.advanceTimersByTime(50);
   });
-  expect(head.querySelector(".pc-count")!.textContent).toBe("2 · 1 out");
+  expect(head.querySelector(".pc-crewbar__tally")!.textContent).toBe("2 · 1 out");
   // The + is the last thing in the row of cards, and the only one.
   const add = screen.getByRole("button", { name: "Add a crew member" });
-  expect(add.classList.contains("crew-add-card")).toBe(true);
+  expect(add.classList.contains("pc-crewbar__addcard")).toBe(true);
   expect(bar().lastElementChild).toBe(add);
   fireEvent.click(add);
   expect(onAdd).toHaveBeenCalledTimes(1);
-  // A card is the crew member's tag (picture, name and what they're doing), then their model and level.
+  // A card is the crew member's picture, then name, level, model and what they're doing, then the button that opens their page.
   const scout = screen.getByRole("button", { name: "Open Scout's page" });
-  expect([...scout.children].map((c) => c.className)).toEqual(["pc-avatar pc-avatar--22", "pc-crew__name", "pc-meta pc-crew__meta"]);
-  expect(scout.querySelector(".pc-crew__name > .member-who")).toBeTruthy();
-  expect(scout.nextElementSibling!.className).toBe("member-kit");
+  const card = scout.closest(".pc-crewbar__member")!;
+  expect([...card.children].map((c) => c.className)).toEqual(["pc-avatar pc-avatar--22 c-scout", "pc-crewbar__main", "pc-crewbar__open"]);
+  expect(card.lastElementChild).toBe(scout);
+  expect([...card.querySelector(".pc-crewbar__main")!.children].map((c) => c.className)).toEqual(["pc-crewbar__name", "pc-crewbar__model", "pc-crewbar__status"]);
+  expect(card.querySelector(".pc-crewbar__name")!.textContent).toBe("ScoutLv 3");
   fireEvent.click(screen.getByRole("button", { name: "Show less about the crew" }));
-  expect(bar().classList.contains("slim")).toBe(true);
-  expect(container.querySelector(".crew-head, .crew-add-card")).toBeNull();
-  expect(screen.getByRole("button", { name: "Show more about the crew" }).classList.contains("crew-rail")).toBe(true);
+  expect(bar().classList.contains("pc-crewbar__list--slim")).toBe(true);
+  expect(container.querySelector(".pc-crewbar__head, .pc-crewbar__addcard")).toBeNull();
+  expect(screen.getByRole("button", { name: "Show more about the crew" }).classList.contains("pc-crewbar__rail")).toBe(true);
 });
 
 test("a crew member's picture is the mark drawn for them", () => {
   const { container } = show();
-  const picture = (name: string) => screen.getByRole("button", { name: `Open ${name}'s page` }).querySelector(".avatar")!;
+  const picture = (name: string) => screen.getByRole("button", { name: `Open ${name}'s page` }).closest(".pc-crewbar__member")!.querySelector(".pc-avatar")!;
   // The Scout's is the bow Orbit draws on their planet: three strokes, no emoji. The Quartermaster's is a compass.
   expect(picture("Scout").textContent).toBe("");
-  expect(picture("Scout").querySelectorAll("svg.avatar-mark > path").length).toBe(3);
+  expect(picture("Scout").querySelectorAll("svg.pc-avatar__mark > path").length).toBe(3);
   expect(picture("Quartermaster").textContent).toBe("");
-  expect(picture("Quartermaster").querySelector("svg.avatar-mark > circle")).not.toBeNull();
+  expect(picture("Quartermaster").querySelector("svg.pc-avatar__mark > circle")).not.toBeNull();
   expect(container.querySelector(".avatar-sun")).toBeNull();
 });
 
 test("the marks are the theme pack's own, and a pack of yours keeps its emoji", () => {
-  const picture = () => screen.getByRole("button", { name: "Open Scout's page" }).querySelector(".avatar")!;
+  const picture = () => screen.getByRole("button", { name: "Open Scout's page" }).closest(".pc-crewbar__member")!.querySelector(".pc-avatar")!;
   act(() => wearPack("starship", [{ id: "starship" }]));
   show();
   // The Navigator's telescope: a tube on its legs, where the Guild's bow is three strokes.
-  expect(picture().querySelector("svg.avatar-mark > g")).not.toBeNull();
-  expect(picture().querySelectorAll("svg.avatar-mark > path").length).toBe(1);
+  expect(picture().querySelector("svg.pc-avatar__mark > g")).not.toBeNull();
+  expect(picture().querySelectorAll("svg.pc-avatar__mark > path").length).toBe(1);
   cleanup();
   act(() => wearPack("kitchen", [{ id: "kitchen" }]));
   show();
   expect(picture().textContent).toBe("🏹");
-  expect(picture().querySelector(".avatar-mark")).toBeNull();
+  expect(picture().querySelector(".pc-avatar__emoji")).not.toBeNull();
+  expect(picture().querySelector(".pc-avatar__mark")).toBeNull();
   act(() => wearPack(undefined));
 });
 
 test("a crew member with no drawing keeps their emoji", () => {
   const mine = { ...S, characters: [...S.characters, { id: "cartographer", name: "Cartographer", emoji: "🗺️", role: "Draws maps", model: "claude-sonnet-5-5", effort: "medium", maxTurns: 20, defaultMaxTurns: 20, custom: true }] } as unknown as CampState;
   render(<Crew S={mine} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
-  const picture = screen.getByRole("button", { name: "Open Cartographer's page" }).querySelector(".avatar")!;
+  const picture = screen.getByRole("button", { name: "Open Cartographer's page" }).closest(".pc-crewbar__member")!.querySelector(".pc-avatar")!;
   expect(picture.textContent).toBe("🗺️");
-  expect(picture.querySelector(".avatar-mark")).toBeNull();
+  expect(picture.querySelector(".pc-avatar__emoji")).not.toBeNull();
+  expect(picture.querySelector(".pc-avatar__mark")).toBeNull();
 });
 
 test("someone you added whose emoji has a drawing is drawn like the rest", () => {
   const mine = { ...S, characters: [...S.characters, { id: "designer", name: "Design Officer", emoji: "🎨", role: "Art for the apps", model: "claude-sonnet-5-5", effort: "medium", maxTurns: 20, defaultMaxTurns: 20, custom: true }] } as unknown as CampState;
   render(<Crew S={mine} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
-  const picture = screen.getByRole("button", { name: "Open Design Officer's page" }).querySelector(".avatar")!;
+  const picture = screen.getByRole("button", { name: "Open Design Officer's page" }).closest(".pc-crewbar__member")!.querySelector(".pc-avatar")!;
   // A pair of compasses (the hinge, the legs and the arc), and no emoji.
   expect(picture.textContent).toBe("");
-  expect(picture.querySelectorAll("svg.avatar-mark > circle, svg.avatar-mark > path").length).toBe(3);
+  expect(picture.querySelectorAll("svg.pc-avatar__mark > circle, svg.pc-avatar__mark > path").length).toBe(3);
 });
 
 // ---------- Sliding transition between slim and cards ----------
@@ -209,28 +218,28 @@ test("toggling between slim and cards slides crew members and the rail, and resp
   try {
     const { container, bar } = show();
     const el = bar() as HTMLElement;
-    const area = container.querySelector<HTMLElement>(".crew-area")!;
-    const rail = container.querySelector<HTMLElement>(".crew-rail")!;
-    const members = [...el.querySelectorAll<HTMLElement>(":scope > .member")];
+    const area = container.querySelector<HTMLElement>(".pc-crewbar__area")!;
+    const rail = container.querySelector<HTMLElement>(".pc-crewbar__rail")!;
+    const members = [...el.querySelectorAll<HTMLElement>(":scope > .pc-crewbar__member")];
 
     // No conditional JS centering styles or motion flags in either state.
     expect(el.style.getPropertyValue("--crew-center")).toBe("");
     expect(el.hasAttribute("data-center-motion")).toBe(false);
 
-    // Stub rects that move when .slim flips so glide() and area clip-path fire.
+    // Stub rects that move when the list goes slim or not so glide() and area clip-path fire.
     const spy = (node: HTMLElement, rect: () => Partial<DOMRect>) => {
       node.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, ...rect() }) as DOMRect;
       const fn = vi.fn();
       node.animate = fn as unknown as typeof node.animate;
       return fn;
     };
-    const isSlim = () => el.classList.contains("slim");
+    const isSlim = () => el.classList.contains("pc-crewbar__list--slim");
     const mAnims = members.map((m, i) => spy(m, () => ({ left: isSlim() ? 100 + i * 202 : 90 + i * 192, top: isSlim() ? 6 : 36 })));
     const railAnim = spy(rail, () => ({ top: isSlim() ? 48 : 130 }));
     const areaAnim = spy(area, () => ({ height: isSlim() ? 48 : 130 }));
 
     fireEvent.click(rail);
-    expect(el.classList.contains("slim")).toBe(false);
+    expect(el.classList.contains("pc-crewbar__list--slim")).toBe(false);
     expect(el.style.getPropertyValue("--crew-center")).toBe("");
     expect(mAnims[0]).toHaveBeenCalledWith([{ transform: "translate(10px, -30px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
     expect(mAnims[1]).toHaveBeenCalledWith([{ transform: "translate(20px, -30px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
@@ -242,7 +251,7 @@ test("toggling between slim and cards slides crew members and the rail, and resp
     railAnim.mockClear();
     areaAnim.mockClear();
     fireEvent.click(rail);
-    expect(el.classList.contains("slim")).toBe(true);
+    expect(el.classList.contains("pc-crewbar__list--slim")).toBe(true);
     expect(mAnims[0]).toHaveBeenCalledWith([{ transform: "translate(-10px, 30px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
     expect(railAnim).toHaveBeenCalledWith([{ transform: "translate(0px, 82px)" }, { transform: "translate(0, 0)" }], expect.objectContaining({ duration: 240 }));
     expect(areaAnim).not.toHaveBeenCalled();
@@ -253,7 +262,7 @@ test("toggling between slim and cards slides crew members and the rail, and resp
     railAnim.mockClear();
     areaAnim.mockClear();
     fireEvent.click(rail);
-    expect(el.classList.contains("slim")).toBe(false);
+    expect(el.classList.contains("pc-crewbar__list--slim")).toBe(false);
     expect(mAnims[0]).not.toHaveBeenCalled();
     expect(railAnim).not.toHaveBeenCalled();
     expect(areaAnim).not.toHaveBeenCalled();

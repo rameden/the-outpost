@@ -2608,9 +2608,9 @@ export function useRestoreFocus(on = true) {
   }, [on]);
 }
 
-/** The z-index for a modal's scrim (layer 0) or plate (layer 1) at a depth in the stack, so a modal opened from any other modal (an Overlay, Settings, a modal Sheet) always draws above it. The first modal keeps its own CSS order. */
-export function modalZ(depth: number, layer: 0 | 1 = 1): number | undefined {
-  return depth > 0 ? 60 + depth * 2 + layer : undefined;
+/** App patch (parts-sync.ts): the page layers its modals itself (styles/dialog.css), so a part's modal isn't placed by its depth. */
+export function modalZ(_depth: number, _layer: 0 | 1 = 1): number | undefined {
+  return undefined;
 }
 
 // App patch (parts-sync.ts): the page has one stack, hooks/useModal.ts, which the app's own overlays
@@ -2638,7 +2638,7 @@ export interface OverlayProps {
   contained?: boolean;
 }
 
-/** A whole screen over the app for a place you go and come back from: Settings, Orbit, Trail, Constellation, Standup. Page-coloured, a ruled head with Close and Esc, and an optional nav down the left. */
+/** A whole screen over the app for a place you go and come back from: Settings, Orbit, Trail, Constellation, Standup. Page-coloured, a ruled head with an X to close (Esc does too), and an optional nav down the left. */
 export function Overlay({ title, no, onClose, actions, nav, children, contained }: OverlayProps) {
   const box = React.useRef<HTMLDivElement>(null);
   const id = React.useId();
@@ -2649,7 +2649,7 @@ export function Overlay({ title, no, onClose, actions, nav, children, contained 
       <header className="pc-overlay__head">
         {no !== undefined && <span className="pc-no">{no}</span>}
         <h1 className="pc-overlay__title" id={id}>{title}</h1>
-        <div className="pc-overlay__actions">{actions}<Button variant="quiet" small icon="x" onClick={onClose} kbd="Esc">Close</Button></div>
+        <div className="pc-overlay__actions">{actions}<Button variant="quiet" icon="x" aria-label="Close" title="Close (Esc)" onClick={onClose} /></div>
       </header>
       <div className="pc-overlay__main">
         {nav && <nav className="pc-overlay__nav">{nav}</nav>}
@@ -4148,10 +4148,12 @@ export interface AvatarProps extends Omit<React.HTMLAttributes<HTMLSpanElement>,
   emoji?: string;
   /** Shown when there is no drawing and no emoji. Defaults to the label's first letter. */
   initial?: string;
+  /** App patch (parts-sync.ts). Drawn over the ring, inside it: a costume. */
+  over?: React.ReactNode;
 }
 
 /** A crew member's picture: their line-drawn mark in their colour, inside a ring of that colour. */
-export function Avatar({ crew, label, size = 44, mark, picture, emoji, initial, className, ...rest }: AvatarProps) {
+export function Avatar({ crew, label, size = 44, mark, picture, emoji, initial, over, className, ...rest }: AvatarProps) {
   const drawing = mark ?? CREW_MARKS[crew];
   const letter = (initial ?? label ?? "").trim().slice(0, 1).toUpperCase();
   return (
@@ -4161,6 +4163,7 @@ export function Avatar({ crew, label, size = 44, mark, picture, emoji, initial, 
         : drawing ? <svg className="pc-avatar__mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{drawing}</svg>
         : emoji ? <span className="pc-avatar__emoji">{emoji}</span>
         : <span className="pc-avatar__initial">{letter}</span>}
+      {over}
     </span>
   );
 }
@@ -4189,6 +4192,16 @@ export interface CrewBarMember {
   /** Anything else for the ring, such as an img, as on Avatar. */
   picture?: React.ReactNode;
   emoji?: string;
+  /** App patch (parts-sync.ts). A class for the row and its ring: the colour of a member you added. */
+  className?: string;
+  /** App patch (parts-sync.ts). After the name: how many they have out, when it's more than one. */
+  count?: React.ReactNode;
+  /** App patch (parts-sync.ts). The title of the row's button, in place of the part's own. */
+  title?: string;
+  /** App patch (parts-sync.ts). Drawn over the ring: a costume. */
+  over?: React.ReactNode;
+  /** App patch (parts-sync.ts). After the level on a card: Edit, for a member you added. */
+  tools?: React.ReactNode;
 }
 
 export interface CrewBarProps {
@@ -4223,12 +4236,12 @@ export function CrewBar({ members, opened = false, onToggle, onOpen, onPickModel
               const says = CREW_SAYS(m);
               const lv = `Lv ${m.level}`;
               return (
-                <div key={m.id} className="pc-crewbar__member" data-crew={m.crew} data-status={m.status}>
-                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} />
+                <div key={m.id} className={cx("pc-crewbar__member", m.className)} data-crew={m.crew} data-status={m.status}>
+                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} className={m.className} over={m.over} />
                   <div className="pc-crewbar__main">
                     <div className="pc-crewbar__name">
-                      <span>{m.name}</span>
-                      <span className="pc-crewbar__level">{lv}</span>
+                      <span>{m.name}</span>{m.count}
+                      <span className="pc-crewbar__level">{lv}</span>{opened && m.tools}
                     </div>
                     <button type="button" className={cx("pc-crewbar__model", m.custom && "pc-crewbar__model--custom")}
                       title={m.custom ? "Custom model (click to change)" : "Change model"} aria-label={`${m.name}'s model, ${m.model} · ${m.effort}: change it`}
@@ -4239,7 +4252,7 @@ export function CrewBar({ members, opened = false, onToggle, onOpen, onPickModel
                     <div className="pc-crewbar__status"><span className="pc-crewbar__dot" /><span>{says}</span></div>
                   </div>
                   <button type="button" className="pc-crewbar__open" aria-label={`Open ${m.name}'s page`}
-                    title={opened ? `${m.name}: ${says}\nClick to open ${m.name}'s page.` : `${m.name}: ${says}\n${m.model} · ${m.effort} · ${lv}\nClick to open ${m.name}'s page.`}
+                    title={m.title ?? (opened ? `${m.name}: ${says}\nClick to open ${m.name}'s page.` : `${m.name}: ${says}\n${m.model} · ${m.effort} · ${lv}\nClick to open ${m.name}'s page.`)}
                     onClick={() => onOpen?.(m.id)} />
                 </div>
               );
@@ -4346,7 +4359,7 @@ export function SettingsFrame({ groups = SETTINGS_GROUPS, section, onSection, on
         <div className="pc-settings__main">
           <header className="pc-settings__head">
             <div className="pc-settings__crumbs">Settings <span>›</span> <b>{crumb}</b></div>
-            <button type="button" className="pc-settings__close" aria-label="Close settings" onClick={onClose}><Icon name="x" /></button>
+            <button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}><Icon name="x" /></button>
           </header>
           <div className="pc-settings__body">{children}</div>
         </div>
@@ -4408,6 +4421,127 @@ export function SettingsNote({ children }: { children: React.ReactNode }) {
 /** The buttons under a group of rows, with a status line after them (the app's .set-actions). */
 export function SettingsActions({ children }: { children: React.ReactNode }) {
   return <div className="pc-setactions">{children}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// PC-104 Provider tiles (Settings › Models)
+// ---------------------------------------------------------------------------
+
+export interface ProviderTileItem {
+  id: string;
+  /** The plan or key: Claude Max, ChatGPT plan, Anthropic, OpenAI. */
+  name: string;
+  /** A word or two in a Pill under the name: Runs the crew, Signed in, 12 models, Add key, Locked. */
+  status: string;
+  /** Connected or signed in: the pill turns good. */
+  ok?: boolean;
+  /** This one runs the crew: a 2px text-coloured edge. */
+  crew?: boolean;
+  /** What opens under the group when the tile is pressed. */
+  panel?: React.ReactNode;
+}
+
+export interface ProviderTilesProps {
+  /** The group's heading: Plans or API keys. */
+  label: string;
+  tiles: ProviderTileItem[];
+  /** The id of the tile whose panel is open, or "" for none. Share one value across the page's groups so only one panel is ever open. */
+  open: string;
+  onOpen: (id: string) => void;
+  /** A muted line under the group: how it's billed, where keys are kept. */
+  note?: React.ReactNode;
+}
+
+/** Settings › Models: plans or API keys as a grid of tiles; pressing one opens its panel under the group, one at a time. */
+export function ProviderTiles({ label, tiles, open, onOpen, note }: ProviderTilesProps) {
+  const uid = React.useId();
+  const shown = tiles.find(t => t.id === open);
+  const refs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+  const close = () => { const id = open; onOpen(""); refs.current[id]?.focus(); };
+  return (
+    <div className="pc-provgroup" role="group" aria-label={label}>
+      <h4 className="pc-setsub">{label}</h4>
+      <div className="pc-provtiles">
+        {tiles.map(t => (
+          <button key={t.id} ref={el => { refs.current[t.id] = el; }} type="button" className={cx("pc-provtile", t.crew && "pc-provtile--crew", t.id === open && "pc-provtile--open")}
+            aria-expanded={t.id === open} aria-controls={t.id === open ? uid + "-panel" : undefined} onClick={() => onOpen(t.id === open ? "" : t.id)}>
+            <span className="pc-provtile__name">{t.name}</span>
+            <Pill tone={t.ok ? "done" : "plain"}>{t.status}</Pill>
+          </button>
+        ))}
+      </div>
+      {shown && (
+        <div className="pc-provpanel" id={uid + "-panel"} role="region" aria-label={shown.name}>
+          <button type="button" className="pc-provpanel__close" aria-label={"Close " + shown.name} onClick={close}><Icon name="x" /></button>
+          {shown.panel}
+        </div>
+      )}
+      {note && <p className="pc-setnote pc-provgroup__note">{note}</p>}
+    </div>
+  );
+}
+
+export interface ProviderCardProps {
+  name: React.ReactNode;
+  /** The pill at the right of the name: Connected · 12 models, Not connected. */
+  status?: React.ReactNode;
+  ok?: boolean;
+  /** What happens to the work sent there, in one muted line. */
+  note?: React.ReactNode;
+  /** The approval box, the key form or the Disconnect button. */
+  children?: React.ReactNode;
+}
+
+/** One plan's or key's account inside a tile's panel: name, status pill, a muted note, then its controls. */
+export function ProviderCard({ name, status, ok, note, children }: ProviderCardProps) {
+  return (
+    <section className="pc-provcard">
+      <div className="pc-provcard__head"><h4>{name}</h4>{status && <Pill tone={ok ? "done" : "plain"}>{status}</Pill>}</div>
+      {note && <p className="pc-setnote">{note}</p>}
+      {children}
+    </section>
+  );
+}
+
+/** A small set of figures side by side: Tasks run, Finished, Cost each. */
+export function Figures({ items, label }: { items: { label: string; value: React.ReactNode }[]; label?: string }) {
+  return (
+    <dl className="pc-figures" aria-label={label}>
+      {items.map((f, i) => <div key={i}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+    </dl>
+  );
+}
+
+export interface SettingsListRowProps {
+  title: React.ReactNode;
+  note?: React.ReactNode;
+  /** The control at the right: a picker, buttons. */
+  control?: React.ReactNode;
+  /** Fold the row: the title and note make its summary and children open under it. */
+  fold?: boolean;
+  /** Under the row, full width: a note that shows for one choice, or what the fold holds. */
+  children?: React.ReactNode;
+}
+
+/** A bordered list of short rows, each a bold title and a muted note with its control at the right, as the Models page's camp rows. */
+export function SettingsList({ children }: { children: React.ReactNode }) {
+  return <div className="pc-setlist">{children}</div>;
+}
+
+export function SettingsListRow({ title, note, control, fold, children }: SettingsListRowProps) {
+  if (fold) return (
+    <details className="pc-setlist__row pc-setlist__row--fold">
+      <summary><b>{title}</b>{note && <span className="pc-setnote">{note}</span>}</summary>
+      {children}
+    </details>
+  );
+  return (
+    <div className="pc-setlist__row">
+      <div><b>{title}</b>{note && <p className="pc-setnote">{note}</p>}</div>
+      {control && <div className="pc-setlist__control">{control}</div>}
+      {children && <div className="pc-setlist__wide">{children}</div>}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------

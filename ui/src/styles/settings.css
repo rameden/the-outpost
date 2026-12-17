@@ -1,15 +1,9 @@
 /* ---------- Settings ---------- */
 .icon-btn { position: relative; }
 .icon-btn .badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
-/* Settings is the catalog's Overlay (parts.css): a full-screen view with its sections down the left. */
-.settings { z-index: 50; }
-.set-nav { display: flex; flex-direction: column; gap: var(--space-1); width: 232px; }
-.set-nav .set-group:first-of-type .pc-nav__sec { margin-top: 0; border-top: 0; padding-top: 0; }
-.set-nav .pc-nav__item { padding-block: 5px; }
-.set-nav-select { display: none; }
-.set-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.set-body > * { max-width: 920px; }
-.set-body > .pc-crumbs { margin-bottom: var(--space-2); }
+/* Settings is the catalog's SettingsFrame (parts.css): a modal with its sections down the left. What a
+   button in it couldn't do is said in a line that stays at the foot of the section as it scrolls. */
+.pc-settings__body > .status-line { position: sticky; bottom: 0; background: var(--bg); }
 /* A setting is a row between hairlines, as the catalog's SettingsScreen draws it: its name in mono
    on the left, its control on the right with what it does under it. Where the two don't fit beside
    each other (a narrow window) the control goes under the name. */
@@ -67,11 +61,6 @@
 .skill-owner + .skill-owner { margin-top: 12px; }
 .skill-owner .set-sub { margin-top: 10px; margin-bottom: 8px; font-size: 14px; }
 @media (max-width: 760px) {
-  .settings .pc-overlay__main { flex-direction: column; }
-  .set-nav { width: auto; border-right: 0; border-bottom: var(--stroke-hair) solid var(--border); }
-  .set-nav .set-group { display: none; }
-  .set-nav-select { display: block; width: 100%; }
-  .settings .pc-overlay__body { padding: var(--space-4); }
   .set-row { grid-template-columns: minmax(0, 1fr); }
   .set-label { padding-top: 0; }
 }
@@ -79,9 +68,3 @@
 /* The GitHub account chip in the header */
 .gh-mark { width: 14px; height: 14px; flex: none; }
 .gh-swap { color: var(--faint); font-size: 12px; }
-
-
-/* A Plate with no number puts its title in the head's first (auto) column and its stamp in the 1fr
-   one, which stretches the stamp across the head. Until the catalog's Plate handles a missing number,
-   the stamp keeps to the right here. */
-.set-body .pc-plate__head > .pc-stamp:last-child { justify-self: end; }

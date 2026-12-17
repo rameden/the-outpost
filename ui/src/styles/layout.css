@@ -42,11 +42,10 @@
 /* The roster is a bar where there's width for one, and a list where there isn't. (.app: the page
    itself, not the layout editor's map, which is drawn with the same zones.) */
 .app .zone[data-part="roster"] { container-type: inline-size; background: var(--bg); }
-.app .zone[data-part="roster"] > .crew { flex: none; }
 .app .split.row > .zone[data-part="roster"] { min-width: 232px; }
 @container (max-width: 560px) {
-  .crew { flex: 1 1 auto; flex-direction: column; padding: 10px; overflow: hidden auto; }
-  .crew .member { flex: none; min-width: 0; }
+  .pc-crewbar__list { flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 10px; }
+  .pc-crewbar__list > .pc-crewbar__member { flex: none; width: auto; min-width: 0; }
 }
 /* The header (Header.tsx) is the catalog's TopBar: the logo and machine in its brand, what needs you as chips, the status, the tools. */
 .pc-top { padding: 9px 16px 9px 20px; background: var(--surface); }
