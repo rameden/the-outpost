@@ -12,6 +12,7 @@ import { cx } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { CAMP_FILES, isImage, kindOf, sizeText } from "../components/Files.tsx";
 import { isMarkdown } from "../components/FileViewer.tsx";
+import { Button } from "../parts/parts.tsx";
 import type { FileNode } from "./reducer.ts";
 
 // What the card calls a file: "Markdown", "TypeScript"… or, for a name we don't know, its extension.
@@ -39,29 +40,30 @@ export function FileCard({ file }: { file: FileNode }) {
   const open = () => say({ do: "open-file", path: file.path });
   const [gone, setGone] = useState(false);
   const picture = gone ? null : pictureUrl(file.path);
-  const meta = (
-    <span className="art-meta">
-      {file.change === "created" ? "Created" : "Updated"} · {typeOf(name)} · {sizeText(file.bytes)}
-      {folder && <> · <span className="art-where">{folder}</span></>}
+  const text = (
+    <span className="art-text">
+      <span className="art-name">{name}</span>
+      <span className="art-meta">
+        {file.change === "created" ? "Created" : "Updated"} · {typeOf(name)} · {sizeText(file.bytes)}
+        {folder && <> · <span className="art-where">{folder}</span></>}
+      </span>
     </span>
   );
+  // A click anywhere on the card opens the file. The button is what the keyboard and a screen reader
+  // reach: it has no click of its own, the card's is the one that's heard.
+  const opens = <Button small aria-label={`Open ${name}, ${file.change === "created" ? "created" : "updated"} by ${file.who}`}>{isMarkdown(name) ? "Read" : "Open"}</Button>;
   if (picture) return (
-    <button type="button" className="artifact art-shot" onClick={open}
-      title={`Open ${file.path}`} aria-label={`Open ${name}, ${file.change === "created" ? "created" : "updated"} by ${file.who}`}>
+    <div className="artifact art-shot" title={`Open ${file.path}`} onClick={open}>
       {/* (bytes in the address: a picture taken again under the same name is fetched again) */}
       <img src={`${picture}&v=${file.bytes}`} alt={name} loading="lazy" onError={() => setGone(true)} />
-      <span className="art-text"><span className="art-name">{name}</span>{meta}</span>
-    </button>
+      <span className="art-foot">{text}{opens}</span>
+    </div>
   );
   return (
-    <button type="button" className={cx("artifact", `fk-${kindOf(name, false)}`)} onClick={open}
-      title={`Open ${file.path}`} aria-label={`Open ${name}, ${file.change === "created" ? "created" : "updated"} by ${file.who}`}>
+    <div className={cx("artifact", `fk-${kindOf(name, false)}`)} title={`Open ${file.path}`} onClick={open}>
       <span className="art-icon" aria-hidden="true"><Icon name={isImage(name) ? "image" : "file"} /></span>
-      <span className="art-text">
-        <span className="art-name">{name}</span>
-        {meta}
-      </span>
-      <span className="art-open">{isMarkdown(name) ? "Read" : "Open"}</span>
-    </button>
+      {text}
+      {opens}
+    </div>
   );
 }

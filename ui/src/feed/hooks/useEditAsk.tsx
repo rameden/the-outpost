@@ -10,6 +10,7 @@ import { say } from "../../services/bus.service.ts";
 import { Confirm } from "../../components/Confirm.tsx";
 import { plural } from "../../utils/format.ts";
 import { w } from "../../utils/words.ts";
+import { Button, LinkButton, TextArea, Toggle } from "../../parts/parts.tsx";
 import type { Attached, SendResult } from "../../types/camp.ts";
 import type { ExpNode } from "../reducer.ts";
 
@@ -66,12 +67,12 @@ export function useEditAsk(exp: ExpNode) {
   const runs = later + 1; // this run and the ones after it
 
   const button = can && text === null
-    ? <button type="button" className="linkish ask-edit" title="Change this message and send it again, in a copy of the conversation from just before it" onClick={() => { setText(exp.task); setRewind(false); setError(""); }}>Edit</button>
+    ? <LinkButton title="Change this message and send it again, in a copy of the conversation from just before it" onClick={() => { setText(exp.task); setRewind(false); setError(""); }}>Edit</LinkButton>
     : null;
 
   const editor = text === null ? null : (
     <div className="ask-editor">
-      <textarea autoFocus aria-label="Your message, changed" value={text} rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} onChange={(ev) => setText(ev.target.value)} onKeyDown={onKey} />
+      <TextArea autoFocus aria-label="Your message, changed" value={text} rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} onChange={(ev) => setText(ev.target.value)} onKeyDown={onKey} />
       <p className="ask-editor-note">
         {before
           ? "It's sent in a new conversation: a copy of this one up to the message before, then yours as you've changed it. This conversation stays as it is."
@@ -80,15 +81,15 @@ export function useEditAsk(exp: ExpNode) {
       {before && (
         <fieldset className="ask-editor-files">
           <legend>Files</legend>
-          <label><input type="radio" name={`files-${exp.expId}`} checked={!rewind} onChange={() => setRewind(false)} /> Leave them as they are now</label>
-          <label><input type="radio" name={`files-${exp.expId}`} checked={rewind} onChange={() => setRewind(true)} />
-            {` Put back what ${runs === 1 ? "this run" : `this run and the ${later} after it`} changed`}</label>
+          <Toggle kind="radio" name={`files-${exp.expId}`} checked={!rewind} onChange={() => setRewind(false)} label="Leave them as they are now" />
+          <Toggle kind="radio" name={`files-${exp.expId}`} checked={rewind} onChange={() => setRewind(true)}
+            label={`Put back what ${runs === 1 ? "this run" : `this run and the ${later} after it`} changed`} />
         </fieldset>
       )}
       {error && <div className="form-error" role="alert">{error}</div>}
       <div className="ask-editor-actions">
-        <button type="button" className="btn small" disabled={busy} onClick={() => { setText(null); setError(""); }} title="Leave it as it was (Esc)">Cancel</button>
-        <button type="button" className="btn small primary" disabled={busy || !text.trim()} title="Send it (⌘Enter)" onClick={() => (rewind ? setAsking(true) : void resend())}>{busy ? "Sending…" : "Send"}</button>
+        <Button small disabled={busy} onClick={() => { setText(null); setError(""); }} title="Leave it as it was (Esc)">Cancel</Button>
+        <Button small variant="primary" disabled={busy || !text.trim()} title="Send it (⌘Enter)" onClick={() => (rewind ? setAsking(true) : void resend())}>{busy ? "Sending…" : "Send"}</Button>
       </div>
       {asking && (
         <Confirm title="Put the files back and send?" action="Put back and send" danger busy={busy} onConfirm={() => void resend()} onCancel={() => setAsking(false)}>

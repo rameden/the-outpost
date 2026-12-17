@@ -2,19 +2,20 @@
 // run (the original stays as it was). "Go back to here" also puts back what every later run in
 // the conversation changed, so the files are as they were right after this one.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { Confirm } from "../components/Confirm.tsx";
-import { cx, plural } from "../utils/format.ts";
-import { Icon } from "../components/bits.tsx";
-import { usePopover } from "../hooks/usePopover.ts";
+import { plural } from "../utils/format.ts";
 import { complain } from "../components/StatusLine.tsx";
+import { IconButton, Menu, MenuItem, Popover } from "../parts/parts.tsx";
 
 type ForkResult = { ok: true; thread: string; expedition: string; restored: string[]; skipped: string[] };
 
 export function ForkButton({ expId }: { expId: string }) {
-  const { open, setOpen, box } = usePopover();
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -33,20 +34,19 @@ export function ForkButton({ expId }: { expId: string }) {
   }
 
   return (
-    <span className="aside-pick" ref={box}>
-      <button type="button" className={cx("icon-btn", open && "on")} aria-haspopup="menu" aria-expanded={open} aria-label="Fork…"
+    <>
+      <IconButton ref={btn} icon="branch" label="Fork…" on={open} aria-haspopup="menu" aria-expanded={open}
         title="Carry on from this point in a new conversation, keeping this one as it is"
-        onClick={() => setOpen((o) => !o)}><Icon name="branch" /></button>
-      {open && (
-        <span className="popover aside-menu" role="menu" aria-label="Fork">
-          <button type="button" role="menuitem" className="mention-item" disabled={busy} onClick={() => fork(false)}>
-            <span>Fork from here</span><small>A new conversation up to this answer. Files stay as they are.</small>
-          </button>
-          <button type="button" role="menuitem" className="mention-item" disabled={busy} onClick={() => { setOpen(false); setAsking(true); }}>
-            <span>Go back to here…</span><small>The same, and later runs' changes to files are put back.</small>
-          </button>
-        </span>
-      )}
+        onClick={() => setOpen((o) => !o)} />
+      {/* At the page's root: a run's card holds what's fixed inside itself (content-visibility, feed.css), and the menu is placed by the window.
+          It stays open until the fork is made, so one that fails can be asked for again. */}
+      {createPortal(
+        <Popover open={open} onClose={() => setOpen(false)} anchor={btn} placement="top-end" closeOnPick={false}>
+          <Menu label="Fork">
+            <MenuItem disabled={busy} meta="A new conversation up to this answer. Files stay as they are." onClick={() => fork(false)}>Fork from here</MenuItem>
+            <MenuItem disabled={busy} meta="The same, and later runs' changes to files are put back." onClick={() => { setOpen(false); setAsking(true); }}>Go back to here…</MenuItem>
+          </Menu>
+        </Popover>, document.body)}
       {message && <span className="meta" role="status">{message}</span>}
       {asking && (
         <Confirm title="Go back to this answer?" action="Go back" danger busy={busy} onConfirm={() => fork(true)} onCancel={() => setAsking(false)}>
@@ -54,6 +54,6 @@ export function ForkButton({ expId }: { expId: string }) {
           <p>This conversation stays in your history as it is. A file someone has changed since a run ended is left alone.</p>
         </Confirm>
       )}
-    </span>
+    </>
   );
 }

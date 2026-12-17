@@ -8,6 +8,7 @@ import type { SideTurn } from "../../../src/stores/threads.store.ts";
 import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Markdown } from "../components/Markdown.tsx";
+import { Bubble, Button, IconButton, LinkButton, TextArea } from "../parts/parts.tsx";
 import { w } from "../utils/words.ts";
 import { closeSide, loadSide, openSide, setSide, useSideThread, type SideOpen } from "./side.ts";
 
@@ -16,8 +17,8 @@ type Answered = { side: SideTurn[] };
 // On a card that's working: open the panel for its conversation.
 export function AskOnSide({ thread }: { thread: string }) {
   return (
-    <button type="button" className="linkish side-ask" title={`Ask about this without interrupting it: a small model reads the conversation and what the ${w("crew")} has done so far`}
-      onClick={() => openSide(thread)}>Ask on the side</button>
+    <LinkButton className="side-ask" title={`Ask about this without interrupting it: a small model reads the conversation and what the ${w("crew")} has done so far`}
+      onClick={() => openSide(thread)}>Ask on the side</LinkButton>
   );
 }
 
@@ -87,25 +88,25 @@ export function SidePanel({ open, live }: { open: SideOpen; live?: string }) {
       <header className="side-head">
         <h3>Side</h3>
         <small>Asked here, it doesn't interrupt the work.</small>
-        <button type="button" className="icon-btn" aria-label="Close the Side panel" title="Close" onClick={closeSide}><Icon name="x" /></button>
+        <IconButton icon="x" label="Close the Side panel" title="Close" onClick={closeSide} />
       </header>
       <div className="side-turns">
         {turns?.length === 0 && <p className="side-empty">Ask about this conversation, or about what the {w("crew")} is doing right now. A small model reads both and answers here. It can read files and the web, and can't change anything.</p>}
         {turns?.map((s) => (
           <section key={s.id} className="side-turn">
-            <div className="side-q">{s.question}</div>
+            <Bubble from="you">{s.question}</Bubble>
             {s.status === "running"
-              ? <div className="side-wait" role="status">Reading the conversation… <button type="button" className="linkish" onClick={() => void act({ action: "stop", id: s.id })}>Stop</button></div>
+              ? <div className="side-wait" role="status">Reading the conversation… <LinkButton inherit onClick={() => void act({ action: "stop", id: s.id })}>Stop</LinkButton></div>
               : <div className="side-a">{s.answer.trim() ? <Markdown text={s.answer} /> : <em>{s.status === "stopped" ? "Stopped before it answered." : "No answer."}</em>}</div>}
             {s.status === "stopped" && s.answer.trim() && <small className="side-note">Stopped part-way.</small>}
             {s.status === "done" && (
               <div className="side-acts">
                 {s.added
                   ? <span className="side-note"><Icon name="check" /> Added to the conversation</span>
-                  : <button type="button" className="btn small" title="Put this answer into the conversation as a note. The next turn reads it; no run is started." onClick={() => void act({ action: "add", id: s.id })}>Add to conversation</button>}
+                  : <Button small title="Put this answer into the conversation as a note. The next turn reads it; no run is started." onClick={() => void act({ action: "add", id: s.id })}>Add to conversation</Button>}
                 {live && (steered.has(s.id)
                   ? <span className="side-note"><Icon name="check" /> Sent as a steer</span>
-                  : <button type="button" className="btn small" title={`Say this answer to the ${w("crew")} now: they read it on their next step`} onClick={() => void steer(s)}>Send as steer</button>)}
+                  : <Button small title={`Say this answer to the ${w("crew")} now: they read it on their next step`} onClick={() => void steer(s)}>Send as steer</Button>)}
               </div>
             )}
           </section>
@@ -114,10 +115,10 @@ export function SidePanel({ open, live }: { open: SideOpen; live?: string }) {
       </div>
       {error && <div className="side-error" role="alert">{error}</div>}
       <form className="side-form" onSubmit={submit}>
-        <textarea ref={input} rows={2} value={text} placeholder={turns?.length ? "Ask a follow-up on the side…" : "Ask on the side…"} aria-label="Ask on the side"
+        <TextArea ref={input} rows={2} value={text} placeholder={turns?.length ? "Ask a follow-up on the side…" : "Ask on the side…"} aria-label="Ask on the side"
           onChange={(ev) => setText(ev.target.value)}
           onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); void ask(text); } }} />
-        <button type="submit" className="btn small primary" disabled={!text.trim() || waiting}>Ask</button>
+        <Button type="submit" small variant="primary" disabled={!text.trim() || waiting}>Ask</Button>
       </form>
     </aside>
   );

@@ -6,6 +6,7 @@ import { plural } from "../utils/format.ts";
 import type { CheckpointDiff, UndoResult } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
+import { Button } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 const WORDS = { created: "created", modified: "changed", deleted: "deleted" };
@@ -52,7 +53,7 @@ export function Changes({ expId }: { expId: string }) {
       <ul>{diff.files.map((f) => <li key={f.path}><span className="chg">{WORDS[f.change]}</span><code>{f.path}</code></li>)}</ul>
       <pre className="diff">{diff.diff.split("\n").map((l, i) => <DiffLine key={i} line={l} />)}</pre>
       <div className="card-actions" style={{ marginTop: 10 }}>
-        <button type="button" className="btn small danger" disabled={undoing} onClick={undo}>Undo these changes</button>
+        <Button small variant="danger" disabled={undoing} onClick={undo}>Undo these changes</Button>
         <span className="meta">Covers write_file and edit_file. Changes made by shell commands aren't tracked.</span>
       </div>
     </div>
