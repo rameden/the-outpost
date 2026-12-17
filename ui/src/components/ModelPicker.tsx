@@ -9,8 +9,6 @@ import { useModelList } from "../hooks/useModelList.ts";
 import { AUTO_CHOICES, ModelSelect } from "./ModelSelect.tsx";
 
 import { w } from "../utils/words.ts";
-// Auto's three choices, and the one model chooser, live in ModelSelect.tsx.
-export { AUTO_CHOICES } from "./ModelSelect.tsx";
 
 export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
   c: Character; runtime: string; at: { left: number; top: number }; onClose: () => void; onSaved: () => void;
