@@ -24,6 +24,8 @@
 .hist-project-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-project-name > .pc-icon { flex: none; width: 12px; height: 12px; }
 .hist-head-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+/* How many are folded away is a square, as the rows' counts are, the height of the fold beside it. */
+.hist-head-tools .pc-count { display: grid; place-items: center; box-sizing: border-box; min-width: 26px; height: 26px; padding: 0 4px; border-radius: var(--radius-0); font: 600 12px/1 var(--font-sans); }
 /* A row is the card's: its button runs the row's whole width, the count a square at its end, the quiet words before it.
    What the app adds after a row's button (its ⋯, Projects' +) lies over the row's end, in room the row leaves for it there. */
 .history .pc-nav__item > .pc-count { order: 1; }
