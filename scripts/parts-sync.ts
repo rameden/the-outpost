@@ -207,6 +207,14 @@ if (!tsx.includes("over?: React.ReactNode;\n}\n\n/** A crew member's picture")) 
   tsx = swap(tsx, "title={opened ? `${m.name}: ${says}\\nClick to open ${m.name}'s page.`", "title={m.title ?? (opened ? `${m.name}: ${says}\\nClick to open ${m.name}'s page.`", "CrewBar's title");
   tsx = swap(tsx, "· ${lv}\\nClick to open ${m.name}'s page.`}\n                    onClick={() => onOpen?.(m.id)} />", "· ${lv}\\nClick to open ${m.name}'s page.`)}\n                    onClick={() => onOpen?.(m.id)} />", "CrewBar's title's end");
 }
+// ModelPicker: a crew member's picker (components/ModelPicker.tsx) says whose it is, and says under the rows
+// what the pick costs or why a save was refused. The part has neither a name of its own nor a line for that.
+tsx = swap(tsx, "  /** Closes without keeping the picks. */\n  onCancel?: () => void;\n}",
+  "  /** Closes without keeping the picks. */\n  onCancel?: () => void;\n  /** App patch (parts-sync.ts): what it's called, over the list and to a screen reader: Scout's model. */\n  label?: string;\n  /** App patch (parts-sync.ts): a line over the buttons: what the pick costs, or why it wasn't saved. */\n  note?: React.ReactNode;\n}", "ModelPicker's props");
+tsx = swap(tsx, "onSave, onReset, onCancel }: ModelPickerProps) {", "onSave, onReset, onCancel, label, note }: ModelPickerProps) {", "ModelPicker's signature");
+tsx = swap(tsx, '<div className="pc-menu pc-picker" role="dialog" aria-label="Model and effort">\n      <MenuLabel>Model</MenuLabel>',
+  '<div className="pc-menu pc-picker" role="dialog" aria-label={label ?? "Model and effort"}>\n      <MenuLabel>{label ?? "Model"}</MenuLabel>', "ModelPicker's name");
+tsx = swap(tsx, "      {(onSave || onReset || onCancel) && (\n        <div className=\"pc-picker__actions\">", "      {note}\n      {(onSave || onReset || onCancel) && (\n        <div className=\"pc-picker__actions\">", "ModelPicker's note");
 // SettingsFrame: the page's modal hook puts the keyboard on the [data-autofocus] control when a modal opens
 // (else on its first field, which here would be a box on the open section): Close, as Settings always has.
 tsx = swap(tsx, '<button type="button" className="pc-settings__close" aria-label="Close settings" onClick={onClose}>',

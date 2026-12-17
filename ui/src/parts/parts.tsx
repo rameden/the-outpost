@@ -1536,6 +1536,10 @@ export interface ModelPickerProps {
   onReset?: () => void;
   /** Closes without keeping the picks. */
   onCancel?: () => void;
+  /** App patch (parts-sync.ts): what it's called, over the list and to a screen reader: Scout's model. */
+  label?: string;
+  /** App patch (parts-sync.ts): a line over the buttons: what the pick costs, or why it wasn't saved. */
+  note?: React.ReactNode;
 }
 
 /** The name to show for a picked model outside the picker: Provider · Model, or the model alone when it has no provider or is one of Claude's. */
@@ -1545,7 +1549,7 @@ export function modelLabel(m: ModelOption | undefined, fallback = "Default model
 }
 
 /** The popover behind the model's name in the message box: pick one model, grouped by provider, then effort and a turn limit. */
-export function ModelPicker({ models, model, onModel, loading = false, efforts, effort, onEffort, maxTurns, onMaxTurns, onSave, onReset, onCancel }: ModelPickerProps) {
+export function ModelPicker({ models, model, onModel, loading = false, efforts, effort, onEffort, maxTurns, onMaxTurns, onSave, onReset, onCancel, label, note }: ModelPickerProps) {
   const top = models.filter(m => !m.provider);
   const names: string[] = [];
   models.forEach(m => { if (m.provider && !names.includes(m.provider)) names.push(m.provider); });
@@ -1584,8 +1588,8 @@ export function ModelPicker({ models, model, onModel, loading = false, efforts, 
     </button>
   );
   return (
-    <div className="pc-menu pc-picker" role="dialog" aria-label="Model and effort">
-      <MenuLabel>Model</MenuLabel>
+    <div className="pc-menu pc-picker" role="dialog" aria-label={label ?? "Model and effort"}>
+      <MenuLabel>{label ?? "Model"}</MenuLabel>
       <div className="pc-picker__list" ref={list} onKeyDown={onKey} aria-busy={loading || undefined}>
         {top.length > 0 && <div role="radiogroup" aria-label="Model">{top.map((m, i) => row(m, i === 0))}</div>}
         {loading && <div className="pc-picker__wait">Loading models\u2026</div>}
@@ -1608,6 +1612,7 @@ export function ModelPicker({ models, model, onModel, loading = false, efforts, 
         <div className="pc-picker__row"><span className="pc-label">Max turns</span>
           <input className="pc-input pc-picker__num" type="number" min={1} value={maxTurns} aria-label="Max turns" onChange={e => onMaxTurns(Number(e.target.value) || 1)} /></div>
       )}
+      {note}
       {(onSave || onReset || onCancel) && (
         <div className="pc-picker__actions">
           {onSave && <Button variant="primary" small onClick={onSave}>Save</Button>}

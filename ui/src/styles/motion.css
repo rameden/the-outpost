@@ -21,7 +21,6 @@
 
   /* Menus open from where they're anchored. They close at once: a menu that lingers gets in the way. */
   .popover { animation: pop-up 130ms var(--ease); transform-origin: bottom left; }
-  .popover.model-picker { animation-name: pop-down; transform-origin: top left; }
   .fly { animation: fly-in 130ms var(--ease); }
 
   /* Panels: a zone that's switched on or off takes or gives up its room in one step, and what's
