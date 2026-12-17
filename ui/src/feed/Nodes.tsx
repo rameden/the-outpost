@@ -7,14 +7,14 @@ import { memo, useContext, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
-import { autoName, cClass, clock, crewId, crewName, cx, emojiNow, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
+import { autoName, clock, crewName, cx, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { w, wordsNow } from "../utils/words.ts";
-import { Bubble, Button, IconButton, LinkButton, Message, Notice, Pill, QuestTag, SendButton, ToolLine, type Crew } from "../parts/parts.tsx";
+import { Bubble, Button, IconButton, LinkButton, Notice, Pill, QuestTag, SendButton, ToolLine } from "../parts/parts.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { FileCard } from "./FileCard.tsx";
 import { Changes } from "./Changes.tsx";
@@ -33,8 +33,8 @@ import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
 import type { ExpNode, FeedNode, NextStepOffer, QuestNode, QuestTree } from "./reducer.ts";
-import { CrewPicture } from "../components/CrewPicture.tsx";
 import { Log } from "./log/Log.tsx";
+import { crewOf, said } from "./said.tsx";
 import { LogRow } from "./log/LogRow.tsx";
 
 export type OnReply = (expId: string, task: string) => void;
@@ -49,12 +49,6 @@ export const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: On
   <Log nodes={nodes} live={live} view={(n) => <NodeView node={n} onReply={onReply} />} />
 );
 
-// Whose colour a part draws in: one of the six by name, someone you added by their own colour class.
-function crewOf(who: string): { crew?: Crew; crewClass?: string } {
-  const crew = crewId(who) as Crew | undefined;
-  return crew ? { crew } : { crewClass: cClass(who) || undefined };
-}
-
 // A message: what a crew member said. The run's answer may be shown in another version instead:
 // its ADHD one, or the regular one of an answer written ADHD-style (AdhdVersion.tsx).
 function MsgView({ node }: { node: Extract<FeedNode, { kind: "msg" }> }) {
@@ -62,13 +56,7 @@ function MsgView({ node }: { node: Extract<FeedNode, { kind: "msg" }> }) {
   const mine = restyled?.id === node.id;
   const other = mine && !node.streaming ? restyled.text : null;
   const adhd = mine && restyled.adhd;
-  return (
-    <Message {...crewOf(node.who)} who={nameNow(node.who)} mark={<CrewPicture id={crewId(node.who)} emoji={emojiNow(node.who, node.emoji)} />}
-      aside={adhd && <AdhdBadge rewritten={other !== null} />} streaming={node.streaming}>
-      {/* Text arriving as it's written is shown plain, then formatted once it's whole. */}
-      {node.streaming ? node.text : <Markdown text={other ?? node.text} />}
-    </Message>
-  );
+  return said(node, { text: other, aside: adhd && <AdhdBadge rewritten={other !== null} /> });
 }
 
 const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onReply: OnReply }) {
@@ -120,9 +108,7 @@ function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
         {going > 0 && <QuestTag going title={`${going === 1 ? "A background process it started is" : `${going} background processes it started are`} still going. Open the row for ${going === 1 ? "its" : "their"} output, or to stop ${going === 1 ? "it" : "them"}.`}>{going} {procsWord(going)} running</QuestTag>}
         {over > 0 && <QuestTag title={`${over === 1 ? "A background process it started has" : `${over} background processes it started have`} ended. Open the row for ${over === 1 ? "its" : "their"} output.`}>{over} ended {procsWord(over)}</QuestTag>}
       </>}
-      procs={quest.procs && quest.procs.length > 0 && <ProcChips procs={quest.procs} />} view={(n) => <NodeView node={n} onReply={onReply} />}>
-      <Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} />
-    </LogRow>
+      procs={quest.procs && quest.procs.length > 0 && <ProcChips procs={quest.procs} />} view={(n) => <NodeView node={n} onReply={onReply} />} />
   );
 }
 
@@ -132,7 +118,8 @@ function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
 
 // Your side of the exchange: what you asked, set as a message. It's formatted the way the message
 // box showed it as you typed (code, bold, lists), and a very long one (a ticket's brief, say) is
-// folded until you ask for the rest. Under it: when, and what kind of request it was if that isn't plain.
+// folded until you ask for the rest. In the bubble's foot, as the Bubble card has it: when, and what kind of
+// request it was if that isn't plain. Under it, Edit.
 const LONG_ASK = { chars: 900, lines: 14 };
 function Ask({ exp }: { exp: ExpNode }) {
   const [whole, setWhole] = useState(false);
@@ -142,17 +129,20 @@ function Ask({ exp }: { exp: ExpNode }) {
   return (
     <div className="exp-ask">
       {exp.attachments.length > 0 && <div className="exp-atts">{exp.attachments.map((a, i) => <AttachmentChip key={i} a={a} big />)}</div>}
-      {/* Still the run's heading, so it can be found and jumped to like one. */}
-      <div className={cx("ask-bubble", long && !whole && "folded")} role="heading" aria-level={3}><Bubble from="you"><Markdown text={handlesNow(exp.task)} /></Bubble></div>
+      <div className="ask-bubble">
+        <Bubble from="you" meta={<>
+          {exp.source === "job" && <span title="Sent by a scheduled job, not typed just now">Scheduled job · {exp.job} · </span>}
+          {exp.followUp && <span title="Carries the earlier conversation"><Icon name="reply" /> Follow-up · </span>}
+          {/* How long the answer took lives here, on hover, not under the answer. */}
+          <time title={exp.end ? `Answered in ${took(exp.end.seconds)}` : undefined}>{clock(exp.time)}</time>
+        </>}>
+          {/* Still the run's heading, so it can be found and jumped to like one. */}
+          <div className={cx("ask-text", long && !whole && "folded")} role="heading" aria-level={3}><Markdown text={handlesNow(exp.task)} /></div>
+        </Bubble>
+      </div>
       {long && <LinkButton icon={false} aria-expanded={whole} onClick={() => setWhole((v) => !v)}>{whole ? "Show less" : "Show all of it"}</LinkButton>}
       {edit.editor}
-      <div className="ask-meta">
-        {exp.source === "job" && <span title="Sent by a scheduled job, not typed just now">Scheduled job · {exp.job}</span>}
-        {exp.followUp && <span title="Carries the earlier conversation"><Icon name="reply" /> Follow-up</span>}
-        {edit.button}
-        {/* How long the answer took lives here, on hover, not under the answer. */}
-        <time title={exp.end ? `Answered in ${took(exp.end.seconds)}` : undefined}>{clock(exp.time)}</time>
-      </div>
+      {edit.button && <div className="ask-meta">{edit.button}</div>}
     </div>
   );
 }

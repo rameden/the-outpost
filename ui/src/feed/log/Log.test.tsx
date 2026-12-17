@@ -63,12 +63,13 @@ test("no step is open, out or back, until you open it, condensed or detailed; de
   ];
   const open = () => screen.getAllByRole("button", { name: /Scout|Scribe/ }).map((b) => b.getAttribute("aria-expanded"));
   const lines = () => [...document.querySelectorAll(".lg-act")].map((l) => l.textContent);
+  const under = () => [...document.querySelectorAll(".lg-doing")].map((l) => l.textContent); // the line under a closed row that's out
   const store = createFeedStore();
   const first = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store, ...events);
   expect(rows()).toEqual([[at(60), "Scout", "Survey four harnesses", "done", "2m 10s"], [at(200), "Scribe", "Write the doc", "working", "10s"]]);
   expect(open()).toEqual(["false", "false"]);
-  expect(lines()).toEqual(["readnotes/findings.mdnow"]); // the step that's out says the call it's on, closed as it is
+  expect(under()).toEqual(["read notes/findings.mdnow"]); // the step that's out says the call it's on, closed as it is
   expect(document.querySelectorAll(".lg-doing")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: /Scribe/ }));
   expect(open()).toEqual(["false", "true"]);
@@ -80,7 +81,8 @@ test("no step is open, out or back, until you open it, condensed or detailed; de
   render(<Feed store={again} onReply={() => {}} onExample={() => {}} detail="detailed" />);
   send(again, ...events);
   expect(open()).toEqual(["false", "false"]);
-  expect(lines()).toEqual(["readnotes/findings.mdnow"]); // only the line under the step that's out
+  expect(under()).toEqual(["read notes/findings.mdnow"]); // only the line under the step that's out
+  expect(lines()).toEqual([]);
   screen.getAllByRole("button", { name: /Scout|Scribe/ }).forEach((b) => fireEvent.click(b));
   expect(open()).toEqual(["true", "true"]);
   expect(lines()).toEqual([`webagent memory${at(70)}`, "readnotes/findings.mdnow"]);
@@ -149,7 +151,7 @@ test("a file the crew wrote is a row of the Result box, which opens it; the fini
   expect(document.querySelector(".artifact")).toBeNull(); // not the feed's card as well
   // In the step that wrote it, the file is the line of the call that wrote it, and opens from there too.
   fireEvent.click(document.querySelector("button.pc-qrow__row")!);
-  expect([...document.querySelectorAll(".lg-body .lg-act")].map((l) => l.textContent)).toEqual([`create${path}`, `update${path}`]);
+  expect([...document.querySelectorAll(".pc-qrow__body .lg-act")].map((l) => l.textContent)).toEqual([`create${path}`, `update${path}`]);
   const heard: unknown[] = [];
   const on = (ev: Event) => heard.push((ev as CustomEvent).detail);
   window.addEventListener("camp:ask", on);
@@ -187,7 +189,7 @@ test("the lead's own calls are a row that opens to them, and whatever else a run
   expect(screen.getByText("Sending the Scout.")).toBeTruthy();
   // The quest that needs you is open: its message and the approval, with its buttons, are the feed's own.
   expect(screen.getByText("The remote is ahead by two.")).toBeTruthy();
-  expect(within(document.querySelector<HTMLElement>(".lg-body .pc-ask")!).getByRole("button", { name: "Decline" })).toBeTruthy();
+  expect(within(document.querySelector<HTMLElement>(".pc-qrow__body .pc-ask")!).getByRole("button", { name: "Decline" })).toBeTruthy();
   // The lead's row is closed, condensed, now that something came after it; it opens to its lines.
   const own = screen.getByRole("button", { name: /Read 1 file, ran 1 command/ });
   expect(own.getAttribute("aria-expanded")).toBe("false");
@@ -211,8 +213,9 @@ test("a step that's on a page in the browser keeps the feed's browsing row under
   send(store, start("b1"), { type: "dispatch", ...scout, questId: "q1", expeditionId: "b1", brief: "Survey four harnesses", at: 60 },
     { type: "tool", ...scout, tool: "browser_open", input: "opencode.ai/docs", tab: "T1", questId: "q1", expeditionId: "b1", at: 70 });
   fireEvent.click(screen.getByRole("button", { name: /Scout/ }));
-  const body = document.querySelector<HTMLElement>(".pc-qrow--open .lg-body")!;
-  expect([...body.children].map((c) => c.className)).toEqual(["lg-acts", "browsing"]);
+  const body = document.querySelector<HTMLElement>(".pc-qrow--open .pc-qrow__body")!;
+  expect([...body.children].map((c) => c.className)).toEqual(["pc-qrow__item"]); // the stretch of calls and the browsing row are one item of the open row
+  expect([...body.firstElementChild!.children].map((c) => c.className)).toEqual(["lg-acts", "browsing"]);
   expect(within(body).getByRole("button", { name: "Open the browser" })).toBeTruthy();
   expect(within(body).getByRole("button", { name: "Take over" })).toBeTruthy();
 });

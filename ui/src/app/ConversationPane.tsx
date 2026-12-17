@@ -75,7 +75,7 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
           <Tag title={`This conversation is working on ${conversation.ticket}. Open the ticket.`} onClick={() => showTicket(conversation.ticket!)}>{conversation.ticket}</Tag>
         )}
         {conversation && (
-          <Segmented label="How much of the work to show" value={showStatus ? "status" : detail}
+          <Segmented links label="How much of the work to show" value={showStatus ? "status" : detail}
             onChange={(v: FeedDetail | "status") => { if (v === "status") onStatus(conversation.id); else setDetail(v); }}
             options={[
               { value: "condensed", label: <span title="Fold tool calls and answered commands into one line each">Condensed</span> },
