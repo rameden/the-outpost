@@ -35,6 +35,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointer, type RefObject } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
+import { Button, IconButton, Segmented, Select } from "../parts/parts.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { STEP_MARK, STEP_SAYS, stepPill } from "../feed/steps.ts";
 import { stepState, type PlanQuest } from "../feed/reducer.ts";
@@ -227,7 +228,7 @@ function TrailRings({ plans, going, crewId, openIn, onOnly, cam: ctl, scale }: {
               <div className="trail-run-foot">
                 <span className="trail-count">{tally(statesOf(p.plan))}</span>
                 {ring.follows && <span className="trail-follows">Follows ring {ringNo.get(ring.follows)}</span>}
-                <button type="button" className="trail-btn" aria-label={`Just this plan: ${brief(p.task)}`} title="Look at this plan on its own" onClick={() => onOnly(p.expId)}>Just this one</button>
+                <Button small aria-label={`Just this plan: ${brief(p.task)}`} title="Look at this plan on its own" onClick={() => onOnly(p.expId)}>Just this one</Button>
               </div>
               <Loose at={p} crewId={crewId} onOpen={openIn(p)} />
             </li>
@@ -481,30 +482,30 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
         <div className="trail-tools">
           {whole && (
             <span className="trail-zoom" role="group" aria-label="How big the map is drawn">
-              <button type="button" className="trail-btn" aria-label="Draw the map smaller" title={draw === "rings" ? "Further (-, or scroll)" : "Smaller (-)"} disabled={draw === "tree" && zoom === ZOOMS.at(-1)} onClick={() => zoomBy(-1)}>−</button>
+              <Button small aria-label="Draw the map smaller" title={draw === "rings" ? "Further (-, or scroll)" : "Smaller (-)"} disabled={draw === "tree" && zoom === ZOOMS.at(-1)} onClick={() => zoomBy(-1)}>−</Button>
               {draw === "rings"
                 ? <output key="rings" aria-label="Size" ref={ringScale} title="All of it in sight: 0" />
                 : <output key="tree" aria-label="Size">{Math.round(zoom * 100)}%</output>}
-              <button type="button" className="trail-btn" aria-label="Draw the map bigger" title={draw === "rings" ? "Closer (+, or scroll)" : "Bigger (+)"} disabled={draw === "tree" && zoom === ZOOMS[0]} onClick={() => zoomBy(1)}>+</button>
+              <Button small aria-label="Draw the map bigger" title={draw === "rings" ? "Closer (+, or scroll)" : "Bigger (+)"} disabled={draw === "tree" && zoom === ZOOMS[0]} onClick={() => zoomBy(1)}>+</Button>
             </span>
           )}
           {whole && (
-            <span className="trail-draw" role="group" aria-label="How the whole map is drawn">
-              <button type="button" className="trail-btn" aria-pressed={draw === "tree"} title="As a tree: the day is the trunk, each plan a bough (R)" onClick={() => drawAs("tree")}>Tree</button>
-              <button type="button" className="trail-btn" aria-pressed={draw === "rings"} title="As rings: each plan a ring, the first asked innermost (R)" onClick={() => drawAs("rings")}>Rings</button>
-            </span>
+            <Segmented<Draw> label="How the whole map is drawn" value={draw} onChange={drawAs} options={[
+              { value: "tree", label: <span title="As a tree: the day is the trunk, each plan a bough (R)">Tree</span> },
+              { value: "rings", label: <span title="As rings: each plan a ring, the first asked innermost (R)">Rings</span> },
+            ]} />
           )}
           {plans.length > 1 && shown && !whole && (
-            <select className="trail-pick" aria-label="Which plan" title="Look at another plan" value={shown.expId}
+            <Select className="trail-pick" aria-label="Which plan" title="Look at another plan" value={shown.expId}
               onChange={(ev) => setPicked(ev.target.value === plans.at(-1)!.expId ? null : ev.target.value)}>
               {plans.toReversed().map((p, i) => <option key={p.expId} value={p.expId}>{clock(p.time)} · {brief(p.task)}{i === 0 ? " (newest)" : ""}</option>)}
-            </select>
+            </Select>
           )}
           {(whole || plans.length > 1) && (
-            <button type="button" className="trail-btn" aria-pressed={whole} title={whole ? "Back to one plan at a time (M)" : "Every plan at once, on one map (M)"} onClick={toggleWhole}>Whole map</button>
+            <Button small aria-pressed={whole} title={whole ? "Back to one plan at a time (M)" : "Every plan at once, on one map (M)"} onClick={toggleWhole}>Whole map</Button>
           )}
-          <button type="button" className="trail-btn" aria-pressed={!!replay} title={replay ? "End the replay and show the plan as it is now (P)" : "Replay: watch the last day's plans fill in again, in about half a minute (P)"} onClick={toggleReplay}>Replay</button>
-          <button type="button" className="icon-btn" aria-label="Leave the trail map" title="Back to the page (Esc)" onClick={onClose}><Icon name="x" /></button>
+          <Button small aria-pressed={!!replay} title={replay ? "End the replay and show the plan as it is now (P)" : "Replay: watch the last day's plans fill in again, in about half a minute (P)"} onClick={toggleReplay}>Replay</Button>
+          <IconButton icon="x" label="Leave the trail map" title="Back to the page (Esc)" onClick={onClose} />
         </div>
       </header>
       {whole && drawn.length ? (
@@ -522,7 +523,7 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
                     <time dateTime={p.time}>{clock(p.time)}</time>
                     <b title={p.task}>{p.task}</b>
                     <span className="trail-count">{tally(statesOf(p.plan))}</span>
-                    <button type="button" className="trail-btn" aria-label={`Just this plan: ${brief(p.task)}`} title="Look at this plan on its own" onClick={() => only(p.expId)}>Just this one</button>
+                    <Button small aria-label={`Just this plan: ${brief(p.task)}`} title="Look at this plan on its own" onClick={() => only(p.expId)}>Just this one</Button>
                   </div>
                   <TrailGround plan={p.plan} expId={p.expId} crewId={crewId} onOpen={openIn(p)} label={`The steps of: ${brief(p.task)}`} tree />
                   <Loose at={p} crewId={crewId} onOpen={openIn(p)} />
