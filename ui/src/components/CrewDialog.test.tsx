@@ -58,21 +58,29 @@ test("a new crew member: the handle follows the name, and what you fill in is se
   render(<CrewDialog member={null} onClose={() => {}} onSaved={onSaved} />);
   const d = screen.getByRole("dialog", { name: "New crew member" });
   fireEvent.click(within(d).getByRole("button", { name: "Add to the crew" }));
-  expect(within(d).getByRole("alert").querySelector("b")!.textContent).toBe("Give the crew member a name.");
+  // What's missing is said in the foot, beside the buttons, and its box is marked.
+  expect(within(d).getByRole("alert").textContent).toBe("Give the crew member a name.");
+  expect(within(d).getByRole("alert").closest(".pc-dialog__foot")).toBeTruthy();
+  expect(within(d).getByLabelText(/^Name/).getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(within(d).getByLabelText(/^Name/)); // and focus started there
   fireEvent.change(within(d).getByLabelText(/^Name/), { target: { value: "Map Maker" } });
+  expect(within(d).queryByRole("alert")).toBeNull();
   expect((within(d).getByLabelText(/^Handle/) as HTMLInputElement).value).toBe("mapmaker");
   expect(within(d).getByText("You'll message them with @mapmaker.")).toBeTruthy();
   fireEvent.change(within(d).getByLabelText("Icon (an emoji)"), { target: { value: "🗺️" } });
-  fireEvent.click(within(d).getByRole("radio", { name: "green" }));
+  fireEvent.click(within(d).getByRole("radio", { name: "Green" }));
+  // Who you're making is in view beside their name: the ring, in the colour picked.
+  expect((d.querySelector(".pc-identity > .pc-avatar") as HTMLElement).style.getPropertyValue("--c")).toBe("var(--c-x-green)");
   fireEvent.change(within(d).getByLabelText(/^What they're for/), { target: { value: "Diagrams: draws maps of codebases." } });
   fireEvent.change(within(d).getByLabelText(/^How they work/), { target: { value: "Start from the entry points." } });
   // Reading the web and being able to change things: allowed, with a warning.
-  expect(within(d).queryByRole("status")).toBeNull();
-  fireEvent.click(within(d).getByLabelText(/Search the web/));
-  fireEvent.change(within(d).getByLabelText("Write files"), { target: { value: "project" } });
-  expect(within(d).getByRole("status").textContent).toMatch(/reads the web and can also change things/);
-  fireEvent.change(within(d).getByLabelText("Write files"), { target: { value: "outputs" } });
-  expect(within(d).queryByRole("status")).toBeNull();
+  const abilities = within(d).getByRole("group", { name: "What they can do" });
+  expect(within(abilities).queryByRole("note")).toBeNull();
+  fireEvent.click(within(abilities).getByLabelText(/Search the web/));
+  fireEvent.change(within(abilities).getByLabelText("Write files"), { target: { value: "project" } });
+  expect(within(abilities).getByRole("note").textContent).toMatch(/read the web and can also change things/);
+  fireEvent.change(within(abilities).getByLabelText("Write files"), { target: { value: "outputs" } });
+  expect(within(abilities).queryByRole("note")).toBeNull();
   fireEvent.click(within(d).getByRole("button", { name: "Add to the crew" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(posts).toEqual([{ path: "/api/crew", body: { action: "add", member: {
@@ -97,6 +105,7 @@ test("the camp's objection is shown; editing keeps the handle; removing asks fir
   render(<CrewDialog member={PILOT} onClose={() => {}} onSaved={onSaved} />);
   const d = screen.getByRole("dialog", { name: "Edit Test Pilot" });
   expect((within(d).getByLabelText(/^Handle/) as HTMLInputElement).disabled).toBe(true);
+  expect(within(d).getByText("You message them with @testpilot. The handle can't change: their memory and history are filed under it.")).toBeTruthy();
   expect((within(d).getByLabelText(/Run shell commands/) as HTMLInputElement).checked).toBe(true);
   fireEvent.change(within(d).getByLabelText(/^What they're for/), { target: { value: "Testing, with flight checks." } });
   fireEvent.click(within(d).getByRole("button", { name: "Save" }));
@@ -116,10 +125,11 @@ test("matching the theme: a name for the pack that's on is sent, and names for o
   const onSaved = vi.fn();
   const DESIGNER = { ...PILOT, id: "designer", name: "Designer", ownName: "Designer", emoji: "🎨", themed: { pirate: { name: "Figurehead Carver", emoji: "🪵" } } } as unknown as Character;
   render(<CrewDialog member={DESIGNER} onClose={() => {}} onSaved={onSaved} />);
-  expect(screen.queryByLabelText("Name under the Starship theme")).toBeNull();
-  fireEvent.click(screen.getByLabelText(/Match the theme: go by a Starship name/));
-  fireEvent.change(screen.getByLabelText("Name under the Starship theme"), { target: { value: "Design Officer" } });
-  fireEvent.change(screen.getByLabelText("Icon under the Starship theme"), { target: { value: "🌌" } });
+  expect(screen.queryByRole("group", { name: "Under the Starship pack" })).toBeNull();
+  fireEvent.click(screen.getByLabelText("Go by a Starship name while that theme pack is on"));
+  const themed = within(screen.getByRole("group", { name: "Under the Starship pack" }));
+  fireEvent.change(themed.getByLabelText("Name for Starship name"), { target: { value: "Design Officer" } });
+  fireEvent.change(themed.getByLabelText("Icon for Starship name"), { target: { value: "🌌" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(posts[0].body.member).toMatchObject({ name: "Designer", matchTheme: true, themed: {

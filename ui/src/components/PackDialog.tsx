@@ -4,18 +4,19 @@
 // the line the crew reads about where they work, and the colours
 // it suggests. The camp keeps yours in camp/packs.json, beside the ones it comes with, and checks
 // that no name in it is already someone else's; what it says when one is, is shown here as it is.
+//
+// It's the catalog's PackDialog card: a wide Dialog, the names and words in NameGrids of two columns, and
+// the colours as Choices that say what each palette is.
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { PALETTES } from "../stores/themes.store.ts";
 import { many, phrasesFor, w } from "../utils/words.ts";
 export { phrasesFor };
 import type { CampState } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
-import { Dialog } from "./Dialog.tsx";
-import { FieldGroup } from "./FieldGroup.tsx";
-import { LookCard } from "../settings/LookSheet.tsx";
-import { Banner, Button, Disclosure, Field, Input, Select } from "../parts/parts.tsx";
+import { Layer } from "./Dialog.tsx";
+import { Button, Choices, Dialog, Disclosure, Field, Input, NameGrid, Select } from "../parts/parts.tsx";
 import { outpostName } from "../config/outpost.ts";
 
 export type PackLine = NonNullable<CampState["packs"]>[number];
@@ -71,11 +72,6 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
-  const form = useId();
-
-  useEffect(() => {
-    nameInput.current?.focus();
-  }, []);
 
   // "Start from": another pack's names, words, place and colours, to change from there. The pack's
   // own name and its line about itself stay as you've typed them.
@@ -108,8 +104,8 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
     try { const r = await api("/api/packs", body) as { id?: string }; onSaved(r?.id ?? pack?.id ?? ""); }
     catch (e) { setError(errorText(e)); setSaving(false); }
   }
-  function save(ev: FormEvent) {
-    ev.preventDefault();
+  function save() {
+    if (saving) return;
     if (!name.trim()) { setError("Give the pack a name."); nameInput.current?.focus(); return; }
     const unnamed = everyone.find((who) => !names[who]?.name.trim());
     if (unnamed) { setError(`The ${guildName(unnamed)} needs a name in this pack.`); return; }
@@ -131,13 +127,18 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
     if (await ask({ title: `Delete the ${pack.name} pack?`, body, action: "Delete", danger: true })) void send({ action: "remove", id: pack.id });
   }
 
+  const own = PHRASES.filter(([k]) => phrases[k].trim()).length;
+
   return (
-    <Dialog title={pack ? `Edit the ${pack.name} pack` : "New theme pack"} onClose={onClose} foot={<>
-      {pack && <Button variant="danger" disabled={saving} onClick={remove}>Delete this pack</Button>}
-      <Button variant="quiet" onClick={onClose}>Cancel</Button>
-      <Button variant="primary" type="submit" form={form} disabled={saving}>{saving ? "Saving…" : pack ? "Save" : "Add pack"}</Button>
-    </>}>
-      <form id={form} className="dialog-form" onSubmit={save}>
+    <Layer>
+      <Dialog wide title={pack ? `Edit the ${pack.name} pack` : "New theme pack"} sub={pack ? undefined : "Names, words and colours of your own"}
+        onClose={onClose} onSubmit={save}
+        foot={<>
+          {error && <p className="pc-wizard__error" role="alert">{error}</p>}
+          {pack && <Button variant="danger" disabled={saving} onClick={() => void remove()} style={{ marginRight: "auto" }}>Delete this pack</Button>}
+          <Button variant="quiet" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={saving} onClick={(ev) => { ev.preventDefault(); save(); }}>{saving ? "Saving…" : pack ? "Save" : "Add pack"}</Button>
+        </>}>
         {!pack && (
           <Field label="Start from">
             <Select value={from} onChange={(ev) => startFrom(ev.target.value)}>
@@ -146,65 +147,44 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
             </Select>
           </Field>
         )}
-        <Field label="Pack name">
-          <Input ref={nameInput} value={name} maxLength={24} placeholder="e.g. Pirate Ship, Kitchen, Orchestra" onChange={(ev) => setName(ev.target.value)} />
-        </Field>
-        <Field label="About it">
-          <Input value={about} maxLength={80} placeholder="One line, shown when you point at the pack in Settings." onChange={(ev) => setAbout(ev.target.value)} />
-        </Field>
+        <div className="pc-ticket__row" style={{ gridTemplateColumns: "1fr 2fr" }}>
+          <Field label="Pack name" error={!!error && !name.trim()}>
+            <Input ref={nameInput} data-autofocus value={name} maxLength={24} placeholder="Pirate Ship, Kitchen" onChange={(ev) => { setName(ev.target.value); setError(""); }} />
+          </Field>
+          <Field label="About it">
+            <Input value={about} maxLength={80} placeholder="One line, shown when you point at the pack in Settings." onChange={(ev) => setAbout(ev.target.value)} />
+          </Field>
+        </div>
 
-        <FieldGroup label="What it calls the crew" name={`What it calls the ${w("crew")}`}
+        <Field label={<>What it calls the {w("crew")}</>}
           hint={<>An icon and a name for each. A name can't be one another {w("crew")} member has, in this pack or any other: every pack's names keep working after @.</>}>
-          <div className="pack-names">
-            {everyone.map((who) => (
-              <div key={who} className="pack-name">
-                <span>{guildName(who)}</span>
-                <Input className="pack-emoji" value={names[who]?.emoji ?? ""} maxLength={8} aria-label={`Icon for the ${guildName(who)}`} onChange={(ev) => setNamed(who, { emoji: ev.target.value })} />
-                <Input value={names[who]?.name ?? ""} maxLength={24} aria-label={`Name for the ${guildName(who)}`} placeholder={guildName(who)} onChange={(ev) => setNamed(who, { name: ev.target.value })} />
-              </div>
-            ))}
-          </div>
-        </FieldGroup>
+          <NameGrid label={`What it calls the ${w("crew")}`} columns={2}
+            rows={everyone.map((who) => ({ id: who, label: guildName(who), value: names[who]?.name ?? "", placeholder: guildName(who), emoji: names[who]?.emoji ?? "", emojiPlaceholder: "🙂" }))}
+            onChange={(who, p) => { setError(""); setNamed(who, { ...(p.value !== undefined ? { name: p.value } : {}), ...(p.emoji !== undefined ? { emoji: p.emoji } : {}) }); }} />
+        </Field>
 
-        <FieldGroup label="Its words" hint="What the page says where the Guild says these. Lowercase; the page capitalises them where it needs to.">
-          <div className="pack-names pack-words">
-            {WORDS.map((key) => (
-              <div key={key} className="pack-name">
-                <span>{cap(key)}</span>
-                <Input value={words[key]} maxLength={24} aria-label={`Word for ${key}`} placeholder={GUILD_WORDS[key]} onChange={(ev) => setWord(key, ev.target.value)} />
-              </div>
-            ))}
-          </div>
-        </FieldGroup>
+        <Field label="Its words" hint="What the page says where the Guild says these. Lowercase; the page capitalises them where it needs to.">
+          <NameGrid label="Its words" columns={2}
+            rows={WORDS.map((key) => ({ id: key, label: cap(key), value: words[key], placeholder: GUILD_WORDS[key] }))}
+            onChange={(key, p) => { if (p.value !== undefined) setWord(key as WordKey, p.value); }} />
+        </Field>
 
-        <Disclosure summary="More phrases">
-          <span className="pc-hint">Where a word alone won't read ("break camp" isn't "break ship"). Leave any blank and it's made from the words above, as shown.</span>
-          <div className="pack-names pack-words">
-            {PHRASES.map(([key, what]) => (
-              <div key={key} className="pack-name">
-                <span>{what}</span>
-                <Input value={phrases[key]} maxLength={40} aria-label={`Phrase for ${key}`} placeholder={phrasesFor(words)[key]} onChange={(ev) => setPhrases((all) => ({ ...all, [key]: ev.target.value }))} />
-              </div>
-            ))}
-          </div>
+        <Disclosure summary="More phrases" meta={own ? `${own} of ${PHRASES.length} your own` : "Made from the words"}>
+          <p className="pc-ticket__from" style={{ marginBottom: 8 }}>Where a word alone won't read ("break camp" isn't "break ship"). Leave any blank and it's made from the words above, as shown.</p>
+          <NameGrid label="More phrases" columns={2}
+            rows={PHRASES.map(([key, what]) => ({ id: key, label: what, value: phrases[key], placeholder: phrasesFor(words)[key], maxLength: 40 }))}
+            onChange={(key, p) => { if (p.value !== undefined) setPhrases((all) => ({ ...all, [key]: p.value ?? "" })); }} />
         </Disclosure>
 
         <Field label={<>Where the {w("crew")} works</>}
-          hint={<>The {w("crew")} reads this: "You are the {names.scout?.name.trim() || "Scout"} of {place.trim() || `the ${outpostName()} ${words.camp.trim() || "camp"}`}."</>}>
+          hint={<>The {w("crew")} reads this: “You are the {names.scout?.name.trim() || "Scout"} of {place.trim() || `the ${outpostName()} ${words.camp.trim() || "camp"}`}.”</>}>
           <Input value={place} maxLength={60} placeholder={`the ${outpostName()} ${words.camp.trim() || "camp"}`} onChange={(ev) => setPlace(ev.target.value)} />
         </Field>
 
-        <FieldGroup label="Colours it suggests">
-          <div className="look-cards">
-            {PALETTES.map((p) => (
-              <LookCard key={p.id} name={p.name} title={p.about} on={palette === p.id} onPick={() => setPalette(p.id)} />
-            ))}
-          </div>
-          <span className="pc-hint">Your own choice under Colours still wins. The orb keeps those colours too: a pack of your own doesn't recolour it.</span>
-        </FieldGroup>
-
-        {error && <Banner tone="bad" title={error} />}
-      </form>
-    </Dialog>
+        <Field label="Colours it suggests" hint="Your own choice under Colours still wins. The orb keeps those colours too: a pack of your own doesn't recolour it.">
+          <Choices name="Colours it suggests" value={palette} onChange={setPalette} options={PALETTES.map((p) => ({ id: p.id as string, label: p.name, help: p.about }))} />
+        </Field>
+      </Dialog>
+    </Layer>
   );
 }

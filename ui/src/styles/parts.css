@@ -1518,7 +1518,7 @@ button.pc-workcard__fold:focus-visible { outline: var(--stroke-mark) solid var(-
 .pc-checklist__label { font: 14px/1.45 var(--font-sans); color: var(--text); }
 .pc-checklist__detail { font: 12.5px/1.45 var(--font-sans); color: var(--muted); }
 .pc-checklist > .pc-callout, .pc-checklist > .pc-warnnote { margin: 0 12px 12px; }
-.pc-warnnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px 12px; border: var(--stroke-hair) solid var(--accent); border-left-width: var(--stroke-mark); border-radius: var(--radius-sm); background: var(--surface-2); font: 13px/1.5 var(--font-sans); color: var(--text); }
+.pc-warnnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px 12px; border: var(--stroke-hair) solid var(--accent); border-left-width: var(--stroke-mark); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--surface-2); font: 13px/1.5 var(--font-sans); color: var(--text); }
 .pc-warnnote > .pc-icon { width: 16px; height: 16px; margin-top: 2px; color: var(--accent); }
 .pc-namegrid { display: grid; gap: 6px; }
 .pc-namegrid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; }

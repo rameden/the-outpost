@@ -1,8 +1,11 @@
 // One crew member's page, as a drawer: chat with them, their runs and each run's steps, their
 // memory (editable), the files they've made, and what they are (tools, skills, stats).
+//
+// It's the catalog's AgentDrawer card: a Drawer with Tabs, Bubbles and ToolLines for the chat, a
+// Composer at the foot, and each run a small ruled card with a Pill for how it ended.
 
 import { costWords } from "../../../src/shared/runners.ts";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { say } from "../services/bus.service.ts";
 import { api, errorText, outputUrl } from "../services/api.service.ts";
 import { liveEnd, liveKey, type CrewStatus } from "../feed/reducer.ts";
@@ -12,16 +15,15 @@ import { Markdown } from "./Markdown.tsx";
 import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
 import { Clamp, Empty } from "./bits.tsx";
-import { markFor } from "./CrewPicture.tsx";
-import { Bubble, Button, Drawer, LinkButton, NavItem, NavList, Pill, Plate, Stamp, Tabs, TextArea, ToolLine, type Crew as PartCrew } from "../parts/parts.tsx";
+import { isSix, ringOf } from "./CrewPicture.tsx";
+import { Bubble, Button, Composer, Drawer, LinkButton, NavItem, NavList, Pill, Tabs, TextArea, ToolLine, type Crew as PartCrew } from "../parts/parts.tsx";
 import { About } from "./About.tsx";
 
 import { w, a as an, atCamp } from "../utils/words.ts";
 export type AgentTab = "chat" | "runs" | "memory" | "outputs" | "about";
-const CREW = new Set(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
 // The colour a part draws them in: their own if they're one of the six, and otherwise the class of a
 // member you added (cClass), which the drawer and their bubbles carry.
-const partCrew = (id: string | undefined): PartCrew => (id && CREW.has(id) ? id as PartCrew : "other");
+const partCrew = (id: string | undefined): PartCrew => (isSix(id) ? id as PartCrew : "other");
 const TABS: [AgentTab, string][] = [["chat", "Chat"], ["runs", "Runs"], ["memory", "Memory"], ["outputs", "Outputs"], ["about", "About"]];
 const sourceLabel = (source: string): string | undefined => ({ user: "You", direct: "You", discord: "You (Discord)", brief: `${leadEmoji()} ${leadName()}'s brief`, job: "⏰ Scheduled job" } as Record<string, string>)[source];
 
@@ -29,21 +31,22 @@ const sourceLabel = (source: string): string | undefined => ({ user: "You", dire
 const short = (v: unknown, n = 600) => { const t = typeof v === "string" ? v : JSON.stringify(v, null, 2) ?? ""; return t.length > n ? t.slice(0, n) + "…" : t; };
 
 function transcriptSteps(s: Transcript) {
-  const steps: { label: string; text: string; tool?: boolean }[] = [];
+  const steps: { label: string; text: string; tool?: string; mono?: boolean }[] = []; // tool: its name, for a call
   for (const m of s.messages ?? []) {
     const parts: TranscriptPart[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content ?? [];
     for (const p of parts) {
       if (p.type === "text" && p.text?.trim()) steps.push({ label: m.role === "user" ? "Asked" : "Said", text: short(p.text.replace(/^\(Sent directly by the user[^)]*\)\s*/, ""), 1500) });
-      else if (p.type === "tool_use" || p.type === "server_tool_use") steps.push({ label: `Used ${p.name}`, text: short(p.input), tool: true });
-      else if (p.type === "tool_result") steps.push({ label: "Got back", text: short(Array.isArray(p.content) ? p.content.map((c) => c.text ?? `[${c.type}]`).join("\n") : p.content ?? "") });
+      else if (p.type === "tool_use" || p.type === "server_tool_use") steps.push({ label: `Used ${p.name}`, text: short(p.input), tool: p.name ?? "tool", mono: true });
+      else if (p.type === "tool_result") steps.push({ label: "Got back", text: short(Array.isArray(p.content) ? p.content.map((c) => c.text ?? `[${c.type}]`).join("\n") : p.content ?? ""), mono: true });
       else if (p.type === "image" || p.type === "document") steps.push({ label: "Attached", text: `[${p.type}]` });
     }
   }
   return steps;
 }
 
-// A "show the steps" button and, once opened, the steps themselves (loaded on first open).
-function useTranscript(agentId: string, file: string | undefined, closedLabel: string) {
+// A "show the steps" button and, once opened, the steps themselves (loaded on first open): a label and
+// what was said or sent, one row each. With `lines`, a tool call is the catalog's ToolLine, as in the chat.
+function useTranscript(agentId: string, file: string | undefined, closedLabel: string, lines?: PartCrew) {
   const [state, setState] = useState<"closed" | "loading" | "open" | "failed">("closed");
   const [steps, setSteps] = useState<ReturnType<typeof transcriptSteps>>([]);
   async function toggle() {
@@ -57,8 +60,10 @@ function useTranscript(agentId: string, file: string | undefined, closedLabel: s
   }
   const label = state === "open" ? "Hide steps" : state === "loading" ? "Loading…" : state === "failed" ? "Couldn't load" : closedLabel;
   const view = state !== "open" ? null : (
-    <div className="transcript">
-      {steps.map((s, i) => <div key={i} className={s.tool ? "tx-step tool" : "tx-step"}><div className="tx-label">{s.label}</div><pre>{s.text}</pre></div>)}
+    <div className="agent-steps">
+      {steps.map((s, i) => (s.tool && lines
+        ? <ToolLine key={i} tool={s.tool} input={s.text} crew={lines} />
+        : <div key={i} className="agent-step"><b>{s.label}</b><pre className={s.mono ? "mono" : undefined}>{s.text}</pre></div>))}
       {!steps.length && <div className="pc-meta">No steps recorded.</div>}
     </div>
   );
@@ -118,7 +123,7 @@ function liveReducer(s: Live, a: LiveAction): Live {
 // Memoised, like each live item below: a reply streaming in redraws only its own bubble, not the
 // whole conversation above it.
 const SessionBubbles = memo(function SessionBubbles({ a, s }: { a: AgentDetail; s: AgentDetail["sessions"][number] }) {
-  const steps = useTranscript(a.id, s.file, "How they did it");
+  const steps = useTranscript(a.id, s.file, "How they did it", partCrew(a.id));
   const fromYou = ["user", "direct", "discord"].includes(s.source);
   return (
     <>
@@ -126,7 +131,7 @@ const SessionBubbles = memo(function SessionBubbles({ a, s }: { a: AgentDetail; 
       <Bubble from="agent" crew={partCrew(a.id)} meta={<>
         <span>{clock(s.time)}</span>
         {s.status !== "done" && <Pill tone="bad">{spaced(s.status)}</Pill>}
-        <LinkButton icon={false} onClick={steps.toggle}>{steps.label}</LinkButton>
+        <LinkButton inherit icon={false} onClick={steps.toggle}>{steps.label}</LinkButton>
       </>}>
         <Markdown text={s.result || "(no reply)"} />
         {steps.view}
@@ -137,7 +142,7 @@ const SessionBubbles = memo(function SessionBubbles({ a, s }: { a: AgentDetail; 
 
 const LiveBubble = memo(function LiveBubble({ it, crew }: { it: LiveItem; crew: PartCrew }) {
   return it.kind === "you" ? <Bubble from="you">{it.text}</Bubble>
-    : it.kind === "note" ? <div className="thread-day">{it.text}</div>
+    : it.kind === "note" ? <div className="agent-day">{it.text}</div>
     : it.kind === "brief" ? <Bubble from="brief">{leadEmoji()} The {leadName()} sent them on {an("quest")}…</Bubble>
     : it.kind === "tool" ? <ToolLine tool={it.tool} input={it.input} crew={crew} />
     : <Bubble from="agent" crew={crew}><Markdown text={it.text} className={it.streaming ? "live" : undefined} /></Bubble>;
@@ -146,11 +151,11 @@ const LiveBubble = memo(function LiveBubble({ it, crew }: { it: LiveItem; crew: 
 function Chat({ a, live }: { a: AgentDetail; live: LiveItem[] }) {
   let lastDay = "";
   return (
-    <div className="thread">
+    <div className="agent-chat">
       {!a.sessions.length && !live.length && <Empty title="No conversations yet">Say hello: ask the {a.name} who they are, or give them something from their line of work.</Empty>}
       {a.sessions.map((s) => {
         const day = dayLabel(s.time);
-        const header = day !== lastDay ? <div className="thread-day">{day}</div> : null;
+        const header = day !== lastDay ? <div className="agent-day">{day}</div> : null;
         lastDay = day;
         return <Fragment key={s.file}>{header}<SessionBubbles a={a} s={s} /></Fragment>;
       })}
@@ -165,19 +170,19 @@ function Run({ a, q }: { a: AgentDetail; q: AgentDetail["runs"][number] }) {
   const u = q.usage;
   const ok = q.status === "done";
   return (
-    <li>
-      <Plate title={q.kind === "job" ? `⏰ ${q.job ?? "job"}` : q.kind === "expedition" ? w("Expedition") : w("Quest")} no={<time>{when(q.time)}</time>}
-        stamp={<Stamp tone={ok ? "done" : "fail"}>{spaced(q.status)}</Stamp>}
-        foot={q.session ? <Button small onClick={steps.toggle}>{steps.label}</Button> : <span className="pc-meta">Steps weren't recorded for this older run.</span>}>
-        <div className="run-body">
-          <div className="pc-meta">
-            <b>{costWords(q.runtime, money(q.cost))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(u.input + u.cacheRead + u.cacheWrite)} in · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
-          </div>
-          <Clamp><b>Asked</b> {q.task}</Clamp>
-          <Clamp><b>Result</b> {q.result}</Clamp>
-          {steps.view}
-        </div>
-      </Plate>
+    <li className="agent-run">
+      <div className="agent-run__top">
+        <Pill tone={ok ? "done" : "bad"}>{spaced(q.status)}</Pill>
+        {q.kind === "job" ? `⏰ ${q.job ?? "job"}` : q.kind === "expedition" ? w("Expedition") : w("Quest")}
+        <time>{when(q.time)}</time>
+      </div>
+      <div className="agent-run__meta">
+        <b>{costWords(q.runtime, money(q.cost))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(u.input + u.cacheRead + u.cacheWrite)} in · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
+      </div>
+      <Clamp><b>Asked</b> {q.task}</Clamp>
+      <Clamp><b>Result</b> {q.result}</Clamp>
+      {q.session ? <div><LinkButton icon={false} onClick={steps.toggle}>{steps.label}</LinkButton></div> : <p className="agent-note">Steps weren't recorded for this older run.</p>}
+      {steps.view}
     </li>
   );
 }
@@ -185,16 +190,21 @@ function Run({ a, q }: { a: AgentDetail; q: AgentDetail["runs"][number] }) {
 // ---------- Memory ----------
 function Memory({ a, onOpenMemory }: { a: AgentDetail; onOpenMemory: () => void }) {
   const [text, setText] = useState(a.memory);
+  const [kept, setKept] = useState(a.memory); // what's saved: Save is off until the text differs from it
   const [saved, setSaved] = useState("");
   async function save() {
-    try { await api("/api/agent/memory", { id: a.id, text }); setSaved("Saved."); }
+    try { await api("/api/agent/memory", { id: a.id, text }); setKept(text); setSaved("Saved."); }
     catch (e) { setSaved(errorText(e)); }
   }
   return (
     <>
-      <p className="pc-meta agent-note">What the {a.name} remembers between sessions, loaded into every run. They add to it with their remember tool; edit here to correct or remove things. Their name, role, and personality aren't stored here and can't change.</p>
-      <TextArea className="memory-edit" aria-label={`${a.name}'s memory`} value={text} onChange={(ev) => { setText(ev.target.value); setSaved(""); }} />
-      <div className="card-actions"><Button small variant="primary" onClick={save}>Save memory</Button><span className="pc-meta" role="status">{saved}</span> <LinkButton icon={false} title={`Their lines, one by one, on the Memory page`} onClick={onOpenMemory}>Open in Memory</LinkButton></div>
+      <p className="agent-note">What the {a.name} remembers between sessions, loaded into every run. They add to it with their remember tool; edit here to correct or remove things. Their name, role, and personality aren't stored here and can't change.</p>
+      <TextArea className="pc-mono-area agent-memory" aria-label={`${a.name}'s memory`} value={text} onChange={(ev) => { setText(ev.target.value); setSaved(""); }} />
+      <div className="agent-saverow">
+        <Button small variant="primary" disabled={text === kept} onClick={() => void save()}>Save memory</Button>
+        <span role="status">{saved}</span>
+        <LinkButton title="Their lines, one by one, on the Memory page" onClick={onOpenMemory}>Open in Memory</LinkButton>
+      </div>
     </>
   );
 }
@@ -214,17 +224,15 @@ function OutputView({ a, path, onBack }: { a: AgentDetail; path: string; onBack:
     return () => { gone = true; };
   }, [a.id, path, image]);
   return (
-    <>
-      <div className="viewer-head"><Button small icon="back" onClick={onBack}>Files</Button><code>{path}</code></div>
-      <div className="output-view">
-        {image ? <img src={outputUrl(a.id, path)} alt={path} />
-          : error ? error
-          : !file ? "Loading…"
-          : file.binary ? <div className="pc-meta">Binary file ({Math.round((file.size ?? 0) / 1024)} KB), open it from {path}.</div>
-          : /\.md$/i.test(path) ? <Markdown text={stripFrontmatter(file.text ?? "")} />
-          : <pre className="raw" style={{ maxHeight: "none" }}>{file.text}</pre>}
-      </div>
-    </>
+    <div className="agent-viewer">
+      <div className="agent-viewer__head"><Button small variant="quiet" icon="back" onClick={onBack}>Files</Button><code title={path}>{path}</code></div>
+      {image ? <img src={outputUrl(a.id, path)} alt={path} />
+        : error ? <p className="agent-note">{error}</p>
+        : !file ? <p className="agent-note">Loading…</p>
+        : file.binary ? <p className="agent-note">Binary file ({Math.round((file.size ?? 0) / 1024)} KB), open it from {path}.</p>
+        : /\.md$/i.test(path) ? <Markdown text={stripFrontmatter(file.text ?? "")} />
+        : <pre>{file.text}</pre>}
+    </div>
   );
 }
 
@@ -258,7 +266,8 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
   // What's inside the part's own scrolling body: the body itself, and the drawer round it, are found from here.
   const inside = useRef<HTMLDivElement>(null);
   const body = { get current() { return inside.current?.parentElement ?? null; } };
-  const input = useRef<HTMLTextAreaElement>(null);
+  // The message box is the Composer's own: found in the drawer's foot when it's wanted.
+  const input = { get current() { return inside.current?.closest(".pc-drawer")?.querySelector<HTMLTextAreaElement>(".pc-drawer__foot textarea") ?? null; } };
   const character = S?.characters.find((c) => c.id === agentId);
   const crew = useFeed(store, (s) => s.crew);
 
@@ -319,19 +328,11 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
     if (el && tab === "chat" && el.scrollHeight - el.scrollTop - el.clientHeight < 200) el.scrollTop = el.scrollHeight;
   }, [live, tab]);
 
-  useLayoutEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    el.style.height = "auto";
-    if (draft) el.style.height = Math.min(180, el.scrollHeight) + "px";
-  }, [draft]);
-
   const isQm = agentId === "quartermaster";
   // One send at a time: a second Enter while the first is still on its way would start two runs.
   const sendingNow = useRef(false);
   const [sending, setSending] = useState(false);
-  async function send(ev: FormEvent) {
-    ev.preventDefault();
+  async function send() {
     const text = draft.trim();
     if (!text || !a || sendingNow.current) return;
     sendingNow.current = true;
@@ -352,14 +353,12 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
 
   const id = a?.id ?? character?.id;
   const emoji = a?.emoji ?? character?.emoji;
-  // Their drawing under the pack that's on; with none, their emoji (one of the six would get the Guild's otherwise).
-  const mark = markFor(id, emoji);
 
   return (
     <div className="agent-drawer">
       <div className="drawer-backdrop" onClick={onClose} />
       <Drawer className={cClass(name) || undefined} crew={partCrew(id)} name={name} role={a?.role ?? character?.role} onClose={onClose}
-        {...(mark ? { mark } : CREW.has(id ?? "") ? { picture: <span className="pc-avatar__emoji">{emoji}</span> } : { emoji })}
+        {...ringOf(id, emoji)}
         {...(a ? {
           status: st.status, statusLine: status,
           model: `${shortModel(a.model)} · ${a.effort}`, modelCustom: a.overridden, onModel: (button) => { if (character) onOpenPicker(character, button); },
@@ -369,24 +368,19 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
         tabs={a ? <Tabs label={`${name}'s page`} tabs={TABS.map(([id, label]) => ({ id, label, ...(id === "runs" && a.stats.runs > 0 ? { count: a.stats.runs } : {}) }))} value={tab} onChange={(t) => setTab(t as AgentTab)} /> : undefined}
         foot={tab === "chat" ? (
           <>
-            <form className="drawer-composer" onSubmit={send}>
-              <TextArea ref={input} rows={1} aria-label="Message" placeholder={isQm ? `Ask the ${leadName()}…` : `Message the ${name}…`} value={draft}
-                onChange={(ev) => setDraft(ev.target.value)}
-                onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
-              <Button variant="primary" type="submit" disabled={sending} aria-busy={sending || undefined}>Send</Button>
-            </form>
-            <div className="pc-hint drawer-hint">
+            <Composer enterSends maxHeight={180} placeholder={isQm ? `Ask the ${leadName()}…` : `Message the ${name}…`} value={draft} onChange={setDraft} onSend={() => void send()} sending={sending} />
+            <p className="agent-hint">
               {hint || (isQm
                 ? `Starts ${an("expedition")}. You'll approve the plan in the main feed. Enter to send.`
                 : `Goes straight to the ${name}, skipping the ${leadName()}. It continues your last chat with them if that was in the past 6 hours. Enter to send.`)}
-            </div>
+            </p>
           </>
         ) : undefined}>
         <div ref={inside}>
-          {!a ? (error ? <Empty title="Couldn't load">{error}</Empty> : <div className="pc-meta">Loading…</div>)
+          {!a ? (error ? <Empty title="Couldn't load">{error}</Empty> : <p className="agent-note">Loading…</p>)
             : tab === "chat" ? <Chat a={a} live={live.items} />
             : tab === "runs" ? (a.runs.length
-              ? <ul className="run-list">{a.runs.map((q, i) => <Run key={`${q.time}-${i}`} a={a} q={q} />)}</ul>
+              ? <ul className="agent-runs">{a.runs.map((q, i) => <Run key={`${q.time}-${i}`} a={a} q={q} />)}</ul>
               : <Empty title="No runs yet">Every time the {a.name} works, the run shows up here with its cost, time, and steps.</Empty>)
             : tab === "memory" ? <Memory key={a.id} a={a} onOpenMemory={() => { onClose(); say({ do: "command", name: "memory", arg: a.id }); }} />
             : tab === "outputs" ? <Outputs a={a} />
