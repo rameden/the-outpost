@@ -167,6 +167,8 @@ test("what's unticked, and the boxes drawn on a picture (in its own pixels), are
     fireEvent.click(within(leaving).getByRole("checkbox", { name: 'Send the picture: After step 2: Type "Ada" into textbox "Name"' }));
     expect(within(leaving).getByText(/Save failed with 500/).closest("li")!.className).toBe("out");
     // Two boxes on step 1's picture, the first taken away again.
+    // (jsdom has no pointer capture; the catalog's Redactor asks for it as a drag starts)
+    (Element.prototype as unknown as { setPointerCapture?: () => void }).setPointerCapture ??= () => {};
     const canvas = within(leaving).getByAltText("After step 1: Open http://localhost:5173/app").parentElement!;
     const drag = (x0: number, y0: number, x1: number, y1: number) => {
       fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: x0, clientY: y0 });
@@ -175,8 +177,10 @@ test("what's unticked, and the boxes drawn on a picture (in its own pixels), are
     };
     drag(110, 60, 120, 70);
     drag(260, 150, 164, 90); // (dragged up and to the left: the box is the same)
-    fireEvent.click(within(leaving).getByRole("button", { name: /^Remove box 1 on After step 1/ }));
-    expect(within(leaving).getAllByRole("button", { name: /^Remove box/ })).toHaveLength(1);
+    const step1 = within(canvas.closest("li")!).getByRole("region", { name: "Block out" });
+    expect(within(step1).getByText("2 hidden")).toBeTruthy();
+    fireEvent.click(within(step1).getByRole("button", { name: "Show block 1 again" }));
+    expect(within(leaving).getAllByRole("button", { name: /^Show block/ })).toHaveLength(1);
     // Typed text, what happened, and a note can be left out too.
     fireEvent.click(within(leaving).getByRole("checkbox", { name: "Send what was typed at step 2" }));
     fireEvent.click(within(leaving).getByRole("checkbox", { name: "Send what happened" }));
@@ -208,6 +212,7 @@ test("a request left out goes whole, body and all; a box on a picture left out i
     fireEvent.click(within(leaving).getByRole("checkbox", { name: /^Send POST / }));
     expect(within(leaving).queryByRole("checkbox", { name: /sent and was answered$/ })).toBeNull();
     expect(post.textContent).toContain("Left out of the ticket; the crew can still read it in the report.");
+    (Element.prototype as unknown as { setPointerCapture?: () => void }).setPointerCapture ??= () => {};
     const canvas = within(leaving).getByAltText("The page as it was left").parentElement!;
     fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
     fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 100, clientY: 100 });

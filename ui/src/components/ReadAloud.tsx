@@ -24,7 +24,9 @@ export function ReadAloud({ text, what, label = "Read aloud", markdown, icon }: 
 
 // The one player: it sits in the top bar, left of the status chip, while something is being read
 // (and when a read failed, to say why), with back, pause, on, speed and stop. It's the same
-// wherever the reading was started.
+// wherever the reading was started. Drawn as the catalog's MediaControls is, in the top bar's height: back and on
+// quiet, play or pause the one filled button, the speed outlined in 600. It steps by parts, not seconds (the voice
+// comes a part at a time), so it has no seek bar.
 export function ReadingPlayer() {
   const r = useReading();
   if (r.state === "idle" && !r.error) return null;
@@ -46,10 +48,10 @@ export function ReadingPlayer() {
       </span>
       <Button variant="quiet" small icon="back" aria-label="Back a part" title="Back a part" disabled={r.part <= 1} onClick={() => player.skip(-1)} />
       {r.state === "paused"
-        ? <Button variant="quiet" small icon="play" aria-label="Resume" title="Resume" onClick={player.resume} />
-        : <Button variant="quiet" small icon="pause" aria-label="Pause" title="Pause" disabled={loading} onClick={player.pause} />}
+        ? <Button variant="primary" small icon="play" aria-label="Resume" title="Resume" onClick={player.resume} />
+        : <Button variant="primary" small icon="pause" aria-label="Pause" title="Pause" disabled={loading} onClick={player.pause} />}
       <Button variant="quiet" small icon="forward" aria-label="On a part" title="On a part" disabled={r.part >= r.parts} onClick={() => player.skip(1)} />
-      <Button variant="quiet" small aria-label={`Reading speed ${r.speed}×. Change to ${next}×`} title="Reading speed" onClick={() => player.setSpeed(next)}>{r.speed}×</Button>
+      <Button variant="outline" small aria-label={`Reading speed ${r.speed}×. Change to ${next}×`} title="Reading speed" onClick={() => player.setSpeed(next)}>{r.speed}×</Button>
       <Button variant="quiet" small icon="x" aria-label="Stop reading" title="Stop reading" onClick={player.stop} />
     </div>
   );

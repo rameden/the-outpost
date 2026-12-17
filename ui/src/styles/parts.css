@@ -431,6 +431,7 @@ textarea.pc-input { font: 14px/1.5 var(--font-sans); padding: 8px 10px; min-heig
 .pc-diff__table--split { table-layout: fixed; }
 .pc-diff__table--split td.pc-diff__no { width: 46px; }
 .pc-diff__table--split td.pc-diff__sign { width: 16px; }
+.pc-diff__table--split .pc-diff__code { white-space: pre-wrap; overflow-wrap: anywhere; } /* App patch (parts-sync.ts) */
 .pc-diff__table--split td:nth-child(4) { border-left: var(--stroke-hair) solid var(--border); }
 .pc-diff__no { width: 1%; padding: 0 8px; text-align: right; color: var(--faint); user-select: none; white-space: nowrap; }
 .pc-diff__sign { width: 1%; padding: 0 4px; text-align: center; font-weight: 700; color: var(--faint); user-select: none; }

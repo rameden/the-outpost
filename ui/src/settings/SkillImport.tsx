@@ -49,8 +49,11 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
     <div className="wiki-group skill-import">
       <h4>Import a packaged skill</h4>
       <p>A <code>.skill</code> file is a zip of a skill's folder: its SKILL.md, with any scripts and reference pages beside it. Choosing one only opens it for you to look at.</p>
-      {!pack && <div className="card-actions"><FileDrop compact multiple={false} accept=".skill,.zip,application/zip" buttonLabel={busy ? "Opening…" : "Choose a .skill file…"} disabled={busy} onFiles={(f) => void open(f[0])}
-        onRejected={(f) => { setDone(""); setError(`${f[0].name} isn't a .skill file (a .skill is a zip of a skill's folder).`); }} />{done && <span className="meta" role="status">{done}</span>}</div>}
+      {/* The catalog's drop well, as its FileDrop card draws a skill's: a file that isn't a .skill or a zip is left out
+          there, with the reason, before anything is sent. */}
+      {!pack && <FileDrop multiple={false} accept=".skill,.zip" title="Drop a .skill file" hint="Or a zip of a skill's folder, up to 8 MB."
+        buttonLabel={busy ? "Opening…" : "Choose a .skill file…"} disabled={busy} onFiles={(f) => void open(f[0])} onRejected={() => { setDone(""); setError(""); }} />}
+      {!pack && done && <p className="meta" role="status">{done}</p>}
       {pack && (
         <form aria-label={`Install ${pack.name}`} onSubmit={(ev) => { ev.preventDefault(); void install(); }}>
           <Plate title={pack.name} stamp={<Stamp tone={replaces ? "run" : "idle"}>{replaces ? "Replaces the one installed" : "Not installed yet"}</Stamp>}

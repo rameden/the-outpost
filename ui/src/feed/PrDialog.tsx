@@ -64,8 +64,8 @@ export function PrDialog({ w, expId, onClose, onDone }: {
   }
   const send = () => { if (draft && !busy && title.trim() && !who?.problem) void go(); };
   return createPortal(
-    <Layer>
-      <Dialog wide title={existing ? `Update pull request #${existing.number}` : "Open a pull request"} sub={draft ? `From ${draft.branch}` : undefined}
+    <Layer className="git-layer">
+      <Dialog wide title={existing ? `Update pull request #${existing.number}` : "Open a pull request"} sub={draft ? `From ${draft.branch}${w.base ? ` into ${w.base}` : ""}` : undefined}
         onClose={onClose} closeOnScrim={!edited} onSubmit={send}
         foot={<>
           {draft && error && <p className="pc-wizard__error" role="alert">{error}</p>}
