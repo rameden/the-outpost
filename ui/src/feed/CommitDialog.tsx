@@ -41,7 +41,7 @@ export function CommitDialog({ w, expId, branch, changed, paths, onClose, onDone
   const what = paths ? (paths.length === 1 ? "The 1 file you picked" : `The ${paths.length} files you picked`) : changed === 1 ? "The 1 changed file" : `All ${changed} changed files`;
   const commit = () => { if (message.trim() && !busy) void go(); };
   return createPortal(
-    <Layer>
+    <Layer className="git-layer">
       <Dialog wide title={`Commit to ${branch}`} sub={`${what}, to this worktree's branch`} onClose={onClose} onSubmit={commit}
         foot={<>
           {error && <p className="pc-wizard__error" role="alert">{error}</p>}

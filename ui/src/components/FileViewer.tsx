@@ -17,7 +17,7 @@ import { languageOf, useHighlighter } from "../utils/code.ts";
 import { sideBySide } from "../utils/diff.ts";
 import { DiffTable } from "./DiffTable.tsx";
 import type { FilePreview } from "../types/camp.ts";
-import { Banner, Button, Sheet, Tabs } from "../parts/parts.tsx";
+import { Banner, Button, ImageViewer, Sheet, Tabs } from "../parts/parts.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { CAMP_FILES, refOf, sizeText, type FileRoot } from "./Files.tsx";
 import { Layer } from "./Dialog.tsx";
@@ -151,7 +151,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
 
   return (
     <Layer className="file-layer">
-      <Sheet modal width={1120} onClose={close} closeLabel="Close the file" closeTitle="Close (Esc)"
+      <Sheet modal width={1120} no="File" onClose={close} closeLabel="Close the file" closeTitle="Close (Esc)"
         title={<span title={file?.abs}>{ref}</span>}
         meta={file ? [language && highlighter ? language.name : null, sizeText(file.size), lines ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}` : null].filter((m): m is string => !!m) : undefined}
         actions={dirty ? <span className="file-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes" /> : undefined}
@@ -199,8 +199,12 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
               </article>
             )
             : current !== null ? <FileEditor rel={rel} text={current} onChange={editable ? setDraft : undefined} highlighter={highlighter} marked={marked} />
-            : "image" in file ? <img className="file-image" alt={rel} src={treeImageUrl(root.link, root.path, rel)} />
-            : "video" in file ? <video className="file-video" controls preload="metadata" aria-label={rel} src={treeVideoUrl(root.link, root.path, rel)} />
+            : "image" in file || "video" in file ? (
+              // A picture or a film in the catalog's viewer: zoom and fit for a picture, its name at the foot.
+              <ImageViewer label={rel} index={0} items={["image" in file
+                ? { src: treeImageUrl(root.link, root.path, rel), alt: rel, caption: rel.split("/").pop() }
+                : { src: treeVideoUrl(root.link, root.path, rel), alt: rel, kind: "video", caption: rel.split("/").pop() }]} />
+            )
             : <p className="ft-note">{"tooLarge" in file ? `This file is ${sizeText(file.size)}, too large to show here.` : "This isn't a text file, so there's nothing to show."} The {w("crew")} can still read it.</p>}
         </div>
       </Sheet>
