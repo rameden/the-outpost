@@ -17,7 +17,9 @@ import { Icon } from "./bits.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { STATUS_NAMES } from "../stores/tickets.store.ts";
-export const pillOf = (g: TicketCard["group"]) => (g === "done" ? "pill done" : g === "doing" ? "pill live" : "pill");
+import { Button, Pill, Tag } from "../parts/parts.tsx";
+// The class a ticket's state pill wears on the Tickets page's cards (TicketsPage.tsx); here it's drawn with the catalog's Pill.
+export const pillTone = (g: TicketCard["group"]) => (g === "done" ? "done" : g === "doing" ? "live" : "plain");
 
 // A ticket's text with its images where they sit: a line that's only [image: name] is that image.
 // The same name twice (image.png) is the ticket's images of that name in turn. take hands out each
@@ -84,25 +86,23 @@ export function TrackerTicket({ id, summary, tracker = "jira", onClose, onAttach
   const { take, left } = imageTaker(t?.images ?? []);
   const text = { description: withImages(t?.description ?? "", take), comments: (t?.comments ?? []).map((c) => withImages(c.text, take)), left };
   return (
-    <Dialog className="dialog file-view jira-ticket" label={`${id}: ${t?.summary ?? summary}`} onClose={onClose}>
-        <header className="file-head">
-          <span className="jira-key">{id}</span>
-          <b>{t?.summary ?? summary}</b>
-          {t && <span className={pillOf(t.group)}>{t.status ?? STATUS_NAMES[t.group]}</span>}
-          <button type="button" className="hist-icon" aria-label="Close the ticket" title="Close (Esc)" onClick={onClose}>×</button>
-        </header>
-        <div className="file-body jira-body">
+    <Dialog title={`${id}: ${t?.summary ?? summary}`} onClose={onClose} foot={<>
+      {t && <a className="pc-btn jira-out" href={t.url} target="_blank" rel="noopener noreferrer">Open in {T.name} <Icon name="link" /></a>}
+      {onAttach && <Button disabled={!t} title="Attach this ticket to the message you're writing" onClick={() => t && onAttach(t, tracker)}>Attach to message</Button>}
+      {onStart && <Button variant="primary" disabled={!t} title="Pick this ticket up: check what done means, say where and who, and start" onClick={() => t && onStart({ key: t.key, summary: t.summary, ...(tracker === "linear" ? { tracker } : {}) })}>Start work…</Button>}
+    </>}>
+        <div className="jira-body">
           {t && <KeptNote at={at} error={readError} />}
           {error ? <div className="form-error" role="alert">{error}</div> : !t ? (
             <Skeleton label={`Asking ${T.name}…`}><Bone className="bone-facts" /><Bone w="25%" h="1.1em" /><Lines n={4} /><Bone w="30%" h="1.1em" /><Lines n={2} /></Skeleton>
           ) : (
             <>
+              <div className="jira-labels"><Pill tone={pillTone(t.group)}>{t.status ?? STATUS_NAMES[t.group]}</Pill>{t.labels.map((l) => <Tag key={l}>{l}</Tag>)}</div>
               <dl className="jira-facts">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-              {t.labels.length > 0 && <div className="jira-labels">{t.labels.map((l) => <span key={l} className="jira-label">{l}</span>)}</div>}
               {t.epic && (
-                <button type="button" className="jira-epic jira-epic-link" title={`Open ${t.epic.key}`} onClick={() => onOpen(t.epic!.key)}>
+                <Button small className="jira-epic jira-epic-link" title={`Open ${t.epic.key}`} onClick={() => onOpen(t.epic!.key)}>
                   <Icon name="bookmark" /><span className="meta">{t.epic.type ?? "Parent"}</span> <span className="jira-key">{t.epic.key}</span> {t.epic.summary}
-                </button>
+                </Button>
               )}
               <h3>Description</h3>
               {t.description ? <TicketText ticket={t.key} tracker={tracker} parts={text.description} /> : <div className="meta">No description.</div>}
@@ -124,9 +124,9 @@ export function TrackerTicket({ id, summary, tracker = "jira", onClose, onAttach
                   <ul className="jira-children">
                     {t.children.map((c) => (
                       <li key={c.key}>
-                        <button type="button" title={`Open ${c.key}`} onClick={() => onOpen(c.key)}>
-                          <span className="jira-key">{c.key}</span><span className="jira-summary">{c.summary}</span><span className={pillOf(c.group)}>{c.status ?? STATUS_NAMES[c.group]}</span>
-                        </button>
+                        <Button variant="quiet" title={`Open ${c.key}`} onClick={() => onOpen(c.key)}>
+                          <span className="jira-key">{c.key}</span><span className="jira-summary">{c.summary}</span><Pill tone={pillTone(c.group)}>{c.status ?? STATUS_NAMES[c.group]}</Pill>
+                        </Button>
                       </li>
                     ))}
                   </ul>
@@ -146,11 +146,6 @@ export function TrackerTicket({ id, summary, tracker = "jira", onClose, onAttach
             </>
           )}
         </div>
-          <div className="dialog-actions">
-            {t && <a className="btn" href={t.url} target="_blank" rel="noopener noreferrer">Open in {T.name} <Icon name="link" /></a>}
-            {onAttach && <button type="button" className="btn" disabled={!t} title="Attach this ticket to the message you're writing" onClick={() => t && onAttach(t, tracker)}>Attach to message</button>}
-            {onStart && <button type="button" className="btn primary" disabled={!t} title="Pick this ticket up: check what done means, say where and who, and start" onClick={() => t && onStart({ key: t.key, summary: t.summary, ...(tracker === "linear" ? { tracker } : {}) })}>Start work…</button>}
-          </div>
     </Dialog>
   );
 }

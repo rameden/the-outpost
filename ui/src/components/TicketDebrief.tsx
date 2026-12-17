@@ -3,6 +3,7 @@ import { errorText } from "../services/api.service.ts";
 import { when } from "../utils/format.ts";
 import { holdDebrief, loadDebrief, type Debrief } from "../stores/tickets.store.ts";
 import { ReadAloud } from "./ReadAloud.tsx";
+import { Banner, Button } from "../parts/parts.tsx";
 import type { Tracker } from "../utils/tracker.ts";
 
 import { w, many } from "../utils/words.ts";
@@ -44,7 +45,7 @@ export function TicketDebrief({ ticketKey, stamp, tracker }: { ticketKey: string
   return (
     <section className="ticket-debrief" aria-label={`How the ${w("crew")} did`}>
       <h3>How the {w("crew")} did</h3>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
       {!d ? <div className="meta">Not debriefed yet. The {w("camp")} does it within a couple of minutes of {tracked ? "the ticket's pull request merging" : "a ticket being done"}, if debriefs are on (Settings).</div> : (
         <>
           <div className="meta">{n(d.runs, w("expedition"))} ({d.asks} typed by you) and {n(d.quests, w("quest"))}, costing ${d.cost.toFixed(2)}. Read {when(d.written)}.</div>
@@ -61,7 +62,7 @@ export function TicketDebrief({ ticketKey, stamp, tracker }: { ticketKey: string
         </>
       )}
       <div className="debrief-actions">
-        <button type="button" className="btn small" disabled={busy} onClick={hold}>{busy ? "Reading the work…" : d ? "Debrief again" : "Debrief now"}</button>
+        <Button small disabled={busy} onClick={hold}>{busy ? "Reading the work…" : d ? "Debrief again" : "Debrief now"}</Button>
         {d && <ReadAloud text={debriefSpeech(d)} what="Debrief" />}
       </div>
     </section>

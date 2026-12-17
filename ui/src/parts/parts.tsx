@@ -3370,10 +3370,14 @@ export interface StepperProps {
   label?: string;
   /** Lets people go back to a done step. */
   onStep?: (index: number) => void;
+  /** App patch (parts-sync.ts): the furthest step reached. Every step is a button, and those past it are disabled. */
+  reached?: number;
+  /** App patch (parts-sync.ts): no step can be pressed just now. */
+  disabled?: boolean;
 }
 
 /** Numbered steps on a ruled track: done ones filled amber with a tick and the track drawn in, the current one ringed, the rest in field lines, a blocked one hatched. */
-export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep }: StepperProps) {
+export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached, disabled }: StepperProps) {
   return (
     <ol className="pc-stepper" data-orient={orientation} aria-label={label}>
       {steps.map((s, i) => {
@@ -3383,8 +3387,8 @@ export function Stepper({ steps, current, orientation = "horizontal", label = "P
         const said = state === "done" ? "done" : state === "current" ? "current" : state === "blocked" ? "blocked" : "not started";
         return (
           <li key={i} className="pc-stepper__item" data-state={state} aria-current={state === "current" ? "step" : undefined}>
-            {onStep && state === "done"
-              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>{mark}{words}<span className="pc-sr">, {said}</span></button>
+            {onStep && (reached !== undefined || state === "done")
+              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (reached !== undefined && i > reached)} onClick={() => onStep(i)}>{mark}{words}<span className="pc-sr">, {said}</span></button>
               : <>{mark}{words}<span className="pc-sr">, {said}</span></>}
           </li>
         );
