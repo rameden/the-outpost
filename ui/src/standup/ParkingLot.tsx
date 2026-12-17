@@ -326,8 +326,7 @@ export function ParkingLot({
                 const title = titleOf(note);
                 return (
                   <div key={note.id} className="su-lot-note-item" role="listitem">
-                    <button
-                      type="button"
+                    <Button
                       className="note-card su-lot-note-card"
                       onClick={() => closeOpenIfBlank(note.id)}
                     >
@@ -344,7 +343,7 @@ export function ParkingLot({
                         </span>
                       )}
                       <small>{when(note.updated)}</small>
-                    </button>
+                    </Button>
                     <IconButton
                       className="su-lot-note-del"
                       icon="trash"

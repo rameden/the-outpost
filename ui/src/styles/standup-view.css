@@ -910,7 +910,7 @@ a.su-key:hover { color: var(--accent-deep); text-decoration: underline; }
 .su-lot-note-item {
   position: relative;
 }
-.su-lot-note-card {
+.note-card.su-lot-note-card {
   height: 100%;
   padding-right: 36px;
   background: var(--surface);

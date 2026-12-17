@@ -100,15 +100,6 @@
  "components/TicketWizard.tsx": {
   "button": 4
  },
- "components/TicketsPage.tsx": {
-  "button": 2
- },
- "components/bits.tsx": {
-  "button": 2
- },
- "components/modal.fixtures.tsx": {
-  "button": 1
- },
  "constellation/Constellation.tsx": {
   "button": 7
  },
@@ -154,16 +145,10 @@
   "input": 1,
   "details": 1
  },
- "panels/Connectors.tsx": {
-  "details": 1
- },
  "scenes/GroundControls.tsx": {
   "button": 1
  },
  "standup/OpenWork.tsx": {
-  "button": 1
- },
- "standup/ParkingLot.tsx": {
   "button": 1
  },
  "standup/Route.tsx": {

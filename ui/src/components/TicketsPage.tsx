@@ -341,22 +341,22 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
             {sec.list.map((c) => c.source === "outpost" ? (
               // The bin sits beside the card's button, not in it (a button can't hold another), over its bottom corner.
               <div key={c.id} className="ticket-card-wrap">
-              <button type="button" className="proj-card jira-card ticket-card" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>
+              <Button className="proj-card jira-card ticket-card" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>
                 <span className="jira-card-top"><OutpostMark title="Outpost ticket" /><span className="jira-key">{c.key}</span>{c.own.priority && <span className={cx("ticket-priority", c.own.priority)}>{c.own.priority}</span>}<Pill tone={pillTone(c.group)}>{STATUS_NAMES[c.group]}</Pill></span>
                 <b>{c.title}</b>
                 <Labels list={c.labels} />
                 <span className="meta">{[nameOf(c.own.project), c.own.criteria.length ? `${c.own.criteria.length} ${c.own.criteria.length === 1 ? "criterion" : "criteria"}` : "", changed(c.own.updated, c.group === "done")].filter(Boolean).join(" · ")}</span>
-              </button>
+              </Button>
               <IconButton icon="trash" className="ticket-card-del" label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)} />
               </div>
             ) : (
-              <button key={c.id} type="button" className={cx("proj-card jira-card", `from-${c.source}`)} data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>
+              <Button key={c.id} className={cx("proj-card jira-card", `from-${c.source}`)} data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>
                 <span className="jira-card-top"><span className="jira-key">{c.key}</span>{both && <span className="meta">{TRACKERS[c.source].name}</span>}{c.t.type && <span className="meta">{c.t.type}</span>}<Pill tone={pillTone(c.group)}>{c.t.status ?? STATUS_NAMES[c.group]}</Pill></span>
                 <b>{c.title}</b>
                 {c.t.epic && !sec.titled && <span className="jira-epic" title={`In ${c.t.epic.type ?? "its parent"} ${c.t.epic.key}`}><Icon name="bookmark" />{c.t.epic.key}{c.t.epic.summary ? ` · ${c.t.epic.summary}` : ""}</span>}
                 <Labels list={c.labels} />
                 <span className="meta">{[c.t.priority, c.t.assignee ?? "Unassigned", c.t.updated ? changed(c.t.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>
-              </button>
+              </Button>
             ))}
           </div>
         </section>
