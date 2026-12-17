@@ -42,7 +42,7 @@ test("it takes no clicks and screen readers skip it, and the top bar gets a cap"
 test("over the Composer's box it comes no higher than the box's bottom", () => {
   on(2027, 1, 6);
   const box = document.createElement("form");
-  box.className = "composer-box";
+  box.className = "pc-composer";
   document.body.append(box);
   vi.spyOn(box, "getBoundingClientRect").mockReturnValue({ left: 300, right: 600, top: window.innerHeight - 120, bottom: window.innerHeight - 10, width: 300, height: 110 } as DOMRect);
   render(<Ground pack={WINTER} />);

@@ -2,11 +2,11 @@
 // much of your plan's tightest limit is used (on an API key: the latest run's spend against the
 // budget). Off until you turn it on in Settings → Appearance. It asks the server for nothing of
 // its own: the context comes with the conversation, the limits with the camp's state.
-import { useState } from "react";
 import type { CampState, Conversation } from "../types/camp.ts";
 import { showMeter } from "../stores/prefs.store.ts";
 import { say } from "../services/bus.service.ts";
-import { cx, kTok, shortModel } from "../utils/format.ts";
+import { kTok, shortModel } from "../utils/format.ts";
+import { ContextMeter } from "../parts/parts.tsx";
 import { shortDate, timeOfDay } from "../../../src/shared/dates.ts";
 
 // Where a figure turns amber, and where it turns red.
@@ -78,58 +78,21 @@ export function meterFigures(S: CampState, conversation?: MeterConversation, now
   return out;
 }
 
-// The figures that have a fraction, as rings one inside the other: the plan limit (or the budget)
-// outside, the context inside, each in its level's colour. The middle says the fuller of them, in
-// its ring's colour, so the figure nearest its end is the one you read. A figure with no fraction (a
-// window that isn't known) has no ring: it stays as words beside it.
-const OUTER = 12.5, INNER = 9;
-const whole = (fraction: number) => Math.min(100, Math.round(fraction * 100));
-export function MeterRing({ figures }: { figures: Figure[] }) {
-  const ringed = figures.filter((f) => f.fraction != null).sort((a, b) => (a.key === "context" ? 1 : 0) - (b.key === "context" ? 1 : 0));
-  if (!ringed.length) return null;
-  const lead = ringed.reduce((a, b) => (b.fraction! > a.fraction! ? b : a));
-  const n = whole(lead.fraction!);
-  return (
-    <svg className="meter-ring" viewBox="0 0 28 28" aria-hidden="true">
-      {ringed.map((f, i) => {
-        const r = i === 0 ? OUTER : INNER, used = whole(f.fraction!);
-        return (
-          <g key={f.key} className={cx("meter-arc", f.key === "context" && "inner", meterLevel(f.fraction))} data-key={f.key} data-level={meterLevel(f.fraction) || "ok"}>
-            <circle className="meter-track" cx="14" cy="14" r={r} />
-            {used > 0 && <circle className="meter-used" cx="14" cy="14" r={r} pathLength={100} strokeDasharray={`${used} 100`} transform="rotate(-90 14 14)" />}
-          </g>
-        );
-      })}
-      <text className={cx("meter-num", meterLevel(lead.fraction))} data-key={lead.key} x="14" y="14" dy="0.36em" textAnchor="middle" fontSize={n >= 100 ? 7 : 9.5}>{n}</text>
-    </svg>
-  );
-}
-
+// The figures as the Parts Catalog's ContextMeter draws them: the plan limit (or the budget) as the outer
+// ring, the context as the inner, each in its level's colour, and the fuller of them in the middle. A figure
+// with no fraction (a window that isn't known) has no ring: it stays as words beside it.
 export function ComposerMeter({ S, conversation }: { S: CampState | null; conversation?: MeterConversation }) {
   const shown = showMeter.use();
-  const [hover, setHover] = useState(false);
-  const [pinned, setPinned] = useState(false);
   if (!shown || !S) return null;
   const figures = meterFigures(S, conversation);
   if (!figures.length) return null;
-  const open = hover || pinned;
-  const shut = () => { setPinned(false); setHover(false); };
+  const context = figures.find((f) => f.key === "context");
+  const limit = figures.find((f) => f.key !== "context");
   return (
-    <span className="composer-meter" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      onBlur={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setPinned(false); }}
-      onKeyDown={(ev) => { if (ev.key === "Escape" && open) { ev.stopPropagation(); shut(); } }}>
-      <button type="button" className="meter-btn" aria-label={`Context and limits: ${figures.map((f) => f.short).join("; ")}`} aria-expanded={open} onClick={() => setPinned((p) => !p)}>
-        <MeterRing figures={figures} />
-        {figures.filter((f) => f.fraction == null).map((f) => (
-          <span key={f.key} className="meter-fig" data-level="ok">{f.short}</span>
-        ))}
-      </button>
-      {open && (
-        <div className="popover meter-tip" role="group" aria-label="Context and limits">
-          {figures.flatMap((f) => f.lines.map((line, i) => <p key={f.key + i} className={cx("meter-line", f.lines.length === 1 && meterLevel(f.fraction))}>{line}</p>))}
-          <button type="button" className="linkish" onClick={() => { shut(); say({ do: "open-activity", tab: "usage" }); }}>Open Usage</button>
-        </div>
-      )}
-    </span>
+    <ContextMeter context={context?.fraction} limit={limit?.fraction} warn={AMBER} full={RED}
+      figure={figures.filter((f) => f.fraction == null).map((f) => f.short).join(" · ") || undefined}
+      label={figures.map((f) => f.short).join("; ")}
+      lines={figures.flatMap((f) => f.lines.map((text) => ({ text, level: (f.lines.length === 1 && meterLevel(f.fraction)) || undefined })))}
+      onOpenUsage={() => say({ do: "open-activity", tab: "usage" })} />
   );
 }

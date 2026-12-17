@@ -48,7 +48,7 @@ const S = {
 } as unknown as CampState;
 const next = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Next: ${name}` }));
 // What each chip under "Extra context" reads. One still on its way up reads "name · uploading…", so a bare name means it's attached.
-const chipsIn = (dialog: HTMLElement) => [...within(dialog).getByLabelText("Attached for context").querySelectorAll(".chip-att")].map((c) => c.textContent!.replace("×", ""));
+const chipsIn = (dialog: HTMLElement) => [...within(dialog).getByLabelText("Attached for context").querySelectorAll(".pc-chip__name")].map((c) => c.textContent!);
 
 test("Next, Next, Next, Start: every step is filled in, and what's sent is what the last step shows", async () => {
   const onStarted = vi.fn();
@@ -67,7 +67,7 @@ test("Next, Next, Next, Start: every step is filled in, and what's sent is what 
   next("Where");
   // 3: the first project with a folder, in a new worktree named after the ticket.
   expect(within(dialog).getByRole("button", { name: "Project: Web app" })).toBeTruthy();
-  expect(within(dialog).getByRole("radio", { name: "New worktree on" }).getAttribute("aria-checked")).toBe("true");
+  expect((within(dialog).getByRole("radio", { name: "New worktree on" }) as HTMLInputElement).checked).toBe(true);
   await waitFor(() => expect((within(dialog).getByLabelText("Branch") as HTMLInputElement).placeholder).toBe("MP-544-open-button-on-file-citations"));
   next("Who");
   // 4: the Quartermaster, with review as the project and camp have it.
@@ -240,7 +240,8 @@ test("extra context: files, images and links added on the details step go with t
   // One that fails says so and isn't sent; one you remove isn't either.
   fireEvent.change(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [new File(["x"], "huge.bin")] } });
   await waitFor(() => expect(within(dialog).getByRole("alert").querySelector("b")!.textContent).toBe("That file couldn't be saved."));
-  expect(chips().at(-1)).toBe("huge.bin · failed");
+  expect(chips().at(-1)).toBe("huge.bin");
+  expect(within(dialog).getByRole("img", { name: "Upload failed" })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Remove spec.md" }));
 
   next("Where"); next("Who"); next("Start");

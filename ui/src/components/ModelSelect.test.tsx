@@ -37,23 +37,23 @@ function Picker({ start = "claude-haiku-5-5", onPick = (_: string) => {} }) {
   return <ModelSelect label="Model" value={v} models={MODELS} auto onChange={(x) => { setV(x); onPick(x); }} />;
 }
 
-const items = () => screen.queryAllByRole("menuitemradio").map((o) => o.textContent);
+const items = () => screen.queryAllByRole("radio").map((o) => o.textContent);
 
-test("the button shows the choice; the menu opens with that choice's group unfolded, checked and focused", () => {
+test("the button shows the choice; the picker opens with that choice's group unfolded, checked and focused", () => {
   render(<Picker />);
   const button = screen.getByRole("button", { name: "Model: Claude Haiku 5.5" });
-  expect(button.getAttribute("aria-haspopup")).toBe("menu");
+  expect(button.getAttribute("aria-haspopup")).toBe("dialog");
   fireEvent.click(button);
-  const menu = screen.getByRole("menu", { name: "Model" });
+  const menu = screen.getByRole("dialog", { name: "Model" });
   expect(within(menu).queryByRole("combobox")).toBeNull(); // no search: the composer's menu, as it is
   const heads = within(menu).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-expanded")]);
   expect(heads).toEqual([["Auto", "false"], ["Claude", "true"], ["Groq", "false"], ["OpenRouter", "false"]]);
-  const chosen = within(menu).getByRole("menuitemradio", { checked: true });
+  const chosen = within(menu).getByRole("radio", { checked: true });
   expect(chosen.textContent).toBe("Claude Haiku 5.5");
   expect(chosen.title).toBe("claude-haiku-5-5 · $1/M"); // the id and price, on hover
   expect(document.activeElement).toBe(chosen);
   fireEvent.click(screen.getByRole("button", { name: "Groq" }));
-  expect(within(screen.getByRole("group", { name: "Groq" })).getAllByRole("menuitemradio").map((o) => o.textContent)).toEqual(["Llama 4"]);
+  expect(within(screen.getByRole("radiogroup", { name: "Groq" })).getAllByRole("radio").map((o) => o.textContent)).toEqual(["Llama 4"]);
 });
 
 test("from the keyboard: arrows to move, Right and Left to open and fold, Enter to pick, Esc to shut", () => {
@@ -61,7 +61,7 @@ test("from the keyboard: arrows to move, Right and Left to open and fold, Enter 
   render(<Picker onPick={onPick} />);
   const button = screen.getByRole("button", { name: /^Model:/ });
   fireEvent.keyDown(button, { key: "ArrowDown" });
-  expect(screen.getByRole("menu", { name: "Model" })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "Model" })).toBeTruthy();
   const key = (k: string) => fireEvent.keyDown(document.activeElement!, { key: k });
   expect(document.activeElement?.textContent).toBe("Claude Haiku 5.5");
   key("ArrowUp");
@@ -76,7 +76,7 @@ test("from the keyboard: arrows to move, Right and Left to open and fold, Enter 
   key("ArrowDown"); key("ArrowDown");
   fireEvent.click(document.activeElement!); // (Enter on a button is a click)
   expect(onPick).toHaveBeenCalledWith("auto:economy");
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Model: Auto · Economy" }));
 
   fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
@@ -84,7 +84,7 @@ test("from the keyboard: arrows to move, Right and Left to open and fold, Enter 
   document.addEventListener("keydown", holder);
   key("Escape"); // only the menu shuts, not the popover or dialog it's in
   document.removeEventListener("keydown", holder);
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(holder).not.toHaveBeenCalled();
   expect(onPick).toHaveBeenCalledTimes(1);
 });
@@ -93,7 +93,7 @@ test("a model stored with [1m] is picked and kept as it is", () => {
   const onPick = vi.fn();
   render(<Picker start="claude-sonnet-5" onPick={onPick} />);
   fireEvent.click(screen.getByRole("button", { name: "Model: Claude Sonnet 5" }));
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "Claude Sonnet 5 · 1M context" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Claude Sonnet 5 · 1M context" }));
   expect(onPick).toHaveBeenCalledWith("claude-sonnet-5[1m]");
 });
 

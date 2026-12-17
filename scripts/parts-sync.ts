@@ -237,6 +237,118 @@ tsx = swap(tsx, "      {(onSave || onReset || onCancel) && (\n        <div class
 // (else on its first field, which here would be a box on the open section): Close, as Settings always has.
 tsx = swap(tsx, '<button type="button" className="pc-settings__close" aria-label="Close settings" onClick={onClose}>',
   '<button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}>', "SettingsFrame's close button");
+// Composer: the page's message box (components/Composer.tsx) keeps its own box, MessageInput, which styles
+// markdown as you type and owns Enter, the @ and / lists and ↑ for an earlier message; so the part takes it in
+// place of its textarea (`input`), with the text kept by the caller. After the + button come the quiet
+// buttons for where and how a message goes (`tools`: the project, the folders, the model, Start after); the
+// + button takes its name and state from the menu it opens (`attachProps`, `attachRef`); attachments alone
+// are something to send (`canSend`); Send waits while a message is on its way (`sending`); and files held
+// over the box give it FileDrop's dashed accent edge (`dropping`).
+tsx = swap(tsx, "  /** With a RichInput: focus it at the end of its words on mount. */\n  autoFocus?: boolean;\n}",
+  `  /** With a RichInput: focus it at the end of its words on mount. */
+  autoFocus?: boolean;
+  /** App patch (parts-sync.ts): the app's own box in place of the textarea. The caller keeps the text (give value too) and the box's keys. */
+  input?: React.ReactNode;
+  /** App patch (parts-sync.ts): quiet buttons after +, for where and how the message goes: the project, the folders, the model. */
+  tools?: React.ReactNode;
+  /** App patch (parts-sync.ts): more for the + button: its name, and aria-expanded while what it opens is open. */
+  attachProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
+  attachRef?: React.Ref<HTMLButtonElement>;
+  /** App patch (parts-sync.ts): whether there's something to send, when the caller knows better than the text (attachments alone are a message). */
+  canSend?: boolean;
+  /** App patch (parts-sync.ts): a message is on its way: Send waits and says so. */
+  sending?: boolean;
+  /** App patch (parts-sync.ts): files are held over the box: FileDrop's dashed accent edge on the accent tint. */
+  dropping?: boolean;
+}`, "Composer's props");
+tsx = swap(tsx, "label = \"Message\", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus }: ComposerProps) {",
+  "label = \"Message\", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus, input, tools, attachProps, attachRef, canSend, sending, dropping }: ComposerProps) {", "Composer's signature");
+tsx = swap(tsx, "  const empty = !text.trim();\n  const how: SendHow", "  const empty = canSend === undefined ? !text.trim() : !canSend;\n  const how: SendHow", "Composer's empty");
+tsx = swap(tsx, '    <div className="pc-composer">\n      {attachments && <div className="pc-composer__chips">{attachments}</div>}\n      {isRich\n',
+  '    <div className={cx("pc-composer", dropping && "pc-composer--drop")}>\n      {attachments && <div className="pc-composer__chips">{attachments}</div>}\n      {input ?? (isRich\n', "Composer's box");
+tsx = swap(tsx, "{ e.preventDefault(); send(); } }} />}\n      <div className=\"pc-composer__foot\">", "{ e.preventDefault(); send(); } }} />)}\n      <div className=\"pc-composer__foot\">", "Composer's textarea");
+tsx = swap(tsx, '{onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" onClick={onAttach} />}',
+  '{onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" {...attachProps} ref={attachRef} onClick={onAttach} />}\n        {tools && <span className="pc-composer__tools">{tools}</span>}', "Composer's + button");
+tsx = swap(tsx, "{running && <Button small onClick={send} disabled={empty} title=", "{running && <Button small onClick={send} disabled={empty || sending} title=", "Composer's Queue or Steer");
+tsx = swap(tsx, ': <Button variant="primary" small onClick={send} disabled={empty}>{sendLabel}</Button>}',
+  ': <Button variant="primary" small onClick={send} disabled={empty || sending} aria-busy={sending || undefined}>{sendLabel}</Button>}', "Composer's Send");
+// SuggestList: RichInput's list of crew or commands at the caret, on its own, for the page's message box, which
+// keeps its own box (above) and finds project files after @ as well. RichInput draws its list with it, so the
+// two stay one list: the catalog's markup, taken out of RichInput as it is.
+{
+  const start = '        <ul className="pc-suggest" role="listbox"', end = "        </ul>\n";
+  const s = tsx.indexOf(start), e = tsx.indexOf(end, s);
+  if (s < 0 || e < 0) throw new Error("Can't find RichInput's suggestion list in the catalog: check the SuggestList patch.");
+  let list = tsx.slice(s, e + end.length);
+  for (const [old, next] of [
+    ['aria-label={q?.kind === "command" ? "Commands" : "Crew"}', 'aria-label={label ?? (kind === "command" ? "Commands" : "Crew")}'],
+    ["{list.map((s, i) => (", "{items.map((s, i) => ("], ["pick(s);", "onPick(s);"], ["onMouseEnter={() => setActive(i)}", "onMouseEnter={() => onActive?.(i)}"],
+    ['{q?.kind === "command" ? "/" : "@"}', '{kind === "command" ? "/" : "@"}'],
+  ]) list = swap(list, old, next, "RichInput's suggestion list");
+  tsx = tsx.slice(0, s) + '        <SuggestList id={id} kind={q?.kind ?? "mention"} items={list} active={active} onPick={pick} onActive={setActive} />\n' + tsx.slice(e + end.length);
+  tsx = swap(tsx, "/** The message box the app actually has:", `/** App patch (parts-sync.ts): RichInput's list of crew or commands, by itself, for a message box of the page's own. Each row's id is \`\${id}-\${i}\`. */
+export function SuggestList({ id, kind, items, active, onPick, onActive, label }: {
+  id: string; kind: "mention" | "command"; items: Suggestion[]; active: number;
+  onPick: (s: Suggestion) => void; onActive?: (i: number) => void; label?: string;
+}) {
+  return (
+${list.replace(/^ {4}/gm, "").trimEnd()}
+  );
+}
+
+/** The message box the app actually has:`, "RichInput");
+}
+// SelectionBar: SelectionToolbar's floating row by itself. The page's Pick to note (components/PickToNote.tsx)
+// finds its selection itself (in the thread, once it's made, gone on a scroll), so it takes the bar alone.
+tsx = swap(tsx, `      <Popover open={!!sel} anchor={sel?.at} placement="top" initialFocus={false} closeOnPick={false} role="toolbar" label={label}
+        className="pc-seltool" onClose={why => { if (why === "escape") clear(); }}>
+        <div onMouseDown={e => e.preventDefault()} className="pc-seltool__row">{sel && actions(sel.text, clear)}</div>
+      </Popover>`, `      <SelectionBar at={sel?.at} label={label} onEscape={clear}>{sel && actions(sel.text, clear)}</SelectionBar>`, "SelectionToolbar's bar");
+tsx = swap(tsx, "/** A short row of buttons that floats over words you've selected:", `/** App patch (parts-sync.ts): SelectionToolbar's row of buttons by itself, over a selection the page finds itself (at: its rect). A press on it keeps the selection. */
+export function SelectionBar({ at, label = "Selection", onEscape, children }: { at?: { x: number; y: number; width: number; height: number } | null; label?: string; onEscape?: () => void; children?: React.ReactNode }) {
+  return (
+    <Popover open={!!at} anchor={at} placement="top" initialFocus={false} closeOnPick={false} role="toolbar" label={label}
+      className="pc-seltool" onClose={why => { if (why === "escape") onEscape?.(); }}>
+      <div onMouseDown={e => e.preventDefault()} className="pc-seltool__row">{children}</div>
+    </Popover>
+  );
+}
+
+/** A short row of buttons that floats over words you've selected:`, "SelectionToolbar");
+// WaitingRow: the default-project suggestion over the message box (components/DefaultProjectHint.tsx) is a row
+// of the same kind, with a folder where a waiting request has its clock.
+if (!/export function WaitingRow\(\{[^}]*\bicon\b/.test(tsx)) {
+  tsx = swap(tsx, "  /** Small Buttons: Start now (primary) and Take it off, or Open the inbox. */\n  actions?: React.ReactNode;\n}",
+    "  /** Small Buttons: Start now (primary) and Take it off, or Open the inbox. */\n  actions?: React.ReactNode;\n  /** App patch (parts-sync.ts): the line icon in place of the clock, for a row that isn't waiting: a suggestion. */\n  icon?: IconName;\n}", "WaitingRow's props");
+  tsx = swap(tsx, "export function WaitingRow({ title, note, held, onOpen, actions }: WaitingRowProps) {", "export function WaitingRow({ title, note, held, onOpen, actions, icon = \"clock\" }: WaitingRowProps) {", "WaitingRow's signature");
+  tsx = swap(tsx, '    <div className={cx("pc-waiting", held && "pc-waiting--held")}>\n      <Icon name="clock" />', '    <div className={cx("pc-waiting", held && "pc-waiting--held")}>\n      <Icon name={icon} />', "WaitingRow's icon");
+}
+// AttachmentChip: the page's chips show an image as its thumbnail (bigger on a run's list of what it was sent
+// with), a link's name opens it, and a file's tip is its path.
+tsx = swap(tsx, "  status?: \"uploading\" | \"ready\" | \"error\";\n  onRemove?: () => void;\n}",
+  `  status?: "uploading" | "ready" | "error";
+  onRemove?: () => void;
+  /** App patch (parts-sync.ts): a picture of it (an image's thumbnail) in place of the kind's icon. */
+  thumb?: string;
+  /** App patch (parts-sync.ts): with thumb, the bigger picture, as on a run's list of what it was sent with. */
+  big?: boolean;
+  /** App patch (parts-sync.ts): the name opens this in a new tab: a link. */
+  href?: string;
+  /** App patch (parts-sync.ts): the name's tip, when there's more to say than the name: a path. */
+  title?: string;
+  /** App patch (parts-sync.ts): small words after the name: a folder's "3 files · linked". */
+  meta?: React.ReactNode;
+}`, "AttachmentChip's props");
+tsx = swap(tsx, 'export function AttachmentChip({ name, kind = "file", status = "ready", onRemove }: AttachmentChipProps) {',
+  'export function AttachmentChip({ name, kind = "file", status = "ready", onRemove, thumb, big, href, title, meta }: AttachmentChipProps) {', "AttachmentChip's signature");
+tsx = swap(tsx, '        : <Icon name={CHIP_ICON[kind]} />}\n      <span className="pc-chip__name" title={name}>{name}</span>',
+  `        : thumb ? <img className={cx("pc-chip__thumb", big && "pc-chip__thumb--big")} src={thumb} alt="" /> : <Icon name={CHIP_ICON[kind]} />}
+      {href ? <a className="pc-chip__name" href={href} target="_blank" rel="noopener noreferrer" title={title ?? name}>{name}</a> : <span className="pc-chip__name" title={title ?? name}>{name}</span>}
+      {meta && <span className="pc-meta">{meta}</span>}`, "AttachmentChip's picture and name");
+// Popover: a menu of picks opens on the one that's ticked, as the page's menus always have (Send's Queue or
+// Steer, a conversation's project, Start after), rather than on its first row.
+tsx = swap(tsx, "    if (initialFocus) box.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();",
+  "    if (initialFocus) (box.current?.querySelector<HTMLElement>('[role=\"menuitemradio\"][aria-checked=\"true\"]') /* App patch (parts-sync.ts): open on the ticked pick */ ?? box.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();", "Popover's first focus");
 
 // The conversation (the feed, its cards and what waits over the message box): what each part lacked.
 // -- what waits over the message box, the approval card, the log's rows --
@@ -536,6 +648,19 @@ css = swap(css, "/* The Parts Catalog parts. Every value comes from a token in t
    comes from a token in tokens.css, so palettes and theme packs carry through. Only pc-* classes live here. */`, "the stylesheet's opening comment");
 // NavItem's row with buttons after it, and a group's own list under it (see the NavItem patch above).
 if (!css.includes(".pc-nav__row")) css = swap(css, ".pc-nav__name {", ".pc-nav__row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }\n.pc-nav__row > .pc-nav__item { flex: 1; min-width: 0; }\n.pc-nav__row > .pc-nav { flex-basis: 100%; padding-left: var(--space-4); }\n.pc-nav__name {", "NavItem's row");
+// The Composer's and AttachmentChip's app patches (above): the tools after +, the + turning to × while its
+// menu is open, files held over the box, and a chip's picture and link.
+if (!css.includes(".pc-composer__tools")) css = swap(css, ".pc-composer__chips {", `.pc-composer__tools { flex: 0 1 auto; min-width: 0; margin-right: auto; display: flex; align-items: center; gap: 4px 6px; }
+.pc-composer__foot > .pc-btn--icon .pc-icon { transition: transform .15s; }
+.pc-composer__foot > .pc-btn--icon[aria-expanded="true"] { color: var(--text); background: var(--surface-2); }
+.pc-composer__foot > .pc-btn--icon[aria-expanded="true"] .pc-icon { transform: rotate(45deg); }
+.pc-composer--drop, .pc-composer--drop:focus-within { outline: var(--stroke-mark) dashed var(--accent); outline-offset: 3px; background: var(--accent-soft); }
+.pc-chip__thumb { flex: none; align-self: stretch; width: 30px; object-fit: cover; }
+.pc-chip:has(> .pc-chip__thumb--big) { height: auto; }
+.pc-chip__thumb--big { width: 64px; height: 64px; }
+a.pc-chip__name { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .pc-composer__foot > .pc-btn--icon .pc-icon { transition: none; } }
+.pc-composer__chips {`, "the composer's chips");
 // AskCard's folds (see its patch above): the plan as it was written, inside the card, and an answered command as one line.
 if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask--held {", `.pc-ask .pc-disc { border-top: 0; }
 .pc-ask .pc-disc__head { padding: 0; }

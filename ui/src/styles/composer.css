@@ -2,10 +2,6 @@
 /* It floats over the thread, which shows above the box and runs in behind it. The page's own
    colour comes back behind the lower half of the box, so no stray line of text shows beneath it. */
 .composer { padding: 4px clamp(16px, 3vw, 32px) 16px; background: linear-gradient(to top, var(--bg) 28px, transparent 64px); }
-.composer form { display: flex; gap: 10px; align-items: flex-end; }
-/* The main input: one box with a solid 2px border. The text on top, one row of controls under it. */
-.composer > .composer-box { flex-direction: column; align-items: stretch; gap: 0; border: 2px solid var(--field); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); transition: border-color .12s; }
-.composer > .composer-box:focus-within { border-color: var(--accent); }
 /* The message box: an editable block that styles markdown as you type (MessageInput.tsx). It
    grows with the message up to a point, then scrolls. */
 .mi { position: relative; flex: none; width: 100%; min-width: 0; min-height: 46px; max-height: 200px; overflow-y: auto; padding: 13px 14px 6px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; cursor: text; caret-color: var(--text); }
@@ -33,62 +29,26 @@
 .mi-at { color: var(--accent); }
 .mi b { font-weight: 700; }
 .mi s { color: var(--muted); }
-/* One row, and it stays one: where there isn't the width, a long folder or branch name is cut
-   short, while Send keeps its room. */
-.composer-bar { display: flex; align-items: center; gap: 4px 6px; padding: 4px 8px 8px; }
-.composer-bar > * { min-width: 0; }
-/* The folders stay on one line too: short of room, each branch name is cut short first (most where
-   it's longest), then the folder names. The folders give way before Start after… does. */
-.composer-bar > .work-in { margin: 0 0 0 6px; flex: 0 100 auto; flex-wrap: nowrap; overflow: hidden; }
-.composer-bar .work-btn { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-.composer-bar .work-in > .work-btn > .icon { flex: none; }
-.composer-bar .work-btn > span { flex: 0 0.02 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
-.composer-bar .work-in > .work-btn > b { flex: 0 4 auto; min-width: 5ch; }
-/* Send and its hint, from the right. The group is one line tall and clips what doesn't fit, so a
-   hint with no room wraps under Send and out of sight. (The padding is room for Send's focus ring.) */
-.composer-end { flex: none; margin-left: auto; display: flex; align-items: center; }
-.composer-end > .btn.primary { flex: none; height: 32px; padding: 0 16px; border-radius: var(--radius-sm); box-shadow: none; }
-/* While a run works: Send (to the run) and a menu beside it for Queue. */
-.composer-bar { position: relative; }
-.send-split { flex: none; display: inline-flex; }
-.send-split > .btn.primary { height: 32px; box-shadow: none; }
-.send-split > .btn.primary:first-child { padding: 0 14px 0 16px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
-.send-split > .btn.primary.send-more { width: 26px; padding: 0; display: inline-grid; place-items: center; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-left-color: color-mix(in srgb, var(--accent-ink) 35%, var(--accent)); }
-.send-split > .btn.primary.send-more svg { width: 14px; height: 14px; }
-/* While a run works, the same button is Stop: red, with its menu beside it. */
-.send-split.stop > .btn.primary { background: var(--bad); border-color: var(--bad); color: #fff; }
-.send-split.stop > .btn.primary.send-more { border-left-color: color-mix(in srgb, #fff 35%, var(--bad)); }
-.send-split.stop > .btn.primary:disabled { opacity: .7; }
-.send-menu .send-pick { display: grid; gap: 2px; min-width: 0; text-align: left; }
-.send-menu .send-pick b { font-weight: 500; color: var(--text); }
-.send-menu .send-pick small { white-space: normal; }
-.send-menu .mention-item > svg { width: 14px; height: 14px; flex: none; margin-left: auto; color: var(--accent); }
-.send-menu .mention-item:focus-visible { outline: none; } /* the highlight shows where you are */
-.popover.send-menu { position: absolute; bottom: calc(100% + 2px); right: 8px; left: auto; width: min(280px, 80vw); padding: 6px; z-index: 30; display: grid; }
+/* The quiet buttons after + (the project, the folders, the model, Start after): one row, and it stays
+   one. Where there isn't the width, a long folder or branch name is cut short, while Send keeps its
+   room; the folders give way before the rest does. */
+.composer-label { flex: 0 1 auto; min-width: 0; max-width: 100%; align-items: baseline; padding: 0 6px 0 7px; height: 28px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.composer-label:hover:not(:disabled), .composer-label[aria-expanded="true"] { border-color: transparent; background: var(--surface-2); color: var(--text); }
+.composer-label > .pc-icon { flex: none; align-self: center; width: 14px; height: 14px; color: var(--good); }
+.composer-label > span, .composer-label > b { line-height: 28px; }
+.composer-label > span { flex: 0 0.02 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
+.composer-label > b { flex: 0 4 auto; min-width: 5ch; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 500 12px/28px var(--sans); color: var(--text); }
+.composer-label.changed > b { text-decoration: underline solid var(--accent) 2px; text-underline-offset: 4px; } /* not the linked checkout, or not the default: underlined */
+.composer-label.none-used, .composer-label.none-used > .pc-icon { color: var(--faint); } /* outside a project, nothing picked: quiet */
+.composer-label.left-out > b { color: var(--faint); font-weight: 400; }
+.composer-label.left-out > span { color: var(--faint); text-decoration: line-through; text-decoration-thickness: 1px; }
+.composer-label.work-count > span { color: var(--muted); }
+.pc-composer__tools > .work-in { margin: 0 0 0 6px; flex: 0 100 auto; flex-wrap: nowrap; overflow: hidden; }
+.pc-composer__tools > .model-pick > .composer-label > .pc-icon { color: var(--muted); }
+.pc-composer__tools > .model-pick > .composer-label > b { max-width: 200px; }
+.pc-composer__tools > .model-pick > .composer-label:not(.changed) > b { font: 400 13px/28px var(--sans); color: var(--muted); }
 .hint { border: 0; background: none; border-radius: var(--radius-xs); padding: 4px 7px; color: var(--muted); font-size: 13px; }
 .hint:hover { color: var(--text); background: var(--surface-2); }
 .form-error { color: var(--bad); font-size: 13px; margin-top: 6px; }
 .paste-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
 .paste-note .linkish { font-size: inherit; }
-
-/* The meter at the message box's edge (ComposerMeter.tsx): the plan limit (or budget) as an outer
-   ring, the context as an inner one, and the fuller of the two as a number in the middle. Amber
-   from 80%, red from 95%: the ring and, when it's the fuller, the number, nothing else. */
-.composer-meter { position: relative; flex: 0 1 auto; margin-left: auto; min-width: 0; display: inline-flex; }
-.composer-meter + .composer-end { margin-left: 4px; }
-.meter-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 3px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
-.meter-btn:hover, .meter-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
-.meter-fig { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.meter-ring { flex: none; width: 26px; height: 26px; }
-.meter-track, .meter-used { fill: none; stroke-width: 2; }
-.meter-track { stroke: var(--border-strong); }
-.meter-used { stroke: var(--muted); stroke-linecap: round; }
-.meter-arc.inner .meter-used { stroke: var(--text); }
-.meter-num { fill: currentColor; font-weight: 500; }
-.meter-arc.warn .meter-used { stroke: var(--accent); }
-.meter-arc.full .meter-used { stroke: var(--bad); }
-.meter-num.warn, .meter-line.warn { color: var(--accent); }
-.meter-num.full, .meter-line.full { color: var(--bad); }
-.popover.meter-tip { bottom: 100%; left: auto; right: 0; width: min(340px, 86vw); padding: 10px 12px; z-index: 30; display: grid; gap: 6px; justify-items: start; font-size: 13px; color: var(--text); }
-.meter-line { margin: 0; }
-

@@ -65,12 +65,6 @@
 .note-criteria > b { font-size: 12px; color: var(--muted); }
 .note-criteria > ul { margin: 4px 0 0; padding-left: 18px; }
 .note-actions > .pc-link { font-size: 13px; }
-/* Text selected in the thread: the small bar that keeps it in a note. It sits above the selection, centred on it. */
-.note-pick { position: fixed; z-index: 45; transform: translate(-50%, -100%); display: flex; gap: 2px; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-menu); }
-.note-pick > button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 260px; padding: 5px 9px; border: 0; border-radius: var(--radius-xs); background: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.note-pick > button > span { overflow: hidden; text-overflow: ellipsis; }
-.note-pick > button:hover { background: var(--surface-2); }
-.note-pick .icon { width: 14px; height: 14px; flex: none; color: var(--muted); }
 /* The slim tab a closed panel leaves behind (Files, the terminal): click it to bring the panel back. */
 .zone-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 30px; padding: 12px 0; border: 0; background: var(--surface); color: var(--muted); }
 .zone[data-in="col"] > .zone-rail { flex-direction: row; width: auto; padding: 5px 14px; }

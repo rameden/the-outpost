@@ -661,6 +661,19 @@ export interface ComposerProps {
   defaultText?: string;
   /** With a RichInput: focus it at the end of its words on mount. */
   autoFocus?: boolean;
+  /** App patch (parts-sync.ts): the app's own box in place of the textarea. The caller keeps the text (give value too) and the box's keys. */
+  input?: React.ReactNode;
+  /** App patch (parts-sync.ts): quiet buttons after +, for where and how the message goes: the project, the folders, the model. */
+  tools?: React.ReactNode;
+  /** App patch (parts-sync.ts): more for the + button: its name, and aria-expanded while what it opens is open. */
+  attachProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
+  attachRef?: React.Ref<HTMLButtonElement>;
+  /** App patch (parts-sync.ts): whether there's something to send, when the caller knows better than the text (attachments alone are a message). */
+  canSend?: boolean;
+  /** App patch (parts-sync.ts): a message is on its way: Send waits and says so. */
+  sending?: boolean;
+  /** App patch (parts-sync.ts): files are held over the box: FileDrop's dashed accent edge on the accent tint. */
+  dropping?: boolean;
 }
 
 /** How a message was sent: while the crew is out, steer says whether it goes in now (true) or waits in the queue (false). */
@@ -672,7 +685,7 @@ const packWords = (w?: PackWords) => ({ crew: "crew", expedition: "expedition", 
 
 /** The message box: a ruled box that grows with the text, takes a 2px accent edge on focus, and has Send at its foot, or while the crew is out the split Stop with Queue or Steer. Give it mentions or commands and it becomes the app's contentEditable box, with @ and / suggestions at the caret. */
 export function Composer({ placeholder, value, onChange, onSend, onAttach, attachments, meta, sendLabel = "Send",
-  running, onStop, stopping, steer, onSteer, words, meter, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus }: ComposerProps) {
+  running, onStop, stopping, steer, onSteer, words, meter, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus, input, tools, attachProps, attachRef, canSend, sending, dropping }: ComposerProps) {
   const pw = packWords(words);
   const [own, setOwn] = React.useState(defaultText ?? "");
   const box = React.useRef<HTMLTextAreaElement>(null);
@@ -680,7 +693,7 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
   const isRich = !!(mentions || commands);
   const text = isRich ? own : value ?? own;
   const set = (t: string) => { if (value === undefined || isRich) setOwn(t); onChange?.(t); };
-  const empty = !text.trim();
+  const empty = canSend === undefined ? !text.trim() : !canSend;
   const how: SendHow = { running: !!running, steer: !!running && !!steer };
   const send = () => {
     if (empty) return;
@@ -699,21 +712,22 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
     el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
   }, [text, maxHeight]);
   return (
-    <div className="pc-composer">
+    <div className={cx("pc-composer", dropping && "pc-composer--drop")}>
       {attachments && <div className="pc-composer__chips">{attachments}</div>}
-      {isRich
+      {input ?? (isRich
         ? <RichInput ref={rich} mentions={mentions} commands={commands} placeholder={placeholder} label={label} maxHeight={maxHeight}
             defaultValue={defaultText} autoFocus={autoFocus} onChange={v => set(v.text)} onSubmit={send} />
         : <textarea ref={box} rows={1} aria-label={label} placeholder={placeholder} value={text} onChange={e => set(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />}
+            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />)}
       <div className="pc-composer__foot">
-        {onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" onClick={onAttach} />}
+        {onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" {...attachProps} ref={attachRef} onClick={onAttach} />}
+        {tools && <span className="pc-composer__tools">{tools}</span>}
         {meta && <span className="pc-meta">{meta}</span>}
         {meter && <span className="pc-composer__meter">{meter}</span>}
-        {running && <Button small onClick={send} disabled={empty} title={(steer ? `Say it to the ${pw.crew} now` : `Send once the ${pw.expedition} has finished`) + " (⌘↵ / Ctrl↵)"}>{steer ? "Steer" : "Queue"}</Button>}
+        {running && <Button small onClick={send} disabled={empty || sending} title={(steer ? `Say it to the ${pw.crew} now` : `Send once the ${pw.expedition} has finished`) + " (⌘↵ / Ctrl↵)"}>{steer ? "Steer" : "Queue"}</Button>}
         {running
           ? <SendButton running onStop={onStop} stopping={stopping} steer={steer} onSteer={onSteer} words={words} />
-          : <Button variant="primary" small onClick={send} disabled={empty}>{sendLabel}</Button>}
+          : <Button variant="primary" small onClick={send} disabled={empty || sending} aria-busy={sending || undefined}>{sendLabel}</Button>}
       </div>
     </div>
   );
@@ -1502,18 +1516,29 @@ export interface AttachmentChipProps {
   /** uploading says so after the name; error swaps the kind's icon for a red X and gives the chip a red edge. */
   status?: "uploading" | "ready" | "error";
   onRemove?: () => void;
+  /** App patch (parts-sync.ts): a picture of it (an image's thumbnail) in place of the kind's icon. */
+  thumb?: string;
+  /** App patch (parts-sync.ts): with thumb, the bigger picture, as on a run's list of what it was sent with. */
+  big?: boolean;
+  /** App patch (parts-sync.ts): the name opens this in a new tab: a link. */
+  href?: string;
+  /** App patch (parts-sync.ts): the name's tip, when there's more to say than the name: a path. */
+  title?: string;
+  /** App patch (parts-sync.ts): small words after the name: a folder's "3 files · linked". */
+  meta?: React.ReactNode;
 }
 
 const CHIP_ICON: Record<NonNullable<AttachmentChipProps["kind"]>, IconName> = { file: "file", folder: "folder", url: "link", image: "image", resource: "bookmark" };
 
 /** Something attached to a message: its kind as an icon, its name, how the upload is going, and a remove button. */
-export function AttachmentChip({ name, kind = "file", status = "ready", onRemove }: AttachmentChipProps) {
+export function AttachmentChip({ name, kind = "file", status = "ready", onRemove, thumb, big, href, title, meta }: AttachmentChipProps) {
   return (
     <span className={cx("pc-chip", status === "error" && "pc-chip--error")}>
       {status === "error"
         ? <span className="pc-chip__fail" role="img" aria-label="Upload failed" title="Upload failed"><Icon name="x" /></span>
-        : <Icon name={CHIP_ICON[kind]} />}
-      <span className="pc-chip__name" title={name}>{name}</span>
+        : thumb ? <img className={cx("pc-chip__thumb", big && "pc-chip__thumb--big")} src={thumb} alt="" /> : <Icon name={CHIP_ICON[kind]} />}
+      {href ? <a className="pc-chip__name" href={href} target="_blank" rel="noopener noreferrer" title={title ?? name}>{name}</a> : <span className="pc-chip__name" title={title ?? name}>{name}</span>}
+      {meta && <span className="pc-meta">{meta}</span>}
       {status === "uploading" && <span className="pc-meta">uploading{"…"}</span>}
       {onRemove && <button type="button" className="pc-chip__x" aria-label={"Remove " + name} onClick={onRemove}><Icon name="x" /></button>}
     </span>
@@ -2539,7 +2564,7 @@ export function Popover({ open, onClose, anchor, placement = "bottom-start", gap
       close.current("outside");
     };
     document.addEventListener("pointerdown", down, true);
-    if (initialFocus) box.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    if (initialFocus) (box.current?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]') /* App patch (parts-sync.ts): open on the ticked pick */ ?? box.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
     return () => document.removeEventListener("pointerdown", down, true);
   }, [open, anchor, initialFocus]);
   if (!open) return null;
@@ -2748,6 +2773,16 @@ export interface SelectionToolbarProps {
   label?: string;
 }
 
+/** App patch (parts-sync.ts): SelectionToolbar's row of buttons by itself, over a selection the page finds itself (at: its rect). A press on it keeps the selection. */
+export function SelectionBar({ at, label = "Selection", onEscape, children }: { at?: { x: number; y: number; width: number; height: number } | null; label?: string; onEscape?: () => void; children?: React.ReactNode }) {
+  return (
+    <Popover open={!!at} anchor={at} placement="top" initialFocus={false} closeOnPick={false} role="toolbar" label={label}
+      className="pc-seltool" onClose={why => { if (why === "escape") onEscape?.(); }}>
+      <div onMouseDown={e => e.preventDefault()} className="pc-seltool__row">{children}</div>
+    </Popover>
+  );
+}
+
 /** A short row of buttons that floats over words you've selected: Pick to note, Copy, Ask. It goes when the selection does. */
 export function SelectionToolbar({ children, actions, label = "Selection" }: SelectionToolbarProps) {
   const wrap = React.useRef<HTMLDivElement>(null);
@@ -2768,10 +2803,7 @@ export function SelectionToolbar({ children, actions, label = "Selection" }: Sel
   return (
     <div ref={wrap} className="pc-seltool-wrap">
       {children}
-      <Popover open={!!sel} anchor={sel?.at} placement="top" initialFocus={false} closeOnPick={false} role="toolbar" label={label}
-        className="pc-seltool" onClose={why => { if (why === "escape") clear(); }}>
-        <div onMouseDown={e => e.preventDefault()} className="pc-seltool__row">{sel && actions(sel.text, clear)}</div>
-      </Popover>
+      <SelectionBar at={sel?.at} label={label} onEscape={clear}>{sel && actions(sel.text, clear)}</SelectionBar>
     </div>
   );
 }
@@ -3099,6 +3131,27 @@ function readRich(root: HTMLElement | null): RichValue {
   return { text, tokens };
 }
 
+/** App patch (parts-sync.ts): RichInput's list of crew or commands, by itself, for a message box of the page's own. Each row's id is `${id}-${i}`. */
+export function SuggestList({ id, kind, items, active, onPick, onActive, label }: {
+  id: string; kind: "mention" | "command"; items: Suggestion[]; active: number;
+  onPick: (s: Suggestion) => void; onActive?: (i: number) => void; label?: string;
+}) {
+  return (
+    <ul className="pc-suggest" role="listbox" id={id} aria-label={label ?? (kind === "command" ? "Commands" : "Crew")}>
+      {items.map((s, i) => (
+        <li key={s.id} id={`${id}-${i}`} role="option" aria-selected={i === active} className="pc-suggest__opt"
+          onMouseDown={e => { e.preventDefault(); onPick(s); }} onMouseEnter={() => onActive?.(i)}>
+          {s.crew ? (CREW_MARKS[s.crew]
+            ? <svg className="pc-suggest__mark" data-crew={s.crew} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{CREW_MARKS[s.crew]}</svg>
+            : <span className="pc-suggest__mark pc-suggest__mark--dot" data-crew={s.crew} />) : s.icon ? <Icon name={s.icon} /> : <span className="pc-suggest__sigil">{kind === "command" ? "/" : "@"}</span>}
+          <span className="pc-suggest__label">{s.label}</span>
+          {s.meta && <span className="pc-meta">{s.meta}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The message box the app actually has: it grows with the text, and @ or / opens a list of crew or commands right at the caret. A pick goes in as a token that deletes as one piece. */
 export const RichInput = React.forwardRef<RichInputHandle, RichInputProps>(function RichInput(
   { mentions = [], commands = [], placeholder, label = "Message", defaultValue, onChange, onSubmit, maxHeight = 240, autoFocus, className }, ref) {
@@ -3169,18 +3222,7 @@ export const RichInput = React.forwardRef<RichInputHandle, RichInputProps>(funct
         onClick={look} onBlur={() => setTimeout(() => setQ(null), 120)}
         onPaste={e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); }} />
       <Popover open={open} anchor={q?.at} placement="top-start" initialFocus={false} closeOnPick={false} onClose={() => setQ(null)}>
-        <ul className="pc-suggest" role="listbox" id={id} aria-label={q?.kind === "command" ? "Commands" : "Crew"}>
-          {list.map((s, i) => (
-            <li key={s.id} id={`${id}-${i}`} role="option" aria-selected={i === active} className="pc-suggest__opt"
-              onMouseDown={e => { e.preventDefault(); pick(s); }} onMouseEnter={() => setActive(i)}>
-              {s.crew ? (CREW_MARKS[s.crew]
-                ? <svg className="pc-suggest__mark" data-crew={s.crew} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{CREW_MARKS[s.crew]}</svg>
-                : <span className="pc-suggest__mark pc-suggest__mark--dot" data-crew={s.crew} />) : s.icon ? <Icon name={s.icon} /> : <span className="pc-suggest__sigil">{q?.kind === "command" ? "/" : "@"}</span>}
-              <span className="pc-suggest__label">{s.label}</span>
-              {s.meta && <span className="pc-meta">{s.meta}</span>}
-            </li>
-          ))}
-        </ul>
+        <SuggestList id={id} kind={q?.kind ?? "mention"} items={list} active={active} onPick={pick} onActive={setActive} />
       </Popover>
     </div>
   );
@@ -4989,13 +5031,15 @@ export interface WaitingRowProps {
   onOpen?: () => void;
   /** Small Buttons: Start now (primary) and Take it off, or Open the inbox. */
   actions?: React.ReactNode;
+  /** App patch (parts-sync.ts): the line icon in place of the clock, for a row that isn't waiting: a suggestion. */
+  icon?: IconName;
 }
 
 /** A request that hasn't started, waiting for other work to finish: a clock, the request, what it waits on, and what to do about it. */
-export function WaitingRow({ title, note, held, onOpen, actions }: WaitingRowProps) {
+export function WaitingRow({ title, note, held, onOpen, actions, icon = "clock" }: WaitingRowProps) {
   return (
     <div className={cx("pc-waiting", held && "pc-waiting--held")}>
-      <Icon name="clock" />
+      <Icon name={icon} />
       <span className="pc-waiting__what">
         {onOpen ? <LinkButton inherit title="Open it" onClick={onOpen}>{title}</LinkButton> : <span>{title}</span>}
         <small>{note}</small>

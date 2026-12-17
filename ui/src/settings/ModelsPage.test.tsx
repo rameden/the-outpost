@@ -239,19 +239,19 @@ test("the small-jobs model: Claude Haiku unless you choose another, with each pr
   // Pick by name from the menu the button opens, unfolding the provider first if it's folded.
   const choose = (name: RegExp, group?: string) => {
     fireEvent.click(button());
-    const menu = within(screen.getByRole("menu", { name: "Model for small jobs" }));
+    const menu = within(screen.getByRole("dialog", { name: "Model for small jobs" }));
     if (group && menu.getByRole("button", { name: group }).getAttribute("aria-expanded") === "false") fireEvent.click(menu.getByRole("button", { name: group }));
-    fireEvent.click(menu.getByRole("menuitemradio", { name }));
+    fireEvent.click(menu.getByRole("radio", { name }));
   };
   fireEvent.click(button());
-  const menu = within(screen.getByRole("menu", { name: "Model for small jobs" }));
-  const names = () => menu.getAllByRole("menuitemradio").map((o) => o.textContent);
+  const menu = within(screen.getByRole("dialog", { name: "Model for small jobs" }));
+  const names = () => menu.getAllByRole("radio").map((o) => o.textContent);
   // The default and Auto come first, and what's set is shown even if the provider no longer lists it; each provider folds.
   expect(names()).toEqual(["Claude Haiku (the default)", "Auto (the cheapest model that's up to it)", "groq:gone-model (not available right now)"]);
   fireEvent.click(menu.getByRole("button", { name: "Groq" }));
   fireEvent.click(menu.getByRole("button", { name: "OpenRouter" }));
-  expect(within(screen.getByRole("group", { name: "Groq" })).getAllByRole("menuitemradio").map((o) => o.textContent)).toEqual(["Llama Fast"]);
-  expect(within(screen.getByRole("group", { name: "OpenRouter" })).getByRole("menuitemradio", { name: "Llama (free)" }).title).toMatch(/^openrouter:meta\/llama:free · free/);
+  expect(within(screen.getByRole("radiogroup", { name: "Groq" })).getAllByRole("radio").map((o) => o.textContent)).toEqual(["Llama Fast"]);
+  expect(within(screen.getByRole("radiogroup", { name: "OpenRouter" })).getByRole("radio", { name: "Llama (free)" }).title).toMatch(/^openrouter:meta\/llama:free · free/);
   fireEvent.click(button()); // shut it again
   choose(/^Llama \(free\)/, "OpenRouter");
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/small", body: { model: "openrouter:meta/llama:free" } }));
@@ -292,7 +292,7 @@ test("Auto: what it is, its three settings, how it has done so far, and what it 
   expect(pick.getAttribute("aria-label")).toBe("Model for small jobs: Auto (the cheapest model that's up to it)");
   expect(screen.getByText(/Auto sends each small job to the cheapest model that's connected and up to it/)).toBeTruthy();
   fireEvent.click(pick);
-  expect(within(screen.getByRole("menu")).queryByText(/not available right now/)).toBeNull();
+  expect(within(screen.getByRole("dialog", { name: "Model for small jobs" })).queryByText(/not available right now/)).toBeNull();
   expect(posts).toEqual([]); // (looking is all it did)
 });
 

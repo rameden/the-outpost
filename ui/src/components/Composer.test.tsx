@@ -48,7 +48,7 @@ function setup(context: SendContext = { placeholder: "Ask…" }, draftKey = "new
   const view = render(<><StatusLine /><Composer ref={ref} {...props} context={context} draftKey={draftKey} /></>);
   const go = (context: SendContext, draftKey: string) => view.rerender(<><StatusLine /><Composer ref={ref} {...props} context={context} draftKey={draftKey} /></>);
   const write = (text: string) => act(() => ref.current!.setText(text));
-  const submit = () => fireEvent.submit(view.container.querySelector("form.composer-box")!);
+  const submit = () => fireEvent.submit(view.container.querySelector("form.composer-form")!);
   const button = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
   return { ref, store, onSent, go, write, submit, button, container: view.container };
 }
@@ -63,10 +63,12 @@ test("a second Enter while a message is still on its way doesn't send it twice",
   submit();
   expect(sends.length).toBe(1);
   await land(0);
-  await waitFor(() => expect(button().disabled).toBe(false));
+  await waitFor(() => expect(button().getAttribute("aria-busy")).toBeNull());
+  expect(button().disabled).toBe(true); // the box is empty: nothing to send
   expect(onSent).toHaveBeenCalledTimes(1);
   // Once it has landed, the next one goes as usual.
   write("And the next");
+  expect(button().disabled).toBe(false);
   submit();
   await waitFor(() => expect(sends.length).toBe(2));
   expect(sends.map((s) => s.text)).toEqual(["Ship it", "And the next"]);
@@ -136,7 +138,7 @@ test("while the conversation's run works, Send is a red Stop, and Enter queues b
 
   steers.length = 0;
   write("Then write the docs");
-  expect(screen.getByRole("button", { name: "Stopping…" }).closest(".send-split.stop")).toBeTruthy(); // still Stop with text in the box
+  expect(screen.getByRole("button", { name: "Stopping…" }).closest(".pc-send--stop")).toBeTruthy(); // still Stop with text in the box
   submit();
   await waitFor(() => expect(sends.length).toBe(1));
   expect(sends[0]).toMatchObject({ text: "Then write the docs", replyTo: "run-1", after: "run-1" });
@@ -183,21 +185,17 @@ test("the menu on Stop picks Queue or Steer, and sends what you've typed that wa
   expect(screen.getByRole("textbox").getAttribute("aria-placeholder")).toContain("Steer");
 });
 
-test("the menu highlights the option you're on: the current one when it opens, then wherever the arrows or the mouse go", () => {
+// The row you're on is lit by focus (and the mouse by :hover, which jsdom doesn't draw).
+test("the menu highlights the option you're on: the current one when it opens, then wherever the arrows go", () => {
   setup({ replyTo: "run-1", live: "run-1", placeholder: "Reply…" }, "c:a", working);
   fireEvent.click(menuBtn());
   const queue = pickOf("Queue");
   const now = pickOf("Steer");
-  expect(queue.className).toContain("active");
   expect(document.activeElement).toBe(queue);
   fireEvent.keyDown(queue, { key: "ArrowDown" });
-  expect(now.className).toContain("active");
-  expect(queue.className).not.toContain("active");
   expect(document.activeElement).toBe(now);
   fireEvent.keyDown(now, { key: "ArrowDown" }); // round to the top
-  expect(queue.className).toContain("active");
-  fireEvent.mouseEnter(now);
-  expect(now.className).toContain("active");
+  expect(document.activeElement).toBe(queue);
 });
 
 test("while a run works, Enter does what the menu is on, and starts on Queue for each run", async () => {
@@ -218,7 +216,7 @@ test("while a run works, Enter does what the menu is on, and starts on Queue for
   await land(0);
   // The menu opens on what Enter does.
   fireEvent.click(menuBtn());
-  expect(pickOf("Steer").className).toContain("active");
+  expect(document.activeElement).toBe(pickOf("Steer"));
   expect(pickOf("Steer").getAttribute("aria-checked")).toBe("true");
   fireEvent.click(menuBtn());
   // Once that run is over, the next one starts on Queue again.

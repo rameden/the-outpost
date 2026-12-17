@@ -471,6 +471,16 @@ textarea.pc-input { font: 14px/1.5 var(--font-sans); padding: 8px 10px; min-heig
 .pc-chip__x .pc-icon { width: 14px; height: 14px; }
 .pc-chip__x:hover { background: var(--surface-2); color: var(--text); }
 .pc-chip__x:focus-visible { outline: var(--stroke-mark) solid var(--accent); outline-offset: -2px; }
+.pc-composer__tools { flex: 0 1 auto; min-width: 0; margin-right: auto; display: flex; align-items: center; gap: 4px 6px; }
+.pc-composer__foot > .pc-btn--icon .pc-icon { transition: transform .15s; }
+.pc-composer__foot > .pc-btn--icon[aria-expanded="true"] { color: var(--text); background: var(--surface-2); }
+.pc-composer__foot > .pc-btn--icon[aria-expanded="true"] .pc-icon { transform: rotate(45deg); }
+.pc-composer--drop, .pc-composer--drop:focus-within { outline: var(--stroke-mark) dashed var(--accent); outline-offset: 3px; background: var(--accent-soft); }
+.pc-chip__thumb { flex: none; align-self: stretch; width: 30px; object-fit: cover; }
+.pc-chip:has(> .pc-chip__thumb--big) { height: auto; }
+.pc-chip__thumb--big { width: 64px; height: 64px; }
+a.pc-chip__name { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .pc-composer__foot > .pc-btn--icon .pc-icon { transition: none; } }
 .pc-composer__chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 8px 0; }
 
 /* PC-29 Model picker: the app's .model-menu, a popover with a 12px corner, a strong edge and the menu shadow, an amber tick on the chosen model. */

@@ -106,7 +106,7 @@ test("while the / menu is open, ↑ moves in the menu and doesn't bring anything
     fireEvent.click(box);
   });
   const menu = screen.getByRole("listbox");
-  const active = () => menu.querySelector(".active")?.textContent;
+  const active = () => menu.querySelector('[aria-selected="true"]')?.textContent;
   const was = active();
   key("ArrowUp");
   expect(shows()).toBe("/");

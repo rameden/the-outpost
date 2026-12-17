@@ -68,33 +68,9 @@
  "browser/ViewportMenu.tsx": {
   "button": 3
  },
- "components/AttachMenu.tsx": {
-  "button": 16,
-  "input": 2
- },
- "components/AttachmentChip.tsx": {
-  "button": 1
- },
- "components/BranchPicker.tsx": {
-  "button": 2,
-  "input": 1
- },
  "components/Changes.tsx": {
   "button": 4,
   "input": 1
- },
- "components/ChatModel.tsx": {
-  "button": 1
- },
- "components/Composer.tsx": {
-  "button": 12,
-  "input": 4
- },
- "components/ComposerMeter.tsx": {
-  "button": 2
- },
- "components/DefaultProjectHint.tsx": {
-  "button": 2
  },
  "components/DiffTable.tsx": {
   "button": 2
@@ -115,28 +91,8 @@
  "components/GameBar.tsx": {
   "button": 6
  },
- "components/JiraPicker.tsx": {
-  "button": 2,
-  "input": 1
- },
  "components/Markdown.tsx": {
   "table": 1
- },
- "components/MessageInput.tsx": {
-  "textarea": 1
- },
- "components/ModelSelect.tsx": {
-  "button": 3,
-  "select": 1
- },
- "components/PickToNote.tsx": {
-  "button": 3
- },
- "components/ProjectPick.tsx": {
-  "button": 5
- },
- "components/ReadAloud.tsx": {
-  "button": 11
  },
  "components/Terminal.tsx": {
   "button": 14
@@ -146,17 +102,6 @@
  },
  "components/TicketsPage.tsx": {
   "button": 2
- },
- "components/WorkIn.tsx": {
-  "button": 6
- },
- "components/WorkOptions.tsx": {
-  "button": 5,
-  "input": 1
- },
- "components/WorktreePicker.tsx": {
-  "button": 3,
-  "input": 1
  },
  "components/bits.tsx": {
   "button": 2

@@ -42,7 +42,7 @@
   .exp-ask { max-width: 92%; }
   .composer { padding: 10px 16px 12px; }
   .pc-findings { width: calc(100% - 32px); }
-  .waiting-list.default-hint-list { width: calc(100% - 32px); }
+  .default-hint { width: calc(100% - 32px); }
   .tool, .notice { padding-left: 0; }
   .browsing { margin-left: 0; width: 100%; }
 }
@@ -98,16 +98,6 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 /* Working in linked repositories: where the next request works, steering a running expedition,
    the worktrees a finished one worked in, and per-link checks. */
 .work-in { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; color: var(--muted); }
-.work-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 7px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.work-btn > .icon { width: 14px; height: 14px; }
-.work-btn > .icon { color: var(--good); }
-/* The repository and its branch sit on one baseline. The branch's underline is drawn below the text without taking up room, so it can't push the text up. */
-.work-btn { align-items: baseline; }
-.work-btn > .icon { align-self: center; }
-.work-btn span, .work-btn b { line-height: 28px; }
-.work-btn b { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 500 12px/28px var(--sans); color: var(--text); }
-.work-btn.changed b { text-decoration: underline solid var(--accent) 2px; text-underline-offset: 4px; } /* not the linked checkout: underlined */
-.work-btn:hover, .work-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
 .exp-work { border-top: 1px solid var(--border); padding: 6px 16px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
 .exp-work code { color: var(--text); font-size: 12px; }
 .exp-work .ws-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }

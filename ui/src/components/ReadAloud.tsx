@@ -2,7 +2,7 @@ import { useContext, useId } from "react";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { useReading } from "../hooks/useReading.ts";
 import { SPEEDS, player, readAloud, spoken } from "../services/readaloud.service.ts";
-import { Icon } from "./bits.tsx";
+import { Button, IconButton } from "../parts/parts.tsx";
 
 
 // A button that reads some text aloud in your ElevenLabs voice. The reading itself is run from the
@@ -15,11 +15,11 @@ export function ReadAloud({ text, what, label = "Read aloud", markdown, icon }: 
   if (!useContext(VoiceOn)) return null;
   const mine = r.from === id && r.state !== "idle";
   if (icon) return mine
-    ? <button type="button" className="icon-btn on" aria-label="Stop reading" title="Stop reading" onClick={player.stop}><Icon name="stop" /></button>
-    : <button type="button" className="icon-btn" aria-label={label} disabled={!text.trim()} title="Read this aloud. Its text goes to ElevenLabs to be spoken." onClick={() => readAloud(markdown ? spoken(text) : text, { what, from: id })}><Icon name="speaker" /></button>;
+    ? <IconButton icon="stop" label="Stop reading" on onClick={player.stop} />
+    : <IconButton icon="speaker" label={label} disabled={!text.trim()} title="Read this aloud. Its text goes to ElevenLabs to be spoken." onClick={() => readAloud(markdown ? spoken(text) : text, { what, from: id })} />;
   return mine
-    ? <button type="button" className="btn small" onClick={player.stop}>Stop reading</button>
-    : <button type="button" className="btn small" disabled={!text.trim()} title="Read this aloud. Its text goes to ElevenLabs to be spoken." onClick={() => readAloud(markdown ? spoken(text) : text, { what, from: id })}>{label}</button>;
+    ? <Button small onClick={player.stop}>Stop reading</Button>
+    : <Button small disabled={!text.trim()} title="Read this aloud. Its text goes to ElevenLabs to be spoken." onClick={() => readAloud(markdown ? spoken(text) : text, { what, from: id })}>{label}</Button>;
 }
 
 // The one player: it sits in the top bar, left of the status chip, while something is being read
@@ -32,7 +32,7 @@ export function ReadingPlayer() {
     return (
       <div className="player" role="region" aria-label="Reading aloud">
         <span className="form-error" role="alert" title={r.error}>{r.error}</span>
-        <button type="button" className="player-btn" aria-label="Dismiss" title="Dismiss" onClick={player.dismiss}><Icon name="x" /></button>
+        <Button variant="quiet" small icon="x" aria-label="Dismiss" title="Dismiss" onClick={player.dismiss} />
       </div>
     );
   }
@@ -44,13 +44,13 @@ export function ReadingPlayer() {
         <b title={r.what}>{r.what || "Reading aloud"}</b>
         <span role="status">{loading ? "Fetching the voice…" : r.parts > 1 ? `Part ${r.part} of ${r.parts}` : r.state === "paused" ? "Paused" : "Playing"}</span>
       </span>
-      <button type="button" className="player-btn" aria-label="Back a part" title="Back a part" disabled={r.part <= 1} onClick={() => player.skip(-1)}><Icon name="back" /></button>
+      <Button variant="quiet" small icon="back" aria-label="Back a part" title="Back a part" disabled={r.part <= 1} onClick={() => player.skip(-1)} />
       {r.state === "paused"
-        ? <button type="button" className="player-btn main" aria-label="Resume" title="Resume" onClick={player.resume}><Icon name="play" /></button>
-        : <button type="button" className="player-btn main" aria-label="Pause" title="Pause" disabled={loading} onClick={player.pause}><Icon name="pause" /></button>}
-      <button type="button" className="player-btn" aria-label="On a part" title="On a part" disabled={r.part >= r.parts} onClick={() => player.skip(1)}><Icon name="forward" /></button>
-      <button type="button" className="player-btn speed" aria-label={`Reading speed ${r.speed}×. Change to ${next}×`} title="Reading speed" onClick={() => player.setSpeed(next)}>{r.speed}×</button>
-      <button type="button" className="player-btn" aria-label="Stop reading" title="Stop reading" onClick={player.stop}><Icon name="x" /></button>
+        ? <Button variant="quiet" small icon="play" aria-label="Resume" title="Resume" onClick={player.resume} />
+        : <Button variant="quiet" small icon="pause" aria-label="Pause" title="Pause" disabled={loading} onClick={player.pause} />}
+      <Button variant="quiet" small icon="forward" aria-label="On a part" title="On a part" disabled={r.part >= r.parts} onClick={() => player.skip(1)} />
+      <Button variant="quiet" small aria-label={`Reading speed ${r.speed}×. Change to ${next}×`} title="Reading speed" onClick={() => player.setSpeed(next)}>{r.speed}×</Button>
+      <Button variant="quiet" small icon="x" aria-label="Stop reading" title="Stop reading" onClick={player.stop} />
     </div>
   );
 }
