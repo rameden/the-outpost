@@ -233,7 +233,7 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
   };
   const openSummary = (at: TicketAt) => theirs.find((x) => x.tracker === at.tracker && x.t.key === at.key)?.t.summary ?? epics.find((e) => e.tracker === at.tracker && e.key === at.key)?.summary ?? "";
   return (
-    <div className="feed proj-page jira-page tickets-page">
+    <div className="feed pc-dock-feed proj-page jira-page tickets-page">
       <header className="proj-head">
         <div>
           <h2>Tickets</h2>

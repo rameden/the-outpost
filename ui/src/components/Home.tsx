@@ -262,7 +262,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
 
   return (<>
     <HomeSky ref={sky} />
-    <div className="feed proj-page home" onScroll={(ev) => sky.current?.scrolled(ev.currentTarget.scrollTop)}>
+    <div className="feed pc-dock-feed proj-page home" onScroll={(ev) => sky.current?.scrolled(ev.currentTarget.scrollTop)}>
       <header className="home-hero">
         <div className="home-date">{weekday(now)}, {date(now)}<TrickOrTreat /></div>
         <h2>{greeting(now, home?.name)}</h2>

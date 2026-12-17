@@ -14,7 +14,7 @@ const plain = (text?: string) => (text ?? "").replace(/[*_`#>]+/g, "").replace(/
 
 export function ProjectsOverview({ S, setView, onNew }: { S: CampState; setView: (v: View) => void; onNew: () => void }) {
   return (
-    <div className="feed proj-page">
+    <div className="feed pc-dock-feed proj-page">
       <header className="proj-head">
         <div>
           <h2>Projects</h2>

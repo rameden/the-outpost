@@ -167,7 +167,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
 
   return (
     <>
-    <div className="feed" id="feed" aria-live="polite" ref={box}>
+    <div className="feed pc-dock-feed" id="feed" aria-live="polite" ref={box}>
       {items.length === 0 && view.kind === "conversation" ? (
         <div className="empty-feed">{waiting ? <div>{waiting}</div> : <PastNote reading={reading} />}</div>
       ) : items.length === 0 ? (

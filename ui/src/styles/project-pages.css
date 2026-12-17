@@ -1,5 +1,4 @@
 /* ---------- Project pages ---------- */
-.proj-page { display: flex; flex-direction: column; gap: 18px; }
 .proj-page > * { width: 100%; max-width: 860px; margin-inline: auto; }
 /* The title gives way first; where there still isn't room beside it (a narrow zone), the buttons go on the next line. */
 .proj-head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px 16px; }

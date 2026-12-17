@@ -5,14 +5,13 @@
 import { SHOW_PROC } from "../services/bus.service.ts";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { Button, EmptyState } from "../parts/parts.tsx";
+import { Button, Dock, EmptyState } from "../parts/parts.tsx";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
 import { DRAWN } from "../starloop/arriving.ts";
 import { useCampState } from "../hooks/useCampState.ts";
 import type { AgentTab } from "../components/AgentDrawer.tsx";
 import { Composer, type ComposerHandle } from "../components/Composer.tsx";
-import { Dock } from "../components/Dock.tsx";
 import { History, HistoryRail } from "../components/History.tsx";
 import { TerminalRail } from "../components/TerminalRail.tsx";
 import { BrowserStage } from "../browser/BrowserStage.tsx";
@@ -120,7 +119,7 @@ const WARM_MS = 2000;
 // A page on its way: its heading where the page's own goes, and grey lines under it, so nothing moves when it comes.
 function PageWait({ title }: { title: string }) {
   return (
-    <div className="feed proj-page">
+    <div className="feed pc-dock-feed proj-page">
       <header className="proj-head"><div><h2>{title}</h2></div></header>
       <Skeleton label={`Loading ${title}…`}><Lines n={4} /></Skeleton>
     </div>
@@ -432,13 +431,13 @@ export function App({ store }: { store: FeedStore }) {
                     <Suspense fallback={<PageWait title="Projects" />}><ProjectsOverview S={S} setView={setView} onNew={() => setDialog({ project: null })} /></Suspense>
                   ) : view.kind === "home" && !S ? (
                     // Today's page, before the camp has answered: its heading, and nothing to mislead under it.
-                    <><div className="conv-head"><h2>Today</h2></div><div className="feed" /></>
+                    <><div className="conv-head"><h2>Today</h2></div><div className="feed pc-dock-feed" /></>
                   ) : view.kind === "home" && S ? (
                     <Home S={S} setView={setView} onStartTicket={(t) => setWizard({ ticket: t })} onOpenNote={showNote} onOpenMemory={() => setView({ kind: "memory" })}
                       refresh={refresh} needs={needs} inbox={inbox} asks={asks.length} onOpenInbox={openInbox} onOpenSettings={openSettings} onExample={onExample} />
                   ) : missing ? (
                     <><div className="conv-head"><h2>No such conversation</h2></div>
-                      <div className="feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
+                      <div className="feed pc-dock-feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
                         <Button small onClick={goHome}>Go to Today</Button></div></div></>
                   ) : (
                     <ConversationPane S={S} store={store} view={view} setView={setView} patch={patch} project={project} conversation={conversation} past={pastRead} liveRun={liveRun}
@@ -446,8 +445,13 @@ export function App({ store }: { store: FeedStore }) {
                       stepLooks={stepLooks} stepChanged={stepChanged} onShowRepos={showFiles} onReply={onReply} onExample={onExample} onOpenTicket={setTicketOpen} />
                   )}
                   </ZoneBoundary>
-                  {/* The foot of the pane floats over the thread, which scrolls underneath it (Dock.tsx). */}
-                  <Dock>
+                  {/* The foot of the pane floats over the thread, which scrolls underneath it (the catalog's Dock): what
+                      waits is over the message box, and the box is put away, still mounted, on a page that has none. */}
+                  <Dock boxHidden={!!page || missing} composer={
+                    <ZoneBoundary name="The message box">
+                      <Composer ref={composer} S={S} store={store} refresh={refresh} patch={patch} context={context}
+                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} projectPick={projectPick} />
+                    </ZoneBoundary>}>
                     {/* The message box belongs to conversations: the pages (Projects, a project, Jira, the wiki) don't have one. */}
                     {suggestHere && !page && <DefaultProjectHint key={suggestHere.id} project={suggestHere} onSet={(id) => void setDefaultProject(id)} />}
                     {S && !page && <ZoneBoundary name="Cut off by a restart"><CutOff S={S} refresh={refresh} /></ZoneBoundary>}
@@ -457,10 +461,6 @@ export function App({ store }: { store: FeedStore }) {
                     {view.kind === "conversation" && thread && !page && <GoalBar goal={S?.goals?.find((g) => g.thread === thread)} paused={!!S?.paused} refresh={refresh} />}
                     {/* A conversation's review findings you haven't dealt with yet, kept in sight over the message box. */}
                     {view.kind === "conversation" && !page && !missing && <ZoneBoundary name="Findings"><FindingsDock store={store} view={view} past={past} /></ZoneBoundary>}
-                    <ZoneBoundary name="The message box">
-                      <Composer ref={composer} S={S} store={store} refresh={refresh} patch={patch} context={context}
-                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} projectPick={projectPick} />
-                    </ZoneBoundary>
                   </Dock>
                   {/* Questions asked on the side of this conversation, beside it (feed/Side.tsx). */}
                   {sideHere && <ZoneBoundary name="Side"><SidePanel open={sideHere} live={convRunning ? liveRun : undefined} /></ZoneBoundary>}

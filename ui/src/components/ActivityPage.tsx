@@ -38,7 +38,7 @@ export function ActivityPage({ S, store, tab, setTab, refresh, onOpenSettings, s
   const tabs = activityTabs(inbox.total);
   useEffect(() => { for (const t of TABS) t.preload(); }, []);
   return (
-    <div className="feed proj-page activity-page">
+    <div className="feed pc-dock-feed proj-page activity-page">
       <header className="proj-head"><div><h2>Activity</h2><div className="meta">What the {w("camp")} has been doing, what it cost, and what's waiting on you.</div></div></header>
       <PageTabs label="Activity" tabs={tabs} value={tab} onChange={setTab} />
       <div className="page-panel" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>

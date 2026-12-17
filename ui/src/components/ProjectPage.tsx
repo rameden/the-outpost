@@ -122,7 +122,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
   }
 
   return (
-    <div className="feed proj-page">
+    <div className="feed pc-dock-feed proj-page">
       <Presence>{askSurvey && (
         <Confirm title={page?.brief ? `Survey ${project.name} again?` : `Survey ${project.name}?`} action={page?.brief ? "Survey again" : "Survey"} busy={surveying}
           onConfirm={survey} onCancel={() => setAskSurvey(false)}>

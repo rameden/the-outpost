@@ -32,15 +32,15 @@ export function ThreadStatus({ thread, version }: { thread: string; version: str
     return () => { live = false; };
   }, [thread, version]);
 
-  if (error) return <div className="feed thread-status"><p className="meta">Couldn't read this conversation's figures: {error}</p></div>;
-  if (!stats) return <div className="feed thread-status"><p className="meta">Reading the figures…</p></div>;
+  if (error) return <div className="feed pc-dock-feed thread-status"><p className="meta">Couldn't read this conversation's figures: {error}</p></div>;
+  if (!stats) return <div className="feed pc-dock-feed thread-status"><p className="meta">Reading the figures…</p></div>;
   const { total, context } = stats;
   const inTok = total.usage.input + total.usage.cacheRead + total.usage.cacheWrite;
   const est = total.estimated ? " est." : "";
   const spend = stats.crew.reduce((s, c) => s + c.cost, 0);
 
   return (
-    <div className="feed thread-status">
+    <div className="feed pc-dock-feed thread-status">
       <section className="ts-card">
         <StatRow label="This conversation's figures">
           <Stat value={`${money(total.cost)}${est}`} label="Cost" />

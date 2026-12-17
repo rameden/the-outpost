@@ -4635,11 +4635,13 @@ export interface DockProps {
   children?: React.ReactNode;
   /** The message box (a Composer, with a StatusStack over it). Drawn with the page colour fading in behind its lower half. */
   composer?: React.ReactNode;
+  /** App patch (parts-sync.ts). The box is put away, and what's in it stays mounted. */
+  boxHidden?: boolean;
   className?: string;
 }
 
 /** The pieces at the foot of a conversation, floating over the thread so it scrolls on underneath. Put it last in a `pc-dock-pane` whose thread has `pc-dock-feed`: it keeps the pane's --dock-h at its own height, so the thread's last lines can be scrolled clear of it. */
-export function Dock({ children, composer, className }: DockProps) {
+export function Dock({ children, composer, boxHidden, className }: DockProps) {
   const box = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const el = box.current, pane = el?.parentElement;
@@ -4658,7 +4660,7 @@ export function Dock({ children, composer, className }: DockProps) {
   return (
     <div className={cx("pc-dock", className)} ref={box}>
       {children}
-      {composer && <div className="pc-dock__box">{composer}</div>}
+      {composer && <div className="pc-dock__box" hidden={boxHidden}>{composer}</div>}
     </div>
   );
 }

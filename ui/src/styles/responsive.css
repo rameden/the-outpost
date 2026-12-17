@@ -12,7 +12,7 @@
   .hist-projects { overflow: visible; }
   .feed { overflow: visible; min-height: 40vh; }
   /* The page itself scrolls here, so the foot sticks to the bottom of the window instead. */
-  .dock { position: sticky; bottom: 0; }
+  .pc-dock { position: sticky; bottom: 0; }
   .jump-latest { position: fixed; } /* over the window's foot, above the message box, as the page scrolls */
   .feed { scrollbar-gutter: auto; }
   .app .zone[data-part="terminal"] { position: sticky; bottom: 0; z-index: 6; height: 280px; display: flex; }
@@ -38,11 +38,8 @@
   .proj-head { flex-wrap: wrap; gap: 10px; }
   .proj-actions { margin-left: 0; justify-content: flex-start; flex: 1 1 100%; }
   .history { max-height: 240px; }
-  .feed { padding: 16px 16px 12px; }
+  .feed { padding: 16px clamp(16px, 3vw, 32px) 12px; }
   .exp-ask { max-width: 92%; }
-  .composer { padding: 10px 16px 12px; }
-  .pc-findings { width: calc(100% - 32px); }
-  .default-hint { width: calc(100% - 32px); }
   .tool, .notice { padding-left: 0; }
   .browsing { margin-left: 0; width: 100%; }
 }
