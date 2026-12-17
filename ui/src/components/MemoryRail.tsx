@@ -9,16 +9,16 @@ import { memoryKey, memoryWhere } from "../feed/conversation.ts";
 import type { CampState, MemoryPlace } from "../types/camp.ts";
 import { cClass, cx } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
-import { Icon } from "./bits.tsx";
-import { NavItem, NavList, NavSection, SettingsNote } from "../parts/parts.tsx";
+import { Avatar, NavItem, NavList, NavSection, SettingsNote, type Crew as PartCrew, type IconName } from "../parts/parts.tsx";
 import { AvatarCostume } from "./Costume.tsx";
-import { CrewPicture } from "./CrewPicture.tsx";
+import { isSix, ringOf } from "./CrewPicture.tsx";
 import { AutoChanges } from "../settings/AutoChanges.tsx";
 import { MemoryLines } from "../settings/MemoryLines.tsx";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-type Entry = { key: string; where: string; name: string; avatar: ReactNode; colour?: string; m?: MemoryPlace };
+// avatar: a crew member's ring, as the crew bar draws it (the catalog's Avatar at 22px). icon: a place that isn't a member.
+type Entry = { key: string; where: string; name: string; avatar?: ReactNode; icon?: IconName; m?: MemoryPlace };
 
 // One place in the list: its picture and name, what it holds and how full it is, and a count of
 // what waits for your say about it.
@@ -29,11 +29,11 @@ function RailItem({ e, on, waiting, onPick }: { e: Entry; on: boolean; waiting: 
   const held = `${count(rules, "rule")} · ${count(notes, "note")}`;
   const over = !!m && m.unloaded > 0;
   return (
-    <NavItem current={on} row={{ className: e.colour }} count={waiting || undefined} needs
+    <NavItem icon={e.icon} current={on} count={waiting || undefined} needs countTitle={waiting ? `${waiting} waiting for your say` : undefined}
       aria-label={`${e.name}: ${held}${waiting ? `, ${waiting} waiting for you` : ""}`}
       title={`${held}. ${m ? `${m.size.toLocaleString()} of ${m.limit.toLocaleString()} characters${over ? ": the oldest no longer fit in a prompt" : ""}` : "Nothing remembered yet"}${waiting ? `\n${waiting} waiting for your say` : ""}`}
       aside={<span className={cx(over ? "mem-over" : full >= 80 && "mem-near")}>{full}%</span>} onClick={() => onPick(e.key)}>
-      <span className="avatar" aria-hidden="true">{e.avatar}</span>{e.name}
+      {e.avatar}{e.name}
     </NavItem>
   );
 }
@@ -44,13 +44,13 @@ export function MemoryRail({ S, member, onPick, refresh, onOpenInbox }: {
   const places = S.memory ?? [];
   const at = (where: string) => places.find((p) => p.where === where);
   const crew: Entry[] = (S.characters ?? []).map((c) => ({
-    key: c.id, where: `agent:${c.id}`, name: c.name, colour: cClass(c.name), m: at(`agent:${c.id}`),
-    avatar: <><CrewPicture id={c.id} emoji={c.emoji} /><AvatarCostume name={c.name} /></>,
+    key: c.id, where: `agent:${c.id}`, name: c.name, m: at(`agent:${c.id}`),
+    avatar: <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} over={<AvatarCostume name={c.name} />} />,
   }));
   const about = at("about");
-  const you: Entry[] = about ? [{ key: "you", where: "about", name: "About you", avatar: <span className="mem-rail-you">You</span>, m: about }] : [];
+  const you: Entry[] = about ? [{ key: "you", where: "about", name: "About you", avatar: <Avatar crew="other" size={22} initial="Y" />, m: about }] : [];
   const projects: Entry[] = places.filter((p) => p.kind === "project").map((p) => ({
-    key: memoryKey(p.where), where: p.where, name: p.name.replace(/'s notes$/, ""), avatar: <Icon name="folder" />, m: p,
+    key: memoryKey(p.where), where: p.where, name: p.name.replace(/'s notes$/, ""), icon: "folder", m: p,
   }));
   const all = [...you, ...crew, ...projects];
   const picked = (member && all.find((e) => e.where === memoryWhere(member))) || crew[0] || all[0];

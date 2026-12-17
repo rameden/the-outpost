@@ -36,7 +36,7 @@ export function Chained({ S, onOpen, refresh }: { S: CampState; onOpen: (id: str
           <WaitingRow key={q.id} held={!!q.held} title={q.task || q.label} onOpen={() => onOpen(q.id)}
             note={q.held ? heldNote(q.held) : `Starts when ${before?.task ? `"${before.task}"` : "the work before it"} has finished.`}
             actions={<>
-              <Button small disabled={busy === q.id} title="Start it without waiting any longer" onClick={() => act("/api/queue/release", q.id)}>{q.held ? "Start it anyway" : "Start now"}</Button>
+              <Button small variant={q.held ? undefined : "primary"} disabled={busy === q.id} title="Start it without waiting any longer" onClick={() => act("/api/queue/release", q.id)}>{q.held ? "Start it anyway" : "Start now"}</Button>
               <Button small disabled={busy === q.id} title="Take it off the queue: it won't run" onClick={() => act("/api/stop", q.id)}>Take it off</Button>
             </>} />
         );

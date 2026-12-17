@@ -12,7 +12,10 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const quest = (over: Partial<QuestNode> = {}): QuestNode => ({ kind: "quest", id: "q7", who: "Scout", emoji: "🔭", status: null, nodes: [], brief: "Survey four harnesses", started: "2026-12-10T21:54:00.000Z", ...over });
 const cells = (row: HTMLElement) => ["pc-qrow__time", "pc-qrow__who", "pc-qrow__what", "pc-qrow__status", "pc-qrow__took"].map((c) => row.querySelector(`.${c}`)!.textContent);
-const show = (q: QuestNode, detail: FeedDetail = "condensed") => render(<Detail.Provider value={detail}><LogRow quest={q}><p>what it did</p></LogRow></Detail.Provider>);
+// What the open row draws is the quest's own nodes: one the log has no form for goes to `view`, which here draws "what it did".
+const did: FeedNode = { kind: "route", id: "r1", who: "Scout", model: "claude-fable-5-2", choice: "auto:balanced", reason: "writing", switched: false };
+const view = (n: FeedNode) => (n.kind === "msg" ? <p className="update">{n.text}</p> : n.kind === "route" ? <p>what it did</p> : null);
+const show = (q: QuestNode, detail: FeedDetail = "condensed") => render(<Detail.Provider value={detail}><LogRow quest={{ ...q, nodes: [...q.nodes, did] }} view={view} /></Detail.Provider>);
 const row = () => screen.getByRole("button");
 
 test("a quest that's back is a row of its cells: when it left, who, what for, a tick said as \"done\", and how long it took", () => {
@@ -81,7 +84,7 @@ test("a quest starts closed, out or back, condensed or detailed; a click opens i
 });
 
 test("where it works and a helper stay with the row; its background processes are part of what it did, shown when the row is open", () => {
-  render(<LogRow quest={quest({ status: "done", helper: true })} trees={<span>links/web merged back</span>} procs={<div>npm run dev</div>}><p>what it did</p></LogRow>);
+  render(<LogRow quest={quest({ status: "done", helper: true, nodes: [did] })} trees={<span>links/web merged back</span>} procs={<div>npm run dev</div>} view={view} />);
   expect(row().querySelector(".pc-qrow__what")!.textContent).toBe("Survey four harnessesHelperlinks/web merged back");
   expect(screen.queryByText("npm run dev")).toBeNull();
   expect(screen.queryByText("what it did")).toBeNull();
@@ -92,7 +95,8 @@ test("where it works and a helper stay with the row; its background processes ar
 // What a closed row's quest is doing now (NowLines.tsx).
 const tool = (id: string, name: string, input: string, time: string): FeedNode => ({ kind: "tool", id, who: "Scout", tool: name, input, time });
 const said = (id: string, text: string): FeedNode => ({ kind: "msg", id, who: "Scout", emoji: "🔭", text, streaming: false });
-const doing = () => [...document.querySelectorAll(".lg-doing .lg-act")].map((l) => [...l.children].map((c) => c.textContent));
+// The line as [what it said and the call it's on, how long, count of updates]: one line of text, then its tail and its link.
+const doing = () => [...document.querySelectorAll(".lg-doing")].map((l) => [...l.children].map((c) => c.textContent));
 
 test("a closed row whose quest is working has one line under it: what it last said and the call it's on, counting up", () => {
   show(quest({ nodes: [
@@ -100,16 +104,16 @@ test("a closed row whose quest is working has one line under it: what it last sa
     said("m1", "**12 of 42 reviewed**, one problem so far; running the sandbox tests\n\nmore"),
     tool("t2", "bash", "npm test", "2026-12-10T21:54:58.000Z"),
   ] }));
-  expect(doing()).toEqual([["12 of 42 reviewed, one problem so far; running the sandbox tests", "run", "npm test", "now"]]);
-  expect(screen.getByText("npm test").title).toBe("bash npm test\n2 actions so far: Read 1 file, ran 1 command");
+  expect(doing()).toEqual([["12 of 42 reviewed, one problem so far; running the sandbox tests · run npm test", "now", "1 update"]]); // the one thing it said is also counted: view is given
+  expect(document.querySelector<HTMLElement>(".lg-doing")!.title).toBe("12 of 42 reviewed, one problem so far; running the sandbox tests\nbash npm test\n2 actions so far: Read 1 file, ran 1 command");
   act(() => { vi.advanceTimersByTime(70_000); });
-  expect(doing()).toEqual([["12 of 42 reviewed, one problem so far; running the sandbox tests", "run", "npm test", "1m 12s"]]);
+  expect(doing()).toEqual([["12 of 42 reviewed, one problem so far; running the sandbox tests · run npm test", "1m 12s", "1 update"]]);
 });
 
 test("the line makes way when the row is open, and a quest that's back or has done nothing yet has none", () => {
   const nodes = [tool("t1", "bash", "npm test", "2026-12-10T21:54:58.000Z")];
   show(quest({ nodes }));
-  expect(doing()).toEqual([["run", "npm test", "now"]]);
+  expect(doing()).toEqual([["run npm test", "now"]]);
   fireEvent.click(row());
   expect(doing()).toEqual([]);
   cleanup();
@@ -121,8 +125,7 @@ test("the line makes way when the row is open, and a quest that's back or has do
 });
 
 // What a closed row's quest has said (Updates.tsx), opened from the line.
-const view = (n: FeedNode) => (n.kind === "msg" ? <p className="update">{n.text}</p> : null);
-const showSaid = (q: QuestNode) => render(<Detail.Provider value="condensed"><LogRow quest={q} view={view}><p>what it did</p></LogRow></Detail.Provider>);
+const showSaid = (q: QuestNode) => render(<Detail.Provider value="condensed"><LogRow quest={{ ...q, nodes: [...q.nodes, did] }} view={view} /></Detail.Provider>);
 const updates = () => [...document.querySelectorAll(".lg-said .update")].map((u) => u.textContent);
 
 test("however much a working quest has said, its closed row has the one line: the count on it opens every update, and shuts them", () => {
@@ -133,7 +136,7 @@ test("however much a working quest has said, its closed row has the one line: th
     said("m3", "Rebase applied cleanly.\n\nTypecheck and tests passed."),
     tool("t2", "bash", "gh pr view", "2026-12-10T21:54:58.000Z"),
   ] }));
-  expect(doing()).toEqual([["Rebase applied cleanly.", "run", "gh pr view", "now", "3 updates"]]);
+  expect(doing()).toEqual([["Rebase applied cleanly. · run gh pr view", "now", "3 updates"]]);
   expect(updates()).toEqual([]);
   const more = screen.getByRole("button", { name: "3 updates" });
   expect(more.getAttribute("aria-expanded")).toBe("false");
@@ -150,7 +153,7 @@ test("when the quest ends, the line under its closed row folds away and is gone:
   const { rerender } = showSaid(quest({ nodes }));
   expect(doing()).toHaveLength(1);
   expect(document.querySelector(".lg-fold")!.className).toBe("lg-fold");
-  rerender(<Detail.Provider value="condensed"><LogRow quest={quest({ nodes, status: "done", ended: "2026-12-10T21:56:10.000Z" })} view={view}><p>what it did</p></LogRow></Detail.Provider>);
+  rerender(<Detail.Provider value="condensed"><LogRow quest={quest({ nodes: [...nodes, did], status: "done", ended: "2026-12-10T21:56:10.000Z" })} view={view} /></Detail.Provider>);
   expect(document.querySelector(".lg-fold")!.className).toBe("lg-fold shut"); // folding, still drawn
   expect(doing()).toHaveLength(1);
   act(() => { vi.advanceTimersByTime(300); });

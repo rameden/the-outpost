@@ -13,7 +13,7 @@
 .attach-now { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-label { padding: 8px 10px 4px; }
 /* The panel beside the menu: a search box, a list, key hints. */
-.fly { position: absolute; left: calc(100% + 6px); top: -1px; z-index: 21; width: 310px; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
+.fly { position: absolute; left: calc(100% + 6px); top: -1px; z-index: 21; width: 310px; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-menu); }
 .fly-search { display: flex; align-items: center; gap: 10px; padding: 10px 12px 9px; border-bottom: 2px solid var(--border); color: var(--muted); }
 .fly-search:focus-within { border-bottom-color: var(--accent); }
 .fly-search input { flex: 1; min-width: 0; border: 0; background: none; font-size: 14px; }

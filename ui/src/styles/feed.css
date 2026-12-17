@@ -6,6 +6,11 @@
    be scrolled clear of the box; .feed is the app's own name for the same element. */
 /* A piece of the dock that broke (ErrorBoundary.tsx) still takes its Try again. */
 .pc-dock .zone-broken { pointer-events: auto; }
+/* On a wide pane the thread, the message box and the findings keep to one 1100px column. The rows that
+   wait and the goal bar keep to it too, so every piece of the dock lines up with the box's edges, as
+   the catalog's Dock draws them. */
+.pc-dock > .pc-waiting-list { box-sizing: border-box; width: 100%; max-width: calc(1100px + 2 * clamp(16px, 3vw, 32px)); margin-inline: auto; }
+.pc-dock > .pc-goal { box-sizing: border-box; width: min(1100px, 100% - 2 * clamp(16px, 3vw, 32px)); margin-inline: auto; }
 /* A card that's scrolled out of view isn't laid out until it comes near: a long conversation
    costs what's on screen, not everything in it, when the page changes width. (The browser keeps
    each card's last real height, so the scrollbar holds its place.) */
@@ -21,26 +26,24 @@
 .feed > .exp { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .feed > * { flex-shrink: 0; width: 100%; max-width: 1100px; margin-inline: auto; } /* cards grow and the feed scrolls, instead of cards being squeezed */
 .empty-feed { margin: auto; text-align: center; max-width: 440px; color: var(--muted); padding: 40px 0; }
-.empty-feed h2 { font: 600 22px/1.3 var(--display); color: var(--text); margin: 8px 0 6px; }
-.examples { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
-.example { justify-content: flex-start; text-align: left; font-weight: 400; color: var(--muted); padding: 10px 14px; }
-.example:hover:not(:disabled) { color: var(--text); }
+/* What you could ask, under the empty state's sentence: one outlined Button each, left aligned, the width of the column. */
+.examples { display: flex; flex-direction: column; align-self: stretch; gap: var(--space-2); margin-top: var(--space-2); }
+.example { justify-content: flex-start; text-align: left; }
 
 /* A run is one exchange: what you asked, as a message on the right, and the crew's answer under it
    on the left. (No shadow on the answer: a run that's off screen is skipped by the browser, which
    clips whatever its children paint outside it.) */
 .exp { display: flex; flex-direction: column; gap: 10px; }
 .exp-ask { align-self: flex-end; max-width: min(78%, 720px); min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
-/* What you asked is the catalog's Bubble; this frame is its heading and folds a long one. Formatted, so it doesn't keep line breaks as typed. */
+/* What you asked is the catalog's Bubble, with when in its foot; its words are the run's heading, and a long one folds. */
 .ask-bubble { max-width: 100%; min-width: 0; }
-.ask-bubble > .pc-bubble { max-width: 100%; font-size: 15px; white-space: normal; }
-.ask-bubble .md { line-height: 1.5; }
+.ask-bubble > .pc-bubble { max-width: 100%; white-space: normal; } /* what you asked is formatted: its own line breaks are the Markdown's */
+.ask-bubble .md { line-height: inherit; }
+.ask-bubble .pc-bubble__meta .icon { width: 12px; height: 12px; vertical-align: -2px; }
 .ask-bubble .md :not(pre) > code, .ask-bubble .md .pc-code { background: color-mix(in srgb, var(--text) 9%, transparent); }
 .ask-bubble .md pre { white-space: pre-wrap; } /* what you pasted wraps in the bubble: it's never scrolled sideways */
-.ask-bubble.folded { max-height: 240px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
-.ask-meta { display: flex; gap: 6px 10px; flex-wrap: wrap; justify-content: flex-end; align-items: center; padding-right: 4px; font-size: 12px; color: var(--faint); }
-.ask-meta span { display: inline-flex; align-items: center; gap: 4px; }
-.ask-meta .icon { width: 12px; height: 12px; }
+.ask-text.folded { max-height: 240px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+.ask-meta { display: flex; justify-content: flex-end; padding-right: 4px; } /* Edit, under your message */
 /* Changing an earlier message to send it again (EditAsk.tsx). */
 .ask-editor { display: grid; gap: 8px; width: min(100%, 640px); padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); font-size: 13px; }
 .ask-editor .pc-input { resize: vertical; }
@@ -49,7 +52,7 @@
 .ask-editor-files legend { padding: 0; margin-bottom: 2px; font-weight: 600; color: var(--text); }
 .ask-editor-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .exp-ask .exp-atts { padding: 0; border: 0; justify-content: flex-end; }
-.exp-reply { border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); overflow: hidden; }
+.exp-reply { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
 /* The approved plan as a trail: the catalog's PlanList draws the card, and the trail map's own ground goes in it. */
 /* A trail bigger than the card scrolls inside it, both ways; a smaller one sits in the middle. */
 .pc-plan-card__trail .trail-ground { margin: 0 auto; }

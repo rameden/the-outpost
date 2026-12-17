@@ -179,7 +179,7 @@ test("what waits on you is one chip: it says the inbox's count and opens the Inb
   const open = (t: string) => opened.push(t);
   const { rerender } = render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} onOpenActivity={open} inbox={{ waiting: 2, fresh: 1, total: 3 }} />);
   const chip = screen.getByRole("button", { name: "2 waiting on you · 1 new" });
-  expect(chip.className).toContain("pc-btn--primary"); // the one filled button: it waits on you
+  expect(chip.className).toBe("pc-topchip pc-topchip--needs"); // the catalog's Chip, filled: it waits on you
   expect(chip.title).toContain("Open the Inbox");
   fireEvent.click(chip);
   expect(opened).toEqual(["inbox"]);
@@ -192,7 +192,7 @@ test("what waits on you is one chip: it says the inbox's count and opens the Inb
   const skills = { ...camp(), skills: [{ name: "a" }], inbox: [{ file: "r.md", unread: true }] } as unknown as CampState;
   rerender(<Header S={skills} store={createFeedStore()} conn="live" refresh={() => {}} onOpenActivity={open} onOpenSettings={() => {}} inbox={{ waiting: 0, fresh: 2, total: 2 }} />);
   const news = screen.getByRole("button", { name: "2 new" });
-  expect(news.className).not.toContain("pc-btn--primary"); // news is outlined
+  expect(news.className).toBe("pc-topchip pc-topchip--news"); // news is edged, not filled
   fireEvent.click(news);
   expect(opened).toEqual(["inbox", "inbox", "inbox"]);
   // The gear carries no count of its own: the chip is the one number in the bar.
@@ -306,7 +306,7 @@ test("the connection chip: quiet while live, and after a long outage it says the
   rerender(<Header S={camp()} store={store} conn="reconnecting" refresh={refresh} />);
   expect(screen.getByRole("status").textContent).toBe("Reconnecting…");
   rerender(<Header S={camp()} store={store} conn="offline" refresh={refresh} />);
-  expect(screen.getByRole("status").textContent).toBe("The camp isn't running. Start it again, or reopen the link it prints in the terminal.Reload"); // the Reload button sits in the chip
+  expect(screen.getByRole("status").textContent).toBe("The camp isn't running. Start it again, or reopen the link it prints in the terminal. Reload"); // the Reload link sits in the chip
   // Connected, but the panels' last reload failed: a chip says so, and a click tries again.
   rerender(<Header S={camp()} store={store} conn="live" stale refresh={refresh} />);
   expect(screen.queryByRole("status")).toBeNull();

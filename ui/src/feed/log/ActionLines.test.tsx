@@ -9,7 +9,8 @@ import { ActionLines, KEPT } from "./ActionLines.tsx";
 afterEach(cleanup);
 
 const tool = (id: string, name: string, input: string, time?: string): FeedNode => ({ kind: "tool", id, who: "Scribe", tool: name, input, ...(time ? { time } : {}) });
-const lines = () => [...document.querySelectorAll(".lg-act:not(.lg-more)")].map((l) => [...l.children].map((c) => c.textContent));
+// Each line as [verb, what, when]: the catalog's tool line holds the verb and what, the tail the time.
+const lines = () => [...document.querySelectorAll(".lg-act")].map((l) => [l.querySelector(".pc-toolline b")?.textContent, l.querySelector(".pc-toolline code")?.textContent, l.querySelector(".lg-tail")?.textContent]);
 const view = (n: FeedNode) => <span>today's {n.kind}</span>;
 
 test("each call is a line of verb, what and when; the verb is the sort of call, and a call with no time leaves the tail empty", () => {

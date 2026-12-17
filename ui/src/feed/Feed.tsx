@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { crewNow, cx, handleFor, leadName, nameNow } from "../utils/format.ts";
-import { Button, Chip, LinkButton, Pill } from "../parts/parts.tsx";
+import { Button, Chip, EmptyState, LinkButton, Pill } from "../parts/parts.tsx";
 import { OutpostSystem } from "../components/OutpostSystem.tsx";
 import { motionOK } from "../utils/motion.ts";
 import { MergedWork } from "./context/MergedWork.tsx";
@@ -174,11 +174,13 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
         <div className="empty-feed">
           {/* The camp at rest: the camp's crew circling the Quartermaster, taking turns with a quest. Outside a project, the orbits are empty. */}
           <OutpostSystem crew={plain ? [] : inRotation()} />
-          <h2>{plain ? "Ask anything" : view.kind === "new" ? "A new conversation" : `The ${w("camp")} is quiet`}</h2>
-          <div>{waiting ?? `Send the ${leadName()} on ${an("expedition")}. You'll approve the plan before anyone leaves ${w("camp")}, then watch the ${w("crew")} work here.`}</div>
-          <div className="examples">
-            {(plain ? plainExamples() : examples()).map((text) => <Button key={text} className="example" onClick={() => onExample(text)}>{text}</Button>)}
-          </div>
+          {/* The catalog's EmptyState: a title, the one sentence, and what you could ask, each an outlined Button. */}
+          <EmptyState title={plain ? "Ask anything" : view.kind === "new" ? "A new conversation" : `The ${w("camp")} is quiet`}
+            action={<div className="examples">
+              {(plain ? plainExamples() : examples()).map((text) => <Button key={text} className="example" onClick={() => onExample(text)}>{text}</Button>)}
+            </div>}>
+            {waiting ?? `Send the ${leadName()} on ${an("expedition")}. You'll approve the plan before anyone leaves ${w("camp")}, then watch the ${w("crew")} work here.`}
+          </EmptyState>
         </div>
       ) : <>{view.kind === "all" && older.more && (
         <div className="meta feed-older" role="status">

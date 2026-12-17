@@ -234,7 +234,10 @@ export function LayoutFrame({ layout, onChange, stateOf: asked = shownState, chi
                 : <div className="zone-line drag" role="separator" tabIndex={0} aria-orientation={split.dir === "row" ? "vertical" : "horizontal"}
                     aria-label={owner === "pair" ? "Resize these zones" : "Resize this zone"} title={owner === "pair" ? "Drag to resize. Double-click to set both back." : "Drag to resize. Double-click to set it back."}
                     onPointerDown={(ev) => startDrag(ev, split, before, item, before === filler, item === filler, ctx)} onKeyDown={(ev) => onKey(ev, split, before, item, ctx)}
-                    onDoubleClick={() => onChange(owner === "a" ? resetOne(layout, before.id) : owner === "b" ? resetOne(layout, item.id) : resetPair(layout, before.id, item.id))} />)}
+                    onDoubleClick={() => onChange(owner === "a" ? resetOne(layout, before.id) : owner === "b" ? resetOne(layout, item.id) : resetPair(layout, before.id, item.id))}>
+                    {/* The catalog's split pane marks its handle with a small grip, so a line you can drag can be found. */}
+                    <span className="pc-pane__grip" aria-hidden="true" />
+                  </div>)}
               {item.kind === "split" ? draw(item, flex, false) : (
                 <div className={cx("zone", collapsed(item) && "collapsed", moving[item.id]?.kind === "in" && "entering", moving[item.id]?.kind === "out" && "leaving")}
                   data-edge={edgeOf(i, shown.length, shared[0], shared.at(-1))} data-zone={item.id} data-part={item.part ?? "empty"} data-in={split.dir} style={flex}>

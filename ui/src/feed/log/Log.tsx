@@ -2,8 +2,7 @@
 // the lead's own stretches of tool calls are aligned rows, gathered under one head; an approved
 // plan is that head ("1 of 3 done"), and its steps nobody has been sent on yet are rows at
 // the foot, with the run's total once it's over. The files a run wrote are one Result box under
-// everything. Inside an open step, a stretch of tool calls is the step's action lines, and one
-// that's on a page in the browser keeps the browsing row under it. Whatever has no form of its
+// everything. What an open step holds is drawn by stepItems, below. Whatever has no form of its
 // own here (messages, approvals, notices, a run in the feed's own list…) is handed back to
 // `view`, which draws it (NodeView, in Nodes.tsx). The list and its head are the catalog's PlanList:
 // with a plan through ../PlanList.tsx, which knows the plan's views, and without one as it is.
@@ -18,10 +17,10 @@ import { condense, type Shown, type StepsNode } from "../condense.ts";
 import { PlanList } from "../PlanList.tsx";
 import { RunOf } from "../context/RunOf.tsx";
 import { PlanSteps } from "../context/PlanSteps.tsx";
-import type { FeedNode, PlanNode, PlanStep, QuestNode, StepState } from "../reducer.ts";
+import type { ExpNode, FeedNode, PlanNode, PlanStep, QuestNode, StepState } from "../reducer.ts";
+import { said } from "../said.tsx";
 import { ActionLines } from "./ActionLines.tsx";
 import { FileLine } from "./FileLine.tsx";
-import { InStep } from "./InStep.tsx";
 import { OwnRow, whoOf } from "./OwnRow.tsx";
 import { ResultBox } from "./ResultBox.tsx";
 import { Row } from "./Row.tsx";
@@ -77,18 +76,25 @@ function browsingUnder(steps: StepsNode, running: boolean): ReactNode {
   return on && <BrowsingRow tab={on.tab} who={on.who} running={running} />;
 }
 
-export function Log({ nodes, live, view }: { nodes: FeedNode[]; live?: boolean; view: View }) {
-  const run = useContext(RunOf);
-  const inStep = useContext(InStep);
+// What an open step's row holds, each item on its own, for the row to set one under another
+// (LogRow.tsx): a stretch of tool calls is the step's action lines (and the browsing row under them
+// when it's on a page), a file is the line of the call that wrote it, and a message is the
+// catalog's Message itself, so the row's rail runs down into its ring. Anything else is `view`'s.
+export function stepItems(nodes: FeedNode[], live: boolean, view: View, run: ExpNode | null): ReactNode[] {
   const shown = condense(nodes);
   const newest = shown.at(-1);
-  // Inside a step, a file is the line of the call that wrote it.
-  if (inStep) return <>{shown.map((n) => (
+  return shown.map((n) => (n.kind === "msg" ? said(n) : (
     <ItemBoundary key={n.id}>
-      {n.kind === "steps" ? <><ActionLines nodes={n.nodes} now={live && n === newest} view={view} />{browsingUnder(n, !!live && n === newest)}</>
+      {n.kind === "steps" ? <><ActionLines nodes={n.nodes} now={live && n === newest} view={view} />{browsingUnder(n, live && n === newest)}</>
         : n.kind === "file" && run ? <FileLine file={n} /> : view(n)}
     </ItemBoundary>
-  ))}</>;
+  )));
+}
+
+export function Log({ nodes, live, view }: { nodes: FeedNode[]; live?: boolean; view: View }) {
+  const run = useContext(RunOf);
+  const shown = condense(nodes);
+  const newest = shown.at(-1);
 
   // A run's files are its Result box, so at the top of the run they aren't drawn again where they were written.
   const drawn = run ? shown.filter((n) => n.kind !== "file") : shown;
