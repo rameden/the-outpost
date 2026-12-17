@@ -633,7 +633,9 @@ export async function runAgent(
       ?? (otherModel(m) ? PROVIDER_CAPS[otherModel(m)!.provider]?.maxOutput ?? 8_192 : MAX_TOKENS);
     return maxOut <= Math.floor(ctx * 0.3) ? maxOut : Math.floor(ctx * 0.25);
   };
-  const keepInContext = async () => {
+  // true: Stop was pressed while it waited (on a PreCompact hook, or on the summary), and the
+  // transcript is as it was before it began.
+  const keepInContext = async (): Promise<boolean> => {
     const share = compactAt();
     const ctx = contextOf(model);
     const reserve = reserveOf(model, ctx);
@@ -644,7 +646,7 @@ export async function runAgent(
     // Optional compaction is off (compactAt: 0): skip pruning/summarisation, but still spill
     // oversized tool results when the request exceeds context minus response reserve.
     if (!share) {
-      if (!overHard) return;
+      if (!overHard) return false;
       const fixedPart = size - tokensOf(messages);
       const step = spillToolResults(messages, Math.max(0, hardLimit - fixedPart), { spillAs: spec.id });
       if (step.spilled) {
@@ -656,21 +658,24 @@ export async function runAgent(
         saveRun();
         notice(`📦 Saved ${step.spilled} large tool result${step.spilled === 1 ? "" : "s"} to file to stay within ${spec.name}'s context window.`);
       }
-      return;
+      return false;
     }
 
     const limit = Math.min(Math.floor(ctx * share), hardLimit);
     // Bypass the 15% hysteresis whenever the request is at or over the hard ceiling.
-    if (size < limit || (compactedAt && size < compactedAt * 1.15 && !overHard)) return;
+    if (size < limit || (compactedAt && size < compactedAt * 1.15 && !overHard)) return false;
     const fixedPart = size - tokensOf(messages); // the system prompt and the tools: not for compacting
     const msgLimit = overHard ? Math.max(0, hardLimit - fixedPart) : Math.max(1_000, limit - fixedPart);
     const project = currentProjectId();
     // The PreCompact hooks of the folders this run has worked in: what they say is for the summary to keep.
+    // (A hook is ended by Stop itself, hooks.service.ts; the summary's request by the signal it's asked with.)
     const keep = await preCompactHooks(currentRunKey(), { who: me, depth: me.depth + 1, crew: spec.id }).catch(() => null);
+    if (signal?.aborted) return true;
     const done = await compact(messages, {
-      limit: msgLimit, keep, spillAs: spec.id,
-      summarise: async (system, prompt) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project }),
+      limit: msgLimit, keep, spillAs: spec.id, signal,
+      summarise: async (system, prompt, asking) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project, signal: asking }),
     }).catch(() => null);
+    if (signal?.aborted) return true;
     if (done) {
       messages.splice(0, messages.length, ...done.messages);
       sizer.setMessages(messages);
@@ -685,10 +690,11 @@ export async function runAgent(
         ].filter(Boolean).join(", ") + ".");
     }
     compactedAt = reqTokens();
+    return false;
   };
   const ensureFits = async (): Promise<AgentResult | null> => {
     for (let switches = 0; switches < 3; switches++) {
-      await keepInContext();
+      if (await keepInContext()) return finish("stopped", stoppedWithHandoff());
       const ctx = contextOf(model);
       const reserve = reserveOf(model, ctx);
       const hardLimit = ctx - reserve;

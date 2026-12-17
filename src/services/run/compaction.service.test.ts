@@ -189,3 +189,46 @@ test("spilling prioritizes non-kept tools before submit_plan/remember, omits med
   const tightBlocks = tight.messages[2].content as any[];
   assert.ok(tightBlocks.some((b) => /saved at camp\/spill\/artificer__/.test(String(b.content)) && !String(b.content).includes("\nPreview:\n")));
 });
+
+// ---------- Stop while the summary is being written ----------
+// A transcript whose middle has to be summarised: the replies are long, and nothing of them can be cleared.
+const longTalk = () => {
+  const messages: any[] = [{ role: "user", content: "Audit the whole repo." }];
+  for (let i = 1; i <= 8; i++) {
+    messages.push({ role: "assistant", content: [{ type: "text", text: `Turn ${i}: ` + "n".repeat(4_000) }, use(`s${i}`, "read_file", { path: `f${i}.ts` })] });
+    messages.push({ role: "user", content: [res(`s${i}`, `small-${i}`)] });
+  }
+  return messages;
+};
+
+test("Stop while the summary is being written ends the wait at once and ends the summariser's request", async () => {
+  const messages = longTalk(), was = structuredClone(messages);
+  const c = new AbortController();
+  let asking: AbortSignal | undefined;
+  const started = Date.now();
+  const going = compact(messages, { limit: 4_000, signal: c.signal, summarise: (_system, _prompt, signal) => { asking = signal; setTimeout(() => c.abort(), 30); return new Promise<string>(() => {}); } });
+  const outcome = await Promise.race([going.then(() => "compacted", () => "stopped"), new Promise<string>((ok) => setTimeout(() => ok("still waiting"), 2_000))]);
+  assert.equal(outcome, "stopped", "not the notes put together without a model: the transcript is left alone");
+  assert.ok(Date.now() - started < 1_000);
+  assert.ok(asking, "the summariser is handed a signal");
+  assert.equal(asking!.aborted, true, "and it fired");
+  assert.deepEqual(messages, was);
+});
+
+test("Stop already pressed: nothing is asked and nothing is made smaller", async () => {
+  let asked = 0;
+  await assert.rejects(compact(longTalk(), { limit: 4_000, signal: AbortSignal.abort(), summarise: async () => { asked++; return SUMMARY; } }));
+  assert.equal(asked, 0);
+});
+
+test("a summariser that stalls has its request ended too, and the notes are put together without it", async () => {
+  let asking: AbortSignal | undefined;
+  const done = await compact(longTalk(), { limit: 4_000, timeoutMs: 30, summarise: (_system, _prompt, signal) => { asking = signal; return new Promise<string>(() => {}); } });
+  assert.ok(done?.fallback);
+  assert.equal(asking?.aborted, true);
+});
+
+test("a summary that arrives is used, with no signal given at all", async () => {
+  const done = await compact(longTalk(), { limit: 4_000, summarise: async () => SUMMARY });
+  assert.ok(done && done.summarised > 0 && !done.fallback);
+});
