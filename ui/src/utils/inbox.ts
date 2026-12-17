@@ -60,11 +60,11 @@ export const briefOnly = (lines: BriefLine[], needs: Need[]) => lines.filter((l)
 
 // ---------- Who a report is from ----------
 // A report's heading ends with what wrote it: a scheduled job's id ("morning-brief", or
-// "nightly-tidy (failed)") or a few words of its own ("Skills archived (…)"). Shown by name: the
+// "nightly-tidy (failed)", "(cut off)", "(ran out of turns)"…) or a few words of its own ("Skills archived (…)"). Shown by name: the
 // one the app gives it where it has one, otherwise the id tidied into words ("Nightly tidy").
 const NAMED: Record<string, string> = { "morning-brief": "Morning brief" };
 export function reportName(from: string): string {
-  const [, id = from, tail = ""] = /^(.*?)( \(failed\))?$/.exec(from) ?? [];
+  const [, id = from, tail = ""] = /^(.*?)( \((?:failed|cut off|ran out of turns|over budget|refused)\))?$/.exec(from) ?? [];
   if (NAMED[id]) return NAMED[id] + tail;
   if (!/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(id)) return from; // not an id: it's already words
   const words = id.replace(/[-_]+/g, " ");

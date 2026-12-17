@@ -8,6 +8,7 @@ import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, 
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
+import type { AgentResult } from "../run/agent.service.js";
 import { PRIVATE_FILE, makeStateDir, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { changingJobs, giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
@@ -331,6 +332,20 @@ export function handBackLeftSlot(): boolean {
 // What a run that was stopped says. The outpost closing isn't you stopping it: that run comes back.
 const stoppedNote = () => (campClosing() ? "cut off: the outpost closed. It runs again when the outpost is back up." : "stopped by you");
 
+// A run that didn't finish its job: what its inbox entry is headed (after the job's name) and the
+// line it opens with. What it did say comes below, but isn't its report: the next run isn't given
+// it as "what you reported last time", and a watch job looks at the same change again.
+// (stopped is handled apart, and error goes the way of a run that threw.)
+const UNFINISHED: Record<Exclude<AgentResult["status"], "done" | "stopped" | "error">, { heading: string; why: string }> = {
+  out_of_turns: { heading: "ran out of turns", why: "The run used all its turns before it finished." },
+  over_budget: { heading: "over budget", why: "The run reached its budget before it finished." },
+  refused: { heading: "refused", why: "The model declined the request." },
+  cut_off: { heading: "cut off", why: "The model reached its token limit before it finished." },
+};
+
+// What runJob runs a job's task with. A seam for the tests, which stand in a result for it.
+export const jobRunner = { runExpedition };
+
 // asked: you started this run yourself ("Run now", or by name from the terminal). A run you asked
 // for always happens; only a run that came due on its own can be skipped as having nothing to see.
 // claimed: the job was handed out by claimJob, which has already stamped lastRun (so the next run
@@ -357,7 +372,8 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     emit({ type: "job", name: job.name, outcome: "quiet" });
     return;
   }
-  // The run ended well: what the job watches has been looked at up to when it started.
+  // The run ended well (it finished, and reported or said there was nothing new; or its script
+  // skipped): what the job watches has been looked at up to when it started. Nothing else writes it.
   const seen = job.watch?.length ? { seenUpTo: started.toISOString() } : {};
   const quiet = () => {
     if (job.watch?.length) updateJob(job.name, seen);
@@ -408,7 +424,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       fileConversation(runId, job.project);
       autoTitle(runId, `${job.name} (scheduled job)`);
     }
-    const result = await runExpedition(jobBrief(job, { scriptOutput, context: jobContext(job), ...(carried ? { continues: { reported: carried.reported } } : {}) }), {
+    const result = await jobRunner.runExpedition(jobBrief(job, { scriptOutput, context: jobContext(job), ...(carried ? { continues: { reported: carried.reported } } : {}) }), {
       job: job.name, displayTask: job.task, signal, id: runId, unattended: true,
       ...(same ? { inConversation: true, by: `job:${job.name}`, ...(carried ? { replyTo: carried.replyTo } : {}) } : {}),
       ...(job.project ? { project: job.project } : {}),
@@ -420,6 +436,16 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     if (result.status === "stopped") {
       emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
       return; // a half-finished run isn't a report
+    }
+    // Only a run that finished is a report (or a quiet run). One that failed goes the way of a
+    // run that threw: the same "(failed)" entry, and the same allowance for being out of usage.
+    if (result.status === "error") throw new Error(result.text.trim() || "The run failed.");
+    if (result.status !== "done") {
+      const { heading, why } = UNFINISHED[result.status];
+      const said = result.text.trim();
+      toInbox(`${dateTime(started)} · ${job.name} (${heading})`, said ? `${why} This isn't its report.\n\nWhat it said:\n\n${said}` : why);
+      emit({ type: "job", name: job.name, outcome: "failed", text: why });
+      return;
     }
     if (isQuiet(result.text)) {
       quiet();
