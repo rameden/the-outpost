@@ -151,14 +151,16 @@ test("an issue that can't be started is tried on three looks, then given up on a
   board = [issue("ENG-1", OLD, day(2)), issue("ENG-2", OLD, day(3))];
   const tried: string[] = [], looks: { started: string[]; error?: string; cursor?: string; had: string[] }[] = [];
   const failing = async (i: { id: string }) => { tried.push(i.id); if (i.id === "ENG-1") throw new Error("no such project"); };
-  for (let n = 0; n < 5; n++) looks.push({ started: await poll(failing), error: kept().lastError, cursor: kept().cursor, had: had() });
+  for (let n = 0; n < 5; n++) looks.push({ started: await poll(failing), error: kept().startError, cursor: kept().cursor, had: had() });
   assert.deepEqual(tried, ["ENG-1", "ENG-2", "ENG-1", "ENG-1"], "three tries in all, and none after");
   assert.deepEqual(looks.map((l) => l.started), [["ENG-2"], [], [], [], []], "the other one starts on the first look, once");
   assert.match(looks[0].error ?? "", /Couldn't start ENG-1 \(try 1 of 3\): no such project/);
   assert.equal(looks[0].cursor, day(2), "not moved past the one that wasn't handed on");
   assert.deepEqual(looks[0].had, ["ENG-2"]);
   assert.match(looks[1].error ?? "", /try 2 of 3/);
-  assert.match(looks[2].error ?? "", /Gave up on ENG-1 after 3 tries: no such project/);
+  assert.equal(looks[2].error, undefined, "no longer being tried");
+  assert.deepEqual(kept().gaveUp?.map((g) => [g.id, g.why]), [["ENG-1", "no such project"]], "what it gave up on stays on its card");
+  assert.equal(kept().lastError, undefined, "which isn't a source that couldn't be read");
   assert.equal(looks[2].cursor, day(3), "the cursor is let go");
   assert.equal(looks[4].error, undefined);
   assert.equal(kept().tries, undefined);
@@ -305,6 +307,14 @@ test("GitHub triggers are due every minute; Jira and Linear every five", () => {
   assert.equal(pollDue({ name: "l", kind: "linear", lastPoll: ago(2 * 60_000) } as any, at), false);
 });
 
+test("a trigger last looked at 'later than now' (the clock was set back) is due, not silent until the clock catches up", () => {
+  const at = Date.parse("2026-12-16T12:00:00.000Z");
+  const ahead = new Date(at + 60 * 60_000).toISOString();
+  assert.equal(pollDue({ name: "gh", kind: "github-issue", lastPoll: ahead } as any, at), true);
+  assert.equal(pollDue({ name: "j", kind: "jira", lastPoll: ahead } as any, at), true);
+  assert.equal(pollDue({ name: "j", kind: "jira", lastPoll: "not a time" } as any, at), true, "nor does a lastPoll that can't be read");
+});
+
 test("a trigger whose source fails backs off, up to half an hour, and a good read puts it back to every minute", async () => {
   saveTriggers([{ name: "down", kind: "github-issue", link: "gone", label: "outpost", task: "Fix it.", enabled: true, created: day(1) } as any]);
   const waits: number[] = [];
@@ -350,11 +360,12 @@ test("U5: an item whose start throws isn't seen: the card says so, and a later l
   await look(async () => { calls++; throw new Error("the queue is full"); });
   assert.equal(calls, 1);
   assert.deepEqual(kept().seen ?? [], [], "not seen: it never started");
-  assert.match(kept().lastError ?? "", /Couldn't start APP-1 \(try 1 of 3\): the queue is full/);
+  assert.match(kept().startError ?? "", /Couldn't start APP-1 \(try 1 of 3\): the queue is full/);
+  assert.equal(kept().lastError, undefined, "Jira was read: that's not a check that failed");
   assert.deepEqual(await look(async () => { calls++; }), ["APP-1"], "tried again, and started");
   assert.equal(calls, 2);
   assert.deepEqual(kept().seen, ["APP-1"]);
-  assert.equal(kept().lastError, undefined);
+  assert.equal(kept().startError, undefined);
   assert.equal(kept().tries, undefined);
   assert.deepEqual(await look(async () => { calls++; }), [], "and never twice");
   assert.equal(calls, 2);
@@ -367,10 +378,55 @@ test("U5: an item that never starts is given up on after a few tries, and said",
   const hand = async (i: { id: string }) => { handed.push(i.id); if (i.id === "APP-2") throw new Error("no"); };
   for (let n = 0; n < MAX_TRIES; n++) await look(hand);
   assert.deepEqual(handed, ["APP-2", "APP-3", "APP-2", "APP-2"], "the one that starts isn't held up by the one that doesn't");
-  assert.match(kept().lastError ?? "", /Gave up on APP-2 after 3 tries: no/);
+  assert.deepEqual(kept().gaveUp?.map((g) => [g.id, g.why]), [["APP-2", "no"]]);
   assert.ok(kept().seen?.includes("APP-2"), "given up on: it isn't tried every minute for ever");
   await look(hand);
   assert.equal(handed.length, 4);
+});
+
+test("what a trigger gave up on stays on its card until you clear it or turn it back on, and is said in the feed", async () => {
+  const { onEvent } = await import("../run/events.service.ts");
+  const { clearGaveUp } = await import("./triggers.service.ts");
+  const notices: string[] = [];
+  const off = onEvent((e) => { if (e.type === "notice") notices.push(e.text); });
+  try {
+    jira();
+    tickets = [{ id: "APP-4" }];
+    const hand = async (i: { id: string }) => { if (i.id === "APP-4") throw new Error("the worktree couldn't be made"); };
+    for (let n = 0; n < MAX_TRIES; n++) await look(hand);
+    assert.equal(notices.length, 1, "said once, when it gives up");
+    assert.match(notices[0], /tickets couldn't start APP-4 .*after 3 tries.*the worktree couldn't be made/);
+    // Later looks find nothing new, and nothing fails: it's still there.
+    for (let n = 0; n < 3; n++) await look(hand);
+    const g = kept().gaveUp ?? [];
+    assert.deepEqual(g.map((x) => [x.id, x.title, x.why]), [["APP-4", "APP-4", "the worktree couldn't be made"]]);
+    assert.ok(Date.parse(g[0].at) > 0, "with when");
+    assert.equal(kept().lastError, undefined);
+    // A source that can't be read is a different line, and its clearing leaves this one alone.
+    jiraDown = true; await look(hand);
+    assert.match(kept().lastError ?? "", /Jira didn't answer/);
+    jiraDown = false; await look(hand);
+    assert.equal(kept().lastError, undefined);
+    assert.equal(kept().gaveUp?.length, 1);
+    // A second one goes on top; only the latest few are kept.
+    tickets = Array.from({ length: 7 }, (_, k) => ({ id: `BAD-${k}` }));
+    const bad = async () => { throw new Error("no"); };
+    for (let n = 0; n < 3 * MAX_TRIES; n++) await look(bad);
+    assert.equal(kept().gaveUp?.length, 5);
+    assert.equal(kept().gaveUp?.[0].id, "BAD-6", "newest first");
+    // Cleared from the card…
+    assert.equal(clearGaveUp("tickets"), true);
+    assert.equal(kept().gaveUp, undefined);
+    assert.equal(clearGaveUp("nobody"), false);
+    // …or by turning it off and on.
+    tickets = [{ id: "APP-5" }];
+    for (let n = 0; n < MAX_TRIES; n++) await look(bad);
+    assert.equal(kept().gaveUp?.length, 1);
+    setTriggerEnabled("tickets", false);
+    assert.equal(kept().gaveUp?.length, 1, "still there while it's off");
+    setTriggerEnabled("tickets", true);
+    assert.equal(kept().gaveUp, undefined);
+  } finally { off(); }
 });
 
 test("UW1: an item still there isn't forgotten, however many newer ones have come and gone", async () => {

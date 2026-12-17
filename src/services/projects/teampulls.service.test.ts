@@ -26,23 +26,41 @@ const answer = () => ({ data: { viewer: { login: "me" }, search: { nodes: [{
 }] } } });
 const MIN = 60_000;
 
+// The wait is measured on a clock that doesn't jump (Backoff); here it's moved by hand, beside the wall clock each read is given.
+let mono = 0;
+T.teamBackoff.clock = () => mono;
+
 test("while GitHub fails, the team's list waits before asking again, honours a rate limit's reset, and asks at once after an answer", async () => {
   const t0 = Date.parse("2026-12-16T10:00:00Z");
+  const at = (ms: number) => { mono = ms; return new Date(t0 + ms); };
   let asked = 0;
   const down: Fetcher = async () => { asked++; throw new Error("gh: connection refused"); };
-  await Promise.all([T.checkTeamPulls(down, new Date(t0)), T.checkTeamPulls(down, new Date(t0))]);
+  await Promise.all([T.checkTeamPulls(down, at(0)), T.checkTeamPulls(down, at(0))]);
   assert.equal(asked, 1, "one question for callers at once");
-  assert.equal((await T.checkTeamPulls(down, new Date(t0 + MIN))).error, "gh: connection refused", "told what was known");
+  assert.equal((await T.checkTeamPulls(down, at(MIN))).error, "gh: connection refused", "told what was known");
   assert.equal(asked, 1, "not asked during the wait");
   const limited: Fetcher = async () => { asked++; throw Object.assign(new Error("API rate limit exceeded"), { retryAt: t0 + 50 * MIN }); };
-  await T.checkTeamPulls(limited, new Date(t0 + 2 * MIN));
+  await T.checkTeamPulls(limited, at(2 * MIN));
   assert.equal(asked, 2);
-  await T.checkTeamPulls(limited, new Date(t0 + 49 * MIN));
+  await T.checkTeamPulls(limited, at(49 * MIN));
   assert.equal(asked, 2, "not before GitHub's reset");
-  const up = await T.checkTeamPulls(async () => answer(), new Date(t0 + 50 * MIN));
+  const up = await T.checkTeamPulls(async () => answer(), at(50 * MIN));
   assert.equal(up.error, undefined);
   assert.equal(up.pulls.length, 1);
-  assert.equal(T.teamBackoff.waiting(t0 + 50 * MIN), 0, "an answer ends the wait");
+  assert.equal(T.teamBackoff.waiting(), 0, "an answer ends the wait");
+});
+
+test("a clock set back doesn't hold the team's list for the size of the jump", async () => {
+  T.teamBackoff.succeeded();
+  const t0 = Date.parse("2026-12-16T08:00:00Z");
+  let asked = 0;
+  const down: Fetcher = async () => { asked++; throw new Error("gh: connection refused"); };
+  mono = 1000 * MIN;
+  await T.checkTeamPulls(down, new Date(t0));
+  mono += 2 * MIN;
+  await T.checkTeamPulls(down, new Date(t0 - 60 * MIN));
+  assert.equal(asked, 2, "two minutes on, though the wall clock went back an hour");
+  T.teamBackoff.succeeded();
 });
 
 test("a read of the team's list that changes nothing writes nothing", async () => {

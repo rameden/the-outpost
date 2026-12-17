@@ -480,7 +480,7 @@ let reading: Promise<Pulls> | null = null;
 export function checkPulls(fetcher: Fetcher = ghFetcher, now = new Date()): Promise<Pulls> {
   return (reading ??= (async () => {
     const before = pulls();
-    if (pullsBackoff.waiting(now.getTime())) return before;
+    if (pullsBackoff.waiting()) return before;
     try {
       const repos = await linkedRepositories();
       if (!repos.size) return savePulls({ fetched: now.toISOString(), login: before.login, pulls: [] }, before);
@@ -493,7 +493,7 @@ export function checkPulls(fetcher: Fetcher = ghFetcher, now = new Date()): Prom
       pullsBackoff.succeeded();
       return savePulls({ fetched: now.toISOString(), login: me, pulls: list }, before);
     } catch (e: any) {
-      pullsBackoff.failed(now.getTime(), e?.retryAt);
+      pullsBackoff.failed(e?.retryAt, now.getTime());
       return savePulls({ ...before, error: String(e?.message ?? e).slice(0, 300) }, before);
     }
   })().finally(() => { reading = null; }));

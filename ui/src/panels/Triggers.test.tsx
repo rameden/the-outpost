@@ -25,3 +25,15 @@ test("a trigger that has had to forget its oldest issues says from when", () => 
   render(<Triggers S={S({ ...trigger({ label: "agent" }), floor: "2026-01-01T00:04:00.000Z" } as ReturnType<typeof trigger>)} refresh={() => {}} />);
   screen.getByText(/one made before .* no longer starts work if it comes to match later\./);
 });
+
+test("an item that couldn't be started says so, apart from a check that failed, and what was given up on stays until cleared", () => {
+  const t = { ...trigger(), kind: "jira", startError: "Couldn't start APP-1 (try 1 of 3): the queue is full",
+    gaveUp: [{ id: "APP-2", title: "Login broken", url: "https://x.atlassian.net/browse/APP-2", at: "2026-12-16T09:00:00.000Z", why: "no worktree could be made" }] };
+  render(<Triggers S={S(t as ReturnType<typeof trigger>)} refresh={() => {}} />);
+  screen.getByText("Couldn't start APP-1 (try 1 of 3): the queue is full");
+  screen.getByText("Couldn't be started, and no longer tried:");
+  expect(screen.getByRole("link", { name: "APP-2" }).getAttribute("href")).toBe("https://x.atlassian.net/browse/APP-2");
+  screen.getByText(/\(Login broken\), .*: no worktree could be made/);
+  screen.getByRole("button", { name: "Clear" });
+  expect(screen.queryByText(/Last check failed/)).toBeNull();
+});
