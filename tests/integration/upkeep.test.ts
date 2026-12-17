@@ -14,7 +14,7 @@ const { scheduleJob, loadJobs, saveJobs, JOBS_PATH, nothingChanged } = await imp
 const { isQuiet, runJob } = await import("../../src/services/jobs/scheduler.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const settings = await import("../../src/services/outposts/settings.service.ts");
-const { OpJournal, pruneJournals, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("../../src/services/run/oplog.service.ts");
+const { OpJournal, pruneJournals, upTime, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("../../src/services/run/oplog.service.ts");
 const auto = await import("../../src/services/routing/autoroute.service.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
 after(() => rl.close());
@@ -244,15 +244,16 @@ test("journals: one whose latest run broke off part-way is kept however old, and
   assert.equal(pruneJournals().files, 1);
 });
 
-test("journals: a run that broke off before changing anything leaves nothing to keep; a run still going is never touched", () => {
+test("journals: a run that broke off before changing anything leaves nothing to keep after the keeping time; a run still going is never touched", () => {
   ran("t4:scribe", "exp6:1", "broke off", false);
   const going = ran("t5:scribe", "exp7:1", "going", false);
   mkdirSync(OPS_DIR, { recursive: true });
   writeFileSync(`${OPS_DIR}/notes.txt`, "not a journal");
   writeFileSync(journalOf("t6:warden"), '{"kind":"run_start","run":"exp8:1","at":1}\n{"kind":"started","run":"exp8:1","op":"op_1","tool":"bash","at":2}\n{"kind":"do'); // died mid-line, mid-change
   for (const f of readdirSync(OPS_DIR)) aged(`${OPS_DIR}/${f}`, OLD);
-  assert.equal(pruneJournals().files, 1);
-  assert.deepEqual(readdirSync(OPS_DIR).sort(), ["notes.txt", "t5_scribe.jsonl", "t6_warden.jsonl"]);
+  assert.equal(pruneJournals().files, 0, "it can still be picked up (its transcript): it waits the keeping time on the outpost's clock");
+  assert.equal(pruneJournals(Date.now(), upTime() + OLD * DAY).files, 1);
+  assert.deepEqual(readdirSync(OPS_DIR).filter((f) => !f.startsWith(".")).sort(), ["notes.txt", "t5_scribe.jsonl", "t6_warden.jsonl"]);
   going.end();
   aged(journalOf("t5:scribe"), OLD);
   assert.equal(pruneJournals().files, 1);
@@ -268,7 +269,7 @@ test("journals: they're looked for as a run begins, without being asked", () => 
     aged(journalOf("old:scout"), OLD);
     aged(journalOf("open:scout"), OLD);
     ran("new:scout", "e3:1", "ended");
-    assert.deepEqual(readdirSync(OPS_DIR).sort(), ["new_scout.jsonl", "open_scout.jsonl"]);
+    assert.deepEqual(readdirSync(OPS_DIR).filter((f) => f.endsWith(".jsonl")).sort(), ["new_scout.jsonl", "open_scout.jsonl"]);
   });
 });
 
