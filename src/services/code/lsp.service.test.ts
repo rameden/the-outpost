@@ -340,6 +340,22 @@ test("a file many import: only so many importers are opened", () => {
   assert.equal(lsp.importersOf(at("a.ts"), realpathSync.native(link.path)).length, 8);
 });
 
+test("importers are found when listing the folder takes longer than the budget, or the clock runs out", () => {
+  // A slow listing (a big repository, a busy machine) once used up the budget before a file was read,
+  // and the edit was checked with no importers at all.
+  const { link, at } = folder({ "a.ts": "export const a = 1;\n", "b.ts": 'import { a } from "./a";\n', "c.ts": "export const c = 1;\n" });
+  const bin = join(link.path, ".bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), "#!/bin/sh\nsleep 0.3\nexit 1\n", { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try { assert.deepEqual(lsp.importersOf(at("a.ts"), realpathSync.native(link.path), 100), [at("b.ts")]); }
+  finally { process.env.PATH = path; }
+  // And with no time at all, the nearest files are still read.
+  const other = folder({ "a.ts": "export const a = 1;\n", "b.ts": 'import { a } from "./a";\n' });
+  assert.deepEqual(lsp.importersOf(other.at("a.ts"), realpathSync.native(other.link.path), 0), [other.at("b.ts")]);
+});
+
 test("an importer's errors that come after the edited file's are still waited for, within the budget", async () => {
   process.env.STUB_LSP_IMPORTER_DELAY_MS = "200"; // (under the stub's noNewsMs, well over its quietMs)
   try {
