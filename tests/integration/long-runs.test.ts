@@ -390,7 +390,7 @@ test("a long run is compacted before it outgrows the context: summary in, prompt
   const r = await withExpedition({ id: "c1", thread: "t-compact" }, () => runAgent(specWith([reader, plan]) as any, "Port the billing module", { plain: true }));
   assert.equal(r.status, "done");
   assert.ok(summaries >= 1, "the summariser was asked");
-  assert.match(notices(), /🗜️ .*made smaller.*replaced by a summary/);
+  assert.match(notices(), /made smaller.*replaced by a summary/);
   const main = mainRequests();
   for (const s of main) assertWellFormed(s.body.messages, "every request");
   const sizes = main.map((s) => JSON.stringify(s.body.messages).length);

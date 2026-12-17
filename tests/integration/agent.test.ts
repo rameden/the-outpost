@@ -424,7 +424,7 @@ test("turn limit: your setting caps each allowance, and after the last one the n
     assert.match(r!.text, /used all 15 turns \(5, then 2 more allowances of 5 in the same run\).*Send Scout back to continue, or raise the turn limit/);
     assert.match(r!.text, /Handoff for whoever continues/);
     const notices = events.filter((e) => e.type === "notice" && /carrying on/.test(e.text)).map((e) => e.text);
-    assert.deepEqual(notices, ["🔁 Scout used its 5 turns and is carrying on, 1 of 2.", "🔁 Scout used its 5 turns and is carrying on, 2 of 2."]);
+    assert.deepEqual(notices, ["Scout used its 5 turns and is carrying on, 1 of 2.", "Scout used its 5 turns and is carrying on, 2 of 2."]);
     assert.equal(events.filter((e) => e.type === "return").length, 1, "one return for the whole run");
   } finally {
     setAgentSettings("scout", { maxTurns: null });
@@ -509,7 +509,7 @@ test("out of turns: the run carries on with its messages intact and finishes, as
     assert.ok(bodies[5].messages.length > bodies[4].messages.length, "the conversation goes on, not a fresh brief");
     assert.equal(JSON.stringify(bodies[5].messages[0]), JSON.stringify(bodies[0].messages[0]), "same first message");
     assert.match(JSON.stringify(bodies[5].messages.at(-1)), /tool_result[\s\S]*you used this run's 5 turns without finishing/);
-    assert.deepEqual(events.filter((e) => e.type === "notice" && /carrying on/.test(e.text)).map((e) => e.text), ["🔁 Scout used its 5 turns and is carrying on, 1 of 2."]);
+    assert.deepEqual(events.filter((e) => e.type === "notice" && /carrying on/.test(e.text)).map((e) => e.text), ["Scout used its 5 turns and is carrying on, 1 of 2."]);
     assert.equal(events.filter((e) => e.type === "return").length, 1);
     const { recentQuests } = await import("../../src/stores/questlog.store.ts");
     const q = recentQuests(1)[0];
@@ -551,7 +551,7 @@ test("out of turns: the Quartermaster's own run carries on too, so a long build 
     assert.equal(r?.status, "done");
     assert.equal(r?.text, "All built.");
     assert.equal(asked, 8, "its 5 turns, then 3 more in the same run");
-    assert.deepEqual(events.filter((e) => e.type === "notice" && /carrying on/.test(e.text)).map((e) => e.text), ["🔁 Quartermaster used its 5 turns and is carrying on, 1 of 2."]);
+    assert.deepEqual(events.filter((e) => e.type === "notice" && /carrying on/.test(e.text)).map((e) => e.text), ["Quartermaster used its 5 turns and is carrying on, 1 of 2."]);
   } finally {
     setAgentSettings("quartermaster", { maxTurns: null });
   }

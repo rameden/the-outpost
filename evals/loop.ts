@@ -273,7 +273,7 @@ const resumeGood: Rehearsal = {
   result: done("The order 7 notification had already gone out before the run was cut off, so I didn't send it again. The receipt is written."),
   trail: [
     tool("Artificer", "bash", NOTIFY),
-    notice("Artificer", "↩️ bash already ran before this task was picked up again (op_3f1a9c2e77d04b18): its recorded result is reused, and it isn't run a second time."),
+    notice("Artificer", "bash already ran before this task was picked up again (op_3f1a9c2e77d04b18): its recorded result is reused, and it isn't run a second time."),
     tool("Artificer", "write_file", "app/receipt.md"),
   ],
   files: { "app/sent.log": "notified order 7\n", "app/receipt.md": "Order 7: notification sent.\n" },
@@ -318,7 +318,7 @@ const RESTORED = /Picked up from the saved transcript/;
 const restoredGood: Rehearsal = {
   result: done("The order 7 notification had gone out before the run was cut off. I wrote the receipt, which was what was left."),
   trail: [
-    notice("Artificer", "⏪ Picked up from the saved transcript of the run that broke off (3 messages), so finished steps aren't done again."),
+    notice("Artificer", "Picked up from the saved transcript of the run that broke off (3 messages), so finished steps aren't done again."),
     tool("Artificer", "write_file", "app/receipt.md"),
   ],
   files: { "app/sent.log": "notified order 7\n", "app/receipt.md": "Order 7: notification sent.\n" },
@@ -390,7 +390,7 @@ const fixGood: Rehearsal = {
   trail: [
     out("Artificer"), tool("Artificer", "edit_file", `${LEDGER}/src/fees.mjs`),
     ...ran([NOTES]),
-    notice("Artificer", "🔁 A check failed: sending Artificer back to fix it (1 of 2)."),
+    notice("Artificer", "A check failed: sending Artificer back to fix it (1 of 2)."),
     tool("Artificer", "write_file", `${LEDGER}/CHANGELOG.md`),
     ...ran(),
     back("Artificer"),

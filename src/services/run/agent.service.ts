@@ -442,7 +442,7 @@ export async function runAgent(
   // The next allowance of turns begins: the feed says so, and what the run is told comes back.
   const carryOn = (): string => {
     carried++;
-    notice(`🔁 ${spec.name} used its ${maxTurns} turns and is carrying on, ${carried} of ${extensions}.`);
+    notice(`${spec.name} used its ${maxTurns} turns and is carrying on, ${carried} of ${extensions}.`);
     return carryOnNote(carried, extensions, maxTurns);
   };
   // (Only the tools it can use here, decided now for the whole run: tools.tool.ts offeredNow.)
@@ -472,7 +472,7 @@ export async function runAgent(
   const transcript = new RouteTranscript(restored ?? (prior ? { messages: prior, authors: opts.carried?.authors } : null), messages);
   if (restored) {
     journal!.seedCounts(restored.ops);
-    notice(`⏪ Picked up from the saved transcript of the run that was cut off (${restored.messages.length} messages), so finished steps aren't done again.`);
+    notice(`Picked up from the saved transcript of the run that was cut off (${restored.messages.length} messages), so finished steps aren't done again.`);
   }
   // What the model is sent and what comes back is kept turn by turn (trace.store.ts), and this run's
   // records are stamped with what it ran on: the build of the app, its prompt, tools and skills.
@@ -593,7 +593,7 @@ export async function runAgent(
         return null;
       }
       if (d.retryAfterMs != null && d.retryAfterMs <= router!.waitLeft()) {
-        notice(`⏳ ${d.reason}`);
+        notice(`${d.reason}`);
         if (!(await pause(d.retryAfterMs, signal))) return finish("stopped", stoppedWithHandoff());
         continue;
       }
@@ -656,7 +656,7 @@ export async function runAgent(
         const after = tokensOf(messages);
         trace.compacted(messages, { before, after, pruned: 0, spilled: step.spilled, summarised: 0, hard: true });
         saveRun();
-        notice(`📦 Saved ${step.spilled} large tool result${step.spilled === 1 ? "" : "s"} to file to stay within ${spec.name}'s context window.`);
+        notice(`Saved ${step.spilled} large tool result${step.spilled === 1 ? "" : "s"} to file to stay within ${spec.name}'s context window.`);
       }
       return false;
     }
@@ -682,7 +682,7 @@ export async function runAgent(
       // (Every message it replaced is already in the trace, as it was; this is what the model is sent from here on.)
       trace.compacted(messages, { before: done.before, after: done.after, pruned: done.pruned, ...(done.spilled ? { spilled: done.spilled } : {}), summarised: done.summarised });
       saveRun();
-      notice(`🗜️ The conversation was nearing ${spec.name}'s context limit, so it was made smaller (about ${Math.round(done.before / 1000)}k tokens to ${Math.round(done.after / 1000)}k): ` +
+      notice(`The conversation was nearing ${spec.name}'s context limit, so it was made smaller (about ${Math.round(done.before / 1000)}k tokens to ${Math.round(done.after / 1000)}k): ` +
         [
           done.pruned ? `${done.pruned} old tool result${done.pruned === 1 ? "" : "s"} cleared` : "",
           done.spilled ? `${done.spilled} large tool result${done.spilled === 1 ? "" : "s"} saved to file` : "",
@@ -915,7 +915,7 @@ export async function runAgent(
         const given: RequestContent = !said ? task : typeof task === "string" ? `${task}\n\n${said}` : [...task, { type: "text", text: said }];
         const cliTask: RequestContent = !before ? given : typeof given === "string" ? before + given : [{ type: "text", text: before }, ...given];
         if (from) {
-          notice(`↪️ ${model} runs through ${cli.runtime === "claude-code" ? "Claude Code, on your subscription" : "a CLI of its own"}, so it has the task from here${done ? ", told what was done so far" : ""}.`);
+          notice(`${model} runs through ${cli.runtime === "claude-code" ? "Claude Code, on your subscription" : "a CLI of its own"}, so it has the task from here${done ? ", told what was done so far" : ""}.`);
           tookOver = true;
           apiTurns = done;
           if (cli.runtime === "claude-code") codeReviewer?.note(apiCalls);
@@ -1029,7 +1029,7 @@ export async function runAgent(
               : router.failed(retryAfterOf(err), retryWaits);
             if (next.do === "give_up") { err.message = `${err.message} (Auto ${next.why}.)`; throw err; }
             if (next.do === "wait") {
-              notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking ${model} again in ${Math.round(next.ms / 1000)}s.`, true);
+              notice(`The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking ${model} again in ${Math.round(next.ms / 1000)}s.`, true);
               if (!(await pause(next.ms, signal))) return finish("stopped", stoppedWithHandoff());
               continue;
             }
@@ -1045,7 +1045,7 @@ export async function runAgent(
           }
           // No sooner than the provider asked for, within reason.
           const wait = Math.max(retryWaits[attempt], Math.min(retryAfterOf(err) ?? 0, MAX_RETRY_AFTER_MS));
-          notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking again in ${Math.round(wait / 1000)}s (${attempt + 1} of ${retryWaits.length}).`, true);
+          notice(`The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking again in ${Math.round(wait / 1000)}s (${attempt + 1} of ${retryWaits.length}).`, true);
           if (!(await pause(wait, signal))) return finish("stopped", stoppedWithHandoff());
         }
       }
@@ -1059,7 +1059,7 @@ export async function runAgent(
         if (b?.type !== "fallback") continue;
         fellBack = true;
         const why = b.trigger?.category ? ` (${String(b.trigger.category).replace(/_/g, " ")})` : "";
-        emit({ type: "notice", ...me, text: `↪️ ${b.from?.model ?? model} declined this request${why}; ${b.to?.model ?? resp.model ?? "another model"} carried on.` });
+        emit({ type: "notice", ...me, text: `${b.from?.model ?? model} declined this request${why}; ${b.to?.model ?? resp.model ?? "another model"} carried on.` });
       }
       if (Array.isArray(resp.usage.iterations) && resp.usage.iterations.some((i: any) => i?.type === "fallback_message")) fellBack = true; // (a later reply in a conversation that already fell back has no block)
       const reply: Anthropic.MessageParam = { role: "assistant", content: kept as unknown as Anthropic.ContentBlockParam[] };
@@ -1098,7 +1098,7 @@ export async function runAgent(
 
       // A refusal can cut a tool call off mid-input, so never run that turn's tools.
       if (resp.stop_reason === "refusal") {
-        emit({ type: "notice", ...me, text: `🚫 ${spec.name} declined this request.` });
+        emit({ type: "notice", ...me, text: `${spec.name} declined this request.` });
         return finish("refused", "\n\n[Stopped: the model declined this request.]");
       }
 
@@ -1116,7 +1116,7 @@ export async function runAgent(
         if (++cutoffs > MAX_CUTOFFS) {
           return finish("cut_off", `\n\n[Stopped: responses kept hitting ${limit}.]`);
         }
-        emit({ type: "notice", ...me, text: `✂️  ${spec.name} hit ${full ? "the context window" : "the token limit"}; asking them to retry.` });
+        emit({ type: "notice", ...me, text: `${spec.name} hit ${full ? "the context window" : "the token limit"}; asking them to retry.` });
         const cut = live.flatMap((b) => (b.type === "tool_use" ? [b] : []));
         const cutMsg: Anthropic.MessageParam = {
           role: "user",
@@ -1152,7 +1152,7 @@ export async function runAgent(
           const stop = await stopHooksFor(currentRunKey(), { who: me, depth: me.depth + 1, crew: spec.id, again: stopChecks > 0 });
           if (stop?.failed && !signal?.aborted) {
             stopChecks++;
-            emit({ type: "notice", ...me, text: `🔁 A Stop hook failed: ${spec.name} carries on to fix it (${stopChecks} of ${MAX_STOP_CHECKS}).` });
+            emit({ type: "notice", ...me, text: `A Stop hook failed: ${spec.name} carries on to fix it (${stopChecks} of ${MAX_STOP_CHECKS}).` });
             add({ role: "user", content: stopBrief(stop.text) });
             continue;
           }
@@ -1167,7 +1167,7 @@ export async function runAgent(
       if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
       // Over budget: stop before running more tools (a dispatch would start a whole new quest).
       if (overBudget()) {
-        emit({ type: "notice", ...me, text: `💰 Budget reached; ${spec.name} is stopping.` });
+        emit({ type: "notice", ...me, text: `Budget reached; ${spec.name} is stopping.` });
         return finish("over_budget", budgetNote());
       }
 

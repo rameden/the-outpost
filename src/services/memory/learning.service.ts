@@ -282,7 +282,7 @@ export type ReviewResult = ReviewEntry & { proposed: string[] };
 export const reviewNotice = (scope: ReviewScope, out: ReviewOutcome) => {
   const n = out.memory.length + out.skills.length;
   if (n) emit({ type: "notice", who: scope.name, emoji: "🔎", depth: 0,
-    text: `🔎 Learning review of ${scope.name}'s run put ${n === 1 ? "one thing" : `${n} things`} forward for you to approve` +
+    text: `Learning review of ${scope.name}'s run put ${n === 1 ? "one thing" : `${n} things`} forward for you to approve` +
       `${out.skills.length ? ` (a skill: ${out.skills.join(", ")})` : ""}.` });
   if (out.memory.length) emit({ type: "changed", what: "memory" });
 };

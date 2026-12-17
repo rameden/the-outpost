@@ -336,8 +336,8 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
         if (s.subtype === "model_refusal_no_fallback") turnSaw.refused = true;
         const why = s.api_refusal_category ? ` (${String(s.api_refusal_category).replace(/_/g, " ")})` : "";
         r.onNotice?.(s.subtype === "model_refusal_fallback"
-          ? `↪️ ${s.original_model ?? r.model} declined this request${why}; ${s.fallback_model ?? "another model"} carried on.`
-          : `🚫 ${s.original_model ?? r.model} declined this request${why}, and no other model took it up.`);
+          ? `${s.original_model ?? r.model} declined this request${why}; ${s.fallback_model ?? "another model"} carried on.`
+          : `${s.original_model ?? r.model} declined this request${why}, and no other model took it up.`);
       } else if (m.type === "stream_event" && !m.parent_tool_use_id) {
         const ev: any = m.event;
         if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") r.onDelta(ev.delta.text);

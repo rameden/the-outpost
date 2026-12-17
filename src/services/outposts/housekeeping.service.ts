@@ -304,7 +304,7 @@ export const housekeeping: Tool = {
     const answer = (await ask({ kind: "tool", title: `🧹 Clean up: ${found.title}?`, body: `${found.items.join("\n")}\n\n${found.lost}${found.bytes ? `\n\nFrees about ${size(found.bytes)}.` : ""}` })).toLowerCase();
     if (answer !== "y" && answer !== "yes") return say(`The user declined to ${found.title}. Leave it, and carry on with any other steps.`);
     const did = await clean(step as Step);
-    emit({ type: "notice", who: "Housekeeping", emoji: "🧹", depth: 0, text: `🧹 ${did}` });
+    emit({ type: "notice", who: "Housekeeping", emoji: "🧹", depth: 0, text: `${did}` });
     return did;
   },
 };
