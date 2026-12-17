@@ -24,7 +24,7 @@ import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
 import { watchMemory } from "../services/run/memlimit.service.js";
 import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
-import { procLogOwner, procsFull, procsRunFolder, startProc, stopProc, type ProcScope } from "../services/run/procs.service.js";
+import { describeEnd, procLogOwner, procsFull, procsRunFolder, startProc, stopProc, type ProcScope } from "../services/run/procs.service.js";
 import { foregroundEnded, foundAtStart, noteForeground } from "../services/run/foreground.service.js";
 import type { Reconciled } from "../services/run/oplog.service.js";
 import { questTreeOpen } from "../services/projects/questtrees.service.js";
@@ -680,8 +680,10 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
   nameShell(p.pid, { by: CREW[self]?.name ?? self, proc: p.id }); // (the address bar says whose it is)
   const where = dir === CAMP_ROOT ? "" : ` in ${displayPath(dir)}`;
   const first = r.first.trim() ? clipFirst(r.first) : "(nothing yet)";
+  // (One stopped in its first moments says why: over the memory limit, say, or with the run. Its
+  // exit code alone, 143, would leave whoever started it to run it again the same way.)
   if (p.state !== "running") {
-    return `${p.id} ended at once${where} (${p.exitCode === null ? "no exit code" : `exit code ${p.exitCode}`}). What it printed:\n${first}`;
+    return `${p.id} ended at once${where}: ${describeEnd(p).replace(/\.$/, "")}. What it printed:\n${first}`;
   }
   const lasts = p.scope === "quest" ? `It's stopped when your ${w("quest")} ends` : `It keeps running until this ${w("expedition")} ends`;
   // (Its PORT is a suggestion: a project that picks its own port keeps it, and process_wait says which it is.)
