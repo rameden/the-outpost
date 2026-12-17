@@ -49,7 +49,7 @@
 
 import { memo, useState, type KeyboardEvent } from "react";
 import type { BrowserEmulation, BrowserScreenshot } from "../../../src/shared/browser.ts";
-import { Icon } from "../components/bits.tsx";
+import { Button, Icon, IconButton } from "../parts/parts.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
 import { closeTab, emulate, frontTab, goHistory, moveBookmark, openTab, removeBookmark, renameBookmark } from "../services/browser.service.ts";
 import { modKey, onMac, typingIn } from "../config/shortcuts.ts";
@@ -158,21 +158,21 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onPopOut, alone
               const label = tabLabel(t);
               return (
                 <span key={t.id} className={cx("browser-tab", t.id === front?.id && "selected")}>
-                  <button type="button" role="tab" aria-selected={t.id === front?.id} title={t.crew ? `${t.crew.name}'s tab: ${shownUrl(t.url) || label}` : shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
+                  <Button variant="quiet" small role="tab" aria-selected={t.id === front?.id} title={t.crew ? `${t.crew.name}'s tab: ${shownUrl(t.url) || label}` : shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
                     {t.loading && <span className="browser-tab-busy" aria-hidden="true" />}
                     {t.crew && <span className="browser-tab-crew" aria-label={`${t.crew.name}'s tab:`}>{t.crew.emoji ?? "✦"}</span>}
                     {t.crashed ? <span className="browser-tab-flag" aria-label="Crashed:" title="This page crashed">!</span>
-                      : t.dialog && <span className="browser-tab-flag" aria-label="Waiting for your answer:" title="This page is showing a dialog">?</span>}{label}
-                  </button>
-                  <button type="button" className="att-x" aria-label={`Close ${label}`} title="Close this tab" onClick={() => void close(t.id)}>×</button>
+                      : t.dialog && <span className="browser-tab-flag" aria-label="Waiting for your answer:" title="This page is showing a dialog">?</span>}<span className="browser-tab-label">{label}</span>
+                  </Button>
+                  <IconButton icon="x" label={`Close ${label}`} title="Close this tab" onClick={() => void close(t.id)} />
                 </span>
               );
             })}
           </div>
           )}
-          {!off && <button type="button" className="hist-icon" aria-label="New tab" title="New tab" onClick={() => void newTab()}><Icon name="plus" /></button>}
-          {onPopOut && <button type="button" className="hist-icon browser-out" aria-label="Move to its own window" title="Move the browser to a window of its own. Closing that window brings it back here." onClick={onPopOut}><Icon name="expand" /></button>}
-          <button type="button" className="hist-icon browser-close" aria-label="Close the browser" title={alone ? "Close this window. The browser goes back beside the conversation, and its tabs stay open." : "Close the browser (Esc). Its tabs stay open."} onClick={onHide}><Icon name="x" /></button>
+          {!off && <IconButton icon="plus" label="New tab" onClick={() => void newTab()} />}
+          {onPopOut && <IconButton icon="expand" label="Move to its own window" title="Move the browser to a window of its own. Closing that window brings it back here." onClick={onPopOut} />}
+          <IconButton icon="x" className="browser-close" label="Close the browser" title={alone ? "Close this window. The browser goes back beside the conversation, and its tabs stay open." : "Close the browser (Esc). Its tabs stay open."} onClick={onHide} />
         </div>
         {off ? (
           <div className="browser-off" role="status">
@@ -206,7 +206,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onPopOut, alone
                   {front.crashed && (
                     <div className="browser-crashed" role="alert">
                       <span>This page crashed. Reload it, or go somewhere else from the address bar.</span>
-                      {!locked && <button type="button" className="btn small primary" onClick={() => void history("reload")}>Reload</button>}
+                      {!locked && <Button variant="primary" small onClick={() => void history("reload")}>Reload</Button>}
                     </div>
                   )}
                   <BrowserView key={front.id} tab={front.id} frames={frames} dropped={dropped} onError={fail} onEscape={addr.toAddress} onCopy={(what) => void copy.copy(what)} locked={locked}

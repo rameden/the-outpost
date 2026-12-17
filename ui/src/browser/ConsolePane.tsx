@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { BrowserConsoleLine } from "../../../src/shared/browser.ts";
-import { Icon } from "../components/bits.tsx";
+import { Disclosure, IconButton, Input, Tag, TextArea } from "../parts/parts.tsx";
 import { clearDevtools, evaluate } from "../services/browser.service.ts";
 import { errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
@@ -69,13 +69,13 @@ export function ConsolePane({ tab, lines, locked, onError }: { tab: string; line
   return (
     <div className="devtools-console">
       <div className="devtools-bar">
-        <button type="button" className="hist-icon" aria-label="Clear the console" title="Clear the console" onClick={() => void clear()}><Icon name="trash" /></button>
-        <input className="devtools-filter" type="search" aria-label="Filter the console" placeholder="Filter" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+        <IconButton icon="trash" label="Clear the console" onClick={() => void clear()} />
+        <Input className="devtools-filter" type="search" aria-label="Filter the console" placeholder="Filter" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
         <div className="devtools-chips" role="group" aria-label="Levels">
           {LEVELS.map(({ level, label }) => (
-            <button key={level} type="button" className={cx("devtools-chip", level)} aria-pressed={levels.has(level)} onClick={() => toggle(level)}>
-              {label}{counts[level] > 0 && <span className="devtools-chip-n">{counts[level]}</span>}
-            </button>
+            <Tag key={level} selected={levels.has(level)} onClick={() => toggle(level)}>
+              {label}{counts[level] > 0 && <span className={cx("devtools-chip-n", level)}>{counts[level]}</span>}
+            </Tag>
           ))}
         </div>
       </div>
@@ -87,7 +87,7 @@ export function ConsolePane({ tab, lines, locked, onError }: { tab: string; line
       </div>
       <div className={cx("devtools-prompt", locked && "locked")}>
         <span className="devtools-caret" aria-hidden="true">›</span>
-        <textarea rows={1} aria-label="Run JavaScript in the page" spellCheck={false} autoCapitalize="off" autoCorrect="off" value={code} disabled={locked}
+        <TextArea rows={1} aria-label="Run JavaScript in the page" spellCheck={false} autoCapitalize="off" autoCorrect="off" value={code} disabled={locked}
           placeholder={locked ? "Someone else is using this page: take over to run anything in it." : "Run JavaScript in the page (Enter)"}
           aria-busy={running || undefined} aria-invalid={!!problem || undefined}
           onChange={(e) => { setCode(e.target.value); back.current = -1; }} onKeyDown={prompt} />
@@ -106,12 +106,7 @@ function ConsoleRow({ line, count }: { line: BrowserConsoleLine; count: number }
       {count > 1 && <span className="devtools-repeat" aria-label={`${count} times`}>{count}</span>}
       <div className="devtools-text">
         {line.stack
-          ? <>
-              <button type="button" className="devtools-open" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-                <Icon name={open ? "chevron" : "chevronRight"} /><span>{line.text}</span>
-              </button>
-              {open && <pre className="devtools-stack">{line.stack}</pre>}
-            </>
+          ? <Disclosure summary={line.text} open={open} onToggle={setOpen}>{open && <pre className="devtools-stack">{line.stack}</pre>}</Disclosure>
           : <span>{line.text}</span>}
       </div>
       <span className="devtools-where">

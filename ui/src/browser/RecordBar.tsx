@@ -7,9 +7,9 @@
 
 import { useState } from "react";
 import type { BrowserRecording, BugReportSummary } from "../../../src/shared/bugreport.ts";
-import { Icon } from "../components/bits.tsx";
 import { noteRecording, stopRecording } from "../services/browser.service.ts";
 import { ReportForm, type ReportFields } from "./ReportForm.tsx";
+import { Button, Input } from "../parts/parts.tsx";
 
 // front: the tab showing. onShow: bring a tab to the front. onSaved: the report it became.
 export function RecordBar({ recording, front, onShow, onSaved, onError }: {
@@ -37,7 +37,7 @@ export function RecordBar({ recording, front, onShow, onSaved, onError }: {
       <div className="browser-record" role="status">
         <span className="browser-record-dot" aria-hidden="true" />
         <span className="browser-record-said">Recording another tab ({steps}).</span>
-        <button type="button" className="btn small quiet" onClick={() => onShow(recording.tab)}>Show</button>
+        <Button variant="quiet" small onClick={() => onShow(recording.tab)}>Show</Button>
       </div>
     );
   }
@@ -49,11 +49,11 @@ export function RecordBar({ recording, front, onShow, onSaved, onError }: {
     <div className="browser-record" role="status" aria-label={`Recording a bug report, ${steps}`}>
       <span className="browser-record-dot" aria-hidden="true" />
       <span className="browser-record-said">Recording · {steps}</span>
-      <input className="browser-record-note" aria-label="A note for the recording" value={note} maxLength={2000} placeholder="Add a note here…"
+      <Input className="browser-record-note" aria-label="A note for the recording" value={note} maxLength={2000} placeholder="Add a note here…"
         onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && note.trim()) { e.preventDefault(); void add(false); } }} />
-      <button type="button" className="btn small quiet" disabled={busy || !note.trim()} title="Put this note into the recording where you are now" onClick={() => void add(false)}>Add note</button>
-      <button type="button" className="btn small quiet browser-record-wrong" disabled={busy} title="Mark this moment as where it went wrong (with the note, if you wrote one)" onClick={() => void add(true)}><Icon name="flag" /> Went wrong here</button>
-      <button type="button" className="btn small primary" disabled={busy} title="Stop, and save what was recorded as a bug report" onClick={() => setStopping(true)}>Stop</button>
+      <Button variant="quiet" small disabled={busy || !note.trim()} title="Put this note into the recording where you are now" onClick={() => void add(false)}>Add note</Button>
+      <Button variant="quiet" small icon="flag" disabled={busy} title="Mark this moment as where it went wrong (with the note, if you wrote one)" onClick={() => void add(true)}>Went wrong here</Button>
+      <Button variant="primary" small disabled={busy} title="Stop, and save what was recorded as a bug report" onClick={() => setStopping(true)}>Stop</Button>
     </div>
   );
 }

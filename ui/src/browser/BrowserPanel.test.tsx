@@ -595,7 +595,7 @@ test("clicking in the address bar asks for the dev servers and lists them; arrow
   fireEvent.keyDown(address(), { key: "ArrowDown" });
   fireEvent.keyDown(address(), { key: "ArrowDown" });
   expect(screen.getAllByRole("option")[1].getAttribute("aria-selected")).toBe("true");
-  expect(address().getAttribute("aria-activedescendant")).toBe("browser-suggestion-1");
+  expect(address().getAttribute("aria-activedescendant")).toBe("browser-suggestions-1");
   fireEvent.keyDown(address(), { key: "Enter" });
   await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "a", url: "http://localhost:3000/" } }));
   expect(screen.queryByRole("listbox")).toBeNull();
@@ -607,7 +607,7 @@ test("clicking in the address bar asks for the dev servers and lists them; arrow
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(address().value).toBe("5173");
   fireEvent.change(address(), { target: { value: "517" } });
-  fireEvent.click(await screen.findByRole("option"));
+  fireEvent.mouseDown(await screen.findByRole("option")); // (the catalog's list picks on press, before the field loses focus)
   await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "a", url: "http://localhost:5173/" } }));
 });
 
@@ -841,7 +841,7 @@ test("typing in the address bar lists matching bookmarks", async () => {
   fireEvent.change(address(), { target: { value: "guide" } });
   const option = await screen.findByRole("option", { name: /docs\.example\.com\/guide/ });
   expect(option.textContent).toContain("Bookmark · Style guide");
-  fireEvent.click(option);
+  fireEvent.mouseDown(option);
   await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "t1", url: "https://docs.example.com/guide" } }));
 });
 
@@ -988,9 +988,9 @@ test("the network: rows stream in and change in place, failures stand out, filte
   expect(rows()[3]).toContain("(failed)");
   expect(within(drawer()).getByRole("tab", { name: /Network/ }).textContent).toBe("Network4");
 
-  fireEvent.click(within(drawer()).getByRole("radio", { name: "Img" }));
+  fireEvent.click(within(drawer()).getByRole("button", { name: "Img" }));
   expect(rows()).toEqual(["GET | missing.png | 404 | image | 1.2 kB | 12 ms"]);
-  fireEvent.click(within(drawer()).getByRole("radio", { name: "All" }));
+  fireEvent.click(within(drawer()).getByRole("button", { name: "All" }));
   fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "api/" } });
   expect(rows().length).toBe(1);
   fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "" } });
@@ -1187,8 +1187,8 @@ test("Save HAR: the requests listed (the filter applies), as a HAR file named fo
   await within(drawer()).findByText("logo.png");
   answers["/api/browser/requests"] = { status: 200, body: { requests: [detailsOf(doc), detailsOf(api)] } };
   fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "localhost:5173/" } });
-  fireEvent.click(within(drawer()).getByRole("radio", { name: "Img" }));
-  fireEvent.click(within(drawer()).getByRole("radio", { name: "All" }));
+  fireEvent.click(within(drawer()).getByRole("button", { name: "Img" }));
+  fireEvent.click(within(drawer()).getByRole("button", { name: "All" }));
   fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "5173/" } });
   fireEvent.click(within(drawer()).getByRole("button", { name: "Save HAR" }));
   await vi.waitFor(() => expect(saved.length).toBe(1));

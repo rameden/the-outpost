@@ -7,10 +7,9 @@
 // shows the same.
 
 import type { BrowserLookback } from "../../../src/shared/bugreport.ts";
-import { Icon } from "../components/bits.tsx";
+import { IconButton, Menu, MenuItem } from "../parts/parts.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
 import { setLookback } from "../services/browser.service.ts";
-import { cx } from "../utils/format.ts";
 
 // canReport: the front tab is yours (a crew member's isn't kept). onReport: open the report's form.
 // onChosen: something in its menu was chosen (the menu it sits in may close too).
@@ -26,34 +25,31 @@ export function LookbackMenu({ lookback, canReport, onReport, onError, onChosen 
   };
   const said = !lookback ? "Off" : lookback.paused ? "Paused" : lookback.held ? "Held while recording" : "Keeping the last five minutes";
   return (
-    <span className="browser-shot" ref={menu.box}>
-      <button type="button" className={cx("hist-icon browser-lookback-toggle", keeping && "on", lookback?.paused && "paused")} aria-haspopup="menu" aria-expanded={menu.open}
-        aria-label={`The last five minutes: ${said.toLowerCase()}`}
+    <span className="browser-menu-at" ref={menu.box}>
+      <IconButton icon="clock" className="browser-lookback-toggle" on={keeping} aria-haspopup="menu" aria-expanded={menu.open}
+        label={`The last five minutes: ${said.toLowerCase()}`}
         title={lookback ? `${said}. Report what just happened, pause, or turn it off.` : "Keep the last five minutes of your tabs, so a bug that already happened can still be reported"}
-        onClick={() => menu.setOpen((o) => !o)}>
-        <Icon name="clock" />
-        {keeping && <span className="browser-lookback-dot" aria-hidden="true" />}
-      </button>
+        onClick={() => menu.setOpen((o) => !o)} />
       {menu.open && (
-        <div className="popover browser-shot-menu browser-lookback-menu" role="menu" aria-label="The last five minutes">
+        <Menu className="browser-menu browser-lookback-menu" label="The last five minutes">
           {!lookback ? (
             <>
-              <div className="browser-look-head">Keeps what you do on your own tabs, with pictures, the console and requests, in memory only. Nothing is saved until you report it.</div>
-              <button type="button" role="menuitem" className="mention-item" onClick={() => void change({ on: true })}><span>Keep the last five minutes</span></button>
+              <div className="browser-menu-note">Keeps what you do on your own tabs, with pictures, the console and requests, in memory only. Nothing is saved until you report it.</div>
+              <MenuItem onClick={() => void change({ on: true })}>Keep the last five minutes</MenuItem>
             </>
           ) : (
             <>
-              <div className="browser-look-head">{lookback.held ? "A recording is under way: it keeps everything itself. This starts again, empty, when it ends." : said}</div>
-              <button type="button" role="menuitem" className="mention-item" disabled={!keeping || !canReport}
+              <div className="browser-menu-note">{lookback.held ? "A recording is under way: it keeps everything itself. This starts again, empty, when it ends." : said}</div>
+              <MenuItem disabled={!keeping || !canReport}
                 title={canReport ? undefined : "Only your own tabs are kept, not this one"}
-                onClick={() => { menu.setOpen(false); onChosen?.(); onReport(); }}><span>Report what just happened…</span></button>
+                onClick={() => { menu.setOpen(false); onChosen?.(); onReport(); }}>Report what just happened…</MenuItem>
               {lookback.paused
-                ? <button type="button" role="menuitem" className="mention-item" onClick={() => void change({ paused: false })}><span>Resume</span></button>
-                : <button type="button" role="menuitem" className="mention-item" disabled={!!lookback.held} onClick={() => void change({ paused: true })}><span>Pause</span><small>Drops what it has</small></button>}
-              <button type="button" role="menuitem" className="mention-item" onClick={() => void change({ on: false })}><span>Turn off</span></button>
+                ? <MenuItem onClick={() => void change({ paused: false })}>Resume</MenuItem>
+                : <MenuItem disabled={!!lookback.held} meta="Drops what it has" onClick={() => void change({ paused: true })}>Pause</MenuItem>}
+              <MenuItem onClick={() => void change({ on: false })}>Turn off</MenuItem>
             </>
           )}
-        </div>
+        </Menu>
       )}
     </span>
   );
