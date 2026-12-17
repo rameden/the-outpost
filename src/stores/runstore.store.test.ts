@@ -332,3 +332,53 @@ test("a process killed while it is saving leaves a file that reads, and a run af
   assert.deepEqual(linesOf(file).map((l) => l.at ?? l.run), ["k2:-:scribe:1", 0, n + 1]);
   assert.equal(savedRun(file)?.messages.length, n + 2);
 });
+
+// ---------- A transcript a run can still be carried on from is never written over (the gap review of 12/16/2026) ----------
+
+test("a run that picks nothing up never writes over, or removes, a transcript its journal still holds open: it keeps its own beside it", async () => {
+  const { OpJournal } = await import("../services/run/oplog.service.ts");
+  // The Artificer's run was stopped by you: its journal run is open, and its transcript is kept.
+  const j1 = new OpJournal("t-over:artificer", "e1:q1:artificer:1", undefined, "e1", { key: "step:1" });
+  const s1 = new RunStore("t-over", "artificer", "e1:q1:artificer:1", undefined, { key: "step:1" });
+  j1.begin(); save(s1, "the stopped run's work");
+  await runsSettled();
+  j1.abandon(true); s1.abandon();
+  // A job fires in the conversation and sends the Artificer: it carries nothing.
+  const j2 = new OpJournal("t-over:artificer", "e2:q1:artificer:2", [], "e2", { key: "step:1" }, true);
+  const s2 = new RunStore("t-over", "artificer", "e2:q1:artificer:2", [], { key: "step:1" });
+  assert.notEqual(s2.path, s1.path, "a file of its own");
+  j2.begin(); save(s2, "the job's work");
+  await runsSettled();
+  assert.equal(savedRun(s1.path)?.run, "e1:q1:artificer:1", "the stopped run's transcript is as it was");
+  j2.end(); s2.finish();
+  assert.equal(existsSync(s2.path), false, "its own is removed when it ends");
+  assert.equal(existsSync(s1.path), true);
+  // Resume.
+  const s3 = new RunStore("t-over", "artificer", "e3:q1:artificer:3", "e1", { key: "step:1" });
+  assert.equal(saidIn(s3), "the stopped run's work");
+  s3.finish();
+  // One that broke off is kept from a run beside it the same way; a message of yours that replies to
+  // something else moves the task on, as it does in the journal, and writes over it as before.
+  const j6 = new OpJournal("t-over3:artificer", "e1:q1:artificer:1", undefined, "e1", { key: "step:1" });
+  const s6 = new RunStore("t-over3", "artificer", "e1:q1:artificer:1", undefined, { key: "step:1" });
+  j6.begin(); save(s6, "the work that broke off");
+  await runsSettled();
+  j6.abandon(); s6.abandon();
+  const stepIn = new RunStore("t-over3", "artificer", "e2:q1:artificer:2", [], { key: "quest" }, true);
+  assert.notEqual(stepIn.path, s6.path, "someone stepping in keeps a file of their own");
+  stepIn.finish();
+  // Its own expedition's next quest for that work (sent again after it failed) starts over in the same file.
+  const sentAgain = new RunStore("t-over3", "artificer", "e1:q1b:artificer:3", undefined, { key: "step:1" });
+  assert.equal(sentAgain.path, s6.path);
+  sentAgain.abandon();
+  const moved = new RunStore("t-over3", "artificer", "e5:q1:artificer:4", "e0", { key: "step:1" });
+  assert.equal(moved.path, s6.path, "the task moved on");
+  moved.finish();
+  // A transcript no journal holds open (its run ended, or was let go of) is written over as before.
+  const s4 = new RunStore("t-over2", "artificer", "e1:q1:artificer:1", undefined, { key: "step:1" });
+  save(s4, "nobody's"); s4.abandon();
+  await runsSettled();
+  const s5 = new RunStore("t-over2", "artificer", "e2:q1:artificer:2", [], { key: "step:1" });
+  assert.equal(s5.path, s4.path);
+  s5.finish();
+});
