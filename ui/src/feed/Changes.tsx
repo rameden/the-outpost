@@ -31,6 +31,8 @@ export function fileParts(diff: string): FilePart[] {
     now.text += line + "\n";
   }
   if (heading) parts.push({ path: "", text: "", heading });
+  // (the empty line between one file's part and the next isn't a line of either file)
+  for (const p of parts) p.text = p.text.replace(/\n+$/, "\n");
   return parts;
 }
 
