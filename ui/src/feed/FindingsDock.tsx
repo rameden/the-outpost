@@ -53,7 +53,7 @@ export function FindingsDock({ store, view, past }: { store: FeedStore; view: Vi
         // taken: what's become of it ("sent", "with Engineer", "fixed", "stopped"), or nothing while it waits on you.
         return [{ id: key, severity: f.severity, title: f.title, detail: f.detail || f.title, taken: at?.label || undefined, fixed: !!at?.fixed }];
       });
-      return findings.length ? [{ id: r.id, who: r.who, emoji: r.emoji, findings }] : [];
+      return findings.length ? [{ id: r.id, who: r.who, findings }] : [];
     });
     return { groups, byKey };
   }, [reviews, handled, running, now]);

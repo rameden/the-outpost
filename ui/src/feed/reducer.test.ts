@@ -245,7 +245,7 @@ describe("the rest of the feed", () => {
   test("job runs and the page's own notes are lines between the cards", () => {
     let s = feedOf([start("A", "One"), { type: "job", name: "digest", outcome: "running" }, { type: "job", name: "digest", outcome: "quiet" }]);
     s = addSysLine(s, "Queued (#1)");
-    expect(s.items.map((n) => (n.kind === "sys" ? n.text : n.kind))).toEqual(["exp", '⏰ Scheduled job "digest" is running', '🤫 "digest" found nothing new', "Queued (#1)"]);
+    expect(s.items.map((n) => (n.kind === "sys" ? n.text : n.kind))).toEqual(["exp", 'Scheduled job "digest" is running', '"digest" found nothing new', "Queued (#1)"]);
   });
 
   test("a direct message is one expedition with one quest, and no Quartermaster", () => {

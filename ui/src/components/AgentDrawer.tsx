@@ -10,7 +10,7 @@ import { say } from "../services/bus.service.ts";
 import { api, errorText, outputUrl } from "../services/api.service.ts";
 import { liveEnd, liveKey, type CrewStatus } from "../feed/reducer.ts";
 import { useFeed, type FeedStore, type RunEvent } from "../feed/store.ts";
-import { cClass, clock, dayLabel, isImagePath, kTok, leadEmoji, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../utils/format.ts";
+import { cClass, clock, dayLabel, isImagePath, kTok, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
@@ -25,7 +25,7 @@ export type AgentTab = "chat" | "runs" | "memory" | "outputs" | "about";
 // member you added (cClass), which the drawer and their bubbles carry.
 const partCrew = (id: string | undefined): PartCrew => (isSix(id) ? id as PartCrew : "other");
 const TABS: [AgentTab, string][] = [["chat", "Chat"], ["runs", "Runs"], ["memory", "Memory"], ["outputs", "Outputs"], ["about", "About"]];
-const sourceLabel = (source: string): string | undefined => ({ user: "You", direct: "You", discord: "You (Discord)", brief: `${leadEmoji()} ${leadName()}'s brief`, job: "⏰ Scheduled job" } as Record<string, string>)[source];
+const sourceLabel = (source: string): string | undefined => ({ user: "You", direct: "You", discord: "You (Discord)", brief: `${leadName()}'s brief`, job: "Scheduled job" } as Record<string, string>)[source];
 
 // ---------- A run's steps: what they were asked, what they said, each tool call and its result ----------
 const short = (v: unknown, n = 600) => { const t = typeof v === "string" ? v : JSON.stringify(v, null, 2) ?? ""; return t.length > n ? t.slice(0, n) + "…" : t; };
@@ -143,7 +143,7 @@ const SessionBubbles = memo(function SessionBubbles({ a, s }: { a: AgentDetail; 
 const LiveBubble = memo(function LiveBubble({ it, crew }: { it: LiveItem; crew: PartCrew }) {
   return it.kind === "you" ? <Bubble from="you">{it.text}</Bubble>
     : it.kind === "note" ? <div className="agent-day">{it.text}</div>
-    : it.kind === "brief" ? <Bubble from="brief">{leadEmoji()} The {leadName()} sent them on {an("quest")}…</Bubble>
+    : it.kind === "brief" ? <Bubble from="brief">The {leadName()} sent them on {an("quest")}…</Bubble>
     : it.kind === "tool" ? <ToolLine tool={it.tool} input={it.input} crew={crew} />
     : <Bubble from="agent" crew={crew}><Markdown text={it.text} className={it.streaming ? "live" : undefined} /></Bubble>;
 });
@@ -173,7 +173,7 @@ function Run({ a, q }: { a: AgentDetail; q: AgentDetail["runs"][number] }) {
     <li className="agent-run">
       <div className="agent-run__top">
         <Pill tone={ok ? "done" : "bad"}>{spaced(q.status)}</Pill>
-        {q.kind === "job" ? `⏰ ${q.job ?? "job"}` : q.kind === "expedition" ? w("Expedition") : w("Quest")}
+        {q.kind === "job" ? `Job: ${q.job ?? "scheduled"}` : q.kind === "expedition" ? w("Expedition") : w("Quest")}
         <time>{when(q.time)}</time>
       </div>
       <div className="agent-run__meta">

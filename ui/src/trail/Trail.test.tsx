@@ -453,7 +453,8 @@ describe("the whole map as rings", () => {
     fireEvent.focus(way(container, "B", 2));
     expect(readout()).toContain("Ring 2 · Step 2");
     expect(readout()).toContain("Artificer builds the backend");
-    expect(readout()).toContain("🔨 Artificer");
+    expect(readout()).toContain("Artificer");
+    expect(readout()).not.toContain("🔨");
     expect(runs(container)[0].classList.contains("hot")).toBe(true);
     fireEvent.blur(way(container, "B", 2));
     fireEvent.mouseEnter(way(container, "B", 4));

@@ -43,7 +43,7 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
     } catch (e) { setError(errorText(e)); }
     setBusy(false);
   }
-  const who = (id: string) => { const c = S.characters.find((x) => x.id === id); return c ? `${c.emoji} ${c.name} only` : id; };
+  const who = (id: string) => { const c = S.characters.find((x) => x.id === id); return c ? `${c.name} only` : id; };
 
   return (
     <div className="wiki-group skill-import">

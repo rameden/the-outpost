@@ -37,6 +37,7 @@ import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Button, IconButton, Pill, Segmented, Select } from "../parts/parts.tsx";
 import { Dialog } from "../components/Dialog.tsx";
+import { CrewPicture } from "../components/CrewPicture.tsx";
 import { STEP_MARK, STEP_SAYS, stepTone } from "../feed/steps.ts";
 import { stepState, type PlanQuest } from "../feed/reducer.ts";
 import { createFeedStore, useFeed, type FeedStore } from "../feed/store.ts";
@@ -72,7 +73,7 @@ const GO_MS = 260;
 function Moon({ q, at, ended, expId, crewId, onOpen }: { q: PlanQuest; at: { dx: number; dy: number }; ended?: string; expId: string; crewId: CrewId; onOpen?: Open }) {
   const state = questState(q, ended), id = crewId(q.who);
   const cls = cx("trail-moon", cClass(id) || cClass(q.who), `q-${state}`), style = { left: `calc(50% + ${at.dx}px)`, top: `calc(50% + ${at.dy}px)` };
-  const inner = <><span aria-hidden="true">{q.emoji}</span><i aria-hidden="true">{STEP_MARK[state]}</i></>;
+  const inner = <><CrewPicture id={id} emoji={q.emoji} /><i aria-hidden="true">{STEP_MARK[state]}</i></>;
   if (!onOpen) return <span className={cls} style={style} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}`}>{inner}<span className="sr-only">{q.who}, {QUEST_SAYS[state]}</span></span>;
   return (
     <button type="button" className={cls} style={style} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}. Go to this ${w("quest")}`} aria-label={`${q.who}, ${QUEST_SAYS[state]}: go to this ${w("quest")}`}
@@ -306,7 +307,7 @@ function TrailRings({ plans, going, crewId, openIn, onOnly, cam: ctl, scale }: {
           {hotPlan && hotStep && hotState ? (
             <><b>Ring {ringNo.get(hotPlan.expId)} · Step {hotStep.n}</b><Pill tone={stepTone(hotState)}><i>{STEP_MARK[hotState]}</i> {STEP_SAYS[hotState]}</Pill>
               <span className="trail-readout-text">{hotStep.text}</span>
-              <span className="trail-readout-who">{hotStep.quests.length ? [...new Set(hotStep.quests.map((q) => `${q.emoji} ${q.who}`))].join(", ") : hotState === "todo" ? "Nobody sent yet" : `The ${leadName()}'s own`}</span></>
+              <span className="trail-readout-who">{hotStep.quests.length ? [...new Set(hotStep.quests.map((q) => q.who))].join(", ") : hotState === "todo" ? "Nobody sent yet" : `The ${leadName()}'s own`}</span></>
           ) : hotPlan ? (
             <><b>Ring {ringNo.get(hotPlan.expId)}</b><span className="trail-readout-text">{hotPlan.task}</span><span className="trail-readout-who">{tally(statesOf(hotPlan.plan))}</span></>
           ) : <span className="trail-readout-text hint">Each ring is a plan, the first asked innermost. Point at a waypoint, or Tab to one, to read its step. Scroll to zoom, drag to move, 0 for all of it.</span>}

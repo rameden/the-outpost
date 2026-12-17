@@ -64,7 +64,7 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
     <aside className={cx("con-panel", cls)} aria-label="The line you picked">
       <header>
         <span className="con-dot" aria-hidden="true" />
-        <h3>{node.emoji && <span className="con-emoji" aria-hidden="true">{node.emoji}</span>}{node.place}</h3>
+        <h3>{node.place}</h3>
         <IconButton icon="x" label="Close this line" title="Close (Esc)" onClick={onClose} />
       </header>
       <div className="con-panel-body">

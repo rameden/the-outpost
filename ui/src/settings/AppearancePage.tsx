@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { api } from "../services/api.service.ts";
 import { decorAmbient, decorPiles, garland, showMeter, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
@@ -12,7 +12,7 @@ import type { CampState } from "../types/camp.ts";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Icon } from "../components/bits.tsx";
-import { Button, Segmented, Select, SettingRow, Slider, Toggle } from "../parts/parts.tsx";
+import { Button, Segmented, Select, SettingRow, Slider, Toggle, type IconName } from "../parts/parts.tsx";
 import { CrewPicture } from "../components/CrewPicture.tsx";
 import { LookCard, LookGroup, LookNow, LookSheet } from "./LookSheet.tsx";
 
@@ -35,12 +35,14 @@ const groupPacks = (packs: PackLine[]) => [
 
 // Decorations (seasons.ts): off, whatever the calendar says, or one by name. Each card has the
 // decoration's own falling thing on it, and when it's in season.
-const EFFECT_ART: Record<Effect, string> = { snow: "❄️", bats: "🦇", confetti: "🎉", petals: "🌸", leaves: "🍂", pixels: "👾" };
+// The catalog has a drawing for snow; the other effects share the spark until it draws theirs.
+const EFFECT_ART: Record<Effect, IconName> = { snow: "snowflake", bats: "spark", confetti: "spark", petals: "spark", leaves: "spark", pixels: "spark" };
+const art = (name: IconName): ReactNode => <Icon name={name} />;
 const monthDay = (mmdd: string) => { const [m, d] = mmdd.split("-").map(Number); return shortDate(new Date(2024, m - 1, d)); };
-const decorChoices = (): { id: SeasonChoice; name: string; about: string; when: string; art: string }[] => [
+const decorChoices = (): { id: SeasonChoice; name: string; about: string; when: string; art: ReactNode }[] => [
   { id: "", name: "Off", about: "No decorations.", when: "No decorations", art: "–" },
-  { id: "auto", name: "Follow the calendar", about: `${ALL_SEASONS.flatMap((s): string[] => (s.from && s.to ? [`${s.name} from ${monthDay(s.from)} to ${monthDay(s.to)}`] : [])).join("; ")}. Nothing the rest of the year.`, when: "Each in its season", art: "📅" },
-  ...SEASONS.map((x) => { const s: Season = x; return { id: x.id, name: s.name, about: s.about, when: s.from && s.to ? `${monthDay(s.from)} to ${monthDay(s.to)}` : "Any time", art: s.effect ? EFFECT_ART[s.effect] : "✨" }; }), // about is read now: some of it names the pack's words
+  { id: "auto", name: "Follow the calendar", about: `${ALL_SEASONS.flatMap((s): string[] => (s.from && s.to ? [`${s.name} from ${monthDay(s.from)} to ${monthDay(s.to)}`] : [])).join("; ")}. Nothing the rest of the year.`, when: "Each in its season", art: art("calendar") },
+  ...SEASONS.map((x) => { const s: Season = x; return { id: x.id, name: s.name, about: s.about, when: s.from && s.to ? `${monthDay(s.from)} to ${monthDay(s.to)}` : "Any time", art: art(s.effect ? EFFECT_ART[s.effect] : "spark") }; }), // about is read now: some of it names the pack's words
 ];
 // Which side wears a palette: a sun for light mode, a moon for dark.
 const SIDES: { side: Side; icon: "sun" | "moon"; name: string }[] = [{ side: "light", icon: "sun", name: "Light" }, { side: "dark", icon: "moon", name: "Dark" }];

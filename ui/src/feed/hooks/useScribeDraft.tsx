@@ -38,8 +38,8 @@ export function ScribeMark({ kind, path }: { kind: DraftKind; path: string }) {
   if (!e || e.stage === "failed") return null;
   // The dot is drawn by the stylesheet; a screen reader hears "Commit…, the Scribe is writing".
   return e.stage === "writing"
-    ? <span className="scribe-mark writing"><span className="sr-only">, </span>🪶 writing</span>
-    : <span className="scribe-mark ready"><span className="sr-only">, </span>🪶 draft ready</span>;
+    ? <span className="scribe-mark writing"><span className="sr-only">, </span>writing</span>
+    : <span className="scribe-mark ready"><span className="sr-only">, </span>draft ready</span>;
 }
 
 // The line under a dialog's fields: what the Scribe is doing, and its draft to take if you've

@@ -6,9 +6,10 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
-import { crewNow } from "../utils/format.ts";
+import { cClass, crewNow } from "../utils/format.ts";
+import { isSix, ringOf } from "../components/CrewPicture.tsx";
 import { complain } from "../components/StatusLine.tsx";
-import { IconButton, Menu, MenuItem, MenuLabel, Popover } from "../parts/parts.tsx";
+import { Avatar, IconButton, Menu, MenuItem, MenuLabel, Popover, type Crew as PartCrew } from "../parts/parts.tsx";
 
 // kind: what's being asked for. answeredBy: the crew member whose answer this is (they aren't offered).
 export function AsideButton({ expId, kind, answeredBy }: { expId: string; kind: "opinion" | "review"; answeredBy?: string }) {
@@ -37,7 +38,9 @@ export function AsideButton({ expId, kind, answeredBy }: { expId: string; kind: 
           <Menu label={`${name} from`}>
             <MenuLabel>{name} from</MenuLabel>
             {crew.map((c) => (
-              <MenuItem key={c.id} disabled={busy} meta={c.role} onClick={() => ask(c.id)}>{c.emoji} {c.name}</MenuItem>
+              <MenuItem key={c.id} disabled={busy} meta={c.role} onClick={() => ask(c.id)}>
+                <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} />{c.name}
+              </MenuItem>
             ))}
           </Menu>
         </Popover>, document.body)}

@@ -113,10 +113,9 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
   const full = Math.min(100, Math.round((m.size / m.limit) * 100));
   const lists = m.kind !== "about";
   // A crew member's memory goes by the name and colour they have now (the pack that's on). No emoji leads
-  // a crew member's name: their picture is in the rail beside this. Other places (About you, a project) keep theirs.
+  // the name: their picture is in the rail beside this.
   const c = m.kind === "agent" ? (S.characters ?? []).find((x) => `agent:${x.id}` === m.where) : undefined;
   const name = c ? `${c.name}'s memory` : m.name;
-  const emoji = m.kind === "agent" ? "" : m.emoji;
   const [found, setFound] = useState("");
   const find = async () => {
     setBusy("find"); setError(""); setFound("");
@@ -131,7 +130,7 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
   return (
     <section className={cx("mem-place", m.kind === "agent" && cClass(c?.name ?? m.name.replace(/'s memory$/, "")))} aria-label={name}>
       <div className="mem-place-head">
-        <h4>{emoji ? `${emoji} ` : ""}{name}</h4>
+        <h4>{name}</h4>
         <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={lists ? `A prompt loads up to ${m.limit.toLocaleString()} characters of notes: the newest, and older ones that bear on the request.` : `A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
           <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
           {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters

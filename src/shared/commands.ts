@@ -39,8 +39,8 @@ export type CommandDef = {
 export const COMMAND_REGISTRY = [
   // ---- Requests: about what was asked, and what came back
   { name: "reply", args: "<message>", description: "Follow up on the last {expedition} or chat, with that whole conversation carried over", category: "Requests", surfaces: ["cli", "gateway"], busy: "reject" },
-  { name: "good", args: "[note]", brief: "Rate the last answer 👍", description: "Rate the last answer 👍. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
-  { name: "bad", args: "[note]", brief: "Rate the last answer 👎", description: "Rate the last answer 👎. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
+  { name: "good", args: "[note]", brief: "Rate the last answer good", description: "Rate the last answer good. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
+  { name: "bad", args: "[note]", brief: "Rate the last answer bad", description: "Rate the last answer bad. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
   { name: "diff", description: "What the last {expedition}'s file tools changed", category: "Requests", surfaces: ["cli", "gateway"], busy: "dispatch" },
   { name: "undo", description: "Put back the files the last {expedition}'s file tools changed", category: "Requests", surfaces: ["cli"], busy: "reject" },
   { name: "new", brief: "New conversation", description: "Start a new conversation", category: "Requests", surfaces: ["ui"], busy: "dispatch" },
