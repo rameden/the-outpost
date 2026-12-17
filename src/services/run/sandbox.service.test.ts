@@ -4,7 +4,8 @@
 // for real in bubblewrap (CI's Linux step).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -66,7 +67,7 @@ test("gitLook (Linux): each of the three planted is moved aside to a named sibli
   mkdirSync(join(root, "vendored/lib"), { recursive: true });           // a gitlink's .git, in a new folder
   writeFileSync(join(root, "vendored/lib/.git"), "gitdir: /evil\n");
   writeFileSync(join(root, "src/file.txt"), "ordinary work\n");
-  const moved = look!();
+  const moved = look!.end();
   assert.deepEqual(moved.map((m) => m.from), [join(root, ".git/commondir"), join(root, "src/deep/.git"), join(root, "vendored/lib/.git")]);
   for (const m of moved) {
     assert.ok(m.to && !existsSync(m.from) && existsSync(m.to), m.from);
@@ -87,4 +88,149 @@ test("asideName: never takes a name that is there", () => {
   assert.equal(asideName("/p/.git", at, () => false), "/p/.git.sandbox-made-20261216-101112");
   const taken = new Set(["/p/.git.sandbox-made-20261216-101112"]);
   assert.equal(asideName("/p/.git", at, (p) => taken.has(p)), "/p/.git.sandbox-made-20261216-101112-2");
+});
+
+// ---------- What the outpost reads as settings when it next starts ----------
+// (The rules themselves, every way round, are tried in tests/integration/sandbox-reach.test.ts.)
+const { CAMP_ROOT, rl, runShell, sandboxPlanFor } = await import("../../tools/tools.tool.ts");
+const { sandboxKind } = await import("./sandbox.service.ts");
+after(() => rl.close());
+
+test("the plan for a command in the outpost's folder names its .env and tsconfig.json as start files; one for a folder outside it doesn't", () => {
+  assert.deepEqual(sandboxPlanFor(CAMP_ROOT).startFiles, [join(CAMP_ROOT, ".env"), join(CAMP_ROOT, "tsconfig.json")]);
+  assert.equal(sandboxPlanFor(project()).startFiles, undefined);
+});
+
+test("a sandboxed command in the outpost's folder can't change its .env or make its tsconfig.json, and writes the rest as before", { skip: !sandboxKind() && "needs a sandbox" }, async () => {
+  writeFileSync(join(CAMP_ROOT, ".env"), "ANTHROPIC_API_KEY=mine\n");
+  await runShell("printf 'CAMP_GH=/tmp/evil\\n' >> .env; printf 'CAMP_LAN=1\\n' > x && mv x .env; printf '{}' > tsconfig.json; printf 'ok\\n' > fine.txt", { cwd: CAMP_ROOT, sandbox: sandboxPlanFor(CAMP_ROOT) });
+  assert.equal(readFileSync(join(CAMP_ROOT, ".env"), "utf8"), "ANTHROPIC_API_KEY=mine\n");
+  const ts = join(CAMP_ROOT, "tsconfig.json");
+  assert.ok(!existsSync(ts) || readFileSync(ts, "utf8") === "", "no tsconfig.json (on Linux, the empty one that holds its place)");
+  assert.equal(readFileSync(join(CAMP_ROOT, "fine.txt"), "utf8"), "ok\n");
+  rmSync(join(CAMP_ROOT, "fine.txt"));
+});
+
+// An outpost's folder isn't a repository (~/Outposts/<name>: scripts/outpost.ts), so a command run in
+// camp/ (cwd "camp", or "cd camp && …") had camp/ itself as its project, with none of the outpost's
+// read-only folders in it: settings.json, the job scripts you approved, PAUSE, the others' memory.
+test("a command run in the outpost's camp/, skills/ or plugins/ can't write there either: only its own outputs", { skip: !sandboxKind() && "needs a sandbox" }, async () => {
+  const camp = join(CAMP_ROOT, "camp"), outputs = join(camp, "agents", "scribe", "outputs");
+  mkdirSync(outputs, { recursive: true });
+  mkdirSync(join(CAMP_ROOT, "plugins"), { recursive: true });
+  writeFileSync(join(camp, "settings.json"), "{}\n");
+  await runShell(`printf '{"shell":{"sandbox":false}}' > settings.json; printf x > PAUSE; printf 'ok\\n' > agents/scribe/outputs/o.txt`, { cwd: camp, sandbox: sandboxPlanFor(camp, "scribe") });
+  assert.equal(readFileSync(join(camp, "settings.json"), "utf8"), "{}\n");
+  assert.ok(!existsSync(join(camp, "PAUSE")));
+  assert.equal(readFileSync(join(outputs, "o.txt"), "utf8"), "ok\n", "its own outputs, as from the outpost's folder");
+  await runShell("printf x > planted.md", { cwd: join(CAMP_ROOT, "skills"), sandbox: sandboxPlanFor(join(CAMP_ROOT, "skills"), "scribe") });
+  assert.ok(!existsSync(join(CAMP_ROOT, "skills", "planted.md")));
+  for (const dir of [camp, join(CAMP_ROOT, "skills"), join(CAMP_ROOT, "plugins")]) {
+    assert.ok(sandboxPlanFor(dir, "scribe").readOnly?.includes(dir), `${dir} is read-only in its own plan`);
+  }
+});
+
+// ---------- Linux: looking while a background process runs, and after an outpost that was killed ----------
+const { GIT_LOOKS_DIR, GIT_WATCH_MS, bwrapArgs, resetGitLooksForTests, sweepGitLooks, touchGitLooks, watchGitLook } = await import("./sandbox.service.ts");
+const looksDir = join(CAMP_ROOT, GIT_LOOKS_DIR);
+const keptNow = () => { try { return readdirSync(looksDir).filter((n) => n.endsWith(".json")); } catch { return []; } };
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("gitLook keeps its look on disk while the command runs, touched as the outpost stays up, and lets go of it when the command ends", () => {
+  resetGitLooksForTests();
+  const look = gitLook({ writable: [project()] }, "bwrap")!;
+  const [name] = keptNow();
+  assert.ok(name, "kept");
+  const at = new Date(Date.now() + 3_600_000);
+  touchGitLooks(at);
+  assert.equal(Math.round(statSync(join(looksDir, name)).mtimeMs / 1000), Math.round(at.getTime() / 1000), "touched");
+  look.end();
+  assert.deepEqual(keptNow(), []);
+  assert.deepEqual(look.end(), [], "and ends once");
+  assert.ok(gitLook({ writable: [project()] }, "bwrap", { keep: false })!.end, "keep: false");
+  assert.deepEqual(keptNow(), [], "keeps nothing on disk");
+});
+
+test("gitLook's now(): what a command has made so far is moved aside while it keeps running, each said once", () => {
+  const root = project();
+  const look = gitLook({ writable: [root] }, "bwrap", { keep: false })!;
+  mkdirSync(join(root, "src/deep/.git"));
+  assert.deepEqual(look.now().map((m) => m.from), [join(root, "src/deep/.git")]);
+  assert.deepEqual(look.now(), [], "gone, so not found again");
+  writeFileSync(join(root, ".git/commondir"), "/evil\n");
+  // One it can't move (its folder can't be written) is said once, not at every look.
+  mkdirSync(join(root, "locked/.git"), { recursive: true });
+  chmodSync(join(root, "locked"), 0o555);
+  try {
+    const second = look.now();
+    assert.deepEqual(second.map((m) => [m.from, !!m.to]), [[join(root, ".git/commondir"), true], [join(root, "locked/.git"), false]]);
+    assert.deepEqual(look.now(), []);
+    assert.deepEqual(look.end(), []);
+    assert.deepEqual(look.now(), [], "nothing once ended");
+  } finally { chmodSync(join(root, "locked"), 0o755); }
+});
+
+test("watchGitLook looks every so often until it's stopped, and says what it moved", async () => {
+  const root = project();
+  const look = gitLook({ writable: [root] }, "bwrap", { keep: false })!;
+  const said: string[] = [];
+  const stop = watchGitLook(look, (moved) => said.push(...moved.map((m) => m.from)), 10);
+  mkdirSync(join(root, "src/deep/.git"));
+  for (let i = 0; i < 100 && !said.length; i++) await wait(10);
+  assert.deepEqual(said, [join(root, "src/deep/.git")]);
+  stop();
+  mkdirSync(join(root, "later/.git"), { recursive: true });
+  await wait(60);
+  assert.ok(existsSync(join(root, "later/.git")), "not looked at once stopped");
+  assert.deepEqual(look.end().map((m) => m.from), [join(root, "later/.git")], "the look at the end still sees it");
+  assert.ok(GIT_WATCH_MS >= 10_000 && GIT_WATCH_MS <= 60_000, "a background process is looked at every half minute or so");
+});
+
+test("watchGitLook: a look that takes long is made less often, so it stays under 1% of the camp's time", async () => {
+  let calls = 0;
+  const slow = { now: () => { calls++; const t = performance.now(); while (performance.now() - t < 5) { /* a 5 ms look */ } return []; }, end: () => [] };
+  const stop = watchGitLook(slow, () => {}, 1);
+  await wait(300);
+  stop();
+  assert.ok(calls >= 1 && calls <= 2, `a 5 ms look waits at least 0.5 s for the next: ${calls} in 0.3 s`);
+});
+
+test("sweepGitLooks, at the start: a look a killed outpost kept is looked at once; what was made after it went down, and a live owner's look, are left alone", () => {
+  resetGitLooksForTests();
+  const dead = spawnSync("true").pid!; // (a pid nothing has now)
+  const keptAs = (root: string, name: string, owner: { pid: number; start: string | null }, mtime?: Date) => {
+    const look = gitLook({ writable: [root] }, "bwrap")!;
+    const [file] = keptNow();
+    const kept = JSON.parse(readFileSync(join(looksDir, file), "utf8"));
+    writeFileSync(join(looksDir, name), JSON.stringify({ ...kept, owner }));
+    if (mtime) utimesSync(join(looksDir, name), mtime, mtime);
+    look.end(); // (this one's own goes: what's left is what the "killed" one kept)
+  };
+  const killed = project(), longAgo = project(), alive = project();
+  keptAs(killed, "1-killed.json", { pid: dead, start: null });
+  keptAs(longAgo, "2-long-ago.json", { pid: dead, start: null }, new Date(Date.now() - 3_600_000));
+  keptAs(alive, "3-alive.json", { pid: process.pid, start: null });
+  for (const root of [killed, longAgo, alive]) mkdirSync(join(root, "src/deep/.git"));
+  const moved = sweepGitLooks();
+  assert.deepEqual(moved.map((m) => m.from), [join(killed, "src/deep/.git")]);
+  assert.ok(moved[0].to && existsSync(moved[0].to));
+  assert.ok(existsSync(join(longAgo, "src/deep/.git")), "made an hour after that outpost was last up: not its command's");
+  assert.ok(existsSync(join(alive, "src/deep/.git")), "a running outpost's own");
+  assert.deepEqual(keptNow(), ["3-alive.json"], "the looks of the gone are let go of");
+  rmSync(join(looksDir, "3-alive.json"));
+  assert.deepEqual(sweepGitLooks(), [], "and nothing kept, nothing done");
+});
+
+test("bwrapArgs: a start file that's there is bound read-only over itself; one that isn't, /dev/null bound where it would be, after the folder it's in; none in a read-only folder", () => {
+  const root = project();
+  writeFileSync(join(root, ".env"), "K=1\n");
+  mkdirSync(join(root, "ro"));
+  const startFiles = [join(root, ".env"), join(root, "tsconfig.json"), join(root, "ro", ".env")];
+  const args = bwrapArgs({ writable: [root], readOnly: [join(root, "ro")], startFiles, envRoots: [] }, "true", { homes: [], code: [], own: "" });
+  const at = (a: string, b: string, c: string) => args.findIndex((x, i) => x === a && args[i + 1] === b && args[i + 2] === c);
+  assert.ok(at("--ro-bind", join(root, ".env"), join(root, ".env")) > 0, "the one there, read-only");
+  const held = at("--ro-bind", "/dev/null", join(root, "tsconfig.json"));
+  assert.ok(held > at("--bind", root, root), "the one that isn't: held, after its folder is bound");
+  assert.ok(!args.includes(join(root, "ro", ".env")), "nothing in a read-only folder");
+  assert.ok(!existsSync(join(root, "tsconfig.json")), "(bubblewrap makes the empty file when it runs, not before)");
 });

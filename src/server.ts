@@ -39,6 +39,7 @@ import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
 import { sweepOrphans } from "./services/run/procs.service.js";
 import { sweepForeground } from "./services/run/foreground.service.js";
+import { movedAsideAtStart, sweepGitLooks } from "./services/run/sandbox.service.js";
 import { startCodeCacheSweeps } from "./services/code/codecache.service.js";
 import { warmAtStart } from "./services/code/repomap.service.js";
 import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
@@ -172,8 +173,10 @@ server.listen(PORT, ACCESS.listen, () => {
   // (and made to a few seconds later), before any work comes back. The background processes
   // (procs.service.ts), and the commands it was waiting on (foreground.service.ts): a run picked up
   // below that asks after one of those is answered once it's gone (the bash tool's reconcile).
-  void sweepOrphans().then((n) => { if (n) console.log(`${sign()}  Stopped ${n} background process${n === 1 ? "" : "es"} the last run of this ${word("camp")} left running.`); }).catch(() => {});
-  void sweepForeground().then((n) => { if (n) console.log(`${sign()}  Stopped ${n} command${n === 1 ? "" : "s"} the last run of this ${word("camp")} left running when it went down.`); }).catch(() => {});
+  const orphans = sweepOrphans().then((n) => { if (n) console.log(`${sign()}  Stopped ${n} background process${n === 1 ? "" : "es"} the last run of this ${word("camp")} left running.`); }).catch(() => {});
+  const leftovers = sweepForeground().then((n) => { if (n) console.log(`${sign()}  Stopped ${n} command${n === 1 ? "" : "s"} the last run of this ${word("camp")} left running when it went down.`); }).catch(() => {});
+  // Then (Linux) what those sandboxed commands made where git looks, which they never got to look after (sandbox.service.ts).
+  void Promise.all([orphans, leftovers]).then(() => { const moved = sweepGitLooks(); if (moved.length) console.log(`${sign()}  ${movedAsideAtStart(moved)}`); }).catch(() => {});
   // What the code cache still keeps of worktrees that are gone, and of folders no longer linked:
   // a few minutes from now and once a day, off the request path (code/codecache.service.ts).
   startCodeCacheSweeps((s) => console.log(`${sign()}  Code cache: let go of ${s.rows} row${s.rows === 1 ? "" : "s"} of removed folders and ${s.files} unused file${s.files === 1 ? "" : "s"}${s.bytes ? ` (${(s.bytes / 1e6).toFixed(1)} MB)` : ""}${s.vacuumed ? `; ${s.vacuumed} vacuumed` : ""}.`));

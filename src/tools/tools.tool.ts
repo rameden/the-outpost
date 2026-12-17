@@ -17,7 +17,7 @@ import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isClaudeSettings
 import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
-import { childEnv, gitLook, gitSafeEnv, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
+import { childEnv, gitLook, gitSafeEnv, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
@@ -129,7 +129,7 @@ const PRIVATE_CAMP_FILES = new Set([
 // journal of every side-effecting tool call (oplog.service.ts); foreground/ the commands being
 // waited on (foreground.service.ts); procs/ what every background command printed (procs.service.ts),
 // across runs: a crew member reads its own run's logs there (ownProcLog), and no one else's.
-const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser", "incoming", "ops", "procs", "foreground"]);
+const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser", "incoming", "ops", "procs", "foreground", "sandbox-looks"]);
 // A private file's other forms are as private as it is: the copy set aside when it couldn't be
 // read (settings.json.damaged-<time>), the temp file a write goes through (….tmp-<pid>-<x>), and
 // the search index's journal and the copy it's rebuilt in (index.db.rebuild.<pid>.<time>-wal).
@@ -395,10 +395,13 @@ const leftNote = (why: LeftRunning): string => why === "group"
 
 // Linux: once a sandboxed command has ended, what it made where git looks is moved aside
 // (gitLook in sandbox.service.ts), and the feed says so. The line, for what the crew is told; "" if nothing was.
-function lookedAfter(look: (() => MovedAside[]) | null): string {
+function lookedAfter(look: GitLook | null): string {
   if (!look) return "";
   let moved: MovedAside[];
-  try { moved = look(); } catch { return ""; }
+  try { moved = look.end(); } catch { return ""; }
+  return movedAsideSaid(moved);
+}
+function movedAsideSaid(moved: MovedAside[]): string {
   if (!moved.length) return "";
   const line = movedAsideNote(moved, displayPath);
   emit({ type: "notice", who: "Sandbox", emoji: "🛡️", depth: 1, questId: currentQuestId(), text: line.replace(/^\[|\]$/g, "") });
@@ -411,7 +414,9 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
   const timeoutMs = o.timeoutMs ?? SHELL_TIMEOUT_MS;
   if (signal?.aborted) return `Not run: the ${w("expedition")} was stopped.`;
   const look = o.sandbox ? gitLook(o.sandbox) : null;
-  const child = await spawnShell(command, { cwd, sandbox: o.sandbox, env: o.env, stdin: o.input === undefined ? "ignore" : "pipe" });
+  let child: ChildProcess;
+  try { child = await spawnShell(command, { cwd, sandbox: o.sandbox, env: o.env, stdin: o.input === undefined ? "ignore" : "pipe" }); }
+  catch (e) { look?.end(); throw e; }
   return new Promise((done) => {
     const stdin = (child as ChildProcess).stdin;
     if (o.input !== undefined && stdin) { stdin.on("error", () => { /* it stopped reading: what it read is enough */ }); stdin.end(o.input); }
@@ -457,7 +462,7 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
       signal?.removeEventListener("abort", onAbort);
       done(text);
     };
-    child.on("error", (err) => { if (settled) return; settled = true; foregroundEnded(child.pid); o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
+    child.on("error", (err) => { if (settled) return; settled = true; foregroundEnded(child.pid); lookedAfter(look); o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
     const settle = (code: number | null, left: LeftRunning | null) => {
       if (settled) return;
       settled = true;
@@ -553,9 +558,14 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   const writable = [...(root ? [root] : []), ...(common && !inside(common, root) ? [common] : [])];
   // Hooks and git config run later, outside the sandbox, so a command can't plant them.
   const readOnly = common ? [resolve(common, "hooks"), resolve(common, "config"), resolve(common, "modules")] : [];
-  if (root && (root === camp || camp.startsWith(root + sep))) {
+  const startFiles: string[] = [];
+  // The outpost's own rules wherever the project holds the outpost's folder or is inside it: an
+  // outpost's folder isn't a repository (~/Outposts/<name>), so a command run in camp/, skills/ or
+  // plugins/ would otherwise have that folder as its project, writable whole.
+  if (root && (inside(root, camp) || inside(camp, root))) {
     readOnly.push(resolve(camp, CAMP), resolve(camp, SKILLS), resolve(camp, "plugins"));
     if (!selfEditAllowed()) readOnly.push(...HARNESS_DIRS.map((d) => resolve(HARNESS_ROOT, d)), ...HARNESS_FILES.map((f) => resolve(HARNESS_ROOT, f)));
+    startFiles.push(...startFilesFor(camp));
   }
   // (A real folder only: a link put there would name somewhere else.)
   const outputs = self ? resolve(camp, outputsDir(self)) : "";
@@ -565,7 +575,18 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   // The linked folders in reach, whose .outpost/ and .claude/settings*.json say which hooks run:
   // not written from a shell, as not by the file tools (the folders themselves, not a worktree).
   const hookRoots = [...new Set(loadLinks().map((l) => realOf(l.path)))].filter((p) => writable.some((w) => inside(p, w)));
-  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), ...(hookRoots.length ? { hookRoots } : {}) };
+  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), ...(hookRoots.length ? { hookRoots } : {}), ...(startFiles.length ? { startFiles } : {}) };
+}
+
+// What the outpost in `camp` reads as settings when it next starts, before any sandbox: its .env
+// (scripts/env.mjs: CAMP_GH, CAMP_LAN, CAMP_SHELL_ENV_ALLOW, NODE_OPTIONS and the like decide what
+// runs outside the sandbox), which the hub reads too; and its tsconfig.json, which tsx reads from the
+// folder it starts in (scripts/outpost.ts, ui-dev.ts), whose "paths" can send an import of the camp's
+// code anywhere. In the code's own folder tsconfig.json is the camp's code (HARNESS_FILES), yours to
+// open to the crew with "selfEdit"; .env never is.
+function startFilesFor(camp: string): string[] {
+  const own = camp === realOf(HARNESS_ROOT);
+  return [resolve(camp, ".env"), ...(own && selfEditAllowed() ? [] : [resolve(camp, "tsconfig.json")])];
 }
 
 // For the simple read-only commands that run without asking (ls, git status…): nothing is
@@ -664,14 +685,22 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
     // In bubblewrap's sandbox it has a network of its own, where nothing outside can reach a port: none is handed out.
     ...(o.sandbox && sandboxKind() === "bwrap" ? { port: false as const } : {}),
     spawn: async (port, id) => {
-      // (Linux: what it made where git looks is moved aside when it ends, and the feed says so.)
+      // (Linux: what it makes where git looks is moved aside while it runs, every half minute or
+      // so, and when it ends, and the feed says so.)
       const look = o.sandbox ? gitLook(o.sandbox) : null;
-      const child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe", proxyTag: id });
+      let child: ChildProcess;
+      try { child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe", proxyTag: id }); }
+      catch (e) { look?.end(); throw e; }
       // (the address bar can suggest a server it starts)
       noteShell(child.pid, command, dir, { expedition: owner.expedition, quest: owner.quest });
       // (and stopped if it holds more memory than one command may: memlimit.service.ts)
       watchMemory(child, (note) => { if (id) void stopProc(id, note); else void stopTree(child); });
-      if (look) child.once("exit", () => { lookedAfter(look); });
+      if (look) {
+        const stopWatching = watchGitLook(look, movedAsideSaid);
+        const ended = () => { stopWatching(); lookedAfter(look); };
+        child.once("exit", ended);
+        child.once("error", ended); // (never started: no exit to wait for)
+      }
       return child;
     },
   });
