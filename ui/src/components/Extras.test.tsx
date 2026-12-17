@@ -113,7 +113,7 @@ test("importing a skill: the file is opened and described first; installing says
     : { json: { ok: true, owner: "scout", name: "pdf-tables", files: 2, commands: ["python3 skills/scout/pdf-tables/scripts/extract.py", "pnpm add"] } });
   const refresh = vi.fn();
   render(<SkillImport S={S} refresh={refresh} />);
-  fireEvent.change(screen.getByLabelText("A .skill file"), { target: { files: [new File(["PK-not-really"], "pdf-tables.skill")] } });
+  fireEvent.change(screen.getByLabelText("A .skill or SKILL.md file"), { target: { files: [new File(["PK-not-really"], "pdf-tables.skill")] } });
   const form = await screen.findByRole("form", { name: "Install pdf-tables" });
   expect(calls[0].url).toBe("/api/skills/inspect");
   expect(calls[0].body.name).toBe("pdf-tables.skill");
@@ -143,9 +143,39 @@ test("importing a skill: the file is opened and described first; installing says
 test("a file that isn't a skill is turned away with the reason", async () => {
   answer = () => ({ status: 400, json: { error: "That isn't a .skill file (a .skill is a zip of a skill's folder)." } });
   render(<SkillImport S={S} refresh={() => {}} />);
-  fireEvent.change(screen.getByLabelText("A .skill file"), { target: { files: [new File(["hello"], "notes.txt")] } });
+  fireEvent.change(screen.getByLabelText("A .skill or SKILL.md file"), { target: { files: [new File(["hello"], "notes.txt")] } });
   expect((await screen.findByRole("alert")).textContent).toMatch(/isn't a \.skill file/);
   expect(screen.queryByRole("form")).toBeNull();
+});
+
+test("a SKILL.md can be pasted, or chosen as a .md file: it's sent as text and opens in the same install step", async () => {
+  answer = () => ({ json: { ...PACK, name: "code-tldr", installed: [], files: [{ path: "SKILL.md", size: 60 }], scripts: [], skipped: [] } });
+  render(<SkillImport S={S} refresh={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Paste a SKILL.md…" }));
+  const box = screen.getByRole("form", { name: "Paste a SKILL.md" });
+  expect((within(box).getByRole("button", { name: "Look at it" }) as HTMLButtonElement).disabled).toBe(true);
+  const md = "---\nname: code-tldr\ndescription: A TLDR of code.\n---\n# TLDR";
+  fireEvent.change(within(box).getByLabelText("SKILL.md"), { target: { value: md } });
+  fireEvent.click(within(box).getByRole("button", { name: "Look at it" }));
+  await screen.findByRole("form", { name: "Install code-tldr" });
+  expect(calls[0]).toEqual({ url: "/api/skills/inspect", body: { name: "", markdown: md } });
+  expect(screen.queryByRole("form", { name: "Paste a SKILL.md" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.change(screen.getByLabelText("A .skill or SKILL.md file"), { target: { files: [new File([md], "code-tldr.md")] } });
+  await screen.findByRole("form", { name: "Install code-tldr" });
+  expect(calls[1]).toEqual({ url: "/api/skills/inspect", body: { name: "code-tldr.md", markdown: md } });
+});
+
+test("a pasted SKILL.md the camp can't take keeps the box open, with the reason", async () => {
+  answer = () => ({ status: 400, json: { error: "SKILL.md needs a `name:` in its front matter." } });
+  render(<SkillImport S={S} refresh={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Paste a SKILL.md…" }));
+  const box = screen.getByRole("form", { name: "Paste a SKILL.md" });
+  fireEvent.change(within(box).getByLabelText("SKILL.md"), { target: { value: "# No front matter" } });
+  fireEvent.click(within(box).getByRole("button", { name: "Look at it" }));
+  expect((await within(box).findByRole("alert")).textContent).toMatch(/needs a `name:`/);
+  expect((within(box).getByLabelText("SKILL.md") as HTMLTextAreaElement).value).toBe("# No front matter");
 });
 
 // ---------- Writing back to Jira ----------

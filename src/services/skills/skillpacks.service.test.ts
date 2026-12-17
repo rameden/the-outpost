@@ -66,6 +66,23 @@ test("what a pack can't be, or do", () => {
   assert.equal(packs.safePath("scripts/extract.py"), "scripts/extract.py");
 });
 
+test("a SKILL.md on its own (pasted, or a .md file) is a skill of one file, looked at and installed the same way", () => {
+  const md = "---\nname: code-tldr\ndescription: A plain-words TLDR of code.\n---\r\n\r\n# TLDR\r\n";
+  const p = packs.inspectSkillText(md);
+  assert.deepEqual([p.name, p.description, p.scripts, p.skipped], ["code-tldr", "A plain-words TLDR of code.", [], []]);
+  assert.deepEqual(p.files, [{ path: "SKILL.md", size: md.replace(/\r\n/g, "\n").length }]);
+  assert.equal(existsSync("skills/shared/code-tldr"), false, "nothing is on disk yet");
+  assert.equal(packs.inspectSkillText("---\ndescription: d\n---\nBody", "Code TLDR.md").name, "code-tldr", "a name from the file when SKILL.md has none");
+  assert.throws(() => packs.inspectSkillText("---\ndescription: d\n---\nBody", "SKILL.md"), fixable(/needs a `name:`/));
+  assert.throws(() => packs.inspectSkillText("# What this code does\n\nNo front matter."), fixable(/needs a `name:`/));
+  assert.throws(() => packs.inspectSkillText("  \n"), fixable(/nothing in that SKILL\.md/));
+  assert.throws(() => packs.inspectSkillText("x".repeat(1024 * 1024 + 1)), fixable(/over 1024 KB/));
+  const r = packs.installPack(p.id, { owner: "shared" });
+  assert.deepEqual(r, { owner: "shared", name: "code-tldr", path: "skills/shared/code-tldr/SKILL.md", files: 1, commands: [] });
+  assert.equal(readFileSync("skills/shared/code-tldr/SKILL.md", "utf8"), md.replace(/\r\n/g, "\n"));
+  assert.ok(packs.removeSkill("shared", "code-tldr"));
+});
+
 test("installing writes the skill's files where the crew reads skills, and nowhere else", () => {
   const p = packs.inspectPack(pack());
   const r = packs.installPack(p.id, { owner: "scout" });
