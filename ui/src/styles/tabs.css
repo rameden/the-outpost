@@ -241,10 +241,8 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
    the right. The one picked is marked by a border all the way round, in their colour. */
 .mem-crew { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
 .mem-rail { display: grid; gap: 4px; position: sticky; top: 8px; }
-.mem-rail-you { font-size: 11px; font-weight: 600; color: var(--muted); }
 /* The Memory page's rail (MemoryRail.tsx) is a NavList: a place's picture, its name, and how full it is. */
-.mem-rail .pc-nav .avatar { display: inline-grid; vertical-align: middle; margin-right: 8px; width: 22px; height: 22px; font-size: 13px; }
-.mem-rail .pc-nav .avatar .icon { width: 13px; height: 13px; color: var(--muted); }
+.mem-rail .pc-nav__name > .pc-avatar { vertical-align: middle; margin-right: 10px; }
 .mem-near { color: var(--accent); }
 .mem-over { color: var(--bad); font-weight: 600; }
 .mem-crew-view .mem-place { border-top: 0; padding-top: 0; }
@@ -262,9 +260,10 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 /* A narrow window: the crew is a row of avatars across the top. */
 @media (max-width: 760px) {
   .mem-crew { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .mem-rail { position: static; display: flex; align-items: center; gap: 4px 10px; overflow-x: auto; padding-bottom: 4px; }
-  .mem-rail > * { flex: none; margin: 0; }
-  .mem-rail .pc-nav { display: flex; flex-direction: row; gap: 2px; }
+  .mem-rail { position: static; display: flex; gap: 2px; overflow-x: auto; padding-bottom: 4px; }
+  .mem-rail > .pc-nav { flex: none; flex-direction: row; gap: 2px; }
   .mem-rail .pc-nav > li { flex: none; }
+  .mem-rail .pc-nav__item { width: auto; }
+  .mem-rail > .pc-nav__sec, .mem-rail .pc-nav__aside { display: none; } /* the names alone: the heads and how full each is are for the wide list */
 }
 
