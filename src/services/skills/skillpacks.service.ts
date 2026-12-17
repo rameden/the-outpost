@@ -84,6 +84,16 @@ function frontmatter(text: string): { name: string; description: string } {
   return { name: value("name"), description: value("description") };
 }
 
+// A SKILL.md on its own, pasted or chosen as a .md file: a skill of that one file, looked at and
+// installed the same way as a packaged one.
+export function inspectSkillText(text: string, filename = ""): PackPreview {
+  const body = String(text ?? "").replace(/\r\n/g, "\n");
+  if (!body.trim()) throw bad("There's nothing in that SKILL.md.");
+  if (body.length > MAX_FILE) throw bad(`That SKILL.md is over ${MAX_FILE / 1024} KB, which is more than a skill needs.`);
+  const data = Buffer.from(body, "utf8");
+  return hold([{ path: "SKILL.md", data }], [], filename.replace(/\.md$/i, "").replace(/^SKILL$/i, ""), data);
+}
+
 export function inspectPack(buf: Buffer, filename = ""): PackPreview {
   const all = readArchive(buf);
   // The skill's folder is the archive itself, or the one folder at its top.
@@ -98,18 +108,24 @@ export function inspectPack(buf: Buffer, filename = ""): PackPreview {
     if (files.some((f) => f.path.toLowerCase() === path.toLowerCase())) throw bad(`${path} is in the archive twice.`);
     files.push({ path, data: e.data });
   }
+  return hold(files, skipped, prefix.slice(0, -1) || filename.replace(/\.(skill|zip)$/i, ""), buf);
+}
+
+// A skill's files described for you to look at, and held for a while for "install".
+// fallback: a name for it when SKILL.md doesn't give one (its folder's, or the file's).
+function hold(files: Entry[], skipped: string[], fallback: string, from: Buffer): PackPreview {
   const skill = files.find((f) => f.path === "SKILL.md");
   if (!skill) throw bad("There's no SKILL.md in that archive.");
   if (skill.data.includes(0)) throw bad("SKILL.md isn't text.");
   const body = skill.data.toString("utf8");
   const fm = frontmatter(body);
-  const fallback = (prefix.slice(0, -1) || filename.replace(/\.(skill|zip)$/i, "")).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  const name = NAME_RE.test(fm.name) ? fm.name : NAME_RE.test(fallback) ? fallback : "";
+  const kebab = fallback.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const name = NAME_RE.test(fm.name) ? fm.name : NAME_RE.test(kebab) ? kebab : "";
   if (!name || name.length > 60) throw bad("SKILL.md needs a `name:` in its front matter, in kebab-case (like research-brief).");
   if (!fm.description) throw bad(`SKILL.md needs a \`description:\` in its front matter: one line saying when to use the skill. It's all a ${w("crew")} member sees until they open it.`);
   const scripts = files.filter((f) => RUNNERS[f.path.split(".").pop() ?? ""] && !f.data.includes(0))
     .map((f) => ({ file: f.path, runner: RUNNERS[f.path.split(".").pop()!], text: f.data.toString("utf8").slice(0, 20_000) }));
-  const id = createHash("sha256").update(buf).digest("hex").slice(0, 24);
+  const id = createHash("sha256").update(from).digest("hex").slice(0, 24);
   const preview: PackPreview = {
     id, name, description: fm.description.slice(0, 400), body: body.slice(0, 40_000),
     files: files.map((f) => ({ path: f.path, size: f.data.length })).sort((a, b) => a.path.localeCompare(b.path)),

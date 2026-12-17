@@ -1,7 +1,7 @@
-// Importing a packaged skill: a .skill file (a zip of a skill's folder: SKILL.md beside its
-// scripts and reference pages). You choose the file, the camp shows what's in it (nothing is
-// written and nothing in it runs), and only then do you install it: who gets it, and which of
-// its commands, if any, may run without asking.
+// Adding a skill: a packaged one, a .skill file (a zip of a skill's folder: SKILL.md beside its
+// scripts and reference pages), or a SKILL.md on its own, pasted or chosen as a .md file. The
+// camp shows what's in it (nothing is written and nothing in it runs), and only then do you
+// install it: who gets it, and which of its commands, if any, may run without asking.
 
 import { useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
@@ -21,15 +21,21 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [pasting, setPasting] = useState<string | null>(null); // the SKILL.md being pasted, while the box is open
 
-  async function open(file: File) {
-    setError(""); setDone(""); setPack(null);
-    if (file.size > MAX) return setError("That file is over 8 MB, which is more than a skill needs.");
+  async function inspect(body: { name: string; data?: string; markdown?: string }) {
     setBusy(true);
-    try { setPack(await api<PackPreview>("/api/skills/inspect", { name: file.name, data: await toBase64(file) })); setOwner("shared"); setScripts([]); setCommands(""); }
+    try { setPack(await api<PackPreview>("/api/skills/inspect", body)); setPasting(null); setOwner("shared"); setScripts([]); setCommands(""); }
     catch (e) { setError(errorText(e)); }
     setBusy(false);
   }
+  async function open(file: File) {
+    setError(""); setDone(""); setPack(null);
+    if (file.size > MAX) return setError("That file is over 8 MB, which is more than a skill needs.");
+    if (/\.md$/i.test(file.name)) return inspect({ name: file.name, markdown: await file.text() });
+    return inspect({ name: file.name, data: await toBase64(file) });
+  }
+  const paste = () => { setError(""); setDone(""); if (pasting?.trim()) void inspect({ name: "", markdown: pasting }); };
   const replaces = !!pack?.installed.includes(owner);
   async function install() {
     if (!pack) return;
@@ -47,10 +53,28 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
 
   return (
     <div className="wiki-group skill-import">
-      <h4>Import a packaged skill</h4>
-      <p>A <code>.skill</code> file is a zip of a skill's folder: its SKILL.md, with any scripts and reference pages beside it. Choosing one only opens it for you to look at.</p>
-      <input ref={pick} type="file" accept=".skill,.zip,application/zip" hidden aria-label="A .skill file" onChange={(ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) void open(f); }} />
-      {!pack && <div className="card-actions"><button type="button" className="btn small" disabled={busy} onClick={() => pick.current?.click()}>{busy ? "Opening…" : "Choose a .skill file…"}</button>{done && <span className="meta" role="status">{done}</span>}</div>}
+      <h4>Add a skill</h4>
+      <p>Paste a SKILL.md, or choose one: a <code>.md</code> file, or a <code>.skill</code> file (a zip of a skill's folder: its SKILL.md, with any scripts and reference pages beside it). Either way it only opens for you to look at first.</p>
+      <input ref={pick} type="file" accept=".skill,.zip,application/zip,.md,text/markdown" hidden aria-label="A .skill or SKILL.md file" onChange={(ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) void open(f); }} />
+      {!pack && pasting === null && <div className="card-actions">
+        <button type="button" className="btn small" disabled={busy} onClick={() => { setError(""); setDone(""); setPasting(""); }}>Paste a SKILL.md…</button>
+        <button type="button" className="btn small" disabled={busy} onClick={() => pick.current?.click()}>{busy ? "Opening…" : "Choose a file…"}</button>
+        {done && <span className="meta" role="status">{done}</span>}
+      </div>}
+      {!pack && pasting !== null && (
+        <form className="card" aria-label="Paste a SKILL.md" onSubmit={(ev) => { ev.preventDefault(); paste(); }}>
+          <label className="field">SKILL.md
+            <textarea aria-label="SKILL.md" rows={12} spellCheck={false} autoFocus value={pasting} onChange={(ev) => setPasting(ev.target.value)}
+              placeholder={"---\nname: code-tldr\ndescription: When to use it, in one line.\n---\n\n# What it does\n\nThe steps…"} />
+            <span className="field-hint">It starts with its front matter: <code>name:</code> in kebab-case and a one-line <code>description:</code>, between two <code>---</code> lines.</span>
+          </label>
+          {error && <div className="form-error" role="alert">{error}</div>}
+          <div className="card-actions">
+            <button type="submit" className="btn small primary" disabled={busy || !pasting.trim()}>{busy ? "Opening…" : "Look at it"}</button>
+            <button type="button" className="btn small" onClick={() => { setPasting(null); setError(""); }}>Cancel</button>
+          </div>
+        </form>
+      )}
       {pack && (
         <form className="card" aria-label={`Install ${pack.name}`} onSubmit={(ev) => { ev.preventDefault(); void install(); }}>
           <div className="card-top"><span className="who">{pack.name}</span><span className={replaces ? "pill live" : "pill"}>{replaces ? "Replaces the one installed" : "Not installed yet"}</span></div>
@@ -90,7 +114,7 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
           </div>
         </form>
       )}
-      {!pack && error && <div className="form-error" role="alert">{error}</div>}
+      {!pack && pasting === null && error && <div className="form-error" role="alert">{error}</div>}
     </div>
   );
 }

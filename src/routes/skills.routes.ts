@@ -2,7 +2,7 @@
 
 import { approveSkill, rejectSkill } from "../services/skills/forge.service.js";
 import { curate, pinSkill, restoreSkill } from "../services/skills/curator.service.js";
-import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, setSkillAlways } from "../services/skills/skillpacks.service.js";
+import { inspectPack, inspectSkillText, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, setSkillAlways } from "../services/skills/skillpacks.service.js";
 import { fixableOr, refuse, send, MAX_UPLOAD_BODY } from "../utils/http.js";
 import { isTrue, sent, text, whole } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
@@ -18,9 +18,11 @@ export const skillsRoutes: Route[] = [
     return send(res, 200, q.get("path") ? readSkillFile(owner, name, q.get("path")!) : skillDetail(owner, name));
   }, { fails: fixableOr(500) }),
 
-  // A packaged skill ({ name, data }: the .skill file, base64): opened in memory and described.
+  // A packaged skill ({ name, data }: the .skill file, base64), or a SKILL.md on its own ({ name, markdown }:
+  // pasted, or a .md file's text): opened in memory and described.
   // Nothing is written and nothing in it runs; installing is a second step (/api/skills/install).
-  post("/api/skills/inspect", { name: text, data: sent }, ({ res, body }) => {
+  post("/api/skills/inspect", { name: text, data: sent, markdown: sent }, ({ res, body }) => {
+    if (typeof body.markdown === "string") return send(res, 200, inspectSkillText(body.markdown, body.name));
     if (typeof body.data !== "string") throw refuse(400, "Missing file");
     return send(res, 200, inspectPack(Buffer.from(body.data, "base64"), body.name));
   }, { bodyLimit: MAX_UPLOAD_BODY, fails: fixableOr(500) }),
