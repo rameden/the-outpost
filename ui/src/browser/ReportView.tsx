@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { isFailed, stepLine, type BugReport, type ReportStep } from "../../../src/shared/bugreport.ts";
 import type { ReportCut } from "../../../src/shared/reportcut.ts";
-import { Button, Disclosure, IconButton, ShotTimeline, Tabs, type Shot } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, IconButton, ShotTimeline, Tabs, type Shot } from "../parts/parts.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { reportShotUrl } from "../services/api.service.ts";
 import { loadReport, removeReport } from "../services/browser.service.ts";
@@ -53,7 +53,7 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
       <b>{report?.title ?? "Bug report"}</b>
     </div>
   );
-  if (gone) return <section className="browser-report" aria-label="Bug report">{head}<div className="form-error browser-error" role="alert">{gone}</div></section>;
+  if (gone) return <section className="browser-report" aria-label="Bug report">{head}<Banner tone="bad" title={gone} /></section>;
   if (!report) return <section className="browser-report" aria-label="Bug report">{head}<p className="browser-wait">Opening the report…</p></section>;
 
   const filed = filedFrom(tickets, report.id);

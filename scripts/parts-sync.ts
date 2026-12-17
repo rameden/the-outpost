@@ -134,6 +134,17 @@ tsx = swap(tsx, `{groups.map(g => (
           <section key={g.title}>`, `{groups.map(g => (
           <section key={g.title} aria-label={g.title /* App patch (parts-sync.ts): a named region */}>`, "the shortcut sheet's groups");
 
+// Banner: one that sits inside something that speaks for it (a page's dialog, which the browser says
+// through its own live region; a line under a live region that was there before it) isn't a live region itself.
+tsx = swap(tsx, "  actions?: React.ReactNode;\n  onClose?: () => void;\n}\n\nconst BANNER_GLYPH",
+  "  actions?: React.ReactNode;\n  onClose?: () => void;\n  /** App patch (parts-sync.ts). False: not a status or alert of its own, for a banner inside something that is said another way. */\n  live?: boolean;\n}\n\nconst BANNER_GLYPH", "Banner's live prop");
+tsx = swap(tsx, `export function Banner({ tone = "info", blocking, title, children, actions, onClose }: BannerProps) {
+  return (
+    <div className={cx("pc-banner", blocking && "pc-banner--blocking")} data-tone={tone} role={tone === "bad" ? "alert" : "status"}>`,
+  `export function Banner({ tone = "info", blocking, title, children, actions, onClose, live = true }: BannerProps) {
+  return (
+    <div className={cx("pc-banner", blocking && "pc-banner--blocking")} data-tone={tone} role={!live ? undefined : tone === "bad" ? "alert" : "status"}>`, "Banner's role");
+
 // 4. Palette: the app's palette ranks what's typed itself, loosely, and adds files and tickets as they're
 // found, so it keeps the query (query, onQuery) and the items are shown as given. It's named (label),
 // says why nothing matches (empty) and moves eight at a time on PageUp and PageDown.

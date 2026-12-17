@@ -7,7 +7,7 @@
 import { useState } from "react";
 import type { BrowserState } from "../../../src/shared/browser.ts";
 import { giveBack, takeOver } from "../services/browser.service.ts";
-import { Button } from "../parts/parts.tsx";
+import { Banner, Button } from "../parts/parts.tsx";
 
 const named = (who: { name: string; emoji?: string }) => who.name;
 
@@ -26,11 +26,10 @@ export function DriverBar({ state, front, onState, onShow, onError }: {
   if (state.held) {
     const h = state.held;
     return (
-      <div className="browser-driver held" role="status">
-        <span>You have the page. {named(h)} can't use it until you give it back.</span>
+      <Banner tone="wait" title="You have the page." actions={<>
         {h.tab !== front && <Button variant="quiet" small onClick={() => onShow(h.tab)}>Show</Button>}
         <Button variant="primary" small disabled={busy} title={`Let ${h.name} use the browser again`} onClick={() => void act(giveBack)}>Give back</Button>
-      </div>
+      </>}>{named(h)} can't use it until you give it back.</Banner>
     );
   }
   const d = state.driver;
@@ -38,18 +37,16 @@ export function DriverBar({ state, front, onState, onShow, onError }: {
     const theirs = state.tabs.find((t) => t.id === front)?.crew;
     if (!theirs || !front) return null;
     return (
-      <div className="browser-driver idle" role="status">
-        <span>{named(theirs)}'s tab.</span>
+      <Banner title={`${named(theirs)}'s tab.`} actions={
         <Button variant="quiet" small disabled={busy} title={`Use this page yourself; ${theirs.name}'s browser tools wait until you give it back`} onClick={() => void act(() => takeOver(front))}>Take over</Button>
-      </div>
+      } />
     );
   }
   const here = d.tab === front;
   return (
-    <div className="browser-driver" role="status">
-      <span>{named(d)} is using {here ? "this page" : "their own tab"}.</span>
+    <Banner title={`${named(d)} is using ${here ? "this page" : "their own tab"}.`} actions={<>
       {!here && <Button variant="quiet" small onClick={() => onShow(d.tab)}>Show</Button>}
       <Button variant="primary" small disabled={busy} title={`Pause ${d.name}'s browsing and use the page yourself`} onClick={() => void act(() => takeOver(d.tab))}>Take over</Button>
-    </div>
+    </>} />
   );
 }

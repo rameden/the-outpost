@@ -11,6 +11,9 @@ import { addressLabel, rememberAddress, suggestionsFor } from "./suggestions.ts"
 import type { BrowserBookmark } from "../../../src/shared/browser.ts";
 import { emulationLabel } from "./ViewportMenu.tsx";
 
+// What a Banner says, without its glyph (which a screen reader doesn't hear).
+const words = (el: Element) => (el.querySelector(".pc-banner__body") ?? el).textContent;
+
 const tab = (id: string, over: Partial<BrowserTab> = {}): BrowserTab => ({ id, url: `http://localhost:5173/${id}`, title: `Page ${id}`, loading: false, canGoBack: false, canGoForward: false, ...over });
 let state: BrowserState;
 let answers: Record<string, { status: number; body: unknown }>; // a path answered other than by the defaults below
@@ -152,7 +155,7 @@ test("Enter in the address bar sends what was typed, as it was typed, and shows 
 
   answers["/api/browser/navigate"] = { status: 400, body: { error: "Not an address" } };
   typeAndGo("what is this");
-  expect((await screen.findByRole("alert")).textContent).toBe("Not an address");
+  expect(words(await screen.findByRole("alert"))).toBe("Not an address");
   expect(address().value).toBe("what is this"); // what you typed stays, to fix
   expect(address().getAttribute("aria-invalid")).toBe("true");
   fireEvent.keyDown(address(), { key: "Escape" });
@@ -215,7 +218,7 @@ test("opening a tab when Chrome can't start shows the server's reason", async ()
   render(<BrowserPanel onHide={() => {}} />);
   await screen.findByText("No page open");
   typeAndGo("localhost:5173");
-  expect((await screen.findByRole("alert")).textContent).toBe("Chrome isn't available here.");
+  expect(words(await screen.findByRole("alert"))).toBe("Chrome isn't available here.");
 });
 
 test("the stream's address carries the tab and the key, and hiding the panel closes it", async () => {
@@ -328,7 +331,7 @@ test("a screenshot the server can't take shows its error and attaches nothing; w
   const onAttach = vi.fn();
   const { unmount } = render(<BrowserPanel onHide={() => {}} onAttach={onAttach} />);
   fireEvent.click(await screen.findByRole("button", { name: "Screenshot" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("That tab has closed.");
+  expect(words(await screen.findByRole("alert"))).toBe("That tab has closed.");
   expect(onAttach).not.toHaveBeenCalled();
   expect(screen.queryByText(/^Attached/)).toBeNull();
   unmount();
@@ -362,7 +365,7 @@ test("a crew member's tab wears their mark; while they use it you watch, and Tak
   expect(posts.filter((p) => p.path === "/api/browser/input")).toEqual([]);
 
   fireEvent.click(screen.getByRole("button", { name: "Take over" }));
-  await screen.findByText("You have the page. Test Pilot can't use it until you give it back.");
+  expect(words((await screen.findByText("You have the page.")).closest('[role="status"]')!)).toBe("You have the page. Test Pilot can't use it until you give it back.");
   expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: true, tab: "tp" } });
   expect(view.getAttribute("aria-disabled")).toBe(null);
   fireEvent.pointerDown(view, { clientX: 10, clientY: 10, button: 0, buttons: 1, pointerId: 1 });
@@ -378,7 +381,7 @@ test("a page's dialog is shown above it in the page's own words, as text; OK or 
   render(<BrowserPanel onHide={() => {}} />);
   const bar = await screen.findByRole("group", { name: "A page asks: <b>Delete</b> everything?" });
   expect(within(bar).getByText("<b>Delete</b> everything?")).toBeTruthy();
-  expect(bar.querySelector("b")).toBeNull();
+  expect(bar.querySelector(".browser-dialog-said b")).toBeNull();
   expect(tabs()).toEqual(["?Page a *", "Page b"]);
   // Nothing you click on the page is sent while it waits: the server would only turn it down.
   await vi.waitFor(() => expect(streams.length).toBe(1));
@@ -441,9 +444,10 @@ test("a page's dialog never takes the keyboard from typing: it has it only from 
     // (Said by the region that was already there: the bar isn't a live region of its own, to be read twice or not at all.)
     expect(region.textContent).toBe("https://ads.example asks: Send it all?");
     expect(bar.getAttribute("aria-live")).toBeNull();
+    expect(bar.querySelector('[role="status"], [role="alert"], [aria-live]')).toBeNull();
     // (Whose it is comes first, in its own element: the page's words can't be read as part of it.)
     expect(bar.querySelector(".browser-dialog-from")?.textContent).toBe("https://ads.example");
-    expect(bar.firstElementChild?.textContent).toBe("https://ads.example asks");
+    expect(bar.querySelector(".pc-banner__body")?.firstElementChild?.textContent).toBe("https://ads.example asks");
     // A prompt doesn't pull the typing into its field either.
     asks({ type: "prompt", message: "Your password?", from: "https://ads.example" });
     await screen.findByRole("textbox", { name: "Your answer" });
@@ -523,7 +527,8 @@ test("a page that crashed says so, in the tab strip too, and Reload reloads it",
   const said = await screen.findByText(/This page crashed/);
   expect(tabs()).toEqual(["!Page a *", "Page b"]);
   expect(screen.getByRole("application").getAttribute("aria-disabled")).toBe("true");
-  fireEvent.click(within(said.parentElement!).getByRole("button", { name: "Reload" }));
+  expect(said.closest('[role="alert"]')).toBeTruthy();
+  fireEvent.click(within(said.closest(".pc-banner") as HTMLElement).getByRole("button", { name: "Reload" }));
   await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/history", body: { tab: "a", go: "reload" } }));
   send("state", { ...state, tabs: [tab("a"), tab("b")] });
   expect(screen.queryByText(/This page crashed/)).toBeNull();
@@ -543,7 +548,7 @@ test("a crew member busy in a tab that isn't showing can be shown, and nothing i
   send("state", { ...state, front: "tp", driver: { kind: "you" } });
   await screen.findByText("Test Pilot's tab.");
   fireEvent.click(screen.getByRole("button", { name: "Take over" }));
-  await screen.findByText("You have the page. Test Pilot can't use it until you give it back.");
+  expect(words((await screen.findByText("You have the page.")).closest('[role="status"]')!)).toBe("You have the page. Test Pilot can't use it until you give it back.");
   expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: true, tab: "tp" } });
 
   // On your own tab, with nobody driving, there's nothing to say.
@@ -794,6 +799,15 @@ test("a bookmark's menu renames it, moves it left and right, and removes it; the
   fireEvent.click(item("Remove"));
   await vi.waitFor(() => expect(marks()).toEqual(["Second", "One"]));
   expect(posts.at(-1)).toEqual({ path: "/api/browser/bookmarks/remove", body: { id: "b3" } });
+
+  // So do Shift+F10 and the menu key, from the keyboard; Escape closes it and sends nothing.
+  const sent = posts.length;
+  fireEvent.keyDown(screen.getByRole("button", { name: "One" }), { key: "F10", shiftKey: true });
+  fireEvent.keyDown(within(screen.getByRole("menu", { name: "One" })).getByRole("menuitem", { name: "Remove" }), { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.keyDown(screen.getByRole("button", { name: "Second" }), { key: "ContextMenu" });
+  expect(within(screen.getByRole("menu", { name: "Second" })).getByRole("menuitem", { name: "Move left" }).hasAttribute("disabled")).toBe(true);
+  expect(posts.length).toBe(sent);
 });
 
 test("dragging a bookmark onto another puts it in that one's place", async () => {
@@ -820,7 +834,7 @@ test("a bookmark the server can't change shows its error", async () => {
   render(<BrowserPanel onHide={() => {}} />);
   fireEvent.contextMenu(await screen.findByRole("button", { name: "One" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("That bookmark has gone.");
+  expect(words(await screen.findByRole("alert"))).toBe("That bookmark has gone.");
 });
 
 test("suggestions: bookmarks that match what's typed, by address or name, come after the dev servers; none before typing", () => {
@@ -1082,20 +1096,20 @@ test("Copy page text and Copy selection, from the copy button: the front tab's t
   fireEvent.click(screen.getByRole("menuitem", { name: /Copy page text/ }));
   await vi.waitFor(() => expect(wrote).toEqual(["Hello, page"]));
   expect(posts.find((p) => p.path === "/api/browser/text")?.body).toEqual({ tab: "a", what: "page" });
-  expect((await screen.findByText("Copied the page's text (11 characters).", { selector: ".browser-said" })).getAttribute("role")).toBe("status");
+  expect((await screen.findByText("Copied the page's text (11 characters).", { selector: ".pc-banner__body > b" })).closest(".pc-banner")?.getAttribute("role")).toBe("status");
   expect(announced()).toBe("Copied the page's text (11 characters).");
 
   // A page longer than is copied: what was, and that the rest was cut.
   answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "x".repeat(200_000), length: 250_000, cut: true } };
   fireEvent.click(screen.getByRole("button", { name: "Copy text from the page" }));
   fireEvent.click(screen.getByRole("menuitem", { name: /Copy page text/ }));
-  await screen.findByText("Copied the first 200,000 of 250,000 characters of the page's text: the rest was cut.", { selector: ".browser-said" });
+  await screen.findByText("Copied the first 200,000 of 250,000 characters of the page's text: the rest was cut.", { selector: ".pc-banner__body > b" });
 
   // Nothing selected: nothing copied, and said why.
   answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "selection", text: "", length: 0, cut: false } };
   fireEvent.click(screen.getByRole("button", { name: "Copy text from the page" }));
   fireEvent.click(screen.getByRole("menuitem", { name: /Copy selection/ }));
-  await screen.findByText(/Nothing is selected on the page/, { selector: ".browser-said" });
+  await screen.findByText(/Nothing is selected on the page/, { selector: ".pc-banner__body > b" });
   expect(posts.filter((p) => p.path === "/api/browser/text").at(-1)?.body).toEqual({ tab: "a", what: "selection" });
   expect(wrote.length).toBe(2);
 });
@@ -1111,7 +1125,7 @@ test("Ctrl+C in the page copies its selection and Ctrl+Shift+C its text, neither
   fireEvent.keyUp(keys, { key: "c", code: "KeyC", ctrlKey: true });
   await vi.waitFor(() => expect(wrote).toEqual(["picked words"]));
   expect(posts.find((p) => p.path === "/api/browser/text")?.body).toEqual({ tab: "a", what: "selection" });
-  await screen.findByText("Copied the selection (12 characters).", { selector: ".browser-said" });
+  await screen.findByText("Copied the selection (12 characters).", { selector: ".pc-banner__body > b" });
 
   answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "all of it", length: 9, cut: false } };
   fireEvent.keyDown(keys, { key: "C", code: "KeyC", ctrlKey: true, shiftKey: true });
@@ -1159,18 +1173,18 @@ test("Copy as cURL on a request: with its cookies and sign-in headers, said so; 
     "curl 'http://localhost:5173/api/me'", "-H 'accept: application/json'", "-H 'Cookie: session=s3cret'", "-H 'Authorization: Bearer t0ken'",
     `--data-raw '{"name":"O'\\''Brien"}'`,
   ].join(" \\\n  "));
-  expect(within(drawer()).getByRole("status").textContent).toBe("Copied, with what signs this request in (cookies, sign-in headers, keys or tokens).");
+  expect(words(within(drawer()).getByRole("status"))).toBe("Copied, with what signs this request in (cookies, sign-in headers, keys or tokens).");
 
   fireEvent.click(within(details).getByRole("button", { name: "Copy as cURL (without cookies)" }));
   await vi.waitFor(() => expect(wrote.length).toBe(2));
   expect(wrote[1]).not.toMatch(/s3cret|t0ken|cookie|authorization/i);
-  expect(within(drawer()).getByRole("status").textContent).toBe("Copied as cURL, without cookies, sign-in headers and values that look like keys or tokens. Its body may still hold personal data.");
+  expect(words(within(drawer()).getByRole("status"))).toBe("Copied as cURL, without cookies, sign-in headers and values that look like keys or tokens. Its body may still hold personal data.");
 
   // A clipboard that says no, said there.
   clipboard(async () => { throw new Error("no"); });
   fireEvent.click(copyWith);
   await vi.waitFor(() => expect(within(drawer()).getByRole("status").textContent).toMatch(/The clipboard was refused/));
-  expect(within(drawer()).getByRole("status").classList.contains("bad")).toBe(true);
+  expect(within(drawer()).getByRole("status").querySelector(".pc-banner")?.getAttribute("data-tone")).toBe("bad");
 });
 
 test("Save HAR: the requests listed (the filter applies), as a HAR file named for the page's host and the day, month first; or without cookies and sign-in headers", async () => {
@@ -1201,7 +1215,7 @@ test("Save HAR: the requests listed (the filter applies), as a HAR file named fo
   expect(har.log.version).toBe("1.2");
   expect(har.log.entries.map((e: { request: { url: string } }) => e.request.url)).toEqual(["http://localhost:5173/", "http://localhost:5173/api/items"]);
   expect(JSON.stringify(har)).toContain("s3cret");
-  expect(within(drawer()).getByRole("status").textContent).toMatch(/^Saved 2 requests as localhost-5173-.*\.har, with what signs them in \(cookies, sign-in headers, keys or tokens\)\. \(1 no longer kept\.\)$/);
+  expect(words(within(drawer()).getByRole("status"))).toMatch(/^Saved 2 requests as localhost-5173-.*\.har, with what signs them in \(cookies, sign-in headers, keys or tokens\)\. \(1 no longer kept\.\)$/);
 
   // The filter narrows what's saved; without cookies and sign-in headers leaves them out.
   fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "api/" } });
@@ -1221,7 +1235,7 @@ test("what wasn't copied is said: text inside frames; and a request with only an
   answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "Outer", length: 5, cut: false, framesLeftOut: 2 } };
   fireEvent.click(screen.getByRole("button", { name: "Copy text from the page" }));
   fireEvent.click(screen.getByRole("menuitem", { name: /Copy page text/ }));
-  await screen.findByText("Copied the page's text (5 characters). Text inside 2 frames on the page is left out: select it and copy the selection.", { selector: ".browser-said" });
+  await screen.findByText("Copied the page's text (5 characters). Text inside 2 frames on the page is left out: select it and copy the selection.", { selector: ".pc-banner__body > b" });
 
   const r = req("8", { url: "http://localhost:5173/api/keyed" });
   answers["/api/browser/request"] = { status: 200, body: { ...r, requestHeaders: { "X-Api-Key": "K1" } } satisfies BrowserRequestDetails };
@@ -1232,7 +1246,7 @@ test("what wasn't copied is said: text inside frames; and a request with only an
   await vi.waitFor(() => expect(copyWith.disabled).toBe(false));
   fireEvent.click(copyWith);
   await vi.waitFor(() => expect(wrote.at(-1)).toContain("X-Api-Key: K1"));
-  expect(within(drawer()).getByRole("status").textContent).toBe("Copied, with what signs this request in (cookies, sign-in headers, keys or tokens).");
+  expect(words(within(drawer()).getByRole("status"))).toBe("Copied, with what signs this request in (cookies, sign-in headers, keys or tokens).");
   fireEvent.click(within(details).getByRole("button", { name: "Copy as cURL (without cookies)" }));
   await vi.waitFor(() => expect(wrote.at(-1)).toContain("X-Api-Key: [masked]"));
 });

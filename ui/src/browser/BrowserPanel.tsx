@@ -49,7 +49,7 @@
 
 import { memo, useState, type KeyboardEvent } from "react";
 import type { BrowserEmulation, BrowserScreenshot } from "../../../src/shared/browser.ts";
-import { Button, Icon, IconButton } from "../parts/parts.tsx";
+import { Banner, Button, EmptyState, Icon, IconButton, Spinner } from "../parts/parts.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
 import { closeTab, emulate, frontTab, goHistory, moveBookmark, openTab, removeBookmark, renameBookmark } from "../services/browser.service.ts";
 import { modKey, onMac, typingIn } from "../config/shortcuts.ts";
@@ -160,7 +160,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onPopOut, alone
               return (
                 <span key={t.id} className={cx("browser-tab", t.id === front?.id && "selected")}>
                   <Button variant="quiet" small role="tab" aria-selected={t.id === front?.id} title={t.crew ? `${t.crew.name}'s tab: ${shownUrl(t.url) || label}` : shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
-                    {t.loading && <span className="browser-tab-busy" aria-hidden="true" />}
+                    {t.loading && <Spinner label="" />}
                     {t.crew && <span className={cx("browser-tab-crew", cClass(t.crew.name))} role="img" aria-label={`${t.crew.name}'s tab:`}><CrewPicture id={t.crew.id} emoji={<Icon name="users" />} /></span>}
                     {t.crashed ? <span className="browser-tab-flag" aria-label="Crashed:" title="This page crashed">!</span>
                       : t.dialog && <span className="browser-tab-flag" aria-label="Waiting for your answer:" title="This page is showing a dialog">?</span>}<span className="browser-tab-label">{label}</span>
@@ -177,9 +177,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onPopOut, alone
         </div>
         {off ? (
           <div className="browser-off" role="status">
-            <b>The browser can't start here</b>
-            <p>{state.reason || "No Chrome was found on this computer."}</p>
-            <p>Set <code>OUTPOST_CHROME</code> to the path of Chrome (or Chromium, or Edge) and start the outpost again.</p>
+            <EmptyState title="The browser can't start here">
+              {state.reason || "No Chrome was found on this computer."} Set <code>OUTPOST_CHROME</code> to the path of Chrome (or Chromium, or Edge) and start the outpost again.
+            </EmptyState>
           </div>
         ) : (
           <>
@@ -189,9 +189,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onPopOut, alone
               onRename={(id, title) => void addr.changeMarks(renameBookmark(id, title))}
               onRemove={(id) => void addr.changeMarks(removeBookmark(id))}
               onMove={(id, to) => void addr.changeMarks(moveBookmark(id, to))} />
-            {problem && <div className="form-error browser-error" role="alert">{problem}</div>}
-            {said && !problem && <div className="browser-said" role="status">{said}</div>}
-            {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}
+            {problem && <Banner tone="bad" title={problem} />}
+            {said && !problem && <Banner tone="good" title={said} />}
+            {unreachable && !state && <Banner tone="bad" title={unreachable} />}
             {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
             {recording && <RecordBar recording={recording} front={front?.id} onShow={(id) => void choose(id)} onError={fail}
               onSaved={(r) => { setSaid(`Saved the bug report “${r.title}”.`); setViewing(r.id); }} />}
@@ -205,10 +205,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onPopOut, alone
               ? <>
                   {front.dialog && <PageDialog key={`${front.id} ${front.dialog.type} ${front.dialog.message}`} tab={front.id} dialog={front.dialog} onError={fail} say={setAnnounced} />}
                   {front.crashed && (
-                    <div className="browser-crashed" role="alert">
-                      <span>This page crashed. Reload it, or go somewhere else from the address bar.</span>
-                      {!locked && <Button variant="primary" small onClick={() => void history("reload")}>Reload</Button>}
-                    </div>
+                    <Banner tone="bad" title="This page crashed." actions={!locked && <Button variant="primary" small onClick={() => void history("reload")}>Reload</Button>}>
+                      Reload it, or go somewhere else from the address bar.
+                    </Banner>
                   )}
                   <BrowserView key={front.id} tab={front.id} frames={frames} dropped={dropped} onError={fail} onEscape={addr.toAddress} onCopy={(what) => void copy.copy(what)} locked={locked}
                     stopped={front.crashed ? "It crashed: reload it to use it." : front.dialog ? "It's showing a dialog: answer that to use the page." : undefined}

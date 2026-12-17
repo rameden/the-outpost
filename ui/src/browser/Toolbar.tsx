@@ -6,7 +6,7 @@
 
 import { useRef } from "react";
 import type { BrowserEmulation, BrowserTab } from "../../../src/shared/browser.ts";
-import { Icon, IconButton, Input, Menu, MenuItem, MenuSeparator, SuggestList } from "../parts/parts.tsx";
+import { Icon, IconButton, Input, LoadingBar, Menu, MenuItem, MenuSeparator, SuggestList } from "../parts/parts.tsx";
 import { onMac } from "../config/shortcuts.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx, when } from "../utils/format.ts";
@@ -135,7 +135,7 @@ export function Toolbar({ front, locked, problem, addr, reports: br, copy, shot,
       {front && openable(front.url)
         ? <a className="pc-iconbtn" href={front.url} target="_blank" rel="noreferrer" aria-label="Open in your own browser" title="Open this page in your own browser"><Icon name="link" /></a>
         : <span className="browser-bar-gap" aria-hidden="true" />}
-      {front?.loading && <span className="browser-loading" role="progressbar" aria-label="Loading" />}
+      <LoadingBar active={!!front?.loading} />
     </form>
   );
 }

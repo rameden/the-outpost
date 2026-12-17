@@ -20,23 +20,14 @@
 .browser-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-tab > .pc-iconbtn { flex: none; width: 22px; height: 22px; }
 .browser-tab > .pc-iconbtn > .pc-icon { width: 12px; height: 12px; }
-/* A tab still loading: a small ring that turns. */
-.browser-tab-busy { flex: none; width: 9px; height: 9px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: browser-spin .8s linear infinite; }
-@keyframes browser-spin { to { transform: rotate(360deg); } }
 
 .browser-bar { container: browser-bar / inline-size; position: relative; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .browser-bar .pc-iconbtn { flex: none; }
 .browser-bar .pc-input.browser-address { flex: 1; min-width: 0; height: 30px; margin: 0 4px; padding: 0 10px; background: var(--bg); font: 13px var(--mono); }
 .browser-address[aria-invalid="true"] { border-color: var(--bad); }
 .browser-bar-gap { flex: none; width: 30px; }
-/* Loading: a straight line along the foot of the bar, travelling. */
-.browser-loading { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; }
-.browser-loading::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent); animation: browser-load 1.1s ease-in-out infinite; }
-@keyframes browser-load { from { left: -30%; } to { left: 100%; } }
-@media (prefers-reduced-motion: reduce) {
-  .browser-loading::after { animation: none; left: 0; width: 100%; opacity: .6; }
-  .browser-tab-busy { animation: none; }
-}
+/* Loading: the catalog's LoadingBar, along the foot of the bar. */
+.browser-bar > .pc-loading { position: absolute; left: 0; right: 0; bottom: -1px; pointer-events: none; }
 /* Where the bar is narrow, the bug report buttons and the devtools' fold into a … menu: a row of
    the same buttons, under it. Wide, the menu's box isn't there and they sit in the bar. */
 .browser-more, .browser-more-items { display: contents; }
@@ -73,41 +64,35 @@
 .browser-mark:hover .browser-mark-more, .browser-mark:focus-within .browser-mark-more, .browser-mark-more[aria-expanded="true"] { opacity: 1; }
 .browser-mark > .browser-mark-open:focus-visible, .browser-mark > .browser-mark-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .browser-mark > .pc-input.browser-mark-name { width: 150px; height: 22px; margin: 1px 2px; padding: 0 6px; border-color: var(--accent); background: var(--bg); font-size: 12px; }
-.browser-mark-menu { position: absolute; top: calc(100% + 2px); z-index: 30; }
 /* What the address bar suggests: dev servers that are up, this project's last page, recent addresses. */
 .browser-bar > .pc-suggest { position: absolute; top: calc(100% + 2px); left: 86px; right: 8px; z-index: 30; max-height: 320px; }
 .browser-bar > .pc-suggest .pc-suggest__label, .browser-bar > .pc-suggest .pc-meta { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.browser-error { margin: 6px 12px 0; }
-.browser-said { margin: 6px 12px 0; padding: 6px 10px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); font-size: 12px; }
-/* Who has the page, when it isn't simply you: a crew member (Take over), or you, having taken it (Give back). */
-.browser-driver { display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: var(--radius-xs); background: var(--info-soft); color: var(--text); font-size: 12px; }
-.browser-driver > span { flex: 1; min-width: 0; }
-.browser-driver.held, .browser-driver.idle { background: var(--surface-2); }
-/* The page's own dialog (alert, confirm, prompt), to answer here; and a page that crashed. What the page says is its own words, as text. */
-.browser-dialog, .browser-crashed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 12px 0; padding: 6px 6px 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text); font-size: 12px; }
-.browser-crashed { border-color: transparent; background: var(--bad-soft); }
-.browser-crashed > span { flex: 1; min-width: 0; }
-.browser-dialog { align-items: baseline; }
+/* Notes across the panel under its bars, each the catalog's Banner: an error, what was just done, who has
+   the page (a crew member: Take over; or you, having taken it: Give back), a page that crashed, and the
+   page's own dialog (alert, confirm, prompt) to answer here. */
+.browser > .pc-banner, .browser-dialog { margin: 6px 12px 0; }
+/* The dialog: whose it is, then what the page says (its own words, as text), then a prompt's field. */
+.browser-dialog > .pc-banner { align-items: start; }
+.browser-dialog .pc-banner__body > span { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
 /* (Whose dialog it is wraps and is never cut short: the end of an address is the part that says whose.) */
-.browser-dialog-kind { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.browser-dialog-said { flex: 1 1 200px; min-width: 0; max-height: 7.5em; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.browser-dialog > .pc-input.browser-dialog-text { flex: 1 1 160px; min-width: 120px; padding: 4px 8px; background: var(--bg); font-size: 12px; }
-.browser-dialog-buttons { display: inline-flex; gap: 6px; margin-left: auto; }
+.browser-dialog-kind { overflow-wrap: anywhere; }
+.browser-dialog-said { max-height: 7.5em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser-dialog .pc-input.browser-dialog-text { padding: 4px 8px; background: var(--bg); font-size: 12px; }
 .browser-view.stopped .browser-frame { opacity: .6; }
 .browser-tab-flag { margin-right: 4px; font-weight: 700; color: var(--bad); }
 .browser-tab-crew { display: inline-flex; align-items: center; margin-right: 4px; }
 .browser-tab-crew .avatar-mark { width: 14px; height: 14px; }
 .browser-keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden; pointer-events: none; }
 /* The stream is down: the picture is the last one, not live. */
-.browser-dropped { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font-size: 12px; box-shadow: var(--shadow-menu); pointer-events: none; }
+.browser-dropped { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none; }
 .browser-view:has(.browser-dropped) .browser-frame { opacity: .6; }
 .browser-frame { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left top; pointer-events: none; }
 .browser-view.fixed .browser-frame { flex: none; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-position: center; }
 .browser-wait { padding: 14px; font-size: 13px; color: var(--muted); }
 
-.browser-off { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px; font-size: 13px; color: var(--muted); }
-.browser-empty b, .browser-off b { color: var(--text); font-size: 14px; }
-.browser-empty p, .browser-off p { margin: 0; max-width: 46ch; line-height: 1.5; }
+.browser-off { padding: 18px 16px; }
+.browser-empty b { color: var(--text); font-size: 14px; }
+.browser-empty p { margin: 0; max-width: 46ch; line-height: 1.5; }
 .browser-empty code, .browser-off code { font: 12px var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--surface-2); color: var(--text); }
 
 /* No page open (browser/BrowserEmpty.tsx): drifting stars behind the mark, its outpost circling it,
@@ -163,10 +148,9 @@
 /* Save HAR, at the bar's far end. */
 .devtools-har { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
 .devtools-bar .pc-btn--small { padding: 2px 8px; font-size: 11px; white-space: nowrap; }
-/* What was just copied or saved, under the bar: nothing to see until there's something to say. */
-.devtools-said { flex: none; padding: 3px 8px; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--border); }
-.devtools-said:empty { padding: 0; border-bottom: 0; }
-.devtools-said.bad { color: var(--bad); }
+/* What was just saved, or why it wasn't, under the bar: a Banner, nothing until there's something to say. */
+.devtools-said { flex: none; }
+.devtools-said > .pc-banner { margin: 6px 8px; }
 .devtools-empty { padding: 10px 12px; color: var(--muted); }
 .devtools-hidden { padding: 4px 12px; color: var(--faint); font-size: 11px; }
 
@@ -181,7 +165,7 @@
 .devtools-line:is(.error, .warn) .devtools-mark { color: inherit; }
 .devtools-line.info .devtools-mark { color: var(--info); }
 .devtools-line.input .devtools-mark { color: var(--accent-deep); }
-.devtools-repeat { flex: none; margin-right: 6px; min-width: 16px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: 10px/16px var(--sans); text-align: center; }
+.devtools-repeat { flex: none; margin-right: 6px; }
 .devtools-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* An uncaught error opens to its stack: the catalog's Disclosure, set in the line's own type. */
 .devtools-text .pc-disc { border-top: 0; }
@@ -198,7 +182,7 @@
 .devtools-prompt > .pc-input:focus-visible { outline: none; }
 .devtools-prompt:focus-within { box-shadow: inset 0 2px 0 var(--accent); }
 .devtools-prompt.locked > .pc-input { cursor: not-allowed; }
-.devtools-problem { margin: 0 8px 4px; }
+.devtools-console > .pc-banner { flex: none; margin: 0 8px 6px; }
 
 /* The network's list, and a request's details beside it. */
 .devtools-split { flex: 1; min-height: 0; display: flex; }
@@ -262,9 +246,9 @@
 .browser-ask-waiting small { color: var(--muted); }
 .browser-report-from { color: var(--text); }
 .browser-record { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: var(--radius-xs); background: var(--bad-soft); color: var(--text); font-size: 12px; }
-.browser-record-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: browser-record-pulse 1.4s ease-in-out infinite; }
+/* (The catalog's Dot, red, beating while it records.) */
+@media (prefers-reduced-motion: no-preference) { .browser-record > .pc-dot { animation: browser-record-pulse 1.4s ease-in-out infinite; } }
 @keyframes browser-record-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .browser-record-dot { animation: none; } }
 .browser-record-said { flex: none; font-weight: 600; }
 .browser-record > .pc-input.browser-record-note { flex: 1; min-width: 120px; padding: 4px 8px; background: var(--bg); font-size: 12px; }
 .browser-record.stopping { display: grid; gap: 8px; padding: 10px; background: var(--surface-2); }

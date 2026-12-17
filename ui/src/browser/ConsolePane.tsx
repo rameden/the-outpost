@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { BrowserConsoleLine } from "../../../src/shared/browser.ts";
-import { Button, Disclosure, Input, Tag, TextArea } from "../parts/parts.tsx";
+import { Banner, Button, Count, Disclosure, EmptyState, Input, Tag, TextArea } from "../parts/parts.tsx";
 import { clearDevtools, evaluate } from "../services/browser.service.ts";
 import { errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
@@ -82,7 +82,7 @@ export function ConsolePane({ tab, lines, locked, onError }: { tab: string; line
       <div className="devtools-lines" ref={list} role="log" aria-label="Console" aria-live="off"
         onScroll={(e) => { const el = e.currentTarget; stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8; }}>
         {shown.map(({ line, count, key }) => <ConsoleRow key={key} line={line} count={count} />)}
-        {!shown.length && <div className="devtools-empty">{lines.length ? "No lines match the filter." : "Nothing logged yet."}</div>}
+        {!shown.length && <EmptyState quiet title={lines.length ? "No lines match the filter." : "Nothing logged yet."} />}
         {hidden > 0 && shown.length > 0 && <div className="devtools-hidden">{hidden} hidden by the filter</div>}
       </div>
       <div className={cx("devtools-prompt", locked && "locked")}>
@@ -92,7 +92,7 @@ export function ConsolePane({ tab, lines, locked, onError }: { tab: string; line
           aria-busy={running || undefined} aria-invalid={!!problem || undefined}
           onChange={(e) => { setCode(e.target.value); back.current = -1; }} onKeyDown={prompt} />
       </div>
-      {problem && <div className="form-error devtools-problem" role="alert">{problem}</div>}
+      {problem && <Banner tone="bad" title={problem} />}
     </div>
   );
 }
@@ -104,7 +104,7 @@ function ConsoleRow({ line, count }: { line: BrowserConsoleLine; count: number }
   return (
     <div className={cx("devtools-line", line.level, line.kind)} data-level={line.level}>
       <span className="devtools-mark" aria-hidden="true">{mark}</span>
-      {count > 1 && <span className="devtools-repeat" aria-label={`${count} times`}>{count}</span>}
+      {count > 1 && <span className="devtools-repeat" aria-label={`${count} times`}><Count>{count}</Count></span>}
       <div className="devtools-text">
         {line.stack
           ? <Disclosure summary={line.text} open={open} onToggle={setOpen}>{open && <pre className="devtools-stack">{line.stack}</pre>}</Disclosure>
