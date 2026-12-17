@@ -219,6 +219,14 @@ tsx = swap(tsx, "      {(onSave || onReset || onCancel) && (\n        <div class
 // (else on its first field, which here would be a box on the open section): Close, as Settings always has.
 tsx = swap(tsx, '<button type="button" className="pc-settings__close" aria-label="Close settings" onClick={onClose}>',
   '<button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}>', "SettingsFrame's close button");
+// Stepper: the ticket wizard (components/TicketWizard.tsx) lets you go to any step you've reached, forward as well
+// as back, and holds every step still while the work starts. The part makes only a done step a button.
+tsx = swap(tsx, "  /** Lets people go back to a done step. */\n  onStep?: (index: number) => void;\n}",
+  "  /** Lets people go back to a done step. */\n  onStep?: (index: number) => void;\n  /** App patch (parts-sync.ts): the furthest step reached. Every step is a button, and those past it are disabled. */\n  reached?: number;\n  /** App patch (parts-sync.ts): no step can be pressed just now. */\n  disabled?: boolean;\n}", "Stepper's props");
+tsx = swap(tsx, 'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep }: StepperProps) {',
+  'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached, disabled }: StepperProps) {', "Stepper's signature");
+tsx = swap(tsx, '{onStep && state === "done"\n              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>',
+  '{onStep && (reached !== undefined || state === "done")\n              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (reached !== undefined && i > reached)} onClick={() => onStep(i)}>', "Stepper's buttons");
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.
@@ -239,6 +247,8 @@ css = swap(css, "/* The Parts Catalog parts. Every value comes from a token in t
    comes from a token in tokens.css, so palettes and theme packs carry through. Only pc-* classes live here. */`, "the stylesheet's opening comment");
 // NavItem's row with buttons after it, and a group's own list under it (see the NavItem patch above).
 if (!css.includes(".pc-nav__row")) css = swap(css, ".pc-nav__name {", ".pc-nav__row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }\n.pc-nav__row > .pc-nav__item { flex: 1; min-width: 0; }\n.pc-nav__row > .pc-nav { flex-basis: 100%; padding-left: var(--space-4); }\n.pc-nav__name {", "NavItem's row");
+// Stepper: a step past the one reached can't be pressed (see the Stepper patch above).
+if (!css.includes(".pc-stepper__btn:disabled")) css = swap(css, ".pc-stepper__btn:hover .pc-stepper__label {", ".pc-stepper__btn:disabled { cursor: default; }\n.pc-stepper__btn:disabled:hover .pc-stepper__label { text-decoration: none; }\n.pc-stepper__btn:hover .pc-stepper__label {", "Stepper's disabled step");
 if (/^(body|html|:root|\*)\b/m.test(css)) throw new Error("The catalog's stylesheet styles the page itself now: take that rule out by hand.");
 writeFileSync(cssAt, css);
 console.log(`parts.tsx: ${tsx.split("\n").length} lines; parts.css: ${css.split("\n").length} lines.`);
