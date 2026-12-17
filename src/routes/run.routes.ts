@@ -4,6 +4,7 @@ import { emit } from "../services/run/events.service.js";
 import { answerAsk, isWaiting, openAsks, refusedFromAway, wasWithdrawn } from "../services/run/ask.service.js";
 import { sendMessage, SENT } from "../services/run/send.service.js";
 import { steer } from "../services/run/context.service.js";
+import { retryStep } from "../services/run/quartermaster.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
 import { refreshPlanUsage } from "../providers/claude-code.provider.js";
 import { w as word } from "../services/crew/words.service.js";
@@ -66,6 +67,18 @@ export const runRoutes: Route[] = [
     const f = giveFeedback(body.id, body);
     return send(res, 200, { ok: true, rating: f.rating, note: f.note ?? "", kept: f.kept ?? null });
   }, { fails: 400 }),
+
+  // Send a plan step that came back unfinished again ({ id, step }), while the rest of the run goes
+  // on: the same crew member, the same brief (quartermaster.service.ts, retryStep). 409 when the run
+  // is over: the page replies to it instead, which carries it on.
+  post("/api/retry-step", { id: text, step: sent }, ({ res, body }) => {
+    const n = Number(body.step);
+    if (!Number.isInteger(n) || n < 1) throw refuse(400, "Which step?");
+    const r = retryStep(body.id, n);
+    if (!r.ok) throw refuse(409, r.why);
+    recordSignal("retry", { step: n, how: "step" }, { expedition: body.id, agent: r.who }); // on record (signals.store.ts)
+    return send(res, 200, { ok: true, who: r.who });
+  }),
 
   // Say something to a running expedition ({ id, text }). The agents working in it see it on their next step.
   post("/api/steer", { id: sent, text: text }, async ({ req, res, body }) => {

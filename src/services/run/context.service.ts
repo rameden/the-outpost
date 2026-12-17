@@ -12,7 +12,10 @@ export type Ledger = { spent: number; budget?: number };
 // ready: the camp has run the link's setup commands in this (new) worktree, so a follow-up doesn't run them again.
 export type Workspace = { link: string; path: string; branch: string; base?: string; created?: boolean; ready?: boolean };
 // Messages the user sends to an expedition while it runs. Every agent working in it sees them.
-export type Steering = { messages: { text: string; at: number }[]; waiters: Set<() => void> };
+// to: said to one of them alone (by crew id), as a step sent again from the page answers the
+// Quartermaster. holds: by crew id, how many things are out that will say something to them when
+// they're back: they wait for it rather than finish (hold).
+export type Steering = { messages: { text: string; at: number; to?: string }[]; waiters: Set<() => void>; holds?: Map<string, number> };
 // project: the project this run's conversation is filed under.
 // scope: the linked folders this run may see and use (by name). Undefined means all of them (the
 // terminal camp, and jobs that don't belong to a project); mission control always sets it.
@@ -99,9 +102,32 @@ export type ExpeditionOpts = { id?: string; budget?: number; signal?: AbortSigna
   workspaces?: Record<string, Workspace>; steering?: Steering; project?: string; scope?: string[]; without?: string[]; model?: string; thread?: string; replyTo?: string; carries?: string[]; outside?: string[]; side?: boolean };
 
 export const newSteering = (): Steering => ({ messages: [], waiters: new Set() });
-export function steer(s: Steering, text: string) {
-  s.messages.push({ text, at: Date.now() });
+export function steer(s: Steering, text: string, to?: string) {
+  s.messages.push({ text, at: Date.now(), ...(to ? { to } : {}) });
   for (const wake of [...s.waiters]) wake();
+}
+// What has been said since `seen` that is for `who`: to everyone, or to them alone. seen: where the next look starts.
+export function steersSince(s: Steering | undefined, seen: number, who?: string): { texts: string[]; seen: number } {
+  if (!s) return { texts: [], seen };
+  return { texts: s.messages.slice(seen).filter((m) => !m.to || m.to === who).map((m) => m.text), seen: s.messages.length };
+}
+// Something is out that will speak to `who` when it's back: hold(+1) as it goes, and hold(-1) once
+// what it said is in (steer first, then let go), so whoever waits on it reads it before finishing.
+export function hold(s: Steering, who: string, by: 1 | -1) {
+  const holds = (s.holds ??= new Map());
+  const n = Math.max(0, (holds.get(who) ?? 0) + by);
+  if (n) holds.set(who, n); else holds.delete(who);
+  for (const wake of [...s.waiters]) wake();
+}
+export const holding = (s: Steering | undefined, who: string | undefined) => !!who && (s?.holds?.get(who) ?? 0) > 0;
+// Until something more is said, a hold is let go, or the run is stopped.
+export function steerChanges(s: Steering, signal?: AbortSignal): Promise<void> {
+  return new Promise((ok) => {
+    if (signal?.aborted) return ok();
+    const wake = () => { s.waiters.delete(wake); signal?.removeEventListener("abort", wake); ok(); };
+    s.waiters.add(wake);
+    signal?.addEventListener("abort", wake, { once: true });
+  });
 }
 
 // A new expedition: fresh tally, optional budget in dollars, stop signal, and unattended mode.

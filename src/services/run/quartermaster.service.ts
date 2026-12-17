@@ -26,7 +26,8 @@ import { ask } from "./ask.service.js";
 import { emit } from "./events.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
-import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, stopsWithCall, withExpedition, withQuest, withWorkspaces, type Steering, type Work, type Workspace } from "./context.service.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { bringIntoScope, hold, inScope, steer, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, stopsWithCall, withExpedition, withQuest, withWorkspaces, type Steering, type Work, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
 import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
@@ -270,7 +271,7 @@ function makeDispatch(exp: Expedition): Tool {
         required: ["adventurer", "brief"],
       },
     },
-    run: async ({ adventurer, brief, step, follows, size }) => {
+    run: async ({ adventurer, brief, step, follows, size, again }) => {
       let spec = ROSTER[adventurer];
       if (!spec) return `No ${w("member")} named ${adventurer}.`;
       if (exp.parked) return "Blocked: the user approved the plan to start later, not now. Don't start any work; end your turn.";
@@ -311,6 +312,11 @@ function makeDispatch(exp: Expedition): Tool {
       // A step of the plan that stands: it starts when the steps it comes after are back done.
       const board = exp.board;
       const onPlan = shownStep !== undefined && board?.steps.some((s) => s.n === shownStep) ? shownStep : undefined;
+      // The user sent this step again from the page, and it's out: it isn't sent a second time.
+      if (onPlan !== undefined && !again && exp.reentry?.again.has(onPlan)) {
+        return `Not sent: the user sent step ${onPlan} again from the page, and it is out now. Its report reaches you when it's back, so don't send it a second time. ` +
+          "A step that comes after it can go out now: it waits for it, and starts by itself once it is back.";
+      }
       let task = String(brief);
       // A step that finished before the run was picked up isn't sent again unasked: its record is the answer.
       const record = board && onPlan !== undefined ? finishedBefore(board, onPlan, follows !== undefined) : null;
@@ -330,6 +336,8 @@ function makeDispatch(exp: Expedition): Tool {
       const earlier = exp.sessions?.get(Number(follows));
       const carried: Carried = earlier && earlier.who === spec.id ? backWith(earlier) : {};
       if (carried.messages?.length) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `↩ ${spec.name} picks step ${Number(follows)}'s work back up, with what they did then still in front of them.` });
+      // As it went, so the user can send it again from the page if it comes back unfinished (retryStep).
+      if (onPlan !== undefined) exp.reentry?.sent.set(onPlan, { who: spec.id, task, ...(size ? { size: String(size) } : {}) });
       exp.out = (exp.out ?? 0) + 1;
       try {
         const back = await sendQuest(exp, spec, task, shownStep, undefined, carried);
@@ -911,6 +919,9 @@ export async function runExpedition(
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
     const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached) }, async () => {
+      // The way back into this run for a step the user sends again from the page (retryStep).
+      exp.reentry = { enter: AsyncLocalStorage.snapshot(), steering: opts.steering, sent: new Map(), again: new Set() };
+      liveRuns.set(id, exp);
       // A worktree the camp just made gets its setup (installs…) before anyone works in it.
       const setup = await setUpWorkspaces(workspaces, { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji });
       // A held plan being started: its steps go out as the list to fill in, as on approval.
@@ -961,7 +972,53 @@ export async function runExpedition(
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     throw err;
+  } finally {
+    liveRuns.delete(id);
   }
+}
+
+// Runs whose Quartermaster is still at work, by id: what the page's retry on a step finds (retryStep).
+const liveRuns = new Map<string, Expedition>();
+
+// The user sends a plan step that came back unfinished (an error, a stop, out of turns) again, from
+// its row on the page, while the rest of the run goes on: the same {member} goes back out with the
+// brief it was sent with, as the Quartermaster's dispatch sends it (the board, checks and review
+// alike), so a step that comes after it waits for it. The Quartermaster is held until it's back
+// (steering's hold): its report reaches him as a message said to him alone, and he carries on the
+// plan from there. Refused (with why) when the run is over (a reply carries it on then: pickUp),
+// or the step isn't one that came back unfinished.
+export function retryStep(run: string, n: number): { ok: true; who: string } | { ok: false; why: string } {
+  const exp = liveRuns.get(run);
+  const re = exp?.reentry;
+  if (!exp || !re) return { ok: false, why: `That ${w("expedition")} isn't running any more. Reply to it to carry it on.` };
+  const board = exp.board;
+  if (!board?.steps.some((s) => s.n === n)) return { ok: false, why: `There's no step ${n} in this ${w("expedition")}'s plan.` };
+  if (board.done.has(n)) return { ok: false, why: `Step ${n} is already done.` };
+  if (board.out.get(n) || board.waiting.get(n) || re.again.has(n)) return { ok: false, why: `Step ${n} is still out.` };
+  const sent = re.sent.get(n);
+  if (!board.ended.has(n) || !sent) return { ok: false, why: `Step ${n} hasn't come back unfinished, so there's nothing to send again.` };
+  const spec = ROSTER[sent.who];
+  if (!spec) return { ok: false, why: `Nobody named ${sent.who} is on the roster now.` };
+  if (exp.parked) return { ok: false, why: `This ${w("expedition")} is set to start later, not now.` };
+  const steering = re.steering;
+  re.again.add(n);
+  if (steering) hold(steering, "quartermaster", 1);
+  emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: run, text: `🔁 Step ${n} sent again, as you asked: ${spec.name} goes back out with the same brief.` });
+  const tell = (text: string) => { if (steering) steer(steering, text, "quartermaster"); };
+  void re.enter(async () => {
+    try {
+      const said = await makeDispatch(exp).run!({ adventurer: spec.id, brief: sent.task, step: n, again: true, ...(sent.size ? { size: sent.size } : {}) });
+      tell(`Step ${n} of the plan came back unfinished, so I sent it again from its row on the page: ${spec.name} went back out with the brief you gave them. ` +
+        `What came of it:\n${typeof said === "string" ? said : JSON.stringify(said)}\n\n` +
+        `Carry on with the plan from here. A step that comes after step ${n} and wasn't sent (or was refused while it was unfinished) can go out now.`);
+    } catch (err: any) {
+      tell(`Step ${n} of the plan came back unfinished, so I sent it again from its row on the page, but ${spec.name} failed again: ${err?.message ?? err}. Decide what to do about it.`);
+    } finally {
+      re.again.delete(n);
+      if (steering) hold(steering, "quartermaster", -1);
+    }
+  });
+  return { ok: true, who: spec.id };
 }
 
 // An offered next step the user sent with its button: it goes to whoever it was for, as briefed,

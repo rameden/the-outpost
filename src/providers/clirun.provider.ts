@@ -30,6 +30,7 @@ export type CliRun = {
   onSpend?: (usd: number) => void;
   overBudget?: () => boolean;      // checked after each reply; true ends the run
   steering?: Steering;             // what the user says to the expedition while it runs
+  who?: string;                    // whose run this is (crew id): a steer said to someone else isn't passed in
 };
 
 export type CliResult = {

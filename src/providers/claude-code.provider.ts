@@ -22,6 +22,7 @@ import type { Tool } from "../tools/tools.tool.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
 import { campMcp, NOT_RUN_STOPPED, SIDE_BY_SIDE } from "./camptools.provider.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
+import { holding, steersSince } from "../services/run/context.service.js";
 import { w } from "../services/crew/words.service.js";
 import { costOf } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, type UsageWindow } from "../stores/limits.store.js";
@@ -191,6 +192,9 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   const queued: SDKUserMessage[] = [];
   let poke: (() => void) | undefined;
   const send = (m: SDKUserMessage) => { queued.push(m); poke?.(); };
+  // The model finished, but something is out that will answer this run when it's back (a plan step
+  // sent again from the page, for the Quartermaster): the session stays open until it has.
+  let onHold = false;
   async function* prompt() {
     yield first;
     const s = r.steering;
@@ -205,9 +209,10 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
       if (wake) s!.waiters.delete(wake);
       if (what === "more") continue;
       if (what === "done" || !s) return;
-      const fresh = s.messages.slice(seen).map((m) => m.text);
-      seen = s.messages.length;
-      if (fresh.length) yield asUser(steerNote(fresh));
+      const fresh = steersSince(s, seen, r.who);
+      seen = fresh.seen;
+      if (fresh.texts.length) { onHold = false; yield asUser(steerNote(fresh.texts)); }
+      else if (onHold && !holding(s, r.who)) { finished(); return; }
     }
   }
   const times = Math.max(0, r.carryOn?.times ?? 0);
@@ -343,6 +348,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
           continue;
         }
         resultMsg = m;
+        if (holding(r.steering, r.who) && !abort.signal.aborted) { onHold = true; continue; }
         finished();
       }
     }

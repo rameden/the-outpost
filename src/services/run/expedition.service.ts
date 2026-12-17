@@ -5,6 +5,7 @@ import { ROSTER } from "../../config/roster.js";
 import type { CrewId } from "../crew/crew.service.js";
 import { readSession } from "../memory/memory.service.js";
 import type { AgentResult, Carried } from "./agent.service.js";
+import type { Steering } from "./context.service.js";
 import type { NextStep } from "./nextstep.service.js";
 import type { PlanStepLine } from "./plans.service.js";
 import { boardFrom, boardToKeep, type PlanBoard } from "./planboard.service.js";
@@ -37,7 +38,13 @@ export type Expedition = { planApproved: boolean; job?: string; parked?: { text:
   unlinkedTold?: Set<string>;
   next?: NextStep; // the next step offered for the user to send with a button (nextstep.service.ts), if one was
   // What the last {quest} dispatch sent came back with: a run that carries out an offered step answers with it.
-  sentBack?: { who: string; name: string; emoji: string; status: AgentResult["status"]; text: string } };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
+  sentBack?: { who: string; name: string; emoji: string; status: AgentResult["status"]; text: string };
+  // The way back into this run from outside the Quartermaster's turn, for a plan step the user sends
+  // again from the page (quartermaster.service.ts, retryStep): the run's own context (enter), its
+  // steering, what each step was last sent with, and the steps sent again that are out now.
+  reentry?: Reentry };
+export type Reentry = { enter: <R>(fn: () => R) => R; steering?: Steering;
+  sent: Map<number, { who: string; task: string; size?: string }>; again: Set<number> };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
 // What one {quest} needs of the run that sent it (quartermaster.service.ts, sendQuest).
 export type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors" | "earlier">;
 
