@@ -2,26 +2,21 @@ import { useRef, useState, type ReactNode } from "react";
 import type { RepoInfo } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
 import { LEFT_OUT, USED, branchOf, isNewWork, workingOn, type WorkChoice } from "../utils/workIn.ts";
-import { Icon } from "./bits.tsx";
+import { Button, Icon, LinkButton, Toggle } from "../parts/parts.tsx";
 import { BranchPicker } from "./BranchPicker.tsx";
 import { WorktreePicker } from "./WorktreePicker.tsx";
 
 import { w } from "../utils/words.ts";
-// One choice of where to work: a radio row, its name, and (beside it, outside the row) what it's on.
+// One choice of where to work: a radio and its name, and (beside it, outside the row) what it's on.
 export function Pick({ on, name, title, onClick }: { on: boolean; name: string; title: string; onClick: () => void }) {
-  return (
-    <button type="button" role="radio" aria-checked={on} className="work-pick" title={title} onClick={onClick}>
-      <span className="work-dot" aria-hidden="true" /><span className="work-pick-name">{name}</span>
-    </button>
-  );
+  return <Toggle kind="radio" label={name} checked={on} title={title} onChange={onClick} />;
 }
 
 // Whether a folder is used at all: on or off, so a switch (a tick box is for picking among things).
 export function UseSwitch({ link, on, onChange }: { link: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <label className="switch work-use" title={on ? `In use. Turn off to give the ${w("crew")} nothing from links/${link}.` : `Not used. Turn on to use links/${link}.`}>
-      <input type="checkbox" role="switch" aria-label={`Use ${link}`} checked={on} onChange={(ev) => onChange(ev.target.checked)} />
-    </label>
+    <Toggle kind="switch" label={null} role="switch" aria-label={`Use ${link}`} checked={on} onChange={(ev) => onChange(ev.target.checked)}
+      title={on ? `In use. Turn off to give the ${w("crew")} nothing from links/${link}.` : `Not used. Turn on to use links/${link}.`} />
   );
 }
 
@@ -71,11 +66,11 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
   const head = (link: string, icon: "branch" | "folder", now: string, marked: boolean, rest: ReactNode) => (
     <div className="work-card-head">
       {fold ? (
-        <button type="button" className="work-card-fold" aria-expanded={opened === link} onClick={() => setOpened((o) => (o === link ? null : link))}>
+        <Button variant="quiet" className="work-card-fold" aria-expanded={opened === link} onClick={() => setOpened((o) => (o === link ? null : link))}>
           <Icon name={icon} /><span className="work-card-name">{link}</span>
           {now && <span className={cx("work-card-now", marked && "changed")}>{now}</span>}
           <Icon name={opened === link ? "chevronUp" : "chevron"} />
-        </button>
+        </Button>
       ) : <><Icon name={icon} /><span className="work-card-name">{link}</span></>}
       {rest}
     </div>
@@ -94,10 +89,10 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
           const wtName = picked?.branch ?? (isNewWork(value) ? branchOf(value) || "new branch" : "");
           // The branch your checkout is on; with a way to switch it, the name is the way in.
           const branch = onBranch ? (
-            <button type="button" className="work-val work-branch-btn" aria-expanded={open === "branch"} aria-label={`Switch the branch of your checkout of ${r.link} (now ${r.branch})`}
+            <Button small className="work-val work-branch-btn" aria-expanded={open === "branch"} aria-label={`Switch the branch of your checkout of ${r.link} (now ${r.branch})`}
               title="Switch your checkout to another branch, or make a new one" onClick={() => unfold(r.link, "branch")}>
               <span>{r.branch}</span><Icon name={open === "branch" ? "chevronUp" : "chevron"} />
-            </button>
+            </Button>
           ) : <span className="work-val mono">{r.branch}</span>;
           const picker = open === "branch" && onBranch && <BranchPicker r={r} onBranch={onBranch} onClose={() => unfold(r.link, "branch")} />;
           return (
@@ -126,13 +121,13 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
                       <div className="work-row">
                         <Pick on={inWorktree || isNewWork(value)} name="Worktree" title={`A folder of its own: a new branch made from ${r.branch}, or a worktree that's there already. Your checkout isn't touched.`}
                           onClick={() => (inWorktree || isNewWork(value) ? undefined : r.access === "write" ? onPick(r.link, "new") : unfold(r.link, "worktrees"))} />
-                        <button type="button" className="work-val work-branch-btn" aria-expanded={open === "worktrees"}
+                        <Button small className="work-val work-branch-btn" aria-expanded={open === "worktrees"}
                           aria-label={`Pick or make a worktree of ${r.link}${wtName ? ` (now ${wtName})` : ""}`}
                           title={r.worktrees.length ? `Pick one of the ${r.worktrees.length} worktrees, or make a new one` : "Make a new worktree, on a branch named for the request or one you name"}
                           onClick={() => unfold(r.link, "worktrees")}>
                           <span className={cx(!wtName && "work-hint")}>{wtName || (r.worktrees.length ? `${r.worktrees.length} existing` : "new")}</span>
                           <Icon name={open === "worktrees" ? "chevronUp" : "chevron"} />
-                        </button>
+                        </Button>
                       </div>
                     )}
                     {open === "worktrees" && <WorktreePicker r={r} value={value} onPick={(v) => onPick(r.link, v)} onClose={() => unfold(r.link, "worktrees")} />}
@@ -155,10 +150,10 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
       {/* The one bulk action, under the cards, when there's something to do in bulk. */}
       {bulk && (
         <div className="work-bar">
-          <button type="button" className="work-all" onClick={() => onPickAll!(allOut ? "" : LEFT_OUT)}
+          <LinkButton icon={false} inherit onClick={() => onPickAll!(allOut ? "" : LEFT_OUT)}
             title={allOut ? "Use all of this project's folders again" : optIn ? `Take out the ${inUse} in use: the ${w("crew")} is given nothing from them` : `Leave out all ${every.length} folders: the ${w("crew")} is given nothing from them`}>
             {allOut ? "Use all" : "Use none"}
-          </button>
+          </LinkButton>
         </div>
       )}
     </>

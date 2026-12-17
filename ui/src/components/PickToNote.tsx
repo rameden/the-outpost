@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { titleOf, useNotes } from "../stores/notes.store.ts";
-import { Icon } from "./bits.tsx";
+import { Button, SelectionBar } from "../parts/parts.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { readAloud, spokenLines } from "../services/readaloud.service.ts";
 
@@ -11,7 +11,7 @@ export function PickToNote({ within = "feed", active, onAdd }: { within?: string
   const { notes, open } = useNotes();
   const target = active ? notes.find((n) => n.id === open) : undefined;
   const voice = useContext(VoiceOn);
-  const [at, setAt] = useState<{ text: string; left: number; top: number } | null>(null);
+  const [at, setAt] = useState<{ text: string; rect: { x: number; y: number; width: number; height: number } } | null>(null);
   useEffect(() => {
     const look = () => {
       const sel = document.getSelection();
@@ -19,8 +19,8 @@ export function PickToNote({ within = "feed", active, onAdd }: { within?: string
       const focused = document.activeElement?.tagName;
       const range = text && sel?.rangeCount ? sel.getRangeAt(0) : null;
       if (!range || focused === "INPUT" || focused === "TEXTAREA" || !document.getElementById(within)?.contains(range.commonAncestorContainer)) return setAt(null);
-      const r = range.getBoundingClientRect?.() ?? { top: 0, bottom: 0, left: 0, width: 0 };
-      setAt({ text, left: Math.max(8, Math.min(r.left + r.width / 2, innerWidth - 8)), top: r.top > 52 ? r.top - 8 : r.bottom + 44 });
+      const r = range.getBoundingClientRect?.() ?? { top: 0, left: 0, width: 0, height: 0 };
+      setAt({ text, rect: { x: r.left, y: r.top, width: r.width, height: r.height } });
     };
     // Shown once the selection is made (not while it's being dragged out); gone as soon as it is.
     const made = () => setTimeout(look, 0);
@@ -38,15 +38,16 @@ export function PickToNote({ within = "feed", active, onAdd }: { within?: string
     };
   }, [within]);
   if (!at) return null;
+  const clear = () => { document.getSelection()?.removeAllRanges(); setAt(null); };
   const add = (fresh: boolean) => { onAdd(at.text, fresh); document.getSelection()?.removeAllRanges(); setAt(null); };
   // (The selection stays, so you can see what's being read.)
   const read = () => { readAloud(spokenLines(at.text), { what: "Selected text" }); setAt(null); };
   return (
-    // (mousedown is kept from taking the selection away before the click lands)
-    <div className="note-pick" role="toolbar" aria-label="For the selected text" style={{ left: at.left, top: at.top }} onMouseDown={(ev) => ev.preventDefault()}>
-      {target && <button type="button" title={`Add the selected text to the end of “${titleOf(target)}”`} onClick={() => add(false)}><Icon name="note" /><span>Add to “{titleOf(target)}”</span></button>}
-      <button type="button" title="Start a new note with the selected text" onClick={() => add(true)}>{!target && <Icon name="note" />}<span>{target ? "New note" : "Add to a note"}</span></button>
-      {voice && <button type="button" title="Read the selected text aloud. It goes to ElevenLabs to be spoken." onClick={read}><Icon name="speaker" /><span>Read aloud</span></button>}
-    </div>
+    // (a press on the bar is kept from taking the selection away before the click lands)
+    <SelectionBar at={at.rect} label="For the selected text" onEscape={clear}>
+      {target && <Button variant="quiet" small icon="note" title={`Add the selected text to the end of “${titleOf(target)}”`} onClick={() => add(false)}><span>Add to “{titleOf(target)}”</span></Button>}
+      <Button variant="quiet" small icon={target ? undefined : "note"} title="Start a new note with the selected text" onClick={() => add(true)}><span>{target ? "New note" : "Add to a note"}</span></Button>
+      {voice && <Button variant="quiet" small icon="speaker" title="Read the selected text aloud. It goes to ElevenLabs to be spoken." onClick={read}><span>Read aloud</span></Button>}
+    </SelectionBar>
   );
 }

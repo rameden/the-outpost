@@ -10,12 +10,11 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { CampState } from "../types/camp.ts";
-import { Icon } from "./bits.tsx";
 import { useModelList } from "../hooks/useModelList.ts";
 import { modelGroups, modelOptions } from "./ModelSelect.tsx";
-import { ModelPicker } from "../parts/parts.tsx";
+import { Button, ModelPicker } from "../parts/parts.tsx";
 import { friendlyModel } from "../utils/modelNames.ts";
-import { autoName, isAuto } from "../utils/format.ts";
+import { autoName, cx, isAuto } from "../utils/format.ts";
 import { inWindow, usePopover } from "../hooks/usePopover.ts";
 
 import { w } from "../utils/words.ts";
@@ -45,9 +44,9 @@ export function ChatModel({ S, picked, standing, onPick }: {
   }, [open]);
   return (
     <span className="model-pick" ref={box}>
-      <button type="button" className={now ? "work-btn changed" : "work-btn"} aria-haspopup="dialog" aria-expanded={open} aria-label={`Model for this conversation: ${name}`}
+      <Button variant="quiet" small icon="cpu" className={cx("composer-label", now && "changed")} aria-haspopup="dialog" aria-expanded={open} aria-label={`Model for this conversation: ${name}`}
         title={now ? `This conversation is answered by ${name}${changed ? ", from this message on" : ""}. Click to change.` : `A message with no @ goes straight to the ${w("camp")}'s default model (Claude Sonnet). Click to pick another for this conversation.`}
-        onClick={() => setOpen((o) => !o)}><Icon name="cpu" /><b>{name}</b></button>
+        onClick={() => setOpen((o) => !o)}><b>{name}</b></Button>
       {open && <div className="chat-model-menu" ref={place}>
         <ModelPicker label="Model for this conversation" models={options} model={now} loading={!list} onModel={(v) => { onPick(v || null); setOpen(false); }} />
       </div>}

@@ -27,7 +27,7 @@ test("the menu is the default and a folded label per provider; a label opens to 
   const onPick = vi.fn();
   const { rerender } = render(<ChatModel S={S} picked={undefined} onPick={onPick} />);
   expect(label().getAttribute("aria-label")).toBe("Model for this conversation: Default model");
-  expect(label().className).toBe("work-btn");
+  expect(label().className).toContain("composer-label");
   const menu = await openMenu();
   expect(within(menu).queryByRole("combobox")).toBeNull(); // no search
   expect(within(menu).queryByText(/With no @/)).toBeNull(); // no explanation
@@ -42,7 +42,7 @@ test("the menu is the default and a folded label per provider; a label opens to 
 
   rerender(<ChatModel S={S} picked="groq:llama-fast" onPick={onPick} />);
   expect(label().getAttribute("aria-label")).toBe("Model for this conversation: Groq · Llama Fast");
-  expect(label().className).toBe("work-btn changed");
+  expect(label().className).toContain("changed");
   expect(label().title).toMatch(/answered by Groq · Llama Fast, from this message on/);
 });
 

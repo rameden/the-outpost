@@ -72,17 +72,6 @@
   "button": 10,
   "textarea": 2
  },
- "components/AttachMenu.tsx": {
-  "button": 16,
-  "input": 2
- },
- "components/AttachmentChip.tsx": {
-  "button": 1
- },
- "components/BranchPicker.tsx": {
-  "button": 2,
-  "input": 1
- },
  "components/BriefMemory.tsx": {
   "button": 3
  },
@@ -94,19 +83,9 @@
   "button": 4,
   "input": 1
  },
- "components/ChatModel.tsx": {
-  "button": 1
- },
  "components/Chronicle.tsx": {
   "button": 2,
   "select": 1
- },
- "components/Composer.tsx": {
-  "button": 12,
-  "input": 4
- },
- "components/ComposerMeter.tsx": {
-  "button": 2
  },
  "components/CrewDialog.tsx": {
   "button": 4,
@@ -119,9 +98,6 @@
   "button": 1
  },
  "components/CutOff.tsx": {
-  "button": 2
- },
- "components/DefaultProjectHint.tsx": {
   "button": 2
  },
  "components/DiffTable.tsx": {
@@ -167,10 +143,6 @@
  "components/JiraPage.tsx": {
   "button": 5
  },
- "components/JiraPicker.tsx": {
-  "button": 2,
-  "input": 1
- },
  "components/JiraStandupBoard.tsx": {
   "button": 1,
   "select": 1
@@ -185,13 +157,6 @@
  },
  "components/MemoryHome.tsx": {
   "button": 1
- },
- "components/MessageInput.tsx": {
-  "textarea": 1
- },
- "components/ModelSelect.tsx": {
-  "button": 3,
-  "select": 1
  },
  "components/MoveOutpost.tsx": {
   "input": 1
@@ -228,9 +193,6 @@
  "components/Payoff.tsx": {
   "table": 1
  },
- "components/PickToNote.tsx": {
-  "button": 3
- },
  "components/ProjectDialog.tsx": {
   "button": 7,
   "input": 5,
@@ -243,18 +205,12 @@
   "input": 1,
   "textarea": 1
  },
- "components/ProjectPick.tsx": {
-  "button": 5
- },
  "components/ProjectsOverview.tsx": {
   "button": 2
  },
  "components/RatePage.tsx": {
   "button": 8,
   "input": 2
- },
- "components/ReadAloud.tsx": {
-  "button": 11
  },
  "components/ReviewSpend.tsx": {
   "details": 1
@@ -291,17 +247,6 @@
   "button": 10,
   "input": 4,
   "textarea": 1
- },
- "components/WorkIn.tsx": {
-  "button": 6
- },
- "components/WorkOptions.tsx": {
-  "button": 5,
-  "input": 1
- },
- "components/WorktreePicker.tsx": {
-  "button": 3,
-  "input": 1
  },
  "components/bits.tsx": {
   "button": 2

@@ -305,7 +305,7 @@ test("the project dialog: name, description, folders, pinned references, and def
   expect(modelButton().getAttribute("aria-label")).toBe("Scout's model in this project: Same as the camp (Claude Sonnet 5.5)");
   fireEvent.click(modelButton());
   fireEvent.click(within(dialog).getByRole("button", { name: "Claude" })); // unfold Claude's models
-  fireEvent.click(within(dialog).getByRole("menuitemradio", { name: /^Claude Haiku 5\.5/ }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: /^Claude Haiku 5\.5/ }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(posts.find((p) => p.path === "/api/history")!.body).toEqual({

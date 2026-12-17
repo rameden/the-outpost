@@ -50,7 +50,6 @@
 .jira-form { display: grid; gap: 2px; }
 .jira-form .field { margin-bottom: 8px; }
 .jira-off { display: grid; gap: 8px; justify-items: start; padding: 10px 12px 12px; }
-.jira-list { padding: 0 6px 6px; }
 /* The row you're on is marked by a solid line all the way round it (inside its edge, so the list doesn't clip it), not a strip down one side. */
 .jira-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; align-items: baseline; width: 100%; padding: 7px 8px 7px 10px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--text); text-align: left; }
 .jira-item:hover, .jira-item:focus-visible { background: var(--surface-2); }
@@ -126,11 +125,8 @@ button.jira-epic-head:hover b { text-decoration: underline; text-underline-offse
 .player-what > b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .player-what > span { flex: none; color: var(--muted); font-size: 12px; }
 .player .form-error { margin: 0 6px 0 0; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.player-btn { display: inline-grid; place-items: center; flex: none; min-width: 26px; height: 24px; padding: 0 4px; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.player-btn:hover:not(:disabled) { background: var(--surface-2); }
-.player-btn:disabled { opacity: .4; }
-.player-btn .icon { width: 15px; height: 15px; }
-.player-btn.speed { min-width: 40px; }
+.player > .pc-btn { flex: none; justify-content: center; min-width: 26px; height: 24px; padding: 0 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.player > .pc-btn:not(.pc-btn--icon) { min-width: 40px; } /* the speed */
 @media (max-width: 1100px) { .player-what > b { display: none; } }
 @media (max-width: 720px) { .player-what { display: none; } .player { padding-left: 2px; } }
 .jira-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 0 0 10px; }
