@@ -15,6 +15,7 @@ test("a report is headed by the job's name: the app's own, or its id in words; o
   expect(reportName("digest (over budget)")).toBe("Digest (over budget)");
   expect(reportName("digest (refused)")).toBe("Digest (refused)");
   expect(reportName("digest (cut off)")).toBe("Digest (cut off)");
+  expect(reportName("digest (reached the model's limit)")).toBe("Digest (reached the model's limit)");
   expect(reportName("Skills archived (2026-11-16)")).toBe("Skills archived (2026-11-16)");
   expect(reportName("Weekly Review")).toBe("Weekly Review");
 });
