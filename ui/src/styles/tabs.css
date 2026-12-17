@@ -266,10 +266,6 @@
 .wiki-group h4 { margin: 4px 0 8px; font: 600 14px var(--display); }
 .wiki-group + .wiki-group { margin-top: 18px; }
 .wiki-group p { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
-.page-link { display: block; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--bg); border-radius: var(--radius-md); padding: 8px 11px; margin-bottom: 6px; }
-.page-link:hover { border-color: var(--border-strong); }
-.page-link strong { display: block; font-size: 14px; font-family: var(--mono); font-weight: 600; }
-.page-link span { font-size: 13px; color: var(--muted); }
 .viewer-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
 .viewer-head code { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; margin: 8px 0 0; font-size: 13px; max-height: 320px; overflow: auto; }
