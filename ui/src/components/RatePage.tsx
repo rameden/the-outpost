@@ -9,7 +9,7 @@ import { crewName, cx, plural, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Icon } from "./bits.tsx";
+import { Banner, Button, EmptyState, IconButton, Input, LinkButton, Toggle } from "../parts/parts.tsx";
 
 export type UnratedRun = { expedition: string; thread: string; title: string; agent: string; time: string; task: string; reply: string };
 type AutoRated = { expedition: string; title: string; task: string; rating: "up" | "down" | "skip"; why: string; by: "rules" | "model" };
@@ -61,32 +61,32 @@ export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConver
           </div>
         </div>
         {left > 0 && !(auto && "preview" in auto) && (
-          <button type="button" className="btn" disabled={autoBusy} title="Plain rules skip the stopped and failed runs; the small model reviews the rest, and what it isn't sure of stays for you. You see what it would do first."
-            onClick={() => void runAuto(true)}>{autoBusy ? "Reviewing…" : "Auto-rate…"}</button>
+          <Button disabled={autoBusy} title="Plain rules skip the stopped and failed runs; the small model reviews the rest, and what it isn't sure of stays for you. You see what it would do first."
+            onClick={() => void runAuto(true)}>{autoBusy ? "Reviewing…" : "Auto-rate…"}</Button>
         )}
       </header>
       {auto && "preview" in auto && (
         <div className="rate-auto" role="status">
           <span>Auto-rate would give {autoSummary(auto.preview)}</span>
-          {auto.preview.rated.length > 0 && <button type="button" className="btn" disabled={autoBusy} onClick={() => void runAuto(false)}>Do it</button>}
-          <button type="button" className="linkish" disabled={autoBusy} onClick={() => setAuto(null)}>Cancel</button>
+          {auto.preview.rated.length > 0 && <Button disabled={autoBusy} onClick={() => void runAuto(false)}>Do it</Button>}
+          <LinkButton icon={false} disabled={autoBusy} onClick={() => setAuto(null)}>Cancel</LinkButton>
           {/* The thumbs-down and skips, each with its reason, to look over before Do it: untick one to leave it for you. */}
           {auto.preview.rated.some((x) => x.rating !== "up") && (
             <ul className="rate-auto-list">
               {auto.preview.rated.filter((x) => x.rating !== "up").map((x) => (
-                <li key={x.expedition}><label>
-                  <input type="checkbox" checked={!unticked.has(x.expedition)} disabled={autoBusy}
-                    onChange={(e) => setUnticked((u) => { const n = new Set(u); if (e.target.checked) n.delete(x.expedition); else n.add(x.expedition); return n; })} />
-                  {" "}{x.rating === "down" ? "👎" : "Skip"} <b>{x.title || x.task}</b>: {x.why}
-                </label></li>
+                <li key={x.expedition}>
+                  <Toggle checked={!unticked.has(x.expedition)} disabled={autoBusy}
+                    onChange={(e) => setUnticked((u) => { const n = new Set(u); if (e.target.checked) n.delete(x.expedition); else n.add(x.expedition); return n; })}
+                    label={<>{x.rating === "down" ? "👎" : "Skip"} <b>{x.title || x.task}</b>: {x.why}</>} />
+                </li>
               ))}
             </ul>
           )}
         </div>
       )}
       {auto && "done" in auto && <div className="rate-auto" role="status"><span>{auto.done}</span></div>}
-      {error && <div className="form-error" role="alert">{error}</div>}
-      {runs !== null && left === 0 && !error && <div className="empty-feed"><div>All caught up.</div></div>}
+      {error && <Banner tone="bad" title={error} />}
+      {runs !== null && left === 0 && !error && <EmptyState quiet title="All caught up." />}
       {runs?.map((r) => (
         <RateCard key={r.expedition} run={r} onRated={() => done(r.expedition)} onOpenConversation={onOpenConversation} />
       ))}
@@ -116,20 +116,20 @@ function RateCard({ run, onRated, onOpenConversation }: { run: UnratedRun; onRat
       <div className="rate-meta">
         <b>{run.title || "Untitled conversation"}</b>
         <span>{crewName(run.agent)} · {when(run.time)}</span>
-        {onOpenConversation && <button type="button" className="linkish" title="Open the conversation this run is in" onClick={() => onOpenConversation(run.thread)}>Open</button>}
+        {onOpenConversation && <LinkButton icon={false} title="Open the conversation this run is in" onClick={() => onOpenConversation(run.thread)}>Open</LinkButton>}
       </div>
       <div className="rate-ask">{run.task}</div>
       <div className={cx("rate-reply", long && !full && "clipped")}>
-        {run.reply.trim() ? <Markdown text={run.reply} /> : <span className="meta">No answer was written.</span>}
+        {run.reply.trim() ? <Markdown text={run.reply} /> : <span className="pc-meta">No answer was written.</span>}
       </div>
-      {long && <button type="button" className="linkish rate-more" onClick={() => setFull((f) => !f)}>{full ? "Show less" : "Show all of it"}</button>}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {long && <LinkButton icon={false} className="rate-more" onClick={() => setFull((f) => !f)}>{full ? "Show less" : "Show all of it"}</LinkButton>}
+      {error && <Banner tone="bad" title={error} />}
       <div className="rate-foot">
-        <input type="text" value={note} aria-label="Note (optional)" placeholder="A note, if it needs one (optional)" maxLength={2000}
+        <Input type="text" value={note} aria-label="Note (optional)" placeholder="A note, if it needs one (optional)" maxLength={2000}
           onChange={(e) => setNote(e.target.value)} />
-        <button type="button" className="icon-btn" aria-label="Good answer" title="Good: more like this" disabled={busy} onClick={() => void rate("up")}><Icon name="up" /></button>
-        <button type="button" className="icon-btn" aria-label="Not what I wanted" title="Not what I wanted" disabled={busy} onClick={() => void rate("down")}><Icon name="down" /></button>
-        <button type="button" className="linkish" title="Neither good nor bad: take it off the list without a thumb" disabled={busy} onClick={() => void skip()}>Skip</button>
+        <IconButton icon="up" label="Good answer" title="Good: more like this" disabled={busy} onClick={() => void rate("up")} />
+        <IconButton icon="down" label="Not what I wanted" disabled={busy} onClick={() => void rate("down")} />
+        <LinkButton icon={false} title="Neither good nor bad: take it off the list without a thumb" disabled={busy} onClick={() => void skip()}>Skip</LinkButton>
       </div>
     </article>
   );

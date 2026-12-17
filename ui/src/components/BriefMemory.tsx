@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { Brief, CampState } from "../types/camp.ts";
 import { plural } from "../utils/format.ts";
+import { Banner, Button, LinkButton } from "../parts/parts.tsx";
 
 export function BriefMemory({ memory, S, refresh, onOpenMemory }: { memory?: Brief["memory"]; S: CampState; refresh?: () => void; onOpenMemory: () => void }) {
   const [busy, setBusy] = useState("");
@@ -28,19 +29,19 @@ export function BriefMemory({ memory, S, refresh, onOpenMemory }: { memory?: Bri
           <li className="home-line" key={c.id}>
             <span className="home-line-text"><span className="home-line-title">{c.says}</span><span className="meta">{c.name} · changed on its own{c.how === "unvetoed" ? " after 24 hours with no veto" : ""}</span></span>
             {undone.has(c.id) ? <span className="meta">Undone</span>
-              : <button type="button" className="btn small" disabled={!!busy} aria-label={`Undo: ${c.says}`} onClick={() => void act(c.id, "/api/memory/auto/undo", { id: c.id })}>Undo</button>}
+              : <Button small disabled={!!busy} aria-label={`Undo: ${c.says}`} onClick={() => void act(c.id, "/api/memory/auto/undo", { id: c.id })}>Undo</Button>}
           </li>
         ))}
         {memory.held.map((h) => (
           <li className="home-line" key={h.id}>
             <span className="home-line-text"><span className="home-line-title">{h.says}</span><span className="meta">{h.name} · applies on its own after 24 hours unless you say no</span></span>
-            {stillHeld.has(h.id) ? <button type="button" className="btn small" disabled={!!busy} aria-label={`Stop: ${h.says}`} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "dismiss" })}>Stop it</button>
+            {stillHeld.has(h.id) ? <Button small disabled={!!busy} aria-label={`Stop: ${h.says}`} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "dismiss" })}>Stop it</Button>
               : <span className="meta">Answered</span>}
           </li>
         ))}
       </ul>
-      {memory.asks > 0 && <div className="meta">{memory.asks} {plural(memory.asks, "change")} to memory {memory.asks === 1 ? "waits" : "wait"} for you. <button type="button" className="linkish" onClick={onOpenMemory}>Open Memory</button></div>}
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {memory.asks > 0 && <div className="meta">{memory.asks} {plural(memory.asks, "change")} to memory {memory.asks === 1 ? "waits" : "wait"} for you. <LinkButton icon={false} inherit onClick={onOpenMemory}>Open Memory</LinkButton></div>}
+      {error && <Banner tone="bad" title={error} />}
     </section>
   );
 }

@@ -47,18 +47,18 @@ test("a new pack: a name for it and for each of the six, its words and colours, 
 
   // Nothing is sent until the pack and all six have a name.
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
-  expect(within(d).getByRole("alert").textContent).toBe("Give the pack a name.");
+  expect(within(d).getByRole("alert").querySelector("b")!.textContent).toBe("Give the pack a name.");
   type(d, "Pack name", "Pirates");
   type(d, "Name for the Quartermaster", "Captain");
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
-  expect(within(d).getByRole("alert").textContent).toBe("The Scout needs a name in this pack.");
+  expect(within(d).getByRole("alert").querySelector("b")!.textContent).toBe("The Scout needs a name in this pack.");
   expect(posts).toEqual([]);
 
   type(d, "About it", "A ship and her hands.");
   type(d, "Name for the Scout", "Lookout"); type(d, "Icon for the Scout", "🔭");
   type(d, "Name for the Scribe", "Chronicler"); type(d, "Name for the Artificer", "Shipwright"); type(d, "Name for the Warden", "Bosun");
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
-  expect(within(d).getByRole("alert").textContent).toBe("The Wizard needs a name in this pack.");
+  expect(within(d).getByRole("alert").querySelector("b")!.textContent).toBe("The Wizard needs a name in this pack.");
   type(d, "Name for the Wizard", "Sea Witch");
   // More than one quest follows the word for one, until you say otherwise.
   type(d, "Word for quest", "story");
@@ -126,7 +126,7 @@ test("a pack of yours can be changed: it opens as it is, and what the camp says 
   reply = { status: 400, body: { error: `The Scribe can't be called "Navigator": the Starship pack calls the Scout Navigator.` } };
   type(d, "Name for the Scribe", "Navigator");
   fireEvent.click(within(d).getByRole("button", { name: "Save" }));
-  await vi.waitFor(() => expect(within(d).getByRole("alert").textContent).toBe(`The Scribe can't be called "Navigator": the Starship pack calls the Scout Navigator.`));
+  await vi.waitFor(() => expect(within(d).getByRole("alert").querySelector("b")!.textContent).toBe(`The Scribe can't be called "Navigator": the Starship pack calls the Scout Navigator.`));
   expect(onSaved).not.toHaveBeenCalled();
   expect((within(d).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false); // still open, to put right
 

@@ -21,6 +21,7 @@ import { Presence } from "./Presence.tsx";
 import { complain } from "./StatusLine.tsx";
 import { doneLast, doneSays, ofProject } from "../utils/projects.ts";
 import { w } from "../utils/words.ts";
+import { Button, Count, LinkButton, Pill, Stat, StatRow, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
 
 // The project's defaults, as short labels.
 function defaultsOf(p: Project): string[] {
@@ -56,14 +57,14 @@ function Editable({ label, hint, text, empty, onSave }: { label: string; hint: s
       <div className="proj-section-head">
         <div className="section-label">{label}</div>
         {draft === null
-          ? <button type="button" className="linkish" onClick={() => setDraft(text)}>Edit</button>
+          ? <LinkButton icon={false} onClick={() => setDraft(text)}>Edit</LinkButton>
           : <span className="proj-edit-actions">
-              <button type="button" className="linkish" onClick={() => setDraft(null)}>Cancel</button>
-              <button type="button" className="btn small primary" onClick={async () => { try { await onSave(draft); setDraft(null); } catch (e) { complain(errorText(e)); } }}>Save</button>
+              <LinkButton icon={false} onClick={() => setDraft(null)}>Cancel</LinkButton>
+              <Button small variant="primary" onClick={async () => { try { await onSave(draft); setDraft(null); } catch (e) { complain(errorText(e)); } }}>Save</Button>
             </span>}
       </div>
       {draft !== null
-        ? <><textarea className="proj-edit" aria-label={label} value={draft} onChange={(ev) => setDraft(ev.target.value)} /><div className="meta">{hint}</div></>
+        ? <><TextArea className="proj-edit" aria-label={label} value={draft} onChange={(ev) => setDraft(ev.target.value)} /><div className="pc-hint">{hint}</div></>
         : text ? <Markdown text={text} /> : <div className="meta">{empty}</div>}
     </section>
   );
@@ -138,22 +139,21 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
         </div>
         <div className="proj-actions">
           {!general && (
-            <label className="switch proj-default" title={isDefault ? `New chats start in ${project.name}. Turn off to start them outside any project.` : `Start new chats in ${project.name}${S.history.defaultProject ? " instead of the current default" : ""}`}>
-              <input type="checkbox" checked={isDefault} disabled={settingDefault} onChange={(ev) => void toggleDefault(ev.target.checked)} /> Default project
-            </label>
+            <Toggle kind="switch" className="proj-default" label="Default project" checked={isDefault} disabled={settingDefault} onChange={(ev) => void toggleDefault(ev.target.checked)}
+              title={isDefault ? `New chats start in ${project.name}. Turn off to start them outside any project.` : `Start new chats in ${project.name}${S.history.defaultProject ? " instead of the current default" : ""}`} />
           )}
-          <button type="button" className="btn small primary" onClick={() => setView({ kind: "new", project: general ? undefined : project.id })}>New conversation</button>
-          {hasFolders && <button type="button" className="btn small" disabled={surveying} title={`The ${nameNow("Scout")} reads through the project's folders and writes a brief for the ${w("crew")}`} onClick={() => setAskSurvey(true)}>{page?.brief ? "Survey again" : "Survey this project"}</button>}
-          <button type="button" className="btn small" onClick={() => onEdit(project)}>Edit…</button>
-          {!general && <button type="button" className="btn small danger quiet" onClick={() => onDelete(project)}>Delete</button>}
+          <Button small variant="primary" onClick={() => setView({ kind: "new", project: general ? undefined : project.id })}>New conversation</Button>
+          {hasFolders && <Button small disabled={surveying} title={`The ${nameNow("Scout")} reads through the project's folders and writes a brief for the ${w("crew")}`} onClick={() => setAskSurvey(true)}>{page?.brief ? "Survey again" : "Survey this project"}</Button>}
+          <Button small onClick={() => onEdit(project)}>Edit…</Button>
+          {!general && <Button small variant="danger" onClick={() => onDelete(project)}>Delete</Button>}
         </div>
       </header>
 
       {(project.links ?? []).map((l) => <Folder key={l} S={S} name={l} refresh={refresh} />)}
-      {defaults.length > 0 && <div className="tool-chips proj-defaults" aria-label="This project's defaults">{defaults.map((d) => <code key={d}>{d}</code>)}</div>}
+      {defaults.length > 0 && <div className="proj-defaults"><TagList label="This project's defaults">{defaults.map((d) => <Tag key={d}>{d}</Tag>)}</TagList></div>}
 
       <section className="proj-about">
-        <div className="proj-section-head"><div className="section-label">What you've told the {w("crew")}</div><button type="button" className="linkish" onClick={() => onEdit(project)}>Edit</button></div>
+        <div className="proj-section-head"><div className="section-label">What you've told the {w("crew")}</div><LinkButton icon={false} onClick={() => onEdit(project)}>Edit</LinkButton></div>
         {project.description
           ? <Markdown text={project.description} />
           : <div className="meta">Nothing yet. Add a description and the {w("crew")} will have it at the start of every conversation here.</div>}
@@ -167,7 +167,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
       {!general && hasFolders && (
         <Editable label="Survey of the project" text={page?.brief ?? ""} onSave={save("project.brief", {})}
           hint={`Markdown. The ${w("crew")} sees this in every conversation in the project.`}
-          empty={<>Not surveyed yet. <button type="button" className="linkish" disabled={surveying} onClick={() => setAskSurvey(true)}>Survey this project</button> and the {nameNow("Scout")} will write up its stack, layout, and commands, so the {w("crew")} stops rediscovering them.</>} />
+          empty={<>Not surveyed yet. <LinkButton icon={false} inherit disabled={surveying} onClick={() => setAskSurvey(true)}>Survey this project</LinkButton> and the {nameNow("Scout")} will write up its stack, layout, and commands, so the {w("crew")} stops rediscovering them.</>} />
       )}
       {!general && (
         <Editable label={`What the ${w("crew")} has learned here`} text={page?.notes ?? ""} onSave={save("project.notes", {})}
@@ -180,11 +180,11 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
       {page && page.usage.runs > 0 && (
         <section>
           <div className="section-label">Usage</div>
-          <div className="stat-grid">
-            <div className="stat"><b>{money(page.usage.week)}</b><span>last 7 days{S.runtime === "claude-code" ? " (est.)" : ""}</span></div>
-            <div className="stat"><b>{money(page.usage.cost)}</b><span>all time{S.runtime === "claude-code" ? " (est.)" : ""}</span></div>
-            <div className="stat"><b>{page.usage.runs}</b><span>{plural(page.usage.runs, "run")}{page.usage.lastRun ? ` · last ${when(page.usage.lastRun)}` : ""}</span></div>
-          </div>
+          <StatRow label="Usage">
+            <Stat value={money(page.usage.week)} label={`last 7 days${S.runtime === "claude-code" ? " (est.)" : ""}`} />
+            <Stat value={money(page.usage.cost)} label={`all time${S.runtime === "claude-code" ? " (est.)" : ""}`} />
+            <Stat value={page.usage.runs} label={`${plural(page.usage.runs, "run")}${page.usage.lastRun ? ` · last ${when(page.usage.lastRun)}` : ""}`} />
+          </StatRow>
         </section>
       )}
 
@@ -203,7 +203,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
           <ul className="proj-files">
             {page.changed.map((f) => (
               <li key={f.path}><span className="chg">{f.change === "modified" ? "changed" : f.change}</span><code>{f.path}</code>
-                <button type="button" className="linkish" onClick={() => setView({ kind: "conversation", id: f.conversation })}>{f.title}</button></li>
+                <LinkButton icon={false} onClick={() => setView({ kind: "conversation", id: f.conversation })}>{f.title}</LinkButton></li>
             ))}
           </ul>
         </section>
@@ -221,7 +221,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
       <section>
         <div className="section-label">Conversations</div>
         {list.length === 0
-          ? <div className="meta">None yet. <button type="button" className="linkish" onClick={() => setView({ kind: "new", project: general ? undefined : project.id })}>Start one</button></div>
+          ? <div className="meta">None yet. <LinkButton icon={false} inherit onClick={() => setView({ kind: "new", project: general ? undefined : project.id })}>Start one</LinkButton></div>
           : <ul className="proj-list">{list.map((c) => <ConversationRow key={c.id} c={c} activity={activity[c.id]} onOpen={() => setView({ kind: "conversation", id: c.id })} />)}</ul>}
       </section>
     </div>
@@ -233,13 +233,13 @@ function ConversationRow({ c, activity, onOpen }: { c: Conversation; activity?: 
   const ok = c.status === "done";
   return (
     <li className={cx(c.done && "done")}>
-      <button type="button" className="proj-row" onClick={onOpen}>
+      <Button className="proj-row" onClick={onOpen}>
         {c.done && <span className="done-check" title={doneSays(c.done)}><Icon name="check" /><span className="sr-only">{doneSays(c.done)}</span></span>}
         <span className="proj-row-title">{c.direct ? `${crewName(c.agent)} · ` : ""}{c.title}</span>
-        {activity?.needs ? <span className="hist-needs" title={`${activity.needs} waiting for your decision`}>{activity.needs}</span> : null}
-        {running ? <span className="pill live">Running</span> : !ok && <span className="pill bad">{spaced(c.status === "running" ? "interrupted" : c.status)}</span>}
-        <span className="meta">{c.expeditions.length > 1 ? `${c.expeditions.length} ${w("expeditions")} · ` : ""}{when(c.updated)}</span>
-      </button>
+        {activity?.needs ? <span title={`${activity.needs} waiting for your decision`}><Count needs>{activity.needs}</Count></span> : null}
+        {running ? <Pill tone="live">Running</Pill> : !ok && <Pill tone="bad">{spaced(c.status === "running" ? "interrupted" : c.status)}</Pill>}
+        <span className="pc-meta">{c.expeditions.length > 1 ? `${c.expeditions.length} ${w("expeditions")} · ` : ""}{when(c.updated)}</span>
+      </Button>
     </li>
   );
 }
