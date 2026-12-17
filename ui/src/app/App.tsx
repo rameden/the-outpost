@@ -144,8 +144,24 @@ export function App({ store }: { store: FeedStore }) {
 
   // The model picker opens under whichever model line was clicked (a crew card's, or the drawer's).
   const [picker, setPicker] = useState<{ id: string; left: number; top: number } | null>(null);
-  const closePicker = useCallback(() => setPicker(null), []);
+  // Shut from inside it (Escape, Cancel, a save), the keyboard goes back to the model line that opened it.
+  // (Once it's gone: while it's up, the page behind it takes no focus.)
+  const pickerFrom = useRef<HTMLElement | null>(null);
+  const pickerBack = useRef<HTMLElement | null>(null);
+  const closePicker = useCallback(() => {
+    const from = pickerFrom.current, on = document.activeElement;
+    pickerFrom.current = null;
+    pickerBack.current = from && (!on || on === document.body || on.closest(".model-picker")) ? from : null;
+    setPicker(null);
+  }, []);
+  useEffect(() => {
+    if (picker || !pickerBack.current) return;
+    const on = document.activeElement; // (a click elsewhere that shut it has taken the keyboard there: leave it)
+    if (pickerBack.current.isConnected && (!on || on === document.body)) pickerBack.current.focus({ preventScroll: true });
+    pickerBack.current = null;
+  }, [picker]);
   const openPicker = useCallback((c: Character, anchor: HTMLElement) => {
+    pickerFrom.current = anchor;
     const r = anchor.getBoundingClientRect();
     setPicker((open) => open?.id === c.id ? null : {
       id: c.id,
@@ -287,7 +303,7 @@ export function App({ store }: { store: FeedStore }) {
       // The keys are the shortcut list's (shortcuts.ts), which the shortcut sheet shows.
       if (matches("palette", ev)) { ev.preventDefault(); setPalette((p) => (p ? null : { start: "" })); }
       else if (matches("next", ev)) { ev.preventDefault(); act.current.command("next"); }
-      else if (matches("shortcuts", ev) && !document.querySelector(".dialog, .popover")) { ev.preventDefault(); setKeysOpen(true); }
+      else if (matches("shortcuts", ev) && !document.querySelector(".pc-dialog, .pc-pop")) { ev.preventDefault(); setKeysOpen(true); }
     };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);

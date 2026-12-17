@@ -40,7 +40,6 @@
 .skill-script code { font-size: 12px; overflow-wrap: anywhere; }
 .skill-commands { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 
-.skill-actions { display: inline-flex; gap: 12px; }
 /* The skill editor (SkillEditor.tsx, the catalog's SkillEditor card): a wide Dialog at 1040, the files on
    the left, the text filling the rest, and the line under it. */
 .skilled-layer .pc-dialog--wide { height: min(860px, calc(100dvh - 48px)); }

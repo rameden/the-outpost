@@ -125,7 +125,7 @@ button.trail-moon:hover { border-color: var(--c, var(--c-other)); background: co
   .trail-title span:not(.trail-note) { display: none; }
   .trail-pick { max-width: 132px; }
   .trail-top { flex-wrap: wrap; padding: 10px 16px; }
-  .trail-tools { flex-wrap: wrap; }
+  .trail-tools { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
   .trail-ask { flex-wrap: wrap; gap: 2px 14px; padding: 10px 16px; }
   .trail-ask b { flex-basis: 100%; }
   .trail-zoom output { display: none; }

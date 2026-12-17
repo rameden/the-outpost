@@ -52,7 +52,7 @@ export function OverlayBoundary({ name, onClose, children }: { name: string; onC
   return (
     <ErrorBoundary fallback={(error) => (
       <Layer>
-        <Dialog title={`${name} couldn't be shown`} onClose={onClose}
+        <Dialog alert title={`${name} couldn't be shown`} onClose={onClose}
           foot={<Button variant="primary" data-autofocus onClick={onClose}>Close</Button>}>
           <p>{error.message || "Something went wrong while drawing it."}</p>
         </Dialog>

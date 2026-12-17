@@ -15,6 +15,13 @@
 .lg-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 /* What stays under a row whether it's open or not (the page a stretch is on), set in as the body is. */
 .pc-qrow > .lg-under { padding: 4px 0 8px 108px; }
+/* A phone: the part's row wraps, and left to itself puts the time and who on one line, what on the
+   next and the mark alone on a third. Here who takes the rest of the first line, so how long it took
+   and its mark stay up there with it, and what has the second line to itself. */
+@media (max-width: 600px) {
+  .pc-qrow__row > .pc-qrow__who { flex: 1 1 0; width: auto; min-width: 0; }
+  .pc-qrow__row > .pc-qrow__what { order: 1; flex-basis: 100%; }
+}
 /* What a closed row's step is doing now (NowLines.tsx): one line, tucked up under the row and
    starting under its what cell (the time and who cells and their gaps; the font is the row's, so
    the who cell's ch are the same here). What it last said, then the call it's on, each cut short. */

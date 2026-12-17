@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { PlanIssue, PlanSelection } from "../../../src/shared/chatgpt-plan.ts";
 import { messages } from "../services/chatgpt-plan.service.ts";
-import { Button, Stamp } from "../parts/parts.tsx";
+import { Button, Stamp, SettingsActions } from "../parts/parts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 
 export function ManageUsage() {
@@ -34,11 +34,11 @@ export function ChatGPTPlanPaused({ enabled, selection, issue, resume, claudeCod
   return <section className="prov plan-card" aria-label="Paused run">
     <div className="prov-head"><h4>Run paused</h4><ChatGPTPlanLabel enabled={enabled} selection={selection} /></div>
     <p>{messages[issue]} Resume keeps this run on the same ChatGPT account and model.</p>
-    <div className="set-actions">
+    <SettingsActions>
       <Button small variant="primary" disabled={busy} onClick={() => void proceed(resume)}>Resume</Button>
       {context ? <Button small disabled={busy} onClick={() => setConfirm(context)}>Continue with Claude Code</Button> : null}
       <ManageUsage />
-    </div>
+    </SettingsActions>
     {state === "failed" ? <div role="alert">Could not continue. Check the run before retrying.</div> : null}
     {claudeCode && context && confirm === context ? <Confirm title="Send context to Claude Code?" action="Confirm transfer"
       onCancel={() => setConfirm("")} onConfirm={() => void proceed(claudeCode.transfer)}>

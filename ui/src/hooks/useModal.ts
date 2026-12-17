@@ -59,7 +59,7 @@ export function useModal(box: RefObject<HTMLElement | null>, { onClose, focus = 
       if (open[open.length - 1] !== el || ev.defaultPrevented) return;
       // A menu, or a question that isn't one of these, answers first (a crew member's model picker is one:
       // open over their page, Escape shuts it and leaves the page).
-      if ([...document.querySelectorAll<HTMLElement>('[role="alertdialog"], .popover, .model-picker')].some((n) => !open.includes(n))) return;
+      if ([...document.querySelectorAll<HTMLElement>('[role="alertdialog"], .pc-pop, .model-picker')].some((n) => !open.includes(n))) return;
       if (ev.key === "Escape") { if (close.current) { ev.preventDefault(); close.current(); } return; }
       if (ev.key !== "Tab") return;
       const list = focusables(el);

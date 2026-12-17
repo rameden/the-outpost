@@ -13,7 +13,9 @@ export function useDismiss(open: boolean, dismiss: () => void, box: RefObject<HT
       const t = ev.target as Element;
       if (!box.current?.contains(t) && !(ignore && t.closest?.(ignore))) last.current();
     };
-    const esc = (ev: KeyboardEvent) => { if (ev.key === "Escape") last.current(); };
+    // The Escape that shuts it is spent: whatever else listens for Escape (the browser's stage, a dialog under
+    // it) sees it was answered and leaves what it has open.
+    const esc = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.preventDefault(); last.current(); } };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
@@ -26,17 +28,4 @@ export function usePopover() {
   const box = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), box);
   return { open, setOpen, box };
-}
-
-// A ref for a panel that opens from its button's left edge: where the window is too narrow for
-// that (a phone), it's slid back until its right edge is inside, and never past the left edge.
-const EDGE = 12;
-export function inWindow(el: HTMLElement | null) {
-  const wide = el ? document.documentElement.clientWidth : 0;
-  if (!el || !wide) return; // (nothing is laid out: a test)
-  el.style.left = "";
-  // Where it sits, from what it's anchored to: its own box is still growing as it opens.
-  const left = (el.offsetParent?.getBoundingClientRect().left ?? 0) + el.offsetLeft, right = left + el.offsetWidth;
-  const over = Math.min(right - (wide - EDGE), left - EDGE);
-  if (over > 0) el.style.left = `${Math.round((parseFloat(getComputedStyle(el).left) || 0) - over)}px`;
 }

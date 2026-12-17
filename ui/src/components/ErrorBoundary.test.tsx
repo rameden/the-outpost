@@ -44,10 +44,10 @@ test("going somewhere else gives a broken zone another go", () => {
   expect(screen.getByText("All well")).toBeTruthy();
 });
 
-test("something opened over the page that throws leaves a dialog you can close", () => {
+test("something opened over the page that throws leaves an alert dialog you can close", () => {
   const onClose = vi.fn();
   render(<OverlayBoundary name="Settings" onClose={onClose}><Bomb /></OverlayBoundary>);
-  const dialog = screen.getByRole("dialog", { name: "Settings couldn't be shown" });
+  const dialog = screen.getByRole("alertdialog", { name: "Settings couldn't be shown" });
   expect(dialog.textContent).toContain("the panel blew up");
   expect(document.activeElement?.textContent).toBe("Close"); // the foot's Close has the cursor
   fireEvent.click(document.activeElement!);
