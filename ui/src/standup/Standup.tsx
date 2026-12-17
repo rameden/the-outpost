@@ -923,6 +923,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                   small
                   icon="refresh"
                   kbd="R"
+                  aria-label="Refresh"
                   title="Read Jira again (R)"
                   disabled={load.refreshing}
                   onClick={() => void loadData(true)}
