@@ -3113,8 +3113,6 @@ export interface TagProps {
   crew?: Crew;
   /** Shows an × to take the tag off. */
   onRemove?: () => void;
-  /** App patch (parts-sync.ts). The ×'s name, in place of "Remove" and the tag's words. */
-  removeLabel?: string;
   /** Makes the tag a filter you can press. */
   onClick?: () => void;
   /** With onClick: the filter is on. */
@@ -3123,7 +3121,7 @@ export interface TagProps {
 }
 
 /** A label that names a thing, not a state: a ticket's label, a note's topic, a workspace, a release line. Ruled, one corner, muted words. A state is a Stamp. */
-export function Tag({ children, color, crew, onRemove, removeLabel, onClick, selected, title }: TagProps) {
+export function Tag({ children, color, crew, onRemove, onClick, selected, title }: TagProps) {
   const dot = (color || crew) && <span className="pc-tag__dot" style={{ background: color ?? `var(--c-${crew})` }} aria-hidden="true" />;
   const words = typeof children === "string" ? children : "tag";
   if (onClick) return (
@@ -3131,7 +3129,7 @@ export function Tag({ children, color, crew, onRemove, removeLabel, onClick, sel
   );
   return (
     <span className="pc-tag" title={title}>{dot}<span>{children}</span>
-      {onRemove && <button type="button" className="pc-tag__x" aria-label={removeLabel ?? "Remove " + words} onClick={onRemove}><Icon name="x" /></button>}
+      {onRemove && <button type="button" className="pc-tag__x" aria-label={"Remove " + words} onClick={onRemove}><Icon name="x" /></button>}
     </span>
   );
 }
