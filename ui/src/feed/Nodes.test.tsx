@@ -176,7 +176,7 @@ test("ADHD version, left of Note: written once, shown in the answer's place, and
   const adhd = await within(run()).findByRole("button", { name: "ADHD version" });
   expect(adhd.nextElementSibling?.getAttribute("aria-label")).toBe("Note"); // it sits just left of Note
   fireEvent.click(adhd);
-  expect(await within(run()).findByText("ADHD'ed", { selector: ".adhd-badge" })).toBeTruthy();
+  expect(await within(run()).findByText("ADHD'ed", { selector: ".pc-pill" })).toBeTruthy();
   expect(within(run()).getByText("Force-push.")).toBeTruthy();
   expect(within(run()).queryByText(/Sure! So you'll want/)).toBeNull();
   expect(posts).toEqual([{ path: "/api/adhd-version", body: { text: "Sure! So you'll want to run `git rebase main` and then force-push." } }]);
@@ -298,7 +298,7 @@ test("a crew member on a page: a row under the stretch of calls while their late
   send(store, { type: "tool", ...pilot, tool: "browser_read", input: "{}", tab: "T1", expeditionId: "b1" });
   expect(screen.getByText(/Test Pilot is on a page in the browser/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
-  expect(card("Check the page").querySelector(".lg-step .browsing")).toBeTruthy();
+  expect(card("Check the page").querySelector(".pc-qrow .browsing")).toBeTruthy();
   // They've moved on to something else: no row.
   send(store, { type: "tool", ...pilot, tool: "read_file", input: "b.md", expeditionId: "b1" });
   expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
@@ -306,9 +306,9 @@ test("a crew member on a page: a row under the stretch of calls while their late
 
   render(<Feed store={store} detail="detailed" onReply={() => {}} onExample={() => {}} />);
   send(store, { type: "tool", ...pilot, tool: "browser_click", input: "ref_2", tab: "T1", expeditionId: "b1" });
-  fireEvent.click(card("Check the page").querySelector<HTMLElement>("button.lg-row")!); // closed under Detailed too
+  fireEvent.click(card("Check the page").querySelector<HTMLElement>("button.pc-qrow__row")!); // closed under Detailed too
   expect(card("Check the page").querySelectorAll(".lg-act")).toHaveLength(5);
-  expect(card("Check the page").querySelector(".lg-step .browsing")).toBeTruthy(); // under the stretch's lines
+  expect(card("Check the page").querySelector(".pc-qrow .browsing")).toBeTruthy(); // under the stretch's lines
   expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
 });
 

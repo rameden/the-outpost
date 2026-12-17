@@ -37,17 +37,18 @@ test("the approved plan is the log: its head counts the steps done, each step se
     { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-pl", brief: "Studio UI", step: 2 },
     { type: "return", ...smith, status: "done", questId: "q1", expeditionId: "exp-pl" });
   const head = screen.getByRole("group", { name: "The plan, step by step" });
-  expect(head.querySelector(".lg-meta")!.textContent).toBe("1 of 3 done · 1 working · 1 queued");
-  const rows = [...head.closest(".lg")!.querySelectorAll(".lg-row")].map((r) => [r.querySelector(".lg-time")!.textContent, r.querySelector(".lg-who")!.textContent, r.querySelector(".lg-what")!.textContent, r.querySelector(".lg-status")!.textContent].join(" | "));
+  expect(head.querySelector(".pc-plan__meta")!.textContent).toBe("1 of 3 done · 1 working · 1 queued");
+  const rows = [...head.closest(".pc-plan")!.querySelectorAll(".pc-qrow__row")].map((r) => [r.querySelector(".pc-qrow__time")!.textContent, r.querySelector(".pc-qrow__who")!.textContent, r.querySelector(".pc-qrow__what")!.textContent, r.querySelector(".pc-qrow__status")!.textContent].join(" | "));
   // Each row is its step: the plan's number and words, in the plan's order, sent on or not.
   expect(rows).toEqual(["1 | Artificer | Backend | done", "2 | Artificer | Studio UI | working", "3 |  | I read the diffs | queued"]);
   // The plan's own card keeps its wording a click away, not twice on the page.
   const card = document.getElementById("ask-pl-1")!;
-  expect(card.querySelector("details.ask-written summary")!.textContent).toBe("The plan as it was written");
-  expect(card.querySelector(":scope > .ask-body")).toBeNull();
+  const written = within(card).getByRole("button", { name: "The plan as it was written" });
+  expect(written.getAttribute("aria-expanded")).toBe("false");
+  expect(document.getElementById(written.getAttribute("aria-controls")!)!.hidden).toBe(true); // (folded: not in sight until it's opened)
   // Each row says which step it is where its time would be, so no chip says it again.
-  expect([...document.querySelectorAll(".lg-row .lg-time")].map((x) => x.textContent)).toEqual(["1", "2", "3"]);
-  expect(document.querySelector(".quest-step")).toBeNull();
+  expect([...document.querySelectorAll(".pc-qrow__row .pc-qrow__time")].map((x) => x.textContent)).toEqual(["1", "2", "3"]);
+  expect(document.querySelector(".pc-qrow__tag")).toBeNull();
 });
 
 // A plan with steps that wait for others, part-way through: 1 done, 2 out, and a quest sent on no step.
@@ -66,19 +67,19 @@ function planOnTheTrail(id = "exp-tr") {
   const buttons = () => within(within(where()).getByRole("group", { name: "How the plan is shown" })).getAllByRole("button");
   return { card: where, asList: () => buttons()[0], asTrail: () => buttons()[1] };
 }
-const logRows = () => document.querySelectorAll(".lg-row");
+const logRows = () => document.querySelectorAll(".pc-qrow__row");
 
 test("the plan shows its steps as the log or as a trail: waypoints, what waits for what, who's out, and the quests off the trail", () => {
   const { asList, asTrail } = planOnTheTrail();
   expect([asList().textContent, asList().getAttribute("aria-pressed"), asTrail().textContent, asTrail().getAttribute("aria-pressed")]).toEqual(["List", "true", "Trail", "false"]);
   // As a list, the steps are the log's rows in the plan's order: Read the code, Backend, step 3 and 4 still to come, then the quest sent on no step.
-  expect([...logRows()].map((r) => r.querySelector(".lg-what")!.firstChild!.textContent)).toEqual(["Read the code", "Backend", "Page", "I read the diffs", "Check the kiosk browsers"]);
+  expect([...logRows()].map((r) => r.querySelector(".pc-qrow__what")!.firstChild!.textContent)).toEqual(["Read the code", "Backend", "Page", "I read the diffs", "Check the kiosk browsers"]);
   expect(screen.queryByRole("group", { name: "The plan as a trail" })).toBeNull();
 
   fireEvent.click(asTrail());
   const card = screen.getByRole("group", { name: "The plan, step by step" });
   expect([asList().getAttribute("aria-pressed"), asTrail().getAttribute("aria-pressed")]).toEqual(["false", "true"]);
-  expect([...card.querySelectorAll(".plan-head > b, .plan-head > b + span")].map((x) => x.textContent)).toEqual(["Plan", "1 of 4 done · 1 out"]); // the count stays over either
+  expect([...card.querySelectorAll(".pc-plan-card__head > b, .pc-plan-card__head > b + span")].map((x) => x.textContent)).toEqual(["Plan", "1 of 4 done · 1 working · 2 queued"]); // the count stays over either, in the list head's words
   const trail = within(card).getByRole("group", { name: "The plan as a trail" });
   expect(trail.tabIndex).toBe(0); // a trail wider than the card is scrolled from the keyboard too
   expect(within(trail).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual([
@@ -92,7 +93,7 @@ test("the plan shows its steps as the log or as a trail: waypoints, what waits f
   expect(within(trail).getByText("Nobody sent yet", { selector: '[data-n="3"] *' })).toBeTruthy();
 
   // Whoever is on a step takes you to their quest, further down the conversation.
-  const quests = [...document.querySelectorAll<HTMLElement>(".lg-step[id^=quest-]")];
+  const quests = [...document.querySelectorAll<HTMLElement>(".pc-qrow[id^=quest-]")];
   const seen = quests.map((q) => (q.scrollIntoView = vi.fn()));
   fireEvent.click(within(trail).getByRole("button", { name: /^Artificer, out now: go to this/ }));
   expect(seen.map((f) => f.mock.calls.length)).toEqual([0, 1, 0]);

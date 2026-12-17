@@ -8,6 +8,7 @@
 // the row and the line makes way for everything the step did.
 
 import { useState, type ReactNode } from "react";
+import { LinkButton } from "../../parts/parts.tsx";
 import { plural, took } from "../../utils/format.ts";
 import type { FeedNode } from "../reducer.ts";
 import { Updates, updatesOf } from "./Updates.tsx";
@@ -37,9 +38,9 @@ export function NowLines({ nodes, view }: { nodes: FeedNode[]; view?: (node: Fee
               <span className="lg-tail">{on !== undefined && on >= SHOW_AFTER ? took(on) : "now"}</span>
             </>}
             {said > 0 && (
-              <button type="button" className="lg-line-more" aria-expanded={all} title={all ? "Hide what this step has said" : "Show everything this step has said"} onClick={() => setAll(!all)}>
+              <LinkButton inherit icon={false} className="lg-line-more" aria-expanded={all} title={all ? "Hide what this step has said" : "Show everything this step has said"} onClick={() => setAll(!all)}>
                 {said} {plural(said, "update")}
-              </button>
+              </LinkButton>
             )}
           </div>
         </div>

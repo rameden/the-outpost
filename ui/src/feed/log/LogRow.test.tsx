@@ -11,23 +11,23 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-10T21:
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const quest = (over: Partial<QuestNode> = {}): QuestNode => ({ kind: "quest", id: "q7", who: "Scout", emoji: "🔭", status: null, nodes: [], brief: "Survey four harnesses", started: "2026-12-10T21:54:00.000Z", ...over });
-const cells = (row: HTMLElement) => ["lg-time", "lg-who", "lg-what", "lg-status", "lg-took"].map((c) => row.querySelector(`.${c}`)!.textContent);
+const cells = (row: HTMLElement) => ["pc-qrow__time", "pc-qrow__who", "pc-qrow__what", "pc-qrow__status", "pc-qrow__took"].map((c) => row.querySelector(`.${c}`)!.textContent);
 const show = (q: QuestNode, detail: FeedDetail = "condensed") => render(<Detail.Provider value={detail}><LogRow quest={q}><p>what it did</p></LogRow></Detail.Provider>);
 const row = () => screen.getByRole("button");
 
 test("a quest that's back is a row of its cells: when it left, who, what for, a tick said as \"done\", and how long it took", () => {
   show(quest({ status: "done", ended: "2026-12-10T21:56:10.000Z", step: 2 }));
   expect(cells(row())).toEqual([clock("2026-12-10T21:54:00.000Z"), "Scout", "Survey four harnessesStep 2", "done", "2m 10s"]);
-  expect(row().querySelector(".lg-status .sr-only")).toBeTruthy(); // the word is for screen readers: the tick shows it
-  expect(row().querySelector(".lg-mark svg")).toBeTruthy();
-  expect(row().className).toContain("done");
-  expect(row().closest(".lg-step")!.id).toBe("quest-q7"); // where the plan's trail and the roster jump to
+  expect(row().querySelector(".pc-qrow__status .pc-sr")).toBeTruthy(); // the word is for screen readers: the tick shows it
+  expect(row().querySelector(".pc-qrow__mark svg")).toBeTruthy();
+  expect(row().getAttribute("data-state")).toBe("done");
+  expect(row().closest(".pc-qrow")!.id).toBe("quest-q7"); // where the plan's trail and the roster jump to
 });
 
 test("a row with no times leaves those cells empty and keeps every cell, so it still lines up", () => {
   show(quest({ status: "done", started: undefined }));
   expect(cells(row())).toEqual(["", "Scout", "Survey four harnesses", "done", ""]);
-  expect(row().querySelectorAll(".lg-time, .lg-who, .lg-what, .lg-status, .lg-took, .lg-mark")).toHaveLength(6);
+  expect(row().querySelectorAll(".pc-qrow__time, .pc-qrow__who, .pc-qrow__what, .pc-qrow__status, .pc-qrow__took, .pc-qrow__mark")).toHaveLength(6);
   cleanup();
   show(quest({ status: "done" })); // it set out, but when it came back wasn't kept
   expect(cells(row())).toEqual([clock("2026-12-10T21:54:00.000Z"), "Scout", "Survey four harnesses", "done", ""]);
@@ -44,7 +44,7 @@ test("a quest that's out says working and counts up from when it set out, withou
 test("a quest that failed or was stopped says so in words, and one waiting on your answer says waiting", () => {
   show(quest({ status: "out_of_turns", ended: "2026-12-10T21:54:30.000Z" }));
   expect(cells(row()).slice(3)).toEqual(["out of turns", "30s"]);
-  expect(row().className).toContain("failed");
+  expect(row().getAttribute("data-state")).toBe("failed");
   cleanup();
   show(quest({ status: "stopped" }));
   expect(cells(row())[3]).toBe("stopped");
@@ -82,7 +82,7 @@ test("a quest starts closed, out or back, condensed or detailed; a click opens i
 
 test("where it works and a helper stay with the row; its background processes are part of what it did, shown when the row is open", () => {
   render(<LogRow quest={quest({ status: "done", helper: true })} trees={<span>links/web merged back</span>} procs={<div>npm run dev</div>}><p>what it did</p></LogRow>);
-  expect(row().querySelector(".lg-what")!.textContent).toBe("Survey four harnessesHelperlinks/web merged back");
+  expect(row().querySelector(".pc-qrow__what")!.textContent).toBe("Survey four harnessesHelperlinks/web merged back");
   expect(screen.queryByText("npm run dev")).toBeNull();
   expect(screen.queryByText("what it did")).toBeNull();
   fireEvent.click(row());
@@ -155,7 +155,7 @@ test("when the quest ends, the line under its closed row folds away and is gone:
   expect(doing()).toHaveLength(1);
   act(() => { vi.advanceTimersByTime(300); });
   expect(document.querySelector(".lg-fold")).toBeNull();
-  expect(document.querySelector(".lg-step")!.children.length).toBe(1);
+  expect(document.querySelector(".pc-qrow")!.children.length).toBe(1);
 });
 
 test("a quest that was already back has nothing under its closed row, and one that has only spoken says that on its line", () => {
