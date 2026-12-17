@@ -189,6 +189,13 @@ if (!tsx.includes("check?: boolean;")) {
     "export function MenuItem({ icon, kbd, meta, danger, checked, check, className, children, ...rest }: MenuItemProps) {", "MenuItem's signature");
   tsx = swap(tsx, 'role={radio ? "menuitemradio" : "menuitem"}', 'role={radio ? (check ? "menuitemcheckbox" : "menuitemradio") : "menuitem"}', "MenuItem's role");
 }
+// Combobox: an option can carry a picture before its name (a crew member's, in the message box's + menu), in the tick's place.
+if (!tsx.includes("A picture before the label")) {
+  tsx = swap(tsx, "  /** Quiet sans words at the right: a path, a count. */\n  meta?: React.ReactNode;\n  /** A heading the option sits under.",
+    "  /** Quiet sans words at the right: a path, a count. */\n  meta?: React.ReactNode;\n  /** App patch (parts-sync.ts). A picture before the label (a crew member's), in the tick's place. */\n  mark?: React.ReactNode;\n  /** A heading the option sits under.", "ComboOption's mark");
+  tsx = swap(tsx, '              <Icon name="check" className="pc-tick" />\n              <span className="pc-combo__label">',
+    '              {o.mark ?? <Icon name="check" className="pc-tick" />}\n              <span className="pc-combo__label">', "Combobox's option mark");
+}
 // MenuItem: a switch that has an icon keeps it (the header's Views and ··· menus: Orbit, Focus mode), and its
 // tick goes to the row's end. Without this the tick took the icon's place, so a row that's off had no mark at all.
 if (!tsx.includes("pc-tick--end")) {

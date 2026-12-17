@@ -112,10 +112,11 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
   const [error, setError] = useState("");
   const full = Math.min(100, Math.round((m.size / m.limit) * 100));
   const lists = m.kind !== "about";
-  // A crew member's memory goes by the name, emoji and colour they have now (the pack that's on).
+  // A crew member's memory goes by the name and colour they have now (the pack that's on). No emoji leads
+  // a crew member's name: their picture is in the rail beside this. Other places (About you, a project) keep theirs.
   const c = m.kind === "agent" ? (S.characters ?? []).find((x) => `agent:${x.id}` === m.where) : undefined;
   const name = c ? `${c.name}'s memory` : m.name;
-  const emoji = c?.emoji ?? m.emoji;
+  const emoji = m.kind === "agent" ? "" : m.emoji;
   const [found, setFound] = useState("");
   const find = async () => {
     setBusy("find"); setError(""); setFound("");

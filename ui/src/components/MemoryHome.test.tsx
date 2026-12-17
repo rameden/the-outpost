@@ -135,5 +135,6 @@ test("By member: the rail and the heading go by the crew's names now, and say wh
   render(<MemoryHome S={renamed} tab="member" member="scout" setView={vi.fn()} refresh={vi.fn()} onMapFull={vi.fn()} onOpenConversation={vi.fn()} onOpenSettings={vi.fn()} />);
   expect(screen.getByRole("button", { name: "Navigator: 0 rules · 1 note, 1 waiting for you" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Comms Officer: 0 rules · 1 note" })).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "🧭 Navigator's memory" })).toBeTruthy();
+  // The name alone: no emoji leads a crew member's name in the heading (their picture is in the rail).
+  expect(screen.getByRole("heading", { name: "Navigator's memory" })).toBeTruthy();
 });
