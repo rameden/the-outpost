@@ -55,7 +55,7 @@ test("Next, Next, Next, Start: every step is filled in, and what's sent is what 
   render(<TicketWizard S={S} onClose={() => {}} onStarted={onStarted} />);
   const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
   const steps = () => within(within(dialog).getByRole("list", { name: "Steps" })).getAllByRole("button") as HTMLButtonElement[];
-  expect(steps().map((b) => b.textContent)).toEqual(["1Ticket", "2Details", "3Where", "4Who", "5Start"]);
+  expect(steps().map((b) => b.textContent)).toEqual(["1Ticket, current", "2Details, not started", "3Where, not started", "4Who, not started", "5Start, not started"]);
   expect(steps().map((b) => b.disabled)).toEqual([false, true, true, true, true]); // not past where you've been
 
   // 1: the tickets your filter pulls in; picking one moves on.
@@ -63,7 +63,7 @@ test("Next, Next, Next, Start: every step is filled in, and what's sent is what 
   // 2: its acceptance criteria, ticked.
   await within(dialog).findByLabelText("Criterion 1");
   expect((within(dialog).getByLabelText("Criterion 2") as HTMLInputElement).value).toBe("Closing returns to the chat");
-  expect(steps()[1].getAttribute("aria-current")).toBe("step");
+  expect(steps()[1].closest("li")!.getAttribute("aria-current")).toBe("step");
   next("Where");
   // 3: the first project with a folder, in a new worktree named after the ticket.
   expect(within(dialog).getByRole("button", { name: "Project: Web app" })).toBeTruthy();
@@ -220,7 +220,7 @@ test("extra context: files, images and links added on the details step go with t
 
   // A design and a spec, picked from disk: uploaded straight away, into one batch.
   const design = new File(["png"], "open-button.png", { type: "image/png" }), spec = new File(["# Spec"], "spec.md", { type: "text/markdown" });
-  fireEvent.change(within(dialog).getByLabelText("Files to attach"), { target: { files: [design, spec] } });
+  fireEvent.change(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [design, spec] } });
   await waitFor(() => expect(calls.filter((c) => c.url === "/api/upload").map((c) => [c.body.name, c.body.batch])).toEqual([["open-button.png", undefined], ["spec.md", "b7"]]));
   const chips = () => chipsIn(dialog);
   await waitFor(() => expect(chips()).toEqual(["open-button.png", "spec.md"]));
@@ -228,7 +228,7 @@ test("extra context: files, images and links added on the details step go with t
   const link = within(dialog).getByLabelText("A link to attach") as HTMLInputElement;
   fireEvent.change(link, { target: { value: "not a link" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Add link" }));
-  expect(within(dialog).getByRole("alert").textContent).toBe("That doesn't look like a link.");
+  expect(within(dialog).getByRole("alert").querySelector("b")!.textContent).toBe("That doesn't look like a link.");
   fireEvent.change(link, { target: { value: "figma.com/file/abc/MP-544" } });
   fireEvent.keyDown(link, { key: "Enter" });
   expect(link.value).toBe("");
@@ -238,8 +238,8 @@ test("extra context: files, images and links added on the details step go with t
   expect(chips()).toEqual(["open-button.png", "spec.md", "figma.com/file/abc/MP-544"]);
   expect(within(dialog).getByRole("heading", { name: "Extra context" })).toBeTruthy(); // Enter in the link box didn't move on a step
   // One that fails says so and isn't sent; one you remove isn't either.
-  fireEvent.change(within(dialog).getByLabelText("Files to attach"), { target: { files: [new File(["x"], "huge.bin")] } });
-  await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe("That file couldn't be saved."));
+  fireEvent.change(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [new File(["x"], "huge.bin")] } });
+  await waitFor(() => expect(within(dialog).getByRole("alert").querySelector("b")!.textContent).toBe("That file couldn't be saved."));
   expect(chips().at(-1)).toBe("huge.bin");
   expect(within(dialog).getByRole("img", { name: "Upload failed" })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Remove spec.md" }));
@@ -265,9 +265,10 @@ test("dropping files on the details step, or pasting an image there, attaches th
   const shot = new File(["png"], "screenshot.png", { type: "image/png" });
   // Wait for each upload to finish, not just for its chip: the chip is there (as "uploading…") from the
   // moment of the drop, and the brief only speaks of what has arrived.
-  fireEvent.drop(dialog, { dataTransfer: { files: [shot], types: ["Files"] } });
+  const form = dialog.querySelector("form")!; // the dialog's body, which takes the drop and the paste
+  fireEvent.drop(form, { dataTransfer: { files: [shot], types: ["Files"] } });
   await waitFor(() => expect(chipsIn(dialog)).toEqual(["screenshot.png"]));
-  fireEvent.paste(dialog, { clipboardData: { files: [new File(["png"], "pasted.png", { type: "image/png" })] } });
+  fireEvent.paste(form, { clipboardData: { files: [new File(["png"], "pasted.png", { type: "image/png" })] } });
   await waitFor(() => expect(chipsIn(dialog)).toEqual(["screenshot.png", "pasted.png"]));
   // One attached: the brief speaks of "this", not "these".
   fireEvent.click(within(dialog).getByRole("button", { name: "Remove pasted.png" }));

@@ -331,6 +331,14 @@ tsx = swap(tsx, '        : <Icon name={CHIP_ICON[kind]} />}\n      <span classNa
 // Steer, a conversation's project, Start after), rather than on its first row.
 tsx = swap(tsx, "    if (initialFocus) box.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();",
   "    if (initialFocus) (box.current?.querySelector<HTMLElement>('[role=\"menuitemradio\"][aria-checked=\"true\"]') /* App patch (parts-sync.ts): open on the ticked pick */ ?? box.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();", "Popover's first focus");
+// Stepper: the ticket wizard (components/TicketWizard.tsx) lets you go to any step you've reached, forward as well
+// as back, and holds every step still while the work starts. The part makes only a done step a button.
+tsx = swap(tsx, "  /** Lets people go back to a done step. */\n  onStep?: (index: number) => void;\n}",
+  "  /** Lets people go back to a done step. */\n  onStep?: (index: number) => void;\n  /** App patch (parts-sync.ts): the furthest step reached. Every step is a button, and those past it are disabled. */\n  reached?: number;\n  /** App patch (parts-sync.ts): no step can be pressed just now. */\n  disabled?: boolean;\n}", "Stepper's props");
+tsx = swap(tsx, 'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep }: StepperProps) {',
+  'export function Stepper({ steps, current, orientation = "horizontal", label = "Progress", onStep, reached, disabled }: StepperProps) {', "Stepper's signature");
+tsx = swap(tsx, '{onStep && state === "done"\n              ? <button type="button" className="pc-stepper__btn" onClick={() => onStep(i)}>',
+  '{onStep && (reached !== undefined || state === "done")\n              ? <button type="button" className="pc-stepper__btn" disabled={disabled || (reached !== undefined && i > reached)} onClick={() => onStep(i)}>', "Stepper's buttons");
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.
@@ -364,6 +372,8 @@ if (!css.includes(".pc-composer__tools")) css = swap(css, ".pc-composer__chips {
 a.pc-chip__name { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .pc-composer__foot > .pc-btn--icon .pc-icon { transition: none; } }
 .pc-composer__chips {`, "the composer's chips");
+// Stepper: a step past the one reached can't be pressed (see the Stepper patch above).
+if (!css.includes(".pc-stepper__btn:disabled")) css = swap(css, ".pc-stepper__btn:hover .pc-stepper__label {", ".pc-stepper__btn:disabled { cursor: default; }\n.pc-stepper__btn:disabled:hover .pc-stepper__label { text-decoration: none; }\n.pc-stepper__btn:hover .pc-stepper__label {", "Stepper's disabled step");
 if (/^(body|html|:root|\*)\b/m.test(css)) throw new Error("The catalog's stylesheet styles the page itself now: take that rule out by hand.");
 writeFileSync(cssAt, css);
 console.log(`parts.tsx: ${tsx.split("\n").length} lines; parts.css: ${css.split("\n").length} lines.`);

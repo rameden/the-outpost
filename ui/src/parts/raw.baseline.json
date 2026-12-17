@@ -75,10 +75,6 @@
  "components/BriefMemory.tsx": {
   "button": 3
  },
- "components/Calendar.tsx": {
-  "button": 3,
-  "input": 3
- },
  "components/Changes.tsx": {
   "button": 4,
   "input": 1
@@ -103,11 +99,6 @@
  "components/DiffTable.tsx": {
   "button": 2
  },
- "components/DraftTicketsDialog.tsx": {
-  "button": 5,
-  "input": 2,
-  "select": 1
- },
  "components/FileEditor.tsx": {
   "textarea": 1
  },
@@ -126,30 +117,6 @@
  },
  "components/GoalBar.tsx": {
   "button": 2
- },
- "components/Home.tsx": {
-  "button": 19,
-  "select": 1,
-  "details": 1
- },
- "components/Inbox.tsx": {
-  "button": 9
- },
- "components/JiraFilter.tsx": {
-  "button": 2,
-  "input": 1,
-  "select": 1
- },
- "components/JiraPage.tsx": {
-  "button": 5
- },
- "components/JiraStandupBoard.tsx": {
-  "button": 1,
-  "select": 1
- },
- "components/JiraWriteBack.tsx": {
-  "button": 1,
-  "input": 3
  },
  "components/Markdown.tsx": {
   "input": 1,
@@ -177,12 +144,6 @@
  "components/Notes.tsx": {
   "button": 6,
   "input": 1
- },
- "components/OutpostTicketDialog.tsx": {
-  "button": 13,
-  "input": 2,
-  "select": 3,
-  "textarea": 2
  },
  "components/PackDialog.tsx": {
   "button": 4,
@@ -222,26 +183,14 @@
  "components/Terminal.tsx": {
   "button": 14
  },
- "components/TicketDebrief.tsx": {
-  "button": 1
- },
  "components/TicketWizard.tsx": {
-  "button": 15,
-  "input": 8,
-  "textarea": 2,
-  "details": 1
+  "button": 4
  },
  "components/TicketsPage.tsx": {
-  "button": 14,
-  "input": 1,
-  "select": 3
+  "button": 2
  },
  "components/Waiting.tsx": {
   "button": 4
- },
- "components/WeekCalendar.tsx": {
-  "button": 7,
-  "input": 1
  },
  "components/Wiki.tsx": {
   "button": 10,
@@ -408,29 +357,14 @@
  "scenes/GroundControls.tsx": {
   "button": 1
  },
- "standup/AllView.tsx": {
-  "button": 2
- },
  "standup/OpenWork.tsx": {
-  "button": 4,
-  "select": 1
+  "button": 1
  },
  "standup/ParkingLot.tsx": {
-  "button": 13,
-  "input": 4,
-  "textarea": 1
- },
- "standup/PeoplePanel.tsx": {
-  "button": 12,
-  "input": 3,
-  "select": 1
+  "button": 1
  },
  "standup/Route.tsx": {
-  "button": 5
- },
- "standup/Standup.tsx": {
-  "button": 19,
-  "input": 1
+  "button": 2
  },
  "trail/Ground.tsx": {
   "button": 1

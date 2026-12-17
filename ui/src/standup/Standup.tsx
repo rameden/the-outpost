@@ -38,6 +38,7 @@ import {
   type StandupNote,
 } from "../stores/standup.store.ts";
 import type { CampState, Standup as StandupData, StandupPerson, StandupTicket } from "../types/camp.ts";
+import { Banner, Button, Input } from "../parts/parts.tsx";
 import { cx } from "../utils/format.ts";
 import { AllView } from "./AllView.tsx";
 import { OpenWork } from "./OpenWork.tsx";
@@ -792,25 +793,28 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   };
   // What an assign or an undo came to: said beside Open work, wherever that is.
   const told = notice && notice.kind === "assigned" ? (
-    <div className="su-told" role="status" aria-live="polite">
-      <span><b>{notice.key}</b> assigned to <b>{notice.personName}</b></span>
-      <button type="button" disabled={notice.pending} onClick={handleUndo}>Undo</button>
+    <div className="su-told">
+      <Banner
+        tone="info"
+        title={`${notice.key} assigned to ${notice.personName}`}
+        actions={<Button small disabled={notice.pending} onClick={handleUndo}>Undo</Button>}
+      />
     </div>
   ) : notice && notice.kind === "error" ? (
-    <div className="su-told su-told-err" role="alert">
-      <span>
-        {notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}
-        <b>{notice.key}</b>: {notice.message}
-      </span>
-      <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
+    <div className="su-told">
+      <Banner
+        tone="bad"
+        title={`${notice.action === "undo" ? "Couldn't undo " : "Couldn't assign "}${notice.key}: ${notice.message}`}
+        actions={<Button small onClick={() => setNotice(null)}>Dismiss</Button>}
+      />
     </div>
   ) : notice && notice.kind === "changed" ? (
-    <div className="su-told su-told-err" role="alert">
-      <span>
-        Didn't undo <b>{notice.key}</b>: it changed in Jira since you assigned it.{" "}
-        {notice.currentName ? <><b>{notice.currentName}</b> has it now.</> : <>Nobody has it now.</>}
-      </span>
-      <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
+    <div className="su-told">
+      <Banner
+        tone="bad"
+        title={`Didn't undo ${notice.key}: it changed in Jira since you assigned it. ${notice.currentName ? `${notice.currentName} has it now.` : "Nobody has it now."}`}
+        actions={<Button small onClick={() => setNotice(null)}>Dismiss</Button>}
+      />
     </div>
   ) : null;
 
@@ -820,18 +824,18 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const navButtons = (
     <>
       {prevPerson && (
-        <button type="button" className="su-btn" onClick={() => go("prev")}>
+        <Button onClick={() => go("prev")}>
           ← {shortName(prevPerson, people)}
-        </button>
+        </Button>
       )}
       {clampedAt < lotIndex ? (
-        <button type="button" className="su-btn su-go" onClick={() => go("next")}>
+        <Button variant="primary" onClick={() => go("next")}>
           {nextPerson ? `Next · ${shortName(nextPerson, people)} →` : "Parking lot →"}
-        </button>
+        </Button>
       ) : (
-        <button type="button" className="su-btn su-go" onClick={onClose}>
+        <Button variant="primary" onClick={onClose}>
           End standup
-        </button>
+        </Button>
       )}
     </>
   );
@@ -891,19 +895,15 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
           )}
           {load.kind === "ready" && (
             <>
-              <button
-                type="button"
-                className="su-btn"
+              <Button
                 title="Read Jira again (R)"
                 disabled={load.refreshing}
                 onClick={() => void loadData(true)}
               >
                 Refresh
-              </button>
-              <button
+              </Button>
+              <Button
                 ref={peopleBtnRef}
-                type="button"
-                className="su-btn"
                 aria-expanded={peopleOpen}
                 aria-haspopup="dialog"
                 aria-pressed={peopleOpen}
@@ -911,18 +911,16 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                 onClick={() => { setPeopleError(null); setPeopleOpen((o) => !o); }}
               >
                 Teams
-              </button>
+              </Button>
               {openWorkWindow.out && (
-                <button
-                  type="button"
-                  className="su-btn"
+                <Button
                   title="Open work is in a window of its own. Click to put it back here."
                   onClick={openWorkWindow.dock}
                 >
                   Dock Open work
-                </button>
+                </Button>
               )}
-              <input
+              <Input
                 ref={parkRef}
                 className="su-park"
                 type="text"
@@ -939,21 +937,23 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
               />
             </>
           )}
-          <button type="button" className="su-btn" onClick={onClose}>Close</button>
+          <Button onClick={onClose}>Close</Button>
         </header>
 
         {load.kind === "ready" && load.refreshError && (
-          <div className="su-banner-err" role="alert">
-            <span>Last read from Jira failed: {load.refreshError}</span>
-            <button type="button" className="su-btn su-btn-sm" onClick={() => void loadData(true)}>Try again</button>
-          </div>
+          <Banner
+            tone="bad"
+            title={`Last read from Jira failed: ${load.refreshError}`}
+            actions={<Button small onClick={() => void loadData(true)}>Try again</Button>}
+          />
         )}
 
         {peopleError && !peopleOpen && (
-          <div className="su-banner-err" role="alert">
-            <span>Couldn&apos;t save standup order: {peopleError}</span>
-            <button type="button" className="su-btn su-btn-sm" onClick={() => setPeopleError(null)}>Dismiss</button>
-          </div>
+          <Banner
+            tone="bad"
+            title={`Couldn't save standup order: ${peopleError}`}
+            actions={<Button small onClick={() => setPeopleError(null)}>Dismiss</Button>}
+          />
         )}
 
         {peopleOpen && data && (
@@ -990,9 +990,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             <h3>Jira isn&apos;t linked yet</h3>
             <p>Link your Jira account and pick a board in Settings → Connectors to run standup from here.</p>
             {onOpenConnectors && (
-              <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
+              <Button variant="primary" onClick={onOpenConnectors}>
                 Open Settings → Connectors
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -1002,9 +1002,9 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             <h3>No standup board picked</h3>
             <p>Pick which Jira board to read the active sprint and columns from in Settings → Connectors.</p>
             {onOpenConnectors && (
-              <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
+              <Button variant="primary" onClick={onOpenConnectors}>
                 Open Settings → Connectors
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -1014,11 +1014,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             <h3>No active sprint on this board</h3>
             <p>{load.message || "Start a sprint in Jira or pick a different board in Settings → Connectors."}</p>
             <div className="su-state-actions">
-              <button type="button" className="su-btn" onClick={() => void loadData(false)}>Refresh</button>
+              <Button onClick={() => void loadData(false)}>Refresh</Button>
               {onOpenConnectors && (
-                <button type="button" className="su-btn su-go" onClick={onOpenConnectors}>
+                <Button variant="primary" onClick={onOpenConnectors}>
                   Open Settings → Connectors
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -1029,11 +1029,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             <h3>Couldn&apos;t read the standup from Jira</h3>
             <p>{load.message}</p>
             <div className="su-state-actions">
-              <button type="button" className="su-btn su-go" onClick={() => void loadData(false)}>Try again</button>
+              <Button variant="primary" onClick={() => void loadData(false)}>Try again</Button>
               {onOpenConnectors && (
-                <button type="button" className="su-btn" onClick={onOpenConnectors}>
+                <Button onClick={onOpenConnectors}>
                   Open Settings → Connectors
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -1119,9 +1119,12 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
                 )
               : told}
             {popBlocked && !openWorkWindow.out && (
-              <div className="su-told su-told-err" role="alert">
-                <span>This browser wouldn&apos;t open a new window. Allow pop-ups for this page and try again.</span>
-                <button type="button" onClick={() => setPopBlocked(false)}>Dismiss</button>
+              <div className="su-told">
+                <Banner
+                  tone="bad"
+                  title="This browser wouldn't open a new window. Allow pop-ups for this page and try again."
+                  actions={<Button small onClick={() => setPopBlocked(false)}>Dismiss</Button>}
+                />
               </div>
             )}
           </>
