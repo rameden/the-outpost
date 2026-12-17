@@ -12,7 +12,7 @@ import { cx } from "../utils/format.ts";
 import { MemoryRail } from "./MemoryRail.tsx";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Button } from "../parts/parts.tsx";
+import { Button, SettingsNote } from "../parts/parts.tsx";
 import { ZoneBoundary } from "./ErrorBoundary.tsx";
 import { PageTabs, type PageTab } from "./PageTabs.tsx";
 import { WikiHome } from "./Wiki.tsx";
@@ -52,9 +52,9 @@ export function MemoryHome({ S, tab, member, page, setView, refresh, mapFull = f
           <WikiHome S={S} open={undefined} onOpen={open} refresh={refresh} embedded />
         ) : tab === "map" ? (
           <div className="memory-map">
-            <p className="set-note">Every remembered line is a star, grouped by where it lives: see what's alike and what gets used, and pin, forget or merge from here.</p>
+            <SettingsNote>Every remembered line is a star, grouped by where it lives: see what's alike and what gets used, and pin, forget or merge from here.</SettingsNote>
             <ZoneBoundary name="The memory map">
-              <Suspense fallback={<p className="set-note" role="status">Drawing the map…</p>}>
+              <Suspense fallback={<p className="pc-setnote" role="status">Drawing the map…</p>}>
                 <Constellation full={mapFull} onFull={onMapFull} onOpenConversation={onOpenConversation} onOpenMemory={() => setView({ kind: "memory", tab: "member" })} />
               </Suspense>
             </ZoneBoundary>

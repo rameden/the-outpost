@@ -4,9 +4,12 @@
    unified. */
 
 /* The button that opens it, at the end of the Changes rail and in the section's header. */
-.changes-rail-row { flex: none; display: flex; align-items: center; border-top: 1px solid var(--border); background: var(--surface); }
-.changes-rail-row > .changes-rail { flex: 1; min-width: 0; }
+.changes-rail-row { flex: none; display: flex; align-items: stretch; border-top: 1px solid var(--border); background: var(--surface); }
+.changes-rail-row > .changes-rail { flex: 1; min-width: 0; border-top: 0; }
+.changes-rail-row > .changes-all { align-self: center; }
 .changes-rail-row > .changes-all { margin-right: 8px; }
+/* (FilesView.tsx keeps the dialog inside a box of its own for its keys, so the layer's own centring misses it) */
+.fv-layer .pc-dialog { margin: auto; }
 .pane-head > .changes-all { margin-left: auto; }
 
 /* The frame: the catalog's wide Dialog, large and centred, the list and the diff filling its body. */

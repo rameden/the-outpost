@@ -59,7 +59,6 @@
 .quest-tree.working { border-bottom: 2px solid var(--accent); }
 .quest-tree.merged { border-bottom: 2px solid var(--good); }
 .quest-tree.kept { border-bottom: 2px solid var(--bad); color: var(--text); }
-.member-count { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 5px; border-radius: var(--radius-pill); background: var(--c); color: var(--bg); }
 .exp-body:empty { display: none; }
 .exp-reply > :first-child { border-top: 0; }
 .exp-wait { color: var(--faint); font-size: 14px; }
@@ -69,11 +68,9 @@
 .run-stop { align-self: flex-end; display: flex; align-items: center; gap: 8px; margin: -4px 10px 0 0; }
 .run-stop .steer-note { font-size: 12px; color: var(--muted); }
 .exp-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
-.exp-foot { padding: 6px 12px; background: var(--surface-2); border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
+.exp-foot { padding: 6px 12px; background: var(--surface-2); border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.exp-foot .pc-link { white-space: nowrap; }
 
-.badge { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent-deep); margin-top: 1px; }
-.badge.direct { background: var(--info-soft); color: var(--info); }
-.badge.job { background: var(--good-soft); color: var(--good); }
 
 /* An answer that's ADHD'ed (feed/AdhdVersion.tsx): a Pill beside who wrote it, set off from the name. */
 .pc-msg__who .pc-pill { margin-left: 8px; }
@@ -98,11 +95,6 @@
 .tool-chips code.write { background: var(--accent-soft); color: var(--accent-deep); }
 .tool-chips code.held { background: var(--bad-soft); color: var(--bad); } /* an MCP tool held back until you accept it */
 .mcp-changes { margin-top: 8px; }
-/* What a stretch of behind-the-scenes work says of the calls you answered, on its row of the log (feed/log/OwnRow.tsx). */
-.detail-switch { margin-left: auto; display: inline-flex; gap: 2px; flex: none; }
-.detail-switch button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 2px 6px; font: 500 12px/1.4 var(--sans); color: var(--muted); cursor: pointer; }
-.detail-switch button[aria-pressed="true"] { color: var(--accent-deep); border-bottom-color: var(--accent); }
-.detail-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* A crew member on a page: a small picture of their tab under the step, and the ways to it. */
 .browsing { display: flex; align-items: flex-start; gap: 12px; margin: 6px 0 2px 40px; width: min(520px, calc(100% - 40px)); padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
 .browsing-shot { display: block; flex: none; width: 200px; max-width: 45%; height: auto; max-height: 200px; object-fit: cover; object-position: top left; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); }
@@ -132,10 +124,6 @@
 .art-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-where { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 
-.pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
-.pill.live { background: var(--accent-soft); color: var(--accent-deep); }
-.pill.done { background: var(--good-soft); color: var(--good); }
-.pill.bad { background: var(--bad-soft); color: var(--bad); }
 
 
 /* A crew member's background processes under its quest (ProcChips.tsx): command, :port, Output, Stop. */

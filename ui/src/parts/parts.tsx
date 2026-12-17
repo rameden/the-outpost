@@ -977,10 +977,12 @@ export interface DialogProps {
   onSubmit?: () => void;
   /** App patch (parts-sync.ts). Its width in px where 520 is too narrow: a long text to read over. Never wider than the window. */
   width?: number;
+  /** App patch (parts-sync.ts). It says something went wrong and waits for an answer: an alert dialog, to a screen reader. */
+  alert?: boolean;
 }
 
 /** A plate that floats over a faded page for one short task. Focus goes in when it opens, Tab stays inside it, and Escape closes it. A dialog opened from a dialog stacks on top: only the top one takes Escape and the keyboard, the ones under it go inert, and closing it hands focus back to the button in the one below. */
-export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, sub, wide, top, onSubmit, width }: DialogProps) {
+export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true, sub, wide, top, onSubmit, width, alert }: DialogProps) {
   const box = React.useRef<HTMLElement>(null);
   const id = React.useId();
   const depth = useModal(box, onClose);
@@ -992,7 +994,7 @@ export function Dialog({ no, title, onClose, foot, children, closeOnScrim = true
   return (
     <>
       <div className="pc-scrim" data-depth={depth || undefined} style={{ zIndex: modalZ(depth, 0) }} onClick={closeOnScrim ? onClose : undefined} />
-      <Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined /* App patch (parts-sync.ts) */ }} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}
+      <Box ref={box as any} className={cx("pc-dialog", wide && "pc-dialog--wide")} data-depth={depth || undefined} style={{ zIndex: modalZ(depth), width: width ? `min(${width}px, 100%)` : undefined /* App patch (parts-sync.ts) */ }} role={alert ? "alertdialog" : "dialog"} aria-modal="true" aria-labelledby={id} tabIndex={-1}
         onSubmit={onSubmit ? (e: React.FormEvent) => { e.preventDefault(); onSubmit(); } : undefined}>
         <header className={cx("pc-dialog__head", no !== undefined && "pc-dialog__head--no")}>
           {no !== undefined && <span className="pc-no">{no}</span>}
@@ -3111,8 +3113,6 @@ export interface TagProps {
   crew?: Crew;
   /** Shows an × to take the tag off. */
   onRemove?: () => void;
-  /** App patch (parts-sync.ts). The ×'s name, in place of "Remove" and the tag's words. */
-  removeLabel?: string;
   /** Makes the tag a filter you can press. */
   onClick?: () => void;
   /** With onClick: the filter is on. */
@@ -3121,7 +3121,7 @@ export interface TagProps {
 }
 
 /** A label that names a thing, not a state: a ticket's label, a note's topic, a workspace, a release line. Ruled, one corner, muted words. A state is a Stamp. */
-export function Tag({ children, color, crew, onRemove, removeLabel, onClick, selected, title }: TagProps) {
+export function Tag({ children, color, crew, onRemove, onClick, selected, title }: TagProps) {
   const dot = (color || crew) && <span className="pc-tag__dot" style={{ background: color ?? `var(--c-${crew})` }} aria-hidden="true" />;
   const words = typeof children === "string" ? children : "tag";
   if (onClick) return (
@@ -3129,7 +3129,7 @@ export function Tag({ children, color, crew, onRemove, removeLabel, onClick, sel
   );
   return (
     <span className="pc-tag" title={title}>{dot}<span>{children}</span>
-      {onRemove && <button type="button" className="pc-tag__x" aria-label={removeLabel ?? "Remove " + words} onClick={onRemove}><Icon name="x" /></button>}
+      {onRemove && <button type="button" className="pc-tag__x" aria-label={"Remove " + words} onClick={onRemove}><Icon name="x" /></button>}
     </span>
   );
 }

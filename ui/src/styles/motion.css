@@ -11,14 +11,12 @@
 @media (prefers-reduced-motion: no-preference) {
   /* Overlays: the dimmed backdrop fades, and what's on it settles into place. */
   .drawer-backdrop { animation: fade-in var(--enter) ease-out; }
-  .drawer { animation: drawer-in 240ms var(--ease); }
   .presence.leaving .drawer-backdrop { animation: fade-out var(--leave) ease-in forwards; }
   .presence.leaving .modal-layer { animation: fade-out var(--leave) ease-in forwards; } /* a part's modal (its own way in is the catalog's) */
-  .presence.leaving :is(.drawer, .agent-drawer > .pc-drawer) { animation: drawer-out var(--leave) ease-in forwards; }
+  .presence.leaving .agent-drawer > .pc-drawer { animation: drawer-out var(--leave) ease-in forwards; }
   .presence.leaving .pc-settings-backdrop { animation: fade-out var(--leave) ease-in forwards; }
 
   /* Menus open from where they're anchored. They close at once: a menu that lingers gets in the way. */
-  .popover { animation: pop-up 130ms var(--ease); transform-origin: bottom left; }
   .fly { animation: fly-in 130ms var(--ease); }
 
   /* Panels: a zone that's switched on or off takes or gives up its room in one step, and what's
@@ -39,11 +37,9 @@
 }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade-out { to { opacity: 0; } }
-@keyframes drawer-in { from { opacity: 0; transform: translateX(32px); } }
 @keyframes drawer-out { to { opacity: 0; transform: translateX(32px); } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
 @keyframes rise-out { to { opacity: 0; transform: translateY(6px) scale(.99); } }
-@keyframes pop-up { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 @keyframes pop-down { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
 @keyframes fly-in { from { opacity: 0; transform: translateX(-4px); } }
 @keyframes slide-in { from { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, 0px)); } }

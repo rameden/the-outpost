@@ -345,7 +345,7 @@ export function PeoplePanel({
   };
 
   return (
-    <div className="popover su-people" role="dialog" aria-label="Teams on the route">
+    <div className="su-people" role="dialog" aria-label="Teams on the route">
       <div className="su-people-head">
         <h3>Teams on the route</h3>
         <Button small onClick={onClose}>Done</Button>

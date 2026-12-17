@@ -27,7 +27,7 @@ function OutpostName({ S, refresh }: { S: CampState; refresh: () => void }) {
   };
   return (
     <SettingRow label="Outpost name" help={<>Shown under "Outpost" in the header and in the tab's title, notifications and the theme packs' places, so you can tell your outposts apart (say, Work and Home). Letters, digits and spaces, up to 24 characters. Kept in <code>camp/outpost.json</code>.</>}>
-      <form className="inline-form" onSubmit={save}>
+      <form onSubmit={save}>
         <Input aria-label="Outpost name" value={name} maxLength={24} onChange={(ev) => { setName(ev.target.value); setNote(""); }} />
         <Button small variant="primary" type="submit" disabled={!name.trim() || name.trim() === now}>Save</Button>
         {note && <span className="meta" role="status"> {note}</span>}
@@ -60,7 +60,7 @@ function OutpostDescription({ S, refresh }: { S: CampState; refresh: () => void 
       <form className="outpost-about" onSubmit={save}>
         <TextArea aria-label="What this outpost is for" rows={3} maxLength={DESCRIPTION_MAX} value={text} placeholder="Work: the payments team at Acme. Jira project PAY. Never touch personal repos."
           onChange={(ev) => { setText(ev.target.value); setNote(""); }} />
-        <div className="inline-form">
+        <div className="pc-setrow__form">
           <Button small variant="primary" type="submit" disabled={text.trim() === now}>Save</Button>
           <span className="meta">{text.length}/{DESCRIPTION_MAX}</span>
           {note && <span className="meta" role="status"> {note}</span>}

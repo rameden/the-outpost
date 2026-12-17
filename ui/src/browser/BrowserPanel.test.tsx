@@ -1038,8 +1038,9 @@ test("a request's details: headers with cookies and credentials hidden until sho
   await vi.waitFor(() => expect(details.querySelector("pre")?.textContent).toBe('{\n  "name": "Ann",\n  "tags": [\n    "a"\n  ]\n}'));
   expect(posts.find((p) => p.path === "/api/browser/request/body")?.body).toEqual({ tab: "a", id: "7" });
   fireEvent.click(within(details).getByRole("tab", { name: "Timing" }));
-  expect(within(details).getByRole("row", { name: /Waiting \(first byte\)/ }).textContent).toContain("20 ms");
-  expect(within(details).getByRole("row", { name: /DNS lookup/ }).textContent).toContain("1.5 ms");
+  const phases = within(within(details).getByRole("list", { name: "Where the time went" })).getAllByRole("listitem").map((li) => li.textContent ?? "");
+  expect(phases.find((p) => /Waiting \(first byte\)/.test(p))).toContain("20 ms");
+  expect(phases.find((p) => /DNS lookup/.test(p))).toContain("1.5 ms");
 
   // A body Chrome no longer has says so.
   answers["/api/browser/request/body"] = { status: 404, body: { error: "Chrome no longer has this answer's body." } };

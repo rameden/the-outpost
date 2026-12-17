@@ -5,9 +5,6 @@
  "browser/NetworkPane.tsx": {
   "table": 1
  },
- "browser/RequestDetails.tsx": {
-  "table": 1
- },
  "components/GameBar.tsx": {
   "button": 6
  },

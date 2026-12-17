@@ -72,6 +72,19 @@ test("the Calendars menu ticks which calendars the week shows, saves each tick, 
   await waitFor(() => expect(fetch.mock.calls.some(([, i]) => i?.method === "POST" && JSON.parse(String(i.body)).ids === null)).toBe(true));
 });
 
+test("Escape on the Calendars button shuts its panel, while the list is still being read", async () => {
+  // (the keyboard is still on the button then: there is nothing in the panel to take it)
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).includes("/api/gcal/calendars") ? new Promise<Response>(() => {}) : new Response(JSON.stringify(week), { status: 200 })));
+  render(<WeekCalendar now={now} />);
+  await screen.findByText("Standup");
+  const button = screen.getByRole("button", { name: "Calendars" });
+  fireEvent.click(button);
+  expect(screen.getByRole("group", { name: "Calendars the week shows" })).toBeTruthy();
+  fireEvent.keyDown(button, { key: "Escape" });
+  expect(screen.queryByRole("group", { name: "Calendars the week shows" })).toBeNull();
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+});
+
 test("clicking a day opens it large, with each event in full, and Escape closes it", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(week), { status: 200 })));
   render(<WeekCalendar now={now} />);
