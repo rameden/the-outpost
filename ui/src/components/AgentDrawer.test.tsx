@@ -35,7 +35,7 @@ test("a second Enter while a message is still on its way doesn't send it twice",
   await act(async () => { landing[0](new Response(JSON.stringify({ ok: true, id: "r1", position: 0, attached: 0, thread: "t1" }))); });
   await waitFor(() => expect(button.disabled).toBe(false));
   expect(box.value).toBe("");
-  expect(screen.getByText("What's new?").className).toBe("bubble you"); // said once
+  expect(screen.getByText("What's new?").className).toBe("pc-bubble pc-bubble--you"); // said once
   // The next one goes as usual.
   fireEvent.change(box, { target: { value: "And then?" } });
   fireEvent.keyDown(box, { key: "Enter" });
@@ -62,7 +62,7 @@ test("a reply with a table is drawn as a table while it comes in and after, with
   const store = createFeedStore();
   const { container } = render(<AgentDrawer agentId="scout" tab="chat" setTab={() => {}} S={null} store={store} pickerOpen={false} onOpenPicker={() => {}} onClose={() => {}} />);
   await screen.findByText("Where are we?");
-  const saved = container.querySelector(".bubble.agent .md")!;
+  const saved = container.querySelector(".pc-bubble--agent .md")!;
   expect(saved.querySelector(".md-table table")).toBeTruthy();
   expect(saved.querySelectorAll("tbody tr")).toHaveLength(2);
   expect(saved.querySelector("tbody tr:last-child")!.classList.contains("md-row-cut")).toBe(true);
@@ -80,7 +80,7 @@ test("a reply with a table is drawn as a table while it comes in and after, with
   await waitFor(() => expect(container.querySelector(".md.live tbody tr")!.classList.contains("md-row-cut")).toBe(false)); // put on the page with the next frame
   send({ type: "text", who: "Scout", emoji: "🔭", depth: 0, text: "| Who | What |\n|---|---|\n| Scout | Reading the code |" });
   await waitFor(() => expect(container.querySelector(".md.live")).toBeNull());
-  expect([...container.querySelectorAll(".bubble.agent .md tbody td")].map((td) => td.textContent)).toContain("Reading the code");
+  expect([...container.querySelectorAll(".pc-bubble--agent .md tbody td")].map((td) => td.textContent)).toContain("Reading the code");
 });
 
 // Opening a member's page while they're already working shows the run so far, then follows it.
@@ -123,7 +123,7 @@ test("a run you started by messaging them shows your message first", async () =>
   ev({ type: "text_delta", who: "Scout", questId: "q1", expeditionId: "x2", delta: "Two new camps." });
   render(<AgentDrawer agentId="scout" tab="chat" setTab={() => {}} S={null} store={store} pickerOpen={false} onOpenPicker={() => {}} onClose={() => {}} />);
   const mine = await screen.findByText("What's new on the trail?");
-  expect(mine.className).toBe("bubble you");
+  expect(mine.className).toBe("pc-bubble pc-bubble--you");
   expect(screen.queryByText(/sent them on/)).toBeNull(); // not dressed up as a brief from the lead
   expect(screen.getByText(/Two new camps\./)).toBeTruthy();
   // Its expedition ending forgets the run.
@@ -146,7 +146,7 @@ describe("a reply cut off and asked again", () => {
     const view = render(<AgentDrawer agentId="scout" tab="chat" setTab={() => {}} S={null} store={store} pickerOpen={false} onOpenPicker={() => {}} onClose={() => {}} />);
     return { ev: (e: object) => act(() => { ev(e); }), ...view };
   };
-  const bubbles = (c: HTMLElement) => [...c.querySelectorAll(".bubble.agent")].map((b) => b.textContent);
+  const bubbles = (c: HTMLElement) => [...c.querySelectorAll(".pc-bubble--agent")].map((b) => b.textContent);
 
   for (const [name, breaks] of [["a retry notice", cutOff], ["Auto switching model", route]] as const) {
     test(`after ${name}, the retry's words start a new message and the broken ones go`, async () => {

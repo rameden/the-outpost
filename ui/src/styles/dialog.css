@@ -41,25 +41,17 @@
 .conv-head h2 { margin: 0; font: 600 15px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 .drawer { --c: var(--c-other); position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 100vw); z-index: 46; background: var(--surface); border-left: 1px solid var(--border-strong); box-shadow: var(--shadow-side); display: flex; flex-direction: column; }
-.drawer-head { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 18px 20px 14px; border-bottom: 1px solid var(--border); }
-.drawer-head .avatar { width: 56px; height: 56px; font-size: 28px; }
-.drawer-head h2 { margin: 0; font: 600 22px/1.2 var(--display); }
-.dh-role { color: var(--muted); font-size: 14px; margin-top: 2px; }
-.dh-meta { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--muted); }
-.dh-meta .dot { display: inline-block; margin-right: 5px; }
-.drawer .tabs { padding: 6px 14px 0; }
-.drawer-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 24px; }
-.drawer-composer { border-top: 1px solid var(--border); padding: 12px 20px 14px; background: var(--surface); }
-.drawer-composer form { display: flex; gap: 10px; align-items: flex-end; }
-.drawer-composer textarea { flex: 1; min-width: 0; resize: none; min-height: 44px; max-height: 180px; padding: 10px 13px; border-radius: var(--radius-lg); border: 1px solid var(--field); background: var(--bg); line-height: 1.45; }
-.drawer-composer textarea:focus { outline: 2px solid var(--c); outline-offset: -2px; }
-.drawer-hint { font-size: 12px; color: var(--faint); margin-top: 6px; }
+/* A crew member's page (AgentDrawer.tsx): the catalog's Drawer, placed by .drawer above. What's here is
+   what goes inside it: the message box at its foot, the conversation, the runs and the memory box. */
+.pc-drawer[class*="c-x-"] :is(.pc-bubble, .pc-toolline) { --c: inherit; } /* a member you added: their colour, not the part's "other" */
+.drawer-composer { display: flex; gap: 10px; align-items: flex-end; }
+.drawer-composer > .pc-input { flex: 1; min-width: 0; resize: none; min-height: 44px; max-height: 180px; }
+.drawer-hint { display: block; margin-top: 6px; }
+.agent-note { margin: 0 0 12px; }
+.run-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.run-body { padding: 0 12px 10px; }
+.memory-edit.pc-input { width: 100%; min-height: 260px; resize: vertical; }
 .thread { display: flex; flex-direction: column; gap: 12px; }
-.bubble { max-width: 88%; padding: 9px 13px; border-radius: var(--radius-xl); font-size: 14px; overflow-wrap: anywhere; }
-.bubble.you { align-self: flex-end; background: var(--accent-soft); border-bottom-right-radius: var(--radius-xs); white-space: pre-wrap; }
-.bubble.brief { align-self: flex-start; background: var(--surface-2); color: var(--muted); font-size: 13px; border-bottom-left-radius: var(--radius-xs); }
-.bubble.agent { align-self: flex-start; background: var(--bg); border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-bottom-left-radius: var(--radius-xs); }
-.bubble-meta { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--faint); flex-wrap: wrap; }
 .linkish { border: 0; background: none; padding: 0; color: var(--accent); font-size: 12px; cursor: pointer; }
 .thread-day { align-self: center; font-size: 12px; color: var(--faint); margin: 4px 0; }
 .transcript { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
@@ -71,15 +63,7 @@
 .stat { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; background: var(--bg); }
 .stat b { display: block; font: 600 18px/1.2 var(--display); }
 .stat span { font-size: 12px; color: var(--faint); }
-.memory-edit { width: 100%; min-height: 260px; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--field); background: var(--bg); font: 13px/1.55 var(--sans); resize: vertical; }
 .output-view img { max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); }
-@media (max-width: 760px) {
-  .drawer-head { padding: 14px 16px 12px; grid-template-columns: 44px minmax(0, 1fr) auto; }
-  .drawer-head .avatar { width: 44px; height: 44px; font-size: 22px; }
-  .drawer-body { padding: 14px 16px 20px; }
-  .drawer-composer { padding: 10px 16px 12px; }
-}
-
 .model-picker { position: fixed; z-index: 48; } /* over a member's page (46) and its backdrop, under a dialog (50); the box is the catalog's ModelPicker */
 .model-picker > .pc-picker { width: min(320px, calc(100vw - 32px)); }
 .model-picker .pc-picker__list { max-height: min(300px, 40vh); }

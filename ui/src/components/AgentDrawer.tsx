@@ -7,17 +7,21 @@ import { say } from "../services/bus.service.ts";
 import { api, errorText, outputUrl } from "../services/api.service.ts";
 import { liveEnd, liveKey, type CrewStatus } from "../feed/reducer.ts";
 import { useFeed, type FeedStore, type RunEvent } from "../feed/store.ts";
-import { cClass, clock, cx, dayLabel, isImagePath, kTok, leadEmoji, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../utils/format.ts";
+import { cClass, clock, dayLabel, isImagePath, kTok, leadEmoji, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
-import { Clamp, Empty, Icon } from "./bits.tsx";
-import { CrewPicture } from "./CrewPicture.tsx";
-import { Dialog } from "./Dialog.tsx";
+import { Clamp, Empty } from "./bits.tsx";
+import { markFor } from "./CrewPicture.tsx";
+import { Bubble, Button, Drawer, LinkButton, NavItem, NavList, Pill, Plate, Stamp, Tabs, TextArea, ToolLine, type Crew as PartCrew } from "../parts/parts.tsx";
 import { About } from "./About.tsx";
 
 import { w, a as an, atCamp } from "../utils/words.ts";
 export type AgentTab = "chat" | "runs" | "memory" | "outputs" | "about";
+const CREW = new Set(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
+// The colour a part draws them in: their own if they're one of the six, and otherwise the class of a
+// member you added (cClass), which the drawer and their bubbles carry.
+const partCrew = (id: string | undefined): PartCrew => (id && CREW.has(id) ? id as PartCrew : "other");
 const TABS: [AgentTab, string][] = [["chat", "Chat"], ["runs", "Runs"], ["memory", "Memory"], ["outputs", "Outputs"], ["about", "About"]];
 const sourceLabel = (source: string): string | undefined => ({ user: "You", direct: "You", discord: "You (Discord)", brief: `${leadEmoji()} ${leadName()}'s brief`, job: "⏰ Scheduled job" } as Record<string, string>)[source];
 
@@ -55,7 +59,7 @@ function useTranscript(agentId: string, file: string | undefined, closedLabel: s
   const view = state !== "open" ? null : (
     <div className="transcript">
       {steps.map((s, i) => <div key={i} className={s.tool ? "tx-step tool" : "tx-step"}><div className="tx-label">{s.label}</div><pre>{s.text}</pre></div>)}
-      {!steps.length && <div className="meta">No steps recorded.</div>}
+      {!steps.length && <div className="pc-meta">No steps recorded.</div>}
     </div>
   );
   return { label, toggle, view };
@@ -118,40 +122,39 @@ const SessionBubbles = memo(function SessionBubbles({ a, s }: { a: AgentDetail; 
   const fromYou = ["user", "direct", "discord"].includes(s.source);
   return (
     <>
-      <div className={cx("bubble", fromYou ? "you" : "brief")}>{fromYou ? s.task : `${sourceLabel(s.source) ?? s.source}: ${s.task}`}</div>
-      <div className="bubble agent">
+      <Bubble from={fromYou ? "you" : "brief"}>{fromYou ? s.task : `${sourceLabel(s.source) ?? s.source}: ${s.task}`}</Bubble>
+      <Bubble from="agent" crew={partCrew(a.id)} meta={<>
+        <span>{clock(s.time)}</span>
+        {s.status !== "done" && <Pill tone="bad">{spaced(s.status)}</Pill>}
+        <LinkButton icon={false} onClick={steps.toggle}>{steps.label}</LinkButton>
+      </>}>
         <Markdown text={s.result || "(no reply)"} />
-        <div className="bubble-meta">
-          <span>{clock(s.time)}</span>
-          {s.status !== "done" && <span className="pill bad">{spaced(s.status)}</span>}
-          <button type="button" className="linkish" onClick={steps.toggle}>{steps.label}</button>
-        </div>
         {steps.view}
-      </div>
+      </Bubble>
     </>
   );
 });
 
-const LiveBubble = memo(function LiveBubble({ it }: { it: LiveItem }) {
-  return it.kind === "you" ? <div className="bubble you">{it.text}</div>
+const LiveBubble = memo(function LiveBubble({ it, crew }: { it: LiveItem; crew: PartCrew }) {
+  return it.kind === "you" ? <Bubble from="you">{it.text}</Bubble>
     : it.kind === "note" ? <div className="thread-day">{it.text}</div>
-    : it.kind === "brief" ? <div className="bubble brief">{leadEmoji()} The {leadName()} sent them on {an("quest")}…</div>
-    : it.kind === "tool" ? <div className="tool"><b>{it.tool}</b><code>{it.input}</code></div>
-    : <div className="bubble agent"><Markdown text={it.text} className={it.streaming ? "live" : undefined} /></div>;
+    : it.kind === "brief" ? <Bubble from="brief">{leadEmoji()} The {leadName()} sent them on {an("quest")}…</Bubble>
+    : it.kind === "tool" ? <ToolLine tool={it.tool} input={it.input} crew={crew} />
+    : <Bubble from="agent" crew={crew}><Markdown text={it.text} className={it.streaming ? "live" : undefined} /></Bubble>;
 });
 
 function Chat({ a, live }: { a: AgentDetail; live: LiveItem[] }) {
   let lastDay = "";
   return (
     <div className="thread">
-      {!a.sessions.length && !live.length && <div className="empty"><b>No conversations yet</b>Say hello: ask the {a.name} who they are, or give them something from their line of work.</div>}
+      {!a.sessions.length && !live.length && <Empty title="No conversations yet">Say hello: ask the {a.name} who they are, or give them something from their line of work.</Empty>}
       {a.sessions.map((s) => {
         const day = dayLabel(s.time);
         const header = day !== lastDay ? <div className="thread-day">{day}</div> : null;
         lastDay = day;
         return <Fragment key={s.file}>{header}<SessionBubbles a={a} s={s} /></Fragment>;
       })}
-      {live.map((it) => <LiveBubble key={it.id} it={it} />)}
+      {live.map((it) => <LiveBubble key={it.id} it={it} crew={partCrew(a.id)} />)}
     </div>
   );
 }
@@ -162,21 +165,19 @@ function Run({ a, q }: { a: AgentDetail; q: AgentDetail["runs"][number] }) {
   const u = q.usage;
   const ok = q.status === "done";
   return (
-    <li className="card">
-      <div className="card-top">
-        <span className={cx("pill", ok ? "done" : "bad")}>{spaced(q.status)}</span>
-        <span className="meta" style={{ margin: 0 }}>{q.kind === "job" ? `⏰ ${q.job ?? "job"}` : q.kind === "expedition" ? w("Expedition") : w("Quest")}</span>
-        <time>{when(q.time)}</time>
-      </div>
-      <div className="meta">
-        <b>{costWords(q.runtime, money(q.cost))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(u.input + u.cacheRead + u.cacheWrite)} in · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
-      </div>
-      <Clamp><b>Asked</b> {q.task}</Clamp>
-      <Clamp><b>Result</b> {q.result}</Clamp>
-      {q.session
-        ? <div className="card-actions"><button type="button" className="btn small" onClick={steps.toggle}>{steps.label}</button></div>
-        : <div className="meta">Steps weren't recorded for this older run.</div>}
-      {steps.view}
+    <li>
+      <Plate title={q.kind === "job" ? `⏰ ${q.job ?? "job"}` : q.kind === "expedition" ? w("Expedition") : w("Quest")} no={<time>{when(q.time)}</time>}
+        stamp={<Stamp tone={ok ? "done" : "fail"}>{spaced(q.status)}</Stamp>}
+        foot={q.session ? <Button small onClick={steps.toggle}>{steps.label}</Button> : <span className="pc-meta">Steps weren't recorded for this older run.</span>}>
+        <div className="run-body">
+          <div className="pc-meta">
+            <b>{costWords(q.runtime, money(q.cost))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(u.input + u.cacheRead + u.cacheWrite)} in · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
+          </div>
+          <Clamp><b>Asked</b> {q.task}</Clamp>
+          <Clamp><b>Result</b> {q.result}</Clamp>
+          {steps.view}
+        </div>
+      </Plate>
     </li>
   );
 }
@@ -191,9 +192,9 @@ function Memory({ a, onOpenMemory }: { a: AgentDetail; onOpenMemory: () => void 
   }
   return (
     <>
-      <p className="panel-note">What the {a.name} remembers between sessions, loaded into every run. They add to it with their remember tool; edit here to correct or remove things. Their name, role, and personality aren't stored here and can't change.</p>
-      <textarea className="memory-edit" aria-label={`${a.name}'s memory`} value={text} onChange={(ev) => { setText(ev.target.value); setSaved(""); }} />
-      <div className="card-actions"><button type="button" className="btn small primary" onClick={save}>Save memory</button><span className="meta">{saved}</span> <button type="button" className="linkish" title={`Their lines, one by one, on the Memory page`} onClick={onOpenMemory}>Open in Memory</button></div>
+      <p className="pc-meta agent-note">What the {a.name} remembers between sessions, loaded into every run. They add to it with their remember tool; edit here to correct or remove things. Their name, role, and personality aren't stored here and can't change.</p>
+      <TextArea className="memory-edit" aria-label={`${a.name}'s memory`} value={text} onChange={(ev) => { setText(ev.target.value); setSaved(""); }} />
+      <div className="card-actions"><Button small variant="primary" onClick={save}>Save memory</Button><span className="pc-meta" role="status">{saved}</span> <LinkButton icon={false} title={`Their lines, one by one, on the Memory page`} onClick={onOpenMemory}>Open in Memory</LinkButton></div>
     </>
   );
 }
@@ -214,12 +215,12 @@ function OutputView({ a, path, onBack }: { a: AgentDetail; path: string; onBack:
   }, [a.id, path, image]);
   return (
     <>
-      <div className="viewer-head"><button className="btn small" type="button" onClick={onBack}>← Files</button><code>{path}</code></div>
+      <div className="viewer-head"><Button small icon="back" onClick={onBack}>Files</Button><code>{path}</code></div>
       <div className="output-view">
         {image ? <img src={outputUrl(a.id, path)} alt={path} />
           : error ? error
           : !file ? "Loading…"
-          : file.binary ? <div className="meta">Binary file ({Math.round((file.size ?? 0) / 1024)} KB), open it from {path}.</div>
+          : file.binary ? <div className="pc-meta">Binary file ({Math.round((file.size ?? 0) / 1024)} KB), open it from {path}.</div>
           : /\.md$/i.test(path) ? <Markdown text={stripFrontmatter(file.text ?? "")} />
           : <pre className="raw" style={{ maxHeight: "none" }}>{file.text}</pre>}
       </div>
@@ -233,13 +234,13 @@ function Outputs({ a }: { a: AgentDetail }) {
   if (!a.outputs.length) return <Empty title="No files yet">Files the {a.name} makes for you land in camp/agents/{a.id}/outputs/.</Empty>;
   const prefix = `camp/agents/${a.id}/outputs/`;
   return (
-    <div>
+    <NavList label={`Files the ${a.name} has made`}>
       {a.outputs.map((f) => (
-        <button key={f.path} type="button" className="page-link" onClick={() => setOpen(f.path)}>
-          <strong>{f.path.replace(prefix, "")}</strong><span>{Math.max(1, Math.round(f.size / 1024))} KB · {when(f.modified)}</span>
-        </button>
+        <NavItem key={f.path} icon={isImagePath(f.path) ? "image" : "file"} aside={`${Math.max(1, Math.round(f.size / 1024))} KB · ${when(f.modified)}`} onClick={() => setOpen(f.path)}>
+          {f.path.replace(prefix, "")}
+        </NavItem>
       ))}
-    </div>
+    </NavList>
   );
 }
 
@@ -254,9 +255,10 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
   const [live, dispatchLive] = useReducer(liveReducer, noLive);
   const [draft, setDraft] = useState("");
   const [hint, setHint] = useState("");
-  const body = useRef<HTMLDivElement>(null);
+  // What's inside the part's own scrolling body: the body itself, and the drawer round it, are found from here.
+  const inside = useRef<HTMLDivElement>(null);
+  const body = { get current() { return inside.current?.parentElement ?? null; } };
   const input = useRef<HTMLTextAreaElement>(null);
-  const closeBtn = useRef<HTMLButtonElement>(null);
   const character = S?.characters.find((c) => c.id === agentId);
   const crew = useFeed(store, (s) => s.crew);
 
@@ -307,7 +309,7 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
 
 
   const loaded = !!a;
-  useEffect(() => { if (loaded) (tab === "chat" ? input.current : closeBtn.current)?.focus(); }, [loaded, agentId]);
+  useEffect(() => { if (loaded) (tab === "chat" ? input.current : inside.current?.closest(".pc-drawer")?.querySelector<HTMLElement>('button[aria-label="Close"]'))?.focus(); }, [loaded, agentId]);
 
   // Chat opens at the latest message, and follows new ones unless you've scrolled up.
   const sessions = a?.sessions;
@@ -348,59 +350,49 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
   const st: CrewStatus = crew[name] ?? { status: "idle", line: "" };
   const status = st.status === "active" ? (st.line || "Working…") : st.status === "waiting" ? "Waiting for your OK" : atCamp();
 
+  const id = a?.id ?? character?.id;
+  const emoji = a?.emoji ?? character?.emoji;
+  // Their drawing under the pack that's on; with none, their emoji (one of the six would get the Guild's otherwise).
+  const mark = markFor(id, emoji);
+
   return (
-    <Dialog as="aside" className={cx("drawer", cClass(name))} labelledBy="drawerTitle" onClose={onClose}>
-        <header className="drawer-head">
-          <div className="avatar" aria-hidden="true"><CrewPicture id={character?.id ?? a?.id} emoji={a?.emoji ?? character?.emoji} /></div>
-          <div style={{ minWidth: 0 }}>
-            <h2 id="drawerTitle">{name}</h2>
-            <div className="dh-role">{a?.role ?? character?.role}</div>
-            {a && (
-              <div className="dh-meta">
-                <span><span className={cx("dot", st.status === "active" && "live")} />{status}</span>
-                <button type="button" className={cx("kit-btn", a.overridden && "custom")} title="Change model"
-                  onClick={(ev) => { ev.stopPropagation(); if (character) onOpenPicker(character, ev.currentTarget); }}>
-                  <span>{shortModel(a.model)} · {a.effort}</span>▾
-                </button>
-                <span>Lv {Math.floor(a.xp / 50) + 1} · {a.xp} XP</span>
-                <span>{a.stats.runs} {plural(a.stats.runs, "run")}{a.stats.successRate != null ? ` · ${a.stats.successRate}% done` : ""} · {money(a.stats.cost)}</span>
-              </div>
-            )}
-          </div>
-          <button className="icon-btn" type="button" aria-label="Close" ref={closeBtn} onClick={onClose}><Icon name="x" /></button>
-        </header>
-        <div className="tabs" role="tablist">
-          {a && TABS.map(([id, label]) => (
-            <button key={id} type="button" className="tab" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
-              {label}{id === "runs" && a.stats.runs > 0 && <span className="count">{a.stats.runs}</span>}
-            </button>
-          ))}
-        </div>
-        <div className="drawer-body" ref={body}>
-          {!a ? (error ? <Empty title="Couldn't load">{error}</Empty> : <div className="empty">Loading…</div>)
+    <>
+      <div className="drawer-backdrop" onClick={onClose} />
+      <Drawer className={["drawer", cClass(name)].filter(Boolean).join(" ")} crew={partCrew(id)} name={name} role={a?.role ?? character?.role} onClose={onClose}
+        {...(mark ? { mark } : CREW.has(id ?? "") ? { picture: <span className="pc-avatar__emoji">{emoji}</span> } : { emoji })}
+        {...(a ? {
+          status: st.status, statusLine: status,
+          model: `${shortModel(a.model)} · ${a.effort}`, modelCustom: a.overridden, onModel: (button) => { if (character) onOpenPicker(character, button); },
+          level: `Lv ${Math.floor(a.xp / 50) + 1} · ${a.xp} XP`,
+          runs: a.stats.runs, done: a.stats.successRate ?? undefined, cost: money(a.stats.cost),
+        } : {})}
+        tabs={a ? <Tabs label={`${name}'s page`} tabs={TABS.map(([id, label]) => ({ id, label, ...(id === "runs" && a.stats.runs > 0 ? { count: a.stats.runs } : {}) }))} value={tab} onChange={(t) => setTab(t as AgentTab)} /> : undefined}
+        foot={tab === "chat" ? (
+          <>
+            <form className="drawer-composer" onSubmit={send}>
+              <TextArea ref={input} rows={1} aria-label="Message" placeholder={isQm ? `Ask the ${leadName()}…` : `Message the ${name}…`} value={draft}
+                onChange={(ev) => setDraft(ev.target.value)}
+                onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
+              <Button variant="primary" type="submit" disabled={sending} aria-busy={sending || undefined}>Send</Button>
+            </form>
+            <div className="pc-hint drawer-hint">
+              {hint || (isQm
+                ? `Starts ${an("expedition")}. You'll approve the plan in the main feed. Enter to send.`
+                : `Goes straight to the ${name}, skipping the ${leadName()}. It continues your last chat with them if that was in the past 6 hours. Enter to send.`)}
+            </div>
+          </>
+        ) : undefined}>
+        <div ref={inside}>
+          {!a ? (error ? <Empty title="Couldn't load">{error}</Empty> : <div className="pc-meta">Loading…</div>)
             : tab === "chat" ? <Chat a={a} live={live.items} />
             : tab === "runs" ? (a.runs.length
-              ? <ul className="list">{a.runs.map((q, i) => <Run key={`${q.time}-${i}`} a={a} q={q} />)}</ul>
+              ? <ul className="run-list">{a.runs.map((q, i) => <Run key={`${q.time}-${i}`} a={a} q={q} />)}</ul>
               : <Empty title="No runs yet">Every time the {a.name} works, the run shows up here with its cost, time, and steps.</Empty>)
             : tab === "memory" ? <Memory key={a.id} a={a} onOpenMemory={() => { onClose(); say({ do: "command", name: "memory", arg: a.id }); }} />
             : tab === "outputs" ? <Outputs a={a} />
             : <About a={a} />}
         </div>
-        {tab === "chat" && (
-          <div className="drawer-composer">
-            <form onSubmit={send}>
-              <textarea ref={input} rows={1} aria-label="Message" placeholder={isQm ? `Ask the ${leadName()}…` : `Message the ${name}…`} value={draft}
-                onChange={(ev) => setDraft(ev.target.value)}
-                onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
-              <button className="btn primary" type="submit" disabled={sending} aria-busy={sending || undefined}>Send</button>
-            </form>
-            <div className="drawer-hint">
-              {hint || (isQm
-                ? `Starts ${an("expedition")}. You'll approve the plan in the main feed. Enter to send.`
-                : `Goes straight to the ${name}, skipping the ${leadName()}. It continues your last chat with them if that was in the past 6 hours. Enter to send.`)}
-            </div>
-          </div>
-        )}
-    </Dialog>
+      </Drawer>
+    </>
   );
 }
