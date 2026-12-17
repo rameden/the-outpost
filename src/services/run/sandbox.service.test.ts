@@ -13,7 +13,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 enterSandbox("gitlook");
 // (Every import before the first test: a test file that awaits an import after a test is
 // registered can be ended by --test-force-exit, as CI runs it, before its later tests finish.)
-const { GIT_LOOKS_DIR, GIT_WATCH_MS, asideName, bwrapArgs, gitLook, gitMarks, movedAsideNote, plantedGit, resetGitLooksForTests, sandboxKind, sweepGitLooks, touchGitLooks, watchGitLook } = await import("./sandbox.service.ts");
+const { GIT_LOOKS_DIR, GIT_WATCH_MS, asideName, bwrapArgs, gitLook, gitMarks, movedAsideNote, plantedGit, resetGitLooksForTests, sandboxKind, sandboxProfile, sandboxTemp, sweepGitLooks, touchGitLooks, tsxCaches, watchGitLook } = await import("./sandbox.service.ts");
 const { CAMP_ROOT, rl, runShell, sandboxPlanFor } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
@@ -233,4 +233,44 @@ test("bwrapArgs: a start file that's there is bound read-only over itself; one t
   assert.ok(held > at("--bind", root, root), "the one that isn't: held, after its folder is bound");
   assert.ok(!args.includes(join(root, "ro", ".env")), "nothing in a read-only folder");
   assert.ok(!existsSync(join(root, "tsconfig.json")), "(bubblewrap makes the empty file when it runs, not before)");
+});
+
+// tsx's compile caches (tsxCaches): what the outpost runs from when it next starts. bubblewrap is
+// tried for real in sandbox-reach.test.ts on CI's Linux step; here, what it's asked for, on any system.
+test("bwrapArgs: a tsx cache in a writable folder is made, bound read-only over itself, with the folders above it pinned; one in a read-only folder is left; the command gets its own TMPDIR", () => {
+  const root = project();
+  mkdirSync(join(root, "ro"));
+  const cache = join(root, "tmp", "T", "tsx-9"), elsewhere = join(root, "ro", "T", "tsx-9");
+  const args = bwrapArgs({ writable: [root], readOnly: [join(root, "ro")], caches: [cache, elsewhere], envRoots: [] }, "true", { homes: [], code: [], own: "" });
+  const at = (a: string, b: string, c: string) => args.findIndex((x, i) => x === a && args[i + 1] === b && args[i + 2] === c);
+  assert.ok(existsSync(cache), "made, so it can be bound");
+  const ro = at("--ro-bind", cache, cache);
+  assert.ok(ro > 0, "the cache, read-only");
+  for (const p of [join(root, "tmp"), join(root, "tmp", "T")]) { const i = at("--bind", p, p); assert.ok(i > 0 && i < ro, `${p}: pinned, before the cache`); }
+  assert.ok(!args.includes(elsewhere) && !existsSync(elsewhere), "one in a read-only folder: read-only already, and not made");
+  assert.deepEqual(args.slice(-6), ["--setenv", "TMPDIR", sandboxTemp(), "/bin/sh", "-c", "true"]);
+});
+
+test("sandboxTemp: a folder of the sandbox's own beside the outpost's temp folder, not the outpost's, and tsxCaches names tsx's in each temp folder", () => {
+  const box = sandboxTemp();
+  assert.ok(statSync(box).isDirectory());
+  assert.notEqual(box, realpathSync.native(tmpdir()));
+  assert.ok(!tsxCaches().some((c) => c.startsWith(box + "/")), "its tsx cache isn't one the outpost runs from");
+  assert.deepEqual(tsxCaches([work, work, join(work, "gone")], 7), [join(work, "tsx-7")], "each once, by its real path, and none for a folder that isn't there");
+});
+
+test("sandboxProfile: no write to a tsx cache, in any case, nor to the one in any user temp folder; the folders between it and the temp folder can't be moved away", () => {
+  const cache = "/private/var/folders/ab/cd/T/outpost-x/T/tsx-9";
+  const lines = sandboxProfile({ writable: ["/work/p"], caches: [cache] }, { homes: [], code: [], own: "" }).split("\n");
+  const uid = process.getuid?.() ?? 0;
+  const writes = lines.find((l) => l.startsWith("(deny file-write* ") && l.includes("[tT][sS][xX]-9"))!;
+  assert.ok(writes, "the cache's rule");
+  const re = (l: string) => [...l.matchAll(/\(regex "((?:[^"\\]|\\.)*)"\)/g)].map((m) => new RegExp(m[1].replace(/\\\\/g, "\\")));
+  const hits = (l: string, p: string) => re(l).some((r) => r.test(p));
+  for (const yes of [cache, `${cache}/123-abc`, "/private/var/folders/ab/cd/t/outpost-x/T/TSX-9/x", `/private/var/folders/zz/yy/T/tsx-${uid}/1-a`]) assert.ok(hits(writes, yes), yes);
+  for (const no of [`${cache}0`, "/private/var/folders/ab/cd/T/outpost-x/T/other", "/private/var/folders/ab/cd/T/outpost-box-9/tsx-9/1-a"]) assert.ok(!hits(writes, no), no);
+  const held = lines.filter((l) => l.startsWith("(deny file-write-unlink ")).at(-1)!;
+  for (const yes of ["/private/var/folders/ab/cd/T", "/private/var/folders/ab/cd/T/outpost-x", "/private/var/folders/ab/cd/T/outpost-x/t"]) assert.ok(hits(held, yes), yes);
+  for (const no of ["/private/var/folders/ab/cd/T/other", "/private/var/folders/ab/cd/T/outpost-x/T/tsx-9/1-a"]) assert.ok(!hits(held, no), no);
+  assert.ok(lines.indexOf(writes) > lines.findIndex((l) => l.startsWith("(allow file-write*")), "after the allow, so it wins");
 });
