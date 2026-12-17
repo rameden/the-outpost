@@ -11,6 +11,7 @@ import { plural } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import type { Workspaces, WorkspaceStatus } from "../types/camp.ts";
 import { Icon } from "../components/bits.tsx";
+import { Button, Dot, IconButton } from "../parts/parts.tsx";
 import { PrDialog } from "./PrDialog.tsx";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { ScribeMark } from "./hooks/useScribeDraft.tsx";
@@ -87,17 +88,18 @@ function WorkspaceRow({ w, st, setSt, gone, onRemoved, showBranch, expId }: {
   const repo = <span className="ws-repo" title={w.path}>{w.link}{!w.created && <span className="ws-tag"> checkout</span>}</span>;
   const branch = showBranch && <span className="ws-branch"><Icon name="branch" /> <code>{st.branch}</code></span>;
   if (gone) return <div className="ws gone">{repo}{branch}<span className="ws-standing">Worktree removed. The branch <code>{st.branch}</code> is still in the repository.</span></div>;
-  const tone = st.changed ? "changed" : st.commits && !merged ? "ahead" : "clean";
+  // The dot before the words: the accent while files wait to be committed, green for commits ready for a pull request.
+  const dot = st.changed ? <Dot color="var(--accent)" /> : <Dot tone={st.commits && !merged ? "live" : "idle"} />;
   return (
     <div className="ws">
       {repo}
       {branch}
-      <span className="ws-standing"><span className={`ws-dot ${tone}`} aria-hidden="true" />{standingText(st, merged)}</span>
+      <span className="ws-standing">{dot}{standingText(st, merged)}</span>
       <span className="ws-actions">
-        {st.changed > 0 && <button type="button" className="btn small" disabled={busy} title="Commit everything in this worktree to its branch" onClick={() => setCommitting(true)}>Commit…<ScribeMark kind="commit" path={w.path} /></button>}
-        {st.commits > 0 && !st.changed && !merged && <button type="button" className="btn small" disabled={busy} title="Push this branch to origin and open a pull request with the GitHub CLI" onClick={() => setPr(true)}>Pull request…<ScribeMark kind="pr" path={w.path} /></button>}
+        {st.changed > 0 && <Button small disabled={busy} title="Commit everything in this worktree to its branch" onClick={() => setCommitting(true)}>Commit…<ScribeMark kind="commit" path={w.path} /></Button>}
+        {st.commits > 0 && !st.changed && !merged && <Button small disabled={busy} title="Push this branch to origin and open a pull request with the GitHub CLI" onClick={() => setPr(true)}>Pull request…<ScribeMark kind="pr" path={w.path} /></Button>}
         <CopyButton text={w.path} label="Copy the folder's path" title={w.path} />
-        {w.created && !(merged && mergedWork.strip) && <button type="button" className="icon-btn" disabled={busy} aria-label="Remove worktree" title="Remove this worktree folder (the branch is kept). Git refuses if there are uncommitted changes." onClick={remove}><Icon name="trash" /></button>}
+        {w.created && !(merged && mergedWork.strip) && <IconButton icon="trash" label="Remove worktree" disabled={busy} title="Remove this worktree folder (the branch is kept). Git refuses if there are uncommitted changes." onClick={remove} />}
       </span>
       {note && <span className="ws-note meta">{note}</span>}
       {committing && <CommitDialog w={w} expId={expId} branch={st.branch} changed={st.changed} onClose={() => setCommitting(false)}
@@ -157,12 +159,11 @@ export function WorkspaceBox({ workspaces, expId }: { workspaces: Workspaces; ta
   return (
     <div className={`exp-work${open ? " open" : ""}`}>
       <div className="ws-head">
-        <button type="button" className="ws-fold" aria-expanded={open} title={open ? "Fold the worktrees to one line" : "Show each worktree"} onClick={fold}>
-          <Icon name={open ? "chevron" : "chevronRight"} />
+        <Button variant="quiet" small className="ws-fold" icon={open ? "chevron" : "chevronRight"} aria-expanded={open} title={open ? "Fold the worktrees to one line" : "Show each worktree"} onClick={fold}>
           {shared ? <><Icon name="branch" /> <code>{shared}</code></> : "Worktrees"}
           <span className="ws-sum">{sum.join(" · ")}</span>
-        </button>
-        {clean.length > 1 && <button type="button" className="btn small" disabled={busy} title="Remove the worktree folders with nothing uncommitted and nothing waiting on a pull request (their branches are kept)" onClick={removeClean}>Remove {clean.length} clean</button>}
+        </Button>
+        {clean.length > 1 && <Button small disabled={busy} title="Remove the worktree folders with nothing uncommitted and nothing waiting on a pull request (their branches are kept)" onClick={removeClean}>Remove {clean.length} clean</Button>}
       </div>
       {open && <div className={`ws-rows${shared ? "" : " branched"}`}>{rows}</div>}
     </div>

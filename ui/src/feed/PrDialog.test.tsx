@@ -53,7 +53,7 @@ test("a click outside closes it only while the draft is as it came: once you've 
   const onClose = vi.fn();
   render(<PrDialog w={W} onClose={onClose} onDone={() => {}} />);
   const title = await screen.findByLabelText("Title") as HTMLInputElement;
-  const backdrop = document.querySelector(".drawer-backdrop")!;
+  const backdrop = document.querySelector(".pc-scrim")!; // the page behind the dialog
   fireEvent.change(title, { target: { value: "Something else" } });
   fireEvent.click(backdrop);
   expect(onClose).not.toHaveBeenCalled();
@@ -68,7 +68,7 @@ test("it says which GitHub account the pull request goes out as: this outpost's"
   as = { login: "rameden-melt" };
   render(<PrDialog w={W} onClose={() => {}} onDone={() => {}} />);
   await screen.findByLabelText("Title");
-  expect(screen.getByText("rameden-melt").closest(".meta")?.textContent).toContain("opens a pull request with the GitHub CLI as rameden-melt, this outpost's GitHub account.");
+  expect(screen.getByText("rameden-melt").closest("p")?.textContent).toContain("opens a pull request with the GitHub CLI as rameden-melt, this outpost's GitHub account.");
   expect((screen.getByRole("button", { name: "Push and open it" }) as HTMLButtonElement).disabled).toBe(false);
 });
 

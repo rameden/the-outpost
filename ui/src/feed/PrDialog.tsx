@@ -11,7 +11,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import type { PrDraft } from "../types/camp.ts";
-import { Dialog } from "../components/Dialog.tsx";
+import { Layer } from "../components/Dialog.tsx";
+import { Banner, Button, Dialog, Field, Input, TextArea } from "../parts/parts.tsx";
 import { sayRepoChanged } from "../services/bus.service.ts";
 import { ScribeNote, useScribeDraft } from "./hooks/useScribeDraft.tsx";
 import { scribeEntry } from "../stores/scribedrafts.store.ts";
@@ -62,28 +63,29 @@ export function PrDialog({ w, expId, onClose, onDone }: {
     catch (e) { setError(errorText(e)); setBusy(false); }
   }
   return createPortal(
-    <Dialog as="form" className="dialog pr-dialog" label={existing ? `Update pull request #${existing.number}` : "Open a pull request"} onClose={onClose} onBackdrop={() => { if (!edited) onClose(); }}
-      onSubmit={(ev) => { ev.preventDefault(); void go(); }}>
-        <h2>{existing ? `Update pull request #${existing.number}` : "Open a pull request"}</h2>
-        {!draft && !error && <div className="meta">Reading what changed…</div>}
+    <Layer>
+      <Dialog title={existing ? `Update pull request #${existing.number}` : "Open a pull request"} width={760} onClose={onClose} closeOnScrim={!edited}
+        onSubmit={(ev) => { ev.preventDefault(); void go(); }}
+        foot={<>
+          <Button variant="quiet" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={!draft || busy || !title.trim() || !!who?.problem}>{busy ? "Working…" : existing ? "Update the pull request" : "Push and open it"}</Button>
+        </>}>
+        {!draft && !error && <p>Reading what changed…</p>}
         {draft && (
           <>
-            <div className="meta">{existing
+            <p>{existing
               ? <>The branch <code>{draft.branch}</code> already has a pull request. This changes its title and description{as}; nothing is pushed.</>
-              : <>This pushes <code>{draft.branch}</code> to origin and opens a pull request with the GitHub CLI{as}.</>} The description was drafted from the record: change anything that's off.</div>
+              : <>This pushes <code>{draft.branch}</code> to origin and opens a pull request with the GitHub CLI{as}.</>} The description was drafted from the record: change anything that's off.</p>
             <ScribeNote state={scribe} used={used} onUse={() => scribe.stage === "ready" && take(scribe.draft)} />
-            {draft.handEdits && <div className="meta" role="note">You changed {draft.handEdits.files} {draft.handEdits.files === 1 ? "file" : "files"} by hand after the run. {draft.handEdits.files === 1 ? "It's" : "They're"} listed in the description, and the run's notes {draft.handEdits.rewritten
+            {draft.handEdits && <p role="note">You changed {draft.handEdits.files} {draft.handEdits.files === 1 ? "file" : "files"} by hand after the run. {draft.handEdits.files === 1 ? "It's" : "They're"} listed in the description, and the run's notes {draft.handEdits.rewritten
               ? "were rewritten to match: read them over."
-              : "couldn't be rewritten to match, so they're marked as older than your edits."}</div>}
-            <label className="field">Title<input value={title} maxLength={200} autoFocus onChange={(ev) => setTitle(ev.target.value)} /></label>
-            <label className="field">Description<textarea className="pr-body" value={body} rows={16} spellCheck={false} onChange={(ev) => setBody(ev.target.value)} /></label>
+              : "couldn't be rewritten to match, so they're marked as older than your edits."}</p>}
+            <Field label="Title"><Input value={title} maxLength={200} autoFocus onChange={(ev) => setTitle(ev.target.value)} /></Field>
+            <Field label="Description"><TextArea value={body} rows={16} spellCheck={false} onChange={(ev) => setBody(ev.target.value)} /></Field>
           </>
         )}
-        {who?.problem && <div className="form-error" role="alert">{who.problem}</div>}
-        {error && <div className="form-error" role="alert">{error}</div>}
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={!draft || busy || !title.trim() || !!who?.problem}>{busy ? "Working…" : existing ? "Update the pull request" : "Push and open it"}</button>
-        </div>
-    </Dialog>, document.body);
+        {who?.problem && <Banner tone="bad" title={who.problem} />}
+        {error && <Banner tone="bad" title={error} />}
+      </Dialog>
+    </Layer>, document.body);
 }
