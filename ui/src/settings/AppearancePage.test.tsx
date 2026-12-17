@@ -142,8 +142,8 @@ test("the theme pack sheet makes packs of your own: New pack… opens the dialog
   sheet = open("theme pack");
   fireEvent.click(within(sheet).getByRole("button", { name: "Edit the Pirates pack" }));
   const edit = screen.getByRole("dialog", { name: "Edit the Pirates pack" });
-  expect((within(edit).getByLabelText("Name for the Scout") as HTMLInputElement).value).toBe("Lookout");
-  fireEvent.change(within(edit).getByLabelText("Name for the Scout"), { target: { value: "Spotter" } });
+  expect((within(edit).getByLabelText("Name for Scout") as HTMLInputElement).value).toBe("Lookout");
+  fireEvent.change(within(edit).getByLabelText("Name for Scout"), { target: { value: "Spotter" } });
   await act(async () => { fireEvent.click(within(edit).getByRole("button", { name: "Save" })); });
   expect(posts.at(-1)).toMatchObject({ path: "/api/packs", body: { action: "update", id: "pirates", pack: { name: "Pirates", crew: { scout: { name: "Spotter", emoji: "🔭" } } } } });
   expect(screen.queryByRole("dialog", { name: "Edit the Pirates pack" })).toBeNull();

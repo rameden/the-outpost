@@ -286,21 +286,35 @@ test("the project dialog: name, description, folders, pinned references, and def
   render(<ProjectDialog S={S} project={null} onClose={() => {}} onSaved={onSaved} />);
   const dialog = screen.getByRole("dialog", { name: "New project" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
-  expect(within(dialog).getByRole("alert").querySelector("b")!.textContent).toBe("Give the project a name.");
+  // What's missing is said in the foot, beside the buttons, and the box is marked and has the focus.
+  expect(within(dialog).getByRole("alert").textContent).toBe("Give the project a name.");
+  expect(within(dialog).getByRole("alert").closest(".pc-dialog__foot")).toBeTruthy();
+  expect(within(dialog).getByLabelText(/^Name/).getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(within(dialog).getByLabelText(/^Name/));
   fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: "Home network" } });
+  expect(within(dialog).queryByRole("alert")).toBeNull();
   fireEvent.change(within(dialog).getByLabelText(/^Description/), { target: { value: "UniFi gear. Never reboot the gateway." } });
   // Folders: one that's already linked, and one to link when the project is saved.
   fireEvent.change(within(dialog).getByLabelText("Add a folder that's already linked"), { target: { value: "notes" } });
-  expect(within(dialog).getByText(/links\/notes\//)).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Link another folder…" }));
-  fireEvent.click(within(dialog).getByLabelText(/Read-only/));
-  fireEvent.change(within(dialog).getByLabelText("Folder path"), { target: { value: "/Users/me/network" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-  expect(within(dialog).getByText(/linked when you save/)).toBeTruthy();
-  fireEvent.change(within(dialog).getByLabelText(/^Pinned references/), { target: { value: "links/notes/topology.md\nhttps://ui.com/docs" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Defaults for this project" })); // folded away until asked for
-  fireEvent.change(within(dialog).getByLabelText(/^Web access/), { target: { value: "off" } });
-  fireEvent.change(within(dialog).getByLabelText(/^Budget/), { target: { value: "1.5" } });
+  // Each folder is a row: its name, what the crew may do in it, and where it is.
+  const folders = () => within(dialog).getByRole("list", { name: "This project's folders" });
+  expect(within(folders()).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["notesread-only/Users/me/notes"]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Link another folder" }));
+  const add = within(dialog).getByRole("group", { name: "Link a folder" });
+  fireEvent.click(within(within(add).getByRole("group", { name: "What the crew can do in it" })).getByRole("button", { name: "Read-only" }));
+  fireEvent.change(within(add).getByLabelText("Folder path"), { target: { value: "/Users/me/network" } });
+  fireEvent.click(within(add).getByRole("button", { name: "Add" }));
+  expect(within(folders()).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["notesread-only/Users/me/notes", "networkread-onlylinked when you save/Users/me/network"]);
+  // Pinned references: one pinned with Enter, and one typed and left in the box, which is saved too.
+  const pin = within(dialog).getByLabelText("Pin a file or web address");
+  fireEvent.change(pin, { target: { value: "links/notes/topology.md" } });
+  fireEvent.keyDown(pin, { key: "Enter" });
+  expect(within(within(dialog).getByRole("list", { name: "Pinned references" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["links/notes/topology.mdshown"]);
+  expect(onSaved).not.toHaveBeenCalled(); // Enter in the box pins; it doesn't send the form
+  fireEvent.change(pin, { target: { value: "https://ui.com/docs" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Defaults for this project\s*Same as the camp$/ })); // folded away until asked for
+  fireEvent.change(within(dialog).getByRole("combobox", { name: "Web access" }), { target: { value: "off" } });
+  fireEvent.change(within(dialog).getByLabelText("Budget in dollars"), { target: { value: "1.5" } });
   const modelButton = () => within(dialog).getByRole("button", { name: /^Scout's model in this project:/ }) as HTMLButtonElement;
   await vi.waitFor(() => expect(modelButton().disabled).toBe(false));
   expect(modelButton().getAttribute("aria-label")).toBe("Scout's model in this project: Same as the camp (Claude Sonnet 5.5)");
@@ -323,8 +337,10 @@ test("a project's page: what the crew is told, what they've learned, usage, file
   const { unmount } = render(<ProjectDialog S={S} project={HISTORY.projects[1]} onClose={() => {}} onSaved={onSaved} />);
   const dialog = screen.getByRole("dialog", { name: "Edit mi-web-app" });
   expect((within(dialog).getByLabelText(/^Description/) as HTMLTextAreaElement).value).toBe("The Meltwater web app. Use pnpm.");
-  expect((within(dialog).getByLabelText(/^Web access/) as HTMLSelectElement).value).toBe("careful");
-  expect(within(dialog).getByText("Defaults for this project (1 set)")).toBeTruthy();
+  // Its defaults are folded away, with how many are set said on the fold.
+  expect(within(dialog).queryByRole("combobox", { name: "Web access" })).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: /^Defaults for this project\s*1 set$/ }));
+  expect((within(dialog).getByRole("combobox", { name: "Web access" }) as HTMLSelectElement).value).toBe("careful");
   unmount();
 
   const setView = vi.fn();

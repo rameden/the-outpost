@@ -677,6 +677,8 @@ export interface ComposerProps {
   sending?: boolean;
   /** App patch (parts-sync.ts): files are held over the box: FileDrop's dashed accent edge on the accent tint. */
   dropping?: boolean;
+  /** App patch (parts-sync.ts): Enter alone sends, and Shift-Enter is a new line. For the plain box. */
+  enterSends?: boolean;
 }
 
 /** How a message was sent: while the crew is out, steer says whether it goes in now (true) or waits in the queue (false). */
@@ -688,7 +690,7 @@ const packWords = (w?: PackWords) => ({ crew: "crew", expedition: "expedition", 
 
 /** The message box: a ruled box that grows with the text, takes a 2px accent edge on focus, and has Send at its foot, or while the crew is out the split Stop with Queue or Steer. Give it mentions or commands and it becomes the app's contentEditable box, with @ and / suggestions at the caret. */
 export function Composer({ placeholder, value, onChange, onSend, onAttach, attachments, meta, sendLabel = "Send",
-  running, onStop, stopping, steer, onSteer, words, meter, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus, input, tools, attachProps, attachRef, canSend, sending, dropping }: ComposerProps) {
+  running, onStop, stopping, steer, onSteer, words, meter, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus, input, tools, attachProps, attachRef, canSend, sending, dropping, enterSends }: ComposerProps) {
   const pw = packWords(words);
   const [own, setOwn] = React.useState(defaultText ?? "");
   const box = React.useRef<HTMLTextAreaElement>(null);
@@ -721,7 +723,7 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
         ? <RichInput ref={rich} mentions={mentions} commands={commands} placeholder={placeholder} label={label} maxHeight={maxHeight}
             defaultValue={defaultText} autoFocus={autoFocus} onChange={v => set(v.text)} onSubmit={send} />
         : <textarea ref={box} rows={1} aria-label={label} placeholder={placeholder} value={text} onChange={e => set(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />)}
+            onKeyDown={e => { if (e.key === "Enter" && (enterSends ? !e.shiftKey : e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />)}
       <div className="pc-composer__foot">
         {onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" {...attachProps} ref={attachRef} onClick={onAttach} />}
         {tools && <span className="pc-composer__tools">{tools}</span>}
@@ -5017,13 +5019,16 @@ export interface RefListProps {
   onChange: (items: string[]) => void;
   label?: string;
   placeholder?: string;
+  /** App patch (parts-sync.ts). Told what's in the box as it changes: typed, and not pinned yet. */
+  onDraft?: (text: string) => void;
 }
 
 const isWebRef = (s: string) => /^https?:\/\//i.test(s);
 
 /** Pinned references: files the crew is shown and web addresses they can fetch, one row each, with a box to pin another. Pasting several lines pins each. */
-export function RefList({ items, onChange, label = "Pinned references", placeholder = "links/app/docs/architecture.md or https://…" }: RefListProps) {
-  const [draft, setDraft] = React.useState("");
+export function RefList({ items, onChange, label = "Pinned references", placeholder = "links/app/docs/architecture.md or https://…", onDraft }: RefListProps) {
+  const [draft, setOwnDraft] = React.useState("");
+  const setDraft = (text: string) => { setOwnDraft(text); onDraft?.(text); };
   const add = (text = draft) => {
     const fresh = text.split("\n").map(s => s.trim()).filter(s => s && !items.includes(s));
     if (fresh.length) onChange([...items, ...Array.from(new Set(fresh))]);
@@ -5059,13 +5064,15 @@ export interface ModelRowProps {
   name: React.ReactNode;
   /** The model and effort selects. */
   children: React.ReactNode;
+  /** App patch (parts-sync.ts). Their ring, in place of the Guild's mark: an Avatar at 22px. */
+  avatar?: React.ReactNode;
 }
 
 /** One crew member's model in a project: their ring and name, then the selects. Rows line up in a column. */
-export function ModelRow({ crew, name, children }: ModelRowProps) {
+export function ModelRow({ crew, name, children, avatar }: ModelRowProps) {
   return (
     <div className="pc-modelrow" role="group" aria-label={typeof name === "string" ? name : undefined}>
-      <span className="pc-modelrow__who"><Avatar crew={crew} size={22} />{name}</span>
+      <span className="pc-modelrow__who">{avatar ?? <Avatar crew={crew} size={22} />}{name}</span>
       {children}
     </div>
   );

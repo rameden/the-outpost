@@ -652,6 +652,24 @@ tsx = swap(tsx, "  choosing?: boolean;\n  onCancel?: () => void;\n}",
 tsx = swap(tsx, "export function FolderAdd({ path, onPath, access, onAccess, onAdd, onChoose, choosing, onCancel }: FolderAddProps) {",
   "export function FolderAdd({ path, onPath, access, onAccess, onAdd, onChoose, choosing, onCancel, words }: FolderAddProps) {\n  const pw = packWords(words);", "FolderAdd's signature");
 tsx = swap(tsx, '<Segmented label="What the crew can do in it" value={access}', '<Segmented label={`What the ${pw.crew} can do in it`} value={access}', "FolderAdd's access");
+// RefList (PC-106): what's typed and not yet pinned is told to the caller, so a save can pin it too (the
+// app's box of references saved whatever was in it).
+tsx = swap(tsx, "  onChange: (items: string[]) => void;\n  label?: string;\n  placeholder?: string;\n}",
+  "  onChange: (items: string[]) => void;\n  label?: string;\n  placeholder?: string;\n  /** App patch (parts-sync.ts). Told what's in the box as it changes: typed, and not pinned yet. */\n  onDraft?: (text: string) => void;\n}", "RefList's props");
+tsx = swap(tsx, 'export function RefList({ items, onChange, label = "Pinned references", placeholder = "links/app/docs/architecture.md or https://…" }: RefListProps) {\n  const [draft, setDraft] = React.useState("");',
+  'export function RefList({ items, onChange, label = "Pinned references", placeholder = "links/app/docs/architecture.md or https://…", onDraft }: RefListProps) {\n  const [draft, setOwnDraft] = React.useState("");\n  const setDraft = (text: string) => { setOwnDraft(text); onDraft?.(text); };', "RefList's draft");
+// ModelRow (PC-106): the ring as the app draws it (the pack's mark, the colour of a member you added), in
+// place of the Guild's.
+tsx = swap(tsx, "  /** The model and effort selects. */\n  children: React.ReactNode;\n}",
+  "  /** The model and effort selects. */\n  children: React.ReactNode;\n  /** App patch (parts-sync.ts). Their ring, in place of the Guild's mark: an Avatar at 22px. */\n  avatar?: React.ReactNode;\n}", "ModelRow's props");
+tsx = swap(tsx, "export function ModelRow({ crew, name, children }: ModelRowProps) {", "export function ModelRow({ crew, name, children, avatar }: ModelRowProps) {", "ModelRow's signature");
+tsx = swap(tsx, '<span className="pc-modelrow__who"><Avatar crew={crew} size={22} />{name}</span>', '<span className="pc-modelrow__who">{avatar ?? <Avatar crew={crew} size={22} />}{name}</span>', "ModelRow's ring");
+// Composer, in a crew member's page (components/AgentDrawer.tsx): Enter alone sends there, and Shift-Enter
+// is a new line, as that box always did. (After the Composer's own patches above.)
+tsx = swap(tsx, "  dropping?: boolean;\n}", "  dropping?: boolean;\n  /** App patch (parts-sync.ts): Enter alone sends, and Shift-Enter is a new line. For the plain box. */\n  enterSends?: boolean;\n}", "Composer's enterSends prop");
+tsx = swap(tsx, "canSend, sending, dropping }: ComposerProps) {", "canSend, sending, dropping, enterSends }: ComposerProps) {", "Composer's enterSends");
+tsx = swap(tsx, 'value={text} onChange={e => set(e.target.value)}\n            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing)',
+  'value={text} onChange={e => set(e.target.value)}\n            onKeyDown={e => { if (e.key === "Enter" && (enterSends ? !e.shiftKey : e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing)', "Composer's Enter");
 // Files, diffs and the terminal (components/Files.tsx, Changes.tsx, FilesView.tsx, FileViewer.tsx, FileEditor.tsx,
 // DiffTable.tsx, Terminal.tsx). The parts are the frame and the controls; the app keeps what each one does.
 // Tree: a row's tooltip and class (what kind of file it is, git's mark, a secret that's listed but not opened),
@@ -805,6 +823,9 @@ if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask-
 .pc-ask--resolved.pc-ask--held {`, "AskCard's resolved rule");
 // Stepper: a step past the one reached can't be pressed (see the Stepper patch above).
 if (!css.includes(".pc-stepper__btn:disabled")) css = swap(css, ".pc-stepper__btn:hover .pc-stepper__label {", ".pc-stepper__btn:disabled { cursor: default; }\n.pc-stepper__btn:disabled:hover .pc-stepper__label { text-decoration: none; }\n.pc-stepper__btn:hover .pc-stepper__label {", "Stepper's disabled step");
+// WarnNote: its 2px edge runs straight down a square side, not round the box's corners.
+css = swap(css, ".pc-warnnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px 12px; border: var(--stroke-hair) solid var(--accent); border-left-width: var(--stroke-mark); border-radius: var(--radius-sm);",
+  ".pc-warnnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px 12px; border: var(--stroke-hair) solid var(--accent); border-left-width: var(--stroke-mark); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;", "WarnNote's edge");
 if (/^(body|html|:root|\*)\b/m.test(css)) throw new Error("The catalog's stylesheet styles the page itself now: take that rule out by hand.");
 // The log's rows in the app (QuestRow, QuestTag, PlanList and Message above): a row with a control beside it,
 // the run's total, a count in red, the rows under a plan drawn as a trail, and the colour of someone added
