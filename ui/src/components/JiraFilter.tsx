@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { JiraPull } from "../types/camp.ts";
-import { Button, Input, Select } from "../parts/parts.tsx";
+import { Banner, Button, Input, Select } from "../parts/parts.tsx";
 
 // The usual filters. The first is where the camp starts.
 export const JIRA_PRESETS: { name: string; jql: string }[] = [
@@ -57,7 +57,7 @@ export function JiraFilter({ kept, refresh }: { kept: string; refresh: () => voi
         )}
       </div>
       <div className="field-hint">Written in Jira's query language (JQL). It decides what the Jira page lists and what the + menu's Jira tickets offers before you type. {changed ? "You've changed it and not kept it yet." : "This is the filter in use."}</div>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </form>
   );
 }

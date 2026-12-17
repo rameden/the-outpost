@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, StandupBoard, StandupSettings } from "../types/camp.ts";
-import { Button, Select } from "../parts/parts.tsx";
+import { Banner, Button, Select } from "../parts/parts.tsx";
 
 export function JiraStandupBoard({ S, refresh }: { S: CampState; refresh: () => void }) {
   const savedId = S.settings?.standup?.boardId ?? null;
@@ -94,7 +94,7 @@ export function JiraStandupBoard({ S, refresh }: { S: CampState; refresh: () => 
         {kept && !saving && !error && <span className="meta" role="status">Kept.</span>}
       </div>
       <div className="field-hint">The Jira board Standup reads its active sprint and columns from.</div>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </div>
   );
 }

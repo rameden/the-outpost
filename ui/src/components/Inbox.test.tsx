@@ -54,7 +54,7 @@ test("Keep all and Dismiss all say how many they act on; dismissing asks once; a
   await act(async () => { fireEvent.click(memory.getByRole("button", { name: "Keep all 3" })); });
   // it stopped at the one that failed; each is sent as bulk, so its source's trust doesn't count it
   expect(calls.map((c) => c.body)).toEqual([{ id: "k1", action: "approve", bulk: true }, { id: "k2", action: "approve", bulk: true }]);
-  expect(memory.getByRole("alert").textContent).toBe("Kept 1 of 3; the rest are still here. What went wrong: That's no longer waiting.");
+  expect(memory.getByRole("alert").querySelector("b")!.textContent).toBe("Kept 1 of 3; the rest are still here. What went wrong: That's no longer waiting.");
   expect(refresh).toHaveBeenCalledTimes(1); // fetched again, so the list shows what's still waiting
 
   calls.length = 0; answer = () => ({ json: { ok: true } });
@@ -277,7 +277,7 @@ test("From the brief: what it found that isn't on the live list, each with its n
   expect(calls).toHaveLength(1); // a ticket's kickoff asks before anything is sent
   // A step that fails says why, here.
   fireEvent.click(box.getByRole("button", { name: "Resume: Fix the flaky date test" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("That run can't be resumed.");
+  expect((await screen.findByRole("alert")).querySelector("b")!.textContent).toBe("That run can't be resumed."); // the Banner's title
   expect(setView).toHaveBeenCalledTimes(2);
 });
 

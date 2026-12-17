@@ -28,8 +28,8 @@ import { ProposalCard } from "../settings/ProposalCard.tsx";
 import { ApproveRules } from "../settings/RuleCard.tsx";
 import type { BriefLine, CampState, Proposal, RuleProposal } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Empty, Icon } from "./bits.tsx";
-import { Button, Count, LinkButton } from "../parts/parts.tsx";
+import { Icon } from "./bits.tsx";
+import { Banner, Button, Count, EmptyState, LinkButton } from "../parts/parts.tsx";
 import { Chained, chainedOf } from "./Waiting.tsx";
 
 // Keep all, or dismiss all, of the memory suggestions shown, one after another through the same
@@ -68,7 +68,7 @@ export function AllAtOnce({ proposals, refresh }: { proposals: Proposal[]; refre
       <ApproveRules list={rules} refresh={refresh} />
       {keepable.length > 1 && <Button small disabled={!!busy} onClick={() => void run("keep")}>{busy === "keep" ? "Keeping…" : `Keep all ${keepable.length}`}</Button>}
       <Button small disabled={!!busy} onClick={() => void run("dismiss")}>{busy === "dismiss" ? "Dismissing…" : `Dismiss all ${proposals.length}`}</Button>
-      {error && <div className="form-error" role="alert">{error}</div>}
+      {error && <Banner tone="bad" title={error} />}
     </div>
   );
 }
@@ -129,8 +129,8 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       <p className="panel-note" role="status">
         {count.total ? `${inboxLabel(count)}.` : "Nothing is waiting on you."} Everything that waits on you is listed here, and this is where you answer it.
       </p>
-      {error && <div className="form-error" role="alert">{error}</div>}
-      {nothing && <Empty title="Inbox is empty">Decisions the {w("crew")} needs from you, pull requests with something new, runs that failed, what the {w("crew")} proposes to remember, and reports from scheduled jobs all land here.</Empty>}
+      {error && <Banner tone="bad" title={error} />}
+      {nothing && <EmptyState no="INBOX 00" title="Inbox is empty">Decisions the {w("crew")} needs from you, pull requests with something new, runs that failed, what the {w("crew")} proposes to remember, and reports from scheduled jobs all land here.</EmptyState>}
 
       {decisions.length > 0 && (
         <section aria-label="Decisions">

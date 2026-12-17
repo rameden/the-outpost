@@ -1,19 +1,13 @@
-/* To rate (RatePage.tsx): every run still to rate, one card under another. */
-.rate-card { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.rate-card:focus-within { border-color: var(--border-strong); }
-.rate-meta { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 13px; }
-.rate-meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.rate-meta span { color: var(--muted); white-space: nowrap; }
-.rate-meta .pc-link { margin-left: auto; }
+/* To rate (RatePage.tsx): every run still to rate, a Plate under another: what was asked and the answer in its body,
+   a note, the thumbs and Skip in its foot. */
+.rate-item .pc-plate__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.rate-item .pc-plate:focus-within { border-color: var(--border-strong); }
 .rate-ask { color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .rate-reply { overflow-wrap: anywhere; min-width: 0; }
 .rate-reply.clipped { max-height: 280px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
 .rate-more { align-self: flex-start; }
-.rate-foot { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
-.rate-foot .pc-input { flex: 1; min-width: 0; }
-@media (max-width: 640px) { .rate-meta { flex-wrap: wrap; } .rate-meta b { white-space: normal; } }
 /* Auto-rate's line under the header: what it would do (with Do it / Cancel), or what it did. */
-.rate-auto { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 14px; font-size: 13px; }
+.rate-auto { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-md); padding: 8px 14px; font-size: 13px; }
 .rate-auto > span { flex: 1 1 240px; min-width: 0; }
 .rate-auto-list { flex-basis: 100%; margin: 0; padding: 0; list-style: none; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
 .rate-auto-list b { color: var(--text); font-weight: 600; }
