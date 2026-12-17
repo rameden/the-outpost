@@ -1,35 +1,46 @@
 /* ---------- The star chart (hub/Hub.tsx): `npm start`'s page ----------
    A page of its own that stands on the memory map's sky (.constellation above: Orbit's night,
-   whatever the theme) and is drawn with its parts and Orbit's: the star sheets, contour lines, the
-   sun and planets, the top bar, the panel and the key. Only what those don't cover is here.
+   whatever the theme), and its drawing is the map's and Orbit's: the star sheets, contour lines, the
+   sun and planets. What goes round the drawing is the chart's own, and here: the top bar, the words
+   under it, the key, the panel and the release notes.
    --k is how far the chart is scaled, so names stay the same size on the page. */
 .hub-sky { position: absolute; inset: 0; display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
-/* The memory map follows its catalog screen now (memory-map.css): floating panels, a key in one row,
-   warmer greys. The chart isn't one of the catalog's screens, so what it had of the map's top bar,
-   key and panel is kept here as it was. */
+/* The chart wears a night a little cooler and darker than the memory map's (memory-map.css sets the sky's
+   colours for both; these are the ones the chart has of its own). */
 .constellation.hub { --surface: #0a0d15; --surface-2: #141a28; --border: #262e3e; --border-strong: #3d485e; --muted: #98a0b2; --faint: #7f889b; --accent-ink: #1b1308; --bad: #e88468; }
-.hub .con-top { align-items: flex-start; padding: 14px 16px; }
-.hub .con-title p { margin: 2px 0 0; }
-.hub .con-tools .pc-btn { flex: none; min-width: 32px; height: 32px; justify-content: center; white-space: nowrap; }
-.hub .con-foot { right: 16px; bottom: 12px; display: grid; gap: 5px; justify-items: start; font-size: 12px; line-height: inherit; }
-.hub .con-foot p { max-width: 560px; }
-.hub .con-foot .con-hint { margin-left: 0; color: var(--faint); }
-.hub .con-key { gap: 4px 16px; }
-.hub .con-panel { gap: 0; padding: 0; background: var(--surface); border-color: var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
-@media (min-width: 761px) { .hub .con-panel { right: 14px; bottom: 14px; max-width: calc(100% - 28px); } }
-.hub .con-panel > header { padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
-.hub .con-panel > header h3 { font-family: inherit; font-size: 14px; line-height: inherit; }
-.hub .con-panel-body { margin: 0; padding: 14px 16px; }
-.hub .con-text { line-height: 1.5; }
-.hub .con-quiet { color: var(--faint); }
-.con-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
-.con-facts dt { color: var(--faint); }
-.con-facts dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.hub .con-panel > footer { align-items: stretch; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
-.hub .con-panel > footer .pc-btn--danger { margin-left: auto; }
-.hub .con-panel > footer .pc-btn[aria-pressed="true"] { padding: 6px 13px; }
-.hub .con-title h1 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 20px/1.2 var(--sans); }
-.hub .con-title h1 .outpost-mark { width: 24px; height: 24px; } /* the logo's mark (OutpostLogo.tsx), before the name */
+/* Its top bar: the name and a count at the left, Updates and New outpost at the right. Only they take a click. */
+.hub-top { position: absolute; inset: 0 0 auto var(--notes); display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; pointer-events: none; }
+.hub-top > * { pointer-events: auto; }
+.hub-title h1 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 20px/1.2 var(--sans); }
+.hub-title h1 .outpost-mark { width: 24px; height: 24px; } /* the logo's mark (OutpostLogo.tsx), before the name */
+.hub-title p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.hub-tools { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.hub-tools .pc-btn { flex: none; min-width: 32px; height: 32px; justify-content: center; white-space: nowrap; }
+/* A button that is on (Updates, New outpost): a solid 2px edge. */
+.hub-tools .pc-btn[aria-pressed="true"] { padding: 3px 9px; border: 2px solid var(--accent); }
+/* What the page says in its middle while there's no chart to draw. */
+.hub-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100% - 40px)); margin: 0; display: grid; gap: 8px; justify-items: center; text-align: center; font-size: 14px; color: var(--muted); }
+.hub-empty b { font: 600 18px/1.3 var(--display); color: var(--text); }
+.hub-empty p { margin: 0; }
+/* Along the bottom: how to read the chart, one line a thing. */
+.hub-foot { position: absolute; left: calc(var(--notes) + 16px); right: 16px; bottom: 12px; display: grid; gap: 5px; justify-items: start; pointer-events: none; font-family: var(--font-sans); font-size: 12px; color: var(--muted); }
+.hub-foot p { margin: 0; max-width: 560px; }
+.hub-foot .hub-hint { color: var(--faint); }
+.hub-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; }
+.hub-key li { display: inline-flex; align-items: center; gap: 6px; }
+.hub-key svg { flex: none; height: 16px; width: auto; overflow: visible; }
+/* The panel down the right: the outpost you picked, a new one, or the updates. A ruled head, what it says, and its buttons at the foot. */
+.hub-panel { position: absolute; top: 60px; right: 14px; bottom: 14px; width: 372px; max-width: calc(100% - 28px); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: var(--stroke-hair) solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
+.hub-panel > header { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
+.hub-panel > header h3 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--c-other)); }
+.hub-panel-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 12px; align-content: start; padding: 14px 16px; }
+.hub-panel .pc-facts dd { overflow-wrap: anywhere; }
+.hub-text { margin: 0; font: 15px/1.5 var(--font-sans); overflow-wrap: anywhere; }
+.hub-quiet { margin: 0; font-size: 13px; color: var(--faint); }
+.hub-error { margin: 0; font-size: 13px; color: var(--bad); }
+.hub-panel > footer { flex: none; display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.hub-panel > footer .pc-btn--danger { margin-left: auto; }
 .hub-far { opacity: .4; }
 /* Every outpost goes slowly round the sun, and its line with it (a line is uneven, so the two turn
    as one); .hub-level turns the planet back as far, so it and its name stay upright. They hold still
@@ -70,16 +81,18 @@
 .hub-next b { color: var(--text); font-weight: 600; }
 .hub-next .pc-btn { margin-top: 4px; }
 @media (max-width: 760px) { .hub.has-panel .hub-about > p:first-child { display: none; } }
-@media (min-width: 761px) { .hub.has-panel .con-foot { right: 400px; } }
-@media (max-width: 760px) { .hub .con-panel { height: 50%; } .hub.has-panel .con-foot { display: none; } }
+@media (min-width: 761px) { .hub.has-panel .hub-foot { right: 400px; } }
+@media (max-width: 760px) {
+  .hub-panel { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: 50%; }
+  .hub.has-panel .hub-foot, .hub-hint { display: none; }
+}
 
 /* Release notes (hub/ReleaseNotes.tsx), in the star chart's drawer down its left side: the rail, as an outpost's
    workspace has (.zone-rail, Drawer in bits.tsx), and beside it while open, one section per write-up, front end
    then back end, big features first. The chart's title, words and key move over by what it takes (--notes). */
 .hub { --notes: 30px; }
 @media (min-width: 761px) { .hub.notes-open { --notes: 410px; } }
-.hub .con-top { left: var(--notes); }
-.hub .hub-about, .hub .con-foot { left: calc(var(--notes) + 16px); }
+.hub .hub-about { left: calc(var(--notes) + 16px); }
 .hub-notes { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; display: flex; }
 .hub-notes .side-drawer { height: 100%; flex-direction: row-reverse; } /* the notes against the page's edge, the rail beside them */
 .hub-notes .side-drawer > .zone-rail.open { border-left: 0; border-right: 1px solid var(--border); }
@@ -113,7 +126,7 @@
 /* The Updates panel (hub/Updates.tsx): what an update brings, one commit a line. */
 .hub-update-list, .hub-update-did { display: grid; gap: 8px; margin: 4px 0 12px; padding: 0; list-style: none; }
 .hub-update-list li { display: grid; gap: 2px; font-size: 14px; line-height: 1.35; }
-.hub-update-list li .con-quiet { font-size: 12px; }
+.hub-update-list li .hub-quiet { font-size: 12px; }
 .hub-update-did li { font-size: 14px; }
 .hub-update-did li::before { content: "✓ "; color: var(--good); }
 
@@ -124,21 +137,21 @@
    button brings the page back. Nothing on the page takes a click meanwhile. Timings add up to FOLD_MS and UNFOLD_MS. */
 .hub[data-fold] { pointer-events: none; }
 .hub-ripple { fill: none; stroke: var(--o-sun); stroke-width: 1.2; vector-effect: non-scaling-stroke; opacity: 0; }
-.hub:is([data-fold="going"], [data-fold="gone"]) .con-panel { transform: translateX(calc(100% + 32px)); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-panel { transform: translateX(calc(100% + 32px)); opacity: 0; }
 .hub:is([data-fold="going"], [data-fold="gone"]) .hub-notes { transform: translateX(-100%); opacity: 0; }
-.hub:is([data-fold="going"], [data-fold="gone"]) .con-top { transform: translateY(-14px); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-top { transform: translateY(-14px); opacity: 0; }
 .hub:is([data-fold="going"], [data-fold="gone"]) .hub-about { transform: translateY(-10px); opacity: 0; }
-.hub:is([data-fold="going"], [data-fold="gone"]) .con-foot { transform: translateY(12px); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-foot { transform: translateY(12px); opacity: 0; }
 .hub:is([data-fold="going"], [data-fold="gone"]) .hub-fall { transform: scale(.82); opacity: 0; }
 .hub:is([data-fold="going"], [data-fold="gone"]) .hub-lines { transform: scale(.5) rotate(18deg); }
 .hub:is([data-fold="going"], [data-fold="gone"]) .hub-fall.chosen { transform: rotate(80deg) scale(0); }
 .hub:is([data-fold="going"], [data-fold="gone"]) .hub-fall.chosen :is(.hub-name, .hub-says, .con-ring) { opacity: 0; }
 .hub:is([data-fold="going"], [data-fold="gone"]) .hub-dials { opacity: 0; }
-@media (max-width: 760px) { .hub:is([data-fold="going"], [data-fold="gone"]) .con-panel { transform: translateY(calc(100% + 24px)); } }
+@media (max-width: 760px) { .hub:is([data-fold="going"], [data-fold="gone"]) .hub-panel { transform: translateY(calc(100% + 24px)); } }
 @media (prefers-reduced-motion: no-preference) {
-  .hub[data-fold="going"] .con-panel { transition: transform 550ms cubic-bezier(.6, 0, .8, .2), opacity 230ms ease-in 310ms; }
+  .hub[data-fold="going"] .hub-panel { transition: transform 550ms cubic-bezier(.6, 0, .8, .2), opacity 230ms ease-in 310ms; }
   .hub[data-fold="going"] .hub-notes { transition: transform 570ms cubic-bezier(.6, 0, .8, .2) 390ms, opacity 230ms ease-in 730ms; } /* after the panel: the second move */
-  .hub[data-fold="going"] :is(.con-top, .hub-about, .con-foot) { transition: transform 470ms cubic-bezier(.5, 0, .75, 0), opacity 390ms ease-in; }
+  .hub[data-fold="going"] :is(.hub-top, .hub-about, .hub-foot) { transition: transform 470ms cubic-bezier(.5, 0, .75, 0), opacity 390ms ease-in; }
   .hub[data-fold="going"] .hub-fall { transition: transform 830ms cubic-bezier(.5, 0, .75, 0), opacity 570ms ease-out 80ms; }
   .hub[data-fold="going"] .hub-lines { transition: transform 990ms cubic-bezier(.5, 0, .75, 0), opacity 730ms ease-in 160ms; }
   /* the one launched lingers a moment, lit, then spirals in the way the chart turns, and is gone as it reaches the sun */
@@ -155,8 +168,8 @@
   /* the loop comes up slowly over a folded chart: its dot is where the sun went, so only its sky seems to arrive */
   .hub .starloop { animation-duration: 1s; animation-timing-function: ease-in-out; }
 
-  .hub[data-fold="back"] :is(.con-panel, .hub-notes) { transition: transform 460ms cubic-bezier(.2, .8, .3, 1) 160ms, opacity 200ms ease-out 160ms; }
-  .hub[data-fold="back"] :is(.con-top, .hub-about, .con-foot) { transition: transform 420ms cubic-bezier(.2, .8, .3, 1) 220ms, opacity 360ms ease-out 220ms; }
+  .hub[data-fold="back"] :is(.hub-panel, .hub-notes) { transition: transform 460ms cubic-bezier(.2, .8, .3, 1) 160ms, opacity 200ms ease-out 160ms; }
+  .hub[data-fold="back"] :is(.hub-top, .hub-about, .hub-foot) { transition: transform 420ms cubic-bezier(.2, .8, .3, 1) 220ms, opacity 360ms ease-out 220ms; }
   .hub[data-fold="back"] .hub-size { transition: transform 520ms cubic-bezier(.2, .8, .3, 1); }
   .hub[data-fold="back"] .hub-system { transition: transform 460ms cubic-bezier(.2, .8, .3, 1) 160ms; } /* pushed back over by the panel coming in */
   .hub[data-fold="back"] :is(.hub-fall, .hub-lines) { transition: transform 560ms cubic-bezier(.2, .8, .3, 1) 80ms, opacity 400ms ease-out 80ms; }
