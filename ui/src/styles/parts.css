@@ -1965,8 +1965,9 @@ button.pc-topchip:focus-visible { outline: var(--stroke-mark) solid var(--accent
 .pc-pill--done { background: var(--good-soft); color: var(--good); }
 .pc-pill--bad { background: var(--bad-soft); color: var(--bad); }
 
-/* PC-98 Dot: a 7px round mark before a state's words; faint idle, green live, red warn. */
+/* PC-98 Dot: a 7px round mark before a state's words; faint idle, accent busy, green live, red warn. */
 .pc-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+.pc-dot--busy { background: var(--accent); }
 .pc-dot--live { background: var(--good); }
 .pc-dot--warn { background: var(--bad); }
 
@@ -2016,3 +2017,19 @@ button.pc-topchip:focus-visible { outline: var(--stroke-mark) solid var(--accent
   .pc-settings__group-title > .pc-icon { transition: transform var(--duration-press) var(--ease-out); }
   .pc-settings__close { transition: background-color var(--duration-press) var(--ease-out), color var(--duration-press) var(--ease-out); }
 }
+
+/* PC-108 Ticket card: a plate read top down. The key in mono with the link at the right, the title in Display 700 16px on its own line,
+   a Dot and the tracker's state with its facts in muted 12px, and a foot over a hairline rule with where it stands here and the next step.
+   A card stretched by its row keeps its foot at the bottom. */
+.pc-ticket { display: flex; flex-direction: column; }
+.pc-ticket__top { display: flex; align-items: center; gap: var(--space-2); min-height: 22px; padding: 10px 12px 0; }
+.pc-ticket__no { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-ticket__end { flex: none; display: inline-flex; align-items: center; gap: 2px; margin-block: -6px; } /* a small IconButton here doesn't make the row taller than the key */
+.pc-ticket__link { display: inline-flex; padding: 3px; border-radius: var(--radius-xs); color: var(--faint); }
+.pc-ticket__link:hover { color: var(--text); background: var(--surface-2); }
+.pc-ticket__link:focus-visible { outline: var(--stroke-mark) solid var(--accent); outline-offset: 1px; }
+.pc-ticket__title { margin: 4px 12px 0; font: 700 16px/1.3 var(--font-display); overflow-wrap: anywhere; }
+.pc-ticket__state { display: flex; align-items: center; gap: 6px; margin: 6px 12px 10px; font: 12px/1.5 var(--font-sans); color: var(--muted); }
+.pc-ticket__state > span { min-width: 0; }
+.pc-ticket__foot { display: flex; align-items: center; gap: var(--space-2); margin: auto 12px 0; padding: 10px 0; border-top: var(--stroke-hair) solid var(--border); }
+.pc-ticket__foot > .pc-meta { flex: 1; min-width: 0; }

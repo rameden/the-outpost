@@ -3,7 +3,7 @@
 // change a part in the catalog, then run the script, so the two stay one design. Each part draws with the
 // pc-* classes in styles/parts.css and the tokens in styles/tokens.css and palettes.css, so it follows
 // data-theme and data-palette with no props. What the catalog doesn't have yet: notes/parts-catalog-plan.md.
-// Catalog version 1797483743-d1f8.
+// Catalog version 1797555361-fba0.
 
 import * as React from "react";
 import { cx } from "../utils/format.ts";
@@ -6579,13 +6579,13 @@ export function Pill({ tone = "plain", title, children }: PillProps) {
 // ---------------------------------------------------------------------------
 
 export interface DotProps {
-  /** idle (faint, the default), live (green) or warn (red). */
-  tone?: "idle" | "live" | "warn";
+  /** idle (faint, the default), busy (accent: under way), live (green) or warn (red). */
+  tone?: "idle" | "busy" | "live" | "warn";
   /** App patch (parts-sync.ts). Any CSS colour or token, for a state the tones don't cover. */
   color?: string;
 }
 
-/** A 7px round mark before a state's words: faint when idle, green when live, red on a warning. Decorative: the words say it. */
+/** A 7px round mark before a state's words: faint when idle, accent while busy, green when live, red on a warning. Decorative: the words say it. */
 export function Dot({ tone = "idle", color }: DotProps) {
   return <span className={cx("pc-dot", tone !== "idle" && "pc-dot--" + tone)} style={color ? { background: color } : undefined} aria-hidden="true" />;
 }
@@ -6783,5 +6783,69 @@ export function ContextMeter({ context, limit, figure, label, lines, onOpenUsage
         </div>
       )}
     </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-108 Ticket card
+// ---------------------------------------------------------------------------
+
+export interface TicketCardProps {
+  /** The ticket's key (MP-554), first on the card; a tracker's mark may go before it. */
+  no: React.ReactNode;
+  /** The summary, on a line of its own under the key. Pass a LinkButton to open the ticket from anywhere on the card. */
+  title: React.ReactNode;
+  /** Where the tracker has it, in the tracker's own word (In Progress, Code Review). */
+  state?: React.ReactNode;
+  /** The Dot before the state: todo (faint, the default), doing (accent) or done (green). */
+  tone?: "todo" | "doing" | "done";
+  /** More about where it stands, after the state and a middle dot each: priority, how long it's been quiet. Empty ones are left out. */
+  facts?: React.ReactNode[];
+  /** The ticket in its tracker: a link icon at the top right that opens it in a new tab. */
+  href?: string;
+  /** What the link says to a screen reader and on hover. */
+  hrefLabel?: string;
+  /** Small buttons at the top right, before the link (delete, say): quiet until the card is hovered or focused is the consumer's to style. */
+  tools?: React.ReactNode;
+  /** The foot's words: where the ticket stands here, or who has it. */
+  foot?: React.ReactNode;
+  /** The card's one next step, a small Button at the foot's right. */
+  action?: React.ReactNode;
+  className?: string;
+  /** Anything more, between the state line and the foot: labels, an epic, each in a .pc-plate__body. */
+  children?: React.ReactNode;
+}
+
+const TICKET_DOT: Record<NonNullable<TicketCardProps["tone"]>, DotProps["tone"]> = { todo: "idle", doing: "busy", done: "live" };
+
+/** A ticket as a plate read top down: its key and link, the title on its own line, a Dot and the tracker's state with its facts, then a ruled foot with where it stands here and its one next step. */
+export function TicketCard({ no, title, state, tone = "todo", facts = [], href, hrefLabel = "Open the ticket", tools, foot, action, className, children }: TicketCardProps) {
+  const line = [state, ...facts].filter(f => f !== undefined && f !== null && f !== false && f !== "");
+  return (
+    <section className={cx("pc-plate pc-ticket", className)}>
+      <header className="pc-ticket__top">
+        <span className="pc-no pc-ticket__no">{no}</span>
+        {(tools || href) && (
+          <span className="pc-ticket__end">
+            {tools}
+            {href && <a className="pc-ticket__link" href={href} target="_blank" rel="noopener noreferrer" title={hrefLabel} aria-label={hrefLabel}><Icon name="link" /></a>}
+          </span>
+        )}
+      </header>
+      <h3 className="pc-ticket__title">{title}</h3>
+      {line.length > 0 && (
+        <p className="pc-ticket__state">
+          {state !== undefined && state !== null && state !== "" && <Dot tone={TICKET_DOT[tone]} />}
+          <span>{line.map((f, i) => <React.Fragment key={i}>{i > 0 && " · "}{f}</React.Fragment>)}</span>
+        </p>
+      )}
+      {children}
+      {(foot || action) && (
+        <footer className="pc-ticket__foot">
+          <span className="pc-meta">{foot}</span>
+          {action}
+        </footer>
+      )}
+    </section>
   );
 }

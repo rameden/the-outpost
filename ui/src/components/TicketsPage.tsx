@@ -22,11 +22,11 @@ import { useEffect, useMemo, useState } from "react";
 import { errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, leadName, when } from "../utils/format.ts";
 import { Presence } from "./Presence.tsx";
-import type { CampState, TicketCard, JiraPull, TicketRef, LinearPull, OutpostTicket, TicketStatus } from "../types/camp.ts";
+import type { CampState, TicketCard as TrackerCard, JiraPull, TicketRef, LinearPull, OutpostTicket, TicketStatus } from "../types/camp.ts";
 import { STATUS_NAMES, STATUS_ORDER, loadTickets, newTicket, removeTicket, showTicket, updateTicket, useTickets } from "../stores/tickets.store.ts";
 import { ask } from "./Confirm.tsx";
 import { Icon } from "./bits.tsx";
-import { Banner, Button, Count, EmptyState, IconButton, Input, LinkButton, Plate, Select, Stamp, Tag, TagList } from "../parts/parts.tsx";
+import { Banner, Button, Count, EmptyState, IconButton, Input, LinkButton, Select, Tag, TagList, TicketCard } from "../parts/parts.tsx";
 import { useCached } from "../services/cache.service.ts";
 import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { JiraFilter, filterName } from "./JiraFilter.tsx";
@@ -43,14 +43,12 @@ const EPIC_KEY = "camp-jira-by-epic";
 // What's being worked on first, then what's waiting, then what's done; each kind keeps its own order within.
 const RANK: Record<TicketStatus, number> = { doing: 0, todo: 1, done: 2 };
 const TRACKER_LIST = Object.keys(TRACKERS) as Tracker[];
-// Where a ticket stands, as the stamp in its plate's head: at work, done, or not started.
-const stampTone = (g: TicketStatus) => (g === "done" ? "done" : g === "doing" ? "run" : "idle");
 
 // One card on the page, whichever kind of ticket it is. id: unique on the page (a tracker's key can
 // be the same as another tracker's), and what the board's keys find a card by.
 type Card =
   | { source: "outpost"; id: string; key: string; title: string; group: TicketStatus; labels: string[]; text: string; own: OutpostTicket }
-  | { source: Tracker; id: string; key: string; title: string; group: TicketStatus; labels: string[]; text: string; t: TicketCard };
+  | { source: Tracker; id: string; key: string; title: string; group: TicketStatus; labels: string[]; text: string; t: TrackerCard };
 type Source = "" | "outpost" | Tracker;
 type Epic = { tracker: Tracker; key: string; summary: string; type: string | null; n: number };
 const epicId = (e: { tracker: Tracker; key: string }) => `${e.tracker}:${e.key}`;
@@ -341,25 +339,25 @@ export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStar
           <ul className="plate-grid" onKeyDown={onBoardKey}>
             {sec.list.map((c) => c.source === "outpost" ? (
               <li key={c.id}>
-                <Plate className="plate-opens ticket-plate" title={<LinkButton icon={false} inherit className="opens-title" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>{c.title}</LinkButton>}
-                  no={<><OutpostMark title="Outpost ticket" />{c.key}{c.own.priority && <span className={cx("ticket-priority", c.own.priority)}>{c.own.priority}</span>}</>}
-                  stamp={<Stamp tone={stampTone(c.group)}>{STATUS_NAMES[c.group]}</Stamp>}
-                  foot={<>
-                    <span className="pc-meta">{[nameOf(c.own.project), c.own.criteria.length ? `${c.own.criteria.length} ${c.own.criteria.length === 1 ? "criterion" : "criteria"}` : "", changed(c.own.updated, c.group === "done")].filter(Boolean).join(" · ")}</span>
-                    <IconButton icon="trash" className="ticket-card-del" label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)} />
-                  </>}>
+                <TicketCard className="plate-opens ticket-plate" title={<LinkButton icon={false} inherit className="opens-title" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>{c.title}</LinkButton>}
+                  no={<><OutpostMark title="Outpost ticket" />{c.key}</>}
+                  state={STATUS_NAMES[c.group]} tone={c.group}
+                  facts={[c.own.priority && <span key="p" className={cx("ticket-priority", c.own.priority)}>{c.own.priority}</span>, changed(c.own.updated, c.group === "done")]}
+                  tools={<IconButton icon="trash" className="ticket-card-del" label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)} />}
+                  foot={[nameOf(c.own.project), c.own.criteria.length ? `${c.own.criteria.length} ${c.own.criteria.length === 1 ? "criterion" : "criteria"}` : ""].filter(Boolean).join(" · ") || undefined}>
                   <Labels list={c.labels} />
-                </Plate>
+                </TicketCard>
               </li>
             ) : (
               <li key={c.id}>
-                <Plate className={cx("plate-opens ticket-plate", `from-${c.source}`)} title={<LinkButton icon={false} inherit className="opens-title" data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>{c.title}</LinkButton>}
-                  no={c.key}
-                  stamp={<Stamp tone={stampTone(c.group)}>{c.t.status ?? STATUS_NAMES[c.group]}</Stamp>}
-                  foot={<span className="pc-meta">{[both ? TRACKERS[c.source].name : "", c.t.type, c.t.priority, c.t.assignee ?? "Unassigned", c.t.updated ? changed(c.t.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>}>
+                <TicketCard className={cx("plate-opens ticket-plate", `from-${c.source}`)} title={<LinkButton icon={false} inherit className="opens-title" data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>{c.title}</LinkButton>}
+                  no={c.key} state={c.t.status ?? STATUS_NAMES[c.group]} tone={c.group}
+                  facts={[c.t.priority ?? "", c.t.updated ? changed(c.t.updated, c.group === "done") : ""]}
+                  href={c.t.url} hrefLabel={`Open ${c.key} in ${TRACKERS[c.source].name}`}
+                  foot={[both ? TRACKERS[c.source].name : "", c.t.type, c.t.assignee ?? "Unassigned"].filter(Boolean).join(" · ")}>
                   {c.t.epic && !sec.titled && <div className="pc-plate__body"><span className="jira-epic" title={`In ${c.t.epic.type ?? "its parent"} ${c.t.epic.key}`}><Icon name="bookmark" />{c.t.epic.key}{c.t.epic.summary ? ` · ${c.t.epic.summary}` : ""}</span></div>}
                   <Labels list={c.labels} />
-                </Plate>
+                </TicketCard>
               </li>
             ))}
           </ul>

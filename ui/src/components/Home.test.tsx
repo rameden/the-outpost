@@ -174,21 +174,21 @@ test("your tickets, what's upcoming and your notes are part of it; the numbers a
   camp({ "/api/home": page() });
   const props = show();
   const tickets = (await screen.findByText("Your tickets · 1")).closest("section")!;
-  // A Plate, as every record is: the key on top, the summary as its title, a line with Jira's status after a dot, then where it stands here.
-  expect(within(tickets).getByText("MP-544").className).toBe("pc-no");
-  expect(within(tickets).getByText(/^In Progress/).className).toContain("home-ticket-state");
-  expect(tickets.querySelector(".home-ticket-dot.doing")).toBeTruthy();
+  // A TicketCard: the key on top, the summary as its title, a line with Jira's status after a dot, then where it stands here.
+  expect(within(tickets).getByText("MP-544").className).toContain("pc-no");
+  expect(within(tickets).getByText(/^In Progress/).closest(".pc-ticket__state")).toBeTruthy();
+  expect(tickets.querySelector(".pc-ticket__state .pc-dot")!.className).toBe("pc-dot pc-dot--busy");
   expect(within(tickets).getByText("pull request #7 changes requested")).toBeTruthy();
   fireEvent.click(within(tickets).getByRole("button", { name: "MP-544 Open button" }));
   expect(props.setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "c1" });
-  expect(within(tickets).getByRole("link", { name: "Open MP-544 Open button in a new tab" }).getAttribute("title")).toBe("Open the ticket");
+  expect(within(tickets).getByRole("link", { name: "Open MP-544 Open button in a new tab" }).getAttribute("title")).toBe("Open MP-544 Open button in a new tab");
 
   const upcoming = screen.getByText("Upcoming · 2").closest("section")!;
   // Cards too: a ticket nothing has picked up, with Jira's status on top, and a scheduled job with when it runs.
-  expect(within(upcoming).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["Next upMP-1To Do · HighStart…", "wiki-digestScheduledRuns by itself, weekdays 08:00"]);
-  expect(within(upcoming).getByText("MP-1").className).toBe("pc-no");
-  expect(within(upcoming).getByText("To Do · High").className).toContain("home-ticket-state");
-  expect(upcoming.querySelector(".home-ticket-dot.todo")).toBeTruthy();
+  expect(within(upcoming).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["MP-1Next upTo Do · HighStart…", "wiki-digestScheduledRuns by itself, weekdays 08:00"]);
+  expect(within(upcoming).getByText("MP-1").className).toContain("pc-no");
+  expect(within(upcoming).getByText("To Do · High").closest(".pc-ticket__state")).toBeTruthy();
+  expect(upcoming.querySelector(".pc-ticket__state .pc-dot")!.className).toBe("pc-dot"); // not started
   fireEvent.click(within(upcoming).getByRole("button", { name: /^Start: / }));
   expect(props.onStartTicket).toHaveBeenCalledWith({ key: "MP-1", summary: "Next up" });
 
@@ -219,7 +219,7 @@ test("tickets someone else has are their own section and sentence, and an old on
     const mine = (await screen.findByText("Your tickets · 1")).closest("section")!;
     expect(within(mine).getByText(/quiet for 6 months/)).toBeTruthy();
     const theirs = screen.getByText("Waiting on others · 2").closest("section")!;
-    expect(within(theirs).getAllByRole("listitem").map((r) => [r.querySelector(".pc-no")!.textContent, r.querySelector(".home-ticket-state")!.textContent, r.querySelector(".pc-plate__foot")!.textContent])).toEqual([["MP-77", "Code Review · High", "with someone else"], ["MP-78", "Deployment Ready · quiet for 5 months", "with someone else"]]);
+    expect(within(theirs).getAllByRole("listitem").map((r) => [r.querySelector(".pc-no")!.textContent, r.querySelector(".pc-ticket__state")!.textContent, r.querySelector(".pc-ticket__foot")!.textContent])).toEqual([["MP-77", "Code Review · High", "with someone else"], ["MP-78", "Deployment Ready · quiet for 5 months", "with someone else"]]);
     expect(within(theirs).queryByRole("button", { name: /^Start: / })).toBeNull(); // nothing to start: it's with someone else
   } finally { vi.useRealTimers(); }
 });
