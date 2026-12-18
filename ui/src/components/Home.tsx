@@ -37,7 +37,7 @@ import type { View } from "../feed/conversation.ts";
 import { OfferCard } from "../settings/OfferCard.tsx";
 import type { Brief, BriefLine, CampState, HomePage } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { Banner, Button, Disclosure, Held, LinkButton, Pill, Plate, PlateBody, Select, Stamp } from "../parts/parts.tsx";
+import { Banner, Button, Disclosure, Held, LinkButton, Pill, Plate, PlateBody, Select, Stamp, TicketCard } from "../parts/parts.tsx";
 import type { TicketStart } from "./JiraPage.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
@@ -50,6 +50,7 @@ import { Bone, Skeleton } from "./Skeleton.tsx";
 
 import { ACT, ticketToStart } from "../utils/inbox.ts";
 import { quietFor } from "../../../src/shared/ticketstate.ts";
+import { ticketTone } from "../utils/tracker.ts";
 const said = (status: string) => { const s = status.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }; // "Stopped", "Over budget"
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const count = (n: number, one: string, many = `${one}s`) => `${WORDS[n] ?? n} ${n === 1 ? one : many}`;
@@ -223,23 +224,29 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     </section>
   );
 
-  // Cards for your tickets, what's upcoming and your recent work: each the catalog's Plate, as every record in the
-  // app is. The key is its number, where the tracker has it a Stamp (or, for a conversation, the mark before its
-  // title), its one next step the button in its head, and a line on it with its link in the foot. A card with
-  // somewhere to go opens it from anywhere on the card; the link and the step sit above that.
+  // Cards for your tickets, what's upcoming and your recent work: a ticket the catalog's TicketCard, anything else its
+  // Plate. A ticket's reads top down: its key with the link to it, the title, a line on where the tracker has it
+  // (a dot for the state, then priority and how long it's been quiet), and a foot with where it stands here and its
+  // one next step. Any other card has its Stamp (or, for a conversation, the mark before its title) in its head and
+  // a line and its next step in the foot. A card with somewhere to go opens it from anywhere on the card; the link
+  // and the step sit above that.
   type Mark = { status: "done" | "run" | "fail"; statusLabel: string };
-  type Card = { id: string; tag?: string; meta?: string; stamp?: ReactNode; mark?: Mark; title: string; name?: string; open?: () => void; foot?: string; url?: string; urlTitle?: string; line?: BriefLine };
+  type Card = { id: string; tag?: string; meta?: string; stamp?: ReactNode; ticket?: { status?: string; facts: string[] }; mark?: Mark; title: string; name?: string; open?: () => void; foot?: string; url?: string; urlTitle?: string; line?: BriefLine };
   const card = (c: Card) => {
+    const action = c.line?.act && !day && <Button small disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</Button>;
+    const link = c.url && <a className="home-line-out" href={c.url} target="_blank" rel="noopener noreferrer" title={c.urlTitle} aria-label={`Open ${c.name ?? c.title} in a new tab`}><Icon name="link" /></a>;
+    const title = c.open ? <LinkButton icon={false} inherit className="opens-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</LinkButton> : c.title;
+    if (c.ticket) return (
+      <li key={c.id}>
+        <TicketCard className={cx(c.open && "plate-opens")} no={c.tag} title={title} state={c.ticket.status} tone={c.ticket.status ? ticketTone(c.ticket.status) : undefined}
+          facts={c.ticket.facts} href={c.url} hrefLabel={`Open ${c.name ?? c.title} in a new tab`} foot={c.foot} action={action || undefined} />
+      </li>
+    );
     const words = [c.meta, c.foot].filter(Boolean).join(" · ");
     return (
       <li key={c.id}>
-        <Plate className={cx(c.open && "plate-opens")} no={c.tag || undefined} status={c.mark?.status} statusLabel={c.mark?.statusLabel} stamp={c.stamp}
-          title={c.open ? <LinkButton icon={false} inherit className="opens-title" aria-label={c.name ?? c.title} title="Open its conversation" onClick={c.open}>{c.title}</LinkButton> : c.title}
-          action={c.line?.act && !day && <Button small disabled={busy === c.line.title} aria-label={busy === c.line.title ? undefined : `${ACT[c.line.act.do].replace("…", "")}: ${c.title}`} onClick={() => act(c.line!)}>{busy === c.line.title ? "Starting…" : ACT[c.line.act.do]}</Button>}
-          foot={(words || c.url) && <>
-            <span className="pc-meta">{words}</span>
-            {c.url && <a className="home-line-out" href={c.url} target="_blank" rel="noopener noreferrer" title={c.urlTitle} aria-label={`Open ${c.name ?? c.title} in a new tab`}><Icon name="link" /></a>}
-          </>} />
+        <Plate className={cx(c.open && "plate-opens")} no={c.tag || undefined} status={c.mark?.status} statusLabel={c.mark?.statusLabel} stamp={c.stamp} title={title}
+          foot={(words || link || action) && <><span className="pc-meta">{words}</span>{link}{action}</>} />
       </li>
     );
   };
@@ -254,7 +261,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     const [, key = "", summary = l.title] = /^([A-Z][A-Z0-9]+-\d+)\s+(.*)$/.exec(l.title) ?? [];
     const parts = l.says.split(" · "), here = underWay ? parts.pop() : undefined, [status, ...rest] = parts;
     const quiet = quietFor(l.changed, false);
-    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), stamp: status && <Stamp>{status}</Stamp>, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
+    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), ticket: { status, facts: [...rest, quiet ?? ""] }, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
   };
   // A scheduled job: what it is, and when it runs.
   const jobCard = (l: BriefLine): Card => ({ id: `job:${l.title}`, stamp: <Stamp>Scheduled</Stamp>, title: l.title, foot: l.says, line: l });

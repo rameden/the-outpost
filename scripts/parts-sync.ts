@@ -665,8 +665,8 @@ tsx = swap(tsx, "{parts.map((p, i) => p.value > 0 && <span key={p.label} style={
 tsx = swap(tsx, "            <li key={p.label}><span className=\"pc-legend__key\"", "            <li key={p.label} title={p.hint}><span className=\"pc-legend__key\"", "StackedBar's key");
 // Dot: a state the three tones don't cover takes a token's colour, as Tag and a chart's part do: the accent
 // for a worktree with uncommitted files (feed/Workspaces.tsx).
-tsx = swap(tsx, "  /** idle (faint, the default), live (green) or warn (red). */\n  tone?: \"idle\" | \"live\" | \"warn\";\n}\n\n/** A 7px round mark",
-  "  /** idle (faint, the default), live (green) or warn (red). */\n  tone?: \"idle\" | \"live\" | \"warn\";\n  /** App patch (parts-sync.ts). Any CSS colour or token, for a state the tones don't cover. */\n  color?: string;\n}\n\n/** A 7px round mark", "Dot's props");
+tsx = swap(tsx, "  /** idle (faint, the default), busy (accent: under way), live (green) or warn (red). */\n  tone?: \"idle\" | \"busy\" | \"live\" | \"warn\";\n}\n\n/** A 7px round mark",
+  "  /** idle (faint, the default), busy (accent: under way), live (green) or warn (red). */\n  tone?: \"idle\" | \"busy\" | \"live\" | \"warn\";\n  /** App patch (parts-sync.ts). Any CSS colour or token, for a state the tones don't cover. */\n  color?: string;\n}\n\n/** A 7px round mark", "Dot's props");
 tsx = swap(tsx, "export function Dot({ tone = \"idle\" }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} aria-hidden=\"true\" />;",
   "export function Dot({ tone = \"idle\", color }: DotProps) {\n  return <span className={cx(\"pc-dot\", tone !== \"idle\" && \"pc-dot--\" + tone)} style={color ? { background: color } : undefined} aria-hidden=\"true\" />;", "Dot");
 // WorkCard (PC-105): the ticket wizard's Where step says on hover what the project card is and what pressing it

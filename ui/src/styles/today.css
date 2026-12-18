@@ -121,6 +121,16 @@
 .home-held-plan { margin-top: 6px; padding: 10px 12px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--text); }
 /* Your tickets, what's upcoming and your recent work: Plates in a grid (.plate-grid, .plate-opens: styles/jobs.css). */
 .home-cards .pc-plate__foot .pc-meta { flex: 1; min-width: 0; }
+/* Any other card's head is too narrow for title, key and stamp side by side: the title takes its own row, the key and the stamp share the one under it (its next step is in the foot). */
+.home-cards .pc-plate { align-content: space-between; } /* a card shorter than its row keeps its head at the top and its foot at the bottom (.home section makes it a grid) */
+.home-cards .pc-plate__head { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); row-gap: 6px; }
+.home-cards .pc-plate__title { flex: 1 1 100%; }
+.home-cards .pc-plate__head > .pc-no { white-space: nowrap; }
+.home-cards .pc-plate__head > span:empty { display: none; }
+.home-cards .pc-plate__end { margin-left: auto; }
+/* A ticket is the catalog's TicketCard: a flex column of its own, which .home section (a grid with a gap) would undo. */
+.home .pc-ticket { display: flex; gap: 0; }
+.home-cards .pc-ticket__foot > .pc-meta::first-letter { text-transform: uppercase; } /* the brief's words are cut from the middle of a sentence ("nothing here has picked it up") */
 .home-notes .note-card-text { -webkit-line-clamp: 3; }
 .home-line-title { color: var(--text); font-size: 14px; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.home-line-title:hover { text-decoration: underline; text-underline-offset: 3px; }

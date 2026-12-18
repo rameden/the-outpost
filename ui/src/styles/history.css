@@ -86,13 +86,11 @@
 .jira-selects .pc-input { max-width: 190px; text-overflow: ellipsis; }
 .jira-selects { display: inline-flex; gap: 6px; flex: none; min-width: 0; }
 .jira-count { margin-left: auto; }
-/* A ticket's Plate (TicketsPage.tsx): an Outpost ticket's mark and priority beside its key; its bin at the end of the
-   foot, shown while the plate is hovered or has focus (always, where nothing hovers). */
-.ticket-card-del { margin-left: auto; visibility: hidden; }
+/* A ticket's TicketCard (TicketsPage.tsx): an Outpost ticket's mark before its key, its priority in the state line, and its bin
+   at the top right, shown while the card is hovered or has focus (always, where nothing hovers). */
+.ticket-card-del { visibility: hidden; }
 .ticket-card-del:hover { color: var(--bad); }
 .ticket-plate:hover .ticket-card-del, .ticket-plate:focus-within .ticket-card-del { visibility: visible; }
-.ticket-plate .pc-plate__foot .pc-meta { flex: 1; min-width: 0; }
-.ticket-plate .pc-plate__head > .pc-no { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ticket-labels { padding-bottom: var(--space-2); }
 .tickets-more { justify-self: start; margin-top: 4px; }
 @media (hover: none) { .ticket-card-del { visibility: visible; } }

@@ -60,9 +60,11 @@ test("the tickets the filter pulls in are cards, each with what you need at a gl
   const first = plate("MP-544: Open button on file citations");
   expect(first.textContent).toContain("Story");
   expect(first.textContent).toContain("In Progress");
-  expect(first.textContent).toMatch(/High · Ryley · changed /);
+  expect(first.querySelector(".pc-ticket__state")!.textContent).toMatch(/^In Progress · High · changed /);
+  expect(first.querySelector(".pc-ticket__foot")!.textContent).toBe("Story · Ryley");
   expect(first.querySelector(".pc-tag")?.textContent).toBe("web");
-  expect(first.querySelector(".pc-stamp")?.className).toBe("pc-stamp pc-stamp--run");
+  expect(first.querySelector(".pc-ticket__state .pc-dot")?.className).toBe("pc-dot pc-dot--busy"); // under way
+  expect(first.querySelector(".pc-ticket__link")?.getAttribute("aria-label")).toBe("Open MP-544 in Jira");
   expect(plate(/^MP-601/).textContent).toContain("Unassigned");
   expect(screen.getByText("3 tickets")).toBeTruthy();
   expect(screen.getByText(/Jira: team\.atlassian\.net · Ryley A · read-only/)).toBeTruthy();

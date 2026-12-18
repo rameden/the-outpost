@@ -22,7 +22,8 @@ test("Mae's tickets and Jira's are one set of cards, what's being worked on firs
   const card = plate("MAE-2: Tidy the settings page");
   expect(card.querySelector(".outpost-mark")!.getAttribute("aria-label")).toBe("Outpost ticket");
   expect(card.textContent).toContain("To do");
-  expect(card.textContent).toMatch(/Web app · 1 criterion · changed /);
+  expect(card.querySelector(".pc-ticket__state")!.textContent).toMatch(/^To do · (.+ · )?changed /);
+  expect(card.querySelector(".pc-ticket__foot")!.textContent).toBe("Web app · 1 criterion");
   expect(screen.getByText("4 tickets")).toBeTruthy();
 });
 
@@ -35,7 +36,7 @@ test("a ticket that isn't done and hasn't changed in a month or more says how lo
   await loadTickets();
   show();
   await waitFor(() => expect(screen.getByRole("button", { name: "MP-12: Old one" })).toBeTruthy());
-  expect(plate("MP-12: Old one").textContent).toMatch(/High · Ryley · quiet for 5 months$/);
+  expect(plate("MP-12: Old one").querySelector(".pc-ticket__state")!.textContent).toBe("In Progress · High · quiet for 5 months");
   expect(plate("MAE-9: Forgotten").textContent).toMatch(/quiet for a year$/);
   expect(plate("MP-544: Open button on file citations").textContent).toMatch(/changed /); // four days back: just the date
   expect(plate("MP-544: Open button on file citations").textContent).not.toMatch(/quiet/);
