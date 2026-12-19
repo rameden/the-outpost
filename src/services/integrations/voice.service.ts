@@ -61,6 +61,8 @@ const DEFAULTS = { voice: LIBRARY_VOICES[0].id, voiceName: LIBRARY_VOICES[0].nam
 const baseUrl = () => (process.env.ELEVENLABS_BASE_URL ?? "https://api.elevenlabs.io").replace(/\/+$/, "");
 const envKey = () => process.env.ELEVENLABS_API_KEY?.trim() || undefined;
 const key = () => envKey() ?? sideKey("elevenlabs");
+// The ElevenLabs key, for the ear too (listen.service.ts: Scribe hears with the same key that reads aloud).
+export const elevenLabsKey = (): string | undefined => key();
 
 type Prefs = typeof DEFAULTS;
 function prefs(): Prefs {
