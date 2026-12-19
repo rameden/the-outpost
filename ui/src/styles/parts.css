@@ -493,11 +493,14 @@ a.pc-chip__name { color: var(--accent); }
 .pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"], .pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"]:hover { color: var(--accent-deep); background: var(--accent-soft); box-shadow: inset 0 0 0 var(--stroke-mark) var(--accent); } /* App patch (parts-sync.ts) */
 .pc-btn--quiet.pc-btn--icon.pc-talk[aria-disabled="true"], .pc-btn--quiet.pc-btn--icon.pc-talk[aria-disabled="true"]:hover { opacity: var(--pc-disabled); cursor: default; color: var(--muted); background: none; }
 .pc-btn--quiet.pc-btn--icon.pc-talk[aria-busy="true"] { cursor: progress; }
-.pc-composer__listening { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; padding: 2px 14px 6px; font: 13px/1.5 var(--font-sans); color: var(--muted); }
-.pc-composer__listening b { font-weight: 600; color: var(--text); }
-.pc-level { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 14px; }
-.pc-level > i { width: 3px; height: 4px; background: var(--border-strong); }
-.pc-level > i[data-on] { height: 100%; background: var(--accent); }
+.pc-composer__listening { display: contents; font: 12px/1.5 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--muted); }
+.pc-composer__listening > * { flex: none; }
+.pc-composer__listening > .pc-wave { flex: 1 1 0; width: 0; margin: 0 6px 0 10px; }
+.pc-composer__listening + .pc-composer__meter { margin-left: 0; }
+.pc-wave { min-width: 0; height: 22px; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent, #000 28px); mask-image: linear-gradient(to right, transparent, #000 28px); }
+.pc-wave > i { flex: none; width: 8px; height: calc(2px + var(--v, 0) * var(--v, 0) * (100% - 2px)); border-radius: 4px; background: var(--border-strong); }
+.pc-wave > i[data-on] { background: var(--accent); }
+.pc-wave[data-still] > i[data-on] { background: var(--muted); }
 .pc-composer__chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 8px 0; }
 
 /* PC-29 Model picker: the app's .model-menu, a popover with a 12px corner, a strong edge and the menu shadow, an amber tick on the chosen model. */
