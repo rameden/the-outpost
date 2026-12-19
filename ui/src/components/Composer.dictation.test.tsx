@@ -9,7 +9,7 @@ import { createFeedStore } from "../feed/store.ts";
 import type { CampState } from "../types/camp.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { forgetModelLists } from "../hooks/useModelList.ts";
-import { forgetDictation } from "../services/dictation.service.ts";
+import { TROUBLE_MS, forgetDictation } from "../services/dictation.service.ts";
 import { NO_KEY, WHERE, fakeEar, fakeMic, three, type FakeMic } from "../services/dictation.fixtures.ts";
 import { SHORTCUTS, setDictateKey } from "../config/shortcuts.ts";
 import { dictateMode } from "../stores/prefs.store.ts";
@@ -33,7 +33,7 @@ beforeEach(() => {
     return Promise.resolve(new Response(JSON.stringify(url === "/api/repos" ? { repos: [] } : { live: true, models: [], files: [] })));
   }));
 });
-afterEach(() => { cleanup(); forgetDictation(); mic.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); forgetDictation(); mic.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const S = { characters: [], links: [], running: [], queued: [], parallel: 3, pausedUntil: null, runtime: "api", providers: [],
   history: { projects: [{ id: "general", name: "General" }], conversations: [] } } as unknown as CampState;
@@ -236,29 +236,50 @@ test("a provider whose key is the one reading aloud uses points at Settings → 
   say.mockRestore();
 });
 
-test("a refused microphone and no microphone each say what to do next", async () => {
+test("a refused microphone and no microphone each say what to do next, in a snackbar over the box", async () => {
   const { talk, container } = setup();
   mic.refuse("NotAllowedError");
   fireEvent.click(talk());
-  expect(await screen.findByText(/The microphone was refused\. Allow it for this page from the icon at the left of the address bar.*then press the mic again\./)).toBeTruthy();
+  expect(await screen.findByText("The microphone was refused.")).toBeTruthy();
+  expect(container.querySelectorAll(".composer-snack .pc-toast[data-tone='bad']").length).toBe(1);
+  expect(screen.getByRole("alert").textContent).toMatch(/Allow it for this page from the icon at the left of the address bar.*then press the mic again\./);
+  expect(container.querySelector(".composer-note")).toBeNull();
   expect(talk().getAttribute("aria-pressed")).toBe("false");
+  // The mic tried again: the last one goes with the press, before the answer.
   mic.refuse("NotFoundError");
   fireEvent.click(talk());
-  expect(await screen.findByText(/No microphone found\. Plug one in or turn one on.*then press the mic again\./)).toBeTruthy();
-  expect(container.querySelectorAll(".composer-note").length).toBe(1);
   expect(screen.queryByText(/The microphone was refused/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-  expect(container.querySelector(".composer-note")).toBeNull();
+  expect(await screen.findByText("No microphone found.")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toMatch(/Plug one in or turn one on.*then press the mic again\./);
+  expect(container.querySelectorAll(".pc-toast").length).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(container.querySelector(".pc-toast")).toBeNull();
 });
 
-test("on a page that isn't secure (LAN mode) the button shows as off and one line says why and where it does work", async () => {
+test("the snackbar goes by itself after ten seconds", async () => {
+  const { talk, container } = setup();
+  mic.refuse("NotAllowedError");
+  fireEvent.click(talk());
+  expect(await screen.findByText("The microphone was refused.")).toBeTruthy();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  mic.refuse("NotFoundError");
+  fireEvent.click(talk());
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(container.querySelector(".pc-toast")!.textContent).toContain("No microphone found.");
+  await act(async () => { await vi.advanceTimersByTimeAsync(TROUBLE_MS - 1); });
+  expect(container.querySelector(".pc-toast")).not.toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(container.querySelector(".pc-toast")).toBeNull();
+});
+
+test("on a page that isn't secure (LAN mode) the button shows as off and the snackbar says why and where it does work", async () => {
   mic.insecure();
   const { talk, hold } = setup();
   expect(talk().getAttribute("aria-disabled")).toBe("true");
   expect(talk().hasAttribute("aria-pressed")).toBe(false);
   expect(talk().title).toMatch(/Dictation is off here.*secure pages only.*plain HTTP \(LAN mode\)/);
   fireEvent.click(talk());
-  expect(await screen.findByText(/Dictation is off here.*Open this outpost on its own machine, or through the desktop app's remote mode\./)).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Dictation is off here.*Open this outpost on its own machine, or through the desktop app's remote mode\./);
   hold();
   expect(ear.asked).toBe(0);
 });

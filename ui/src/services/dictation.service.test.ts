@@ -1,7 +1,7 @@
 // Dictation's page half: the sound as a 16 kHz WAV file whatever the microphone runs at, and a
 // listen from the press to the words, against a stand-in microphone and a stand-in ear.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MAX_SECONDS, RATE, agree, cancel, chooseProvider, chosenOf, dictation, dismiss, fit, forgetDictation, keyPlace, level, levelOf, listenState, providersOf, refusedLine, resample, secretField, start, stop, switchTo, wav, whereOf } from "./dictation.service.ts";
+import { MAX_SECONDS, RATE, TROUBLE_MS, agree, cancel, chooseProvider, chosenOf, dictation, dismiss, fit, forgetDictation, keyPlace, level, levelOf, listenState, providersOf, refusedLine, resample, secretField, start, stop, switchTo, wav, whereOf } from "./dictation.service.ts";
 import { NO_KEY, READY, WHERE, fakeEar, fakeMic, three, type FakeMic } from "./dictation.fixtures.ts";
 import { setDictateKey } from "../config/shortcuts.ts";
 import { player } from "./readaloud.service.ts";
@@ -334,6 +334,29 @@ test("a key, token or password field is never dictated into", async () => {
   expect(ear.asked).toBe(0);
 });
 
+test("what went wrong is put away after ten seconds, or by trying the mic again", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  mic.refuse("NotAllowedError");
+  await start("button", into);
+  expect(dictation().trouble?.what).toBe("refused");
+  await vi.advanceTimersByTimeAsync(TROUBLE_MS - 1);
+  expect(dictation().trouble?.what).toBe("refused");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(dictation()).toEqual({ state: "idle" });
+  // Tried again: the old line goes as the listen starts, and its ten seconds don't end the new one's.
+  mic.refuse("NotAllowedError");
+  await start("button", into);
+  await vi.advanceTimersByTimeAsync(TROUBLE_MS - 1);
+  mic.refuse("NotFoundError");
+  const again = start("button", into);
+  expect(dictation()).toEqual({ state: "asking", by: "button" });
+  await again;
+  await vi.advanceTimersByTimeAsync(TROUBLE_MS - 1);
+  expect(dictation().trouble?.what).toBe("no-mic");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(dictation()).toEqual({ state: "idle" });
+});
+
 test("silence comes back as no words: it says so for a moment and puts nothing in", async () => {
   ear.text = "";
   void start("button", into);
@@ -345,7 +368,7 @@ test("silence comes back as no words: it says so for a moment and puts nothing i
   await done;
   expect(into).not.toHaveBeenCalled();
   expect(dictation()).toEqual({ state: "idle", trouble: { what: "nothing", line: "Nothing was heard." } });
-  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(TROUBLE_MS);
   expect(dictation()).toEqual({ state: "idle" });
 });
 
