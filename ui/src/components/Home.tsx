@@ -313,8 +313,8 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
         <section>
           <div className="section-label">Where you left off</div>
           <Plate title={last.title} {...mark(last)}
-            action={<Button small variant="primary" onClick={() => setView({ kind: "conversation", id: last.id })}>Pick it back up</Button>}
-            foot={<span className="pc-meta">{[nameOf(last.project), last.jira ?? last.linear, when(last.updated)].filter(Boolean).join(" · ")}</span>} />
+            stamp={<span className="pc-meta">{[nameOf(last.project), last.jira ?? last.linear, when(last.updated)].filter(Boolean).join(" · ")}</span>}
+            action={<Button small variant="primary" onClick={() => setView({ kind: "conversation", id: last.id })}>Pick it back up</Button>} />
         </section>
       )}
 
