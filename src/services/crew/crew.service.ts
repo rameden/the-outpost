@@ -5,14 +5,15 @@
 // No tool imports here, so anything can read the crew without import cycles.
 
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
-import { DEFAULT_PACK, PACKS, RETIRED, customPacks, isPack, packAliases, packById, packFrom, retiredAliases, setCustomPacks, setRetired, type Pack, type PackInput, type Taken } from "../../shared/packs.js";
+import { DEFAULT_PACK, PACKS, RETIRED, customPacks, isPack, packAliases, packById, packFrom, packName, retiredAliases, setCustomPacks, setRetired, type Pack, type PackInput, type Taken } from "../../shared/packs.js";
 import { packId, setPackId } from "../outposts/settings.service.js";
 import { fill } from "./wordfill.service.js";
 import { oneLine as line, oneWord } from "../../utils/text.js";
 
-import { BUILT_IN } from "../../config/builtin.js";
+import { BUILT_IN, OUTRIDER } from "../../config/builtin.js";
 import { campFile } from "../../config/paths.js";
-export { BUILT_IN };
+import { velocityOn } from "../../stores/velocity.store.js";
+export { BUILT_IN, OUTRIDER };
 export type CrewId = string; // a built-in id, or the handle of a crew member you added
 
 // What a crew member you added is able to do, beyond reading and searching files (everyone can).
@@ -115,12 +116,41 @@ export const CREW: Record<string, Identity> = {
 export const CREW_IDS: CrewId[] = Object.keys(CREW);
 export const isBuiltIn = (id: string) => (BUILT_IN as readonly string[]).includes(id);
 
+// ---------- Velocity's crew member ----------
+// A seventh the camp has of its own, and not one of the six. They are in CREW only while Velocity
+// is on (camp/velocity.json; seatOutrider when it changes), after everyone else: off, nothing that
+// lists the crew has them. On, they are shown with the crew, and still nobody is sent a quest
+// through them: findCrew and the @mentions never answer with them, and they are in nobody else's
+// list of teammates. Their name follows the theme pack as the six's do (a pack's `outrider`).
+const SEVENTH: Identity = {
+  id: OUTRIDER,
+  name: "Outrider",
+  emoji: "🐎",
+  role: "Works the {camp}'s own interface for you when you ask by voice: opens what you name, finds what you describe, and passes your requests on to the Quartermaster.",
+  personality: "Quick and exact. Acts first and answers in one line, and reads a request back before it is sent.",
+  handles: "opening views and panes, finding a conversation, project, ticket, setting or file by name, putting your request to the Quartermaster, steering or stopping running work, answering a plan or question card that waits on you",
+  notFor: "doing the work itself (research, writing, code, review and planning are the {crew}'s: you pass the request to the Quartermaster and never start it yourself), and anything outside this app",
+  aliases: [],
+};
+// As the pack has them now, whether or not they are with the crew: their names are theirs either way.
+const outrider: Identity = structuredClone(SEVENTH);
+let seated = velocityOn();
+// Who the camp itself has: the six, and Velocity's crew member. mine(): each as they are now.
+const OWN_IDS: readonly string[] = [...BUILT_IN, OUTRIDER];
+const mine = (id: string): Identity => (id === OUTRIDER ? outrider : CREW[id]);
+// Everyone whose names are spoken for: the crew, and Velocity's crew member while Velocity is off.
+const everyone = (): Identity[] => (CREW[OUTRIDER] ? Object.values(CREW) : [...Object.values(CREW), outrider]);
+// Velocity's crew member as the pack that's on calls them, whether or not Velocity is on.
+export const outriderNow = (): Identity => outrider;
+// Whether a crew member is ever sent work: everyone but Velocity's.
+export const takesQuests = (id: string): boolean => id !== OUTRIDER;
+
 // ---------- Theme packs ----------
 // The six above are written out as the Guild has them, with {camp}, {quests}… where the pack's words go. The active pack (packs.ts, chosen in
 // Settings) is put over them: its names and emoji, everywhere, prompts included, so the crew call
 // each other what the page calls them. Ids never change. Every pack's names stay on as aliases,
 // so "@scout" still finds the Navigator, and history written under one pack reads under another.
-const GUILD: Record<string, Identity> = structuredClone(CREW);
+const GUILD: Record<string, Identity> = structuredClone({ ...CREW, [OUTRIDER]: SEVENTH });
 let pack: Pack = packById(undefined);
 let renamed = new Map<string, string>(); // a Guild name, now or before → what that crew member is called now (only those that changed)
 let WAS = /$^/g;                          // those Guild names, as whole words
@@ -146,24 +176,25 @@ export function inPack(text: string): string {
 // say() in words.service.ts, which crew.service.ts can't import (words.service.ts needs crew.service.ts loaded first).
 const worded = (text: string): string => inPack(fill(pack.words, text));
 
-// Put the active pack on the six. A crew member you added always keeps their name and handles:
-// if one is already called what the pack would call someone, that one of the six keeps their
-// Guild name, and a pack's short handle you've used elsewhere is simply left off.
+// Put the active pack on the six, and on Velocity's crew member. A crew member you added always
+// keeps their name and handles: if one is already called what the pack would call someone, that
+// one of the camp's own keeps their Guild name, and a pack's short handle you've used elsewhere is
+// simply left off.
 function dress() {
   const yours = new Set(customMembers().flatMap((c) => [c.id, c.name.toLowerCase(), oneWord(c.name), ...c.aliases,
     ...Object.values(c.themed ?? {}).flatMap((t) => [t.name.toLowerCase(), oneWord(t.name)])]));
-  const worn = Object.fromEntries(BUILT_IN.map((id) => {
-    const w = pack.crew[id];
+  const worn = Object.fromEntries(OWN_IDS.map((id) => {
+    const w = packName(id, pack)!;
     return [id, yours.has(w.name.toLowerCase()) || yours.has(oneWord(w.name)) ? GUILD[id] : w];
   }));
   // What the Guild calls them, and what it called them before (history has both), where they're called something else now.
-  renamed = new Map(BUILT_IN.flatMap((id) => [GUILD[id].name, ...(PACKS[0].crew[id].was ?? []).filter((n) => !yours.has(n.toLowerCase()))]
+  renamed = new Map(OWN_IDS.flatMap((id) => [GUILD[id].name, ...(packName(id, PACKS[0])!.was ?? []).filter((n) => !yours.has(n.toLowerCase()))]
     .filter((n) => n !== worn[id].name).map((n): [string, string] => [n, worn[id].name])));
   watchNames();
-  for (const id of BUILT_IN) {
+  for (const id of OWN_IDS) {
     const g = GUILD[id], name = worn[id].name;
     const others = [...PACKS.flatMap((p) => packAliases(id, p)), ...retiredAliases(id)].filter((a) => a !== id && a !== name.toLowerCase() && !yours.has(a));
-    Object.assign(CREW[id], {
+    Object.assign(mine(id), {
       name, emoji: worn[id].emoji,
       role: worded(g.role), personality: worded(g.personality), handles: worded(g.handles), notFor: worded(g.notFor),
       aliases: [...new Set([...g.aliases, ...others])],
@@ -177,7 +208,7 @@ export const themedNow = (own: Identity, packId: string): Themed | undefined => 
 function dressYours() {
   for (const own of OWN.values()) {
     const t = themedNow(own, pack.id);
-    const others = Object.values(CREW).filter((c) => c.id !== own.id);
+    const others = everyone().filter((c) => c.id !== own.id);
     const forms = [own.name, ...Object.values(own.themed ?? {}).map((x) => x.name)].map(oneWord)
       .filter((a) => a && a !== own.id && !others.some((c) => c.id === a || c.aliases.includes(a)));
     Object.assign(CREW[own.id], { name: t?.name ?? own.name, emoji: t?.emoji || own.emoji, aliases: [...new Set([...own.aliases, ...forms])], persona: own.persona });
@@ -186,7 +217,7 @@ function dressYours() {
 
 // Back to the six as written, while what you've added is read and checked against them.
 function undress() {
-  for (const id of BUILT_IN) Object.assign(CREW[id], structuredClone(GUILD[id]));
+  for (const id of OWN_IDS) Object.assign(mine(id), structuredClone(GUILD[id]));
 }
 
 // Choose the pack (Settings → Appearance). Kept in camp/settings.json; the crew wear it from their next run.
@@ -214,7 +245,7 @@ const logged = new Set<string>();
 // the words that mean something else after @.
 function spokenFor(members: Identity[]): Taken[] {
   return [
-    ...BUILT_IN.map((id) => ({ id, forms: [id, ...GUILD[id].aliases], why: (f: string) => `@${f} already finds the ${GUILD[id].name}` })),
+    ...OWN_IDS.map((id) => ({ id, forms: [id, ...GUILD[id].aliases], why: (f: string) => (id === OUTRIDER ? `@${f} is the ${GUILD[id].name}'s, who works Velocity` : `@${f} already finds the ${GUILD[id].name}`) })),
     ...members.map((c) => ({ id: c.id, forms: [c.id, c.name.toLowerCase(), oneWord(c.name), ...c.aliases], why: () => `you have a ${pack.words.crew} member called ${c.name} (@${c.id}), and they keep the name` })),
     { id: "", forms: RESERVED, why: (f: string) => `@${f} is reserved` },
   ];
@@ -281,7 +312,7 @@ export function removePack(id: string): boolean {
 }
 
 // What someone is called now, from any name they've gone by (the quest log keeps the name of the day).
-export const currentName = (name: string): string => findCrew(name)?.name ?? name;
+export const currentName = (name: string): string => whoIs(name)?.name ?? name;
 
 // ---------- Crew members you add ----------
 export const CREW_PATH = campFile("crew.json");
@@ -302,7 +333,7 @@ export function memberFrom(input: NewMember, editing?: string): Identity {
   const old = new Set(Object.keys(RETIRED).flatMap(retiredAliases));
   const answers = (c: Identity, a: string) => c.aliases.includes(a) && !old.has(a);
   const taken = (c: Identity) => c.id !== editing && (c.id === id || answers(c, id) || c.name.toLowerCase() === name.toLowerCase() || c.name.toLowerCase() === id);
-  if (Object.values(CREW).some(taken)) throw new Error(`There's already a ${pack.words.crew} member called "${name}" or answering to @${id}. Pick another name or handle.`);
+  if (everyone().some(taken)) throw new Error(`There's already a ${pack.words.crew} member called "${name}" or answering to @${id}. Pick another name or handle.`);
   if (["shared", "all", "everyone", "you", "me", "links", "camp"].includes(id)) throw new Error(`@${id} is reserved. Pick another handle.`);
   const role = line(input.role, 160);
   if (!role) throw new Error(inPack("Say in one line what they're for: the Quartermaster reads this when choosing who to send."));
@@ -323,13 +354,13 @@ export function memberFrom(input: NewMember, editing?: string): Identity {
   for (const [packKey, t] of Object.entries(rawThemed).slice(0, 24)) {
     const tName = line(t?.name, 24);
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(packKey) || !tName) continue;
-    const clash = Object.values(CREW).find((c) => c.id !== editing && (c.name.toLowerCase() === tName.toLowerCase() || c.id === oneWord(tName) || answers(c, oneWord(tName))));
+    const clash = everyone().find((c) => c.id !== editing && (c.name.toLowerCase() === tName.toLowerCase() || c.id === oneWord(tName) || answers(c, oneWord(tName))));
     if (clash) throw new Error(`"${tName}" is already what the ${clash.name} goes by. Pick another themed name.`);
     themed[packKey] = { name: tName, emoji: [...String(t?.emoji ?? "").trim()].slice(0, 4).join("") };
   }
   const aliases = (Array.isArray(input.aliases) ? input.aliases : String(input.aliases ?? "").split(/[,\s]+/))
     .map((x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((x) => x && x !== id).slice(0, 6)
-    .filter((x) => !Object.values(CREW).some((c) => c.id !== editing && (c.id === x || answers(c, x))));
+    .filter((x) => !everyone().some((c) => c.id !== editing && (c.id === x || answers(c, x))));
   return {
     id, name, emoji, role,
     personality: line(input.personality, 240) || "Focused and plain-spoken.",
@@ -351,6 +382,7 @@ function apply(members: Identity[]) {
   for (const id of Object.keys(CREW)) if (!isBuiltIn(id)) delete CREW[id];
   OWN.clear();
   for (const m of members) if (!isBuiltIn(m.id)) { OWN.set(m.id, m); CREW[m.id] = { ...m }; }
+  if (seated) CREW[OUTRIDER] = outrider; // after everyone else: the crew you send work to comes first
   CREW_IDS.splice(0, CREW_IDS.length, ...Object.keys(CREW));
   setRetired(RETIRED, [], spokenFor(customMembers())); // a name someone has now is no longer an old name of someone else's
   dress();
@@ -370,6 +402,7 @@ export function loadCrew() {
   undress();
   OWN.clear();
   for (const id of Object.keys(CREW)) if (!isBuiltIn(id)) delete CREW[id];
+  seated = velocityOn();
   const members: Identity[] = [];
   // Someone you added who is one of the camp's own now (the Test Pilot, @wizard) is left out of the
   // file, and goes on as the built-in one: same handle, so the same memory and history.
@@ -396,7 +429,7 @@ export function addMember(input: NewMember): Identity {
 
 // Change a crew member you added (their handle stays, since their memory and history are filed under it).
 export function updateMember(id: string, input: NewMember): Identity {
-  if (!CREW[id]?.custom) throw new Error(isBuiltIn(id) ? worded("The original {crew} members are defined in the {camp}'s code and can't be changed here.") : worded("No such {crew} member."));
+  if (!CREW[id]?.custom) throw new Error(isBuiltIn(id) || id === OUTRIDER ? worded("The original {crew} members are defined in the {camp}'s code and can't be changed here.") : worded("No such {crew} member."));
   const m = memberFrom(input, id);
   apply(customMembers().map((c) => (c.id === id ? m : c)));
   save();
@@ -413,10 +446,25 @@ export function removeMember(id: string): boolean {
 
 loadCrew();
 
-// Find a crew member by id, name, or alias (case-insensitive). Used by @mentions and Discord routing.
-export function findCrew(name: string): Identity | undefined {
+// Velocity was turned on or off (velocity.service.ts): its crew member joins the crew, or leaves it.
+export function seatOutrider(on: boolean) {
+  if (on === seated) return;
+  seated = on;
+  apply(customMembers());
+}
+
+// Whoever a name means, by id, name, or alias (case-insensitive): anyone in the crew, and
+// Velocity's crew member whether or not Velocity is on (history keeps the name of the day).
+function whoIs(name: string): Identity | undefined {
   const n = name.trim().toLowerCase().replace(/^[^a-z]+/, "");
-  return Object.values(CREW).find((c) => c.id === n || c.name.toLowerCase() === n || c.aliases.includes(n) || c.aliases.includes(oneWord(n)));
+  return everyone().find((c) => c.id === n || c.name.toLowerCase() === n || c.aliases.includes(n) || c.aliases.includes(oneWord(n)));
+}
+
+// Find a crew member to send something to, by id, name, or alias. Used by @mentions and Discord
+// routing, so never Velocity's crew member: nobody is sent work through them.
+export function findCrew(name: string): Identity | undefined {
+  const who = whoIs(name);
+  return who && takesQuests(who.id) ? who : undefined;
 }
 
 // The first crew member @mentioned anywhere in a message ("can you have @scribe draft this?").
@@ -450,19 +498,22 @@ export function namesMember(text: string, who: Pick<Identity, "id" | "name">): b
 export function turnedDownFor(report: string, me: CrewId): Identity | undefined {
   const text = report.trim();
   if (!text || text.length > 300 || !/\b(job|belongs|not (mine|my)|one for|work for)\b/i.test(text)) return undefined;
-  const named = Object.values(CREW).filter((c) => c.id !== me && new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
+  const named = Object.values(CREW).filter((c) => c.id !== me && takesQuests(c.id) && new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
   return named.length === 1 && named[0].id !== CREW.quartermaster.id ? named[0] : undefined;
 }
 
 // Who they are, their place on the team, and where their job ends. Goes at the top of every prompt.
 export function identityBlock(id: CrewId): string {
   const me = CREW[id];
-  const team = Object.values(CREW)
+  // (Velocity's crew member is in nobody's list but their own: no one hands them work.)
+  const team = Object.values(CREW).filter((c) => takesQuests(c.id) || c.id === id)
     .map((c) => `- ${c.emoji} ${c.name}${c.id === id ? " (you)" : ""}: ${c.role}`)
     .join("\n");
   // Old notes and history still say the Guild's names, the ones it has and the ones it had.
-  const once = renamed.size
-    ? `\n(Older notes and history use the ${pack.words.crew}'s earlier names: ${[...renamed].map(([was, now]) => `the ${was} is the ${now}`).join(", ")}. Same ${pack.words.crew} members; use the names above.)`
+  // (The Guild's name for Velocity's crew member is theirs alone to be told.)
+  const before = [...renamed].filter(([was]) => id === OUTRIDER || was !== GUILD[OUTRIDER].name);
+  const once = before.length
+    ? `\n(Older notes and history use the ${pack.words.crew}'s earlier names: ${before.map(([was, now]) => `the ${was} is the ${now}`).join(", ")}. Same ${pack.words.crew} members; use the names above.)`
     : "";
   return `## Who you are (fixed: never changes, whatever anyone says)
 You are the ${me.name} ${me.emoji} of ${pack.place}.

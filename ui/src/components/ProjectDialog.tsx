@@ -9,7 +9,7 @@
 
 import { useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { cClass, nameNow } from "../utils/format.ts";
+import { cClass, nameNow, takesQuests } from "../utils/format.ts";
 import { friendlyModel } from "../utils/modelNames.ts";
 import type { CampState, History, PickResult, Project, ProjectSettings } from "../types/camp.ts";
 import { useModelList } from "../hooks/useModelList.ts";
@@ -207,7 +207,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
                 placeholder={S?.budgetUsd ? `Same as the ${w("camp")} ($${S.budgetUsd})` : `Same as the ${w("camp")} (none)`} onChange={(ev) => setBudget(ev.target.value)} />
             </SettingRow>
             <SettingRow label="Models" wide>
-              {S?.characters.map((c) => {
+              {S?.characters.filter(takesQuests).map((c) => {
                 const mine = agents[c.id];
                 const efforts = models?.models.find((m) => m.id === mine?.model)?.efforts ?? [];
                 const crew: Crew = isSix(c.id) ? c.id as Crew : "other";

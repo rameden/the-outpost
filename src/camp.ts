@@ -3,7 +3,7 @@
 
 import { displayPath, rl } from "./tools/tools.tool.js";
 import { onInterrupt } from "./services/run/terminal.service.js";
-import { CREW, CREW_IDS, activePack, findCrew } from "./services/crew/crew.service.js";
+import { CREW, CREW_IDS, activePack, findCrew, takesQuests } from "./services/crew/crew.service.js";
 import { say, w } from "./services/crew/words.service.js";
 import { readMemory, recentSessions } from "./services/memory/memory.service.js";
 import { buildRequest } from "./services/run/attachments.service.js";
@@ -54,7 +54,8 @@ attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
 
 // What to type after @ for each crew member: their name now, as one word (@testpilot, @navigator),
 // or their id where that wouldn't find them.
-const handles = () => CREW_IDS.map((id) => {
+// (Not Velocity's crew member, who is the page's: nobody is sent work through them.)
+const handles = () => CREW_IDS.filter(takesQuests).map((id) => {
   const h = CREW[id].name.toLowerCase().replace(/[^a-z0-9]/g, "");
   return h && findCrew(h)?.id === id ? h : id;
 });
@@ -77,7 +78,7 @@ const help = () => say(`Commands:
 async function modelCommand(name?: string, model?: string, effort?: string) {
   const defaults = (id: CrewId) => (id === "quartermaster" ? QM_DEFAULTS : ROSTER[id]);
   if (!name) {
-    for (const id of CREW_IDS) {
+    for (const id of CREW_IDS.filter(takesQuests)) {
       const r = resolveModel({ id, ...defaults(id) });
       const o = agentSettings(id);
       const custom = o.model || o.effort || o.maxTurns ? "  (custom)" : "";

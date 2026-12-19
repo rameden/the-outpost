@@ -34,7 +34,7 @@ import { RunsPanel } from "./RunsPanel.tsx";
 import { Synapse, type End } from "./Synapse.tsx";
 
 import { w } from "../utils/words.ts";
-const BUILT_IN = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
+const BUILT_IN = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "outrider"]; // the camp's own, who each have a colour: the six, and Velocity's crew member
 // The class that colours a place's stars. A crew member's is theirs, found by their id (never by
 // the name they're shown under); a project's notes and the note about you have their own.
 export function placeClass(where: string): string {

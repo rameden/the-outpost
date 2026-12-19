@@ -395,3 +395,18 @@ test("under a theme pack, @ offers the crew by the names they go by there", asyn
   fireEvent.mouseDown(list.querySelectorAll("[role=option]")[1]);
   await waitFor(() => expect(box.textContent).toBe("@testpilot "));
 });
+
+test("@ never offers Velocity's crew member: nobody sends them a quest", async () => {
+  const on = { ...S, characters: [
+    { id: "quartermaster", name: "Quartermaster", emoji: "🧭" },
+    { id: "scout", name: "Scout", emoji: "🏹" },
+    { id: "outrider", name: "Outrider", emoji: "🐎", velocity: true },
+  ] } as unknown as CampState;
+  Element.prototype.scrollIntoView ??= () => {};
+  const { ref, container } = setup(undefined, "new:", on);
+  const box = container.querySelector<HTMLElement>(".mi")!;
+  act(() => ref.current!.focus());
+  act(() => { box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "@", bubbles: true, cancelable: true })); });
+  const list = await screen.findByRole("listbox", { name: "Files and crew" });
+  expect([...list.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual([expect.stringContaining("Quartermaster"), expect.stringContaining("Scout")]);
+});

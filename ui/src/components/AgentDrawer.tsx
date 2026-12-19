@@ -15,7 +15,7 @@ import { Markdown } from "./Markdown.tsx";
 import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
 import { Clamp, Empty } from "./bits.tsx";
-import { isSix, ringOf } from "./CrewPicture.tsx";
+import { isSix, partCrew, ringOf } from "./CrewPicture.tsx";
 import { Bubble, Button, Composer, Drawer, LinkButton, NavItem, NavList, Pill, Tabs, TextArea, ToolLine, type Crew as PartCrew } from "../parts/parts.tsx";
 import { About } from "./About.tsx";
 
@@ -23,7 +23,6 @@ import { w, a as an, atCamp } from "../utils/words.ts";
 export type AgentTab = "chat" | "runs" | "memory" | "outputs" | "about";
 // The colour a part draws them in: their own if they're one of the six, and otherwise the class of a
 // member you added (cClass), which the drawer and their bubbles carry.
-const partCrew = (id: string | undefined): PartCrew => (isSix(id) ? id as PartCrew : "other");
 const TABS: [AgentTab, string][] = [["chat", "Chat"], ["runs", "Runs"], ["memory", "Memory"], ["outputs", "Outputs"], ["about", "About"]];
 const sourceLabel = (source: string): string | undefined => ({ user: "You", direct: "You", discord: "You (Discord)", brief: `${leadName()}'s brief`, job: "Scheduled job" } as Record<string, string>)[source];
 

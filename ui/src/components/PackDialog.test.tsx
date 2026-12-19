@@ -210,3 +210,39 @@ test("renaming the place drops the phrases copied for the old one, and the new w
   fireEvent.change(field(d, word("camp")), { target: { value: "base" } });
   expect([field(d, phrase("back")).value, field(d, phrase("back")).placeholder, field(d, phrase("hq")).value]).toEqual(["", "returns to the base", "the deck"]);
 });
+
+// Velocity's crew member is the seventh a pack names, in a field of their own below the six.
+test("a pack may name Velocity's crew member: blank, nothing is sent and they're the Guild's Outrider", async () => {
+  const fill = () => {
+    const d = screen.getByRole("dialog", { name: "New theme pack" });
+    type(d, "Pack name", "Pirates");
+    for (const [who, name] of [["Quartermaster", "Captain"], ["Scout", "Lookout"], ["Scribe", "Chronicler"], ["Artificer", "Shipwright"], ["Warden", "Bosun"], ["Wizard", "Sea Witch"]]) type(d, `Name for ${who}`, name);
+    return d;
+  };
+  const blank = render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={() => {}} />);
+  let d = fill();
+  expect([field(d, "Name for Outrider").value, field(d, "Name for Outrider").placeholder, field(d, "Icon for Outrider").value]).toEqual(["", "Outrider", "🐎"]);
+  fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
+  await vi.waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0].body.pack.outrider).toBeUndefined();
+  blank.unmount();
+
+  render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={() => {}} />);
+  d = fill();
+  type(d, "Name for Outrider", "Cabin Boy"); type(d, "Icon for Outrider", "🪢");
+  fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
+  await vi.waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1].body.pack.outrider).toEqual({ name: "Cabin Boy", emoji: "🪢" });
+});
+
+test("a pack's own name for Velocity's crew member opens with it, and Start from another pack brings that pack's", () => {
+  const mine = { ...PIRATES, outrider: { name: "Cabin Boy", emoji: "🪢" } } as unknown as PackLine;
+  const r = render(<PackDialog pack={mine} packs={[...packs, mine]} onClose={() => {}} onSaved={() => {}} />);
+  const d = screen.getByRole("dialog");
+  expect([field(d, "Name for Outrider").value, field(d, "Icon for Outrider").value]).toEqual(["Cabin Boy", "🪢"]);
+  r.unmount();
+  // One made before Velocity has no seventh name: the field is blank and shows who they'd be.
+  render(<PackDialog pack={PIRATES} packs={[...packs, PIRATES]} onClose={() => {}} onSaved={() => {}} />);
+  const old = screen.getByRole("dialog");
+  expect([field(old, "Name for Outrider").value, field(old, "Name for Outrider").placeholder]).toEqual(["", "Outrider"]);
+});

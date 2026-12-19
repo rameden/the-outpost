@@ -6,7 +6,7 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
-import { cClass, crewNow } from "../utils/format.ts";
+import { cClass, crewNow, takesQuests } from "../utils/format.ts";
 import { isSix, ringOf } from "../components/CrewPicture.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { Avatar, IconButton, Menu, MenuItem, MenuLabel, Popover, type Crew as PartCrew } from "../parts/parts.tsx";
@@ -16,7 +16,7 @@ export function AsideButton({ expId, kind, answeredBy }: { expId: string; kind: 
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
-  const crew = crewNow().filter((c) => c.id !== "quartermaster" && c.id !== answeredBy);
+  const crew = crewNow().filter((c) => c.id !== "quartermaster" && c.id !== answeredBy && takesQuests(c));
   if (!crew.length) return null;
   async function ask(id: string) {
     setBusy(true);

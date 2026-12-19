@@ -52,6 +52,7 @@ export const COMMAND_REGISTRY = [
   { name: "adhd", args: "[on | off]", brief: "ADHD-style replies", description: "Switch ADHD-style replies on or off (Settings → General): next step first, numbered steps, where things stand, no filler", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
   { name: "pause", args: "[why]", brief: "Pause everything", description: "Pause everything: no job, trigger, queued or new request starts (what's running finishes) until /resume", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
   { name: "resume", brief: "Carry on after a pause", description: "Carry on after /pause: jobs, triggers and queued work start again", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
+  { name: "velocity", args: "[on | off]", brief: "Turn Velocity on or off", description: "Turn Velocity on or off: hold a key, say what you want, and a {crew} member of its own works the app for you. They join the {crew} while it's on", category: "Requests", surfaces: ["ui"], busy: "dispatch" },
 
   // ---- Getting about: pages and full-screen views
   { name: "today", brief: "Open Today", description: "Open Today: your brief, and where things stand (the logo goes there too)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },

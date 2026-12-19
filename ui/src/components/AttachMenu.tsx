@@ -12,7 +12,7 @@ import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Avatar, Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type Crew as PartCrew, type IconName } from "../parts/parts.tsx";
 import { isSix, ringOf } from "./CrewPicture.tsx";
 import { w, a as an } from "../utils/words.ts";
-import { cClass, cx, handleOf } from "../utils/format.ts";
+import { cClass, cx, handleOf, takesQuests } from "../utils/format.ts";
 export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes" | "resources";
 type Fly = Exclude<MenuView, "main">;
 
@@ -98,7 +98,7 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
   }
 
   // The crew panel: a box that narrows the crew as you type, with the arrows and Enter to pick.
-  const crew = S?.characters ?? [];
+  const crew = (S?.characters ?? []).filter(takesQuests); // (not Velocity's crew member: nobody talks a quest at them)
   const talkTo = (c: (typeof crew)[number]) => onTalkTo(c.id === crew[0]?.id ? null : handleOf(c)); // @testpilot on the starship, as the row says, not @wizard
 
   function submitUrl(ev: FormEvent) {

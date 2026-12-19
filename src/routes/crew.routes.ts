@@ -7,7 +7,8 @@ import { emit } from "../services/run/events.service.js";
 import { listModels } from "../providers/models.provider.js";
 import { setAgentSettings, EFFORTS, TURNS_MIN, TURNS_MAX, type Effort } from "../services/outposts/settings.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
-import { CREW, addMember, updateMember, removeMember, activePack, setPack, addPack, updatePack, removePack, type CrewId } from "../services/crew/crew.service.js";
+import { CREW, addMember, updateMember, removeMember, activePack, setPack, addPack, updatePack, removePack, takesQuests, type CrewId } from "../services/crew/crew.service.js";
+import { setVelocity } from "../services/run/velocity.service.js";
 import { noSuch, say, w as word } from "../services/crew/words.service.js";
 import { readSession, workspace } from "../services/memory/memory.service.js";
 import { imageType } from "../services/run/attachments.service.js";
@@ -55,6 +56,15 @@ export const crewRoutes: Route[] = [
   post("/api/agents", { id: sent, reset: sent, helpers: sent, model: sent, effort: sent, maxTurns: sent }, async ({ res, body }) => {
     const id = String(body.id) as keyof typeof CREW;
     if (!CREW[id]) throw refuse(404, noSuch());
+    // Velocity's crew member has one setting here, their model, and it is Velocity's own
+    // (camp/velocity.json): a pick from their card is kept there. They send no helpers, and a turn
+    // of theirs has no effort or turn limit to set.
+    if (!takesQuests(id)) {
+      if (typeof body.helpers === "boolean" && body.model === undefined) throw refuse(400, say(`${CREW[id].name} works Velocity, and sends nobody.`));
+      if (!body.reset && isAutoChoice(body.model as string | undefined)) throw refuse(400, `${CREW[id].name} thinks on one model, chosen for speed. Pick a model.`);
+      await setVelocity({ model: body.reset ? null : body.model }).catch((e) => { throw e?.fixable ? refuse(400, e.message) : e; });
+      return send(res, 200, { ok: true });
+    }
     if (body.reset) {
       setAgentSettings(id, { model: null, effort: null, maxTurns: null });
       return send(res, 200, { ok: true });

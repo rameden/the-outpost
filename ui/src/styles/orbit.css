@@ -14,7 +14,7 @@
    replay's timeline share with Orbit; what only Orbit draws is in orbit-view.css, loaded with the view. */
 .orbit {
   --o-bg: #05070c; --o-ink: #ece6d9; --o-dim: #98a0b2; --o-faint: #626b7d; --o-line: #262e3e; --o-line-2: #3d485e; --o-panel: #0a0d15; --o-sun: #e6a53a; --o-warn: #f0b24a; --o-bad: #e5604d;
-  --c-quartermaster: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-artificer: #e8935f; --c-warden: #8fb0ea; --c-wizard: #d79be0; --c-other: #7cb7c4;
+  --c-quartermaster: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-artificer: #e8935f; --c-warden: #8fb0ea; --c-wizard: #d79be0; --c-outrider: #f090ad; --c-other: #7cb7c4;
   /* The Parts Catalog's controls in here wear the sky, whatever palette the page is in, and keep its square corners. */
   --bg: var(--o-bg); --surface: var(--o-panel); --surface-2: #0e131d; --border: var(--o-line); --border-strong: var(--o-line-2); --field: var(--o-line-2);
   --text: var(--o-ink); --muted: var(--o-dim); --faint: var(--o-faint); --accent: var(--o-warn); --accent-deep: var(--o-warn); --accent-soft: rgba(240, 178, 74, .07); --accent-ink: var(--o-bg);

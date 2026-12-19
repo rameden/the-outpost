@@ -125,6 +125,14 @@ ${signature}
 ${stackEnd}`);
 tsx = swap(tsx, 'import { cx } from "../utils/format.ts";', 'import { cx } from "../utils/format.ts";\nimport { useModal as usePageModal } from "../hooks/useModal.ts"; // App patch (parts-sync.ts): one modal stack', "the cx import");
 
+// App patch (parts-sync.ts): a seventh crew member, Velocity's own (the Outrider, id "outrider"), who is with
+// the crew only while Velocity is on. The catalog's Crew names the six and "other"; the app adds "outrider",
+// so Avatar, CrewMark, CrewStrip, CrewBar and every part that colours by crew can show them in a colour of
+// their own (--c-outrider and --c-outrider-ink in tokens.css; the rules are added to the stylesheet below).
+// They have no line drawing yet (CREW_MARKS has none for them), so their ring shows their emoji.
+if (!tsx.includes('"outrider"')) tsx = swap(tsx, 'export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "other";',
+  'export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "outrider" /* App patch (parts-sync.ts): Velocity\'s crew member */ | "other";', "the Crew type");
+
 // 2. Confirm: a body of more than one paragraph (or a list, a fieldset) isn't put inside a <p>; and
 // `ready` (false: the act can't go ahead yet, as while Move waits for an outpost to be picked) disables
 // the act without busy's spinner, and leaves Cancel alone.
@@ -1003,6 +1011,13 @@ if (!css.includes(".pc-composer__tools")) css = swap(css, ".pc-composer__chips {
 a.pc-chip__name { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .pc-composer__foot > .pc-btn--icon .pc-icon { transition: none; } }
 .pc-composer__chips {`, "the composer's chips");
+// App patch (parts-sync.ts): the seventh crew member's colour (see the Crew type's patch above): wherever a
+// part gives the Wizard theirs by data-crew, the Outrider gets --c-outrider the same way.
+if (!css.includes('[data-crew="outrider"]')) {
+  const lines = css.split("\n");
+  if (!lines.some((l) => l.includes('[data-crew="wizard"]'))) throw new Error("Can't find the crew's colour rules in the catalog: have they changed? (Check by hand and update this script.)");
+  css = lines.flatMap((l) => (l.includes('[data-crew="wizard"]') ? [l, `${l.replaceAll("wizard", "outrider")} /* App patch (parts-sync.ts) */`] : [l])).join("\n");
+}
 // Dictation (TalkButton, Waveform and the Composer's listening line: see their patch above). The pressed
 // button's edge is a solid 2px ring all round, drawn inside it so nothing moves.
 if (!css.includes(".pc-talk")) css = swap(css, ".pc-composer__chips {", `.pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"], .pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"]:hover { color: var(--accent-deep); background: var(--accent-soft); box-shadow: inset 0 0 0 var(--stroke-mark) var(--accent); } /* App patch (parts-sync.ts) */

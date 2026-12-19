@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
-import { cClass, cx, nameNow, plural } from "../utils/format.ts";
+import { cClass, cx, nameNow, plural, takesQuests } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, TicketDetail, PendingAttachment, RepoInfo, SendResult, TicketAttached } from "../types/camp.ts";
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
@@ -297,7 +297,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
 
         {step === 3 && (
           <section aria-label="Who does it" className="ticket-step">
-            <Choices name="Who does it" value={who} onChange={setWho} options={S.characters.map((c) => {
+            <Choices name="Who does it" value={who} onChange={setWho} options={S.characters.filter(takesQuests).map((c) => {
               const six = CREW_SIX.has(c.id);
               const mark = markFor(c.id, c.emoji);
               return {

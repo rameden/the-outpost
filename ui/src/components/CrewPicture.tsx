@@ -6,7 +6,9 @@
 
 import type { ReactNode } from "react";
 import { EMOJI_MARKS, PACK_MARKS } from "../config/marks.tsx";
+import type { Crew as PartCrew } from "../parts/parts.tsx";
 import { packNow } from "../stores/themes.store.ts";
+import { OUTRIDER } from "../utils/format.ts";
 
 // The drawing for one of the camp's own six, in a 24-unit box: under the pack that's on, or the one
 // named. Nothing for anyone without one.
@@ -30,6 +32,9 @@ export function CrewPicture({ id, emoji, pack }: { id: string | null | undefined
 // else their own emoji.
 const SIX = new Set(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
 export const isSix = (id: string | null | undefined): boolean => !!id && SIX.has(id);
+// Who a catalog part draws them as: one of the camp's own, in the colour the part has for them (the
+// six, and Velocity's crew member, who has a colour and no drawing yet), or "other" for anyone you added.
+export const partCrew = (id: string | null | undefined): PartCrew => (isSix(id) || id === OUTRIDER ? id as PartCrew : "other");
 export function ringOf(id: string | null | undefined, emoji: string | undefined): { mark: ReactNode } | { picture: ReactNode } | { emoji: string | undefined } {
   const mark = markFor(id, emoji);
   return mark ? { mark } : isSix(id) ? { picture: <span className="pc-avatar__emoji">{emoji}</span> } : { emoji };

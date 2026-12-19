@@ -11,7 +11,7 @@ import { cClass, cx } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { Avatar, NavItem, NavList, NavSection, SettingsNote, type Crew as PartCrew, type IconName } from "../parts/parts.tsx";
 import { AvatarCostume } from "./Costume.tsx";
-import { isSix, ringOf } from "./CrewPicture.tsx";
+import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { AutoChanges } from "../settings/AutoChanges.tsx";
 import { MemoryLines } from "../settings/MemoryLines.tsx";
 
@@ -45,7 +45,7 @@ export function MemoryRail({ S, member, onPick, refresh, onOpenInbox }: {
   const at = (where: string) => places.find((p) => p.where === where);
   const crew: Entry[] = (S.characters ?? []).map((c) => ({
     key: c.id, where: `agent:${c.id}`, name: c.name, m: at(`agent:${c.id}`),
-    avatar: <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} over={<AvatarCostume name={c.name} />} />,
+    avatar: <Avatar crew={partCrew(c.id)} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} over={<AvatarCostume name={c.name} />} />,
   }));
   const about = at("about");
   const you: Entry[] = about ? [{ key: "you", where: "about", name: "About you", avatar: <Avatar crew="other" size={22} initial="Y" />, m: about }] : [];

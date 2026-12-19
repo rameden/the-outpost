@@ -8,17 +8,23 @@ export function slug(name: string | undefined | null) { return String(name || ""
 // crew loads or changes, so messages and cards anywhere on the page can look it up).
 const addedColors = new Map<string, string>();
 type PackName = { name: string; emoji: string; short?: string[]; was?: string[] };
-type CrewLine = { id: string; name: string; emoji: string; role: string; custom?: boolean; color?: string | null; aliases?: string[]; ownName?: string; themed?: Record<string, { name: string }> };
-type PackLine = { id: string; crew: Record<string, PackName> };
+type CrewLine = { id: string; name: string; emoji: string; role: string; custom?: boolean; velocity?: boolean; color?: string | null; aliases?: string[]; ownName?: string; themed?: Record<string, { name: string }> };
+type PackLine = { id: string; crew: Record<string, PackName>; outrider?: PackName };
 let crewList: CrewLine[] = [];
 // The camp's own six, by id. Their names change with the theme pack; their ids never do.
 export const BUILT_IN = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
 export const LEAD = "quartermaster";
+// Velocity's crew member: the camp's own too, but not one of the six. They are in the crew only
+// while Velocity is on, and nobody is sent work through them (takesQuests).
+export const OUTRIDER = "outrider";
+const NAMED = [...BUILT_IN, OUTRIDER]; // everyone a theme pack names
+// Whether a crew member can be sent work: after @, in a plan, as who does a ticket. Everyone but Velocity's.
+export const takesQuests = (c: { id?: string; velocity?: boolean }) => !c.velocity && c.id !== OUTRIDER;
 // Every name one of the six has gone by, in any theme pack, to their id. History keeps the name
 // someone had when it was written, so an old message still finds its colour after a switch.
-const GUILD_NAMES = new Map<string, string>(BUILT_IN.map((id) => [id, id]));
+const GUILD_NAMES = new Map<string, string>(NAMED.map((id) => [id, id]));
 let knownAs = new Map(GUILD_NAMES);
-const GUILD_CALLED: Record<string, string> = { quartermaster: "Quartermaster", scout: "Scout", scribe: "Scribe", artificer: "Artificer", warden: "Warden", wizard: "Wizard" };
+const GUILD_CALLED: Record<string, string> = { quartermaster: "Quartermaster", scout: "Scout", scribe: "Scribe", artificer: "Artificer", warden: "Warden", wizard: "Wizard", outrider: "Outrider" };
 let called = new Map<string, Set<string>>();
 // Someone you added that a retired pack name pointed at: each of those names, to their id.
 let addedAs = new Map<string, string>();
@@ -32,22 +38,22 @@ export function setCrewColors(crew: CrewLine[], packs: PackLine[] = [], retired:
   knownAs = new Map(GUILD_NAMES);
   called = new Map();
   addedAs = new Map();
-  for (const p of packs) for (const id of BUILT_IN) {
-    const c = p.crew[id];
+  for (const p of packs) for (const id of NAMED) {
+    const c = id === OUTRIDER ? p.outrider : p.crew[id];
     if (!c) continue;
     for (const n of [c.name, ...(c.short ?? []), ...(c.was ?? [])]) knownAs.set(slug(n), id);
     called.set(id, [c.name, ...(c.was ?? [])].reduce((set, n) => set.add(n), called.get(id) ?? new Set<string>()));
   }
   for (const c of crew) {
     if (c.custom) { if (c.color) addedColors.set(slug(c.name), c.color); }
-    else if (BUILT_IN.includes(c.id)) for (const n of [c.name, ...(c.aliases ?? [])]) knownAs.set(slug(n), c.id);
+    else if (NAMED.includes(c.id)) for (const n of [c.name, ...(c.aliases ?? [])]) knownAs.set(slug(n), c.id);
   }
   // Someone you added always keeps their own name: it never points at one of the six.
   for (const c of crew) if (c.custom) { knownAs.delete(slug(c.name)); for (const names of called.values()) names.delete(c.name); }
   const names = new Set(crew.map((c) => slug(c.name)));
   for (const [who, old] of Object.entries(retired)) {
     const added = crew.find((c) => c.custom && c.id === who);
-    if (!BUILT_IN.includes(who) && !added) continue;
+    if (!NAMED.includes(who) && !added) continue;
     for (const n of old) {
       const s = slug(n);
       if (!s || names.has(s) || knownAs.has(s) || addedAs.has(s)) continue;
@@ -65,13 +71,13 @@ export function setCrewColors(crew: CrewLine[], packs: PackLine[] = [], retired:
   }
   // Every name one of the six has had under any pack (not one someone you added goes by), longest first.
   const mine = new Set(crew.filter((c) => c.custom).map((c) => slug(c.name)));
-  const ever = [...new Set(BUILT_IN.flatMap(calledEver))].filter((n) => n && !mine.has(slug(n))).sort((x, y) => y.length - x.length);
+  const ever = [...new Set(NAMED.flatMap(calledEver))].filter((n) => n && !mine.has(slug(n))).sort((x, y) => y.length - x.length);
   anyName = ever.length ? new RegExp(`\\b(${ever.map((n) => n.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|")})\\b`, "g") : null;
 }
 // Every name someone has had under any pack, as it was written (for matching history to who it was):
 // one of the six, or someone you added whose old name is kept.
 export const calledEver = (id: string): string[] => [...new Set([...(GUILD_CALLED[id] ? [GUILD_CALLED[id]] : []), ...(called.get(id) ?? [])])];
-// Which of the camp's own six a name (from any theme pack) or an id means, if any.
+// Which of the camp's own (the six, or Velocity's crew member) a name (from any theme pack) or an id means, if any.
 export function crewId(name: string | undefined | null): string | undefined { return knownAs.get(slug(name)); }
 export const isLead = (name: string | undefined | null) => crewId(name) === LEAD;
 // What the lead is called now ("Quartermaster", or the theme pack's name for them).
