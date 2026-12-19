@@ -3,11 +3,13 @@
 // Connect by pasting your ElevenLabs API key: the camp checks it with ElevenLabs, keeps it on your
 // machine beside the other keys (camp/providers.json, readable only by you, off limits to the
 // crew), and never shows it again. Then choose which voice and model read, and try it.
+// The key is a tile that opens its card, as the API keys on Settings → Models are: open to begin
+// with while there's no key, so the box to paste one into is there.
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
-import { Banner, Button, Field, Input, Plate, PlateBody, Select, Stamp, SettingsActions, SettingsNote, SettingsSub } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, ProviderCard, ProviderTiles, Select, SettingsActions, SettingsNote, SettingsSub } from "../parts/parts.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { DictationSettings } from "./DictationSettings.tsx";
 import type { CampState } from "../types/camp.ts";
@@ -21,6 +23,7 @@ export function VoicePage({ S, refresh }: { S: CampState; refresh: () => void })
   // (A camp server started before reading aloud existed doesn't send this: say so rather than fall over.)
   const v = (S.voice as CampState["voice"] | undefined) ?? { connected: false, from: null, voice: "", voiceName: "", model: "", models: [], stale: true as const };
   const [key, setKey] = useState("");
+  const [open, setOpen] = useState(v.connected ? "" : "elevenlabs");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [voices, setVoices] = useState<{ voices: Voice[]; limited: boolean } | null>(null);
@@ -46,24 +49,29 @@ export function VoicePage({ S, refresh }: { S: CampState; refresh: () => void })
   return (
     <div>
       <SettingsNote>{outpostName()} can read to you. Press <b>Read aloud</b> under an answer, a job's report, an inbox item or a ticket's debrief, or select some text in a conversation and choose <b>Read aloud</b>. A small player appears while it reads.</SettingsNote>
-      <Plate title="ElevenLabs" stamp={v.connected ? <Stamp tone="done">Connected</Stamp> : <Stamp>Not connected</Stamp>}>
-        <PlateBody>
-          <SettingsNote>What you play is sent to ElevenLabs to be turned into speech, and counts against your plan's characters. Nothing is sent until you press Read aloud. Each piece of speech is kept on this machine, so hearing it again is instant and free.</SettingsNote>
-          {v.connected ? (
-            <SettingsActions>
-              {v.from === "env"
-                ? <span className="meta">Its key comes from where the {w("camp")} was started (ELEVENLABS_API_KEY), so it's changed there.</span>
-                : <Button small variant="danger" disabled={busy} onClick={disconnect}>Disconnect and forget the key</Button>}
-            </SettingsActions>
-          ) : (
-            <form className="pc-rowline prov-key" onSubmit={(ev) => { ev.preventDefault(); if (key.trim()) void run("/api/voice/connect", { key }, () => setKey("")); }}>
-              <Input type="password" value={key} autoComplete="off" spellCheck={false} aria-label="ElevenLabs API key" placeholder="Paste your ElevenLabs API key" onChange={(ev) => { setKey(ev.target.value); setError(""); }} />
-              <Button small variant="primary" type="submit" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Connect"}</Button>
-              <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer">Get a key</a>
-            </form>
-          )}
-        </PlateBody>
-      </Plate>
+      <ProviderTiles label="API key" open={open} onOpen={setOpen}
+        note={<>Billed by ElevenLabs, by the character. The key is kept on this machine in <code>camp/providers.json</code>, which only you can read and no {w("crew")} member can open, and is never shown again.</>}
+        tiles={[{
+          id: "elevenlabs", name: "ElevenLabs", ok: v.connected, status: v.connected ? "Connected" : "Add key",
+          panel: (
+            <ProviderCard name="ElevenLabs" ok={v.connected} status={v.connected ? "Connected" : "Not connected"}
+              note="What you play is sent to ElevenLabs to be turned into speech, and counts against your plan's characters. Nothing is sent until you press Read aloud. Each piece of speech is kept on this machine, so hearing it again is instant and free.">
+              {v.connected ? (
+                <SettingsActions>
+                  {v.from === "env"
+                    ? <span className="pc-meta">Its key comes from where the {w("camp")} was started (ELEVENLABS_API_KEY), so it's changed there.</span>
+                    : <Button small variant="danger" disabled={busy} onClick={disconnect}>Disconnect and forget the key</Button>}
+                </SettingsActions>
+              ) : (
+                <form className="pc-rowline prov-key" onSubmit={(ev) => { ev.preventDefault(); if (key.trim()) void run("/api/voice/connect", { key }, () => setKey("")); }}>
+                  <Input type="password" value={key} autoComplete="off" spellCheck={false} aria-label="ElevenLabs API key" placeholder="Paste your ElevenLabs API key" onChange={(ev) => { setKey(ev.target.value); setError(""); }} />
+                  <Button small variant="primary" type="submit" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Connect"}</Button>
+                  <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer">Get a key</a>
+                </form>
+              )}
+            </ProviderCard>
+          ),
+        }]} />
       {error && <Banner tone="bad" title={error} />}
 
       {v.connected && (

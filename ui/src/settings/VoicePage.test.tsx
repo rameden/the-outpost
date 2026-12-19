@@ -22,6 +22,8 @@ const S = (voice: object) => ({ voice: { connected: false, from: null, voice: "v
 test("not connected: paste a key to connect, and a refused key says why", async () => {
   const refresh = vi.fn();
   render(<VoicePage S={S({})} refresh={refresh} />);
+  // With no key the tile's card is open, so the box to paste one into is there.
+  expect(screen.getByRole("button", { name: /ElevenLabs.*Add key/ }).getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("Not connected")).toBeTruthy();
   expect(screen.queryByLabelText("Voice")).toBeNull();
   const connect = screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement;
@@ -44,7 +46,12 @@ test("not connected: paste a key to connect, and a refused key says why", async 
 test("connected: your voices are listed, and choosing a voice or a model saves it", async () => {
   const refresh = vi.fn();
   render(<VoicePage S={S({ connected: true, from: "camp" })} refresh={refresh} />);
-  expect(screen.getByText("Connected")).toBeTruthy();
+  // Connected, the tile says so and its card stays shut until it's pressed.
+  const tile = screen.getByRole("button", { name: /ElevenLabs.*Connected/ });
+  expect(tile.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Disconnect and forget the key" })).toBeNull();
+  fireEvent.click(tile);
+  expect(screen.getByRole("button", { name: "Disconnect and forget the key" })).toBeTruthy();
   await screen.findByRole("option", { name: "Ryley (your clone)" });
   expect(screen.getByRole("button", { name: "Test voice" })).toBeTruthy();
 
@@ -59,6 +66,7 @@ test("a key that can't list voices says how to get your own, and an environment 
   voices = { voices: [{ id: "voiceRachel01", name: "Rachel", about: "American, calm" }], limited: true };
   render(<VoicePage S={S({ connected: true, from: "env" })} refresh={() => {}} />);
   expect(await screen.findByText(/Voices: Read/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /ElevenLabs.*Connected/ }));
   expect(screen.getByText(/ELEVENLABS_API_KEY/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Disconnect and forget the key" })).toBeNull();
 });
