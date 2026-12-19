@@ -59,10 +59,23 @@ const iconsOf = (text: string) => {
   return { s, e: e + "\n} as const;".length, body: text.slice(s, e + "\n} as const;".length) };
 };
 const paths = (body: string) => [...body.matchAll(/^\s+"?([A-Za-z0-9]+)"?:\s*"([^"]*)"/gm)].map((m) => `${m[1]}=${m[2]}`).join("\n");
+// App patch (parts-sync.ts): icons the app needs that the catalog's set doesn't have yet, each added at the
+// end of the set and marked there. Put one into the catalog, then drop it here; this script stops when the
+// catalog has an icon of the same name.
+const APP_ICONS: [name: string, path: string, what: string][] = [
+  ["mic", "M12 3.500a3 3 0 00-3 3v5a3 3 0 006 0v-5a3 3 0 00-3-3zM6 11.500a6 6 0 0012 0M12 17.500V21M9 21h6", "a microphone: dictation in the message box (TalkButton)"],
+];
+const appIcon = ([name, path, what]: (typeof APP_ICONS)[number]) => `  ${name}: "${path}", // App patch (parts-sync.ts): ${what}\n`;
 const theirs = iconsOf(tsx), ours = iconsOf(readFileSync(partsAt, "utf8"));
-if (paths(theirs.body) === paths(ours.body)) tsx = tsx.slice(0, theirs.s) + ours.body + tsx.slice(theirs.e);
+for (const [name] of APP_ICONS) if (new RegExp(`^\\s+"?${name}"?:`, "m").test(theirs.body)) throw new Error(`The catalog has a ${name} icon now: drop it from APP_ICONS (and check the path is the one the app wants).`);
+const oursBody = APP_ICONS.reduce((body, icon) => body.replace(appIcon(icon), ""), ours.body); // the app's copy, less the icons this script adds
+if (paths(theirs.body) === paths(oursBody)) tsx = tsx.slice(0, theirs.s) + oursBody + tsx.slice(theirs.e);
 else console.warn("The icons changed in the catalog: taken as they are there, without the app's comments.");
 tsx = tsx.replace("const ICONS = {", "export const ICONS = {").replace("export export", "export");
+{
+  const end = iconsOf(tsx).e - "} as const;".length;
+  tsx = tsx.slice(0, end) + APP_ICONS.map(appIcon).join("") + tsx.slice(end);
+}
 
 // React 19's typings.
 const timer = "React.useRef<ReturnType<typeof setTimeout>>()";
@@ -710,6 +723,66 @@ tsx = swap(tsx, "  dropping?: boolean;\n}", "  dropping?: boolean;\n  /** App pa
 tsx = swap(tsx, "canSend, sending, dropping }: ComposerProps) {", "canSend, sending, dropping, enterSends }: ComposerProps) {", "Composer's enterSends");
 tsx = swap(tsx, 'value={text} onChange={e => set(e.target.value)}\n            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing)',
   'value={text} onChange={e => set(e.target.value)}\n            onKeyDown={e => { if (e.key === "Enter" && (enterSends ? !e.shiftKey : e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing)', "Composer's Enter");
+// Dictation in the message box (components/Dictate.tsx): the catalog has no microphone yet. Until it does,
+// three things are added here, built from what it has. Drop each as the catalog gains it:
+//   - the mic icon (APP_ICONS, above);
+//   - TalkButton, the microphone in the box's foot (a quiet icon Button that stays pressed, with a solid 2px
+//     accent edge, while it listens), and LevelMeter, how loud it hears you (a row of square ticks);
+//   - two places in Composer: `talk`, a TalkButton just before Send, and `listening`, a line between the
+//     text and the foot that says the box is listening (a LevelMeter and a few words).
+tsx = swap(tsx, "  enterSends?: boolean;\n}", `  enterSends?: boolean;
+  /** App patch (parts-sync.ts): a TalkButton, just before Send: dictation. */
+  talk?: React.ReactNode;
+  /** App patch (parts-sync.ts): a line between the text and the foot while the box listens: a LevelMeter and a few words. */
+  listening?: React.ReactNode;
+}`, "Composer's props, for dictation");
+tsx = swap(tsx, "canSend, sending, dropping, enterSends }: ComposerProps) {", "canSend, sending, dropping, enterSends, talk, listening }: ComposerProps) {", "Composer's signature, for dictation");
+tsx = swap(tsx, "{ e.preventDefault(); send(); } }} />)}\n      <div className=\"pc-composer__foot\">",
+  "{ e.preventDefault(); send(); } }} />)}\n      {listening && <div className=\"pc-composer__listening\">{listening}</div>}\n      <div className=\"pc-composer__foot\">", "Composer's foot");
+tsx = swap(tsx, "        {running && <Button small onClick={send} disabled={empty || sending} title=", "        {talk}\n        {running && <Button small onClick={send} disabled={empty || sending} title=", "Composer's Queue or Steer, for the Talk button");
+tsx = swap(tsx, `${rule}// PC-14 Status\n`, `${rule}// App patch (parts-sync.ts): Talk button and Level meter. Dictation in the message box; not in the catalog yet.
+${rule}
+export interface TalkButtonProps extends Omit<ButtonProps, "variant" | "small" | "icon" | "kbd" | "children"> {
+  /** The microphone is open: the button stays pressed, and the next press ends it. */
+  listening?: boolean;
+  /** What was said is on its way back as text: the button waits. */
+  busy?: boolean;
+  /** Why it can't listen here (a page that isn't secure), as its tooltip. It shows as off but still takes a press, so the caller can say why in the open. */
+  off?: string;
+  /** The key that does the same, for its tooltip: Ctrl+Shift+Space. */
+  keys?: string;
+}
+
+/** App patch (parts-sync.ts). The microphone in the message box's foot: press to talk, press again to stop. A quiet icon Button that stays pressed, with a solid 2px accent edge, while it listens. */
+export const TalkButton = React.forwardRef<HTMLButtonElement, TalkButtonProps>(function TalkButton(
+  { listening, busy, off, keys, className, title, ...rest }, ref) {
+  return (
+    <Button variant="quiet" small icon="mic" aria-label="Dictate" aria-pressed={off ? undefined : !!listening} aria-disabled={off ? true : undefined} aria-busy={busy || undefined}
+      title={title ?? off ?? (listening ? "Stop listening, and put your words in the box" : \`Dictate\${keys ? \` (or hold \${keys} and talk)\` : ""}\`)}
+      {...rest} ref={ref} className={cx("pc-talk", className)} />
+  );
+});
+
+export interface LevelMeterProps {
+  /** How loud, from 0 (silence) to 1. */
+  level: number;
+  /** Its name for screen readers. Default "Microphone level". */
+  label?: string;
+}
+
+const LEVEL_TICKS = 12;
+
+/** App patch (parts-sync.ts). How loud the microphone hears you: a row of square ticks that stand up in accent from the left as the sound rises. It moves many times a second, so keep it out of a live region. */
+export function LevelMeter({ level, label = "Microphone level" }: LevelMeterProps) {
+  const on = Math.round(Math.max(0, Math.min(1, level || 0)) * LEVEL_TICKS);
+  return (
+    <span className="pc-level" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={LEVEL_TICKS} aria-valuenow={on}>
+      {Array.from({ length: LEVEL_TICKS }, (_, i) => <i key={i} data-on={i < on || undefined} />)}
+    </span>
+  );
+}
+
+${rule}// PC-14 Status\n`, "the Status section, for the Talk button before it");
 // Files, diffs and the terminal (components/Files.tsx, Changes.tsx, FilesView.tsx, FileViewer.tsx, FileEditor.tsx,
 // DiffTable.tsx, Terminal.tsx). The parts are the frame and the controls; the app keeps what each one does.
 // Tree: a row's tooltip and class (what kind of file it is, git's mark, a secret that's listed but not opened),
@@ -876,6 +949,17 @@ if (!css.includes(".pc-composer__tools")) css = swap(css, ".pc-composer__chips {
 a.pc-chip__name { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .pc-composer__foot > .pc-btn--icon .pc-icon { transition: none; } }
 .pc-composer__chips {`, "the composer's chips");
+// Dictation (TalkButton, LevelMeter and the Composer's listening line: see their patch above). The pressed
+// button's edge is a solid 2px ring all round, drawn inside it so nothing moves.
+if (!css.includes(".pc-talk")) css = swap(css, ".pc-composer__chips {", `.pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"], .pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"]:hover { color: var(--accent-deep); background: var(--accent-soft); box-shadow: inset 0 0 0 var(--stroke-mark) var(--accent); } /* App patch (parts-sync.ts) */
+.pc-btn--quiet.pc-btn--icon.pc-talk[aria-disabled="true"], .pc-btn--quiet.pc-btn--icon.pc-talk[aria-disabled="true"]:hover { opacity: var(--pc-disabled); cursor: default; color: var(--muted); background: none; }
+.pc-btn--quiet.pc-btn--icon.pc-talk[aria-busy="true"] { cursor: progress; }
+.pc-composer__listening { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; padding: 2px 14px 6px; font: 13px/1.5 var(--font-sans); color: var(--muted); }
+.pc-composer__listening b { font-weight: 600; color: var(--text); }
+.pc-level { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+.pc-level > i { width: 3px; height: 4px; background: var(--border-strong); }
+.pc-level > i[data-on] { height: 100%; background: var(--accent); }
+.pc-composer__chips {`, "the composer's chips, for dictation");
 // AskCard's folds (see its patch above): the plan as it was written, inside the card, and an answered command as one line.
 if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask--held {", `.pc-ask .pc-disc { border-top: 0; }
 .pc-ask .pc-disc__head { padding: 0; }

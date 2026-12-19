@@ -52,4 +52,6 @@
 .pc-composer__foot .pc-menu__item > .pc-meta { margin-right: 0; }
 .pc-composer__foot > .pc-btn--icon { flex: none; }
 .pc-composer__foot > .pc-composer__meter:not(:empty) { min-width: 32px; }
-.paste-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.paste-note, .composer-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+/* Dictation's one line under the box (components/Dictate.tsx): who hears you, or why it can't listen. */
+.composer-note > .pc-link + .pc-link { margin-left: 6px; }

@@ -21,6 +21,13 @@ const ctrlShift = (ev: KeyLike, code: string) => ev.ctrlKey && ev.shiftKey && !e
 // Plain mod+letter (no Shift, no Alt), by the letter typed.
 const modLetter = (letter: string, shift = false) => (ev: KeyLike, mac: boolean) => modKey(ev, mac) && !ev.altKey && ev.shiftKey === shift && ev.key.toLowerCase() === letter;
 
+// The dictation key (services/dictation.service.ts): Ctrl+Shift+Space on a Mac and on Linux alike,
+// held while you talk. It's said once, here: the sheet's row, the press and the letting go all read
+// it, so making it yours to change (or a tap instead of a hold) means changing this and nothing else.
+export const DICTATE_KEY = { code: "Space", label: "Ctrl+Shift+Space" };
+// The hold is over when any part of the chord comes up, whichever finger lets go first.
+export const dictateOver = (ev: Pick<KeyboardEvent, "key" | "code">) => ev.code === DICTATE_KEY.code || ev.key === "Control" || ev.key === "Shift";
+
 // A box you type in that isn't a field: the message box. (Its contenteditable is "plaintext-only"
 // where the browser has that, "true" elsewhere.)
 const EDITABLE = "[contenteditable]:not([contenteditable='false'])";
@@ -74,6 +81,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "redo", group: "In the message box", does: "Redo", keys: (m) => (m ? [modShift(m, "Z")] : [modShift(m, "Z"), "Ctrl+Y"]),
     match: (ev, m) => modLetter("z", true)(ev, m) || (!m && modLetter("y")(ev, m)) },
   { id: "indent", group: "In the message box", does: "Indent, inside a code block", keys: () => ["Tab"] },
+  { id: "dictate", group: "In the message box", does: "Dictate: hold it and talk, let go and your words go in at the cursor (Esc throws them away)", keys: () => [DICTATE_KEY.label],
+    match: (ev) => ctrlShift(ev, DICTATE_KEY.code) },
 ];
 
 const byId = new Map(SHORTCUTS.map((s) => [s.id, s]));

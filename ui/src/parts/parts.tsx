@@ -95,6 +95,7 @@ export const ICONS = {
   hub: "M12 10.500a1.500 1.500 0 110 3 1.500 1.500 0 010-3zM5 5.500a1.500 1.500 0 110 3 1.500 1.500 0 010-3zM19 5.500a1.500 1.500 0 110 3 1.500 1.500 0 010-3zM12 18.500a1.500 1.500 0 110 3 1.500 1.500 0 010-3zM6.200 8l4.600 3M17.800 8l-4.600 3M12 13.500v5",
   at: "M15.500 12a3.500 3.500 0 11-7 0 3.500 3.500 0 017 0zM15.500 8.500V13c0 1.400 1 2.500 2.300 2.500S20 14.400 20 12.500V12a8 8 0 10-3.200 6.400",
   globe: "M12 3.500a8.500 8.500 0 110 17 8.500 8.500 0 010-17zM3.500 12h17M12 3.500c2.300 2.300 3.400 5.100 3.400 8.500s-1.100 6.200-3.400 8.500M12 3.500c-2.300 2.300-3.400 5.100-3.400 8.500s1.100 6.200 3.400 8.500", // a globe: the browser
+  mic: "M12 3.500a3 3 0 00-3 3v5a3 3 0 006 0v-5a3 3 0 00-3-3zM6 11.500a6 6 0 0012 0M12 17.500V21M9 21h6", // App patch (parts-sync.ts): a microphone: dictation in the message box (TalkButton)
 } as const;
 
 /** The name of one of the app's icons. */
@@ -681,6 +682,10 @@ export interface ComposerProps {
   dropping?: boolean;
   /** App patch (parts-sync.ts): Enter alone sends, and Shift-Enter is a new line. For the plain box. */
   enterSends?: boolean;
+  /** App patch (parts-sync.ts): a TalkButton, just before Send: dictation. */
+  talk?: React.ReactNode;
+  /** App patch (parts-sync.ts): a line between the text and the foot while the box listens: a LevelMeter and a few words. */
+  listening?: React.ReactNode;
 }
 
 /** How a message was sent: while the crew is out, steer says whether it goes in now (true) or waits in the queue (false). */
@@ -692,7 +697,7 @@ const packWords = (w?: PackWords) => ({ crew: "crew", expedition: "expedition", 
 
 /** The message box: a ruled box that grows with the text, takes a 2px accent edge on focus, and has Send at its foot, or while the crew is out the split Stop with Queue or Steer. Give it mentions or commands and it becomes the app's contentEditable box, with @ and / suggestions at the caret. */
 export function Composer({ placeholder, value, onChange, onSend, onAttach, attachments, meta, sendLabel = "Send",
-  running, onStop, stopping, steer, onSteer, words, meter, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus, input, tools, attachProps, attachRef, canSend, sending, dropping, enterSends }: ComposerProps) {
+  running, onStop, stopping, steer, onSteer, words, meter, label = "Message", maxHeight = 240, mentions, commands, onSendRich, defaultText, autoFocus, input, tools, attachProps, attachRef, canSend, sending, dropping, enterSends, talk, listening }: ComposerProps) {
   const pw = packWords(words);
   const [own, setOwn] = React.useState(defaultText ?? "");
   const box = React.useRef<HTMLTextAreaElement>(null);
@@ -726,17 +731,63 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
             defaultValue={defaultText} autoFocus={autoFocus} onChange={v => set(v.text)} onSubmit={send} />
         : <textarea ref={box} rows={1} aria-label={label} placeholder={placeholder} value={text} onChange={e => set(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && (enterSends ? !e.shiftKey : e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />)}
+      {listening && <div className="pc-composer__listening">{listening}</div>}
       <div className="pc-composer__foot">
         {onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" {...attachProps} ref={attachRef} onClick={onAttach} />}
         {tools && <span className="pc-composer__tools">{tools}</span>}
         {meta && <span className="pc-meta">{meta}</span>}
         {meter && <span className="pc-composer__meter">{meter}</span>}
+        {talk}
         {running && <Button small onClick={send} disabled={empty || sending} title={(steer ? `Say it to the ${pw.crew} now` : `Send once the ${pw.expedition} has finished`) + " (⌘↵ / Ctrl↵)"}>{steer ? "Steer" : "Queue"}</Button>}
         {running
           ? <SendButton running onStop={onStop} stopping={stopping} steer={steer} onSteer={onSteer} words={words} />
           : <Button variant="primary" small onClick={send} disabled={empty || sending} aria-busy={sending || undefined}>{sendLabel}</Button>}
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// App patch (parts-sync.ts): Talk button and Level meter. Dictation in the message box; not in the catalog yet.
+// ---------------------------------------------------------------------------
+
+export interface TalkButtonProps extends Omit<ButtonProps, "variant" | "small" | "icon" | "kbd" | "children"> {
+  /** The microphone is open: the button stays pressed, and the next press ends it. */
+  listening?: boolean;
+  /** What was said is on its way back as text: the button waits. */
+  busy?: boolean;
+  /** Why it can't listen here (a page that isn't secure), as its tooltip. It shows as off but still takes a press, so the caller can say why in the open. */
+  off?: string;
+  /** The key that does the same, for its tooltip: Ctrl+Shift+Space. */
+  keys?: string;
+}
+
+/** App patch (parts-sync.ts). The microphone in the message box's foot: press to talk, press again to stop. A quiet icon Button that stays pressed, with a solid 2px accent edge, while it listens. */
+export const TalkButton = React.forwardRef<HTMLButtonElement, TalkButtonProps>(function TalkButton(
+  { listening, busy, off, keys, className, title, ...rest }, ref) {
+  return (
+    <Button variant="quiet" small icon="mic" aria-label="Dictate" aria-pressed={off ? undefined : !!listening} aria-disabled={off ? true : undefined} aria-busy={busy || undefined}
+      title={title ?? off ?? (listening ? "Stop listening, and put your words in the box" : `Dictate${keys ? ` (or hold ${keys} and talk)` : ""}`)}
+      {...rest} ref={ref} className={cx("pc-talk", className)} />
+  );
+});
+
+export interface LevelMeterProps {
+  /** How loud, from 0 (silence) to 1. */
+  level: number;
+  /** Its name for screen readers. Default "Microphone level". */
+  label?: string;
+}
+
+const LEVEL_TICKS = 12;
+
+/** App patch (parts-sync.ts). How loud the microphone hears you: a row of square ticks that stand up in accent from the left as the sound rises. It moves many times a second, so keep it out of a live region. */
+export function LevelMeter({ level, label = "Microphone level" }: LevelMeterProps) {
+  const on = Math.round(Math.max(0, Math.min(1, level || 0)) * LEVEL_TICKS);
+  return (
+    <span className="pc-level" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={LEVEL_TICKS} aria-valuenow={on}>
+      {Array.from({ length: LEVEL_TICKS }, (_, i) => <i key={i} data-on={i < on || undefined} />)}
+    </span>
   );
 }
 
