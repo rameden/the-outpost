@@ -39,13 +39,15 @@
 // page that crashes or hangs), theme.ts (the title bar's light or dark), dockicon.ts (the Dock's
 // icon for the window in front),
 // starting.ts (the page to look at while the chart starts), remote.ts (remote mode: whether to start
-// the chart, wait for it or open it), shellpath.ts and log.ts.
+// the chart, wait for it or open it), built.ts (whether this file is behind the checkout it was
+// built from, which is looked at first: see catchUp), shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type WebContents } from "electron";
+import { argsAgain, behindLine, behindOf, BUILD_WAIT, BUILT_FROM, REBUILT_FLAG } from "./built.ts";
 import { STARTED_BY } from "./checkout.ts";
 import { contextTemplate } from "./contextmenu.ts";
 import { chartIcon, ICON_SIZE, iconPage, LOOK_CHANNEL, lookFrom, outpostIcon, type Look } from "./dockicon.ts";
@@ -84,6 +86,8 @@ const RESTART_EXIT = 75;
 // What the app adds to its own command line when it starts itself again, so the window you wait at says so.
 const AGAIN_FLAG = "--restarted";
 const AGAIN = process.argv.includes(AGAIN_FLAG);
+// The app's arguments for starting itself again, without the flags it adds itself and with `add`.
+const again = (...add: string[]) => argsAgain(process.argv.slice(1), [AGAIN_FLAG, REBUILT_FLAG], add);
 const STOP_WAIT = 20_000;    // how long the chart gets to stop its outposts before it's killed
 const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
@@ -813,6 +817,65 @@ const answers = async (port: number) => {
 // keep one started here from taking it.
 const chartUp = () => (remote.on ? answers(HUB) : listening(HUB));
 
+// Opened from Finder, the app takes your login shell's PATH before it runs anything of the
+// checkout's (the build, the chart): once, and what it took is noted.
+let pathTaken = false;
+async function takeLoginPath() {
+  if (!BUNDLE || pathTaken) return;
+  pathTaken = true;
+  const got = await loginPath(process.env);
+  process.env.PATH = got.path;
+  note(got.note);
+}
+
+// ---------- The shell, against its checkout ----------
+
+// A file of the checkout's as it is now, by its path from the root.
+const readHere = (path: string) => { try { return readFileSync(join(ROOT, path)); } catch { return null; } };
+
+// Build the shell again, as `npm run app` does before it starts (scripts/desktop-build.ts).
+function buildShell(): Promise<{ ok: boolean; said: string }> {
+  const tsx = join(ROOT, "node_modules", ".bin", "tsx");
+  if (!existsSync(tsx)) return Promise.resolve({ ok: false, said: `${tsx} isn't there: run npm install first.` });
+  return new Promise((done) => {
+    const child = spawn(tsx, [join("scripts", "desktop-build.ts")], { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    let said = "";
+    const keep = (chunk: Buffer) => { said = (said + chunk.toString("utf8")).slice(-4000); };
+    child.stdout?.on("data", keep);
+    child.stderr?.on("data", keep);
+    const late = setTimeout(() => { said += "\nIt took too long, and was stopped."; child.kill("SIGKILL"); }, BUILD_WAIT);
+    child.once("error", (e) => { clearTimeout(late); done({ ok: false, said: e.message }); });
+    child.once("exit", (code) => { clearTimeout(late); done({ ok: code === 0, said: said.trim() }); });
+  });
+}
+
+// This file is built, and the page and the server it shows aren't: they come from the checkout as
+// it is. So when the checkout has moved on since this was built (a git pull in a terminal; the
+// chart's own Updates builds as it goes), the shell is built again here and the app starts again on
+// it, before anything else is started. True when it's doing that. A build that fails is said in the
+// log and the app carries on as it is: an old shell still opens the chart. A start that follows a
+// build doesn't look again (built.ts, REBUILT_FLAG).
+async function catchUp(): Promise<boolean> {
+  if (process.argv.includes(REBUILT_FLAG)) return false;
+  const found = behindOf(readHere(join("desktop", "dist", BUILT_FROM))?.toString("utf8") ?? null, readHere);
+  if (!found.behind) return false;
+  log?.say(behindLine(found.changed));
+  const wait = startingWindow("Catching up with the checkout…");
+  await takeLoginPath();
+  const built = await buildShell();
+  if (!built.ok) {
+    // The first lines of what the build said: its error comes first, and a stack after it.
+    log?.say(`The shell didn't build, so the app is carrying on with the one it has (npm run app builds it again):\n${built.said.split("\n").slice(0, 12).join("\n")}`);
+    // Its window goes once the next one is there, so the app is never left with none (off macOS that quits it).
+    app.once("browser-window-created", () => setImmediate(() => { if (!wait.isDestroyed()) wait.destroy(); }));
+    return false;
+  }
+  log?.say("Built. Starting again on the new shell.");
+  app.relaunch({ args: again(REBUILT_FLAG) });
+  app.exit(0);
+  return true;
+}
+
 // Start the chart as `npm start` does, on your own Node (tsx's own launcher finds it on the
 // PATH), and resolve with its address once it has said it. Opened from Finder the app's PATH is
 // the system's bare one, with neither your node nor claude on it, so there the chart (and through
@@ -820,11 +883,7 @@ const chartUp = () => (remote.on ? answers(HUB) : listening(HUB));
 async function startChart(): Promise<string> {
   const tsx = join(ROOT, "node_modules", ".bin", "tsx");
   if (!existsSync(tsx)) throw new Error(`${tsx} isn't there: run npm install first.`);
-  if (BUNDLE) {
-    const got = await loginPath(process.env);
-    process.env.PATH = got.path;
-    note(got.note);
-  }
+  await takeLoginPath();
   const child = spawn(tsx, ["scripts/launch.ts", "--no-open", "--in-app", ...FLAGS], { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
   chart = child;
   const tail: string[] = [];
@@ -857,7 +916,7 @@ async function startChart(): Promise<string> {
       // from the loader (or npm run app's Electron), so the new main.cjs and chart are what run.
       if (said && code === RESTART_EXIT) {
         log?.say("Starting again after an update.");
-        app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== AGAIN_FLAG), AGAIN_FLAG] });
+        app.relaunch({ args: again(AGAIN_FLAG) });
         app.exit(0);
         return;
       }
@@ -927,7 +986,7 @@ async function restart() {
     if (!go) return;
   }
   log?.say("Restarting.");
-  app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== AGAIN_FLAG), AGAIN_FLAG] });
+  app.relaunch({ args: again(AGAIN_FLAG) });
   sure = true;
   app.quit();
 }
@@ -970,6 +1029,7 @@ if (!app.requestSingleInstanceLock()) {
       permitted(permission, origin, details.mediaType ? [details.mediaType] : []));
     log = openLog(app.getPath("userData"));
     log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
+    if (await catchUp()) return;
     loadPlaces();
     loadRemote();
     watchThemes();

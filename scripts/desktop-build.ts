@@ -14,14 +14,25 @@
 // And the script of the window you wait at while the chart starts (desktop/starting.ts):
 // ui/src/starloop/page.ts → desktop/dist/starting.js, one plain script for a page that can load
 // nothing, which main.ts reads and puts in that page.
+//
+// Last it writes down what the app's part of that was built from: every file read for main,
+// preload, findbar and starting, and this one, each with what was in it
+// (desktop/dist/built-from.json, desktop/built.ts). The app reads it as it starts and builds again
+// when the checkout has moved on. The panel's files aren't in it: the panel is an app of its own,
+// built again by whatever updates it.
 
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { BUILT_FROM, recordOf } from "../desktop/built.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-await build({
+// Both builds name what they read from the checkout's root, wherever this is run from.
+const shell = await build({
+  absWorkingDir: ROOT,
+  metafile: true,
   entryPoints: { main: join(ROOT, "desktop", "main.ts"), preload: join(ROOT, "desktop", "preload.ts"), findbar: join(ROOT, "desktop", "findbar.ts"),
     panel: join(ROOT, "desktop", "panel", "main.ts"), "panel-preload": join(ROOT, "desktop", "panel", "preload.ts") },
   outdir: join(ROOT, "desktop", "dist"),
@@ -35,7 +46,9 @@ await build({
   logLevel: "warning",
 });
 
-await build({
+const starting = await build({
+  absWorkingDir: ROOT,
+  metafile: true,
   entryPoints: { starting: join(ROOT, "ui", "src", "starloop", "page.ts") },
   outdir: join(ROOT, "desktop", "dist"),
   bundle: true,
@@ -45,3 +58,13 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+
+// What the app runs of what the first build made, by the file each came out as.
+const APP = ["main.cjs", "preload.cjs", "findbar.cjs"];
+const readFor = Object.entries(shell.metafile.outputs)
+  .filter(([out]) => APP.some((name) => out.endsWith(`/${name}`)))
+  .flatMap(([, made]) => Object.keys(made.inputs));
+const inputs = [...readFor, ...Object.keys(starting.metafile.inputs), relative(ROOT, fileURLToPath(import.meta.url))];
+writeFileSync(join(ROOT, "desktop", "dist", BUILT_FROM), recordOf(inputs, (path) => {
+  try { return readFileSync(join(ROOT, path)); } catch { return null; }
+}));
