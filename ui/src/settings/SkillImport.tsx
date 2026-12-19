@@ -10,6 +10,7 @@ import type { CampState, PackPreview } from "../types/camp.ts";
 import { Banner, Button, CodeBlock, Disclosure, Field, FileDrop, Plate, Select, SettingsNote, SettingsSub, Stamp, TextArea, Toggle } from "../parts/parts.tsx";
 
 import { w, a as an } from "../utils/words.ts";
+import { takesQuests } from "../utils/format.ts";
 const MAX = 8 * 1024 * 1024;
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${Math.round(n / 102.4) / 10} KB`);
 
@@ -97,7 +98,7 @@ export function SkillImport({ S, refresh }: { S: CampState; refresh: () => void 
               <Field label="Who gets it">
                 <Select value={owner} onChange={(ev) => setOwner(ev.target.value)}>
                   <option value="shared">Everyone (shared)</option>
-                  {S.characters.map((c) => <option key={c.id} value={c.id}>{who(c.id)}</option>)}
+                  {S.characters.filter(takesQuests).map((c) => <option key={c.id} value={c.id}>{who(c.id)}</option>)}
                 </Select>
               </Field>
               {pack.scripts.length > 0 && (

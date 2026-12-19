@@ -1,6 +1,7 @@
 // The pack dialog: make a theme pack of your own, or change one you made.
 //
-// A pack is a set of names: what it calls each of the camp's own six, five of the page's words and eight phrases that go with them,
+// A pack is a set of names: what it calls each of the camp's own six (and, if it likes, Velocity's
+// crew member, who is the Guild's Outrider in a pack that doesn't say), five of the page's words and eight phrases that go with them,
 // the line the crew reads about where they work, and the colours
 // it suggests. The camp keeps yours in camp/packs.json, beside the ones it comes with, and checks
 // that no name in it is already someone else's; what it says when one is, is shown here as it is.
@@ -64,6 +65,9 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
   const [name, setName] = useState(pack?.name ?? "");
   const [about, setAbout] = useState(pack?.about ?? "");
   const [names, setNames] = useState(() => namesFrom(pack ?? guild, !pack));
+  // Velocity's crew member: not one of the six, and a pack may leave them unnamed (they're the Guild's Outrider then).
+  const seventhOf = (p: PackLine | null | undefined, blank = false): Named => ({ name: blank ? "" : p?.outrider?.name ?? "", emoji: p?.outrider?.emoji ?? guild?.outrider?.emoji ?? "" });
+  const [seventh, setSeventh] = useState(() => seventhOf(pack ?? guild, !pack));
   const [words, setWords] = useState<Record<WordKey, string>>(() => wordsOf(pack?.words ?? guild?.words));
   const [phrases, setPhrases] = useState<Record<PhraseKey, string>>(() => givenBy(pack?.words as Record<string, string> | undefined));
   const [typedMany, setTypedMany] = useState(!!pack && pack.words.quests !== many(pack.words.quest));
@@ -80,6 +84,7 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
     const p = packs.find((x) => x.id === id) ?? null;
     setBase(p);
     setNames(namesFrom(p ?? guild, !p));
+    setSeventh(seventhOf(p ?? guild, !p));
     setWords(wordsOf(p?.words ?? guild?.words));
     setTypedMany(!!p && p.words.quests !== many(p.words.quest));
     setPhrases(givenBy(p?.words as Record<string, string> | undefined));
@@ -118,6 +123,8 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
       name, about, place, palette,
       words: { ...words, ...Object.fromEntries(PHRASES.map(([k]) => [k, phrases[k].trim()]).filter(([, v]) => v)) }, // (a phrase left blank is made from the words)
       crew: Object.fromEntries(CREW.map((who) => [who, line(who)])),
+      // (Left blank, they aren't sent: the camp gives them the Guild's name.)
+      ...(seventh.name.trim() ? { outrider: { name: seventh.name, emoji: seventh.emoji, ...(base?.outrider?.short && base.outrider.name === seventh.name.trim() ? { short: base.outrider.short } : {}) } } : {}),
     };
     void send(pack ? { action: "update", id: pack.id, pack: details } : { action: "add", pack: details });
   }
@@ -161,6 +168,13 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
           <NameGrid label={`What it calls the ${w("crew")}`} columns={2}
             rows={everyone.map((who) => ({ id: who, label: guildName(who), value: names[who]?.name ?? "", placeholder: guildName(who), emoji: names[who]?.emoji ?? "", emojiPlaceholder: "🙂" }))}
             onChange={(who, p) => { setError(""); setNamed(who, { ...(p.value !== undefined ? { name: p.value } : {}), ...(p.emoji !== undefined ? { emoji: p.emoji } : {}) }); }} />
+        </Field>
+
+        <Field label={<>Velocity's {w("crew")} member</>}
+          hint={<>With the {w("crew")} only while Velocity is on. Leave the name blank and they're the Guild's {guild?.outrider?.name ?? "Outrider"}.</>}>
+          <NameGrid label={`What it calls Velocity's ${w("crew")} member`} columns={2}
+            rows={[{ id: "outrider", label: guild?.outrider?.name ?? "Outrider", value: seventh.name, placeholder: guild?.outrider?.name ?? "Outrider", emoji: seventh.emoji, emojiPlaceholder: "🙂" }]}
+            onChange={(_, p) => { setError(""); setSeventh((s) => ({ ...s, ...(p.value !== undefined ? { name: p.value } : {}), ...(p.emoji !== undefined ? { emoji: p.emoji } : {}) })); }} />
         </Field>
 
         <Field label="Its words" hint="What the page says where the Guild says these. Lowercase; the page capitalises them where it needs to.">

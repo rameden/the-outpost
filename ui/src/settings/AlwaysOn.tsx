@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { cx } from "../utils/format.ts";
+import { cx, takesQuests } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { Toggle } from "../parts/parts.tsx";
@@ -12,7 +12,7 @@ import { complain } from "../components/StatusLine.tsx";
 export function AlwaysOn({ S, skill, refresh }: { S: CampState; skill: Pick<CampState["installedSkills"][number], "owner" | "name" | "alwaysFor">; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const on = skill.alwaysFor ?? [];
-  const who = S.characters.filter((c) => skill.owner === "shared" || c.id === skill.owner);
+  const who = S.characters.filter((c) => takesQuests(c) && (skill.owner === "shared" || c.id === skill.owner));
   if (!who.length) return null;
   const set = async (id: string, yes: boolean) => {
     setBusy(true);

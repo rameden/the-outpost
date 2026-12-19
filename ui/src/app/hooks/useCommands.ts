@@ -29,6 +29,8 @@ export type CommandsFor = {
   project: Project | undefined;
   convRunning: boolean; // the conversation has a run out right now
   adhdOn: boolean; // ADHD-style replies are on (Settings → General): what /adhd on its own switches from
+  velocityOn: boolean; // Velocity is on: what /velocity on its own switches from
+  here: boolean; // the page is open on the outpost's own machine, the only place Velocity is switched
   hasFiles: boolean;
   asks: OpenAsk[];
   needs: Need[];
@@ -42,7 +44,7 @@ export type CommandsFor = {
   setWizard: (w: { ticket?: TicketStart } | null) => void;
 };
 
-export function useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard }: CommandsFor) {
+export function useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn, velocityOn, here, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard }: CommandsFor) {
   const { setSettings, openSettings, setView, setOrbit, setTrail, setTrailPick, setMapFull, openMap, setStandup } = nav;
   const { hasNotes, showNotes, toggleNotes, toggleFiles, toggleTerminal, toggleHistory, toggleFocus, setLayoutEditor, toggleBrowser } = panels;
 
@@ -89,6 +91,18 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
       (e) => tell(store, errorText(e), true));
   };
 
+  // /velocity [on | off]: Velocity, and with it its crew member; on its own it switches it over.
+  // Only on the outpost's own machine (the server refuses it from anywhere else): Velocity works the page in front of you.
+  const velocity = (arg: string) => {
+    const a = arg.trim().toLowerCase();
+    if (a && a !== "on" && a !== "off") return tell(store, "/velocity on, /velocity off, or /velocity on its own to switch.");
+    if (!here) return tell(store, fillWords("Velocity is turned on and off on the {camp}'s own machine: open this page in a browser there."));
+    const on = a ? a === "on" : !velocityOn;
+    api<{ velocity: { crew: { name: string } } }>("/api/velocity/set", { on }).then(
+      (r) => { tell(store, fillWords(on ? `Velocity is on: the ${r.velocity.crew.name} has joined the {crew}.` : `Velocity is off: the ${r.velocity.crew.name} has left the {crew}.`)); refresh(); },
+      (e) => tell(store, errorText(e), true));
+  };
+
   const notesZone = () => { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); };
   const commands: Handlers<"ui"> = {
     help: () => setPalette({ start: "/" }),
@@ -123,6 +137,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     pause: (arg) => void pauseAll(true, arg.trim()),
     resume: () => void pauseAll(false),
     adhd: (arg) => adhd(arg),
+    velocity: (arg) => velocity(arg),
     // A side question: the Side panel opens on this conversation and asks it (feed/Side.tsx).
     btw: (arg) => { if (conversation) openSide(conversation.id, arg); else tell(store, "A side question is about a conversation: open one, or send a message first."); },
     week: (arg) => void weekReview(arg),

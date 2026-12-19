@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { appendLine, readJsonl } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
-import { CREW_IDS } from "../crew/crew.service.js";
+import { CREW_IDS, takesQuests } from "../crew/crew.service.js";
 import { learning } from "../outposts/settings.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { oneLine } from "../../utils/text.js";
@@ -124,7 +124,7 @@ export function reviewPrompt(scope: ReviewScope, already: string[] = []): string
   if (has("propose_skill")) ways.push("propose_skill");
   if (has("read_file")) ways.push("read_file, for files under skills/ only");
   const block =
-    "<skill_proposal>\nowner: " + ["shared", ...CREW_IDS].join(" | ") + "\nname: kebab-case-name\ndescription: one line saying when to use it\ntriggers: two to six short phrases a brief for this work would hold, comma-separated\nreason: one or two sentences for the user\n---\nThe SKILL.md body in Markdown.\n</skill_proposal>";
+    "<skill_proposal>\nowner: " + ["shared", ...CREW_IDS.filter(takesQuests)].join(" | ") + "\nname: kebab-case-name\ndescription: one line saying when to use it\ntriggers: two to six short phrases a brief for this work would hold, comma-separated\nreason: one or two sentences for the user\n---\nThe SKILL.md body in Markdown.\n</skill_proposal>";
   return [
     "[Learning review. This is a side copy of the conversation above, made by Outpost, not a message from the user. " +
       "The work itself carries on elsewhere: do NOT continue it, answer the user, or touch any file.]",

@@ -107,7 +107,7 @@ export type IconName = keyof typeof ICONS;
 
 
 /** The crew colours. Anything else draws in c-other. */
-export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "other";
+export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "outrider" /* App patch (parts-sync.ts): Velocity's crew member */ | "other";
 
 // ---------------------------------------------------------------------------
 // PC-12 Icon

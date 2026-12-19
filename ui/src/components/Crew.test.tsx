@@ -271,3 +271,17 @@ test("toggling between slim and cards slides crew members and the rail, and resp
   }
 });
 
+// Velocity's crew member has no drawing yet: their emoji stands in, in a colour of their own.
+test("while Velocity is on its crew member is in the row, shown by their emoji in their own colour", () => {
+  const outrider = { id: "outrider", name: "Outrider", emoji: "🐎", role: "Works the app for you", model: "claude-haiku-5-5", effort: "", maxTurns: 4, defaultMaxTurns: 4, velocity: true };
+  const on = { ...S, characters: [...S.characters, outrider] } as unknown as CampState;
+  const r = render(<Crew S={on} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
+  const member = screen.getByRole("button", { name: "Open Outrider's page" }).closest(".pc-crewbar__member")!;
+  const picture = member.querySelector(".pc-avatar")!;
+  expect(picture.textContent).toBe("🐎");
+  expect(picture.querySelector(".pc-avatar__mark")).toBeNull();
+  expect(member.closest("[data-crew]")?.getAttribute("data-crew") ?? member.querySelector("[data-crew]")?.getAttribute("data-crew")).toBe("outrider");
+  // Off, the server leaves them out of the crew and the row has nobody of that name.
+  r.rerender(<Crew S={S} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
+  expect(screen.queryByRole("button", { name: "Open Outrider's page" })).toBeNull();
+});

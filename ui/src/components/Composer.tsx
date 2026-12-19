@@ -20,7 +20,7 @@ import { LEFT_OUT, USED, chosenWorkspaces, leftOut, outsideChoice, outsidePick, 
 import { useRepos } from "../hooks/useRepos.ts";
 import { Icon } from "./bits.tsx";
 import { Banner, Button, Composer as ComposerBox, Input, LinkButton, Menu, MenuItem, MenuLabel, Popover, SuggestList, type Crew } from "../parts/parts.tsx";
-import { cx, handleOf, leadName } from "../utils/format.ts";
+import { cx, handleOf, leadName, takesQuests } from "../utils/format.ts";
 import { w, cap, a as an } from "../utils/words.ts";
 import { ChatModel } from "./ChatModel.tsx";
 import { PlanPilot } from "../settings/PlanPilot.tsx";
@@ -388,7 +388,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   // it follows up is with, else the lead. Their connectors' resources are in the attach menu, and
   // their prompts in the / menu.
   const lead = S?.characters[0]?.id;
-  const crew = (id?: string) => (id ? S?.characters.find((c) => c.id === id || handleOf(c) === id)?.id : undefined);
+  const crew = (id?: string) => (id ? S?.characters.find((c) => takesQuests(c) && (c.id === id || handleOf(c) === id))?.id : undefined);
   const toWhom = (said: string) => {
     const at = said.trim().match(/^@(\w+)/)?.[1]?.toLowerCase();
     return crew(at) || crew(followed?.agent) || lead || "quartermaster";
@@ -460,7 +460,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     mentionTimer.current = setTimeout(async () => {
       const q = t.query.toLowerCase();
       const crew: MentionItem[] = t.atStart && !q.includes("/")
-        ? (S?.characters ?? []).filter((c) => c.id.startsWith(q) || c.name.toLowerCase().startsWith(q) || handleOf(c).startsWith(q)).map((c) => ({ value: handleOf(c), label: c.name, hint: "talk directly", crew: c.id }))
+        ? (S?.characters ?? []).filter(takesQuests).filter((c) => c.id.startsWith(q) || c.name.toLowerCase().startsWith(q) || handleOf(c).startsWith(q)).map((c) => ({ value: handleOf(c), label: c.name, hint: "talk directly", crew: c.id }))
         : [];
       let files: string[] = [];
       try { files = (await api<{ files: string[] }>(`/api/files?q=${encodeURIComponent(t.query)}`)).files; } catch { /* just the crew, then */ }

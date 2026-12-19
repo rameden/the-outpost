@@ -2,7 +2,7 @@
 // called them when a line of history was written.
 import { beforeEach, expect, test } from "vitest";
 import { PACKS } from "../../../src/shared/packs.ts";
-import { briefFrom, calledEver, cClass, clock, crewId, crewName, dayLabel, handlesNow, isLead, leadName, nameNow, namesNow, setCrewColors, shown, when } from "./format.ts";
+import { briefFrom, calledEver, cClass, clock, crewId, crewName, dayLabel, handlesNow, isLead, leadName, nameNow, namesNow, setCrewColors, shown, takesQuests, when } from "./format.ts";
 import { setWords } from "./words.ts";
 
 const crewOf = (pack: string) => {
@@ -146,4 +146,20 @@ test("on a weekend, Home calls the latest brief Friday's; an older one goes by i
   expect(briefFrom("2026-11-23", "2026-11-29")).toBe("Monday's brief"); // six days back
   expect(briefFrom("2026-11-20", "2026-11-28")).toBe("the brief from 11/20/2026");
   expect(briefFrom("2026-11-28", "2026-11-28")).toBe("the brief from 11/28/2026");
+});
+
+// Velocity's crew member is with the crew only while Velocity is on, and is never sent a quest.
+test("the Outrider has a colour of their own under every pack's name for them, and is nobody a quest goes to", () => {
+  const outrider = (pack: string) => { const p = PACKS.find((x) => x.id === pack)!; return { id: "outrider", name: p.outrider.name, emoji: p.outrider.emoji, role: "", velocity: true }; };
+  setCrewColors([...crewOf("winter"), outrider("winter")], PACKS);
+  expect(["outrider", "Outrider", "Elf", "Helmsman", "Turbo", "Lab Assistant"].map(cClass)).toEqual(Array(6).fill("c-outrider"));
+  expect(["Outrider", "Anchor", "Elf"].map((n) => crewId(n))).toEqual(Array(3).fill("outrider"));
+  expect([nameNow("Outrider"), nameNow("Helmsman"), isLead("Elf")]).toEqual(["Elf", "Elf", false]);
+  expect(calledEver("outrider")).toEqual([...new Set(PACKS.map((p) => p.outrider.name))]); // the Guild and the starship both say Outrider
+  // The six stay the six: nobody else's names moved.
+  expect(calledEver("wizard")).toHaveLength(12);
+  expect([takesQuests(outrider("winter")), takesQuests({ id: "outrider" }), takesQuests({ id: "scout" }), takesQuests({ id: "cartographer" })]).toEqual([false, false, true, true]);
+  // With Velocity off they're not in the crew, and history that names them keeps its colour.
+  setCrewColors(crewOf("guild"), PACKS);
+  expect([cClass("Outrider"), cClass("Elf")]).toEqual(["c-outrider", "c-outrider"]);
 });

@@ -9,10 +9,14 @@
 // crew.service.ts, which reads and writes the file.
 
 import { OUTPOST } from "../config/outpost.js"; // the packs' places are named for the outpost (read as they're used, so a rename shows at once)
+import { OUTRIDER } from "../config/builtin.js";
 import { oneLine as line, oneWord } from "../utils/text.js";
 
 export const PACK_CREW = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
 export type PackCrewId = (typeof PACK_CREW)[number];
+// Everyone a pack names: the six, and Velocity's crew member, who is with the crew only while
+// Velocity is on and so is kept apart from the six (`outrider`, beside `crew`).
+export const PACK_NAMED = [...PACK_CREW, OUTRIDER] as const;
 
 export type PackWords = {
   crew: string;        // the team
@@ -57,6 +61,7 @@ export type Pack = {
   name: string;
   about: string;                 // one line for the settings row
   crew: Record<PackCrewId, PackName>;   // what each of the six is called
+  outrider: PackName;            // what Velocity's crew member is called, while Velocity is on (not one of the six)
   words: PackWords;
   place: string;                 // "You are the Scout of <place>."
   palette?: string;              // the colours this pack puts on when you choose it (colours you choose afterwards win)
@@ -82,6 +87,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Warden", emoji: "🛡️" },
       wizard: { name: "Wizard", emoji: "🪄", was: ["Test Pilot"] },
     },
+    outrider: { name: "Outrider", emoji: "🐎" },
     words: {
       crew: "crew", quest: "quest", quests: "quests", camp: "camp", expedition: "expedition",
       member: "adventurer", log: "quest log", ready: "The camp is set", close: "break camp", closing: "Breaking camp", back: "returns to camp", depart: "sets out", hq: "mission control",
@@ -100,6 +106,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Security Chief", emoji: "🛡️", short: ["security"] },
       wizard: { name: "Test Pilot", emoji: "🛸", short: ["pilot"] },
     },
+    outrider: { name: "Outrider", emoji: "🎛️" },
     words: {
       crew: "crew", quest: "mission", quests: "missions", camp: "ship", expedition: "voyage",
       member: "officer", log: "ship's log", ready: "All stations ready", close: "power down", closing: "Powering down", back: "returns to the ship", depart: "launches", hq: "the bridge",
@@ -120,6 +127,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Fact Checker", emoji: "✅", short: ["checker"] },
       wizard: { name: "Stringer", emoji: "⚡" },
     },
+    outrider: { name: "Anchor", emoji: "🎙️" },
     words: {
       crew: "staff", quest: "story", quests: "stories", camp: "newsroom", expedition: "assignment",
       member: "staffer", log: "morgue", ready: "The newsroom is open", close: "put the paper to bed", closing: "Putting the paper to bed", back: "files back", depart: "heads out", hq: "the city desk",
@@ -140,6 +148,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Script Supervisor", emoji: "📋", short: ["continuity"] },
       wizard: { name: "Stunt Double", emoji: "🤸", short: ["stunt"] },
     },
+    outrider: { name: "Camera Operator", emoji: "🎥" },
     words: {
       crew: "crew", quest: "scene", quests: "scenes", camp: "studio", expedition: "shoot",
       member: "crew member", log: "shot log", ready: "Places, everyone", close: "call it a wrap", closing: "Calling it a wrap", back: "is back on set", depart: "heads to set", hq: "video village",
@@ -160,6 +169,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Peer Reviewer", emoji: "🧐", short: ["peer"] },
       wizard: { name: "Tinkerer", emoji: "⚗️" },
     },
+    outrider: { name: "Lab Assistant", emoji: "🥼" },
     words: {
       crew: "team", quest: "experiment", quests: "experiments", camp: "lab", expedition: "study",
       member: "researcher", log: "lab notebook", ready: "The lab is open", close: "lock up the lab", closing: "Locking up the lab", back: "is back at the bench", depart: "gets to work", hq: "the lab office",
@@ -180,6 +190,7 @@ export const PACKS: Pack[] = [
       warden: { name: "First Mate", emoji: "⚓", short: ["mate"] },
       wizard: { name: "Powder Monkey", emoji: "🧨", short: ["monkey"] },
     },
+    outrider: { name: "Helmsman", emoji: "☸️" },
     words: {
       crew: "crew", quest: "raid", quests: "raids", camp: "ship", expedition: "voyage",
       member: "hand", log: "ship's log", ready: "All hands aboard", close: "drop anchor", closing: "Dropping anchor", back: "comes back aboard", depart: "sets sail", hq: "the quarterdeck",
@@ -202,6 +213,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Nutcracker", emoji: "💂" },
       wizard: { name: "Sleigh Pilot", emoji: "🛷", short: ["pilot"] },
     },
+    outrider: { name: "Elf", emoji: "🧝" },
     words: {
       crew: "crew", quest: "delivery", quests: "deliveries", camp: "workshop", expedition: "sleigh ride",
       member: "elf", log: "nice list", ready: "The workshop is humming", close: "close the workshop", closing: "Closing the workshop", back: "returns to the workshop", depart: "takes the sleigh", hq: "the North Pole",
@@ -222,6 +234,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Gravekeeper", emoji: "🪦" },
       wizard: { name: "Black Cat", emoji: "🐈‍⬛", short: ["cat"] },
     },
+    outrider: { name: "Poltergeist", emoji: "🕯️" },
     words: {
       crew: "crew", quest: "trick", quests: "tricks", camp: "manor", expedition: "haunting",
       member: "ghoul", log: "grimoire", ready: "The manor is awake", close: "lock the crypt", closing: "Locking the crypt", back: "creeps back to the manor", depart: "slips into the night", hq: "the tower",
@@ -242,6 +255,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Timekeeper", emoji: "⏳" },
       wizard: { name: "Bell Ringer", emoji: "🔔", short: ["ringer"] },
     },
+    outrider: { name: "DJ", emoji: "🎧" },
     words: {
       crew: "crew", quest: "resolution", quests: "resolutions", camp: "party", expedition: "countdown",
       member: "guest", log: "year in review", ready: "The party's started", close: "call it a night", closing: "Calling it a night", back: "comes back to the party", depart: "heads out", hq: "the ballroom",
@@ -262,6 +276,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Weeder", emoji: "🌿" },
       wizard: { name: "Kite Flyer", emoji: "🪁", short: ["kite"] },
     },
+    outrider: { name: "Hare", emoji: "🐇" },
     words: {
       crew: "gardeners", quest: "seedling", quests: "seedlings", camp: "garden", expedition: "planting",
       member: "gardener", log: "garden journal", ready: "The garden is blooming", close: "close the garden gate", closing: "Closing the garden gate", back: "comes back to the garden", depart: "sets off down the path", hq: "the greenhouse",
@@ -282,6 +297,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Owl", emoji: "🦉" },
       wizard: { name: "Leaf Jumper", emoji: "🍂", short: ["jumper"] },
     },
+    outrider: { name: "Sheepdog", emoji: "🐕" },
     words: {
       crew: "farmhands", quest: "chore", quests: "chores", camp: "farm", expedition: "harvest",
       member: "farmhand", log: "almanac", ready: "The barn doors are open", close: "shut the barn", closing: "Shutting the barn", back: "comes back to the barn", depart: "heads into the fields", hq: "the farmhouse",
@@ -304,6 +320,7 @@ export const PACKS: Pack[] = [
       warden: { name: "Referee", emoji: "🏁", short: ["ref"] },
       wizard: { name: "Player Two", emoji: "👾", short: ["p2"] },
     },
+    outrider: { name: "Turbo", emoji: "🏎️" },
     words: {
       crew: "players", quest: "level", quests: "levels", camp: "arcade", expedition: "playthrough",
       member: "player", log: "high score table", ready: "Player one, ready", close: "close the arcade", closing: "Closing the arcade", back: "returns to the arcade", depart: "presses start", hq: "the control panel",
@@ -331,12 +348,16 @@ export function nameAliases(c: PackName): string[] {
   const said = c.name.toLowerCase();
   return [...new Set([said, said.replace(/[^a-z0-9]/g, ""), ...(c.short ?? [])])];
 }
-export const packAliases = (id: PackCrewId, pack: Pack): string[] => nameAliases(pack.crew[id]);
+// What a pack calls one of the camp's own: one of the six, or Velocity's crew member.
+export const packName = (id: string, pack: Pack): PackName | undefined => (id === OUTRIDER ? pack.outrider : (pack.crew as Record<string, PackName>)[id]);
+export const packAliases = (id: string, pack: Pack): string[] => { const c = packName(id, pack); return c ? nameAliases(c) : []; };
 
 // ---------- Packs of your own ----------
 // What was typed in the dialog, or written by hand in camp/packs.json.
 // (extras: where a pack written before the Test Pilot was one of the six named them, under their handle.)
-export type PackInput = { id?: unknown; name?: unknown; about?: unknown; crew?: unknown; extras?: unknown; words?: unknown; place?: unknown; palette?: unknown };
+// (outrider: Velocity's crew member, { name, emoji, short }. A pack that leaves them out, as every pack
+// from before Velocity does, gets the Guild's name for them.)
+export type PackInput = { id?: unknown; name?: unknown; about?: unknown; crew?: unknown; outrider?: unknown; extras?: unknown; words?: unknown; place?: unknown; palette?: unknown };
 // A name that's spoken for outside the packs: one of the six's own handles, someone you added,
 // a reserved word. id: whose it is ("" for nobody's). why: the rest of the sentence, given the
 // handle, e.g. "@dev already finds the Artificer".
@@ -352,8 +373,8 @@ const WORDS: [Exclude<keyof PackWords, keyof PackPhrases>, string][] = [["crew",
 // alone (how the page files a colour under it, so "Agent 7" and "Agent 8" would be one name there).
 const formsOf = (c: PackName) => [...new Set([...nameAliases(c), letters(c.name)])].filter(Boolean);
 // What the camp calls someone when it has to say who it means: their Guild name.
-const guildSays = (who: string) => { const c = (PACKS[0].crew as Record<string, PackName>)[who]; return c ? `the ${c.name}` : `@${who}`; };
-const everyoneIn = (p: Pack): [string, PackName][] => Object.entries(p.crew);
+const guildSays = (who: string) => { const c = packName(who, PACKS[0]); return c ? `the ${c.name}` : `@${who}`; };
+const everyoneIn = (p: Pick<Pack, "crew" | "outrider">): [string, PackName][] => [...Object.entries(p.crew), [OUTRIDER, p.outrider]];
 
 // Who each name belongs to already: form → whose, and how to say so.
 function spokenFor(packs: Pack[], taken: Taken[]) {
@@ -405,11 +426,13 @@ export function packFrom(input: PackInput, opts: { packs: Pack[]; taken?: Taken[
   const before = obj(obj(raw.extras).wizard);
   if (!line(obj(given.wizard).name, 24)) given.wizard = line(before.name, 24) ? before : guild.crew.wizard;
   const crew = Object.fromEntries(PACK_CREW.map((who) => [who, nameFrom(given[who], guildSays(who), guild.crew[who].emoji)])) as Record<PackCrewId, PackName>;
+  // Velocity's crew member: the name given, or else the Guild's, so a pack from before Velocity still reads.
+  const outrider = nameFrom(line(obj(raw.outrider).name, 24) ? raw.outrider : guild.outrider, guildSays(OUTRIDER), guild.outrider.emoji);
 
   // No name, run-together name or short handle may find two crew members: not in this pack, not
   // across packs, and never one that someone you added already has.
   const claims = spokenFor(beside, opts.taken ?? []);
-  const mine = { id, name, about: "", crew, words: guild.words, place: "" };
+  const mine = { id, name, about: "", crew, outrider, words: guild.words, place: "" };
   for (const [who, c] of everyoneIn(mine)) {
     for (const f of formsOf(c)) {
       const has = claims.get(f);
@@ -436,6 +459,7 @@ export function packFrom(input: PackInput, opts: { packs: Pack[]; taken?: Taken[
     id, name,
     about: line(raw.about, 80) || "A pack of your own.",
     crew,
+    outrider,
     words,
     place: line(raw.place, 60) || `the ${OUTPOST.name} ${words.camp}`,
     ...(palette && palette !== "camp" ? { palette } : {}),
