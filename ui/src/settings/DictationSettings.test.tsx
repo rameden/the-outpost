@@ -5,9 +5,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DictationSettings } from "./DictationSettings.tsx";
 import { VoicePage } from "./VoicePage.tsx";
-import { NO_KEY, READY, WHERE, fakeEar, three } from "../services/dictation.fixtures.ts";
+import { LIVE, NO_KEY, READY, WHERE, fakeEar, three } from "../services/dictation.fixtures.ts";
 import { DICTATE_DEFAULT, dictateKey, matches } from "../config/shortcuts.ts";
-import { dictateMode } from "../stores/prefs.store.ts";
+import { dictateLive, dictateMode } from "../stores/prefs.store.ts";
 import * as bus from "../services/bus.service.ts";
 import type { CampState } from "../types/camp.ts";
 
@@ -107,6 +107,43 @@ test("hold to talk is how it starts, and tap is kept once chosen", async () => {
   expect(dictateMode.get()).toBe("tap");
   expect(localStorage.getItem("camp-dictate-mode")).toBe("tap");
   expect(screen.getByText(/in the message box, or press its mic button, and talk/).textContent).toMatch(/^Press Ctrl\+Shift\+Space in the message box/);
+});
+
+test("words as you speak: a switch, on to begin with, with its cost in a line, kept in this browser", async () => {
+  ear.state = LIVE;
+  render(<DictationSettings />);
+  await who();
+  const row = screen.getByRole("group", { name: "Words as you speak" });
+  expect(row.textContent).toContain("On a billed Gemini project this costs about twice what a clip does.");
+  const on = within(row).getByRole("checkbox") as HTMLInputElement;
+  expect(on.checked).toBe(true);
+  expect(dictateLive.get()).toBe(true);
+  fireEvent.click(on);
+  expect(on.checked).toBe(false);
+  expect(dictateLive.get()).toBe(false);
+  expect(localStorage.getItem("camp-dictate-live")).toBe("0");
+  expect(within(row).getByText("Off")).toBeTruthy();
+});
+
+test("words as you speak isn't offered where the chosen provider has none: another provider, an older server", async () => {
+  ear.state = { ...three("elevenlabs"), live: false };
+  render(<DictationSettings />);
+  await who();
+  expect(screen.queryByRole("group", { name: "Words as you speak" })).toBeNull();
+  cleanup();
+  ear.state = three(); // a server from before live words says nothing of them
+  render(<DictationSettings />);
+  await who();
+  expect(screen.queryByRole("group", { name: "Words as you speak" })).toBeNull();
+  // Choosing the provider that has them brings the switch in.
+  cleanup();
+  ear.state = { ...three("elevenlabs"), live: false };
+  const set = ear.answer;
+  ear.answer = (url, init) => { const r = set(url, init); if (url === "/api/listen/set") ear.state = { ...ear.state, live: ear.state.provider === "gemini" }; return r; };
+  render(<DictationSettings />);
+  await who();
+  fireEvent.click(card("Gemini"));
+  await waitFor(() => expect(card("Gemini").checked).toBe(true));
 });
 
 test("the key is changed by pressing the new one, and there's a way back to the default", async () => {

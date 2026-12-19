@@ -5,27 +5,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DictationSettings } from "./DictationSettings.tsx";
-import { three } from "../services/dictation.fixtures.ts";
+import { MACHINE_WHERE, MODELS, machine, three, withMachine } from "../services/dictation.fixtures.ts";
 import type { ListenState } from "../services/dictation.service.ts";
 import type { ListenMachine } from "../services/listenmachine.service.ts";
 
-const WHERE = "Your voice stays on this machine: the model runs here, and nothing is sent anywhere.";
-const MODELS: ListenMachine["models"] = [
-  { id: "moonshine-base", name: "Moonshine base", about: "Quick, and good for most dictation.", bytes: 286_929_760, fetched: false, words: false },
-  { id: "moonshine-tiny", name: "Moonshine tiny", about: "The lightest.", bytes: 123_967_539, fetched: false, words: false },
-  { id: "parakeet", name: "Parakeet", about: "The most accurate.", bytes: 661_288_526, fetched: false, words: true },
-];
-function machine(over: Partial<ListenMachine> = {}): ListenMachine {
-  return { ready: false, reason: "Download Moonshine base in Settings → Voice to dictate on this machine.", state: "missing", model: "moonshine-base", models: MODELS.map((m) => ({ ...m })), language: "en", languages: "English only for now.", where: WHERE, ...over };
-}
+const WHERE = MACHINE_WHERE;
 // The camp's state: the three providers, and the machine (chosen when onMachine).
-function ear(m: ListenMachine | undefined, onMachine = false): ListenState {
-  const base = three("gemini");
-  if (!m) return base;
-  return onMachine
-    ? { ...base, ready: m.ready, engine: "machine", provider: "machine", providerName: "this machine", ...(m.reason ? { reason: m.reason } : { reason: undefined }), where: WHERE, machine: m }
-    : { ...base, machine: m };
-}
+const ear = (m: ListenMachine | undefined, onMachine = false): ListenState => (m ? withMachine(three("gemini"), m, onMachine) : three("gemini"));
 
 let state: ListenState;
 let sent: { url: string; body: unknown }[];

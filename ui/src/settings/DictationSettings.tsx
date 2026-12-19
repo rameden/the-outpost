@@ -1,20 +1,20 @@
 // Settings → Voice, the Dictation half (under reading aloud): which speech provider hears you, or
 // a model on this machine (which one, its size, its download and removing it), with the line on
-// where your voice goes; whether the key is held or tapped; and the key itself, set by pressing
-// the new one.
+// where your voice goes; whether words show as you speak, where the chosen provider can do that;
+// whether the key is held or tapped; and the key itself, set by pressing the new one.
 //
 // Who hears you is the outpost's choice, kept by its server (services/dictation.service.ts asks
 // and sets it; services/listenmachine.service.ts fetches and removes the machine's models). Hold
-// or tap and the key are this browser's (stores/prefs.store.ts).
+// or tap, words as you speak and the key are this browser's (stores/prefs.store.ts).
 
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { Banner, Button, Choices, Kbd, KeyCapture, LinkButton, Progress, Segmented, SettingRow, SettingsNote, SettingsSub, Spinner } from "../parts/parts.tsx";
+import { Banner, Button, Choices, Kbd, KeyCapture, LinkButton, Progress, Segmented, SettingRow, SettingsNote, SettingsSub, Spinner, Toggle } from "../parts/parts.tsx";
 import { bindingOf, captureKeys, keyTrouble, onMac, setDictateKey, useDictateKey } from "../config/shortcuts.ts";
 import { errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { chooseProvider, chosenOf, listenState, providersOf, whereOf, type ListenState } from "../services/dictation.service.ts";
 import { chooseMachineModel, fetchMachineModel, removeMachineModel, sizeText, type ListenMachine } from "../services/listenmachine.service.ts";
-import { dictateMode } from "../stores/prefs.store.ts";
+import { dictateLive, dictateMode } from "../stores/prefs.store.ts";
 import { outpostName } from "../config/outpost.ts";
 
 export function DictationSettings() {
@@ -23,6 +23,7 @@ export function DictationSettings() {
   const [choosing, setChoosing] = useState(false);
   const [refused, setRefused] = useState("");
   const key = useDictateKey();
+  const live = dictateLive.use();
   useEffect(() => {
     let on = true;
     listenState().then((s) => { if (on) setEar(s); }, (e) => { if (on) setError(errorText(e)); });
@@ -93,6 +94,14 @@ export function DictationSettings() {
         </SettingRow>
       )}
       {onMachine && machine && <MachineModel machine={machine} onState={setEar} />}
+      {/* Only where the chosen provider has live words: with any other, a clip is all there is. */}
+      {ear?.live === true && (
+        <SettingRow label="Words as you speak" help="Your words show dimmed in the box while you talk, and firm up when you let go.">
+          <Toggle kind="switch" label={live ? "On" : "Off"} checked={live} onChange={(ev) => dictateLive.set(ev.target.checked)} />
+          {/* What it costs, in full: never folded behind More. */}
+          <SettingsNote>On a billed {chosen!.name} project this costs about twice what a clip does. Off, one clip goes when you let go.</SettingsNote>
+        </SettingRow>
+      )}
       <SettingRow label="Hold or tap" help="Hold the key while you talk, or tap it once to start and again to stop.">
         <Segmented label="Hold the key, or tap it" value={dictateMode.use()} onChange={(v) => dictateMode.set(v)}
           options={[{ value: "hold", label: "Hold to talk" }, { value: "tap", label: "Tap to start and stop" }]} />

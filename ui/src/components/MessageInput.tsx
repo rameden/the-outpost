@@ -24,6 +24,10 @@ export type MessageInputHandle = {
   setSelectionRange: (start: number, end: number) => void;
   focus: () => void;
   insert: (text: string) => void;  // at the cursor, replacing what's selected
+  // Dictation's words so far, shown dimmed where they'd land: `show` is given the text before and
+  // after that spot and answers what to show (null puts them away). at: the spot, when it isn't
+  // the box's own cursor (you've left the box). They're never part of the message: see ghost() below.
+  hear: (show: ((before: string, after: string) => string) | null, at?: [number, number]) => void;
   inCode: () => boolean;           // the cursor is inside a code block
   // Enter, when the cursor is inside a code block: a new line of code (and the block's closing
   // line, if it has none yet). Says whether it was: false means Enter is still yours to handle.
@@ -122,6 +126,45 @@ export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, pla
   const text = () => next.current?.text ?? now.current.value;
   const selection = (): Range2 => next.current?.sel ?? (root.current && readSelection(root.current)) ?? [text().length, text().length];
 
+  // Dictation's words so far (hear): drawn dimmed at the cursor, where they'll land, and no part of
+  // the message. The box holds only an empty marker there, and the stylesheet draws the words from
+  // the marker's attribute (.mi-heard), so there is no text of theirs in the box: nothing here that
+  // counts characters, reads the box back, places the cursor or remembers a step to undo can see
+  // them, and they can't be selected, copied, sent or kept as a draft. The marker goes with every
+  // redraw (the box is drawn from the text alone) and is put back after it.
+  const heard = useRef<{ show: (before: string, after: string) => string; at?: Range2 } | null>(null);
+  function ghost() {
+    const el = root.current;
+    if (!el || composing.current) return; // an input method is writing in the box: it's left alone
+    let tag = el.querySelector<HTMLElement>(".mi-heard");
+    const drop = () => { const line = tag?.parentNode; tag?.remove(); line?.normalize(); tag = null; };
+    const h = heard.current, t = text();
+    if (!h) return drop();
+    const spot = h.at ?? next.current?.sel ?? readSelection(el) ?? [t.length, t.length];
+    const a = Math.min(spot[0], t.length), b = Math.min(spot[1], t.length);
+    const words = h.show(t.slice(0, a), t.slice(b));
+    if (!words) return drop();
+    // It stays where it is while something is selected (a drag under way isn't disturbed), and
+    // otherwise follows the cursor.
+    if (tag && a === b && offsetOf(el, tag, 0) !== b) drop();
+    if (!tag) {
+      tag = document.createElement("span");
+      tag.className = "mi-heard";
+      tag.setAttribute("aria-hidden", "true");
+      const [node, offset] = pointAt(el, b);
+      if (node.nodeType !== 3) node.insertBefore(tag, node.childNodes[offset] ?? null);
+      else if (offset === 0) {
+        // The start of a line: the marker goes before its text, and a cursor that sat there is
+        // kept on the near side of it, so the words show after the cursor here as anywhere.
+        const s = getSelection(), line = node.parentNode!, was = !!s && s.isCollapsed && s.focusNode === node && s.focusOffset === 0;
+        line.insertBefore(tag, node);
+        if (was) { const i = [...line.childNodes].indexOf(tag); s!.setBaseAndExtent(line, i, line, i); }
+      }
+      else node.parentNode!.insertBefore(tag, offset < (node as Text).data.length ? (node as Text).splitText(offset) : node.nextSibling);
+    }
+    if (tag.dataset.heard !== words) tag.dataset.heard = words;
+  }
+
   // Make an edit: remember it (for undo), send the text up, and put the cursor where it belongs
   // once the box has been drawn again. typing: a run of single characters undoes as one.
   function apply(e: Edit, typing = false) {
@@ -143,9 +186,10 @@ export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, pla
       if (drawn.current !== to) { el.innerHTML = highlight(to); el.toggleAttribute("data-empty", !to); drawn.current = to; }
       select(el, sel);
     }
-    if (to === now.current.value) { next.current = null; return; }
-    next.current = { text: to, sel };
-    now.current.onChange(to);
+    const same = to === now.current.value;
+    next.current = same ? null : { text: to, sel };
+    ghost(); // (after the text and the cursor are the new ones: it's placed by them)
+    if (!same) now.current.onChange(to);
   }
   function step(by: -1 | 1) {
     const h = past.current, to = h.list[h.at + by];
@@ -178,6 +222,7 @@ export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, pla
     if (h.list[h.at].text !== value) { h.list.splice(h.at + 1, Infinity, { text: value, sel: [value.length, value.length] }); h.at = h.list.length - 1; h.stamp = 0; }
     if (keep) select(el, [Math.min(keep[0], value.length), Math.min(keep[1], value.length)]);
     else if (had) select(el, [value.length, value.length]);
+    ghost();
   });
 
   // What the browser is about to do to the box, done to the text instead.
@@ -214,12 +259,12 @@ export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, pla
       if (got === text() && drawn.current === got) return;
       const at = readSelection(el) ?? [got.length, got.length];
       drawn.current = null; // the box is no longer as it was drawn
-      if (got === now.current.value) { el.innerHTML = highlight(got); drawn.current = got; select(el, at); return; }
+      if (got === now.current.value) { el.innerHTML = highlight(got); drawn.current = got; select(el, at); ghost(); return; }
       apply({ text: got, start: at[0], end: at[1] });
     };
     const start = () => { composing.current = true; };
-    const end = () => { composing.current = false; sync(); };
-    const moved = () => { if (!composing.current) mark(el); }; // the cursor went somewhere: show or put away the ``` lines
+    const end = () => { composing.current = false; sync(); ghost(); };
+    const moved = () => { if (!composing.current) { mark(el); ghost(); } }; // the cursor went somewhere: show or put away the ``` lines, and dictation's words so far go with it
     document.addEventListener("selectionchange", moved);
     el.addEventListener("beforeinput", before);
     el.addEventListener("input", sync);
@@ -271,6 +316,7 @@ export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, pla
       if (!had) select(el, [text().length, text().length]); // never been in the box: start at the end, not the top
     },
     insert: (data) => insert(data),
+    hear: (show, at) => { heard.current = show ? { show, at } : null; ghost(); },
     inCode: () => insideFence(text(), selection()[0]),
     enterInCode: () => {
       const [a, b] = selection(), t = text();

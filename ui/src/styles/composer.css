@@ -9,6 +9,9 @@
 .mi[data-empty][data-hint]::before { right: 64px; color: var(--muted); }
 .mi[data-empty][data-hint]::after { content: attr(data-hint); position: absolute; right: 14px; top: 14px; padding: 0 5px; border: var(--stroke-hair) solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--muted); font: 12px/16px var(--mono); pointer-events: none; } /* the key, drawn as the catalog's Kbd */
 .mi-line { display: block; }
+/* Dictation's words so far, dimmed where they'll land (MessageInput's ghost). The marker is empty: the words are drawn from its attribute, so they're no part of the box's text, and the cursor, a selection and a copy pass them by. The second `content` gives them no words of their own for a screen reader, which is told that the box is listening; a browser without it keeps the first. */
+.mi-heard::after { content: attr(data-heard); content: attr(data-heard) / ""; color: var(--muted); opacity: .75; }
+.mi[data-empty]:has(.mi-heard)::before, .mi[data-empty]:has(.mi-heard)::after { content: none; }
 .mi-dim { color: var(--faint); }
 .mi-hide { display: none; } /* a marker that has taken effect: still in the text, out of sight */
 .mi-code { padding: 1px 4px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--surface-2); font-size: .88em; }

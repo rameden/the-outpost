@@ -266,3 +266,81 @@ test("the down arrow leaves a block that ends the message", () => {
   expect(h().selectionStart).toBe(15);
   expect(h().inCode()).toBe(false);
 });
+
+// ---------- Dictation's words so far (hear) ----------
+
+// The words are drawn by the stylesheet from an empty marker's attribute, so there's no text of
+// theirs in the box. What's shown is the marker's attribute; where it is, the characters before it.
+const heardIn = (box: HTMLElement) => box.querySelector<HTMLElement>(".mi-heard");
+const before = (box: HTMLElement) => { const r = document.createRange(); r.setStart(box, 0); r.setEnd(heardIn(box)!, 0); return r.toString(); };
+const said = (words: string) => (a: string, b: string) => `${a && !a.endsWith(" ") ? " " : ""}${words}${b && !b.startsWith(" ") ? " " : ""}`;
+
+test("words being heard show at the cursor and are no part of the text, the cursor or the steps to undo", () => {
+  const { box, h, type, at, key } = setup("Ship today");
+  at(4);
+  act(() => h().hear(said("it")));
+  expect(heardIn(box)!.dataset.heard).toBe(" it");    // fitted to what's either side of the spot: "Ship" and " today"
+  expect(heardIn(box)!.textContent).toBe("");         // the marker is empty
+  expect(heardIn(box)!.getAttribute("aria-hidden")).toBe("true");
+  expect(before(box)).toBe("Ship");
+  expect(box.textContent).toBe("Ship today");
+  expect(h().value).toBe("Ship today");
+  expect([h().selectionStart, h().selectionEnd]).toEqual([4, 4]); // the cursor is where it was
+  act(() => h().hear(said("it out")));                // the next words replace them
+  expect(box.querySelectorAll(".mi-heard").length).toBe(1);
+  expect(heardIn(box)!.dataset.heard).toBe(" it out");
+  // Typing carries on beside them: the box is drawn again from the text, and they're put back at the cursor.
+  type("!");
+  expect(h().value).toBe("Ship! today");
+  expect(box.textContent).toBe("Ship! today");
+  expect(before(box)).toBe("Ship!");
+  expect(h().selectionStart).toBe(5);
+  key("z");
+  expect(h().value).toBe("Ship today");               // undo takes back the typing, and only that
+  expect(heardIn(box)!.dataset.heard).toBe(" it out");
+  expect(before(box)).toBe("Ship today");             // (undo put the cursor back at the end, and they follow it)
+  at(4);
+  act(() => h().hear(said("it out")));
+  expect(before(box)).toBe("Ship");
+  act(() => h().hear(null));
+  expect(heardIn(box)).toBeNull();
+  expect(box.textContent).toBe("Ship today");
+  expect([h().selectionStart, h().selectionEnd]).toEqual([4, 4]);
+  // Put away, the box is as it was: typing goes where the cursor is.
+  type("s");
+  expect(h().value).toBe("Ships today");
+});
+
+test("words being heard: in an empty box, after a selection, and where the cursor was once you've left the box", () => {
+  const { box, h } = setup();
+  act(() => h().hear(said("hello")));
+  expect(heardIn(box)!.dataset.heard).toBe("hello");
+  expect(box.hasAttribute("data-empty")).toBe(true);  // still empty: there's nothing to send
+  expect(h().value).toBe("");
+  act(() => h().hear(null));
+
+  const two = setup("one two three");
+  two.at(4, 7);                                       // "two" is selected: the words will take its place
+  act(() => two.h().hear(said("2")));
+  expect(before(two.box)).toBe("one two");
+  expect(heardIn(two.box)!.dataset.heard).toBe("2");  // fitted to "one " before and " three" after
+  expect([two.h().selectionStart, two.h().selectionEnd]).toEqual([4, 7]);
+  // You've left the box: the caller says where the cursor was.
+  act(() => two.h().hear(said("2"), [13, 13]));
+  expect(before(two.box)).toBe("one two three");
+  expect(heardIn(two.box)!.dataset.heard).toBe(" 2");
+});
+
+test("words being heard stay out of a message with markers out of sight and more than one line", () => {
+  const { box, h, at, type } = setup("use `npm`\nthen **ship**");
+  at(9);                                              // after the closing tick, at the end of the first line
+  act(() => h().hear(said("run build")));
+  expect(before(box)).toBe("use `npm`");
+  expect(h().value).toBe("use `npm`\nthen **ship**");
+  at(h().value.length);
+  act(() => h().hear(said("now")));
+  expect(before(box)).toBe("use `npm`\nthen **ship**");
+  type("!");
+  expect(h().value).toBe("use `npm`\nthen **ship**!");
+  expect(box.querySelectorAll(".mi-heard").length).toBe(1);
+});

@@ -11,6 +11,13 @@
 // One listen at a time. What the message box shows of it is dictation() below; the words go to
 // whoever started the listen (start's `into`), who puts them at the cursor (components/Dictate.tsx).
 //
+// Live words: where the camp's provider has a live service (its state says `live`) and Settings →
+// Voice hasn't turned them off, the sound also goes to the camp as it's spoken, a tenth of a second
+// at a time, and the words so far come back on an event stream (heard() below: the box shows them
+// dimmed). Letting go asks for the final text, which goes in as a clip's would. The page keeps its
+// own copy of the sound all the while, so a live listen that can't start, or fails before a word
+// has shown, goes as a clip instead and nothing is lost.
+//
 // Who hears you is the camp's choice of speech provider (Gemini, ElevenLabs, OpenAI), made in
 // Settings → Voice (settings/DictationSettings.tsx) or in the setup the box shows when the chosen
 // one has no key. The camp says which it holds a key for; the page never sees a key.
@@ -20,50 +27,113 @@ import { ApiError, TOKEN, errorText, signOut, storeGet, storeSet } from "./api.s
 import { player } from "./readaloud.service.ts";
 import { inDesktopApp } from "./desktop.service.ts";
 import { dictateLabel, onMac } from "../config/shortcuts.ts";
-import type { ListenMachine } from "./listenmachine.service.ts";
+import { dictateLive } from "../stores/prefs.store.ts";
+import { fetchMachineModel, type ListenMachine } from "./listenmachine.service.ts";
 
 export const RATE = 16_000;       // what the camp is sent, always
 export const MAX_SECONDS = 300;   // a listen ends by itself here: about 9.6 MB, the most the page sends
 const MIN_SECONDS = 0.2;          // a tap of the key: too short to hold a word, so it isn't sent
 const SEND_TIMEOUT_MS = 60_000;
 const STATE_TIMEOUT_MS = 10_000;
+const FINAL_TIMEOUT_MS = 20_000;  // a live listen's final text: the camp gives its provider 8 s, then answers either way
+export const PIECE = RATE / 10;   // live sound goes a tenth of a second at a time: 1,600 samples, 3,200 bytes
 
 // ---------- The sound, as pure functions ----------
 
 const ZEROS = 8; // how far the filter reaches, in its own zero crossings each side
 
-// Samples at one rate, as samples at another. Going down, what's above the new rate's reach is
-// filtered out first (a windowed sinc), so it doesn't fold back into the speech as noise.
-export function resample(samples: Float32Array, from: number, to: number = RATE): Float32Array {
-  from = Math.round(from);
-  if (!samples.length || from === to || !(from > 0)) return Float32Array.from(samples);
+// The filter that takes samples at one rate to another. Going down, what's above the new rate's
+// reach is filtered out first (a windowed sinc), so it doesn't fold back into the speech as noise.
+// make: output samples `first` on, `count` of them, from `samples`, which is the recording from its
+// `base`th sample on. Where the filter reaches past either end of the recording there is silence.
+function filter(from: number, to: number) {
   const cut = from > to ? (to / from) * 0.95 : 1;   // the pass band, as a share of the input's
   const half = Math.ceil(ZEROS / cut);              // input samples the filter spans each side
-  const out = new Float32Array(Math.floor((samples.length * to) / from));
   // Output sample i sits at i × from / to in the input: a whole sample plus a fraction. Only a few
   // fractions ever come up (one for 48 → 16 kHz, 160 for 44.1 → 16), so each one's weights are worked out once.
   const weights = new Map<number, Float32Array>();
-  for (let i = 0; i < out.length; i++) {
-    const whole = Math.floor((i * from) / to), part = (i * from) % to;
-    let k = weights.get(part);
-    if (!k) {
-      k = new Float32Array(2 * half);
-      let sum = 0;
-      for (let n = 0; n < k.length; n++) {
-        const d = n - half + 1 - part / to; // how far this input sample is from the spot
-        const x = Math.PI * d * cut;
-        k[n] = (x === 0 ? 1 : Math.sin(x) / x) * (0.5 + 0.5 * Math.cos((Math.PI * d) / half));
-        sum += k[n];
+  const make = (samples: Float32Array, base: number, first: number, count: number): Float32Array => {
+    const out = new Float32Array(count);
+    for (let o = 0; o < count; o++) {
+      const i = first + o, whole = Math.floor((i * from) / to), part = (i * from) % to;
+      let k = weights.get(part);
+      if (!k) {
+        k = new Float32Array(2 * half);
+        let sum = 0;
+        for (let n = 0; n < k.length; n++) {
+          const d = n - half + 1 - part / to; // how far this input sample is from the spot
+          const x = Math.PI * d * cut;
+          k[n] = (x === 0 ? 1 : Math.sin(x) / x) * (0.5 + 0.5 * Math.cos((Math.PI * d) / half));
+          sum += k[n];
+        }
+        for (let n = 0; n < k.length; n++) k[n] /= sum;
+        weights.set(part, k);
       }
-      for (let n = 0; n < k.length; n++) k[n] /= sum;
-      weights.set(part, k);
+      const at = whole - half + 1 - base; // where the filter's first weight falls in `samples`
+      let v = 0;
+      for (let n = Math.max(0, -at); n < k.length && at + n < samples.length; n++) v += samples[at + n] * k[n];
+      out[o] = v;
     }
-    const first = whole - half + 1;
-    let v = 0;
-    for (let n = Math.max(0, -first); n < k.length && first + n < samples.length; n++) v += samples[first + n] * k[n];
-    out[i] = v;
+    return out;
+  };
+  return { half, make };
+}
+
+// Samples at one rate, as samples at another.
+export function resample(samples: Float32Array, from: number, to: number = RATE): Float32Array {
+  from = Math.round(from);
+  if (!samples.length || from === to || !(from > 0)) return Float32Array.from(samples);
+  return filter(from, to).make(samples, 0, 0, Math.floor((samples.length * to) / from));
+}
+
+// The same, a piece at a time while the sound is still coming in (live words). give: a stretch at
+// the microphone's rate in, the pieces that are now whole out (`size` samples each at the new
+// rate). rest: what's left when the sound has ended. End to end, the pieces are sample for sample
+// what resample() makes of the whole recording, so nothing is heard at the joins.
+export function pieces(from: number, to: number = RATE, size: number = PIECE) {
+  from = Math.round(from);
+  const f = from === to || !(from > 0) ? null : filter(from, to);
+  let held = new Float32Array(0), base = 0; // the input still needed, and where in the recording it starts
+  let got = 0, made = 0;                    // input samples taken, output samples given
+  const spot = (i: number) => (f ? Math.floor((i * from) / to) : i); // the input sample an output sample sits at
+  const cut = (count: number) => {
+    const out = f ? f.make(held, base, made, count) : held.slice(made - base, made - base + count);
+    made += count;
+    const keep = Math.max(base, f ? spot(made) - f.half + 1 : made); // the first input the next piece reaches for
+    if (keep > base) { held = held.slice(keep - base); base = keep; }
+    return out;
+  };
+  return {
+    give(part: Float32Array): Float32Array[] {
+      const all = new Float32Array(held.length + part.length);
+      all.set(held);
+      all.set(part, held.length);
+      held = all;
+      got += part.length;
+      const out: Float32Array[] = [];
+      // A piece is whole once the last input its last sample reaches for is in.
+      while (got > spot(made + size - 1) + (f ? f.half : 0)) out.push(cut(size));
+      return out;
+    },
+    rest(): Float32Array | null {
+      const left = (f ? Math.floor((got * to) / from) : got) - made;
+      return left > 0 ? cut(left) : null;
+    },
+  };
+}
+
+// Samples (-1 to 1) as 16-bit PCM, low byte first, written into a file from `at` on.
+function pcmInto(v: DataView, at: number, samples: Float32Array) {
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(at + i * 2, Math.round(s < 0 ? s * 0x8000 : s * 0x7fff), true);
   }
-  return out;
+}
+// A piece of live sound as the camp takes it: the samples alone, no header.
+export function pcm(samples: Float32Array): ArrayBuffer {
+  const bytes = new ArrayBuffer(samples.length * 2);
+  pcmInto(new DataView(bytes), 0, samples);
+  return bytes;
 }
 
 // Samples (-1 to 1) as a WAV file: a 44-byte header, then 16-bit PCM, one channel.
@@ -80,10 +150,7 @@ export function wav(samples: Float32Array, rate: number = RATE): ArrayBuffer {
   v.setUint16(32, 2, true);          // bytes a sample
   v.setUint16(34, 16, true);         // bits a sample
   word(36, "data"); v.setUint32(40, bytes, true);
-  for (let i = 0; i < samples.length; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    v.setInt16(44 + i * 2, Math.round(s < 0 ? s * 0x8000 : s * 0x7fff), true);
-  }
+  pcmInto(v, 44, samples);
   return file;
 }
 
@@ -118,7 +185,9 @@ export type ListenProvider = { id: string; name: string; ready: boolean; reason?
 // `where` nor `providers`: it's taken as having the one provider it names (providersOf).
 // machine: the model on this machine, from a camp that has one (with it chosen, engine is "machine"
 // and provider "machine", named "this machine").
-export type ListenState = { ready: boolean; engine?: string; provider?: string; providerName?: string; reason?: string; where?: string; providers?: ListenProvider[]; machine?: ListenMachine };
+// live: the chosen provider has words as you speak, and the camp has the routes for them. A camp
+// from before them, a provider without them and the model on this machine all leave it out or false.
+export type ListenState = { ready: boolean; engine?: string; provider?: string; providerName?: string; reason?: string; where?: string; providers?: ListenProvider[]; machine?: ListenMachine; live?: boolean };
 
 // The chosen provider, as one of them.
 export function chosenOf(s: ListenState): ListenProvider {
@@ -141,24 +210,76 @@ const TOO_LONG = "That was too long to send in one go. Try a shorter stretch.";
 const NO_EAR = "This outpost can't take dictation yet: its server is older than this page. Update it, then try again.";
 const LATE = "The outpost didn't answer in time. Try again.";
 const NO_CHOICE = "This outpost can't change who hears you yet: its server is older than this page. Update it, then try again.";
+const NO_LISTEN = "The outpost has no such listen any more.";
+const LEFT = "The outpost stopped listening: no sound reached it for a few seconds.";
+const LOST = "The outpost stopped answering while it listened.";
+const NOT_KEPT = "The words heard so far weren't kept.";
 
-// Every call to the camp's ear goes through here, so the three routes, what's sent and how an
-// answer or a refusal is read are in one place. With a clip: POST /api/listen/clip (a WAV file; the
-// answer is { text }, empty for silence). With a provider: POST /api/listen/set (the answer is
-// { ok, listen }, the state as it is now). With neither: GET /api/listen/state.
+// An answer from the camp's ear, read: its JSON, or its refusal as a line (the camp's own, or
+// `missing` for a route it doesn't have).
+async function answer<T>(r: Response, missing: string): Promise<T> {
+  const text = await r.text();
+  let j: { error?: string } = {};
+  try { if (text) j = JSON.parse(text); } catch { /* not JSON: its status says what there is to say */ }
+  if (r.status === 401 && TOKEN) signOut();
+  if (!r.ok) throw new ApiError(r.status === 413 ? TOO_LONG : r.status === 404 ? missing : j.error || r.statusText || "The outpost didn't answer.", r.status);
+  return j as T;
+}
+
+// Every call to the camp's ear goes through here and through live below, so the routes, what's
+// sent and how an answer or a refusal is read are in one place. With a clip: POST /api/listen/clip
+// (a WAV file; the answer is { text }, empty for silence). With a provider: POST /api/listen/set
+// (the answer is { ok, listen }, the state as it is now). With neither: GET /api/listen/state.
 async function ear<T>(send?: ArrayBuffer | { provider: string }, signal?: AbortSignal): Promise<T> {
   const choice = send && "provider" in send ? send : undefined, clip = send && !choice ? (send as ArrayBuffer) : undefined;
   const r = await fetch(clip ? "/api/listen/clip" : choice ? "/api/listen/set" : "/api/listen/state", clip
     ? { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "audio/wav" }, body: clip, signal }
     : choice ? { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(choice), signal }
     : { headers: { "x-camp-token": TOKEN }, signal });
-  const text = await r.text();
-  let j: { error?: string } = {};
-  try { if (text) j = JSON.parse(text); } catch { /* not JSON: its status says what there is to say */ }
-  if (r.status === 401 && TOKEN) signOut();
-  if (!r.ok) throw new ApiError(r.status === 413 ? TOO_LONG : r.status === 404 ? (choice ? NO_CHOICE : NO_EAR) : j.error || r.statusText || "The outpost didn't answer.", r.status);
-  return j as T;
+  return answer<T>(r, choice ? NO_CHOICE : NO_EAR);
 }
+
+// Words as you speak: the camp's live routes. A listen is started (the answer names it: { id }),
+// sent its sound a piece at a time, and stopped for its final text ({ text }, empty when nothing
+// was said) or cancelled; what it hears meanwhile comes on its event stream.
+const live = {
+  call<T>(what: "start" | "stop" | "cancel", body: object, signal?: AbortSignal): Promise<T> {
+    // keepalive: a cancel sent as the page goes still arrives.
+    return fetch(`/api/listen/live/${what}`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body), signal, keepalive: what === "cancel" })
+      .then((r) => answer<T>(r, NO_LISTEN));
+  },
+  // A piece of sound: raw 16-bit PCM at 16 kHz, numbered from 0 so the camp can put them in order
+  // (and drop one it already has, so a piece may be sent again). The answer is its status: 200, or
+  // 409 (404 once the camp has forgotten it) when the listen is over.
+  async sound(id: string, seq: number, bytes: ArrayBuffer, signal?: AbortSignal): Promise<number> {
+    const r = await fetch(`/api/listen/live/sound?id=${encodeURIComponent(id)}&seq=${seq}`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/octet-stream" }, body: bytes, signal });
+    if (r.status === 401 && TOKEN) signOut();
+    return r.status;
+  },
+  // The listen's events, each handed to `on` by name with its data, until the stream ends. Read
+  // with fetch and the key in a header, not an EventSource, which could only carry it in the address.
+  async events(id: string, on: (name: string, data: Record<string, unknown>) => void, signal: AbortSignal): Promise<void> {
+    const r = await fetch(`/api/listen/live/events?id=${encodeURIComponent(id)}`, { headers: { "x-camp-token": TOKEN, accept: "text/event-stream" }, signal });
+    if (!r.ok || !r.body) return void (await answer(r, NO_LISTEN));
+    const reader = r.body.getReader(), utf8 = new TextDecoder();
+    let held = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      held += utf8.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
+      for (let end = held.indexOf("\n\n"); end >= 0; end = held.indexOf("\n\n")) { // an event ends at an empty line
+        const lines = held.slice(0, end).split("\n");
+        held = held.slice(end + 2);
+        const name = lines.find((l) => l.startsWith("event:"))?.slice(6).trim() ?? "message";
+        const data = lines.filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+        if (!data) continue; // a comment (": ping"), there to keep the stream open
+        let said: unknown;
+        try { said = JSON.parse(data); } catch { continue; }
+        if (said && typeof said === "object") on(name, said as Record<string, unknown>);
+      }
+    }
+  },
+};
 async function soon<T>(send?: { provider: string }): Promise<T> {
   const asking = new AbortController();
   const late = setTimeout(() => asking.abort(), STATE_TIMEOUT_MS);
@@ -180,9 +301,11 @@ export async function chooseProvider(id: string): Promise<ListenState> {
 // password field, nothing was said, or something else went wrong. Each is a line that says what
 // to do next.
 export type Trouble = { what: "refused" | "insecure" | "no-mic" | "unsupported" | "secret" | "nothing" | "failed"; line: string };
-// The chosen provider has no key: what the box offers in place of listening. chosen: who it is, and
-// the camp's line on why not. others: the providers the outpost already holds a key for.
-export type Setup = { chosen: ListenProvider; others: ListenProvider[]; error?: string };
+// The chosen provider can't hear (no key, or the model on this machine isn't here yet): what the
+// box offers in place of listening. chosen: who it is, and the camp's line on why not. others: the
+// providers the outpost already holds a key for. machine: the model on this machine, from a camp
+// that has one, as its state tells of it.
+export type Setup = { chosen: ListenProvider; others: ListenProvider[]; machine?: ListenMachine; error?: string };
 // asking: the press is in, and the microphone (or the camp) hasn't answered yet. sending: you've let
 // go, and the clip is with the camp. by: what started it: the key held (ended by letting go), the
 // key tapped or the button (ended by the next press).
@@ -212,6 +335,15 @@ const metering = new Set<() => void>();
 const setLevel = (v: number) => { if (v === loud) return; loud = v; for (const f of metering) f(); };
 export const level = () => loud;
 export const onLevel = (f: () => void) => { metering.add(f); return () => { metering.delete(f); }; };
+
+// The words so far of a live listen ("" when there are none): what the box shows dimmed where they'll
+// land. Apart from the rest for the same reason, and because they're no part of the message: they
+// reach the box only as this, never through `into`.
+let sofar = "";
+const hearing = new Set<() => void>();
+const setHeard = (words: string) => { if (words === sofar) return; sofar = words; for (const f of hearing) f(); };
+export const heard = () => sofar;
+export const onHeard = (f: () => void) => { hearing.add(f); return () => { hearing.delete(f); }; };
 
 const INSECURE: Trouble = { what: "insecure", line: "Dictation is off here: a browser gives the microphone to secure pages only, and this one is plain HTTP (LAN mode). Open this outpost on its own machine, or through the desktop app's remote mode." };
 const UNSUPPORTED: Trouble = { what: "unsupported", line: "This browser can't record sound for dictation. Use a current Chrome, Safari or Firefox, or the desktop app." };
@@ -276,6 +408,21 @@ type Listen = {
   flushed?: () => void;
   limit?: ReturnType<typeof setTimeout>;
   sending?: AbortController;
+  live?: Live;                      // set while the sound also goes to the camp as it's spoken
+};
+// A listen's live half: the camp's listen that hears the same sound as it's spoken.
+type Live = {
+  id?: string;                      // the camp's name for it, once start has answered
+  started: Promise<void>;           // start has answered (or failed, and the listen has become a clip's)
+  cut: ReturnType<typeof pieces>;   // the sound, a tenth of a second at a time
+  waiting: ArrayBuffer[];           // pieces made before the camp had named the listen
+  sent: number;                     // sound posts made: the next piece's number
+  words: string;                    // the words so far, as last reported
+  calls: AbortController;           // its event stream and every call of it still out
+  letGo?: boolean;                  // you've let go: the final text is being asked for
+  asked?: boolean;                  // the camp has been asked how it ended
+  over?: boolean;                   // done with, however: nothing more of it is read
+  clip?: Promise<void>;             // it became a clip after you let go: that clip, on its way
 };
 let current: Listen | null = null;
 
@@ -296,9 +443,12 @@ function end(l: Listen, rest: Pick<Dictation, "tell" | "where" | "setup" | "trou
   close(l);
   l.heard = [];
   l.frames = 0;
+  if (l.live) leave(l.live);
+  l.live = undefined;
   if (current !== l) return;
   current = null;
   setLevel(0);
+  setHeard("");
   set({ state: "idle", ...rest });
 }
 
@@ -318,6 +468,7 @@ function open(l: Listen): Promise<void> {
       if (l.over || !(ev.data instanceof Float32Array)) return;
       l.heard.push(ev.data);
       l.frames += ev.data.length;
+      if (l.live) feed(l.live, ev.data);
       setLevel(Math.max(levelOf(ev.data), loud * 0.8)); // up at once, down gently
     };
     // Through a silent gain to the output, so the browser keeps the tap running; nothing is played.
@@ -356,7 +507,7 @@ export async function start(by: "key" | "tap" | "button", into: (text: string) =
     if (current !== l) return; // thrown away meanwhile
     // (A key let go already still gets its answer here: what the outpost needs to hear, or who would.)
     const chosen = chosenOf(state);
-    if (!state.ready) return end(l, { setup: { chosen, others: providersOf(state).filter((p) => p.ready && p.id !== chosen.id) } });
+    if (!state.ready) return end(l, { setup: { chosen, others: providersOf(state).filter((p) => p.ready && p.id !== chosen.id), machine: state.machine } });
     if (before !== chosen.name) return end(l, { tell: chosen.name, where: whereOf(chosen) });
     if (l.over) return end(l); // let go before the microphone had opened
     l.cleared = true;
@@ -364,9 +515,119 @@ export async function start(by: "key" | "tap" | "button", into: (text: string) =
     if (current !== l || l.over) return;
     set({ state: "listening", by });
     l.limit = setTimeout(() => { if (current === l) void stop(); }, MAX_SECONDS * 1000);
+    if (state.live === true && dictateLive.get()) goLive(l);
   } catch (e) {
     if (current === l) end(l, { trouble: troubleOf(e) });
   }
+}
+
+// ---------- Live words ----------
+
+// Start the live half of a listen that has just begun: the camp is asked for a listen of its own,
+// and the sound goes to it from the first sample, held here until the camp has named it. Nothing
+// waits on the camp's provider: the camp holds what arrives before that's ready.
+function goLive(l: Listen) {
+  const calls = new AbortController();
+  const v: Live = l.live = { cut: pieces(l.rate), waiting: [], sent: 0, words: "", calls, started: Promise.resolve() };
+  for (const part of l.heard) feed(v, part); // what the microphone gave before now
+  v.started = live.call<{ id?: string }>("start", {}, calls.signal).then(({ id }) => {
+    if (!id) throw new ApiError(NO_LISTEN, 0);
+    if (v.over) return void live.call("cancel", { id }).catch(() => {}); // thrown away meanwhile: the camp drops it too
+    v.id = id;
+    void live.events(id, (name, data) => {
+      if (v.over) return;
+      if (name === "words") { v.words = String(data.text ?? ""); setHeard(v.words); }
+      else if (name === "final") settle(l, v, { text: String(data.text ?? "") });
+      else if (name === "failed") settle(l, v, { error: String(data.error || "The live listen failed.") });
+      else if (name === "cancel") settle(l, v, { error: data.why === "left" ? LEFT : "That listen was cancelled." });
+    }, calls.signal).catch(() => { /* no stream, or it broke: no words show, and the sound posts say if the listen is over */ });
+    for (const bytes of v.waiting.splice(0)) post(l, v, bytes);
+  }).catch(() => { fallBack(l, v); }); // the camp wouldn't start one: this listen is a clip's
+}
+
+// Sound for the live listen: cut into pieces, each sent as soon as it's whole.
+function feed(v: Live, part: Float32Array) {
+  if (v.over) return;
+  for (const piece of v.cut.give(part)) v.waiting.push(pcm(piece));
+  if (v.id && current?.live === v) for (const bytes of v.waiting.splice(0)) post(current, v, bytes);
+}
+// One piece to the camp. They go without waiting for each other: the camp puts them in order. A
+// piece that doesn't get there is tried once more; a listen the camp says is over is asked how it ended.
+function post(l: Listen, v: Live, bytes: ArrayBuffer) {
+  const seq = v.sent++, id = v.id!;
+  const send = (again: boolean): Promise<void> => live.sound(id, seq, bytes, v.calls.signal).then((status) => {
+    if (v.over || status === 200) return;
+    if (status === 409 || status === 404) return void ended(l, v);
+    settle(l, v, { error: LOST });
+  }, () => {
+    if (v.over) return;
+    if (again) return new Promise<void>((go) => setTimeout(go, 150)).then(() => (v.over ? undefined : send(false)));
+    settle(l, v, { error: LOST });
+  });
+  void send(true);
+}
+// The camp says the listen is over while it was still being sent sound (its cap, a failure, a
+// cancel): how it ended is what stop answers, however often it's asked.
+async function ended(l: Listen, v: Live) {
+  if (v.asked || v.over) return;
+  v.asked = true;
+  try {
+    const { text } = await live.call<{ text?: string }>("stop", { id: v.id, pieces: v.sent }, v.calls.signal);
+    settle(l, v, { text: String(text ?? "") });
+  } catch (e) { settle(l, v, { error: lineOf(e) }); }
+}
+const lineOf = (e: unknown) => ((e as { name?: string })?.name === "AbortError" ? LATE : e instanceof ApiError ? e.message : `Dictation didn't work: ${errorText(e)}`);
+
+// How a live listen ended, from whichever says so first: its event stream, stop's answer, or a
+// sound post. With a final text, that's the listen's words, wherever it had got to (the camp ends
+// one itself at its cap). Without one: before any words had shown, the same recording goes as a
+// clip; after, it says what went wrong and that the words so far are gone.
+function settle(l: Listen, v: Live, how: { text: string } | { error: string }) {
+  if (v.over || current !== l) return;
+  if ("error" in how && !v.words) return fallBack(l, v);
+  v.over = true;
+  v.calls.abort(); // the stream is closed; the camp's listen is already over
+  if ("error" in how) return end(l, { trouble: { what: "failed", line: `${how.error} ${NOT_KEPT}` } });
+  const said = how.text.trim();
+  end(l, said ? {} : { trouble: { what: "nothing", line: "Nothing was heard." } });
+  if (said) l.into(said);
+}
+
+// A live listen is done with on this side: its stream and calls are closed, and the camp is told to drop it.
+function leave(v: Live) {
+  if (v.over) return;
+  v.over = true;
+  v.calls.abort();
+  if (v.id) void live.call("cancel", { id: v.id }).catch(() => {});
+}
+// Live words didn't work before any had shown: the listen goes on as a clip's, with the same
+// sound (the page has kept all of it). If you've let go already, the clip goes now.
+function fallBack(l: Listen, v: Live) {
+  if (v.over) return;
+  leave(v);
+  if (l.live !== v || current !== l) return;
+  l.live = undefined;
+  setHeard("");
+  if (v.letGo) v.clip = sendClip(l);
+}
+// You've let go of a live listen: the last of the sound goes, and the camp is asked for the final text.
+async function finish(l: Listen, v: Live): Promise<void> {
+  v.letGo = true;
+  const rest = v.cut.rest();
+  if (rest) v.waiting.push(pcm(rest));
+  await v.started; // a short hold: the camp may not have named the listen yet
+  if (v.over) return v.clip;
+  for (const bytes of v.waiting.splice(0)) post(l, v, bytes);
+  if (v.asked) return; // a sound post has already asked how it ended
+  v.asked = true;
+  const late = setTimeout(() => settle(l, v, { error: LATE }), FINAL_TIMEOUT_MS);
+  try {
+    const { text } = await live.call<{ text?: string }>("stop", { id: v.id, pieces: v.sent }, v.calls.signal);
+    settle(l, v, { text: String(text ?? "") });
+  } catch (e) {
+    settle(l, v, { error: lineOf(e) });
+  } finally { clearTimeout(late); }
+  return v.clip;
 }
 
 // In the setup: use a provider the outpost already holds a key for. The camp is told, and the press
@@ -382,6 +643,29 @@ export async function switchTo(id: string, into: (text: string) => void, field?:
     return start("button", into, field);
   } catch (e) {
     if (now.setup === setup) set({ state: "idle", setup: { ...setup, error: e instanceof ApiError ? e.message : errorText(e) } });
+  }
+}
+
+// In the setup: dictate on this machine. The camp is told to use its own model, and when that
+// model isn't here yet its download is started (it comes in behind this: Settings → Voice shows how
+// far it's got). The answer: "heard" when the machine can hear now, and the press has gone ahead as
+// switchTo's does; "settings" when it can't yet, the setup is put away and the caller sends you to
+// Settings → Voice; "" when nothing came of it (the setup says why, or was put away meanwhile).
+export async function switchToMachine(into: (text: string) => void, field?: Element | null): Promise<"heard" | "settings" | ""> {
+  const setup = now.setup, machine = setup?.machine;
+  if (!setup || !machine || current) return "";
+  try {
+    let state = await chooseProvider("machine");
+    const model = state.machine?.models.find((m) => m.id === state.machine?.model);
+    if (!state.ready && model && !model.fetched && !(state.machine?.fetch && !state.machine.fetch.failed)) state = await fetchMachineModel(model.id);
+    if (now.setup !== setup) return ""; // put away meanwhile
+    set({ state: "idle" });
+    if (!state.ready) return "settings";
+    void start("button", into, field);
+    return "heard";
+  } catch (e) {
+    if (now.setup === setup) set({ state: "idle", setup: { ...setup, error: e instanceof ApiError ? e.message : errorText(e) } });
+    return "";
   }
 }
 
@@ -401,7 +685,8 @@ export function dismiss(): void {
   if (!current && (now.tell || now.setup || now.trouble)) set({ state: "idle" });
 }
 
-// Listening ends: the microphone is let go, and what was heard goes to the camp. The words it
+// Listening ends: the microphone is let go, and what was heard goes to the camp (a live listen is
+// asked for its final text instead: the camp has heard it all already). The words it
 // answers with go to `into`. Before the microphone had opened there's nothing to send: it's let go
 // as soon as it arrives, and the press ends (once the camp has said whether it could have heard).
 export async function stop(): Promise<void> {
@@ -429,6 +714,11 @@ export async function stop(): Promise<void> {
   if (l.frames < MIN_SECONDS * l.rate) {
     return end(l, { trouble: { what: "nothing", line: l.by === "key" ? `Hold ${dictateLabel()} while you speak, and let go when you're done.` : "Nothing was heard." } });
   }
+  return l.live ? finish(l, l.live) : sendClip(l);
+}
+
+// What was heard, as one clip to the camp, and its words to `into`.
+async function sendClip(l: Listen): Promise<void> {
   const sound = new Float32Array(l.frames);
   let at = 0;
   for (const part of l.heard) { sound.set(part, at); at += part.length; }
@@ -447,8 +737,8 @@ export async function stop(): Promise<void> {
   } finally { clearTimeout(late); }
 }
 
-// Throw it away (Esc): the microphone is let go, the sound dropped, a clip on its way forgotten.
-// Nothing goes into the box.
+// Throw it away (Esc): the microphone is let go, the sound dropped, a clip on its way forgotten,
+// a live listen cancelled at the camp and its words so far cleared. Nothing goes into the box.
 export function cancel(): void {
   const l = current;
   if (!l) return;
